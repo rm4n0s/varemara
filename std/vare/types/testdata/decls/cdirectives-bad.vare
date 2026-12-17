@@ -1,0 +1,13 @@
+//vare:link
+//vare:include nothing
+//vare:include <math.h> <stdio.h>
+package p
+
+//vare:extern PI
+var pi float64
+
+//vare:cpu avx2
+var y int
+
+//vare:cpu avx2
+type T int

@@ -1,0 +1,26 @@
+// Ported to Varemara from internal/types/branch.go of the compiler: step 42.5 part B
+// has callsBranch, which Check asks before it checks a body; the rest of the file is
+// ported in step 42.6.
+
+package types
+
+import "vare/ast"
+
+// callsBranch reports whether one of the files has a call of something
+// with the name branch. It is asked before the bodies are checked, and
+// may say yes for a function of the program with that name: the answer
+// only makes the checker leave a name to the check of the whole program.
+func callsBranch(files []*ast.File) bool {
+	found := false
+	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				if id, ok := unparenExpr(call.Fun).(*ast.Ident); ok && id.Name == "branch" {
+					found = true
+				}
+			}
+			return !found
+		})
+	}
+	return found
+}

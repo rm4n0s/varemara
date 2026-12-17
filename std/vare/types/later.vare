@@ -3,8 +3,8 @@
 // that the objects and the type writer point at, with the fields that the ported
 // files read, and the constants. Each is replaced by its own file in step 42.5
 // part B, 42.6 or 42.7; the table says which. None of them has a function that
-// panics: a function of a later file that a ported file calls is in the file of the
-// later part, and this part has no such call.
+// panics: a function of a later file that a ported file calls is in notyet.vare,
+// which part B added (the functions that panic with "not ported yet").
 
 package types
 
@@ -14,10 +14,6 @@ import (
 	"vare/ast"
 	"vare/scanner"
 )
-
-// RuntimePath is the import path of the package runtime, which has the
-// allocator and the context (context.go, part B).
-const RuntimePath = "runtime"
 
 // A Vector is a vector type of the package simd (vector.go, step 42.7): the
 // part that sizes.vare and types.vare read.
@@ -53,22 +49,6 @@ func (m *Mask) String(a mem.Allocator) string { return strings.Concat(a, "simd."
 // (vector.go, step 42.7).
 type VectorFunc struct {
 	name string
-}
-
-// A TagName is a tag that a signature declares after cant, or after
-// grows (SPEC §10.1): an outcome (tag.go, step 42.6).
-type TagName struct {
-	object
-	owner   string       // the function it belongs to, as a route names it: "Save", "UserRepo.Save"; "" for a tag of a function literal
-	lit     *ast.FuncLit // the function literal it belongs to, or nil
-	outcome bool         // it stands after grows: a grow statement uses it, and no fail statement does
-	failed  bool         // a fail statement makes an error with it, or a grow statement grows a leaf with it
-	told    bool         // "declared and never used" was said
-
-	// For a tag of a method of an interface (ifacetag.go): the interface
-	// and the name of the method.
-	iface  *Interface
-	method string
 }
 
 // A lentKind says why a variable only looks at an error (errlife.go, step 42.6).
@@ -139,8 +119,91 @@ type TypeInstance struct {
 	TypeArgs []Type    // one for each type parameter
 }
 
-// A CDirective is a //vare:link or //vare:include directive (cdecl.go, part B).
-type CDirective struct {
-	Pos  scanner.Pos
-	Args string // a header with its brackets or quotes, or the flags
+// A Config says how a package is checked (import.go, step 42.7): the part that
+// Check reads.
+type Config struct {
+	// Path is the import path of the package. When it is empty, the path
+	// is the name of the package.
+	Path string
+
+	// Name is the name of the package. When it is empty, it is the name
+	// of the package clause of the first file.
+	Name string
+
+	// Imports has the packages that the files may import, by import
+	// path. A path with a nil package is one that could not be loaded:
+	// whoever loaded the packages has reported it, and the checker says
+	// nothing more about it. A path that is not in the map is reported
+	// by the checker.
+	Imports map[string]*Package
+
+	// Runtime is the package runtime of the program, which has the type
+	// of context.allocator and context.temp (SPEC §11.1). It is nil for
+	// the runtime itself, which has the type in its own scope, and for a
+	// package that is checked alone: context is then a diagnostic.
+	Runtime *Package
+
+	// Std says that the package is one of the standard library: only
+	// such a package may have //vare:nostep (SPEC §4.5).
+	Std bool
 }
+
+// An importUse is one import declaration of a file (import.go, step 42.7).
+type importUse struct {
+	name *PkgName
+	spec *ast.ImportSpec
+	path string
+}
+
+// An instDiag is a diagnostic inside an instance: the same one is shown
+// once, whichever instance has it first (typeparam.go, step 42.7).
+type instDiag struct {
+	pos scanner.Pos
+	msg string
+}
+
+// An instCtx is the instance that the checker is inside of: a copy of a
+// generic function, of a generic type, or of a method of one (typeparam.go,
+// step 42.7). A diagnostic there ends with its name and where it was first
+// used.
+type instCtx struct {
+	name     func(qf Qualifier) string // "Max[int]", "Stack[int]", "Stack[int].Push"
+	usedAt   scanner.Pos               // the first use
+	depth    int                       // how many instances deep that use stands
+	outer    *instCtx                  // the instance that this one was first used in, or nil
+	reported map[instDiag]bool         // the diagnostics shown so far, for all instances of one generic declaration
+}
+
+// A SourceRoute is a route that the source names (route.go, step 42.6).
+type SourceRoute struct {
+	Pos scanner.Pos
+}
+
+// A label is a label of a function (stmt.go, step 42.6).
+type label struct {
+	name string
+	pos  scanner.Pos
+	used bool
+}
+
+// A labelScope holds the labels of the function being checked (stmt.go, step
+// 42.6).
+type labelScope struct {
+	declared map[string]*label
+	stack    []*label
+}
+
+// SimdPath is the import path of the package simd (vector.go, step 42.7).
+const SimdPath = "simd"
+
+// IsGeneric reports whether the function has type parameters (typeparam.go,
+// step 42.7).
+func (f *Func) IsGeneric() bool { return f.generic != nil }
+
+// IsGeneric reports whether the type has type parameters (generictype.go, step
+// 42.7).
+func (t *TypeName) IsGeneric() bool { return t.generic != nil }
+
+// invalidArg starts the message of an argument that its function does not
+// take (index.go, step 42.6).
+const invalidArg = "invalid argument: "

@@ -360,7 +360,7 @@ func tp0() Type {
 	return ptr(context.allocator, TypeParam{obj: NewTypeName(scanner.NoPos, nil, "T", nil)})
 }
 
-func TestNamedTypes(t *testing.T) {
+func TestNamedTypesBuilt(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()

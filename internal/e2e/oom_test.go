@@ -107,7 +107,7 @@ func sweepOutOfMemory(t *testing.T, name, env string, least int) {
 // test again each time, the first and the last request, the middle one and the
 // run that refuses none.
 func TestFmtOutOfMemory(t *testing.T) {
-	sweepPackageOutOfMemory(t, filepath.Join("..", "..", "tools", "fmt"), "FMT_OOM", 100)
+	sweepPackageOutOfMemory(t, filepath.Join("..", "..", "tools", "fmt"), "FMT_OOM", "TestOutOfMemory", 100)
 }
 
 // TestTypesOutOfMemory is the same sweep over the leaves of the checker in Varemara
@@ -115,19 +115,24 @@ func TestFmtOutOfMemory(t *testing.T) {
 // strings of types and of expressions and sizes with an allocator that refuses the request
 // that TYPES_OOM names, and the one of std/vare/types/internal/constant does the same
 // with constants (CONST_OOM): the panic "out of memory", exit code 2 and nothing else,
-// for each request.
+// for each request. Part B adds the check of two packages of declarations,
+// TestCheckOutOfMemory (CHECK_OOM, 1,328 requests, every one natively).
 func TestTypesOutOfMemory(t *testing.T) {
 	t.Run("types", func(t *testing.T) {
-		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "TYPES_OOM", 50)
+		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "TYPES_OOM", "TestOutOfMemory", 50)
 	})
 	t.Run("constant", func(t *testing.T) {
-		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types", "internal", "constant"), "CONST_OOM", 50)
+		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types", "internal", "constant"), "CONST_OOM", "TestOutOfMemory", 50)
+	})
+	t.Run("check", func(t *testing.T) {
+		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "CHECK_OOM", "TestCheckOutOfMemory", 500)
 	})
 }
 
-// sweepPackageOutOfMemory is the sweep of the test TestOutOfMemory of the package in dir
-// (see TestFmtOutOfMemory); least is the fewest requests that the count may be.
-func sweepPackageOutOfMemory(t *testing.T, dir, env string, least int) {
+// sweepPackageOutOfMemory is the sweep of the test named test (TestOutOfMemory, or the
+// like) of the package in dir (see TestFmtOutOfMemory); least is the fewest requests that
+// the count may be.
+func sweepPackageOutOfMemory(t *testing.T, dir, env, test string, least int) {
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	type variant struct {
@@ -153,7 +158,7 @@ func sweepPackageOutOfMemory(t *testing.T, dir, env string, least int) {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 				defer cancel()
 				args := append([]string{"test"}, v.flags...)
-				args = append(args, "-run", "TestOutOfMemory", "-v", dir)
+				args = append(args, "-run", test, "-v", dir)
 				cmd := exec.CommandContext(ctx, compiler, args...)
 				cmd.Env = append(os.Environ(), env+"="+oom, "XDG_CACHE_HOME="+cache, "ASAN_OPTIONS=detect_leaks=0")
 				var out, errOut bytes.Buffer

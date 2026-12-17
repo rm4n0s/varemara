@@ -1,0 +1,34 @@
+// Ported to Varemara from internal/types/funclit.go of the compiler: step 42.5 part B
+// has capture, which the check of a name needs; the rest of the file is ported in
+// step 42.6.
+
+package types
+
+// capture notes the use of the variable v, which the scope declared
+// declares, for every function literal that the use stands in and that
+// does not declare v itself: the literal uses a variable of a function
+// around it (SPEC §5.2). A variable of the package is no such variable.
+func (check *Checker) capture(v *Var, declared *Scope) {
+	if len(check.lits) == 0 || v.isField {
+		return
+	}
+	if _, ofPackage := check.objMap[v]; ofPackage {
+		return
+	}
+	for s := check.scope; s != nil && s != declared; s = s.parent {
+		lit := check.lits[s]
+		if lit == nil {
+			continue
+		}
+		seen := false
+		for _, other := range check.info.Captures[lit] {
+			if other == v {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			check.info.Captures[lit] = appendTo(check.info.Captures[lit], context.allocator, v)
+		}
+	}
+}

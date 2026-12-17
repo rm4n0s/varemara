@@ -1,0 +1,15 @@
+// Ported to Varemara from internal/types/assign.go of the compiler: step 42.5 part B
+// has isCall; the rest of the file is ported in step 42.6.
+
+package types
+
+import "vare/ast"
+
+// isCall reports whether rhs is one call, which may have several results.
+func isCall(rhs []ast.Expr) bool {
+	if len(rhs) != 1 {
+		return false
+	}
+	_, ok := unparenExpr(rhs[0]).(*ast.CallExpr)
+	return ok
+}

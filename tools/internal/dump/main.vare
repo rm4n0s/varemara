@@ -12,6 +12,9 @@
 //	                     what vare/types.ExprString writes (step 42.5)
 //	dump universe        the predeclared names of vare/types with what they are, and the size
 //	                     and the alignment of each basic type (step 42.5)
+//	dump check <file>... the files as one package, checked by vare/types: the names of the
+//	                     package with what they are and their types, and how many things the
+//	                     checker recorded (step 42.5, part B)
 //
 // The diagnostics of the file go to the standard error output, sorted, and the
 // exit code is then 1, as for "varemara dev tokens" and "varemara dev ast" (for
@@ -41,7 +44,7 @@ const (
 	exitError       = 2 // the program could not do what it was asked
 )
 
-const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump universe"
+const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check <file>... | dump universe"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -59,6 +62,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) == 1 && args[0] == "universe" {
 		return universe(stdout, stderr)
+	}
+	if len(args) >= 2 && args[0] == "check" {
+		return check(args[1:], stdout, stderr)
 	}
 	if len(args) != 2 || args[0] != "tokens" && args[0] != "ast" && args[0] != "fmt" && args[0] != "exprs" {
 		return stop(stderr, usage)
@@ -238,4 +244,55 @@ func universe(stdout, stderr io.Writer) int {
 		return stop(stderr, "the text cannot be written")
 	}
 	return exitOK
+}
+
+// check parses the files named as the files of one package, and checks them with
+// vare/types.Check. A file with a syntax error is reported and the package is not
+// checked, as the compiler does. Otherwise the standard output has a line for each name
+// of the scope of the package, sorted: the name, what it is, its type, and for a
+// declared type its underlying type; and a line with the number of what the checker
+// recorded. The diagnostics go to the standard error output, sorted.
+func check(names []string, stdout, stderr io.Writer) int {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var files [dynamic]*ast.File
+	for _, name := range names {
+		file, err := scanner.ReadFile(name)
+		if err != nil {
+			text, _ := err.String("file")
+			return stop(stderr, fmt.Sprintf("%s: %s", err.Message, text))
+		}
+		set.Add(file)
+		files = append(files, parser.ParseFile(file, diags))
+	}
+	var out strings.Builder
+	if diags.Len() == 0 {
+		res := types.Check(files[:], set, diags)
+		scope := res.Pkg.Scope()
+		out.WriteString(fmt.Sprintf("package %s %d names\n", res.Pkg.Name(), scope.Len()))
+		for _, name := range scope.Names() {
+			obj := scope.Lookup(name)
+			typ := ""
+			if obj.Type() != nil {
+				typ = types.TypeString(obj.Type(), nil)
+				if _, isType := obj.(*types.TypeName); isType && obj.Type().Underlying() != obj.Type() {
+					typ = fmt.Sprintf("%s = %s", typ, types.TypeString(obj.Type().Underlying(), nil))
+				}
+			}
+			out.WriteString(fmt.Sprintf("%s\t%s\t%s\n", name, obj.String(context.temp), typ))
+		}
+		info := res.Info
+		out.WriteString(fmt.Sprintf("recorded: %d defs, %d uses, %d types, %d scopes, %d initializers\n", len(info.Defs), len(info.Uses), len(info.Types), len(info.Scopes), len(info.InitOrder)))
+	}
+	if _, err := io.WriteString(stdout, out.String()); err != nil {
+		return stop(stderr, "the text cannot be written")
+	}
+	if diags.Len() == 0 {
+		return exitOK
+	}
+	diags.Sort(set)
+	if err := diags.Print(stderr, set); err != nil {
+		return stop(stderr, "the diagnostics cannot be written")
+	}
+	return exitDiagnostics
 }

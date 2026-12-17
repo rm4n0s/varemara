@@ -1,0 +1,44 @@
+// Ported to Varemara from internal/types/embed.go of the compiler: step 42.5 part B
+// has pathStep and Selection.steps, which the check of packed structs needs; the rest
+// of the file is ported in step 42.7.
+
+package types
+
+// A pathStep is one field that a selection goes through.
+type pathStep struct {
+	strct    Type // the struct that has the field
+	field    *Var
+	viaPtr   bool // the struct is reached through a pointer
+	fieldIdx int
+}
+
+// steps returns the fields that the selection goes through, the one of the
+// outermost struct first, with the structs that have them. For a method it
+// is the embedded fields up to the one that has the method.
+// Allocates: the list, in memory of context.temp.
+func (s *Selection) steps() []pathStep {
+	if s.obj == nil && s.method == nil {
+		return nil
+	}
+	t := s.recv
+	viaPtr := false
+	if p, ok := t.Underlying().(*Pointer); ok {
+		if _, isStruct := p.base.Underlying().(*Struct); isStruct {
+			t, viaPtr = p.base, true
+		}
+	}
+	var steps []pathStep
+	for _, i := range s.path {
+		st, ok := t.Underlying().(*Struct)
+		if !ok {
+			return nil
+		}
+		f := st.fields[i]
+		steps = appendTo(steps, context.temp, pathStep{strct: t, field: f, viaPtr: viaPtr, fieldIdx: i})
+		t, viaPtr = f.typ, false
+		if p, ok := t.(*Pointer); ok {
+			t, viaPtr = p.base, true
+		}
+	}
+	return steps
+}

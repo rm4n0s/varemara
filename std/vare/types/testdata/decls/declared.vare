@@ -1,0 +1,41 @@
+// Declarations that have no mistake: the checker says nothing.
+package p
+
+type A struct {
+	a int
+	b []string
+	c map[string]*A
+	d func(int) bool
+	e [dynamic]A
+	f *B
+	_ int
+	_ int
+}
+
+type B struct{ a A }
+type C = []A
+type D C
+type E struct {
+	x, y int `json:"x"`
+	z    string
+}
+
+type I interface {
+	M(a int) int
+	N()
+}
+
+type J interface {
+	K()
+	L(a A) (b B, err error)
+}
+
+var v int
+var w, x A
+var y *C
+
+func f()                                {}
+func g(a, b int, c string)              {}
+func h(f func(int) int, rest ...string) {}
+func init()                             {}
+func init()                             {}

@@ -1,0 +1,30 @@
+package p 14 names
+A1	type A1	p.A1 = [?]int
+A2	type A2	p.A2 = [?]int
+A3	type A3	p.A3 = invalid type
+U1	type U1	p.U1 = invalid type
+U2	type U2	p.U2 = invalid type
+U3	type U3	p.U3 = invalid type
+U4	type U4	p.U4 = invalid type
+k	variable k	int
+n	variable n	int
+u5	variable u5	invalid type
+u6	variable u6	invalid type
+u7	variable u7	[dynamic]invalid type
+u8	variable u8	map[string]invalid type
+u9	variable u9	*invalid type
+recorded: 15 defs, 11 uses, 21 types, 1 scopes, 0 initializers
+---
+testdata/decls/names.vare:6:9: undefined: missingType
+testdata/decls/names.vare:7:9: n is not a type
+testdata/decls/names.vare:8:9: cannot use _ as type
+testdata/decls/names.vare:9:9: len is not a type
+testdata/decls/names.vare:11:8: cannot use _ as type
+testdata/decls/names.vare:12:8: undefined: missing
+testdata/decls/names.vare:13:17: undefined: missing
+testdata/decls/names.vare:14:19: n is not a type
+testdata/decls/names.vare:15:9: n is not a type
+testdata/decls/names.vare:18:10: undefined array length missing or missing type constraint
+testdata/decls/names.vare:22:10: invalid array length k
+testdata/decls/names.vare:23:10: invalid use of [...] array (outside a composite literal)
+exit 1

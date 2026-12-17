@@ -1,0 +1,22 @@
+package p 10 names
+I	type I	p.I = interface{M(); N(a int, a int)}
+Map1	type Map1	p.Map1 = map[[]int]string
+Map2	type Map2	p.Map2 = map[func()]int
+Map3	type Map3	p.Map3 = map[string][]int
+Map4	type Map4	p.Map4 = map[p.I]int
+Map5	type Map5	p.Map5 = map[struct{s []int}]int
+Map6	type Map6	p.Map6 = map[error]int
+Map7	type Map7	p.Map7 = map[any]int
+Map8	type Map8	p.Map8 = map[*int]int
+c	variable c	comparable
+recorded: 17 defs, 18 uses, 36 types, 5 scopes, 0 initializers
+---
+testdata/decls/interfaces.vare:6:2: duplicate method M
+testdata/decls/interfaces.vare:7:2: methods must have a unique non-blank name
+testdata/decls/interfaces.vare:8:11: a redeclared in the parameters of this function
+testdata/decls/interfaces.vare:11:7: cannot use type comparable outside a type constraint
+testdata/decls/interfaces.vare:13:15: invalid map key type []int
+testdata/decls/interfaces.vare:14:15: invalid map key type func()
+testdata/decls/interfaces.vare:17:15: invalid map key type struct{s []int}
+testdata/decls/interfaces.vare:18:15: invalid map key type error
+exit 1

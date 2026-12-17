@@ -1,0 +1,23 @@
+// What stands where a type does must be one.
+package p
+
+var n int
+
+type U1 missingType
+type U2 n
+type U3 _
+type U4 len
+
+var u5 _
+var u6 missing
+var u7 [dynamic]missing
+var u8 map[string]n
+var u9 *n
+
+// An array has a length that is a constant.
+type A1 [missing]int
+
+var k int
+
+type A2 [k]int
+type A3 [...]int

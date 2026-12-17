@@ -1,0 +1,14 @@
+// A name that a block has twice.
+package p
+
+type A int
+type A string
+
+var v int
+var v string
+
+func f() {}
+func f() {}
+
+var _ int
+var _ string

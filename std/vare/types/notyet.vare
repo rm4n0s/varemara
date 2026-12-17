@@ -1,0 +1,297 @@
+// This file is not in the compiler's package. It has the functions of the Checker
+// that the files of step 42.5 part B call and that a later step ports: each is
+// written with a body that panics with "not ported yet: <name> (<file>, step
+// <step>)", as the plan of step 42.5 says, and PORT.md lists them. A few do the
+// work for the case in which there is nothing for them to do (the ones that
+// Check calls for every package, and the ones whose input a program of
+// declarations does not have), and panic for the rest; the comment of each says
+// which. Step 42.7 leaves none.
+
+package types
+
+import (
+	"sort"
+	"vare/ast"
+	"vare/scanner"
+)
+
+// notPorted ends the program: a program that reaches a function that a later
+// step ports.
+func notPorted(what string) {
+	panic(cat("not ported yet: ", what))
+}
+
+// addMethod gives the method obj, declared by fdecl with the signature sig, to
+// the type of its receiver (method.go, step 42.7).
+func (check *Checker) addMethod(obj *Func, fdecl *ast.FuncDecl, sig *Signature) {
+	notPorted("Checker.addMethod (method.go, step 42.7)")
+}
+
+// receiver checks the receiver of a method (method.go, step 42.7).
+func (check *Checker) receiver(scope *Scope, recv *ast.FieldList) *Var {
+	notPorted("Checker.receiver (method.go, step 42.7)")
+	return nil
+}
+
+// assignError reports the wrong number of values of an assignment (assign.go,
+// step 42.6).
+func (check *Checker) assignError(rhs []ast.Expr, l, r int) {
+	notPorted("Checker.assignError (assign.go, step 42.6)")
+}
+
+// assignment checks that x can be assigned to a variable of type T (assign.go,
+// step 42.6).
+func (check *Checker) assignment(x *operand, T Type, where string) {
+	notPorted("Checker.assignment (assign.go, step 42.6)")
+}
+
+// initVars gives the variables lhs the values rhs (assign.go, step 42.6).
+func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.ReturnStmt) {
+	notPorted("Checker.initVars (assign.go, step 42.6)")
+}
+
+// takeError notes how many places a call on the right of an assignment has on
+// its left (cant.go, step 42.6).
+func (check *Checker) takeError(e ast.Expr, places int) {
+	notPorted("Checker.takeError (cant.go, step 42.6)")
+}
+
+// convertUntyped gives the untyped x the type target (expr.go, step 42.6).
+func (check *Checker) convertUntyped(x *operand, target Type) {
+	notPorted("Checker.convertUntyped (expr.go, step 42.6)")
+}
+
+// expr checks the expression e, which must be a single value (expr.go, step
+// 42.6).
+func (check *Checker) expr(x *operand, e ast.Expr) {
+	notPorted("Checker.expr (expr.go, step 42.6)")
+}
+
+// exprFor checks e where a value of type T is expected, which a route is
+// (lit.go, step 42.6).
+func (check *Checker) exprFor(x *operand, e ast.Expr, T Type) {
+	notPorted("Checker.exprFor (lit.go, step 42.6)")
+}
+
+// exprList checks the arguments of a call (call.go, step 42.6).
+func (check *Checker) exprList(list []ast.Expr) []*operand {
+	notPorted("Checker.exprList (call.go, step 42.6)")
+	return nil
+}
+
+// multiExpr checks a call that may have several results (call.go, step 42.6).
+func (check *Checker) multiExpr(e ast.Expr) []*operand {
+	notPorted("Checker.multiExpr (call.go, step 42.6)")
+	return nil
+}
+
+// exprOrType checks e, which may be a value or a type (expr.go, step 42.6).
+func (check *Checker) exprOrType(x *operand, e ast.Expr) {
+	notPorted("Checker.exprOrType (expr.go, step 42.6)")
+}
+
+// rawExpr checks e (expr.go, step 42.6).
+func (check *Checker) rawExpr(x *operand, e ast.Expr) {
+	notPorted("Checker.rawExpr (expr.go, step 42.6)")
+}
+
+// selector checks "x.f" (selector.go, step 42.6).
+func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
+	notPorted("Checker.selector (selector.go, step 42.6)")
+}
+
+// use checks the expressions of a call that is a mistake, so that their names
+// count as used (call.go, step 42.6).
+func (check *Checker) use(args ...ast.Expr) {
+	notPorted("Checker.use (call.go, step 42.6)")
+}
+
+// funcBody checks the body of a function with the signature sig (stmt.go, step
+// 42.6). This one does the work for a body without statements, which is the
+// check that the function has no result to return and the check of the
+// variables that it declares (only its parameters), and panics for any other.
+func (check *Checker) funcBody(decl *declInfo, sig *Signature, body *ast.BlockStmt) {
+	if len(trimTrailingEmptyStmts(body.List)) != 0 {
+		notPorted("Checker.funcBody (stmt.go, step 42.6): a body with statements")
+	}
+	if sig.results.Len() > 0 {
+		pos := body.Rbrace
+		if !pos.IsValid() {
+			pos = body.Lbrace
+		}
+		check.errorf(pos, "missing return")
+	}
+	check.usage(sig.scope)
+}
+
+// trimTrailingEmptyStmts returns list without the empty statements at its end
+// (stmt.go).
+func trimTrailingEmptyStmts(list []ast.Stmt) []ast.Stmt {
+	for i := len(list); i > 0; i-- {
+		if _, ok := list[i-1].(*ast.EmptyStmt); !ok {
+			return list[:i]
+		}
+	}
+	return nil
+}
+
+// usage reports the variables of scope and of the scopes inside it that
+// are declared and never used (stmt.go).
+func (check *Checker) usage(scope *Scope) {
+	var unused []*Var
+	unused = collectUnused(scope, unused)
+	sort.Slice(unused, func(i, j int) bool { return unused[i].pos < unused[j].pos })
+	for _, v := range unused {
+		check.errorf(v.pos, "declared and not used: %s", v.name)
+	}
+}
+
+// collectUnused adds to list the variables of s and of the scopes inside it
+// that are not used. (Go's usage has a closure that calls itself.)
+func collectUnused(s *Scope, list []*Var) []*Var {
+	for _, obj := range s.elems {
+		if v, ok := obj.(*Var); ok && !v.used {
+			list = appendTo(list, context.temp, v)
+		}
+	}
+	for _, child := range s.children {
+		// A function literal reports its own variables.
+		if !child.isFunc {
+			list = collectUnused(child, list)
+		}
+	}
+	return list
+}
+
+// fateType and the like are in context.vare; the tags are in tag.vare.
+
+// cpuDecl checks //vare:cpu above a function (directive.go, step 42.7).
+func (check *Checker) cpuDecl(fdecl *ast.FuncDecl, dir *ast.Directive) {
+	notPorted("Checker.cpuDecl (directive.go, step 42.7)")
+}
+
+// externDecl checks //vare:extern above a function (directive.go, step 42.7).
+func (check *Checker) externDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature, dir *ast.Directive) {
+	notPorted("Checker.externDecl (directive.go, step 42.7)")
+}
+
+// exportDecl checks //vare:export above a function (directive.go, step 42.7).
+func (check *Checker) exportDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature, dir *ast.Directive) {
+	notPorted("Checker.exportDecl (directive.go, step 42.7)")
+}
+
+// callerDecl checks //vare:caller above a function (directive.go, step 42.7).
+func (check *Checker) callerDecl(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) {
+	notPorted("Checker.callerDecl (directive.go, step 42.7)")
+}
+
+// genericDecl checks the declaration of a generic function (typeparam.go, step
+// 42.7).
+func (check *Checker) genericDecl(obj *Func, d *declInfo) {
+	notPorted("Checker.genericDecl (typeparam.go, step 42.7)")
+}
+
+// genericReceiver looks at the receiver of a method declaration for a generic
+// type (generictype.go, step 42.7). This one answers no for a function, which
+// has none, and panics for a method.
+func (check *Checker) genericReceiver(obj *Func, d *declInfo) bool {
+	if d.fdecl.Recv == nil {
+		return false
+	}
+	notPorted("Checker.genericReceiver (generictype.go, step 42.7): a method")
+	return false
+}
+
+// genericTypeDecl checks the declaration of a generic type (generictype.go,
+// step 42.7).
+func (check *Checker) genericTypeDecl(obj *TypeName, d *declInfo) {
+	notPorted("Checker.genericTypeDecl (generictype.go, step 42.7)")
+}
+
+// genericTypeOf returns the generic type that e names, or nil
+// (generictype.go). A type is generic only when genericTypeDecl made it so,
+// which this part never does, so the answer is always nil after the look-up.
+func (check *Checker) genericTypeOf(e ast.Expr) *TypeName {
+	switch e := unparenExpr(e).(type) {
+	case *ast.Ident:
+		tn, _ := check.lookup(e).(*TypeName)
+		if tn != nil && (tn.Type() == nil || tn.color() != black) {
+			check.objDecl(tn)
+		}
+		if tn != nil && tn.generic != nil {
+			return tn
+		}
+	case *ast.SelectorExpr:
+		if id, ok := unparenExpr(e.X).(*ast.Ident); ok {
+			if pn, isPkg := check.lookup(id).(*PkgName); isPkg && pn.imported != nil {
+				if tn, _ := pn.imported.scope.Lookup(e.Sel.Name).(*TypeName); tn != nil && tn.generic != nil {
+					return tn
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// instanceType checks "T[A, B]" where T names a generic type (generictype.go,
+// step 42.7).
+func (check *Checker) instanceType(e *ast.IndexExpr, tn *TypeName) Type {
+	notPorted("Checker.instanceType (generictype.go, step 42.7)")
+	return nil
+}
+
+// instanceNote ends the message of a diagnostic inside an instance
+// (instantiate.go, step 42.7); check.inst is nil until then.
+func (check *Checker) instanceNote() string {
+	notPorted("Checker.instanceNote (instantiate.go, step 42.7)")
+	return ""
+}
+
+// embeddedField makes the field of an embedded type of a struct
+// (embed.go, step 42.7).
+func (check *Checker) embeddedField(e ast.Expr, typ Type) *Var {
+	notPorted("Checker.embeddedField (embed.go, step 42.7)")
+	return nil
+}
+
+// interfaceMethods works out the methods of an interface that embeds others
+// (interface.go, step 42.7).
+func (check *Checker) interfaceMethods(ityp *Interface, pos scanner.Pos) {
+	notPorted("Checker.interfaceMethods (interface.go, step 42.7)")
+}
+
+// union checks a list of types, T | ~U (typeset.go, step 42.7).
+func (check *Checker) union(e ast.Expr) []*term {
+	notPorted("Checker.union (typeset.go, step 42.7)")
+	return nil
+}
+
+// importDecl declares the name by which a file calls a package that it
+// imports (import.go, step 42.7).
+func (check *Checker) importDecl(fileScope *Scope, s *ast.ImportSpec) {
+	notPorted("Checker.importDecl (import.go, step 42.7)")
+}
+
+// importConflicts reports the imports whose names clash (import.go, step 42.7).
+// No import reaches the checker before importDecl is ported, so there is none to
+// look at.
+func (check *Checker) importConflicts() {
+	if len(check.imports) != 0 {
+		notPorted("Checker.importConflicts (import.go, step 42.7)")
+	}
+}
+
+// unusedImports reports the imports that no name uses (import.go, step 42.7).
+// No import reaches the checker before importDecl is ported, so there is none to
+// look at.
+func (check *Checker) unusedImports() {
+	if len(check.imports) != 0 {
+		notPorted("Checker.unusedImports (import.go, step 42.7)")
+	}
+}
+
+// declareVectors puts the vector types and functions into the scope of the
+// package simd (vector.go, step 42.7).
+func declareVectors(pkg *Package) {
+	notPorted("declareVectors (vector.go, step 42.7)")
+}

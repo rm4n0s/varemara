@@ -1,0 +1,20 @@
+//vare:link -lm
+//vare:include <math.h>
+//vare:include <math.h>
+//vare:include "local.h"
+package p
+
+//vare:extern M_PI
+var pi float64
+
+//vare:extern
+var EOF int
+
+//vare:extern not-a-name
+var bad int
+
+//vare:extern A B
+var two int
+
+//vare:extern X
+var s string

@@ -1,0 +1,1966 @@
+package types
+
+import (
+	"fmt"
+	"mem"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"vare/ast"
+	"vare/parser"
+	"vare/scanner"
+	"vare/token"
+	"vare/types/internal/constant"
+)
+
+// The tests of the checking of declarations (step 42.5, part B). The Go package's
+// own tests of these files (decl_test, const_test, complex_test, context_test,
+// struct_test and sizes_test) check programs with expressions, which step 42.6 ports:
+// each of them is ported with the files that it needs, and PORT.md has the list. These
+// tests check what part B does without them: the declarations of types, variables,
+// functions and packages, and what the files of part B do that a program of one test
+// reaches without an expression: the constants and the operands, the order of
+// initialization, packed structs and types that hold themselves. Each test makes its
+// memory in an arena that it destroys, and the test framework looks for what the arena does
+// not hold.
+
+// A checked is a package that was checked: the result, the files and the diagnostics.
+type checked struct {
+	res   *Result
+	set   *scanner.Set
+	diags *scanner.Diagnostics
+}
+
+// parseFiles parses the files, each with its name and its source; a syntax error is a
+// failure of the test.
+func parseFiles(t *testing.T, names, srcs []string) ([]*ast.File, *scanner.Set, *scanner.Diagnostics) {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var files []*ast.File
+	for i, src := range srcs {
+		file := set.Add(ptr(context.allocator, scanner.File{Name: names[i], Content: strings.Bytes(src, context.allocator)}))
+		files = appendTo(files, context.allocator, parser.ParseFile(file, diags))
+	}
+	if diags.Len() != 0 {
+		t.Fatalf("the source has a syntax error: %s", diags.List()[0].Msg)
+	}
+	return files, set, diags
+}
+
+// checkFiles parses the files, each with its name and its source, as the files of one
+// package, and checks them. A syntax error is a failure of the test. The memory is the one
+// of the context.
+func checkFiles(t *testing.T, names, srcs []string) checked {
+	return checkWith(t, nil, names, srcs)
+}
+
+// checkConfig is checkFiles for the one file a.vare, with the configuration given.
+func checkConfig(t *testing.T, conf *Config, src string) checked {
+	return checkWith(t, conf, []string{"a.vare"}, []string{src})
+}
+
+// checkWith is checkFiles with a configuration, which may be nil.
+func checkWith(t *testing.T, conf *Config, names, srcs []string) checked {
+	files, set, diags := parseFiles(t, names, srcs)
+	if conf == nil {
+		conf = ptr(context.allocator, Config{})
+	}
+	res := conf.Check(files, set, diags)
+	diags.Sort(set)
+	return checked{res, set, diags}
+}
+
+// golden is the text that tools/internal/dump (the command "dump check") and the file
+// testdata/decls/NAME.want have for a checked package: a line for each name of its
+// scope, with what it is and its type; how many things the checker recorded; a line
+// "---"; the diagnostics; and "exit 0" or "exit 1".
+func (c checked) golden() string {
+	var out strings.Builder
+	context.allocator = context.temp
+	scope := c.res.Pkg.Scope()
+	out.WriteString(fmt.Sprintf("package %s %d names\n", c.res.Pkg.Name(), scope.Len()))
+	for _, name := range scope.Names() {
+		obj := scope.Lookup(name)
+		typ := ""
+		if obj.Type() != nil {
+			typ = TypeString(obj.Type(), nil, context.temp)
+			if _, isType := obj.(*TypeName); isType && obj.Type().Underlying() != obj.Type() {
+				typ = fmt.Sprintf("%s = %s", typ, TypeString(obj.Type().Underlying(), nil, context.temp))
+			}
+		}
+		out.WriteString(fmt.Sprintf("%s\t%s\t%s\n", name, obj.String(context.temp), typ))
+	}
+	info := c.res.Info
+	out.WriteString(fmt.Sprintf("recorded: %d defs, %d uses, %d types, %d scopes, %d initializers\n", len(info.Defs), len(info.Uses), len(info.Types), len(info.Scopes), len(info.InitOrder)))
+	out.WriteString("---\n")
+	out.WriteString(c.messages())
+	if c.diags.Len() == 0 {
+		out.WriteString("exit 0\n")
+	} else {
+		out.WriteString("exit 1\n")
+	}
+	return out.String()
+}
+
+// messages writes the diagnostics as the compiler prints them.
+func (c checked) messages() string {
+	out := strings.NewBuilder(context.temp)
+	if err := c.diags.Print(&out, c.set); err != nil {
+		return "cannot print"
+	}
+	return out.String()
+}
+
+// TestDecls checks the programs of testdata/decls against their golden files, which are
+// what the compiler makes of them (internal/frontcompat.TestTypesDecls writes them with
+// -update-decls and checks that the compiler still does): the diagnostics, line for line,
+// the names of the package with their types, and how many things the checker recorded.
+func TestDecls(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	entries, err := os.ReadDir("testdata/decls")
+	if err != nil || len(entries) < 20 {
+		t.Fatalf("testdata/decls: %d entries, %v", len(entries), err)
+	}
+	programs := 0
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".vare") {
+			continue
+		}
+		programs++
+		t.Run(name, func(t *testing.T) {
+			a := arena(t)
+			defer a.Destroy()
+			context.allocator = a.Allocator()
+			path := strings.Concat(context.temp, "testdata/decls/", name)
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("%s: %v", path, err)
+			}
+			want, err := os.ReadFile(strings.Concat(context.temp, strings.TrimSuffix(path, ".vare"), ".want"))
+			if err != nil {
+				t.Fatalf("no golden file for %s: %v", path, err)
+			}
+			got := checkFiles(t, []string{path}, []string{strings.FromBytes(src, context.temp)}).golden()
+			if got != strings.FromBytes(want, context.temp) {
+				t.Errorf("%s:\n%s\nwant:\n%s", path, got, want)
+			}
+		})
+	}
+	if programs < 10 {
+		t.Errorf("%d programs", programs)
+	}
+}
+
+// TestPackageNames: the files of a package have one name, or that name and the same with
+// _test (SPEC §15); a second file may say what it likes about its own package clause.
+func TestPackageNames(t *testing.T) {
+	tests := []struct {
+		name  string
+		names []string
+		srcs  []string
+		want  string
+	}{
+		{"one name", []string{"a.vare", "b.vare"}, []string{"package p\ntype A int\n", "package p\ntype B int\n"}, ""},
+		{"another name", []string{"a.vare", "b.vare"}, []string{"package p\n", "package q\n"}, "b.vare:1:9: package q; expected package p\n"},
+		{"a test file", []string{"a.vare", "b_test.vare"}, []string{"package p\n", "package q\n"}, "b_test.vare:1:9: package q; expected package p or p_test\n"},
+		{"redeclared in the second file", []string{"a.vare", "b.vare"}, []string{"package p\ntype A int\n", "package p\ntype A string\n"}, "b.vare:2:6: A redeclared in this block (the other declaration is at a.vare:2:6)\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := arena(t)
+			defer a.Destroy()
+			context.allocator = a.Allocator()
+			c := checkFiles(t, tt.names, tt.srcs)
+			if got := c.messages(); got != tt.want {
+				t.Errorf("diagnostics:\n%s\nwant:\n%s", got, tt.want)
+			}
+			if c.res.Pkg.Name() != "p" || len(c.res.Files()) != len(tt.names) {
+				t.Errorf("package %s with %d files", c.res.Pkg.Name(), len(c.res.Files()))
+			}
+		})
+	}
+}
+
+// newChecker makes a checker for the tests that use a function of part B directly.
+func newChecker(pkg *Package) *Checker {
+	return ptr(context.allocator, Checker{
+		conf:     ptr(context.allocator, Config{}),
+		set:      scanner.NewSet(),
+		diags:    scanner.NewDiagnostics(),
+		pkg:      pkg,
+		info:     newInfo(),
+		wordSize: 8,
+		objMap:   make(map[Object]*declInfo, context.allocator),
+		untyped:  make(map[ast.Expr]exprInfo, context.allocator),
+	})
+}
+
+func equalLists(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// messageList returns the diagnostics of a checker, in order, one a string.
+func messageList(check *Checker) []string {
+	var out []string
+	for _, d := range check.diags.List() {
+		out = appendTo(out, context.allocator, strings.Clone(d.Msg, context.allocator))
+	}
+	return out
+}
+
+func lit(kind token.Kind, text string) constant.Value {
+	return constant.MakeFromLiteral(text, kind, 0)
+}
+
+func TestRepresentable(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	check := newChecker(NewPackage("p", "p"))
+	const (
+		ok = convOK
+		tr = convTruncated
+		ov = convOverflow
+		bd = convInvalid
+	)
+	tests := []struct {
+		name string
+		val  constant.Value
+		from BasicKind // the type of the constant
+		to   BasicKind
+		want convError
+		text string // the value that the type holds, when it is not the one given
+	}{
+		{"int8 max", lit(token.Int, "127"), UntypedInt, Int8, ok, "127"},
+		{"int8 over", lit(token.Int, "128"), UntypedInt, Int8, ov, ""},
+		{"int8 min", constant.UnaryOp(token.Sub, lit(token.Int, "128"), 0), UntypedInt, Int8, ok, "-128"},
+		{"int8 under", constant.UnaryOp(token.Sub, lit(token.Int, "129"), 0), UntypedInt, Int8, ov, ""},
+		{"uint8 max", lit(token.Int, "255"), UntypedInt, Uint8, ok, "255"},
+		{"uint8 negative", constant.UnaryOp(token.Sub, lit(token.Int, "1"), 0), UntypedInt, Uint8, ov, ""},
+		{"int32 over", lit(token.Int, "2147483648"), UntypedInt, Int32, ov, ""},
+		{"int64 max", lit(token.Int, "9223372036854775807"), UntypedInt, Int64, ok, "9223372036854775807"},
+		{"int64 over", lit(token.Int, "9223372036854775808"), UntypedInt, Int64, ov, ""},
+		{"uint64 max", lit(token.Int, "18446744073709551615"), UntypedInt, Uint64, ok, "18446744073709551615"},
+		{"uint64 over", lit(token.Int, "18446744073709551616"), UntypedInt, Uint64, ov, ""},
+		{"int is 64 bits", lit(token.Int, "9223372036854775807"), UntypedInt, Int, ok, "9223372036854775807"},
+		{"uintptr is 64 bits", lit(token.Int, "18446744073709551615"), UntypedInt, Uintptr, ok, "18446744073709551615"},
+		{"untyped int is large", lit(token.Int, "123456789012345678901234567890"), UntypedInt, UntypedInt, ok, "123456789012345678901234567890"},
+		{"a rune is an integer", lit(token.Rune, "'a'"), UntypedRune, Int32, ok, "97"},
+		{"a float that is whole", lit(token.Float, "3.0"), UntypedFloat, Int, ok, "3"},
+		{"a float with a fraction", lit(token.Float, "1.5"), UntypedFloat, Int, tr, ""},
+		{"a float for a float", lit(token.Float, "1.5"), UntypedFloat, Float64, ok, "1.5"},
+		{"float32 rounds", lit(token.Float, "0.1"), UntypedFloat, Float32, ok, "0.1"},
+		{"float32 over", lit(token.Float, "1e39"), UntypedFloat, Float32, ov, ""},
+		{"float32 max", lit(token.Float, "3.4e38"), UntypedFloat, Float32, ok, "3.4e+38"},
+		{"float64 over", lit(token.Float, "1e309"), UntypedFloat, Float64, ov, ""},
+		{"float64 max", lit(token.Float, "1.7e308"), UntypedFloat, Float64, ok, "1.7e+308"},
+		{"an int for a float", lit(token.Int, "7"), UntypedInt, Float64, ok, "7"},
+		{"untyped float is exact", lit(token.Float, "1e400"), UntypedFloat, UntypedFloat, ok, "1e+400"},
+		{"uint8 zero", lit(token.Int, "0"), UntypedInt, Uint8, ok, "0"},
+		{"int8 zero", lit(token.Int, "0"), UntypedInt, Int8, ok, "0"},
+		{"an untyped rune", lit(token.Rune, "'a'"), UntypedRune, UntypedRune, ok, "97"},
+		{"an untyped complex", lit(token.Imag, "2i"), UntypedComplex, UntypedComplex, ok, "(0 + 2i)"},
+		{"an untyped complex that is a float too large", constant.BinaryOp(lit(token.Float, "1e309"), token.Add, lit(token.Imag, "0i")), UntypedComplex, Float64, ov, ""},
+		{"an int for a bool", lit(token.Int, "1"), UntypedInt, Bool, bd, ""},
+		{"a complex for a float", lit(token.Imag, "2i"), UntypedComplex, Float64, tr, ""},
+		{"a complex with no imaginary part", constant.BinaryOp(lit(token.Float, "2.5"), token.Add, lit(token.Imag, "0i")), UntypedComplex, Float64, ok, "2.5"},
+		{"a float for a complex", lit(token.Float, "2.5"), UntypedFloat, Complex128, ok, "(2.5 + 0i)"},
+		{"a complex for a complex64", lit(token.Imag, "0.1i"), UntypedComplex, Complex64, ok, "(0 + 0.1i)"},
+		{"complex64 over", lit(token.Imag, "1e39i"), UntypedComplex, Complex64, ov, ""},
+		{"complex128 over", lit(token.Imag, "1e309i"), UntypedComplex, Complex128, ov, ""},
+		{"a string for a string", lit(token.String, `"x"`), UntypedString, String, ok, `"x"`},
+		{"a string for an int", lit(token.String, `"x"`), UntypedString, Int, bd, ""},
+		{"an int for a string", lit(token.Int, "1"), UntypedInt, String, bd, ""},
+		{"a bool for a bool", constant.MakeBool(true), UntypedBool, Bool, ok, "true"},
+		{"a bool for an int", constant.MakeBool(true), UntypedBool, Int, bd, ""},
+		{"an unknown value is anything", constant.MakeUnknown(), UntypedInt, Int8, ok, "unknown"},
+	}
+	for _, tt := range tests {
+		x := &operand{mode: constant_, typ: Typ[tt.from], val: tt.val}
+		v, code := check.representation(x, Typ[tt.to])
+		if code != tt.want {
+			t.Errorf("%s: code %d, want %d", tt.name, code, tt.want)
+			continue
+		}
+		if code == ok {
+			if got := v.String(context.temp); got != tt.text {
+				t.Errorf("%s: value %s, want %s", tt.name, got, tt.text)
+			}
+			// What an integer type holds is an integer, and a float type a float.
+			if k := v.Kind(); isInteger(Typ[tt.to]) && k != constant.Int && k != constant.Unknown || tt.to == Float32 && k != constant.Float || tt.to == Complex64 && k != constant.Complex {
+				t.Errorf("%s: kind %d", tt.name, k)
+			}
+		}
+		// representable says the same, and reports the cause.
+		before := check.diags.Len()
+		y := &operand{mode: constant_, typ: Typ[tt.from], val: tt.val}
+		check.representable(y, Typ[tt.to])
+		if code == ok && y.mode != invalid && y.val.String(context.temp) != tt.text {
+			t.Errorf("%s: representable made the value %s", tt.name, y.val.String(context.temp))
+		}
+		if (y.mode == invalid) != (code != ok) || (check.diags.Len() != before) != (code != ok) {
+			t.Errorf("%s: representable made mode %d and %d diagnostics", tt.name, y.mode, check.diags.Len()-before)
+		}
+	}
+	// A float32 holds 0.1 as 0.100000001490116..., which is not what a float64 holds.
+	f32, _ := check.representation(&operand{mode: constant_, typ: Typ[UntypedFloat], val: lit(token.Float, "0.1")}, Typ[Float32])
+	if constant.Compare(f32, token.Eql, constant.MakeFloat64(0.1)) || !constant.Compare(f32, token.Eql, constant.MakeFloat64(float64(float32(0.1)))) {
+		t.Errorf("float32 does not round: %s", f32.ExactString(context.temp))
+	}
+	// A complex64 holds the parts as float32 holds them.
+	both := constant.BinaryOp(lit(token.Float, "0.1"), token.Add, lit(token.Imag, "0.1i"))
+	c64, _ := check.representation(&operand{mode: constant_, typ: Typ[UntypedComplex], val: both}, Typ[Complex64])
+	round32 := constant.MakeFloat64(float64(float32(0.1)))
+	if re, im := constant.Real(c64), constant.Imag(c64); !constant.Compare(re, token.Eql, round32) || !constant.Compare(im, token.Eql, round32) {
+		t.Errorf("complex64 does not round: %s", c64.ExactString(context.temp))
+	}
+	c128, _ := check.representation(&operand{mode: constant_, typ: Typ[UntypedComplex], val: both}, Typ[Complex128])
+	if re, im := constant.Real(c128), constant.Imag(c128); !constant.Compare(re, token.Eql, constant.MakeFloat64(0.1)) || !constant.Compare(im, token.Eql, constant.MakeFloat64(0.1)) {
+		t.Errorf("complex128 does not round: %s", c128.ExactString(context.temp))
+	}
+	// The messages of the three causes.
+	want := []string{
+		"128 (untyped int constant) overflows int8",
+		"1.5 (untyped float constant) truncated to int",
+		"cannot convert \"x\" (untyped string constant) to type int",
+	}
+	got := messageList(check)
+	var causes []string
+	for _, m := range got {
+		if m == want[0] || m == want[1] || m == want[2] {
+			causes = appendTo(causes, context.allocator, m)
+		}
+	}
+	for _, w := range want {
+		found := false
+		for _, m := range causes {
+			found = found || m == w
+		}
+		if !found {
+			t.Errorf("no diagnostic %q among %q", w, got)
+		}
+	}
+}
+
+func TestOverflow(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	check := newChecker(NewPackage("p", "p"))
+	big := constant.Shift(constant.MakeInt64(1), token.Shl, 600)
+	exact := constant.Shift(constant.MakeInt64(1), token.Shl, 511)
+	tests := []struct {
+		name string
+		x    *operand
+		want string // the diagnostic
+		mode operandMode
+		val  string // the value after the check
+	}{
+		{"a typed constant that fits", &operand{mode: constant_, typ: Typ[Int8], val: constant.MakeInt64(100)}, "", constant_, "100"},
+		{"a typed constant that does not", &operand{mode: constant_, typ: Typ[Int8], val: constant.MakeInt64(200)}, "constant 200 overflows int8", invalid, "200"},
+		{"a float that overflows", &operand{mode: constant_, typ: Typ[Float32], val: lit(token.Float, "1e39")}, "constant 1e+39 overflows float32", invalid, "1e+39"},
+		{"an untyped constant of 511 bits", &operand{mode: constant_, typ: Typ[UntypedInt], val: exact}, "", constant_, exact.String(context.temp)},
+		{"an untyped constant of 601 bits", &operand{mode: constant_, typ: Typ[UntypedInt], val: big}, "constant overflow", constant_, "unknown"},
+		{"a shift of 601 bits", &operand{mode: constant_, typ: Typ[UntypedInt], val: big, expr: ptr(context.allocator, ast.BinaryExpr{Op: token.Shl})}, "constant shift overflow", constant_, "unknown"},
+		{"an addition", &operand{mode: constant_, typ: Typ[UntypedInt], val: big, expr: ptr(context.allocator, ast.BinaryExpr{Op: token.Add})}, "constant addition overflow", constant_, "unknown"},
+		{"a negation", &operand{mode: constant_, typ: Typ[UntypedInt], val: big, expr: ptr(context.allocator, ast.UnaryExpr{Op: token.Sub})}, "constant negation overflow", constant_, "unknown"},
+		{"a complement", &operand{mode: constant_, typ: Typ[UntypedInt], val: big, expr: ptr(context.allocator, ast.UnaryExpr{Op: token.Xor})}, "constant bitwise complement overflow", constant_, "unknown"},
+		{"a product", &operand{mode: constant_, typ: Typ[UntypedInt], val: big, expr: ptr(context.allocator, ast.BinaryExpr{Op: token.Mul})}, "constant multiplication overflow", constant_, "unknown"},
+		{"a difference", &operand{mode: constant_, typ: Typ[UntypedInt], val: big, expr: ptr(context.allocator, ast.BinaryExpr{Op: token.Sub})}, "constant subtraction overflow", constant_, "unknown"},
+		{"an exclusive or", &operand{mode: constant_, typ: Typ[UntypedInt], val: big, expr: ptr(context.allocator, ast.BinaryExpr{Op: token.Xor})}, "constant bitwise XOR overflow", constant_, "unknown"},
+		{"a division", &operand{mode: constant_, typ: Typ[UntypedInt], val: big, expr: ptr(context.allocator, ast.BinaryExpr{Op: token.Quo})}, "constant overflow", constant_, "unknown"},
+		{"an unknown result", &operand{mode: constant_, typ: Typ[UntypedInt], val: constant.MakeUnknown()}, "constant result is not representable", constant_, "unknown"},
+	}
+	for _, tt := range tests {
+		before := check.diags.Len()
+		check.overflow(tt.x, 0)
+		got := ""
+		if check.diags.Len() > before {
+			got = messageList(check)[check.diags.Len()-1]
+		}
+		if got != tt.want || tt.x.mode != tt.mode || tt.x.val.String(context.temp) != tt.val {
+			t.Errorf("%s: diagnostic %q, mode %d, value %s; want %q, %d, %s", tt.name, got, tt.x.mode, tt.x.val.String(context.temp), tt.want, tt.mode, tt.val)
+		}
+	}
+}
+
+// TestOverflowRounds: a typed constant is rounded to its type by the check that it fits.
+func TestOverflowRounds(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	check := newChecker(NewPackage("p", "p"))
+	x := &operand{mode: constant_, typ: Typ[Float32], val: lit(token.Float, "0.1")}
+	check.overflow(x, 0)
+	if x.mode != constant_ || !constant.Compare(x.val, token.Eql, constant.MakeFloat64(float64(float32(0.1)))) {
+		t.Errorf("0.1 as a float32 is %s", x.val.ExactString(context.temp))
+	}
+	y := &operand{mode: constant_, typ: Typ[Int8], val: lit(token.Float, "3.0")}
+	check.overflow(y, 0)
+	if y.val.Kind() != constant.Int {
+		t.Errorf("3.0 as an int8 has the kind %d", y.val.Kind())
+	}
+}
+
+func TestOperandString(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("example.org/p", "p")
+	named := newNamed(p, "T", Typ[Int])
+	check := newChecker(p)
+	ident := func(name string) ast.Expr { return ptr(context.allocator, ast.Ident{Name: name}) }
+	tests := []struct {
+		name string
+		x    *operand
+		want string
+	}{
+		{"nil", &operand{mode: nilvalue, typ: Typ[UntypedNil]}, "nil"},
+		{"invalid", &operand{mode: invalid}, "invalid operand"},
+		{"a mistake", &operand{mode: invalid, expr: ident("x")}, "x (invalid operand)"},
+		{"no value", &operand{mode: novalue, expr: ident("f")}, "f (no value)"},
+		{"a builtin by id", &operand{mode: builtin, id: builtinNew}, "new (built-in)"},
+		{"a builtin by name", &operand{mode: builtin, expr: ident("len")}, "len (built-in)"},
+		{"a type", &operand{mode: typexpr, expr: ident("int"), typ: Typ[Int]}, "int (type)"},
+		{"a type without an expression", &operand{mode: typexpr, typ: named}, "T (type)"},
+		{"a variable", &operand{mode: variable, expr: ident("x"), typ: Typ[Int]}, "x (variable of type int)"},
+		{"a value", &operand{mode: value, expr: ident("f"), typ: named}, "f (value of type T)"},
+		{"a variable of a type that is not valid", &operand{mode: value, expr: ident("f"), typ: Typ[Invalid]}, "f (value with invalid type)"},
+		{"an untyped constant", &operand{mode: constant_, expr: ident("300"), typ: Typ[UntypedInt], val: constant.MakeInt64(300)}, "300 (untyped int constant)"},
+		{"an untyped constant of another text", &operand{mode: constant_, expr: ident("c"), typ: Typ[UntypedFloat], val: constant.MakeFloat64(1.5)}, "c (untyped float constant 1.5)"},
+		{"a typed constant", &operand{mode: constant_, expr: ident("c"), typ: named, val: constant.MakeInt64(5)}, "c (constant 5 of type T)"},
+		{"a constant without an expression", &operand{mode: constant_, typ: Typ[Int], val: constant.MakeInt64(5)}, "5 (constant of type int)"},
+		{"a constant that is its text", &operand{mode: constant_, expr: ident("5"), typ: Typ[Int], val: constant.MakeInt64(5)}, "5 (constant of type int)"},
+	}
+	for _, tt := range tests {
+		if got := check.operandString(tt.x); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	// The package of a type is written before its name, except for the package that is
+	// being checked.
+	x := &operand{mode: value, expr: ident("f"), typ: named}
+	if got := x.String(); got != "f (value of type p.T)" {
+		t.Errorf("String = %q", got)
+	}
+	other := newChecker(NewPackage("example.org/q", "q"))
+	if got := other.operandString(x); got != "f (value of type p.T)" {
+		t.Errorf("operandString of another package = %q", got)
+	}
+	if got := check.operandString(&operand{mode: value, expr: ident("f"), typ: named}); got != "f (value of type T)" {
+		t.Errorf("operandString = %q", got)
+	}
+	if x.Pos() != 0 || (&operand{}).Pos() != scanner.NoPos || (&operand{mode: nilvalue}).isNil() != true {
+		t.Errorf("Pos and isNil are wrong")
+	}
+}
+
+func TestTypeAndValue(t *testing.T) {
+	tests := []struct {
+		mode                                                    operandMode
+		void, typ, builtin, value, nilv, constant_, addressable bool
+	}{
+		{invalid, false, false, false, false, false, false, false},
+		{novalue, true, false, false, false, false, false, false},
+		{builtin, false, false, true, false, false, false, false},
+		{typexpr, false, true, false, false, false, false, false},
+		{constant_, false, false, false, true, false, true, false},
+		{variable, false, false, false, true, false, false, true},
+		{value, false, false, false, true, false, false, false},
+		{nilvalue, false, false, false, true, true, false, false},
+	}
+	for _, tt := range tests {
+		tv := TypeAndValue{mode: tt.mode}
+		got := [...]bool{tv.IsVoid(), tv.IsType(), tv.IsBuiltin(), tv.IsValue(), tv.IsNil(), tv.IsConst(), tv.Addressable()}
+		want := [...]bool{tt.void, tt.typ, tt.builtin, tt.value, tt.nilv, tt.constant_, tt.addressable}
+		if got != want {
+			t.Errorf("mode %s: %v, want %v", operandModeString[tt.mode], got, want)
+		}
+	}
+}
+
+func TestInfo(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	c := checkFiles(t, []string{"p.vare"}, []string{"package p\n\ntype T struct{ a int }\nvar v T\nvar w *T\n"})
+	info := c.res.Info
+	var tid, vid *ast.Ident
+	ast.Inspect(c.res.Files()[0], func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			if id.Name == "T" && tid == nil {
+				tid = id
+			}
+			if id.Name == "v" {
+				vid = id
+			}
+		}
+		return true
+	})
+	tobj, vobj := info.ObjectOf(tid), info.ObjectOf(vid)
+	if tobj == nil || tobj.Name() != "T" || info.Defs[tid] != tobj || info.Uses[tid] != nil {
+		t.Errorf("T is declared as %v", tobj)
+	}
+	if vobj == nil || info.TypeOf(vid) != vobj.Type() || TypeString(vobj.Type(), nil, context.temp) != "p.T" {
+		t.Errorf("v has the type %v", info.TypeOf(vid))
+	}
+	if info.TypeOf(ptr(context.allocator, ast.Ident{Name: "nothing"})) != nil {
+		t.Errorf("an identifier that was not checked has a type")
+	}
+	// The type that a declaration writes is recorded as a type.
+	for e, tv := range info.Types {
+		if id, ok := e.(*ast.Ident); ok && id.Name == "T" && (!tv.IsType() || tv.Type != tobj.Type()) {
+			t.Errorf("the use of T is %v", tv)
+		}
+	}
+	if c.res.Pkg.Scope().Lookup("T") != tobj || c.res.Pkg.Name() != "p" || c.res.Pkg.Path() != "p" {
+		t.Errorf("the package is %s %s", c.res.Pkg.Path(), c.res.Pkg.Name())
+	}
+}
+
+// vari makes a variable of the package with an initial value, as collectObjects makes it,
+// and gives it the declaration d.
+func vari(check *Checker, name string, pos scanner.Pos, d *declInfo) *Var {
+	v := NewVar(pos, check.pkg, name, Typ[Int])
+	check.objMap[v] = d
+	check.objList = appendTo(check.objList, context.allocator, Object(v))
+	return v
+}
+
+func TestInitOrder(t *testing.T) {
+	// Each program is the list of what the objects use: a variable and a function that
+	// the others name; "var a = b + 1" is the variable a that uses b.
+	tests := []struct {
+		name  string
+		src   []string // "name uses name,name", in the order of the source; "func" before the name for a function; "=f" after it for a value shared by several variables
+		want  string   // the order of initialization, "a b c", then the diagnostics after ";"
+		lhs   int      // the number of variables of the initializer that has several
+		known string
+	}{
+		{"in the order of the source", []string{"a", "b", "c"}, "a b c;", 0, ""},
+		{"a variable after what it uses", []string{"a uses b", "b uses c", "c"}, "c b a;", 0, ""},
+		{"through a function", []string{"x uses f", "func f uses y", "y"}, "y x;", 0, ""},
+		{"through two functions", []string{"x uses f", "func f uses g", "func g uses y", "y", "z"}, "y x z;", 0, ""},
+		{"a function that nothing needs", []string{"func f uses a", "a", "b"}, "a b;", 0, ""},
+		{"a diamond", []string{"a uses b,c", "b uses d", "c uses d", "d"}, "d b c a;", 0, ""},
+		{"a cycle of two", []string{"a uses b", "b uses a"}, "a b;initialization cycle for a: a refers to b, b refers to a", 0, ""},
+		{"a variable that uses itself", []string{"a uses a"}, "a;initialization cycle: a refers to itself", 0, ""},
+		{"a cycle through a function", []string{"a uses f", "func f uses a"}, "a;initialization cycle for a: a refers to f, f refers to a", 0, ""},
+		{"a variable that needs a cycle", []string{"a uses b", "b uses c", "c uses b"}, "a b c;initialization cycle for b: b refers to c, c refers to b", 0, ""},
+		{"a variable in two cycles", []string{"a uses c,b", "b uses a", "c uses a"}, "b a c;initialization cycle for b: b refers to a, a refers to b|initialization cycle for a: a refers to b, b refers to a", 0, ""},
+		{"a cycle of three", []string{"a uses b", "b uses c", "c uses a", "d"}, "d a c b;initialization cycle for a: a refers to b, b refers to c, c refers to a", 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := arena(t)
+			defer a.Destroy()
+			context.allocator = a.Allocator()
+			check := newChecker(NewPackage("p", "p"))
+			byName := make(map[string]Object, context.allocator)
+			pos := scanner.Pos(10)
+			for _, line := range tt.src {
+				name, _, _ := strings.Cut(line, " uses ")
+				isFunc := strings.HasPrefix(name, "func ")
+				name = strings.TrimPrefix(name, "func ")
+				d := ptr(context.allocator, declInfo{init: ptr(context.allocator, ast.Ident{Name: name})})
+				if isFunc {
+					f := NewFunc(pos, check.pkg, name, nil)
+					check.objMap[f] = d
+					check.objList = appendTo(check.objList, context.allocator, Object(f))
+					byName[name] = f
+				} else {
+					byName[name] = vari(check, name, pos, d)
+				}
+				pos += 10
+			}
+			for _, line := range tt.src {
+				name, uses, _ := strings.Cut(line, " uses ")
+				name = strings.TrimPrefix(name, "func ")
+				if uses == "" {
+					continue
+				}
+				for _, dep := range strings.Split(uses, ",", context.temp) {
+					check.objMap[byName[name]].addDep(byName[dep])
+				}
+			}
+			check.initOrder()
+			var order []string
+			for _, init := range check.info.InitOrder {
+				if len(init.Lhs) != 1 {
+					t.Errorf("an initializer with %d variables", len(init.Lhs))
+				}
+				order = appendTo(order, context.allocator, init.Lhs[0].name)
+			}
+			got := strings.Join(order, " ", context.temp)
+			want, wantDiag, _ := strings.Cut(tt.want, ";")
+			if got != want {
+				t.Errorf("order %q, want %q", got, want)
+			}
+			diag := strings.Join(messageList(check), "|", context.temp)
+			if diag != wantDiag {
+				t.Errorf("diagnostics %q, want %q", diag, wantDiag)
+			}
+		})
+	}
+}
+
+// TestInitOrderShared: "var a, b = f()" is one initializer for the two variables, and a
+// variable without an initial value is none.
+func TestInitOrderShared(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	check := newChecker(NewPackage("p", "p"))
+	call := ptr(context.allocator, ast.CallExpr{Fun: ptr(context.allocator, ast.Ident{Name: "f"})})
+	lhs := make([]*Var, 2, context.allocator)
+	shared := ptr(context.allocator, declInfo{lhs: lhs, init: call})
+	lhs[0] = vari(check, "a", 10, shared)
+	lhs[1] = vari(check, "b", 20, shared)
+	vari(check, "c", 30, ptr(context.allocator, declInfo{})) // no value
+	d := vari(check, "d", 40, ptr(context.allocator, declInfo{init: call}))
+	check.objMap[d].addDep(lhs[1])
+	check.initOrder()
+	order := check.info.InitOrder
+	if len(order) != 2 || len(order[0].Lhs) != 2 || order[0].Lhs[0] != lhs[0] || order[0].Lhs[1] != lhs[1] || order[0].Rhs != ast.Expr(call) || len(order[1].Lhs) != 1 || order[1].Lhs[0] != d {
+		t.Errorf("the order of initialization is %d initializers", len(order))
+	}
+	if check.diags.Len() != 0 {
+		t.Errorf("%v", messageList(check))
+	}
+}
+
+func TestPackedStruct(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	check := newChecker(p)
+	packed := NewStruct(vars(field(p, "a", Typ[Uint8]), field(p, "b", Typ[Uint32]), field(p, "arr", NewArray(Typ[Uint32], 2)), field(p, "sl", NewSlice(Typ[Uint32]))), nil)
+	packed.packed = true
+	P := newNamed(p, "P", packed)
+	plain := newNamed(p, "Q", NewStruct(vars(field(p, "a", Typ[Uint8]), field(p, "b", Typ[Uint32])), nil))
+	holder := newNamed(p, "H", NewStruct(vars(field(p, "p", P), field(p, "ptr", NewPointer(P))), nil))
+
+	ident := func(name string) *ast.Ident { return ptr(context.allocator, ast.Ident{Name: name}) }
+	sel := func(x ast.Expr, name string, recv Type, field *Var, path ...int) *ast.SelectorExpr {
+		e := ptr(context.allocator, ast.SelectorExpr{X: x, Sel: ident(name)})
+		check.info.Selections[e] = ptr(context.allocator, Selection{recv: recv, obj: field, index: path[len(path)-1], path: path})
+		return e
+	}
+	pa, pb, parr := sel(ident("p"), "a", P, packed.fields[0], 0), sel(ident("p"), "b", P, packed.fields[1], 1), sel(ident("p"), "arr", P, packed.fields[2], 2)
+	qb := sel(ident("q"), "b", plain, plain.Underlying().(*Struct).fields[1], 1)
+	hp := sel(ident("h"), "p", holder, holder.Underlying().(*Struct).fields[0], 0)
+	hpb := sel(hp, "b", P, packed.fields[1], 1)
+	hptr := sel(ident("h"), "ptr", holder, holder.Underlying().(*Struct).fields[1], 1)
+	hptrb := sel(hptr, "b", NewPointer(P), packed.fields[1], 1)
+	index := ptr(context.allocator, ast.IndexExpr{X: parr})
+	check.info.Types[parr] = TypeAndValue{mode: variable, Type: packed.fields[2].typ}
+	check.info.Types[ident("x")] = TypeAndValue{}
+	// An element of a slice lies where the slice points to, and not in the struct.
+	psl := sel(ident("p"), "sl", P, packed.fields[3], 3)
+	elem := ptr(context.allocator, ast.IndexExpr{X: psl})
+	check.info.Types[psl] = TypeAndValue{mode: variable, Type: packed.fields[3].typ}
+	// A field of a struct that a packed struct points to lies behind the pointer.
+	plain2 := newNamed(p, "Plain2", NewStruct(vars(field(p, "b", Typ[Uint32])), nil))
+	viaPtr := NewStruct(vars(field(p, "a", Typ[Uint8]), field(p, "ptr", NewPointer(plain2))), nil)
+	viaPtr.packed = true
+	Pk := newNamed(p, "Pk", viaPtr)
+	pkptr := sel(ident("pk"), "ptr", Pk, viaPtr.fields[1], 1)
+	pkptrb := ptr(context.allocator, ast.SelectorExpr{X: pkptr, Sel: ident("b")})
+	check.info.Selections[pkptrb] = ptr(context.allocator, Selection{recv: NewPointer(plain2), obj: plain2.Underlying().(*Struct).fields[0], path: []int{0}, indirect: true})
+	// The same through an embedded pointer of the packed struct: o.n for o of Outer, which
+	// has the embedded *Inner, which has n.
+	inner := newNamed(p, "Inner", NewStruct(vars(field(p, "n", Typ[Uint32])), nil))
+	outerS := NewStruct(vars(field(p, "a", Typ[Uint8]), field(p, "Inner", NewPointer(inner))), nil)
+	outerS.packed = true
+	Outer := newNamed(p, "Outer", outerS)
+	on := ptr(context.allocator, ast.SelectorExpr{X: ident("o"), Sel: ident("n")})
+	check.info.Selections[on] = ptr(context.allocator, Selection{recv: Outer, obj: inner.Underlying().(*Struct).fields[0], path: []int{1, 0}, indirect: true})
+
+	tests := []struct {
+		name string
+		e    ast.Expr
+		T    Type
+		want string // the owner of the place, or "" when it may have an address
+	}{
+		{"an element of a slice in a packed struct", elem, Typ[Uint32], ""},
+		{"a field behind a pointer of a packed struct", pkptrb, Typ[Uint32], ""},
+		{"the pointer itself", pkptr, NewPointer(plain2), "Pk"},
+		{"a promoted field behind an embedded pointer", on, Typ[Uint32], ""},
+		{"a byte of a packed struct", pa, Typ[Uint8], ""},
+		{"a word of a packed struct", pb, Typ[Uint32], "P"},
+		{"an array of a packed struct", parr, packed.fields[2].typ, "P"},
+		{"an element of that array", index, Typ[Uint32], "P"},
+		{"a word of a plain struct", qb, Typ[Uint32], ""},
+		{"a packed struct in a struct", hpb, Typ[Uint32], "P"},
+		{"a packed struct behind a pointer", hptrb, Typ[Uint32], "P"},
+		{"a name", ident("x"), Typ[Uint32], ""},
+		{"a type that is not valid", pb, Typ[Invalid], ""},
+		{"no type", pb, nil, ""},
+	}
+	for _, tt := range tests {
+		before := check.diags.Len()
+		got := check.packedAddress(tt.e, tt.T, "take the address of")
+		if got != (tt.want != "") {
+			t.Errorf("%s: %v", tt.name, got)
+			continue
+		}
+		if got {
+			msg := messageList(check)[before]
+			want := cat("invalid operation: cannot take the address of ", ExprString(tt.e, context.temp), ": it lies in the packed struct ", tt.want, ", where its address need not be a multiple of ", strconv.Itoa(int(Alignof(tt.T))), "; copy it to a variable first")
+			if msg != want {
+				t.Errorf("%s: %q, want %q", tt.name, msg, want)
+			}
+		} else if check.diags.Len() != before {
+			t.Errorf("%s: a diagnostic", tt.name)
+		}
+	}
+	if owner := check.packedIn(hptrb); owner != Type(P) {
+		t.Errorf("the owner of h.ptr.b is %v", owner)
+	}
+
+	// A method with a pointer receiver of an embedded field: it is given the address of the
+	// field, which lies where its struct puts it.
+	E := newNamed(p, "E", NewStruct(vars(field(p, "n", Typ[Uint32])), nil))
+	packedR := NewStruct(vars(field(p, "a", Typ[Uint8]), field(p, "E", E)), nil)
+	packedR.packed = true
+	R := newNamed(p, "R", packedR)
+	call := ptr(context.allocator, ast.SelectorExpr{X: ident("h"), Sel: ident("M")})
+	method := NewFunc(0, p, "M", nil)
+	if !check.packedPromoted(call, ptr(context.allocator, Selection{recv: R, holder: E, path: []int{1}, method: method}), "M") {
+		t.Errorf("the method of a field of a packed struct is allowed")
+	}
+	want := "invalid operation: cannot call the pointer method M on h.E: it lies in the packed struct R, where its address need not be a multiple of 4; copy it to a variable first"
+	if got := messageList(check)[check.diags.Len()-1]; got != want {
+		t.Errorf("diagnostic %q", got)
+	}
+	// What lies behind a pointer is elsewhere: pp.q.M, where q is a field of the packed
+	// struct PP, and the method is promoted through a pointer that q has.
+	mid := newNamed(p, "Mid", NewStruct(vars(field(p, "E", E)), nil))
+	qT := newNamed(p, "QQ", NewStruct(vars(field(p, "Mid", NewPointer(mid))), nil))
+	ppS := NewStruct(vars(field(p, "a", Typ[Uint8]), field(p, "q", qT)), nil)
+	ppS.packed = true
+	PP := newNamed(p, "PP", ppS)
+	pq := ptr(context.allocator, ast.SelectorExpr{X: ident("pp"), Sel: ident("q")})
+	check.info.Selections[pq] = ptr(context.allocator, Selection{recv: PP, obj: ppS.fields[1], index: 1, path: []int{1}})
+	crossing := ptr(context.allocator, ast.SelectorExpr{X: pq, Sel: ident("M")})
+	if check.packedPromoted(crossing, ptr(context.allocator, Selection{recv: qT, holder: E, path: []int{0, 0}, method: method}), "M") {
+		t.Errorf("the method behind a pointer is refused")
+	}
+	before := check.diags.Len()
+	for name, s := range map[string]*Selection{
+		"a field of a plain struct": {recv: holder, holder: P, path: []int{0}, method: method},
+		"a pointer field":           {recv: R, holder: NewPointer(E), path: []int{1}, method: method},
+		"a byte":                    {recv: R, holder: Typ[Uint8], path: []int{0}, method: method},
+		"a type that is not valid":  {recv: R, holder: Typ[Invalid], path: []int{1}, method: method},
+		"no holder":                 {recv: R, path: []int{1}, method: method},
+	} {
+		if check.packedPromoted(call, s, "M") {
+			t.Errorf("%s: refused", name)
+		}
+	}
+	if check.diags.Len() != before {
+		t.Errorf("a diagnostic for what is allowed")
+	}
+}
+
+// TestStepName: how a route names a function or a method.
+func TestStepName(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	files, _, _ := parseFiles(t, []string{"p.vare"}, []string{`package p
+
+func f() {}
+func (T) a() {}
+func (t *T) b() {}
+func (s Stack[E]) c() {}
+func (s *Stack[E, F]) d() {}
+func (s *(T)) e() {}
+`})
+	var got []string
+	for _, decl := range files[0].Decls {
+		got = appendTo(got, context.allocator, strings.Clone(stepName(decl.(*ast.FuncDecl)), context.allocator))
+	}
+	if want := []string{"f", "T.a", "T.b", "Stack.c", "Stack.d", "T.e"}; !equalLists(got, want) {
+		t.Errorf("step names %q, want %q", got, want)
+	}
+}
+
+func TestValidType(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p, other := NewPackage("p", "p"), NewPackage("q", "q")
+	check := newChecker(p)
+	// type A struct{ b [2]B }; type B struct{ a A }
+	A, B := newNamed(p, "A", nil), newNamed(p, "B", nil)
+	A.rhs = NewStruct(vars(field(p, "b", NewArray(B, 2))), nil)
+	B.rhs = NewStruct(vars(field(p, "a", A)), nil)
+	// type C struct{ c *C; d []C; e map[string]C }
+	C := newNamed(p, "C", nil)
+	C.rhs = NewStruct(vars(field(p, "c", NewPointer(C)), field(p, "d", NewSlice(C)), field(p, "e", NewMap(Typ[String], C))), nil)
+	// type D [3]E; type E [2]D  (an array holds its elements)
+	D, E := newNamed(p, "D", nil), newNamed(p, "E", nil)
+	D.rhs = NewArray(E, 3)
+	E.rhs = NewArray(D, 2)
+	// A type of another package was checked there.
+	F := newNamed(other, "F", nil)
+	F.rhs = NewStruct(vars(field(other, "f", F)), nil)
+
+	if !check.validType(C, nil) || C.valid != typeValid || check.diags.Len() != 0 {
+		t.Errorf("C holds itself only through pointers: %v", messageList(check))
+	}
+	if !check.validType(C, nil) {
+		t.Errorf("C is known to be valid")
+	}
+	if !check.validType(F, nil) || check.diags.Len() != 0 {
+		t.Errorf("a type of another package is not looked at")
+	}
+	if check.validType(A, nil) {
+		t.Errorf("A holds itself through B")
+	}
+	if A.valid != typeInvalid || B.valid != typeInvalid || A.underlying != Type(Typ[Invalid]) {
+		t.Errorf("the types of the cycle are not marked")
+	}
+	if got := messageList(check); len(got) != 1 || got[0] != "invalid recursive type A: A refers to B, B refers to A" {
+		t.Errorf("diagnostics %q", got)
+	}
+	if check.validType(B, nil) {
+		t.Errorf("B is known to be invalid")
+	}
+	if check.diags.Len() != 1 {
+		t.Errorf("the cycle is reported once")
+	}
+	if check.validType(D, nil) || len(messageList(check)) != 2 || messageList(check)[1] != "invalid recursive type D: D refers to E, E refers to D" {
+		t.Errorf("arrays of themselves: %q", messageList(check))
+	}
+	if !check.validType(NewSlice(Typ[Int]), nil) || !check.validType(Typ[Int], nil) {
+		t.Errorf("types without a name are valid")
+	}
+}
+
+// TestCycleError: the messages for a cycle of declarations, starting with the object that
+// comes first in the source.
+func TestCycleError(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	check := newChecker(p)
+	tn := func(name string, pos scanner.Pos) Object { return NewTypeName(pos, p, name, nil) }
+	cn := func(name string, pos scanner.Pos) Object { return NewConst(pos, p, name, nil, constant.MakeInt64(0)) }
+	tests := []struct {
+		name  string
+		cycle []Object
+		want  string
+	}{
+		{"a type of itself", []Object{tn("T", 10)}, "invalid recursive type: T refers to itself"},
+		{"two types", []Object{tn("B", 30), tn("A", 20)}, "invalid recursive type A: A refers to B, B refers to A"},
+		{"three types", []Object{tn("C", 30), tn("A", 10), tn("B", 20)}, "invalid recursive type A: A refers to B, B refers to C, C refers to A"},
+		{"a constant of itself", []Object{cn("c", 10)}, "invalid cycle in declaration: c refers to itself"},
+		{"a constant and a type", []Object{cn("c", 40), tn("T", 20)}, "invalid cycle in declaration of T: T refers to c, c refers to T"},
+	}
+	for _, tt := range tests {
+		before := check.diags.Len()
+		check.cycleError(tt.cycle)
+		if got := messageList(check)[before]; got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	if firstInSrc([]Object{tn("B", 30), tn("A", 20), tn("C", 40)}) != 1 {
+		t.Errorf("firstInSrc")
+	}
+}
+
+// collecting makes a checker that has collected the objects of the source, without
+// resolving them.
+func collecting(t *testing.T, src string) *Checker {
+	files, set, diags := parseFiles(t, []string{"p.vare"}, []string{src})
+	check := newChecker(NewPackage("p", "p"))
+	check.files, check.set, check.diags = files, set, diags
+	check.collectObjects()
+	return check
+}
+
+// TestCollectObjects: collectObjects declares what the files have, in the order of the
+// source, and remembers for each declaration what it needs: a constant that repeats the
+// one before takes its type and its values, and its iota is the index in its group.
+func TestCollectObjects(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	check := collecting(t, `package p
+
+const (
+	a, b = 1, 2
+	c, d
+	e int = iota
+	f
+)
+
+var x, y = g()
+var z, w int
+var u = 1
+
+type T int
+
+func g() {}
+func init() {}
+func (T) m() {}
+`)
+	if got := messageList(check); len(got) != 0 {
+		t.Fatalf("diagnostics: %q", got)
+	}
+	var out []string
+	for _, obj := range check.objList {
+		d := check.objMap[obj]
+		line := cat(obj.Name(), ":")
+		if c, ok := obj.(*Const); ok {
+			line = cat(line, " iota=", c.val.String(context.temp), " inherited=", strconv.FormatBool(d.inherited))
+		}
+		if d.typ != nil {
+			line = cat(line, " type=", ExprString(d.typ, context.temp))
+		}
+		if d.init != nil {
+			line = cat(line, " init=", ExprString(d.init, context.temp))
+		}
+		if d.lhs != nil {
+			line = cat(line, " lhs=", strconv.Itoa(len(d.lhs)))
+		}
+		if d.tdecl != nil {
+			line = cat(line, " type declaration")
+		}
+		if d.fdecl != nil {
+			line = cat(line, " function declaration")
+		}
+		out = appendTo(out, context.allocator, strings.Clone(line, context.allocator))
+	}
+	want := []string{
+		"a: iota=0 inherited=false init=1",
+		"b: iota=0 inherited=false init=2",
+		"c: iota=1 inherited=true init=1",
+		"d: iota=1 inherited=true init=2",
+		"e: iota=2 inherited=false type=int init=iota",
+		"f: iota=3 inherited=true type=int init=iota",
+		"x: init=g() lhs=2",
+		"y: init=g() lhs=2",
+		"z: type=int",
+		"w: type=int",
+		"u: init=1",
+		"T: type declaration",
+		"g: function declaration",
+		"init: function declaration",
+		"m: function declaration",
+	}
+	if !equalLists(out, want) {
+		t.Errorf("objects:\n%s\nwant:\n%s", strings.Join(out, "\n", context.temp), strings.Join(want, "\n", context.temp))
+	}
+	// A method is no name of the package, and init is no name at all.
+	scope := check.pkg.scope
+	if scope.Lookup("m") != nil || scope.Lookup("init") != nil || scope.Lookup("g") == nil || scope.Len() != 13 {
+		t.Errorf("the scope has %d names: %v", scope.Len(), scope.Names(context.temp))
+	}
+	if len(check.methodList) != 1 || check.methodList[0].name != "m" || len(check.pkg.inits) != 1 {
+		t.Errorf("%d methods and %d functions init", len(check.methodList), len(check.pkg.inits))
+	}
+	// The objects of a file are in the scope of the package and its scope is the file's.
+	if d := check.objMap[scope.Lookup("a")]; d.file == nil || d.file.Parent() != scope {
+		t.Errorf("the scope of the file is not inside the scope of the package")
+	}
+}
+
+// TestArity: a declaration has as many values as names, but for the call that has several
+// results.
+func TestArity(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	check := collecting(t, `package p
+
+const a, b = 1
+const c = 1, 2
+const (
+	d, e = 1, 2
+	g
+)
+var h, i, j = 1, 2
+var k, l = 1, 2, 3
+var m, n = f()
+var o int
+var p, q int
+`)
+	want := []string{
+		"missing init expr for b",
+		"extra init expr 2",
+		"extra init expr at p.vare:6:12",
+		"missing init expr for j",
+		"extra init expr 3",
+	}
+	if got := messageList(check); !equalLists(got, want) {
+		t.Errorf("diagnostics:\n%s\nwant:\n%s", strings.Join(got, "\n", context.temp), strings.Join(want, "\n", context.temp))
+	}
+}
+
+// TestInitConstAndVar: what initConst and initVar say before they hand the value to the
+// check of assignments.
+func TestInitConstAndVar(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	check := newChecker(p)
+	ident := func(name string) ast.Expr { return ptr(context.allocator, ast.Ident{Name: name}) }
+
+	// A constant.
+	c := NewConst(1, p, "c", nil, constant.MakeInt64(0))
+	check.initConst(c, &operand{mode: invalid})
+	if c.typ != Type(Typ[Invalid]) {
+		t.Errorf("a constant of a mistake has the type %v", c.typ)
+	}
+	typed := NewConst(1, p, "d", Typ[Int], constant.MakeInt64(0))
+	check.initConst(typed, &operand{mode: invalid})
+	if typed.typ != Type(Typ[Int]) {
+		t.Errorf("a constant with a type keeps it")
+	}
+	check.initConst(NewConst(1, p, "e", nil, nil), &operand{mode: value, expr: ident("f"), typ: Typ[Int]})
+	check.initConst(NewConst(1, p, "e2", Typ[Invalid], nil), &operand{mode: constant_, typ: Typ[Int], val: constant.MakeInt64(1)})
+	check.initConst(NewConst(1, p, "e3", nil, nil), &operand{mode: constant_, typ: Typ[Invalid]})
+	if got := messageList(check); !equalLists(got, []string{"f (value of type int) is not constant"}) {
+		t.Errorf("constants: %q", got)
+	}
+
+	// A variable.
+	before := check.diags.Len()
+	v := NewVar(1, p, "v", nil)
+	check.initVar(v, &operand{mode: invalid}, "variable declaration")
+	if v.typ != Type(Typ[Invalid]) {
+		t.Errorf("a variable of a mistake has the type %v", v.typ)
+	}
+	w := NewVar(1, p, "w", nil)
+	x := &operand{mode: nilvalue, typ: Typ[UntypedNil], expr: ident("nil")}
+	check.initVar(w, x, "variable declaration")
+	if w.typ != Type(Typ[Invalid]) || x.mode != invalid || check.diags.Len() != before+1 || messageList(check)[before] != "use of untyped nil in variable declaration" {
+		t.Errorf("untyped nil: %v %v %q", w.typ, x.mode, messageList(check)[before:])
+	}
+	tag := &operand{mode: value, typ: typeIfaceTag, expr: ident("R.M.T")}
+	check.initVar(NewVar(1, p, "z", nil), tag, "variable declaration")
+	if tag.mode != invalid || !strings.Contains(messageList(check)[check.diags.Len()-1], "R.M.T is no value: the tag of an interface method") {
+		t.Errorf("a tag of an interface method: %q", messageList(check)[check.diags.Len()-1:])
+	}
+	// "err, ok := v.(error)" looks at the error of the interface.
+	sig := NewSignature(nil, nil, nil, false)
+	check.sig = sig
+	assertion := ptr(context.allocator, ast.TypeAssertExpr{X: ident("v"), Type: ident("error")})
+	e := NewVar(1, p, "err", nil)
+	check.initVar(e, &operand{mode: value, typ: Typ[Error], expr: assertion}, "assignment")
+	if e.typ != Type(Typ[Error]) || e.lent != lentAssertion {
+		t.Errorf("the variable of an assertion: %v, lent %v", e.typ, e.lent)
+	}
+	if !asserted(&operand{mode: value, typ: Typ[Error], expr: assertion}) || asserted(&operand{mode: value, typ: Typ[Int], expr: assertion}) || asserted(&operand{mode: value, typ: Typ[Error], expr: ident("v")}) || asserted(&operand{mode: invalid, typ: Typ[Error], expr: assertion}) || asserted(&operand{mode: value, typ: Typ[Error]}) || asserted(&operand{mode: value, typ: Typ[Error], expr: ptr(context.allocator, ast.TypeAssertExpr{X: ident("v")})}) {
+		t.Errorf("asserted")
+	}
+}
+
+// TestCollectParams: the parameters and the results of a function type, with their
+// default values (the check of which waits for the expressions of step 42.6).
+func TestCollectParams(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	files, set, diags := parseFiles(t, []string{"p.vare"}, []string{`package p
+
+func a(x int, y string = "s", z bool = true) (r int = 1) {}
+func b(x int = 1, y string) {}
+func c(x ...int) {}
+func d(x, y int = 1, z int) {}
+func e(a ...int, b int) {}
+func f(a, b ...int) {}
+func g(x int, y, z int = 1) {}
+`})
+	check := newChecker(NewPackage("p", "p"))
+	check.files, check.set, check.diags = files, set, diags
+	check.scope = check.pkg.scope
+	type result struct {
+		params, defaults int
+		variadic         bool
+	}
+	var got []result
+	for _, decl := range files[0].Decls {
+		f := decl.(*ast.FuncDecl)
+		scope := NewScope(nil, 0, 0, "")
+		params, variadic, defaults := check.collectParams(scope, f.Type.Params, true)
+		got = appendTo(got, context.allocator, result{len(params), defaults, variadic})
+		if variadic {
+			if _, isSlice := params[len(params)-1].typ.(*Slice); !isSlice {
+				t.Errorf("%s: the type of a variadic parameter is %v", f.Name.Name, params[len(params)-1].typ)
+			}
+		}
+		for _, par := range params {
+			if scope.Lookup(par.name) != Object(par) {
+				t.Errorf("%s: %s is not in the scope of the function", f.Name.Name, par.name)
+			}
+		}
+		if f.Name.Name == "a" {
+			results, _, rd := check.collectParams(scope, f.Type.Results, false)
+			if len(results) != 1 || rd != 1 || results[0].dflt != nil {
+				t.Errorf("the result of a: %d results, %d defaults", len(results), rd)
+			}
+		}
+	}
+	want := []result{{3, 2, false}, {2, 0, false}, {1, 0, true}, {3, 0, false}, {2, 0, false}, {2, 0, false}, {3, 2, false}}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("function %d: %v, want %v", i, got[i], want[i])
+		}
+	}
+	msgs := messageList(check)
+	wantMsgs := []string{
+		"a result cannot have a default value",
+		"a parameter without a default value follows one with a default value",
+		"a parameter without a default value follows one with a default value",
+		"can only use ... with the last parameter of a function",
+		"can only use ... with the last parameter of a function",
+	}
+	if !equalLists(msgs, wantMsgs) {
+		t.Errorf("diagnostics:\n%s\nwant:\n%s", strings.Join(msgs, "\n", context.temp), strings.Join(wantMsgs, "\n", context.temp))
+	}
+}
+
+// TestDefaultCycles: functions whose default values call each other without the
+// arguments that would stop it.
+func TestDefaultCycles(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	check := newChecker(p)
+	f, g, h, k := NewFunc(10, p, "f", nil), NewFunc(20, p, "g", nil), NewFunc(30, p, "h", nil), NewFunc(40, p, "k", nil)
+	check.defaultFuncs = []*Func{f, g, h, k}
+	check.defaultCalls = make(map[*Func][]*Func, context.allocator)
+	check.defaultCalls[f] = []*Func{g}
+	check.defaultCalls[g] = []*Func{f, h}
+	check.defaultCalls[h] = []*Func{h}
+	check.defaultCalls[k] = []*Func{f}
+	check.defaultCycles()
+	want := []string{
+		"the default values of f need themselves: f -> g -> f",
+		"the default values of h need themselves: h -> h",
+	}
+	if got := messageList(check); !equalLists(got, want) {
+		t.Errorf("diagnostics:\n%s\nwant:\n%s", strings.Join(got, "\n", context.temp), strings.Join(want, "\n", context.temp))
+	}
+}
+
+// TestCallsBranch: a call of something named branch, which Check asks before it checks
+// a body.
+func TestCallsBranch(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	for src, want := range map[string]bool{
+		"package p\nfunc f() { branch() }\n":       true,
+		"package p\nfunc f() { (branch)(1) }\n":    true,
+		"package p\nfunc f() { x.branch() }\n":     false,
+		"package p\nfunc f() { branch }\n":         false,
+		"package p\nfunc f() { f() }\n":            false,
+		"package p\nvar x = func() { branch() }\n": true,
+		"package p\n": false,
+	} {
+		files, _, _ := parseFiles(t, []string{"p.vare"}, []string{src})
+		if got := callsBranch(files); got != want {
+			t.Errorf("callsBranch(%q) = %v", src, got)
+		}
+	}
+}
+
+// TestFuncTags: the tags after cant and after grows are objects of the function that
+// declares them.
+func TestFuncTags(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	c := checkFiles(t, []string{"p.vare"}, []string{"package p\n\nfunc a() int cant X, Y grows Z {}\n\nfunc b() cant {}\n"})
+	fa, fb := c.res.Pkg.Scope().Lookup("a").(*Func), c.res.Pkg.Scope().Lookup("b").(*Func)
+	if len(fa.Tags()) != 2 || fa.Tags()[0].Name() != "X" || fa.Tags()[1].Name() != "Y" || len(fa.Outcomes()) != 1 || fa.Outcomes()[0].Name() != "Z" {
+		t.Fatalf("tags %v, outcomes %v", fa.Tags(), fa.Outcomes())
+	}
+	if x, z := fa.Tags()[0], fa.Outcomes()[0]; x.Owner() != "a" || x.Outcome() || !z.Outcome() || z.Owner() != "a" || x.Lit() != nil || x.String(context.temp) != "tag X" || x.Type() != Type(Typ[Tag]) {
+		t.Errorf("the tags: %q %v %v", x.Owner(), x.Outcome(), z.Outcome())
+	}
+	if sig := fa.Signature(); !sig.Cant() || len(sig.Tags()) != 2 || len(sig.Grows()) != 1 || len(sig.own) != 3 {
+		t.Errorf("the signature of a: %v %v %v", sig.Cant(), sig.Tags(), sig.Grows())
+	}
+	// The parameters only look at an error, and the results are marked.
+	ck := checkFiles(t, []string{"p.vare"}, []string{"package p\n\nfunc f(x int, y error) (r int, err error) {}\n"})
+	sf := ck.res.Pkg.Scope().Lookup("f").(*Func).Signature()
+	if !sf.Params().At(0).Lent() || !sf.Params().At(1).Lent() || sf.Results().At(0).Lent() || !sf.Params().At(0).IsParam() || sf.Params().At(0).IsResult() || !sf.Results().At(0).IsResult() || !sf.Results().At(1).IsResult() {
+		t.Errorf("parameters and results: %v %v", sf.Params().At(0).Lent(), sf.Results().At(0).IsResult())
+	}
+	if sig := fb.Signature(); !sig.Cant() || len(sig.Tags()) != 0 || len(fb.Tags()) != 0 || len(sig.own) != 0 {
+		t.Errorf("the signature of b: %v %v", sig.Cant(), sig.Tags())
+	}
+	// A tag is in the scope of the function, and is used up by nothing here.
+	if got := c.messages(); got != "p.vare:3:19: tag X is declared and never used\np.vare:3:22: tag Y is declared and never used\np.vare:3:30: tag Z is declared and never used\np.vare:3:33: missing return\n" {
+		t.Errorf("diagnostics:\n%s", got)
+	}
+	x := ptr(context.allocator, operand{mode: value, typ: typeIfaceTag})
+	if !ifaceTagOf(x) || ifaceTagOf(&operand{mode: value, typ: Typ[Tag]}) || ifaceTagOf(&operand{mode: invalid, typ: typeIfaceTag}) {
+		t.Errorf("ifaceTagOf")
+	}
+	iface := ptr(context.allocator, Interface{})
+	tags := newChecker(c.res.Pkg).interfaceTags(nil, iface, "M")
+	if len(tags) != 0 {
+		t.Errorf("a method without cant has tags")
+	}
+	// The tags of a method of an interface belong to the interface and the method.
+	ci := checkFiles(t, []string{"p.vare"}, []string{"package p\n\ntype R interface {\n\tRead() int cant EOF, Short\n\tClose()\n}\n"})
+	ri := ci.res.Pkg.Scope().Lookup("R").Type().Underlying().(*Interface)
+	read := ri.methods[0]
+	if len(read.Tags()) != 2 || len(ri.methods[1].Tags()) != 0 {
+		t.Fatalf("tags of Read: %v", read.Tags())
+	}
+	if who, method := read.Tags()[1].Interface(); who != ri || method != "Read" || read.Tags()[0].Owner() != "" {
+		t.Errorf("the tag of an interface method belongs to %v.%s, owner %q", who, method, read.Tags()[0].Owner())
+	}
+	if who, _ := fa.Tags()[0].Interface(); who != nil {
+		t.Errorf("the tag of a function belongs to an interface")
+	}
+}
+
+// TestNoDefaults: a type of a function value has no default values.
+func TestNoDefaults(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	check := newChecker(p)
+	one := NewParam(5, p, "x", Typ[Int])
+	one.dflt = ptr(context.allocator, ast.BasicLit{Kind: token.Int, Value: "1"})
+	two := NewParam(6, p, "y", Typ[Int])
+	sig := NewSignature(nil, NewTuple(context.allocator, one, two), nil, false)
+	sig.defaults = 1
+	check.noDefaults(sig)
+	if one.dflt != nil || sig.defaults != 0 || check.diags.Len() != 1 {
+		t.Errorf("default %v, %d defaults, %d diagnostics", one.dflt, sig.defaults, check.diags.Len())
+	}
+	check.noDefaults(NewSignature(nil, nil, nil, false))
+	if check.diags.Len() != 1 {
+		t.Errorf("a function without parameters has default values")
+	}
+}
+
+// TestUsage: the variables that were declared and never used are reported by the scope
+// of the function, in the order of the source, and a function literal reports its own.
+func TestUsage(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	check := newChecker(p)
+	scope := NewScope(p.scope, 0, 0, "function")
+	scope.isFunc = true
+	block := NewScope(scope, 0, 0, "block")
+	lit := NewScope(block, 0, 0, "literal")
+	lit.isFunc = true
+	used := NewVar(5, p, "used", Typ[Int])
+	used.used = true
+	scope.Insert(NewVar(30, p, "z", Typ[Int]))
+	scope.Insert(used)
+	block.Insert(NewVar(10, p, "b", Typ[Int]))
+	lit.Insert(NewVar(20, p, "inLiteral", Typ[Int]))
+	check.usage(scope)
+	want := []string{"declared and not used: b", "declared and not used: z"}
+	if got := messageList(check); !equalLists(got, want) {
+		t.Errorf("usage: %q", got)
+	}
+	// funcBody does it for the scope of the signature, and asks for a result.
+	sig := NewSignature(nil, nil, NewTuple(context.allocator, NewParam(0, p, "", Typ[Int])), false)
+	sig.scope = NewScope(p.scope, 0, 0, "function")
+	sig.scope.isFunc = true
+	sig.scope.Insert(NewVar(40, p, "unused", Typ[Int]))
+	body := ptr(context.allocator, ast.BlockStmt{Lbrace: 1, Rbrace: 9})
+	before := check.diags.Len()
+	check.funcBody(nil, sig, body)
+	got := messageList(check)[before:]
+	if !equalLists(got, []string{"missing return", "declared and not used: unused"}) {
+		t.Errorf("funcBody: %q", got)
+	}
+	if check.diags.List()[before].Pos != 9 {
+		t.Errorf("missing return at %d", check.diags.List()[before].Pos)
+	}
+}
+
+// TestJoined: a list that joins two keeps the first as it is, whatever room it has.
+func TestJoined(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	buf := [4]int{1, 2, 3, 4}
+	got := joined(context.allocator, buf[:1], []int{9, 8})
+	if len(got) != 3 || got[0] != 1 || got[1] != 9 || got[2] != 8 || buf != [4]int{1, 2, 3, 4} {
+		t.Errorf("joined = %v, the first list is now %v", got, buf)
+	}
+	if got := joined[int](context.allocator, nil, nil); len(got) != 0 {
+		t.Errorf("joined of nothing = %v", got)
+	}
+}
+
+// TestDeclare: what declare does with a name, and with the name "_".
+func TestDeclare(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	check := collecting(t, "package p\n\nvar a, _, _ int\nvar a int\n")
+	scope := check.pkg.scope
+	if scope.Len() != 1 || scope.Lookup("a") == nil || scope.Lookup("_") != nil {
+		t.Errorf("scope: %v", scope.Names(context.temp))
+	}
+	if got := messageList(check); len(got) != 1 || got[0] != "a redeclared in this block (the other declaration is at p.vare:3:5)" {
+		t.Errorf("diagnostics: %q", got)
+	}
+	v := NewVar(1, check.pkg, "w", Typ[Int])
+	id := ptr(context.allocator, ast.Ident{Name: "w"})
+	check.declare(scope, id, v, 77)
+	if v.scopePos() != 77 || scope.Lookup("w") != Object(v) || check.info.Defs[id] != Object(v) {
+		t.Errorf("declare: scope position %d", v.scopePos())
+	}
+	blank := NewVar(2, check.pkg, "_", Typ[Int])
+	bid := ptr(context.allocator, ast.Ident{Name: "_"})
+	check.declare(scope, bid, blank, 88)
+	check.declare(scope, bid, NewVar(3, check.pkg, "_", Typ[Int]), 88)
+	if scope.Lookup("_") != nil || check.info.Defs[bid] == nil || blank.scopePos() == 88 {
+		t.Errorf("a blank name is declared")
+	}
+}
+
+// TestIdent: what an identifier is, for each kind of object that a name can stand for.
+func TestIdent(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	check := newChecker(p)
+	check.scope = NewScope(p.scope, 0, 0, "block")
+	sig := NewSignature(nil, nil, nil, false)
+	exported := NewFunc(0, p, "ex", sig)
+	exported.export = "ex_c"
+	extern := NewVar(0, p, "ev", Typ[Int])
+	extern.extern = "EV"
+	invalidConst := NewConst(0, p, "bad", Typ[Invalid], constant.MakeInt64(0))
+	for _, obj := range []Object{
+		NewConst(0, p, "K", Typ[Int], constant.MakeInt64(5)), invalidConst,
+		NewTypeName(0, p, "T", Typ[Int]), NewTypeName(0, p, "BadT", Typ[Invalid]),
+		NewVar(0, p, "v", Typ[Int]), extern, NewVar(0, p, "unresolved", nil),
+		NewFunc(0, p, "f", sig), exported,
+		ptr(context.allocator, TagName{object: object{name: "tg", typ: Typ[Tag], col: black}}),
+		NewPkgName(0, p, "pk", nil),
+	} {
+		if alt := check.scope.Insert(obj); alt != nil {
+			t.Fatalf("%s is in the scope twice", obj.Name())
+		}
+	}
+	universe := p.scope // its parent is the universe
+	_ = universe
+	tests := []struct {
+		name  string
+		iota  constant.Value
+		want  string
+		diag  string
+		isUse bool
+	}{
+		{"K", nil, "K (constant 5 of type int)", "", true},
+		{"bad", nil, "bad (invalid operand)", "", true},
+		{"T", nil, "T (type)", "", true},
+		{"BadT", nil, "BadT (invalid operand)", "", true},
+		{"v", nil, "v (variable of type int)", "", true},
+		{"ev", nil, "ev (value of type int)", "", true},
+		{"unresolved", nil, "unresolved (invalid operand)", "", true},
+		{"f", nil, "f (value of type func())", "", true},
+		{"ex", nil, "ex (value of type func())", "ex has //vare:export: it is there for C and for assembly, and cannot be called or used as a value here (SPEC §13.2); move what it does into another function, and call that from both", true},
+		{"tg", nil, "tg (value of type tag)", "", true},
+		{"pk", nil, "pk (invalid operand)", "use of package pk without selector", true},
+		{"len", nil, "len (built-in)", "", true},
+		{"nil", nil, "nil", "", true},
+		{"iota", nil, "iota (invalid operand)", "cannot use iota outside constant declaration", true},
+		{"iota", constant.MakeInt64(3), "iota (untyped int constant 3)", "", true},
+		{"missing", nil, "missing (invalid operand)", "undefined: missing", false},
+		{"_", nil, "_ (invalid operand)", "cannot use _ as value", false},
+	}
+	for _, tt := range tests {
+		id := ptr(context.allocator, ast.Ident{Name: tt.name})
+		check.iota = tt.iota
+		before := check.diags.Len()
+		var x operand
+		check.ident(&x, id, false)
+		if got := check.operandString(&x); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+		diag := ""
+		if check.diags.Len() > before {
+			diag = messageList(check)[before]
+		}
+		if diag != tt.diag {
+			t.Errorf("%s: diagnostic %q, want %q", tt.name, diag, tt.diag)
+		}
+		if (check.info.Uses[id] != nil) != tt.isUse {
+			t.Errorf("%s: use recorded: %v", tt.name, check.info.Uses[id] != nil)
+		}
+	}
+	if v := check.scope.Lookup("v").(*Var); !v.used {
+		t.Errorf("a variable that is named is used")
+	}
+	var x operand
+	check.ident(&x, ptr(context.allocator, ast.Ident{Name: "_"}), true)
+	check.ident(&x, ptr(context.allocator, ast.Ident{Name: "missing"}), true)
+	if got := messageList(check); got[len(got)-2] != "cannot use _ as type" {
+		t.Errorf("_ as a type: %q", got[len(got)-2:])
+	}
+	// The use of a package-level variable adds a dependency to the declaration being checked.
+	d := ptr(context.allocator, declInfo{})
+	check.checkContext = checkContext{decl: d, scope: check.scope}
+	pv := NewVar(0, p, "pv", Typ[Int])
+	check.objMap[pv] = ptr(context.allocator, declInfo{})
+	p.scope.Insert(pv)
+	check.ident(&x, ptr(context.allocator, ast.Ident{Name: "pv"}), false)
+	check.ident(&x, ptr(context.allocator, ast.Ident{Name: "v"}), false)
+	if len(d.deps) != 1 || !d.deps[pv] {
+		t.Errorf("dependencies: %d", len(d.deps))
+	}
+	// What is used is a dependency, whatever it is; a package is used by its name.
+	pc, pf := NewConst(0, p, "pc", Typ[Int], constant.MakeInt64(1)), NewFunc(0, p, "pf", sig)
+	check.objMap[pc], check.objMap[pf] = ptr(context.allocator, declInfo{}), ptr(context.allocator, declInfo{})
+	p.scope.Insert(pc)
+	p.scope.Insert(pf)
+	d2 := ptr(context.allocator, declInfo{})
+	check.checkContext = checkContext{decl: d2, scope: check.scope}
+	check.ident(&x, ptr(context.allocator, ast.Ident{Name: "pc"}), false)
+	check.ident(&x, ptr(context.allocator, ast.Ident{Name: "pf"}), false)
+	if len(d2.deps) != 2 || !d2.deps[pc] || !d2.deps[pf] {
+		t.Errorf("dependencies on a constant and a function: %d", len(d2.deps))
+	}
+	if !check.scope.Lookup("pk").(*PkgName).used {
+		t.Errorf("a package is not used by its name")
+	}
+	// In a function a name is visible after its declaration only; check.pos says from where.
+	late := NewVar(0, p, "late", Typ[Int])
+	late.setScopePos(50)
+	check.scope.Insert(late)
+	at := func(pos scanner.Pos) operandMode {
+		var y operand
+		check.ident(&y, ptr(context.allocator, ast.Ident{NamePos: pos, Name: "late"}), false)
+		return y.mode
+	}
+	before := check.diags.Len()
+	if at(10) != invalid || at(60) != variable || check.diags.Len() != before+1 {
+		t.Errorf("the position of a name")
+	}
+	check.pos = 70
+	if at(10) != variable {
+		t.Errorf("check.pos is not looked at")
+	}
+	check.pos = scanner.NoPos
+	// A variable of a function that a function literal uses is a capture of the literal.
+	lit := ptr(context.allocator, ast.FuncLit{})
+	inner := NewScope(check.scope, 0, 0, "literal")
+	inner.isFunc = true
+	check.lits[inner] = lit
+	check.scope = inner
+	check.ident(&x, ptr(context.allocator, ast.Ident{Name: "v"}), false)
+	check.ident(&x, ptr(context.allocator, ast.Ident{Name: "v"}), false)
+	check.ident(&x, ptr(context.allocator, ast.Ident{Name: "pv"}), false)
+	if caps := check.info.Captures[lit]; len(caps) != 1 || caps[0].name != "v" {
+		t.Errorf("the captures of the literal: %v", caps)
+	}
+	// A field is no variable of a function.
+	check.capture(NewField(0, p, "fld", Typ[Int]), nil)
+	if caps := check.info.Captures[lit]; len(caps) != 1 {
+		t.Errorf("a field is captured: %v", caps)
+	}
+}
+
+// TestContextFields: the fields of the context and their types, which come from the
+// packages of the standard library that the check is given.
+func TestContextFields(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	lib := func(path, src string) *Package {
+		return checkWith(t, ptr(context.allocator, Config{Path: path, Std: true}), []string{"a.vare"}, []string{src}).res.Pkg
+	}
+	rt := lib("runtime", "package runtime\ntype Allocator interface{ Alloc() }\n")
+	destiny := lib("destiny", "package destiny\ntype Tree struct{}\n")
+	cancel := lib("cancel", "package cancel\ntype Token struct{}\n")
+	field := func(name string) *ast.SelectorExpr {
+		return ptr(context.allocator, ast.SelectorExpr{X: ptr(context.allocator, ast.ContextExpr{}), Sel: ptr(context.allocator, ast.Ident{Name: name})})
+	}
+	tests := []struct {
+		name  string
+		conf  *Config
+		pkg   *Package
+		field string
+		want  string
+		diag  string
+	}{
+		{"the allocator", &Config{Runtime: rt}, nil, "allocator", "context.allocator (variable of type mem.Allocator)", ""},
+		{"the temporary allocator", &Config{Runtime: rt}, nil, "temp", "context.temp (variable of type mem.Allocator)", ""},
+		{"the allocator in the runtime", &Config{}, rt, "allocator", "context.allocator (variable of type Allocator)", ""},
+		{"the fate", &Config{Imports: map[string]*Package{"destiny": destiny}}, nil, "fate", "context.fate (variable of type *destiny.Tree)", ""},
+		{"the cancel", &Config{Imports: map[string]*Package{"cancel": cancel}}, nil, "cancel", "context.cancel (variable of type *cancel.Token)", ""},
+		{"the fate in destiny", &Config{}, destiny, "fate", "context.fate (variable of type *Tree)", ""},
+		{"no runtime", &Config{}, nil, "allocator", "context.allocator (invalid operand)", "context.allocator needs the package runtime, which this package is checked without"},
+		{"no destiny", &Config{}, nil, "fate", "context.fate (invalid operand)", "context.fate needs the package destiny of the standard library, which this package is checked without"},
+		{"no cancel", &Config{}, nil, "cancel", "context.cancel (invalid operand)", "context.cancel needs the package cancel of the standard library, which this package is checked without"},
+		{"another field", &Config{Runtime: rt}, nil, "stack", "context.stack (invalid operand)", "context has no field stack: its fields are context.allocator, context.temp, context.fate and context.cancel (SPEC §11.1)"},
+	}
+	for _, tt := range tests {
+		pkg := tt.pkg
+		if pkg == nil {
+			pkg = NewPackage("p", "p")
+		}
+		check := newChecker(pkg)
+		check.conf = ptr(context.allocator, *tt.conf)
+		sel := field(tt.field)
+		var x operand
+		check.contextField(&x, sel)
+		x.expr = sel
+		if got := check.operandString(&x); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+		diag := ""
+		if check.diags.Len() > 0 {
+			diag = messageList(check)[0]
+		}
+		if diag != tt.diag {
+			t.Errorf("%s: diagnostic %q, want %q", tt.name, diag, tt.diag)
+		}
+	}
+	// The type of the allocator is resolved when it is asked for, in the runtime itself.
+	runtime := newChecker(NewPackage("runtime", "runtime"))
+	runtime.files, runtime.set, runtime.diags = parseFiles(t, []string{"r.vare"}, []string{"package runtime\ntype Allocator interface{ Alloc() }\n"})
+	runtime.collectObjects()
+	if alloc := runtime.pkg.scope.Lookup("Allocator"); alloc.Type() != nil {
+		t.Fatalf("the allocator is resolved already")
+	}
+	if got := runtime.allocatorType(0, "x"); got == nil || got.String(context.temp) != "mem.Allocator" {
+		t.Errorf("the type of the allocator in the runtime: %v", got)
+	}
+	files, _, _ := parseFiles(t, []string{"p.vare"}, []string{"package p\nvar a = context.allocator\nvar b = (context.temp)\nvar c = x.allocator\nvar d = context\n"})
+	var got []bool
+	for _, spec := range files[0].Decls[0:4] {
+		got = appendTo(got, context.allocator, isContextField(spec.(*ast.GenDecl).Specs[0].(*ast.ValueSpec).Values[0]))
+	}
+	if len(got) != 4 || !got[0] || !got[1] || got[2] || got[3] {
+		t.Errorf("isContextField: %v", got)
+	}
+}
+
+// TestValidCycle: which cycles of declarations are left to the check of the order of
+// initialization or of recursive types, and which are mistakes.
+func TestValidCycle(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	named := func(name string, pos scanner.Pos, alias bool) Object {
+		tn := NewTypeName(pos, p, name, nil)
+		tn.alias = alias
+		return tn
+	}
+	tests := []struct {
+		name string
+		path []Object
+		want string // the diagnostic, or "" for a cycle that is allowed
+	}{
+		{"constants and variables", []Object{NewConst(10, p, "c", nil, nil), NewVar(20, p, "v", nil)}, ""},
+		{"a variable of itself", []Object{NewVar(10, p, "v", nil)}, ""},
+		{"types that are defined", []Object{named("A", 10, false), named("B", 20, false)}, ""},
+		{"a defined type and an alias", []Object{named("A", 10, false), named("B", 20, true)}, ""},
+		{"aliases", []Object{named("A", 10, true), named("B", 20, true)}, "invalid recursive type A: A refers to B, B refers to A"},
+		{"a type and a constant", []Object{named("A", 10, false), NewConst(20, p, "c", nil, nil)}, "invalid cycle in declaration of A: A refers to c, c refers to A"},
+		{"a type and a variable", []Object{NewVar(5, p, "v", nil), named("A", 10, false)}, "invalid cycle in declaration of v: v refers to A, A refers to v"},
+	}
+	for _, tt := range tests {
+		check := newChecker(p)
+		for i, obj := range tt.path {
+			obj.setColor(grey + color(i))
+			check.objPath = appendTo(check.objPath, context.allocator, obj)
+		}
+		got := check.validCycle(tt.path[0]) // the object that is reached again
+		if tt.want == "" {
+			if !got || check.diags.Len() != 0 {
+				t.Errorf("%s: refused: %v", tt.name, messageList(check))
+			}
+			continue
+		}
+		if got || check.diags.Len() != 1 || messageList(check)[0] != tt.want {
+			t.Errorf("%s: %v %q, want %q", tt.name, got, messageList(check), tt.want)
+		}
+	}
+}
+
+// TestErrorf: how a message is made and where it is reported, and the small helpers of
+// the checker.
+func TestErrorf(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	check := collecting(t, "package p\n\nvar x int\n")
+	p := check.pkg
+	ident := func(name string) ast.Expr { return ptr(context.allocator, ast.Ident{Name: name}) }
+
+	args := []any{nil, &operand{mode: variable, expr: ident("x"), typ: Typ[Int]}, ident("f(a)"), Type(Typ[Int]), Object(NewVar(0, p, "v", nil)), constant.MakeInt64(5), 3, "s"}
+	if got := check.sprintf("%s|%s|%s|%s|%s|%s|%d|%s", args...); got != "<nil>|x (variable of type int)|f(a)|int|v|5|3|s" {
+		t.Errorf("sprintf = %q", got)
+	}
+	// Types are written as the package that is checked writes them.
+	named := newNamed(p, "T", Typ[Int])
+	other := newNamed(NewPackage("q", "q"), "U", Typ[Int])
+	if got := check.sprintf("%s %s", Type(named), Type(other)); got != "T q.U" {
+		t.Errorf("sprintf of named types = %q", got)
+	}
+
+	// The position of a mistake is the one that errpos names while it is set.
+	check.errpos = 99
+	check.errorf(5, "at errpos")
+	check.errpos = scanner.NoPos
+	check.errorf(6, "at %d", 6)
+	list := check.diags.List()
+	if len(list) != 2 || list[0].Pos != 99 || list[1].Pos != 6 || list[1].Msg != "at 6" {
+		t.Errorf("diagnostics %v", list)
+	}
+
+	if got := check.posString(0); got != "the universe" {
+		t.Errorf("posString(NoPos) = %q", got)
+	}
+	if got := check.posString(1); got != "p.vare:1:1" {
+		t.Errorf("posString(1) = %q", got)
+	}
+
+	// notExported: a function with //vare:export is not named in a program, but for the
+	// argument of unsafe.FuncAddr.
+	fn := NewFunc(0, p, "ex", nil)
+	fn.export = "ex_c"
+	before := check.diags.Len()
+	check.notExported(fn, 7)
+	check.takesAddr = true
+	check.notExported(fn, 8)
+	check.takesAddr = false
+	check.notExported(NewFunc(0, p, "plain", nil), 9)
+	if check.diags.Len() != before+1 || check.diags.List()[before].Pos != 7 {
+		t.Errorf("notExported made %d diagnostics", check.diags.Len()-before)
+	}
+
+	// skip marks the variables that a piece of the program names as used.
+	v := NewVar(0, p, "v", Typ[Int])
+	check.scope = NewScope(p.scope, 0, 0, "block")
+	check.scope.Insert(v)
+	check.skip(nil)
+	check.skip(ptr(context.allocator, ast.CallExpr{Fun: ident("f"), Args: []ast.Expr{ident("w"), ident("v")}}))
+	if !v.used {
+		t.Errorf("skip did not mark v")
+	}
+	check.notYet(3, "a thing", "6.1")
+	if got := messageList(check); got[len(got)-1] != "a thing: not implemented yet (step 6.1)" {
+		t.Errorf("notYet: %q", got[len(got)-1])
+	}
+
+	// An expression whose type is not final is recorded at the end.
+	e := ident("c")
+	check.rememberUntyped(e, false, constant_, Typ[UntypedInt], constant.MakeInt64(7))
+	check.rememberUntyped(ident("n"), true, value, Typ[UntypedFloat], nil)
+	check.recordUntyped()
+	if tv, ok := check.info.Types[e]; !ok || !tv.IsConst() || tv.Value.String(context.temp) != "7" || tv.Type != Type(Typ[UntypedInt]) || len(check.info.Types) != 2 || check.untyped != nil {
+		t.Errorf("recordUntyped: %v", check.info.Types[e])
+	}
+	check.recordTypeAndValue(ident("bad"), invalid, Typ[Int], nil)
+	check.recordTypeAndValue(ident("v2"), variable, Typ[Int], constant.MakeInt64(1))
+	if len(check.info.Types) != 3 {
+		t.Errorf("an invalid expression is recorded")
+	}
+	for e, tv := range check.info.Types {
+		if id, ok := e.(*ast.Ident); ok && id.Name == "v2" && tv.Value != nil {
+			t.Errorf("a variable has a value")
+		}
+	}
+}
+
+// TestHasNilComparable: which types have nil, and which can be compared.
+func TestHasNilComparable(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	self := newNamed(p, "Self", nil)
+	self.rhs = NewStruct(vars(field(p, "next", NewPointer(self)), field(p, "n", Typ[Int])), nil)
+	bad := NewStruct(vars(field(p, "s", NewSlice(Typ[Int]))), nil)
+	holds := newNamed(p, "Holds", nil)
+	holds.rhs = NewStruct(vars(field(p, "h", holds)), nil)
+	tests := []struct {
+		name       string
+		t          Type
+		nil_, same bool
+	}{
+		{"int", Typ[Int], false, true},
+		{"string", Typ[String], false, true},
+		{"untyped nil", Typ[UntypedNil], false, false},
+		{"error", Typ[Error], true, false},
+		{"place", Typ[Place], true, true},
+		{"unsafe.Pointer", Typ[UnsafePointer], true, true},
+		{"invalid", Typ[Invalid], false, true},
+		{"pointer", NewPointer(Typ[Int]), true, true},
+		{"slice", NewSlice(Typ[Int]), true, false},
+		{"dynamic array", NewDynamic(Typ[Int]), true, false},
+		{"map", NewMap(Typ[String], Typ[Int]), true, false},
+		{"function", NewSignature(nil, nil, nil, false), true, false},
+		{"interface", NewInterface(nil, nil), true, true},
+		{"struct", NewStruct(vars(field(p, "a", Typ[Int])), nil), false, true},
+		{"struct with a slice", bad, false, false},
+		{"array", NewArray(Typ[Int], 3), false, true},
+		{"array of slices", NewArray(NewSlice(Typ[Int]), 3), false, false},
+		{"a type that holds itself through a pointer", self, false, true},
+		{"a named type of a slice", newNamed(p, "S", NewSlice(Typ[Int])), true, false},
+		{"a type that holds itself by value", holds, false, true},
+	}
+	for _, tt := range tests {
+		if got := hasNil(tt.t); got != tt.nil_ {
+			t.Errorf("hasNil(%s) = %v", tt.name, got)
+		}
+		if got := Comparable(tt.t); got != tt.same {
+			t.Errorf("Comparable(%s) = %v", tt.name, got)
+		}
+	}
+}
+
+// TestLookupFunc: the function that a name stands for, without a use being recorded.
+func TestLookupFunc(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	lib := NewPackage("lib", "lib")
+	g := NewFunc(0, lib, "G", nil)
+	lib.scope.Insert(g)
+	p := NewPackage("p", "p")
+	f := NewFunc(0, p, "f", nil)
+	check := newChecker(p)
+	check.scope = NewScope(p.scope, 0, 0, "block")
+	check.scope.Insert(f)
+	check.scope.Insert(NewVar(0, p, "v", Typ[Int]))
+	check.scope.Insert(NewPkgName(0, p, "pk", lib))
+	check.scope.Insert(NewPkgName(0, p, "gone", nil))
+	ident := func(name string) *ast.Ident { return ptr(context.allocator, ast.Ident{Name: name}) }
+	sel := func(pkg, name string) ast.Expr {
+		return ptr(context.allocator, ast.SelectorExpr{X: ident(pkg), Sel: ident(name)})
+	}
+	tests := []struct {
+		name string
+		e    ast.Expr
+		want *Func
+		ok   bool
+	}{
+		{"a function", ident("f"), f, true},
+		{"in parentheses", ptr(context.allocator, ast.ParenExpr{X: ident("f")}), f, true},
+		{"a variable", ident("v"), nil, false},
+		{"nothing", ident("zz"), nil, false},
+		{"of a package", sel("pk", "G"), g, true},
+		{"not in the package", sel("pk", "H"), nil, false},
+		{"a package that could not be loaded", sel("gone", "G"), nil, false},
+		{"not a package", sel("v", "G"), nil, false},
+		{"a call", ptr(context.allocator, ast.CallExpr{Fun: ident("f")}), nil, false},
+	}
+	for _, tt := range tests {
+		got, ok := check.lookupFunc(tt.e)
+		if got != tt.want || ok != tt.ok {
+			t.Errorf("%s: %v %v", tt.name, got, ok)
+		}
+	}
+	if len(check.info.Uses) != 0 {
+		t.Errorf("a use was recorded")
+	}
+	// The name of a generic function in "f[T]" and "pkg.f[T]".
+	if instanceIdent(ident("f")) == nil || instanceIdent(ident("f")).Name != "f" || instanceIdent(sel("pk", "G")).Name != "G" ||
+		instanceIdent(ptr(context.allocator, ast.ParenExpr{X: ident("f")})).Name != "f" || instanceIdent(ptr(context.allocator, ast.CallExpr{Fun: ident("f")})) != nil {
+		t.Errorf("instanceIdent")
+	}
+}
+
+// TestCDirectives: the directives above the package clause that are for the C compiler.
+func TestCDirectives(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	src, err := os.ReadFile("testdata/decls/cdirectives.vare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := checkFiles(t, []string{"c.vare"}, []string{strings.FromBytes(src, context.temp)})
+	links, includes := c.res.Pkg.LinkDirectives(), c.res.Pkg.Includes()
+	if len(links) != 1 || links[0].Args != "-lm" || links[0].Pos != 1 || len(includes) != 2 || includes[0].Args != "<math.h>" || includes[1].Args != "\"local.h\"" {
+		t.Errorf("links %v, includes %v", links, includes)
+	}
+	if pi, eof := c.res.Pkg.Scope().Lookup("pi").(*Var), c.res.Pkg.Scope().Lookup("EOF").(*Var); pi.Extern() != "M_PI" || eof.Extern() != "EOF" {
+		t.Errorf("the C names are %q and %q", pi.Extern(), eof.Extern())
+	}
+	// A variable of C has no value, and the package says where its header is.
+	check := newChecker(NewPackage("p", "p"))
+	v := NewVar(4, check.pkg, "v", Typ[Int])
+	dir := ptr(context.allocator, ast.Directive{Name: "extern", Args: "X"})
+	d := ptr(context.allocator, declInfo{init: ptr(context.allocator, ast.Ident{Name: "x"})})
+	check.externVar(v, d, dir)
+	check.pkg.includes = []CDirective{{1, "<x.h>"}}
+	check.externVar(v, d, dir)
+	check.externVar(v, ptr(context.allocator, declInfo{}), dir)
+	want := []string{
+		"the variable v has //vare:extern, and the package has no //vare:include: its value comes from a C header (SPEC §14.5)",
+		"the //vare:extern variable v has a value: the C header gives it",
+	}
+	if got := messageList(check); !equalLists(got, want) || v.Extern() != "X" {
+		t.Errorf("extern: %q, %q", got, v.Extern())
+	}
+	for text, want := range map[string]bool{"<a.h>": true, "\"a.h\"": true, "<a.h\"": false, "a.h": false, "<>": false, "<a<b>": false, "\"a\\b\"": false, "": false, "<a b.h>": true} {
+		if got := isHeader(text); got != want {
+			t.Errorf("isHeader(%q) = %v", text, got)
+		}
+	}
+	for text, want := range map[string]bool{"abc": true, "_a1": true, "A": true, "1a": false, "a-b": false, "": false, "a b": false} {
+		if got := isCName(text); got != want {
+			t.Errorf("isCName(%q) = %v", text, got)
+		}
+	}
+	for _, tt := range []struct {
+		t    Type
+		want bool
+	}{{Typ[Int], true}, {Typ[Float64], true}, {Typ[UnsafePointer], true}, {NewPointer(Typ[Int]), true}, {Typ[String], false}, {Typ[Complex128], false}, {Typ[Bool], false}, {Typ[UntypedInt], false}, {NewSlice(Typ[Int]), false}, {newNamed(c.res.Pkg, "N", Typ[Int]), true}} {
+		if got := isCValue(tt.t); got != tt.want {
+			t.Errorf("isCValue(%s) = %v", tt.t.String(context.temp), got)
+		}
+	}
+}
+
+// TestDeclarations: constDecl, varDecl and addDeclDep, for what they do before an
+// expression is needed.
+func TestDeclarations(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	check := newChecker(p)
+	check.scope = p.scope
+	ident := func(name string) ast.Expr { return ptr(context.allocator, ast.Ident{Name: name}) }
+
+	// A constant whose type is no type of a constant.
+	c := NewConst(0, p, "c", nil, constant.MakeInt64(4))
+	check.constDecl(c, ptr(context.allocator, ast.SliceType{Elt: ident("int")}), nil, false)
+	if c.typ != Type(Typ[Invalid]) || check.iota != nil || messageList(check)[0] != "invalid constant type []int" {
+		t.Errorf("constant of a slice: %v %v %q", c.typ, check.iota, messageList(check))
+	}
+	// A constant whose type is wrong already says nothing more.
+	d := NewConst(0, p, "d", nil, constant.MakeInt64(1))
+	check.constDecl(d, ident("missing"), nil, false)
+	if d.typ != Type(Typ[Invalid]) || len(messageList(check)) != 2 || messageList(check)[1] != "undefined: missing" {
+		t.Errorf("constant of a missing type: %q", messageList(check))
+	}
+	// A constant with a type and no value has the type and an unknown value.
+	e := NewConst(0, p, "e", nil, constant.MakeInt64(2))
+	check.constDecl(e, ident("int"), nil, false)
+	if e.typ != Type(Typ[Int]) || e.val.Kind() != constant.Unknown {
+		t.Errorf("constant without a value: %v %v", e.typ, e.val)
+	}
+
+	// A variable with no type and no value, which the parser reported.
+	v := NewVar(0, p, "v", nil)
+	check.varDecl(v, nil, nil, nil)
+	w := NewVar(0, p, "w", nil)
+	check.varDecl(w, nil, ident("string"), nil)
+	if v.typ != Type(Typ[Invalid]) || w.typ != Type(Typ[String]) {
+		t.Errorf("variables without a value: %v %v", v.typ, w.typ)
+	}
+
+	// The declaration being checked depends on the package-level objects that it uses.
+	d1 := ptr(context.allocator, declInfo{})
+	check.objMap[v] = d1
+	local := NewVar(0, p, "local", Typ[Int])
+	check.addDeclDep(v) // no declaration is being checked
+	check.checkContext = checkContext{decl: d1}
+	check.addDeclDep(local) // not a package-level object
+	check.addDeclDep(v)
+	check.addDeclDep(v)
+	if len(d1.deps) != 1 || !d1.deps[v] {
+		t.Errorf("dependencies: %v", d1.deps)
+	}
+}
+
+// TestEverythingIsOfTheAllocator: what a check makes is memory of the allocator of the
+// context and of no other: with a counting allocator over an arena in the context, the
+// requests are counted, and the framework finds nothing left that the arena does not hold.
+func TestCheckEverythingIsOfTheAllocator(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	counting := mem.NewFailing(-1, arena.Allocator())
+	context.allocator = counting.Allocator()
+	checkWork(t)
+	if counting.Allocations() < 200 {
+		t.Errorf("only %d requests", counting.Allocations())
+	}
+}
+
+// checkWork is what TestCheckOutOfMemory and TestCheckEverythingIsOfTheAllocator make: the
+// check of a package with every kind of declaration, with and without a mistake.
+func checkWork(t *testing.T) {
+	src, err := os.ReadFile("testdata/decls/declared.vare")
+	if err != nil {
+		t.Fatalf("declared.vare: %v", err)
+	}
+	bad, err := os.ReadFile("testdata/decls/signatures.vare")
+	if err != nil {
+		t.Fatalf("signatures.vare: %v", err)
+	}
+	if c := checkFiles(t, []string{"a.vare"}, []string{strings.FromBytes(src, context.temp)}); c.diags.Len() != 0 {
+		t.Errorf("declared.vare: %s", c.messages())
+	}
+	if c := checkFiles(t, []string{"b.vare"}, []string{strings.FromBytes(bad, context.temp)}); c.diags.Len() < 10 {
+		t.Errorf("signatures.vare: %d diagnostics, want more than 10", c.diags.Len())
+	}
+}
+
+// TestCheckOutOfMemory is the test of the failing allocator (SPEC §27.6) for the check of
+// a package: it does nothing, but for a Go test (internal/e2e.TestTypesOutOfMemory) that
+// starts the tests of this package once for each request that checkWork makes, with the
+// number of the one that is refused in the variable CHECK_OOM. With CHECK_OOM=count the
+// test says how many requests there are ("CHECK_OOM_COUNT=n").
+func TestCheckOutOfMemory(t *testing.T) {
+	value := os.Getenv("CHECK_OOM")
+	if value == "" {
+		return // run by internal/e2e.TestTypesOutOfMemory, which sets CHECK_OOM
+	}
+	after := -1
+	if value != "count" {
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			t.Fatalf("CHECK_OOM is no number: %q", value)
+		}
+		after = n
+	}
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	failing := mem.NewFailing(after, arena.Allocator())
+	context.allocator = failing.Allocator()
+	checkWork(t)
+	if value == "count" {
+		t.Logf("CHECK_OOM_COUNT=%d", failing.Allocations())
+	} else {
+		t.Logf("CHECK_OOM_DONE: no request was refused")
+	}
+}

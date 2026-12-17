@@ -1,0 +1,13 @@
+package p 3 names
+T	type T	p.T = int
+pi	variable pi	float64
+y	variable y	int
+recorded: 4 defs, 3 uses, 3 types, 1 scopes, 0 initializers
+---
+testdata/decls/cdirectives-bad.vare:1:1: //vare:link needs flags for the linker, such as -lm
+testdata/decls/cdirectives-bad.vare:2:1: //vare:include needs one header, <name.h> or "name.h" (found "nothing")
+testdata/decls/cdirectives-bad.vare:3:1: //vare:include needs one header, <name.h> or "name.h" (found "<math.h> <stdio.h>")
+testdata/decls/cdirectives-bad.vare:7:5: the variable pi has //vare:extern, and the package has no //vare:include: its value comes from a C header (SPEC §14.5)
+testdata/decls/cdirectives-bad.vare:10:5: //vare:cpu is for a function or a method
+testdata/decls/cdirectives-bad.vare:13:6: //vare:cpu is for a function or a method
+exit 1

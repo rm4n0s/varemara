@@ -1,0 +1,173 @@
+// Ported to Varemara from internal/types/tag.go of the compiler: step 42.5 part B
+// has the type TagName and the functions that make the tags of a function (newTags,
+// newOutcomes, ownTags, unusedTags, stepName, hasTag), which the check of a
+// declaration calls; the rest of the file is ported in step 42.6.
+
+package types
+
+import (
+	"mem"
+	"strings"
+	"vare/ast"
+)
+
+// Tags (SPEC §6, §9.2). The names after cant in a signature are tags:
+// what the function itself can't do. A tag belongs to the one function
+// that declares it. Inside that function it is used by its name, and
+// outside by the name of the function and its own: f1.AccountIsEmpty,
+// UserRepo.Save.UserAlreadyExists, repo.UserRepo.Save.UserAlreadyExists.
+// It is a value of the type tag.
+
+// A TagName is a tag that a signature declares after cant, or after
+// grows (SPEC §10.1): an outcome.
+type TagName struct {
+	object
+	owner   string       // the function it belongs to, as a route names it: "Save", "UserRepo.Save"; "" for a tag of a function literal
+	lit     *ast.FuncLit // the function literal it belongs to, or nil
+	outcome bool         // it stands after grows: a grow statement uses it, and no fail statement does
+	failed  bool         // a fail statement makes an error with it, or a grow statement grows a leaf with it
+	told    bool         // "declared and never used" was said
+
+	// For a tag of a method of an interface (ifacetag.go): the interface
+	// and the name of the method. Such a tag stands for the tags with
+	// its name of the methods behind the interface.
+	iface  *Interface
+	method string
+}
+
+// Owner returns the function that the tag belongs to, as a route names
+// it (SPEC §8.1): "Save", "UserRepo.Save". It is empty for a tag of a
+// function literal, which Lit returns.
+func (t *TagName) Owner() string { return t.owner }
+
+// Lit returns the function literal that the tag belongs to, or nil.
+func (t *TagName) Lit() *ast.FuncLit { return t.lit }
+
+// Outcome reports whether the tag stands after grows: the tag of a leaf
+// and not of an error (SPEC §10.1).
+func (t *TagName) Outcome() bool { return t.outcome }
+
+// String describes the tag for a message.
+func (t *TagName) String(a mem.Allocator) string { return strings.Concat(a, "tag ", t.name) }
+
+// newTags makes the tags of the cant clause of a function whose name in
+// a route is owner, or of the function literal lit. A name that stands
+// twice was reported with the signature.
+func (check *Checker) newTags(clause *ast.CantClause, pkg *Package, owner string, lit *ast.FuncLit) []*TagName {
+	if clause == nil {
+		return nil
+	}
+	a := context.allocator
+	var tags []*TagName
+	seen := make(map[string]bool, context.temp)
+	for _, id := range clause.Tags {
+		if id.Name == "_" || seen[id.Name] {
+			continue
+		}
+		seen[id.Name] = true
+		t := ptr(a, TagName{object: object{pos: id.Pos(), pkg: pkg, name: id.Name, typ: Typ[Tag], col: black}, owner: owner, lit: lit})
+		tags = appendTo(tags, a, t)
+		check.recordDef(id, t)
+	}
+	return tags
+}
+
+// newOutcomes makes the tags of the grows clause of a function, as
+// newTags makes those of its cant clause, which are tags. One name
+// cannot stand in both lists: inside the function it is one thing.
+func (check *Checker) newOutcomes(clause *ast.GrowsClause, pkg *Package, owner string, lit *ast.FuncLit, tags []*TagName) []*TagName {
+	if clause == nil {
+		return nil
+	}
+	a := context.allocator
+	var outcomes []*TagName
+	seen := make(map[string]bool, context.temp)
+	for _, id := range clause.Tags {
+		if id.Name == "_" || seen[id.Name] {
+			continue
+		}
+		seen[id.Name] = true
+		if hasTag(tags, id.Name) {
+			check.errorf(id.Pos(), "%s is listed after cant and after grows: an error and an outcome of one function have different names", id.Name)
+			continue
+		}
+		t := ptr(a, TagName{object: object{pos: id.Pos(), pkg: pkg, name: id.Name, typ: Typ[Tag], col: black}, owner: owner, lit: lit, outcome: true})
+		outcomes = appendTo(outcomes, a, t)
+		check.recordDef(id, t)
+	}
+	return outcomes
+}
+
+// ownTags gives the function with the signature sig its tags, those
+// after cant and those after grows: inside it each is used by its name,
+// which no parameter and no result may have.
+func (check *Checker) ownTags(sig *Signature, tags, outcomes []*TagName) {
+	if len(outcomes) > 0 {
+		tags = joined(context.allocator, tags, outcomes)
+	}
+	sig.own = tags
+	if sig.scope == nil {
+		return
+	}
+	for _, t := range tags {
+		if alt := sig.scope.Insert(t); alt != nil {
+			what := "a parameter"
+			if sig.results != nil {
+				for _, v := range sig.results.vars {
+					if Object(v) == alt {
+						what = "a result"
+					}
+				}
+			}
+			if _, isType := alt.(*TypeName); isType {
+				what = "a type parameter"
+			}
+			check.errorf(t.pos, "the tag %s has the name of %s (declared at %s)", t.name, what, check.posString(alt.Pos()))
+		}
+	}
+}
+
+// stepName returns the name that a route gives the function or method
+// declared by fdecl (SPEC §8.1): Func, or Type.Method without the star
+// of a pointer receiver and without type parameters.
+// Allocates: the name of a method, in memory of context.temp.
+func stepName(fdecl *ast.FuncDecl) string {
+	name := fdecl.Name.Name
+	if fdecl.Recv == nil || len(fdecl.Recv.List) == 0 || fdecl.Recv.List[0].Type == nil {
+		return name
+	}
+	base := unparenExpr(fdecl.Recv.List[0].Type)
+	if star, ok := base.(*ast.StarExpr); ok {
+		base = unparenExpr(star.X)
+	}
+	if idx, ok := base.(*ast.IndexExpr); ok {
+		base = unparenExpr(idx.X)
+	}
+	if id, ok := base.(*ast.Ident); ok {
+		return cat(id.Name, ".", name)
+	}
+	return name
+}
+
+// unusedTags reports the tags of a function that no fail statement of
+// its body uses, and the outcomes that no grow statement uses: the
+// signature promises what the function never does.
+func (check *Checker) unusedTags(sig *Signature) {
+	for _, t := range sig.own {
+		if !t.failed && !t.told {
+			t.told = true
+			check.errorf(t.pos, "tag %s is declared and never used", t.name)
+		}
+	}
+}
+
+// hasTag reports whether the list has a tag with the name given. (It is in
+// route.go in the compiler, which step 42.6 ports.)
+func hasTag(tags []*TagName, name string) bool {
+	for _, t := range tags {
+		if t.name == name {
+			return true
+		}
+	}
+	return false
+}

@@ -1,0 +1,19 @@
+// A type that holds itself has no size.
+package p
+
+type A struct{ a A }
+type B struct{ c C }
+type C struct{ d B }
+type D struct{ p *D }
+type E []E
+type F F
+type G H
+type H G
+type M map[string]M
+type S struct {
+	next *S
+	list []S
+}
+type AA = AA
+type AB = AC
+type AC = AB

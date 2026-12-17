@@ -1,0 +1,18 @@
+// Ported to Varemara from internal/types/grow.go of the compiler: step 42.5 part B
+// has DestinyPath and fateType, which the check of context.fate needs; the rest of
+// the file is ported in step 42.6.
+
+package types
+
+import "vare/scanner"
+
+// DestinyPath is the import path of the package destiny, which has the
+// type of the tree that context.fate points to.
+const DestinyPath = "destiny"
+
+// fateType returns the type of context.fate: a pointer to the type Tree
+// of the package destiny. It returns nil, after a diagnostic at pos, for
+// a package that was checked without that package.
+func (check *Checker) fateType(pos scanner.Pos) Type {
+	return check.libraryPointer(pos, "context.fate", DestinyPath, "Tree")
+}

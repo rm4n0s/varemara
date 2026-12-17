@@ -1,0 +1,134 @@
+// Ported to Varemara from internal/types/call.go of the compiler: step 42.5 part B
+// has the default values of the parameters of a declaration (paramsOf, noDefaults,
+// defaultValues, defaultCycles), which the check of a signature calls; the rest of
+// the file is ported in step 42.6.
+
+package types
+
+import (
+	"strings"
+	"vare/ast"
+)
+
+// paramsOf returns the parameters of sig, which may have none.
+func paramsOf(sig *Signature) []*Var {
+	if sig.params == nil {
+		return nil
+	}
+	return sig.params.vars
+}
+
+// noDefaults reports the default values in the type of a function value:
+// only a declared function or method has them, because the caller works
+// them out and must know which function it calls (SPEC §6).
+func (check *Checker) noDefaults(sig *Signature) {
+	for _, p := range paramsOf(sig) {
+		if p.dflt != nil {
+			check.errorf(p.dflt.Pos(), "a function type has no default values: only the parameters of a declared function or method have them (SPEC §6)")
+			p.dflt = nil
+		}
+	}
+	sig.defaults = 0
+}
+
+// A defaultCheck is the check of the default values of the parameters of fn.
+type defaultCheck struct {
+	fn    *Func
+	sig   *Signature
+	decl  *declInfo
+	scope *Scope
+}
+
+func (c *defaultCheck) run(check *Checker) {
+	saved := check.checkContext
+	savedFn := check.defaultOf
+	check.checkContext = checkContext{decl: c.decl, scope: c.scope}
+	check.defaultOf = c.fn
+	defer func() {
+		check.checkContext = saved
+		check.defaultOf = savedFn
+	}()
+	checked := make(map[ast.Expr]bool, context.temp) // "a, b int = f()" has one expression for two parameters
+	for _, p := range paramsOf(c.sig) {
+		if p.dflt == nil || checked[p.dflt] {
+			continue
+		}
+		checked[p.dflt] = true
+		var x operand
+		check.exprFor(&x, p.dflt, p.typ) // a route of one step, where a route is declared
+		check.assignment(&x, p.typ, "default value")
+	}
+}
+
+// defaultValues checks the default values of the parameters of the
+// declared function or method fn, whose type is sig (SPEC §6). A default
+// value is an expression of the package: it is checked where the package
+// declares its names, so it sees those and nothing of the function, and
+// it must be a value that the parameter takes. That happens when every
+// declaration has its type, like the body of a function.
+func (check *Checker) defaultValues(fn *Func, sig *Signature) {
+	if sig.defaults == 0 {
+		return
+	}
+	// The scope of the file: the default value sees the names of the
+	// package and of the imports of its file.
+	scope := check.scope
+	for scope.parent != nil && scope.parent != check.pkg.scope && scope.parent != Universe {
+		scope = scope.parent
+	}
+	check.defaultFuncs = appendTo(check.defaultFuncs, context.allocator, fn)
+	check.later(ptr(context.allocator, defaultCheck{fn, sig, check.decl, scope}))
+}
+
+// A defaultWalk is the search for a cycle among the default values: the
+// state of each function (white, grey, black) and the path to the one that
+// is looked at. (Go's visit is a closure that calls itself.)
+type defaultWalk struct {
+	check *Checker
+	state map[*Func]color
+	path  []*Func
+}
+
+// visit goes through the functions that the default values of fn call.
+func (w *defaultWalk) visit(fn *Func) {
+	check := w.check
+	w.state[fn] = grey
+	w.path = appendTo(w.path, context.temp, fn)
+	for _, next := range check.defaultCalls[fn] {
+		switch w.state[next] {
+		case white:
+			w.visit(next)
+		case grey:
+			// The cycle: from next to fn and back to next.
+			start := 0
+			for i, f := range w.path {
+				if f == next {
+					start = i
+				}
+			}
+			var names strings.Builder
+			for _, f := range w.path[start:] {
+				names.WriteString(f.name)
+				names.WriteString(" -> ")
+			}
+			check.errorf(next.pos, "the default values of %s need themselves: %s%s", next.name, names.String(), next.name)
+		}
+	}
+	w.path = w.path[:len(w.path)-1]
+	w.state[fn] = black
+}
+
+// defaultCycles reports the functions whose default values need each
+// other: a default value of f that calls g without an argument that g
+// has a default value for, where that default value calls f in the same
+// way. Every such call would work out the default values of the other
+// without an end.
+func (check *Checker) defaultCycles() {
+	context.allocator = context.temp
+	w := ptr(context.temp, defaultWalk{check: check, state: make(map[*Func]color, context.temp)})
+	for _, fn := range check.defaultFuncs {
+		if w.state[fn] == white {
+			w.visit(fn)
+		}
+	}
+}

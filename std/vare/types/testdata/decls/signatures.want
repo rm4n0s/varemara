@@ -1,0 +1,38 @@
+package p 14 names
+a	function a	func(x int, x string)
+b	function b	func(x int) (x int)
+c	function c	func() (r int, r int)
+d	function d	func(x int, y int)
+e	function e	func(x int, y ...string)
+f	function f	func(a int, b int) cant Bad
+fv	variable fv	func(x int)
+g	function g	func() cant
+h	function h	func() cant A grows A
+i	function i	func() (a int, b string)
+j	function j	func(_ int, _ string) (_ int)
+k	function k	func(a int, rest ...int)
+tp	function tp	func(a int) cant a
+tr	function tr	func() (r int) cant r
+recorded: 41 defs, 20 uses, 21 types, 15 scopes, 0 initializers
+---
+testdata/decls/signatures.vare:4:15: x redeclared in the parameters of this function
+testdata/decls/signatures.vare:5:16: x redeclared in the results of this function
+testdata/decls/signatures.vare:5:34: missing return
+testdata/decls/signatures.vare:6:14: r redeclared in the results of this function
+testdata/decls/signatures.vare:6:34: missing return
+testdata/decls/signatures.vare:7:10: can only use ... with the last parameter of a function
+testdata/decls/signatures.vare:9:23: tag Bad is declared and never used
+testdata/decls/signatures.vare:9:28: Bad is listed twice after cant
+testdata/decls/signatures.vare:10:15: _ is not a tag
+testdata/decls/signatures.vare:11:15: tag A is declared and never used
+testdata/decls/signatures.vare:11:23: A is listed after cant and after grows: an error and an outcome of one function have different names
+testdata/decls/signatures.vare:12:34: missing return
+testdata/decls/signatures.vare:13:34: missing return
+testdata/decls/signatures.vare:14:7: a function with a ... parameter has no default values
+testdata/decls/signatures.vare:16:21: a function type has no default values: only the parameters of a declared function or method have them (SPEC §6)
+testdata/decls/signatures.vare:18:21: tag a is declared and never used
+testdata/decls/signatures.vare:18:21: the tag a has the name of a parameter (declared at testdata/decls/signatures.vare:18:9)
+testdata/decls/signatures.vare:19:24: tag r is declared and never used
+testdata/decls/signatures.vare:19:24: the tag r has the name of a result (declared at testdata/decls/signatures.vare:19:12)
+testdata/decls/signatures.vare:19:27: missing return
+exit 1
