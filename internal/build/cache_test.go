@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
 // cacheProgram writes a module with two packages and returns the directory
@@ -355,5 +358,73 @@ func TestCacheLibraryProgram(t *testing.T) {
 	appErr, ok := errors.FromError(err)
 	if !ok || !appErr.HasRoute("Build->loadFor->Config.LoadProgram->Config.load."+TagNoSourceFiles) {
 		t.Errorf("a program that is not there: %v", err)
+	}
+}
+
+// TestCacheMemSites builds the program of a test with and without the
+// source positions of its memory operations (SPEC §27.2), one after the
+// other and again: each is a build of its own, so that the second kind never
+// finds the entry of the first, and each is served from the cache the second
+// time. The key of every build that has no positions is what it was before
+// them, and the option changes nothing for a build that is no test.
+func TestCacheMemSites(t *testing.T) {
+	nativeOnly(t)
+	cache := t.TempDir()
+	build := func(opts Options) (cached bool, sites int) {
+		t.Helper()
+		opts.Dir, opts.Test, opts.Cache = vtestdata+"8.1-pass", true, cache
+		opts.Output = filepath.Join(t.TempDir(), "tests")
+		res, err := Build(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Diags.Len() > 0 {
+			t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
+		}
+		return res.Cached, res.Sites
+	}
+	steps := []struct {
+		name       string
+		sites      bool
+		wantCached bool
+	}{
+		{"plain, the first time", false, false},
+		{"with positions, the first time: no entry of the plain one", true, false},
+		{"plain again", false, true},
+		{"with positions again", true, true},
+		{"plain a third time", false, true},
+	}
+	for _, s := range steps {
+		cached, sites := build(Options{MemSites: s.sites})
+		if cached != s.wantCached {
+			t.Errorf("%s: from the cache %v, want %v", s.name, cached, s.wantCached)
+		}
+		// A table is only there when the program was made, not served.
+		if !cached && (sites > 0) != s.sites {
+			t.Errorf("%s: the table has %d positions, with positions asked for: %v", s.name, sites, s.sites)
+		}
+	}
+
+	id := "id"
+	test, sites := Options{Test: true}, Options{Test: true, MemSites: true}
+	if entryName(test, "app", id) == entryName(sites, "app", id) {
+		t.Error("the test with positions has the entry of the test without them")
+	}
+	// MemSites is for the program of a test: nothing else changes with it.
+	if entryName(Options{}, "app", id) != entryName(Options{MemSites: true}, "app", id) {
+		t.Error("a build that is no test has another entry with MemSites")
+	}
+	// The key of a build without positions is the one that the compiler made
+	// before there were any, so that the entries of the cache stay.
+	abs, err := filepath.Abs("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := json.Marshal([]any{cacheFormat, id, abs, true, false, false, false, false, cpu.Features(0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entryName(test, "app", id); got != hashOf(old) {
+		t.Errorf("the entry of a test without positions is %s, want %s", got, hashOf(old))
 	}
 }

@@ -1,0 +1,369 @@
+func main_Bag_Free(ctx *Context, b *main_Bag, p ptr) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Bag_Free_step)
+	(*ctx).route = &frame
+	(*b).n = ((*b).n + 1)
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_note(ctx *Context) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_note_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_builtins(ctx *Context, a Interface, n int64) {
+	var frame Frame
+	var p *int64
+	var t ptr
+	var s Slice
+	var t_1 ptr
+	var t_2 Slice
+	var d Dynamic
+	var t_3 Interface
+	var t_4 ptr
+	var t_5 Dynamic
+	var m ptr
+	var t_6 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_builtins_step)
+	(*ctx).route = &frame
+	t = call runtime_alloc(ctx, (*ctx).allocator, 8:uint64, 8:uint64) site 3
+	p = convert(*int64, t)
+	t_1 = call runtime_makeSlice(ctx, (*ctx).allocator, 8:uint64, 8:uint64, n, n) site 4
+	t_2.data = t_1
+	t_2.len = n
+	t_2.cap = n
+	s = t_2
+	t_3 = a
+	t_4 = call runtime_makeSlice(ctx, t_3, 8:uint64, 8:uint64, 2, 4) site 5
+	t_5.data = t_4
+	t_5.len = 2
+	t_5.cap = 4
+	t_5.alloc = t_3
+	d = t_5
+	t_6 = call runtime_mapMake(ctx, convert(ptr, &@maptype_1), a, 0, false) site 6
+	m = t_6
+	call runtime_dealloc(ctx, (*ctx).allocator, convert(ptr, p)) site 7
+	call runtime_dealloc(ctx, (*ctx).allocator, s.data) site 8
+	call runtime_freeDynamic(ctx, convert(ptr, &d)) site 9
+	call runtime_mapFree(ctx, m) site 10
+	m = nil
+	call runtime_freeAll(ctx, a) site 11
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_oneLine(ctx *Context, a Interface) {
+	var frame Frame
+	var p *int64
+	var q *int64
+	var t ptr
+	var t_1 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_oneLine_step)
+	(*ctx).route = &frame
+	t = call runtime_alloc(ctx, (*ctx).allocator, 8:uint64, 8:uint64) site 12
+	t_1 = call runtime_alloc(ctx, a, 8:uint64, 8:uint64) site 13
+	p = convert(*int64, t)
+	q = convert(*int64, t_1)
+	call runtime_dealloc(ctx, (*ctx).allocator, convert(ptr, p)) site 14
+	call runtime_dealloc(ctx, a, convert(ptr, q)) site 15
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_direct(ctx *Context, a Interface, b *main_Bag) {
+	var frame Frame
+	var p ptr
+	var t ptr
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 ptr
+	var t_4 ptr
+	var t_5 ptr
+	var t_6 ptr
+	var t_7 ptr
+	var t_8 ptr
+	var t_9 ptr
+	var t_10 ptr
+	var t_11 ptr
+	var t_12 ptr
+	var t_13 ptr
+	var t_14 ptr
+	var t_15 ptr
+	var t_16 ptr
+	var t_17 ptr
+	var t_18 ptr
+	var t_19 ptr
+	var t_20 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_direct_step)
+	(*ctx).route = &frame
+	t = a.tab
+	t_1 = a.data
+	if (t == nil) {
+		panic NilInterface()
+	}
+	t_2 = *convert(*ptr, (convert(*uint8, t) +ptr 16))
+	t_3 = call convert(func(*Context, ptr, uint64, uint64) ptr, t_2)(ctx, t_1, 8:uint64, 8:uint64) site 16
+	p = t_3
+	t_4 = a.tab
+	t_5 = a.data
+	if (t_4 == nil) {
+		panic NilInterface()
+	}
+	t_6 = *convert(*ptr, (convert(*uint8, t_4) +ptr 40))
+	t_7 = call convert(func(*Context, ptr, ptr, uint64, uint64, uint64) ptr, t_6)(ctx, t_5, p, 8:uint64, 64:uint64, 8:uint64) site 17
+	p = t_7
+	t_8 = a.tab
+	t_9 = a.data
+	if (t_8 == nil) {
+		panic NilInterface()
+	}
+	t_10 = *convert(*ptr, (convert(*uint8, t_8) +ptr 24))
+	t_11 = a.tab
+	t_12 = a.data
+	if (t_11 == nil) {
+		panic NilInterface()
+	}
+	t_13 = *convert(*ptr, (convert(*uint8, t_11) +ptr 16))
+	t_14 = call convert(func(*Context, ptr, uint64, uint64) ptr, t_13)(ctx, t_12, 16:uint64, 8:uint64) site 19
+	call convert(func(*Context, ptr, ptr), t_10)(ctx, t_9, t_14) site 18
+	t_15 = a.tab
+	t_16 = a.data
+	if (t_15 == nil) {
+		panic NilInterface()
+	}
+	t_17 = *convert(*ptr, (convert(*uint8, t_15) +ptr 24))
+	call convert(func(*Context, ptr, ptr), t_17)(ctx, t_16, p) site 20
+	call main_Bag_Free(ctx, b, nil)
+	t_18 = a.tab
+	t_19 = a.data
+	if (t_18 == nil) {
+		panic NilInterface()
+	}
+	t_20 = *convert(*ptr, (convert(*uint8, t_18) +ptr 32))
+	call convert(func(*Context, ptr), t_20)(ctx, t_19) site 21
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_nested(ctx *Context, a Interface) {
+	var frame Frame
+	var t ptr
+	var t_1 Slice
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_nested_step)
+	(*ctx).route = &frame
+	t = call runtime_makeSlice(ctx, a, 1:uint64, 1:uint64, 4, 4) site 23
+	t_1.data = t
+	t_1.len = 4
+	t_1.cap = 4
+	call runtime_dealloc(ctx, a, t_1.data) site 22
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_fails(ctx *Context, n int64) ptr {
+	var frame Frame
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_fails_step)
+	(*ctx).route = &frame
+	if (n > 2) {
+		t = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_fails_fail_1)), nil, 0)
+		(*ctx).route = frame.parent
+		return t
+	}
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_exits(ctx *Context, a Interface, n int64) ptr {
+	var frame Frame
+	var p *int64
+	var t ptr
+	var t_1 *int64
+	var t_2 Interface
+	var q ptr
+	var t_3 ptr
+	var t_4 ptr
+	var t_5 ptr
+	var t_6 ptr
+	var t_7 ptr
+	var t_8 ptr
+	var t_9 ptr
+	var t_10 ptr
+	var err ptr
+	var t_11 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_exits_step)
+	(*ctx).route = &frame
+	t = call runtime_alloc(ctx, a, 8:uint64, 8:uint64) site 24
+	p = convert(*int64, t)
+	t_1 = p
+	t_2 = a
+	t_3 = a.tab
+	t_4 = a.data
+	if (t_3 == nil) {
+		panic NilInterface()
+	}
+	t_5 = *convert(*ptr, (convert(*uint8, t_3) +ptr 16))
+	t_6 = call convert(func(*Context, ptr, uint64, uint64) ptr, t_5)(ctx, t_4, 8:uint64, 8:uint64) site 25
+	q = t_6
+	t_7 = a.tab
+	t_8 = a.data
+	if (t_7 == nil) {
+		panic NilInterface()
+	}
+	t_9 = *convert(*ptr, (convert(*uint8, t_7) +ptr 24))
+	t_10 = q
+	err = call main_fails(ctx, n)
+	if (err != nil) {
+		call convert(func(*Context, ptr, ptr), t_9)(ctx, t_8, t_10) site 26
+		call runtime_dealloc(ctx, t_2, convert(ptr, t_1)) site 27
+		(*ctx).route = frame.parent
+		return err
+	}
+	call main_note(ctx)
+	if (n == 1) {
+		call convert(func(*Context, ptr, ptr), t_9)(ctx, t_8, t_10) site 26
+		call runtime_dealloc(ctx, t_2, convert(ptr, t_1)) site 27
+		(*ctx).route = frame.parent
+		return nil
+	}
+	t_11 = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_exits_fail_1)), nil, 0)
+	call convert(func(*Context, ptr, ptr), t_9)(ctx, t_8, t_10) site 26
+	call runtime_dealloc(ctx, t_2, convert(ptr, t_1)) site 27
+	(*ctx).route = frame.parent
+	return t_11
+}
+
+func main_kept(ctx *Context, early bool) int64 {
+	var frame Frame
+	var err ptr
+	var err_1 ptr
+	var t String
+	var t_1 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_kept_step)
+	(*ctx).route = &frame
+	err_1 = call main_fails(ctx, 3)
+	err = err_1
+	if early {
+		if (err != nil) {
+			call runtime_freeError(ctx, err) site 28
+			err = nil
+		}
+		(*ctx).route = frame.parent
+		return 1
+	}
+	t = call runtime_errMessage(ctx, err)
+	t_1 = t.len
+	if (err != nil) {
+		call runtime_freeError(ctx, err) site 28
+		err = nil
+	}
+	(*ctx).route = frame.parent
+	return t_1
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var a Interface
+	var t Interface
+	var lit main_Bag
+	var hidden main_Bag
+	var err ptr
+	var t_1 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	t = call mem_Heap(ctx)
+	a = t
+	call main_builtins(ctx, a, 3)
+	call main_oneLine(ctx, a)
+	lit = zero(main_Bag)
+	hidden = lit
+	call main_direct(ctx, a, &hidden)
+	call main_nested(ctx, a)
+	err = call main_exits(ctx, a, 1)
+	if (err != nil) {
+		call runtime_freeError(ctx, err) site 2
+	}
+	t_1 = call main_kept(ctx, true)
+	call main_explicit(ctx)
+	call main_literals(ctx)
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_explicit(ctx *Context) {
+	var frame Frame
+	var err ptr
+	var err_1 ptr
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_explicit_step)
+	(*ctx).route = &frame
+	err_1 = call main_fails(ctx, 3)
+	err = err_1
+	t = err
+	err = nil
+	if (t != nil) {
+		call runtime_freeError(ctx, t) site 29
+	}
+	if (err != nil) {
+		call runtime_freeError(ctx, err) site 30
+		err = nil
+	}
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_literals(ctx *Context) {
+	var frame Frame
+	var m ptr
+	var map ptr
+	var t ptr
+	var key int64
+	var t_1 int64
+	var t_2 ptr
+	var d Dynamic
+	var t_3 Interface
+	var t_4 ptr
+	var t_5 Dynamic
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_literals_step)
+	(*ctx).route = &frame
+	t = call runtime_mapMake(ctx, convert(ptr, &@maptype_1), (*ctx).allocator, 1, false) site 31
+	map = t
+	key = 0
+	key = 1
+	t_1 = 0
+	t_1 = 2
+	t_2 = call runtime_mapSet(ctx, convert(ptr, &@maptype_1), convert(ptr, &map), convert(ptr, &key))
+	*convert(*int64, t_2) = t_1
+	m = map
+	t_3 = (*ctx).allocator
+	t_4 = call runtime_makeSlice(ctx, t_3, 8:uint64, 8:uint64, 2, 2) site 32
+	(*convert(*[2]int64, t_4))[0] = 1
+	(*convert(*[2]int64, t_4))[1] = 2
+	t_5.data = t_4
+	t_5.len = 2
+	t_5.cap = 2
+	t_5.alloc = t_3
+	d = t_5
+	call runtime_mapFree(ctx, m) site 33
+	m = nil
+	call runtime_freeDynamic(ctx, convert(ptr, &d)) site 34
+	(*ctx).route = frame.parent
+	return
+}
+

@@ -263,3 +263,37 @@ func TestMemHistoryProgramChecks(t *testing.T) {
 		}
 	})
 }
+
+// TestMemSites: only a test that keeps a history is built with the source
+// positions of its memory operations (SPEC §27.2): a count above 0 asks for
+// them, and no flag, 0, and a mistake of the count do not.
+func TestMemSites(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want bool
+	}{
+		{"no flag", []string{"test", "-run", "x"}, false},
+		{"0 turns it off", []string{"test", "-mem-history", "0"}, false},
+		{"1", []string{"test", "-mem-history", "1"}, true},
+		{"16 with other flags", []string{"test", "-v", "-mem-history=16", "-run", "TestX", "dir"}, true},
+		{"2147483647", []string{"test", "-mem-history", "2147483647"}, true},
+		{"not a count", []string{"test", "-mem-history", "x"}, false},
+		{"with -no-leak-check", []string{"test", "-mem-history", "4", "-no-leak-check"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, fs, err := buildFlags("test", tt.args[1:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			// What cmdTest does: the arguments of the program, and from them
+			// whether the build has the positions. A count that is no count
+			// is a mistake of the command before any build.
+			history, err := memHistoryArgs(fs)
+			if got := err == nil && memSites(history); got != tt.want {
+				t.Errorf("memSites = %v (error %v), want %v", got, err, tt.want)
+			}
+		})
+	}
+}

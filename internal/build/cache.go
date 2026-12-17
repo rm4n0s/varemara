@@ -246,7 +246,14 @@ func entryName(opts Options, path, id string) string {
 	if opts.Library {
 		abs = StdModule + ":" + path // no directory has this path
 	}
-	key, err := json.Marshal([]any{cacheFormat, id, abs, opts.Test, opts.Loader.Bench, opts.NoBoundsCheck, opts.NoFate, opts.NoSIMD, opts.CPU})
+	parts := []any{cacheFormat, id, abs, opts.Test, opts.Loader.Bench, opts.NoBoundsCheck, opts.NoFate, opts.NoSIMD, opts.CPU}
+	if opts.Test && opts.MemSites {
+		// The program of a test that keeps a history has the positions of
+		// its memory operations (SPEC §27.2): it is another program. The key
+		// of every other build is what it was.
+		parts = append(parts, "mem-sites")
+	}
+	key, err := json.Marshal(parts)
 	if err != nil {
 		return ""
 	}

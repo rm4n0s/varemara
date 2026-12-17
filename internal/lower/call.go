@@ -12,13 +12,14 @@ import (
 // result, which is in a temporary.
 func (l *lowerer) callRuntime(fn *Func, args ...Expr) Expr {
 	all := append([]Expr{&Load{X: &LocalRef{Local: l.ctx}}}, args...)
+	site := l.memorySite(fn)
 	if fn.Result == nil {
-		l.emit(&CallStmt{At: l.pos, Fn: &FuncAddr{Fn: fn}, Args: all})
+		l.emit(&CallStmt{At: l.pos, Fn: &FuncAddr{Fn: fn}, Args: all, Site: site})
 		return nil
 	}
 	result := l.newLocal("t", fn.Result)
 	result.Temp = true
-	l.emit(&CallStmt{At: l.pos, Dst: &LocalRef{Local: result}, Fn: &FuncAddr{Fn: fn}, Args: all})
+	l.emit(&CallStmt{At: l.pos, Dst: &LocalRef{Local: result}, Fn: &FuncAddr{Fn: fn}, Args: all, Site: site})
 	return &Load{X: &LocalRef{Local: result}}
 }
 
@@ -55,9 +56,11 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	// the others.
 	var recv, callee Expr
 	extern := false
+	site := NoSite // of a call of a method of an allocator
 	if sel, ok := unparen(e.Fun).(*ast.SelectorExpr); ok {
 		if s := l.info.Selections[sel]; s != nil && s.Method() != nil && !s.MethodExpr() {
 			obj = s.Method()
+			site = l.allocatorCallSite(e, sel, s)
 			if iface, ok := s.Holder().Underlying().(*types.Interface); ok {
 				// A method of an interface: the function comes from
 				// the Itab of the value, or of the embedded field that
@@ -101,7 +104,7 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	}
 	args = append(args, l.arguments(e, sig)...)
 
-	call := &CallStmt{At: l.pos, Fn: callee, Args: args}
+	call := &CallStmt{At: l.pos, Fn: callee, Args: args, Site: site}
 	var results []Expr
 	returned, through := l.resultShape(sig)
 	if extern && sig.Results().Len() == 1 {

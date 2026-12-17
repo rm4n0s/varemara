@@ -68,6 +68,7 @@ type Options struct {
 	NoFate        bool         // -no-fate: the program is built without its grow statements (SPEC §10.4)
 	Library       bool         // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool         // the program of "varemara test": the package of Dir with its tests (LoadTest)
+	MemSites      bool         // with Test, and -mem-history N above 0: every memory operation of the program carries its source position (SPEC §27.2, lower.Options.Sites)
 	Cache         string       // the directory of the cache (UserCache, LocalCache), or "" to build without one
 	Timings       *Timings     // measures the stages (-timings), or nil
 	Loader        Config       // where the packages come from
@@ -81,6 +82,12 @@ type Result struct {
 	// Cached says that the program is the one that an earlier build with
 	// the same inputs wrote: nothing was read into Set.
 	Cached bool
+
+	// Sites is the number of source positions that the lowered program has
+	// in its table (lower.Program.Sites, SPEC §27.2): 0 for a program that
+	// has none, which is every program but the one of a test with
+	// MemSites, and for one that came from the cache.
+	Sites int
 }
 
 // Build makes a program of the package main at opts.Dir, or with
@@ -181,6 +188,7 @@ func Build(opts Options) (*Result, error) {
 	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD, opts.CPU.All(), runtime.GOARCH
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
+		lowerOpts.Sites = opts.MemSites
 	}
 	prog, err := lower.Lower(lowered, res.Set, res.Diags, lowerOpts)
 	if err != nil {
@@ -189,6 +197,7 @@ func Build(opts Options) (*Result, error) {
 	if res.Diags.Len() > 0 {
 		return res, nil
 	}
+	res.Sites = len(prog.Sites)
 
 	checkCalled(pkgs, prog, res)
 	if freestanding {

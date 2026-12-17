@@ -338,6 +338,7 @@ func (l *lowerer) freeMap(e *ast.CallExpr) {
 // for, into a map with room for all of them, from the allocator of the
 // context. An empty literal is a nil map.
 func (l *lowerer) mapLit(e *ast.CompositeLit, mt *types.Map) Expr {
+	defer l.atSite(e)() // the memory of the literal is the literal's operation (site.go)
 	if len(e.Elts) == 0 {
 		return zero(RawPtr)
 	}
@@ -370,6 +371,7 @@ func (l *lowerer) mapLit(e *ast.CompositeLit, mt *types.Map) Expr {
 // the memory of its elements, from the allocator of the context, which
 // it holds from then on. An empty literal is the zero value.
 func (l *lowerer) dynamicLit(e *ast.CompositeLit) Expr {
+	defer l.atSite(e)() // the memory of the literal is the literal's operation (site.go)
 	arr := l.info.SliceLits[e]
 	if arr == nil {
 		l.bug(e.Pos(), e)

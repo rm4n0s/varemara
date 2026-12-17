@@ -37,6 +37,50 @@ type Program struct {
 	// the index of its own, and the C backend writes one function for
 	// each. Empty in a program that does not reach runtime.CallFunc.
 	CallShapes []*FuncPtr
+
+	// Sites is the table of the source positions of the memory operations
+	// (SPEC §27.2), made only when Options.Sites is set, for the program of
+	// a test that keeps a history: nil otherwise. The entry with the index
+	// i has the number i+1, which is what Site of a CallStmt holds. The
+	// first entry is the position that is unavailable (SiteUnavailable), so
+	// a program with a table has at least that one. Each position is there
+	// once.
+	Sites []SitePos
+}
+
+// The values of CallStmt.Site (SPEC §27.2). A number above SiteUnavailable
+// is the number of an entry of Program.Sites, and is the position of one
+// memory operation of the source.
+const (
+	// NoSite is the call that carries no site: it is no memory operation of
+	// the source, or the program has no table of sites, or the operation
+	// is a helper of the runtime or of a package without steps, which has
+	// no source operation of its own and works for the one that called it.
+	NoSite = 0
+
+	// SiteUnavailable is a memory operation of the source whose position
+	// is not known: code that the compiler writes, with no position.
+	SiteUnavailable = 1
+)
+
+// A SitePos is where a memory operation stands in the source, as a
+// diagnostic names a position: the file as the program names it in a trace
+// (Options.Files), the line and the column, both from 1. The position that
+// is unavailable has no file and the line 0.
+type SitePos struct {
+	File string
+	Line int
+	Col  int
+}
+
+// SiteAt returns the position that the number id of a site stands for, and
+// false for NoSite and for a number that the table does not have. The
+// position of SiteUnavailable is returned, with true, as the zero SitePos.
+func (p *Program) SiteAt(id int) (SitePos, bool) {
+	if id < SiteUnavailable || id > len(p.Sites) {
+		return SitePos{}, false
+	}
+	return p.Sites[id-1], true
 }
 
 // A Func is one function.
@@ -136,11 +180,21 @@ type Assign struct {
 
 // CallStmt calls the function Fn with Args and stores what it returns in
 // Dst, which is nil when nothing is returned or wanted.
+//
+// Site is NoSite, or, in the program of a test that keeps a history, the
+// number of the entry of Program.Sites that says which memory operation of
+// the source this call is: the call of the runtime that a new, make, free
+// or freeAll comes to, a call of a method of an allocator, the free of an
+// error that nothing holds any more. The position is that of the operation
+// where it was written, also for a deferred call and for the cleanup that
+// a failing exit runs. It changes neither the call, nor what it is given,
+// nor the order in which anything runs.
 type CallStmt struct {
 	At   source.Pos
 	Dst  Place
 	Fn   Expr
 	Args []Expr
+	Site int
 }
 
 // If runs Then when Cond is true, and Else otherwise.
