@@ -1081,3 +1081,30 @@ func TestReadFrameIdleKeepsAFrameWhole(t *testing.T) {
 		t.Errorf("the payload is %v", pf.Data)
 	}
 }
+
+// TestRecordingHandlerAfterClose: a handler that the recording handler of a tester
+// gets after Close has been through the calls returns at once. The server waits for
+// its handlers before serveConn returns, and Close waits for serveConn, so a handler
+// that waited for a call to exit, which nobody was left to send, was a hang of Close
+// in TestServerMaxHandlerGoroutines when the client's bytes were late by 30 ms
+// (QUESTIONS 570).
+func TestRecordingHandlerAfterClose(t *testing.T) {
+	st := new(serverTester)
+	st.t = t
+	st.closed = true
+	done := sync.NewChan[bool](1)
+	defer done.Free()
+	th, err := thread.Start(func() cant {
+		st.recordingHandler(nil, nil)
+		done.Send(true)
+	})
+	if err != nil {
+		t.Fatalf("thread: %v", err.Route())
+	}
+	recvWithin(t, done, "the handler of a closed tester to return")
+	_ = th.Join()
+	if len(st.calls) != 0 {
+		t.Errorf("%d calls are noted by a closed tester", len(st.calls))
+	}
+	free(st)
+}

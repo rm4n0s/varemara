@@ -176,6 +176,7 @@ func newAsyncWriter(conn net.Conn) *asyncWriter {
 	w := new(asyncWriter)
 	w.cond.L = &w.mu
 	w.conn = conn
+	w.late = 30 * time.Millisecond
 	w.buf = make([dynamic]byte, 0, 4096)
 	wp := w
 	th, err := thread.Start(func() cant {
@@ -420,6 +421,16 @@ func (st *serverTester) recordingHandler(w *responseWriter, r *ServerRequest) {
 	call.req = r
 	call.ch = sync.NewChan[func()](0)
 	st.callsMu.Lock()
+	if st.closed {
+		// Close has been through the calls: nobody is left to tell this one to exit, and
+		// the server waits for its handlers before it returns, so waiting here would be
+		// for ever (a handler that the machine started late; the full run of 2026-12-17,
+		// QUESTIONS 570).
+		st.callsMu.Unlock()
+		call.ch.Free()
+		free(call)
+		return
+	}
 	st.calls = append(st.calls, call)
 	st.callsMu.Unlock()
 	for {
@@ -459,8 +470,8 @@ func (st *serverTester) Close() {
 	if st.closed {
 		return
 	}
-	st.closed = true
 	st.callsMu.Lock()
+	st.closed = true
 	for _, c := range st.calls {
 		c.exit()
 		st.done = append(st.done, c)
