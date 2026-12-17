@@ -24,11 +24,13 @@ import (
 // writes. A dir that ends in "..." stands
 // for every package below the directory before it (testPackages).
 //
-// The flags are those of a build, and four for the program: -run text
+// The flags are those of a build, and five for the program: -run text
 // runs only the tests that have the text in their name, -v reports
-// every test, not only the ones that fail, -no-leak-check runs the
-// tests without looking for memory that they leak, and -no-ledger does
-// not ask whether every tag of the package has a test. When the directory
+// every test, not only the ones that fail, -mem-history N keeps the last N
+// releases of each test and explains a free of an address that is no block
+// (memHistoryArgs, SPEC §27.1), -no-leak-check runs the tests without
+// looking for memory that they leak, and -no-ledger does not ask whether
+// every tag of the package has a test. When the directory
 // of a package has a file cant.lock, the command compares it with the
 // program once every test has passed (testPackage); not with -run, and
 // -no-lock turns it off (SPEC §15). -bench regexp runs
@@ -40,7 +42,7 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 	if fs.NArg() > 1 {
-		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [dir | dir/...]", "command", "test")
+		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [dir | dir/...]", "command", "test")
 	}
 	if opts.NoFate {
 		return exitError, errors.New(tagNoFateInTest, "varemara test does not take -no-fate: a tree of such a program never gets a leaf, and the tests of its routes would all fail (SPEC §10.4)", "command", "test")
@@ -64,6 +66,11 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 	programArgs = append(programArgs, bench...)
+	history, err := memHistoryArgs(fs)
+	if err != nil {
+		return exitError, err
+	}
+	programArgs = append(programArgs, history...)
 
 	// What is compared is the whole package, and a run of a part of its
 	// tests has not shown that the rest passes.

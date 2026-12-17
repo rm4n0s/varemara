@@ -57,6 +57,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		fs.String("run", "", "")
 		fs.Bool("v", false, "")
 		fs.Bool("no-leak-check", false, "")
+		fs.String("mem-history", "", "")
 		fs.Bool("no-ledger", false, "")
 		fs.Bool("no-lock", false, "")
 		fs.String("bench", "", "")

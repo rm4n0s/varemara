@@ -2,6 +2,35 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.1 (2026-12-17)
+
+Memory diagnostics, SPEC §27.1 (milestone M54). A tracking allocator can keep what it knew of the blocks it released, and `varemara test -mem-history N` uses that to tell a second release of a block from a free of storage that never was a block. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.0 builds and runs as before; the tests report as before unless the flag is given.
+
+**What is new**
+
+- **`mem.Tracking.EnableHistory(n)`** (steps 54.1 and 54.2). On a fresh tracking allocator made with routes, a ring of the last `n` released blocks: the size, the route that allocated the block, the route that released it and why (`ByFree`, `ByResize` for the old address of a block that a `Resize` moved, `ByFreeAll`). An invalid `Free` or `Resize` is never passed on to the allocator under the tracker; it is counted by `DoubleFrees()` as before, and the first `n` of them are explained (`Incidents`): the base of a release that is kept, an address inside a block in use (with its offset and allocation), or nothing that is known. `Released`, `Incidents`, `HistoryCap`, `Retained`, `Evicted`, `Reused` and `Omitted` read it. A new block drops the records of the memory it takes, so evidence of an old block never explains a free of a later one; everything is done under the lock of `Guard`, and everything goes back with `Destroy`.
+- **`varemara test -mem-history N`** (step 54.3). Each test runs with the guarded tracking allocator of §15 and a history of `N` releases; `dir/...` passes the count to every package. With it the report says `double free`, `free after resize`, `free after freeAll`, `bad resize after free`, or `bad free` with the offset and the allocation of an address inside a block in use, each with the route of the operation and the routes of the allocation and of the release, and counts the invalid operations beyond `N`. `N` is a decimal integer from 0 to 2147483647; 0 is off; a positive count with `-no-leak-check` is an error. A test whose tracker cannot be made fails and is not run unguarded. The cases of `t.Run` share their test's tracker. Without the flag, the report, its costs and its routes are what they were, to the byte.
+
+**What is not there**
+
+- Source positions (file, line and column) in the report: they are step 55.3 (M55). The lines have routes only.
+- Any check of memory by `varemara vet`, the sanitizer routes and ownership contracts (M56 to M59).
+
+**What it costs**
+
+- A program that links `mem` has the larger C declaration of `mem.Tracking` in the C that the C backend writes (QUESTIONS 483); the native binaries of the six reference programs are the same to the byte as with 0.8.0. A tracker without a history pays one comparison in `Alloc`, `Free` and `Resize`; with one, each pays a scan of the ring (at most `N` records).
+- The test runner is linked only into programs of tests, so no other program differs.
+
+**What changes**
+
+- **`varemara version` prints `0.8.1`.**
+
+**Known limits**
+
+- The history is for tests: a scan of `N` records for each allocation under the lock (QUESTIONS 488). The tracker's map still ends the program when it has no memory (QUESTIONS 480).
+- A count of the invalid operations beyond `N` is all the report says of them (QUESTIONS 494).
+- The review of the milestone is `docs/IMPLEMENTED.md`, "M54 review", when it is done.
+
 ## 0.8.0 (2026-12-15)
 
 More of the library, SPEC §17.2 tier 4: templates, XML, images, signals, a cookie jar, HTTP/2, a directory as a root and a pool of threads. Linux on x86-64 is the one system, as it was in 0.7: nothing in this release is tested on another. A program of 0.7.0 builds and runs as before; the changes that it can see are under "What changes", and the first of them is that a program that imports `net/http` is bigger.

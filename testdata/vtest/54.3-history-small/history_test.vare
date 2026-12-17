@@ -1,0 +1,29 @@
+// Step 54.3 (SPEC §27.1): a history of 2 releases. A release that left the
+// ring is no longer known, and the invalid operations after the second have
+// no details; they are counted all the same. The flags of this package are
+// -mem-history 2 (the file "flags").
+package small
+
+import "testing"
+
+// Three blocks are freed, so the first one has left the ring when it is
+// freed again: nothing is known of it.
+func TestEvicted(t *testing.T) {
+	a := new(int)
+	b := new(int)
+	c := new(int)
+	free(a)
+	free(b)
+	free(c)
+	free(a)
+	free(c)
+}
+
+// Four invalid operations: two have details, two are counted.
+func TestTruncated(t *testing.T) {
+	var local int
+	free(&local)
+	free(&local)
+	free(&local)
+	free(&local)
+}

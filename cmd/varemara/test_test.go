@@ -36,7 +36,9 @@ func TestTestCommand(t *testing.T) {
 		{"a panic in a test", []string{"test", vtestData + "8.1-panic"}, 2, "--- FAIL: TestGivenUp (0.00s)\n    list_test.vare:7: given up, three calls deep\n", nil,
 			[]string{"panic: index out of range [3] with length 3\n", "route: main->Main->T.guarded->T.within->T.run->TestAt->At\n"}},
 		{"a test that leaks", []string{"test", vtestData + "8.2-leak"}, 1, "",
-			[]string{"--- FAIL: TestLeakLoot (0.00s)\n    leak: 48 bytes in 2 blocks, TestLeakLoot->World.Step->Orc.die->drop\n", "    bad free: TestDoubleFree->twice\n"}, nil},
+			[]string{"--- FAIL: TestLeakLoot (0.00s)\n    leak: 48 bytes in 2 blocks, TestLeakLoot->World.Step->Orc.die->drop\n", "    bad free: TestDoubleFree->twice\n",
+				// An error is a block that carries its route: the size says how many steps the route of a test has (step 54.3).
+				"--- FAIL: TestLeakError (0.00s)\n    leak: 240 bytes, TestLeakError->Check\n"}, nil},
 		{"-no-leak-check", []string{"test", "-no-leak-check", vtestData + "8.2-no-leak-check"}, 0, "PASS\nok  \t8.2-no-leak-check\n", nil, nil},
 		{"the same tests with the check", []string{"test", vtestData + "8.2-no-leak-check"}, 1, "",
 			[]string{"--- FAIL: TestGetPut (0.00s)\n    leak: 64 bytes, TestGetPut->Get\n    leak: 32 bytes, TestGetPut->Put\n"}, nil},

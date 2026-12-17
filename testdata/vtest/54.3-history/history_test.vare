@@ -1,0 +1,86 @@
+// Step 54.3 (SPEC §15, §27.1): with -mem-history 16 the report tells a
+// second release of a block from a free of storage that was never one.
+// The flags of this package are -v and -mem-history 16 (the file "flags").
+// Every line of the report is compared, byte for byte (want.txt).
+package history
+
+import (
+	"testing"
+	"unsafe"
+)
+
+func twice(p *int) {
+	free(p)
+	free(p)
+}
+
+// A block that is freed twice from one function, and an address that was
+// never a block. Without -mem-history the report has "bad free" for both
+// (testdata/vtest/8.2-leak); here the first is a double free.
+func TestDoubleFree(t *testing.T) {
+	twice(new(int))
+	var local int
+	free(&local)
+}
+
+// A free of a block that FreeAll gave back: another reason than the
+// first test.
+func TestFreeAfterFreeAll(t *testing.T) {
+	p := new([4]int)
+	p[0] = 1
+	context.allocator.FreeAll()
+	free(p)
+}
+
+// An address inside a block in use: its offset and its allocation. The
+// block is freed afterwards, so that it is no leak.
+func TestInterior(t *testing.T) {
+	p := new([4]int)
+	context.allocator.Free(unsafe.Add(unsafe.Pointer(p), 8))
+	free(p)
+}
+
+// A resize of a block that was freed, and a resize of an address that
+// never was a block.
+func TestBadResize(t *testing.T) {
+	p := new(int)
+	free(p)
+	context.allocator.Resize(unsafe.Pointer(p), 8, 16, 8)
+	var local int
+	context.allocator.Resize(unsafe.Pointer(&local), 8, 16, 8)
+}
+
+// A test that frees what it takes passes, with the history on, and says
+// nothing (it is shown by -v).
+func TestClean(t *testing.T) {
+	p := new(int)
+	list := make([dynamic]int)
+	list = append(list, *p)
+	free(list)
+	free(p)
+}
+
+// A leak has the line that it has without the history.
+func TestLeak(t *testing.T) {
+	p := new(int)
+	*p = 3
+}
+
+// The cases of a test share its tracker: a block that a case frees is
+// freed a second time by the test.
+func TestShared(t *testing.T) {
+	p := new(int)
+	t.Run("first", func(t *testing.T) {
+		free(p)
+	})
+	free(p)
+}
+
+// A test that ended at once is not looked at, with the history as
+// without it.
+func TestGivenUp(t *testing.T) {
+	p := new(int)
+	free(p)
+	free(p)
+	t.Fatalf("given up after a double free")
+}

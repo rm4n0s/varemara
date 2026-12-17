@@ -5298,3 +5298,59 @@ The cause: `Flush` of a handler that has set no header of its own does not wait 
 **What I chose.** The linear scan, only with a history on (a tracker without one pays one comparison of `histCap`), documented in `history.vare` and `PORT.md`. The history is for tests and the bound is the caller's.
 
 **If you choose otherwise.** An index of the ring by base (a hash table or a sorted array in a second block of the allocator under the tracker): `Alloc` and the lookup would cost a probe, and the reuse by overlap (484) would need an ordered index; one more block and one more refusal path for every operation. Worth it only if `-mem-history` is used with large `N`.
+
+## 489. The words and the shape of the lines of a history report (2026-12-17, step 54.3)
+
+**The question.** §27.1 names `double free`, `free after resize`, `free after freeAll`, `bad resize` "with the known cause", `bad free`, an offset and allocation for an interior address, `unavailable`, and "how many lack detail", and says that step 55.3 adds positions. It does not say how the lines look: the order of the parts, the words for the cause of a bad resize, the words for the counts, whether a detail has a line of its own.
+
+**What I chose.** The line of the operation is `<kind>: <route of the operation>`, kinds as in the spec; for a resize of a retired block `bad resize after free`, `after resize`, `after freeAll`. The detail is one more line, indented once more: `<size> bytes, allocated at <route>, retired by <reason> at <route>` (the reasons are the words of `mem.Reason`: `free`, `resize`, `freeAll`) or `inside a block of <size> bytes at offset <offset>, allocated at <route>`. An address that nothing is known of has the old line (`bad free: <route>`) and nothing else, so with a history the lines for unknown storage are those of without one. The counts are `more invalid operations without details: K` and `invalid operations whose details are unavailable: K`; a leak whose routes cannot be read is `leak: <bytes> bytes in <blocks> blocks, route unavailable`. Positions are for 55.3: the words `at <route>` will take the position behind them. The format is in §27.1 (one bullet, "The lines of the report"), and the tests compare it byte for byte (`testdata/vtest/54.3-history*`, `std/testing/history_test.vare`).
+
+**If you choose otherwise.** The words are in `std/testing/leak.vare` (`incident`, `invalid`) and in two golden files; changing them is a sweep of four files and no change of logic.
+
+## 490. The largest count of `-mem-history` is 2147483647 (2026-12-17, step 54.3)
+
+**The question.** §27.1 says to reject invalid or overflowing counts, and does not say overflow of what. The program of the tests is built for any target, and an `int` is 32 bits on some of them (step 46.x, WebAssembly); the largest count that every target reads is 2^31-1.
+
+**What I chose.** `varemara test` rejects a count that is not digits only (no sign, no space, no `0x`, no underscore, no fraction, not empty), and one above 2147483647, with the tag `BadMemHistory` and the exit code of a mistake of the command (2); a count above 0 with `-no-leak-check` is `MemHistoryUnguarded`; `0` is accepted and leaves the history off, with or without `-no-leak-check`, and is not passed on. The program of the tests checks the same (`testing.memHistory`) and fails with a line and exit code 1 when it is started by hand with a bad count or with `-no-leak-check`. A count that is valid but too large for the memory of the machine is not a mistake of the command: the ring cannot be reserved, and every test fails with the line of QUESTIONS 491.
+
+**If you choose otherwise.** A lower bound (say 1,000,000) is one constant in `cmd/varemara/testmem.go` and one in `std/testing/leak.vare`.
+
+## 491. A test whose tracker cannot be made fails; it is not run unguarded, and not without the flag (2026-12-17, step 54.3)
+
+**The question.** `T.guarded` runs the test with the memory of the program when the tracker, its guard or the arena cannot be made, and says nothing. §27.1: "Report a failure to set up requested tracking... Never silently run such a test unguarded."
+
+**What I chose.** With `-mem-history N` above 0, each of the four setup steps (the tracker, its guard, `EnableHistory`, the arena of `context.temp`) that fails makes the test fail with `-mem-history N: no memory <for what>; the test did not run`, and the function of the test is not called. Without the flag the fallback is as it was (the default report and its costs are kept: the setup of a test without a history is the same steps in the same order, less `EnableHistory`, so the same requests as before). The sweep that refuses each request of the setup (`TestGuardedSetup`) found no request that leaves a test running without its tracker.
+
+**If you choose otherwise.** Make the default fail the same way (one condition in `T.unguarded`); it would change the report of a test run with a heap that has no memory, which nobody can write a golden for.
+
+## 492. The counts decide whether a test fails, with a history (2026-12-17, step 54.3)
+
+**The question.** §27.1: "Test failure depends on counts even if formatting, copying a route or allocating a report fails." The default report fails a test through the lines it writes, so a refused `Leaks` or `BadFrees` would make a leaking test pass.
+
+**What I chose.** With a history the test fails when `Live()` or `DoubleFrees()` is above 0, and the details are what could be read: a leak whose list could not be read is one line with the totals, and invalid operations without details are counted in a line (QUESTIONS 489). Without a history the default code is untouched (a refused `Leaks` still reads as no leak: an old limit, not made worse). The memory of the report (the list of leaks, the incidents) comes from the allocator that the tracker took its memory from, so that `TestGuardedReport` can refuse it request by request; the groups of the leaks and the buffers of `T` are memory of the heap, as they were, because a `make` of a dynamic array ends the program when it has no memory (QUESTIONS 480).
+
+**If you choose otherwise.** Apply the count rule to the default path too: three lines in `leaks`. The report of a test with a refused `Leaks` would then change from "passes" to "fails", which is a fix and not a preserved report.
+
+## 493. `T.guarded` stays one function, and the test of the failures has `T.heap` (2026-12-17, step 54.3)
+
+**The question.** To refuse the requests of the setup in a test, `guarded` needs the allocator to be a parameter. The first version split it in two, `guarded` and `guardedOver(heap, f)`. That adds a step to the route of every test (`main->Main->T.guarded->T.guardedOver->T.within->T.run`): the error that a test makes carries a route one step longer, so the leak of `TestLeakError` of `testdata/vtest/8.2-leak` was `264 bytes` where its golden has `240`, and the panic of `testdata/vtest/8.1-panic` says another route.
+
+**What I chose.** One function, as before; the allocator is the field `heap` of `T`, which is nil for the heap and which only the tests of the package set. The original golden of 8.2-leak compares unchanged; this is the failing-then-passing of the bug in the step's entry.
+
+**If you choose otherwise.** A parameter instead of a field means the split again; the goldens of 8.1-panic and 8.2-leak would change (the sizes of errors in every test report).
+
+## 494. The routes of the operations beyond N are not printed (2026-12-17, step 54.3)
+
+**The question.** `BadFrees` keeps the route of every invalid operation (the count is not bounded by N), and the history keeps the details of the first N. The default report prints one line for each route. With a history, the lines for the operations beyond N could still have their route (without the kind: an incident that was not kept does not say whether it was a free or a resize).
+
+**What I chose.** The report prints the incidents that were kept and one line with the number of the others. A run with more than N invalid operations is told that, with the number; the routes of the rest are not shown, and nothing says free or resize for them. `-mem-history` with a larger N shows more.
+
+**If you choose otherwise.** Print `bad free: <route>` for the rest from `BadFrees` (it does not say the kind of the operation, as the default line does not): needs the incident to say which route of `BadFrees` is its own (`asked` is that index inside the tracker), or a second list.
+
+## 495. `-mem-history` with `-bench` (2026-12-17, step 54.3)
+
+**The question.** Benchmarks run with the heap as `context.allocator` and nobody looks for what they leak (§15); the flag is for the tests.
+
+**What I chose.** The flag is passed on with `-bench`; it governs the tests that run before the benchmarks, and benchmarks do not change. No error for the pair.
+
+**If you choose otherwise.** An error `MemHistoryWithBench` at `cmdTest`, one condition.
