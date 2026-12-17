@@ -1,0 +1,47 @@
+//vare:nostep
+package p
+
+//vare:include <stdio.h>
+//vare:link -lm
+import "C"
+
+//vare:export  name
+func exp() {}
+
+// Doc comment above.
+//vare:extern
+func ext(a int) int
+
+//vare:packed
+type P struct {
+	a int8
+	b int32
+}
+
+var (
+	//vare:export v
+	v int
+	w int
+)
+
+func g() {
+	//vare:packed
+	type local struct{ a int8 }
+}
+
+type T struct{} // trailing
+//vare:packed
+type Q struct {
+	a int
+}
+
+//vare:extern
+func e1()
+
+//vare:extern
+func e2()
+
+// Doc.
+//vare:export x
+//vare:packed
+type D struct{}

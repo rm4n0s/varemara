@@ -1,0 +1,75 @@
+package p
+
+func s() cant A, B grows C {
+	fail   A( "message" )
+	fail B("m",key:value,other : 2)
+	fail   err
+	fail   wrap(err)
+	fail C(
+	"long message that goes on",
+	key: value,
+	k: v,
+	)
+	x := try   f( 1 )
+	y,z := try  g()
+	try h()
+	_ = ! try f()
+	_ = (try f()) + 1
+	grow   C( n :1 )
+	grow C()
+	grow D(
+	a: 1,
+	longer: 2,
+	)
+	resume   e.cause   {
+	try h()
+	}
+	resume (pick(a,b)) {
+	}
+	context.allocator   =arena.Allocator()
+	old, context.allocator = context.allocator,pool
+	if context.fate!=nil { }
+	defer free( context.temp )
+	for _, e := range queue {
+	defer free(e.cause)
+	}
+	a := err.HasRoute( save -> read.NoFile )
+	b := f4->f2->f1.AccountIsEmpty
+	c := World.Step->Orc.hurt.Died
+	d := [dynamic]int{1,2,3}
+	e := make([dynamic]int,0,4)
+	for range 3 { }
+	for i := range 10 {}
+	for range queue {}
+}
+
+func comments() cant A {
+	// before fail
+	fail A("message", // the message
+		key: value, // the key
+		other: 2) // after
+	x := try /* inline */ f()
+	/* before grow */ grow A(n: 1) // trailing
+	resume p { // opening
+		// inside
+		try h()
+	} // closing
+	if err := try f(); err != nil { // check
+		fail err
+	}
+}
+
+func meta() cant A {
+	fail A("m", a: 1, b: "two", c: f(x, y), d: []int{1, 2}, e: T{f: 1}, g: x.y.z, h: -1, i: !ok)
+	fail A("this message is quite long, and the metadata that follows it is long as well", key: someValue, other: another)
+}
+
+func Routes() {
+	r := a->b
+	s := T.m->U.n.Tag
+	t := T.m.func1->f
+	check(a->b->c.Tag, x->y)
+	u := [3]int{1, 2, 3}
+	v := []string{"a", "b"}
+	w := map[string][dynamic]int{"a": {1}, "b": {2, 3}}
+}

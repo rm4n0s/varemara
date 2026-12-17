@@ -47,6 +47,10 @@ const want = `File
             Value: Ident a
 `
 
+// formatted is what "dump fmt" writes for source: the raw string has lost its
+// carriage return in the tree, as the dump shows.
+const formatted = "package p\n\nimport \"fmt\"\n\n// F says it.\nfunc F(a int) cant Bad {\n\tfmt.Println(`a\nb`, a)\n\tfail Bad(\"no\", a: a)\n}\n"
+
 // write puts text into a file of a directory of its own and returns its name.
 func write(t *testing.T, text string) string {
 	dir, err := os.MkdirTemp("", "dump-", context.temp)
@@ -91,7 +95,11 @@ func cases(t *testing.T, name, broken string) {
 		{"a file with mistakes", []string{"ast", broken}, 1, "", "a.vare:2:8: expected type, found '{'\na.vare:4:1: missing ',' in parameter list\n"},
 		{"a file that is not there", []string{"ast", strings.Concat(context.temp, name, ".none")}, 2, "", "dump: "},
 		{"tokens of a file", []string{"tokens", name}, 0, "", ""},
-		{"no file", []string{"ast"}, 2, "", "dump: usage: dump tokens|ast <file>\n"},
+		{"the text of a file", []string{"fmt", name}, 0, formatted, ""},
+		{"the text with the imports sorted", []string{"fmt", "-sort", name}, 0, formatted, ""},
+		{"the text of a file with mistakes", []string{"fmt", broken}, 1, "", "a.vare:2:8: expected type, found '{'\na.vare:4:1: missing ',' in parameter list\n"},
+		{"the text of a file that is not there", []string{"fmt", strings.Concat(context.temp, name, ".none")}, 2, "", "dump: "},
+		{"no file", []string{"ast"}, 2, "", "dump: usage: dump tokens|ast|fmt [-sort] <file>\n"},
 	}
 	for _, tt := range tests {
 		// The builders hold the allocator that they are made with: run puts an

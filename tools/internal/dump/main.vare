@@ -6,9 +6,12 @@
 //
 //	dump tokens <file>   one line for each token, as "varemara dev tokens" writes it
 //	dump ast <file>      the syntax tree, as "varemara dev ast" writes it
+//	dump fmt <file>      the text that vare/printer writes for the file (step 42.3)
+//	dump fmt -sort <file>  the same after vare/printer.SortImports
 //
 // The diagnostics of the file go to the standard error output, sorted, and the
-// exit code is then 1, as for "varemara dev tokens" and "varemara dev ast". A
+// exit code is then 1, as for "varemara dev tokens" and "varemara dev ast" (for
+// "fmt" nothing is written to the standard output then). A
 // file that cannot be read is a message on the standard error output and the
 // exit code 2.
 package main
@@ -21,6 +24,7 @@ import (
 	"strings"
 	"vare/ast"
 	"vare/parser"
+	"vare/printer"
 	"vare/scanner"
 	"vare/token"
 )
@@ -32,7 +36,7 @@ const (
 	exitError       = 2 // the program could not do what it was asked
 )
 
-const usage = "usage: dump tokens|ast <file>"
+const usage = "usage: dump tokens|ast|fmt [-sort] <file>"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -45,11 +49,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	arena := mem.NewArena(1 * mem.MB)
 	defer arena.Destroy()
 	context.allocator = arena.Allocator()
-	if len(args) != 2 || args[0] != "tokens" && args[0] != "ast" {
+	if len(args) == 3 && args[0] == "fmt" && args[1] == "-sort" {
+		return format(args[2], true, stdout, stderr)
+	}
+	if len(args) != 2 || args[0] != "tokens" && args[0] != "ast" && args[0] != "fmt" {
 		return stop(stderr, usage)
 	}
-	if args[0] == "ast" {
+	switch args[0] {
+	case "ast":
 		return syntax(args[1], stdout, stderr)
+	case "fmt":
+		return format(args[1], false, stdout, stderr)
 	}
 	return tokens(args[1], stdout, stderr)
 }
@@ -131,4 +141,33 @@ func syntax(name string, stdout, stderr io.Writer) int {
 		return stop(stderr, "the diagnostics cannot be written")
 	}
 	return exitDiagnostics
+}
+
+// format writes the text that printer.Fprint makes of the file name, after
+// printer.SortImports when sort is set. A file with mistakes is not written: its
+// diagnostics go to the standard error output.
+func format(name string, sort bool, stdout, stderr io.Writer) int {
+	file, err := scanner.ReadFile(name)
+	if err != nil {
+		text, _ := err.String("file")
+		return stop(stderr, fmt.Sprintf("%s: %s", err.Message, text))
+	}
+	set := scanner.NewSet()
+	set.Add(file)
+	diags := scanner.NewDiagnostics()
+	tree := parser.ParseFile(file, diags)
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			return stop(stderr, "the diagnostics cannot be written")
+		}
+		return exitDiagnostics
+	}
+	if sort {
+		printer.SortImports(file, tree)
+	}
+	if err := printer.Fprint(stdout, file, tree); err != nil {
+		return stop(stderr, "the text cannot be written")
+	}
+	return exitOK
 }

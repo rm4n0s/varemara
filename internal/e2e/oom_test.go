@@ -26,8 +26,23 @@ import (
 // refused, parses. It runs natively and, when gcc is installed, with its
 // address and undefined-behaviour sanitizers.
 func TestParseFileOutOfMemory(t *testing.T) {
+	sweepOutOfMemory(t, "42.2-oom", "PARSE_OOM", 100)
+}
+
+// TestFprintOutOfMemory is the same sweep over the printer of step 42.3: the
+// program testdata/run/42.3-oom sorts the imports of a file and prints it, with
+// every block of the printer coming from the allocator that refuses the request
+// that PRINT_OOM names.
+func TestFprintOutOfMemory(t *testing.T) {
+	sweepOutOfMemory(t, "42.3-oom", "PRINT_OOM", 10)
+}
+
+// sweepOutOfMemory builds the program testdata/run/<name> and runs it once for
+// each request that it counts, with the number of the request that is refused in
+// the variable env.
+func sweepOutOfMemory(t *testing.T, name, env string, least int) {
 	compiler := testutil.BuildCompiler(t)
-	dir := filepath.Join("..", "..", "testdata", "run", "42.2-oom")
+	dir := filepath.Join("..", "..", "testdata", "run", name)
 	variants := map[string][]string{"native": {"-backend", "native"}}
 	if _, err := exec.LookPath("gcc"); err == nil {
 		variants["gcc-sanitize"] = []string{"-backend", "c", "-cc", "gcc", "-sanitize"}
@@ -44,7 +59,7 @@ func TestParseFileOutOfMemory(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
 				cmd := exec.CommandContext(ctx, program)
-				cmd.Env = append(os.Environ(), "PARSE_OOM="+oom, "ASAN_OPTIONS=detect_leaks=0")
+				cmd.Env = append(os.Environ(), env+"="+oom, "ASAN_OPTIONS=detect_leaks=0")
 				var out, errOut bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errOut
 				err := cmd.Run()
@@ -59,8 +74,8 @@ func TestParseFileOutOfMemory(t *testing.T) {
 
 			counted, _, exit := run("count")
 			requests, err := strconv.Atoi(strings.TrimSpace(counted))
-			if err != nil || exit != 0 || requests < 100 {
-				t.Fatalf("PARSE_OOM=count: %q, exit code %d", counted, exit)
+			if err != nil || exit != 0 || requests < least {
+				t.Fatalf("%s=count: %q, exit code %d", env, counted, exit)
 			}
 			t.Logf("%d requests", requests)
 			for n := range requests {

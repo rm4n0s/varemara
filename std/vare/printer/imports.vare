@@ -1,0 +1,301 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/go/ast/import.go (step 42.3).
+
+package printer
+
+import (
+	"mem"
+	"slices"
+	"strconv"
+	"strings"
+	"vare/ast"
+	"vare/scanner"
+	"vare/token"
+)
+
+// SortImports sorts runs of consecutive import lines in import blocks of tree,
+// as gofmt does: by import path, then by local name, then by comment. It also
+// removes duplicate imports when it is possible to do so without data loss: two
+// that have the same path and name and no comment at the end of the line.
+//
+// The tree is changed: the specs of the blocks are reordered, and the
+// positions of the imports and of the comments that stand beside them are
+// moved to where they stand after the sort, so that Fprint writes each
+// comment next to its import. file is the file that tree was parsed from.
+//
+// Allocates: its own work is memory of an arena over a, which SortImports
+// destroys before it returns.
+func SortImports(file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator) {
+	arena := newArena(16*mem.KB, a)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	s := sorter{file: file, tree: tree}
+	for _, d := range tree.Decls {
+		d, ok := d.(*ast.GenDecl)
+		if !ok || d.Tok != token.Import {
+			// Not an import declaration, so we're done.
+			// Imports are always first.
+			break
+		}
+		if !d.Lparen.IsValid() {
+			// Not a block: sorted by default.
+			continue
+		}
+
+		// Identify and sort runs of specs on successive lines.
+		i := 0
+		specs := d.Specs[:0]
+		for j, sp := range d.Specs {
+			if j > i && s.lineAt(sp.Pos()) > 1+s.lineAt(d.Specs[j-1].End()) {
+				// j begins a new run. End this one.
+				specs = appendAll(specs, s.sortSpecs(d, d.Specs[i:j]))
+				i = j
+			}
+		}
+		specs = appendAll(specs, s.sortSpecs(d, d.Specs[i:]))
+		d.Specs = specs
+
+		// Deduping can leave a blank line before the rparen; clean that up.
+		if len(d.Specs) > 0 {
+			lastLine := s.lineAt(d.Specs[len(d.Specs)-1].Pos())
+			if s.lineAt(d.Rparen) > lastLine+1 && !s.commentBetween(lastLine, d.Rparen) {
+				col := file.Column(d.Rparen)
+				d.Rparen = file.Pos(s.lineStarts()[lastLine] + col - 1)
+			}
+		}
+	}
+
+	// Make File.Imports order consistent.
+	n := 0
+	for _, decl := range tree.Decls {
+		if decl, ok := decl.(*ast.GenDecl); ok && decl.Tok == token.Import {
+			for _, spec := range decl.Specs {
+				tree.Imports[n] = spec.(*ast.ImportSpec)
+				n++
+			}
+		}
+	}
+	tree.Imports = tree.Imports[:n]
+}
+
+// appendAll adds the elements of more to list, which is the beginning of the
+// array that more is in or an array that has the room.
+func appendAll(list, more []ast.Spec) []ast.Spec {
+	n := len(list)
+	list = list[:n+len(more)]
+	copy(list[n:], more)
+	return list
+}
+
+// A sorter holds what the sort of the imports of a file reads.
+type sorter struct {
+	file   *scanner.File
+	tree   *ast.File
+	starts []int // the offsets at which the lines of the file start; nil until needed
+}
+
+func (s *sorter) lineAt(pos scanner.Pos) int { return s.file.Line(pos) }
+
+// commentBetween reports whether a comment starts on a line after line and
+// before the position to. The Rparen of a block that has one is left where it
+// is: it must stay after the comment.
+func (s *sorter) commentBetween(line int, to scanner.Pos) bool {
+	for _, g := range s.tree.Comments {
+		if g.Pos() < to && s.lineAt(g.Pos()) > line {
+			return true
+		}
+	}
+	return false
+}
+
+// lineStarts returns the offsets at which the lines of the file start.
+func (s *sorter) lineStarts() []int {
+	if s.starts == nil {
+		s.starts = appendTo(s.starts, context.allocator, 0)
+		for i, c := range s.file.Content {
+			if c == '\n' {
+				s.starts = appendTo(s.starts, context.allocator, i+1)
+			}
+		}
+	}
+	return s.starts
+}
+
+// lineStart returns the position of the first character of the line.
+func (s *sorter) lineStart(line int) scanner.Pos { return s.file.Pos(s.lineStarts()[line-1]) }
+
+func importPath(sp ast.Spec) string {
+	t, err := strconv.Unquote(sp.(*ast.ImportSpec).Path.Value)
+	if err == nil {
+		return t
+	}
+	return ""
+}
+
+func importName(sp ast.Spec) string {
+	n := sp.(*ast.ImportSpec).Name
+	if n == nil {
+		return ""
+	}
+	return n.Name
+}
+
+type posSpan struct {
+	start scanner.Pos
+	end   scanner.Pos
+}
+
+type cgPos struct {
+	left bool // true if comment is to the left of the spec, false otherwise.
+	cg   *ast.CommentGroup
+}
+
+// commentText returns the text of the comments that stand to the right of the
+// spec, which is part of what the specs are sorted by.
+func commentText(list []cgPos) string {
+	text := ""
+	for _, g := range list {
+		if g.left {
+			continue
+		}
+		for _, c := range g.cg.List {
+			text = strings.Concat(context.allocator, text, c.Text, "\n")
+		}
+	}
+	return text
+}
+
+func (s *sorter) sortSpecs(d *ast.GenDecl, specs []ast.Spec) []ast.Spec {
+	// Can't short-circuit here even if specs are already sorted,
+	// since they might yet need deduplication.
+	// A lone import, however, may be safely ignored.
+	if len(specs) <= 1 {
+		return specs
+	}
+
+	// Record positions for specs.
+	pos := make([]posSpan, len(specs))
+	for i, sp := range specs {
+		pos[i] = posSpan{sp.Pos(), sp.End()}
+	}
+
+	// Identify comments in this range.
+	begSpecs := pos[0].start
+	endSpecs := pos[len(pos)-1].end
+	beg := s.lineStart(s.lineAt(begSpecs))
+	endLine := s.lineAt(endSpecs)
+	var end scanner.Pos
+	if endLine == len(s.lineStarts()) {
+		end = endSpecs
+	} else {
+		end = s.lineStart(endLine + 1) // beginning of next line
+	}
+	comments := s.tree.Comments
+	first := len(comments)
+	last := -1
+	for i, g := range comments {
+		if g.End() >= end {
+			break
+		}
+		// g.End() < end
+		if beg <= g.Pos() {
+			// comment is within the range [beg, end[ of import declarations
+			if i < first {
+				first = i
+			}
+			if i > last {
+				last = i
+			}
+		}
+	}
+	var inRange []*ast.CommentGroup
+	if last >= 0 {
+		inRange = comments[first : last+1]
+	}
+
+	// Assign each comment to the import spec on the same line.
+	importComments := make(map[*ast.ImportSpec][]cgPos, context.allocator)
+	specIndex := 0
+	for _, g := range inRange {
+		for specIndex+1 < len(specs) && pos[specIndex+1].start <= g.Pos() {
+			specIndex++
+		}
+		var left bool
+		// A block comment can appear before the first import spec.
+		if specIndex == 0 && pos[specIndex].start > g.Pos() {
+			left = true
+		} else if specIndex+1 < len(specs) && // Or it can appear on the left of an import spec.
+			s.lineAt(pos[specIndex].start)+1 == s.lineAt(g.Pos()) {
+			specIndex++
+			left = true
+		}
+		sp := specs[specIndex].(*ast.ImportSpec)
+		importComments[sp] = appendTo(importComments[sp], context.allocator, cgPos{left: left, cg: g})
+	}
+
+	// Sort the import specs by import path.
+	// Remove duplicates, when possible without data loss.
+	// Reassign the import paths to have the same position sequence.
+	// Reassign each comment to the spec on the same line.
+	// Sort the comments by new position.
+	slices.SortStableFunc(specs, func(a, b ast.Spec) int {
+		if r := strings.Compare(importPath(a), importPath(b)); r != 0 {
+			return r
+		}
+		if r := strings.Compare(importName(a), importName(b)); r != 0 {
+			return r
+		}
+		return strings.Compare(commentText(importComments[a.(*ast.ImportSpec)]), commentText(importComments[b.(*ast.ImportSpec)]))
+	})
+
+	// Dedup. Thanks to our sorting, we can just consider
+	// adjacent pairs of imports.
+	deduped := specs[:0]
+	for i, sp := range specs {
+		if i == len(specs)-1 || !collapse(sp, specs[i+1], importComments) {
+			deduped = deduped[:len(deduped)+1]
+			deduped[len(deduped)-1] = sp
+		}
+	}
+	specs = deduped
+
+	// Fix up comment positions
+	for i, sp := range specs {
+		sp := sp.(*ast.ImportSpec)
+		if sp.Name != nil {
+			sp.Name.NamePos = pos[i].start
+		}
+		sp.Path.ValuePos = pos[i].start
+		for _, g := range importComments[sp] {
+			for _, c := range g.cg.List {
+				if g.left {
+					c.Slash = pos[i].start - 1
+				} else {
+					// An import spec can have both block comment and a line comment
+					// to its right. In that case, both of them will have the same pos.
+					// But while formatting the AST, the line comment gets moved to
+					// after the block comment.
+					c.Slash = pos[i].end
+				}
+			}
+		}
+	}
+
+	slices.SortStableFunc(inRange, func(a, b *ast.CommentGroup) int {
+		return int(a.Pos()) - int(b.Pos())
+	})
+
+	return specs
+}
+
+// collapse indicates whether prev may be removed, leaving only next.
+func collapse(prev, next ast.Spec, comments map[*ast.ImportSpec][]cgPos) bool {
+	if importPath(next) != importPath(prev) || importName(next) != importName(prev) {
+		return false
+	}
+	return commentText(comments[prev.(*ast.ImportSpec)]) == ""
+}
