@@ -133,9 +133,12 @@ func TestMemHistoryCommand(t *testing.T) {
 		{"a clean package", []string{"test", "-mem-history", "16", vtestData + "8.2-clean"}, 0, "PASS\nok  \t8.2-clean\n", nil, nil},
 		{"a clean test with -v", []string{"test", "-v", "-run", "TestClean", "-mem-history", "16", vtestData + "54.3-history"}, 0,
 			"=== RUN   TestClean\n--- PASS: TestClean (0.00s)\nPASS\nok  \t54.3-history\n", nil, nil},
-		{"two reasons", []string{"test", "-mem-history", "16", "-run", "TestFreeAfterFreeAll", vtestData + "54.3-history"}, 1,
-			"--- FAIL: TestFreeAfterFreeAll (0.00s)\n    free after freeAll: TestFreeAfterFreeAll\n" +
-				"        32 bytes, allocated at TestFreeAfterFreeAll, retired by freeAll at TestFreeAfterFreeAll\nFAIL\nFAIL\t54.3-history\n", nil, nil},
+		{"two reasons", []string{"test", "-mem-history", "16", vtestData + "54.3-history"}, 1, "",
+			[]string{"--- FAIL: TestDoubleFree (0.00s)\n" + doubleFree,
+				"--- FAIL: TestFreeAfterFreeAll (0.00s)\n    free after freeAll: TestFreeAfterFreeAll\n" +
+					"        32 bytes, allocated at TestFreeAfterFreeAll, retired by freeAll at TestFreeAfterFreeAll\n",
+				"--- FAIL: TestGivenUp (0.00s)\n    history_test.vare:85: given up after a double free\nFAIL\nFAIL\t54.3-history\n"},
+			nil},
 		{"a truncated report", []string{"test", "-mem-history", "2", "-run", "TestTruncated", vtestData + "54.3-history-small"}, 1,
 			"--- FAIL: TestTruncated (0.00s)\n    bad free: TestTruncated\n    bad free: TestTruncated\n" +
 				"    more invalid operations without details: 2\nFAIL\nFAIL\t54.3-history-small\n", nil, nil},
