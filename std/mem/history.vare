@@ -21,6 +21,26 @@ import (
 // block is freed; an incident, as the explanation of an invalid
 // operation is called, owns copies of what it found, so that a later
 // release that pushes the record out of the ring does not change it.
+//
+// A block is retired from the use of the program in three ways, and the
+// record says which: Free (ByFree), a Resize that moves it, whose old
+// address is retired and whose new one is in use (ByResize, with the
+// route that allocated the block kept, for the block and for the record),
+// and FreeAll, which retires every block in use in the order of the notes
+// (ByFreeAll). A Resize in place changes the size of the block in use and
+// leaves the history as it was, and so does one that was refused. A new
+// block starts a new life of its memory: the records whose memory
+// overlaps it are dropped (counted by Reused), so that evidence of an
+// older block never explains a free of a later one, and a block in use
+// always takes precedence over a record. A record is looked for by its
+// base only; ranges are compared by subtraction, so that an address near
+// the top of the address space does not wrap. Retained + Evicted +
+// Reused is the number of blocks retired. Alloc, Free, Resize and FreeAll
+// scan the ring (Alloc and a Resize that grows, to drop the records of
+// the memory they take; a retired block, to find its place), so the cost
+// of each is that of the bound N, and every change of the history is made
+// under the mutex of Guard.
+//
 // Everything goes back on eviction and in Destroy, also when a request
 // for memory was refused half way: a detail that could not be kept reads
 // unavailable, an empty route, and the counts are the same as without a
@@ -33,14 +53,22 @@ type Reason uint8
 
 // The reasons.
 const (
-	NoReason Reason = iota // no release was found
-	ByFree                 // Free of the block
+	NoReason  Reason = iota // no release was found
+	ByFree                  // Free of the block
+	ByResize                // a Resize that moved the block: the old address was retired, the new one is in use
+	ByFreeAll               // FreeAll
 )
 
-// String returns the reason as a word: "none" or "free".
+// String returns the reason as a word: "none", "free", "resize" or
+// "freeAll".
 func (r Reason) String() string {
-	if r == ByFree {
+	switch r {
+	case ByFree:
 		return "free"
+	case ByResize:
+		return "resize"
+	case ByFreeAll:
+		return "freeAll"
 	}
 	return "none"
 }
@@ -139,6 +167,29 @@ type incident struct {
 // records are not more than a block can hold.
 const maxRecord = unsafe.Sizeof(incident{})
 
+// countMask is the low half of the field evicted of the Tracking, which
+// holds two counts: the releases that left the ring to make room, in the
+// low 32 bits, and the records that were dropped because their memory was
+// given out again, in the high 32 bits. They share a field so that the
+// type of the Tracking, which every program that links mem declares, is
+// the one that step 54.1 made (QUESTIONS 487). A count stops at 2^32-1.
+const countMask = 1<<32 - 1
+
+// addEvicted counts a release that left the ring to make room.
+func (t *Tracking) addEvicted() {
+	if uint(t.evicted)&countMask != countMask {
+		t.evicted++
+	}
+}
+
+// addReused counts a record that was dropped because its memory was given
+// out again.
+func (t *Tracking) addReused() {
+	if uint(t.evicted)>>32 != countMask {
+		t.evicted = int(uint(t.evicted) + 1<<32)
+	}
+}
+
 // incidentRoom is how many records the list of incidents has when it is
 // first made; it doubles up to N.
 const incidentRoom = 4
@@ -201,10 +252,21 @@ func (t *Tracking) Retained() int {
 }
 
 // Evicted returns how many releases left the ring, oldest first, to
-// make room for a newer one.
+// make room for a newer one. The blocks of a FreeAll that are more than
+// the ring has room for count here too, though they were never in it.
 func (t *Tracking) Evicted() int {
 	t.lock()
-	n := t.evicted
+	n := int(uint(t.evicted) & countMask)
+	t.unlock()
+	return n
+}
+
+// Reused returns how many records left the ring because their memory was
+// given out again: they are neither evicted nor kept.
+// Retained + Evicted + Reused is the number of blocks that were retired.
+func (t *Tracking) Reused() int {
+	t.lock()
+	n := int(uint(t.evicted) >> 32)
 	t.unlock()
 	return n
 }
@@ -231,6 +293,108 @@ func (t *Tracking) retire(p unsafe.Pointer, b tracked) {
 	t.keep(released{base: uintptr(p), size: b.size, alloc: b.steps, freed: freed, reason: ByFree})
 }
 
+// resized is the end of a Resize that the allocator under the Tracking
+// made, for the block at p that is in use and has the note b: the block is
+// at q now and has newSize bytes. In place the note is that of the block,
+// with its new size; the history keeps what it had. A move keeps the route
+// of the allocation with the block, which stays the one that allocated it,
+// and retires the old address with the reason ByResize: the record has a
+// copy of that route, and the route of the Resize as the place of the
+// release. The memory of the new range is reused, so what the ring knew of
+// it goes. The route of the resize is taken now; with no memory for it, or
+// for the copy, the record has none.
+func (t *Tracking) resized(p, q unsafe.Pointer, b tracked, newSize uintptr) {
+	if q == p {
+		t.reuse(q, newSize) // a block that grows covers what lay after it
+		t.blocks[q] = tracked{size: newSize, steps: b.steps}
+		t.bytes = t.bytes - b.size + newSize
+		return
+	}
+	freed := runtime.OwnRoute(t.backing, runtime.CaptureRoute(t.backing, 2)) // without resized and Resize
+	alloc := runtime.CopyRoute(t.backing, b.steps)
+	delete(t.blocks, p)
+	t.reuse(q, newSize)
+	t.blocks[q] = tracked{size: newSize, steps: b.steps}
+	t.bytes = t.bytes - b.size + newSize
+	t.keep(released{base: uintptr(p), size: b.size, alloc: alloc, freed: freed, reason: ByResize})
+}
+
+// retireAll is the FreeAll of a Tracking with a history: every block in
+// use is retired, in the order in which the notes were made, with the
+// reason ByFreeAll and the route of the FreeAll as the place of the
+// release, and given back to the allocator under the Tracking one by one.
+// Only the last N of them can stay in the ring: the first of a larger
+// number are counted as evicted at once, without taking a route for them.
+func (t *Tracking) retireAll() {
+	skip := len(t.blocks) - t.histCap
+	var freed []runtime.Step
+	if len(t.blocks) > 0 {
+		freed = runtime.OwnRoute(t.backing, runtime.CaptureRoute(t.backing, 2)) // without retireAll and FreeAll
+	}
+	i := 0
+	for p, b := range t.blocks {
+		delete(t.blocks, p)
+		if i < skip {
+			free(b.steps, t.backing)
+			t.addEvicted()
+		} else {
+			t.keep(released{base: uintptr(p), size: b.size, alloc: b.steps, freed: runtime.CopyRoute(t.backing, freed), reason: ByFreeAll})
+		}
+		i++
+		t.backing.Free(p)
+	}
+	free(freed, t.backing)
+	t.bytes = 0
+}
+
+// reuse drops the records of the ring whose memory overlaps the block
+// that was given out at p, of size bytes: an allocation starts a new
+// lifetime, and what was known of the old ones in that memory would
+// accuse the new block, or its neighbours, of what happened before it
+// was there. A free of an address inside the block is explained by the
+// block, which takes precedence. The ranges are compared without adding
+// a size to an address, which could wrap. The oldest records stay first.
+func (t *Tracking) reuse(p unsafe.Pointer, size uintptr) {
+	if t.ringN == 0 {
+		return
+	}
+	addr := uintptr(p)
+	if size == 0 {
+		size = 1
+	}
+	n := len(t.ring)
+	kept := 0
+	for i := 0; i < t.ringN; i++ {
+		r := &t.ring[(t.ringFirst+i)%n]
+		other := r.size
+		if other == 0 {
+			other = 1
+		}
+		// Two ranges overlap when each starts below the end of the
+		// other: the one that starts higher is that far from the other.
+		var over bool
+		if r.base >= addr {
+			over = r.base-addr < size
+		} else {
+			over = addr-r.base < other
+		}
+		if over {
+			free(r.alloc, t.backing)
+			free(r.freed, t.backing)
+			t.addReused()
+			continue
+		}
+		if kept != i {
+			t.ring[(t.ringFirst+kept)%n] = *r
+		}
+		kept++
+	}
+	for i := kept; i < t.ringN; i++ {
+		t.ring[(t.ringFirst+i)%n] = released{}
+	}
+	t.ringN = kept
+}
+
 // keep puts the record at the end of the ring. The oldest record goes
 // when the ring is full, with its routes.
 func (t *Tracking) keep(r released) {
@@ -242,7 +406,7 @@ func (t *Tracking) keep(r released) {
 		free(old.freed, t.backing)
 		at = t.ringFirst
 		t.ringFirst = (t.ringFirst + 1) % n
-		t.evicted++
+		t.addEvicted()
 	} else {
 		t.ringN++
 	}

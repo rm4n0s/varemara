@@ -1,0 +1,1359 @@
+// Tests of the history across reuse, resizing and threads (step 54.2, SPEC
+// §11.4 and §27.1): old evidence must not accuse a later allocation, every
+// way a block is retired leaves its record, and the history holds under
+// the mutex of Guard.
+package mem_test
+
+import (
+	"mem"
+	"testing"
+	"thread"
+	"unsafe"
+)
+
+// A cell is one block of a recycler: its address, the room that it has
+// and whether the program has it.
+type cell struct {
+	p     unsafe.Pointer
+	room  uintptr
+	taken bool
+	freed int // when it was given back: the later, the sooner it is reused
+}
+
+// resize modes of a recycler.
+const (
+	moves   = iota // every Resize gives a new block and the bytes go there
+	inPlace        // a Resize that fits the room stays where it is
+	refuses        // every Resize is refused
+)
+
+// A recycler is an allocator that behaves the same in every run: blocks
+// have rooms of a multiple of 64 bytes, a block that is freed is the next
+// one that is given out for a request of its room (the last one freed
+// first), so addresses are reused at once, and Resize does what its mode
+// says. It keeps its blocks until drain, as an allocator that reuses does.
+type recycler struct {
+	inner    mem.Allocator
+	cells    [128]cell
+	n        int
+	clock    int
+	mode     int
+	resizes  int // the Resize calls that were not refused by the mode
+	moved    int
+	freeAlls int
+}
+
+// roomFor is the room of a block of size bytes.
+func roomFor(size uintptr) uintptr {
+	if size == 0 {
+		size = 1
+	}
+	return (size + 63) &^ 63
+}
+
+// find returns the cell of p, or -1.
+func (r *recycler) find(p unsafe.Pointer) int {
+	for i := 0; i < r.n; i++ {
+		if r.cells[i].p == p {
+			return i
+		}
+	}
+	return -1
+}
+
+// Alloc gives the cell that was freed last with that room, or a new one.
+func (r *recycler) Alloc(size, align uintptr) unsafe.Pointer {
+	room := roomFor(size)
+	best := -1
+	for i := 0; i < r.n; i++ {
+		c := &r.cells[i]
+		if !c.taken && c.room == room && (best < 0 || c.freed > r.cells[best].freed) {
+			best = i
+		}
+	}
+	if best >= 0 {
+		c := &r.cells[best]
+		c.taken = true
+		mem.Zero(c.p, c.room)
+		return c.p
+	}
+	if r.n == len(r.cells) {
+		return nil
+	}
+	p := r.inner.Alloc(room, align)
+	if p == nil {
+		return nil
+	}
+	r.cells[r.n] = cell{p: p, room: room, taken: true}
+	r.n++
+	return p
+}
+
+// Free keeps the cell for the next request of its room.
+func (r *recycler) Free(p unsafe.Pointer) {
+	if i := r.find(p); i >= 0 && r.cells[i].taken {
+		r.clock++
+		r.cells[i].taken = false
+		r.cells[i].freed = r.clock
+	}
+}
+
+// Resize does what the mode says.
+func (r *recycler) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	i := r.find(p)
+	if i < 0 || r.mode == refuses {
+		return nil
+	}
+	r.resizes++
+	if r.mode == inPlace && newSize <= r.cells[i].room {
+		if newSize > oldSize {
+			mem.Zero(unsafe.Add(p, oldSize), newSize-oldSize)
+		}
+		return p
+	}
+	q := r.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	keep := oldSize
+	if newSize < keep {
+		keep = newSize
+	}
+	mem.Copy(q, p, keep)
+	r.Free(p)
+	r.moved++
+	return q
+}
+
+// FreeAll gives every cell back.
+func (r *recycler) FreeAll() {
+	r.freeAlls++
+	for i := 0; i < r.n; i++ {
+		if r.cells[i].taken {
+			r.Free(r.cells[i].p)
+		}
+	}
+}
+
+// drain gives every cell to the allocator under the recycler.
+func (r *recycler) drain() {
+	for i := 0; i < r.n; i++ {
+		r.inner.Free(r.cells[i].p)
+	}
+	r.n = 0
+}
+
+// taken returns how many cells the program has.
+func (r *recycler) taken() int {
+	n := 0
+	for i := 0; i < r.n; i++ {
+		if r.cells[i].taken {
+			n++
+		}
+	}
+	return n
+}
+
+// A bump is an allocator over a buffer, as an arena is, for the blocks
+// that ask for an alignment of 32: they follow each other, Free does
+// nothing, FreeAll starts again at the first address, and Resize grows
+// the block that was given out last in place and moves any other. The
+// blocks of the tracker itself ask for less and come from the allocator
+// under the bump, so they are never in the buffer and the program's
+// blocks are at addresses that a test can name.
+type bump struct {
+	inner  mem.Allocator
+	buf    unsafe.Pointer
+	size   uintptr
+	cursor uintptr
+	last   uintptr // the offset of the block given out last
+}
+
+// newBump returns a bump with room for size bytes.
+func newBump(size uintptr, inner mem.Allocator) bump {
+	return bump{inner: inner, buf: inner.Alloc(size, 64), size: size, last: ^uintptr(0)}
+}
+
+// at returns the address at the offset off.
+func (b *bump) at(off uintptr) unsafe.Pointer { return unsafe.Add(b.buf, off) }
+
+// owns reports whether p lies in the buffer.
+func (b *bump) owns(p unsafe.Pointer) bool {
+	return uintptr(p) >= uintptr(b.buf) && uintptr(p)-uintptr(b.buf) < b.size
+}
+
+// Alloc takes the next size bytes of the buffer for an alignment of 32.
+func (b *bump) Alloc(size, align uintptr) unsafe.Pointer {
+	if align < 32 {
+		return b.inner.Alloc(size, align)
+	}
+	if size > b.size-b.cursor {
+		return nil
+	}
+	p := b.at(b.cursor)
+	b.last = b.cursor
+	b.cursor += size
+	mem.Zero(p, size)
+	return p
+}
+
+// Free does nothing for a block of the buffer.
+func (b *bump) Free(p unsafe.Pointer) {
+	if !b.owns(p) {
+		b.inner.Free(p)
+	}
+}
+
+// Resize grows the last block in place, and moves the others.
+func (b *bump) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if !b.owns(p) {
+		return b.inner.Resize(p, oldSize, newSize, align)
+	}
+	if p == b.at(b.last) && newSize <= b.size-b.last {
+		if newSize > oldSize {
+			mem.Zero(unsafe.Add(p, oldSize), newSize-oldSize)
+		}
+		b.cursor = b.last + newSize
+		return p
+	}
+	q := b.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	keep := oldSize
+	if newSize < keep {
+		keep = newSize
+	}
+	mem.Copy(q, p, keep)
+	return q
+}
+
+// FreeAll starts again at the first address of the buffer.
+func (b *bump) FreeAll() {
+	b.cursor = 0
+	b.last = ^uintptr(0)
+}
+
+// truncate gives back the buffer from the offset to on, as the end of a
+// scope of an arena does, and makes the block before it the last.
+func (b *bump) truncate(to, last uintptr) {
+	b.cursor = to
+	b.last = last
+}
+
+// destroy gives the buffer back.
+func (b *bump) destroy() { b.inner.Free(b.buf) }
+
+// born, gone, grown, wiped and stale are the functions whose names the
+// routes of the tests end with: the place of an allocation, of a Free, of
+// a Resize and of a FreeAll.
+func born(a mem.Allocator, size uintptr) unsafe.Pointer { return a.Alloc(size, 32) }
+func gone(a mem.Allocator, p unsafe.Pointer)            { a.Free(p) }
+func grown(a mem.Allocator, p unsafe.Pointer, oldSize, newSize uintptr) unsafe.Pointer {
+	return a.Resize(p, oldSize, newSize, 32)
+}
+func wiped(a mem.Allocator) { a.FreeAll() }
+
+// reasonIs reports an error when an incident or release has not the
+// reason that is wanted, said as its word.
+func reasonIs(t *testing.T, what string, got mem.Reason, want string) {
+	if got.String() != want {
+		t.Errorf("%s: reason %q, want %q", what, got.String(), want)
+	}
+}
+
+// incidentIs reports an error when the incident does not have the
+// operation, relation, reason and size that are wanted.
+func incidentIs(t *testing.T, what string, in mem.Incident, op mem.Op, rel mem.Relation, reason string, size uintptr) {
+	if in.Op != op || in.Relation != rel || in.Reason.String() != reason || in.Size != size {
+		t.Errorf("%s: %v, %v, reason %q, size %d; want %v, %v, %q, %d", what, in.Op, in.Relation, in.Reason.String(), in.Size, op, rel, reason, size)
+	}
+}
+
+// retired is how many blocks left the use of the program: those that the
+// ring has, those that left it for room and those that left it because
+// their memory was given out again.
+func retired(a *mem.Tracking) int {
+	return a.Retained() + a.Evicted() + a.Reused()
+}
+
+// TestReuseOldRecord: the record of an earlier life of an address must
+// not accuse the allocation that came after it. The address of a block
+// that was freed is given out again, and the second block is then retired
+// by FreeAll, or by a Resize that moves it: the free that comes after is
+// that of the second life, so it is a free after freeAll or after resize,
+// not the second free of the first life.
+func TestReuseOldRecord(t *testing.T) {
+	for _, how := range []string{"freeAll", "resize"} {
+		r := recycler{inner: context.allocator, mode: moves}
+		a := newHistory(t, 4, &r)
+		p := born(a, 16)
+		gone(a, p)
+		q := born(a, 24) // the same address, a second life
+		if q != p {
+			t.Fatalf("%s: the address was not reused", how)
+		}
+		if how == "freeAll" {
+			wiped(a)
+		} else if moved := grown(a, q, 24, 48); moved == nil || moved == q {
+			t.Fatalf("%s: the resize did not move the block", how)
+		}
+		gone(a, q) // the old address: it is no block in use
+		list := a.Incidents()
+		if len(list) != 1 {
+			t.Fatalf("%s: %d incidents, want 1", how, len(list))
+		}
+		incidentIs(t, how, list[0], mem.OpFree, mem.AfterRelease, how, 24)
+		free(list)
+		a.Destroy()
+		r.drain()
+	}
+}
+
+// TestReuseNeighbour: the legal neighbour of TestReuseOldRecord. A block
+// that is given the address of an earlier one is a block in use: it is
+// freed once without a word, and a second free of it is the second free of
+// that block, with its size and its route, not of the first.
+func TestReuseNeighbour(t *testing.T) {
+	r := recycler{inner: context.allocator, mode: moves}
+	a := newHistory(t, 4, &r)
+	p := born(a, 16)
+	gone(a, p)
+	q := born(a, 24)
+	if q != p {
+		t.Fatal("the address was not reused")
+	}
+	gone(a, q)
+	counts(t, "the second life", a, 0, 0, 0)
+	gone(a, q)
+	counts(t, "its second free", a, 0, 0, 1)
+	list := a.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("%d incidents, want 1", len(list))
+	}
+	incidentIs(t, "second free", list[0], mem.OpFree, mem.AfterRelease, "free", 24)
+	routeIs(t, "Alloc", list[0].Alloc, "TestReuseNeighbour->born")
+	routeIs(t, "Freed", list[0].Freed, "TestReuseNeighbour->gone")
+	free(list)
+	// A third life: the record of the second is gone, the third is the one.
+	s := born(a, 32)
+	gone(a, s)
+	gone(a, s)
+	list = a.Incidents()
+	if len(list) != 2 {
+		t.Fatalf("%d incidents, want 2", len(list))
+	}
+	incidentIs(t, "third life", list[1], mem.OpFree, mem.AfterRelease, "free", 32)
+	free(list)
+	if a.Retained() != 1 || a.Reused() != 2 || a.Evicted() != 0 || retired(a) != 3 {
+		t.Errorf("Retained %d, Reused %d, Evicted %d; want 1, 2, 0", a.Retained(), a.Reused(), a.Evicted())
+	}
+	a.Destroy()
+	r.drain()
+}
+
+// TestReuseDropsRecord: a record for an address that is given out again
+// does not stay until it is evicted, and does not push the evidence of
+// other blocks out: a block that is allocated and freed ten times at the
+// same address leaves one record, where ten distinct blocks leave as many
+// as the ring has room for.
+func TestReuseDropsRecord(t *testing.T) {
+	r := recycler{inner: context.allocator, mode: moves}
+	a := newHistory(t, 4, &r)
+	x := born(a, 100)
+	gone(a, x)
+	for i := 0; i < 10; i++ {
+		gone(a, born(a, 16))
+	}
+	if a.Retained() != 2 || a.Evicted() != 0 || a.Reused() != 9 || retired(a) != 11 {
+		t.Errorf("one address ten times: Retained %d, Evicted %d, Reused %d; want 2, 0, 9", a.Retained(), a.Evicted(), a.Reused())
+	}
+	gone(a, x) // the evidence of x is still there
+	list := a.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("%d incidents, want 1", len(list))
+	}
+	incidentIs(t, "x", list[0], mem.OpFree, mem.AfterRelease, "free", 100)
+	free(list)
+	a.Destroy()
+	r.drain()
+
+	// The neighbour: eleven blocks that are all in use at once have eleven
+	// addresses, and the ring keeps four.
+	b := newHistory(t, 4, context.allocator)
+	var held [11]unsafe.Pointer
+	for i := range held {
+		held[i] = born(b, 16)
+	}
+	for i := range held {
+		gone(b, held[i])
+	}
+	if b.Retained() != 4 || b.Evicted() != 7 || b.Reused() != 0 {
+		t.Errorf("eleven addresses: Retained %d, Evicted %d, Reused %d; want 4, 7, 0", b.Retained(), b.Evicted(), b.Reused())
+	}
+	b.Destroy()
+}
+
+// TestResizeInPlace: a resize that stays where it is changes the size of
+// the block in use and leaves the history as it was.
+func TestResizeInPlace(t *testing.T) {
+	r := recycler{inner: context.allocator, mode: inPlace}
+	a := newHistory(t, 4, &r)
+	old := born(a, 100)
+	gone(a, old) // one record, to show that the resize leaves it
+	p := born(a, 16)
+	q := grown(a, p, 16, 48)
+	if q != p {
+		t.Fatal("the resize moved the block")
+	}
+	counts(t, "grown", a, 1, 48, 0)
+	if a.Retained() != 1 || a.Evicted() != 0 || a.Reused() != 0 {
+		t.Errorf("the resize changed the history: Retained %d, Evicted %d, Reused %d", a.Retained(), a.Evicted(), a.Reused())
+	}
+	leaks := a.Leaks()
+	if len(leaks) != 1 || leaks[0].Size != 48 {
+		t.Fatalf("%d leaks", len(leaks))
+	}
+	routeIs(t, "Leak", leaks[0].Route, "TestResizeInPlace->born")
+	free(leaks)
+	if grown(a, p, 48, 8) != p {
+		t.Fatal("the shrinking resize moved the block")
+	}
+	counts(t, "shrunk", a, 1, 8, 0)
+	gone(a, p)
+	counts(t, "freed", a, 0, 0, 0)
+	rel := a.Released()
+	if len(rel) != 2 {
+		t.Fatalf("%d releases, want 2", len(rel))
+	}
+	if rel[1].Size != 8 || rel[1].Reason != mem.ByFree {
+		t.Errorf("the release has size %d and reason %v, want 8 and free", rel[1].Size, rel[1].Reason)
+	}
+	routeIs(t, "Alloc", rel[1].Alloc, "TestResizeInPlace->born")
+	routeIs(t, "Freed", rel[1].Freed, "TestResizeInPlace->gone")
+	free(rel)
+	a.Destroy()
+	r.drain()
+}
+
+// TestResizeMoves: a resize that moves a block keeps the route that
+// allocated it with the block, retires the old address for the reason
+// resize, with a route of its own for the allocation, and an operation on
+// the old address is a stale one that never reaches the allocator.
+func TestResizeMoves(t *testing.T) {
+	outer := mem.NewTracking(context.allocator, true)
+	r := recycler{inner: outer, mode: moves}
+	a := newHistory(t, 4, &r)
+	p := born(a, 16)
+	q := grown(a, p, 16, 48)
+	if q == nil || q == p {
+		t.Fatal("the resize did not move the block")
+	}
+	counts(t, "moved", a, 1, 48, 0)
+	leaks := a.Leaks()
+	if len(leaks) != 1 || leaks[0].Size != 48 {
+		t.Fatalf("%d leaks", len(leaks))
+	}
+	routeIs(t, "Leak", leaks[0].Route, "TestResizeMoves->born")
+	free(leaks)
+	rel := a.Released()
+	if len(rel) != 1 || rel[0].Base != uintptr(p) || rel[0].Size != 16 || rel[0].Reason != mem.ByResize {
+		t.Fatalf("%d releases, want the old address with size 16 and reason resize", len(rel))
+	}
+	routeIs(t, "Alloc", rel[0].Alloc, "TestResizeMoves->born")
+	routeIs(t, "Freed", rel[0].Freed, "TestResizeMoves->grown")
+	free(rel)
+
+	// The old address is no block: a free and a resize of it are counted,
+	// explained, and not passed on.
+	gone(a, p)
+	if grown(a, p, 16, 32) != nil {
+		t.Error("the resize of the old address gave a block")
+	}
+	counts(t, "stale", a, 1, 48, 2)
+	if r.resizes != 1 || r.moved != 1 {
+		t.Errorf("the allocator saw %d resizes, %d moved; want 1 and 1: a stale resize was passed on", r.resizes, r.moved)
+	}
+	list := a.Incidents()
+	if len(list) != 2 {
+		t.Fatalf("%d incidents, want 2", len(list))
+	}
+	incidentIs(t, "free", list[0], mem.OpFree, mem.AfterRelease, "resize", 16)
+	incidentIs(t, "resize", list[1], mem.OpResize, mem.AfterRelease, "resize", 16)
+	for i := range list {
+		routeIs(t, "Alloc", list[i].Alloc, "TestResizeMoves->born")
+		routeIs(t, "Freed", list[i].Freed, "TestResizeMoves->grown")
+	}
+	routeIs(t, "Asked", list[0].Asked, "TestResizeMoves->gone")
+	routeIs(t, "Asked", list[1].Asked, "TestResizeMoves->grown")
+	free(list)
+
+	// The block at the new address is freed with the route that allocated it.
+	gone(a, q)
+	counts(t, "freed", a, 0, 0, 2)
+	rel = a.Released()
+	if len(rel) != 2 || rel[1].Base != uintptr(q) || rel[1].Size != 48 || rel[1].Reason != mem.ByFree {
+		t.Fatalf("%d releases after the free", len(rel))
+	}
+	routeIs(t, "Alloc", rel[1].Alloc, "TestResizeMoves->born")
+	routeIs(t, "Freed", rel[1].Freed, "TestResizeMoves->gone")
+	routeIs(t, "old Alloc", rel[0].Alloc, "TestResizeMoves->born")
+	free(rel)
+	a.Destroy()
+	r.drain()
+	counts(t, "the allocator under it", outer, 0, 0, 0)
+	if bad := outer.BadFrees(); bad != nil {
+		t.Errorf("the allocator under it saw %d invalid operations", len(bad))
+	}
+	outer.Destroy()
+}
+
+// TestResizeFailed: a resize that the allocator refuses leaves the block
+// in use as it was, and every record of the ring too.
+func TestResizeFailed(t *testing.T) {
+	r := recycler{inner: context.allocator, mode: refuses}
+	a := newHistory(t, 4, &r)
+	x := born(a, 100)
+	gone(a, x)
+	p := born(a, 16)
+	if grown(a, p, 16, 48) != nil {
+		t.Fatal("the refused resize gave a block")
+	}
+	counts(t, "refused", a, 1, 16, 0)
+	if a.Retained() != 1 || a.Evicted() != 0 || a.Reused() != 0 {
+		t.Errorf("a refused resize changed the history: Retained %d, Evicted %d, Reused %d", a.Retained(), a.Evicted(), a.Reused())
+	}
+	leaks := a.Leaks()
+	if len(leaks) != 1 || leaks[0].Size != 16 {
+		t.Fatalf("%d leaks", len(leaks))
+	}
+	routeIs(t, "Leak", leaks[0].Route, "TestResizeFailed->born")
+	free(leaks)
+	gone(a, x) // the old evidence is still there
+	list := a.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("%d incidents, want 1", len(list))
+	}
+	incidentIs(t, "x", list[0], mem.OpFree, mem.AfterRelease, "free", 100)
+	free(list)
+	gone(a, p) // and the block is freed as a block of its own
+	rel := a.Released()
+	if len(rel) != 2 || rel[1].Size != 16 || rel[1].Reason != mem.ByFree {
+		t.Errorf("%d releases after the free", len(rel))
+	}
+	free(rel)
+	counts(t, "freed", a, 0, 0, 1)
+	a.Destroy()
+	r.drain()
+}
+
+// TestNilOperations: a free of nil is nothing, and a resize of nil is an
+// allocation, which starts a new life of its address like any other.
+func TestNilOperations(t *testing.T) {
+	r := recycler{inner: context.allocator, mode: moves}
+	a := newHistory(t, 4, &r)
+	a.Free(nil)
+	counts(t, "Free(nil)", a, 0, 0, 0)
+	p := born(a, 16)
+	gone(a, p)
+	q := grown(a, nil, 0, 16)
+	if q != p {
+		t.Fatal("the address was not reused")
+	}
+	counts(t, "Resize(nil)", a, 1, 16, 0)
+	if a.Retained() != 0 || a.Reused() != 1 {
+		t.Errorf("Retained %d, Reused %d; want 0 and 1", a.Retained(), a.Reused())
+	}
+	leaks := a.Leaks()
+	if len(leaks) != 1 {
+		t.Fatalf("%d leaks", len(leaks))
+	}
+	routeIs(t, "Leak", leaks[0].Route, "TestNilOperations->grown")
+	free(leaks)
+	gone(a, q)
+	gone(a, q)
+	list := a.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("%d incidents, want 1", len(list))
+	}
+	incidentIs(t, "second free", list[0], mem.OpFree, mem.AfterRelease, "free", 16)
+	free(list)
+	a.Destroy()
+	r.drain()
+}
+
+// TestFreeAll: FreeAll retires every block in use in the order of the
+// notes, with the reason freeAll, the route that allocated each block and
+// the route of the FreeAll; what came before stays; an operation on one of
+// the addresses afterwards is a stale one.
+func TestFreeAll(t *testing.T) {
+	r := recycler{inner: context.allocator, mode: inPlace}
+	count := mem.NewFailing(-1, &r)
+	a := newHistory(t, 8, &count)
+	x := born(a, 100)
+	gone(a, x)
+	p1, p2, p3 := born(a, 16), born(a, 32), born(a, 48)
+	if grown(a, p1, 16, 40) != p1 { // in place: the block keeps its place in the order
+		t.Fatal("the resize moved the block")
+	}
+	wiped(a)
+	counts(t, "FreeAll", a, 0, 0, 0)
+	rel := a.Released()
+	if len(rel) != 4 {
+		t.Fatalf("%d releases, want 4", len(rel))
+	}
+	want := []struct {
+		base   uintptr
+		size   uintptr
+		reason mem.Reason
+	}{{uintptr(x), 100, mem.ByFree}, {uintptr(p1), 40, mem.ByFreeAll}, {uintptr(p2), 32, mem.ByFreeAll}, {uintptr(p3), 48, mem.ByFreeAll}}
+	for i, w := range want {
+		if rel[i].Base != w.base || rel[i].Size != w.size || rel[i].Reason != w.reason {
+			t.Errorf("release %d: size %d, reason %v; want %d, %v", i, rel[i].Size, rel[i].Reason, w.size, w.reason)
+		}
+		routeIs(t, "Alloc", rel[i].Alloc, "TestFreeAll->born")
+		if i == 0 {
+			routeIs(t, "Freed", rel[i].Freed, "TestFreeAll->gone")
+		} else {
+			routeIs(t, "Freed", rel[i].Freed, "TestFreeAll->wiped")
+		}
+	}
+	free(rel)
+	// The stale operations, and the neighbours of them.
+	gone(a, p2)
+	if grown(a, p3, 48, 64) != nil {
+		t.Error("the resize after FreeAll gave a block")
+	}
+	gone(a, x)
+	foreign(a)
+	counts(t, "stale", a, 0, 0, 4)
+	if r.resizes != 1 {
+		t.Errorf("the allocator saw %d resizes: a stale one was passed on", r.resizes)
+	}
+	list := a.Incidents()
+	if len(list) != 4 {
+		t.Fatalf("%d incidents, want 4", len(list))
+	}
+	incidentIs(t, "free", list[0], mem.OpFree, mem.AfterRelease, "freeAll", 32)
+	incidentIs(t, "resize", list[1], mem.OpResize, mem.AfterRelease, "freeAll", 48)
+	incidentIs(t, "x", list[2], mem.OpFree, mem.AfterRelease, "free", 100)
+	incidentIs(t, "foreign", list[3], mem.OpFree, mem.Unknown, "none", 0)
+	routeIs(t, "Freed", list[0].Freed, "TestFreeAll->wiped")
+	free(list)
+	// Nothing in use: FreeAll is nothing, and may be said again.
+	asked := count.Allocations()
+	wiped(a)
+	wiped(a)
+	if count.Allocations() != asked {
+		t.Errorf("a FreeAll with nothing in use asked for %d blocks", count.Allocations()-asked)
+	}
+	if a.Retained() != 4 || a.Evicted() != 0 {
+		t.Errorf("an empty FreeAll changed the history: Retained %d, Evicted %d", a.Retained(), a.Evicted())
+	}
+	a.Destroy()
+	r.drain()
+}
+
+// TestFreeAllOrder: a block that a resize moved has a new note, so it is
+// retired after the blocks that were noted before the move.
+func TestFreeAllOrder(t *testing.T) {
+	r := recycler{inner: context.allocator, mode: moves}
+	a := newHistory(t, 8, &r)
+	p1, p2 := born(a, 16), born(a, 32)
+	q1 := grown(a, p1, 16, 64)
+	wiped(a)
+	rel := a.Released()
+	if len(rel) != 3 {
+		t.Fatalf("%d releases, want 3", len(rel))
+	}
+	// The old address of the moved block, then the blocks as they were noted.
+	order := []uintptr{uintptr(p1), uintptr(p2), uintptr(q1)}
+	sizes := []uintptr{16, 32, 64}
+	reasons := []mem.Reason{mem.ByResize, mem.ByFreeAll, mem.ByFreeAll}
+	for i := range rel {
+		if rel[i].Base != order[i] || rel[i].Size != sizes[i] || rel[i].Reason != reasons[i] {
+			t.Errorf("release %d: size %d, reason %v; want %d, %v", i, rel[i].Size, rel[i].Reason, sizes[i], reasons[i])
+		}
+	}
+	free(rel)
+	a.Destroy()
+	r.drain()
+}
+
+// TestFreeAllPastCapacity: more blocks in use than the ring has room for.
+// The last ones stay, in order; the others count as evicted, with the
+// records that were in the ring; every route is given back.
+func TestFreeAllPastCapacity(t *testing.T) {
+	outer := mem.NewTracking(context.allocator, true)
+	r := recycler{inner: outer, mode: moves}
+	count := mem.NewFailing(-1, &r)
+	a := newHistory(t, 3, &count)
+	x := born(a, 100)
+	gone(a, x)
+	var held [8]unsafe.Pointer
+	for i := range held {
+		held[i] = born(a, 16)
+		if i%2 == 1 {
+			// Distinct rooms, so that no block of them is given another one's address.
+			gone(a, born(a, 200))
+		}
+	}
+	before, asked := retired(a), count.Allocations()
+	wiped(a)
+	counts(t, "FreeAll", a, 0, 0, 0)
+	// A route for the FreeAll, and a copy of it for each record that stays:
+	// the blocks that leave the ring at once get none.
+	if got := count.Allocations() - asked; got != 4 {
+		t.Errorf("FreeAll asked for %d blocks, want 4", got)
+	}
+	if a.Retained() != 3 || retired(a)-before != 8 || a.Reused() != 3 {
+		t.Errorf("Retained %d, Evicted %d, Reused %d after FreeAll of 8 blocks with room for 3", a.Retained(), a.Evicted(), a.Reused())
+	}
+	rel := a.Released()
+	if len(rel) != 3 {
+		t.Fatalf("%d releases, want 3", len(rel))
+	}
+	for i := range rel {
+		b := held[5+i]
+		if rel[i].Base != uintptr(b) || rel[i].Reason != mem.ByFreeAll {
+			t.Errorf("release %d is not the block %d, retired by FreeAll", i, 5+i)
+		}
+		routeIs(t, "Freed", rel[i].Freed, "TestFreeAllPastCapacity->wiped")
+	}
+	free(rel)
+	gone(a, held[7])
+	gone(a, held[0]) // evicted: nothing is known
+	gone(a, x)
+	list := a.Incidents()
+	if len(list) != 3 {
+		t.Fatalf("%d incidents, want 3", len(list))
+	}
+	incidentIs(t, "last", list[0], mem.OpFree, mem.AfterRelease, "freeAll", 16)
+	incidentIs(t, "first", list[1], mem.OpFree, mem.Unknown, "none", 0)
+	incidentIs(t, "x", list[2], mem.OpFree, mem.Unknown, "none", 0)
+	free(list)
+	a.Destroy()
+	r.drain()
+	counts(t, "the allocator under it", outer, 0, 0, 0)
+	outer.Destroy()
+}
+
+// TestFreeAllArena: a tracker over an allocator that gives everything
+// back at once. The FreeAll of the tracker is a Free of each block, which
+// the buffer does nothing for; the buffer is started again; the first
+// blocks of the second round are at the addresses of the first, and their
+// records do not accuse them.
+func TestFreeAllArena(t *testing.T) {
+	b := newBump(1024, context.allocator)
+	a := newHistory(t, 8, &b)
+	p1, p2, p3 := born(a, 32), born(a, 32), born(a, 64)
+	if p1 != b.at(0) || p2 != b.at(32) || p3 != b.at(64) {
+		t.Fatal("the blocks are not where they are expected")
+	}
+	wiped(a)
+	b.FreeAll()
+	counts(t, "FreeAll", a, 0, 0, 0)
+	if a.Retained() != 3 {
+		t.Fatalf("Retained() = %d, want 3", a.Retained())
+	}
+	// The second round: 32 bytes at 0 reuse the address of p1, and nothing else.
+	q1 := born(a, 32)
+	if q1 != p1 || a.Retained() != 2 || a.Reused() != 1 {
+		t.Errorf("after the first block of the second round: Retained %d, Reused %d", a.Retained(), a.Reused())
+	}
+	gone(a, p2) // retired by FreeAll in the first round: still known
+	list := a.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("%d incidents, want 1", len(list))
+	}
+	incidentIs(t, "p2", list[0], mem.OpFree, mem.AfterRelease, "freeAll", 32)
+	free(list)
+	gone(a, q1) // the block of the second round is freed once, as a block in use
+	counts(t, "the second round", a, 0, 0, 1)
+	gone(a, q1)
+	list = a.Incidents()
+	if len(list) != 2 {
+		t.Fatalf("%d incidents, want 2", len(list))
+	}
+	incidentIs(t, "q1", list[1], mem.OpFree, mem.AfterRelease, "free", 32)
+	free(list)
+	a.Destroy()
+	b.destroy()
+}
+
+// TestReuseInterior: a block that overlaps the memory of older records
+// drops them, wherever it starts; the interior of a block in use is
+// explained by the block; a block that only touches a record's memory
+// leaves it.
+func TestReuseInterior(t *testing.T) {
+	type tc struct {
+		name    string
+		off     uintptr // where the new block starts: the buffer is rewound to there
+		size    uintptr
+		dropped int // the records of the two blocks that it overlaps
+		second  mem.Relation
+	}
+	for _, c := range []tc{
+		{"both", 0, 64, 2, mem.Unknown},
+		{"across", 16, 32, 2, mem.Unknown},
+		{"first only", 0, 16, 1, mem.AfterRelease},
+		{"touching", 0, 32, 1, mem.AfterRelease},
+		{"inside the second", 40, 16, 1, mem.Unknown}, // 40 to 56 lies inside the second block only
+	} {
+		b := newBump(1024, context.allocator)
+		a := newHistory(t, 8, &b)
+		a1, a2 := born(a, 32), born(a, 32)
+		gone(a, a1)
+		gone(a, a2)
+		b.truncate(c.off, ^uintptr(0)) // the buffer starts again at off
+		n := born(a, c.size)
+		if n != b.at(c.off) {
+			t.Fatalf("%s: the new block is not at %d", c.name, c.off)
+		}
+		if a.Reused() != c.dropped || a.Retained() != 2-c.dropped || retired(a) != 2 {
+			t.Errorf("%s: Reused %d, Retained %d; want %d and %d", c.name, a.Reused(), a.Retained(), c.dropped, 2-c.dropped)
+		}
+		// The second block's base: inside the new block when it covers it.
+		gone(a, a2)
+		list := a.Incidents()
+		if len(list) != 1 {
+			t.Fatalf("%s: %d incidents, want 1", c.name, len(list))
+		}
+		switch {
+		case c.off < 32 && c.off+c.size > 32: // the base of the second block lies inside the new one
+			incidentIs(t, c.name, list[0], mem.OpFree, mem.InsideLive, "none", c.size)
+			if list[0].Offset != 32-c.off {
+				t.Errorf("%s: offset %d, want %d", c.name, list[0].Offset, 32-c.off)
+			}
+			routeIs(t, c.name, list[0].Alloc, "TestReuseInterior->born")
+		case c.second == mem.AfterRelease:
+			incidentIs(t, c.name, list[0], mem.OpFree, mem.AfterRelease, "free", 32)
+		default:
+			incidentIs(t, c.name, list[0], mem.OpFree, mem.Unknown, "none", 0)
+		}
+		free(list)
+		a.Destroy()
+		b.destroy()
+	}
+}
+
+// TestResizeGrowsOverRecord: a block that grows in place covers the
+// memory after it, and the records of that memory go; one that moves is
+// a new block at the new address and drops what overlaps it there.
+func TestResizeGrowsOverRecord(t *testing.T) {
+	b := newBump(1024, context.allocator)
+	a := newHistory(t, 8, &b)
+	x, y := born(a, 32), born(a, 32)
+	gone(a, y)
+	b.truncate(32, 0) // y's memory is free again, and x is the last block
+	q := grown(a, x, 32, 64)
+	if q != x {
+		t.Fatal("the resize did not grow in place")
+	}
+	if a.Reused() != 1 || a.Retained() != 0 {
+		t.Errorf("Reused %d, Retained %d after the block grew over the record; want 1 and 0", a.Reused(), a.Retained())
+	}
+	gone(a, y) // the address is inside the block now
+	list := a.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("%d incidents, want 1", len(list))
+	}
+	incidentIs(t, "inside", list[0], mem.OpFree, mem.InsideLive, "none", 64)
+	if list[0].Offset != 32 {
+		t.Errorf("offset %d, want 32", list[0].Offset)
+	}
+	free(list)
+	counts(t, "grown", a, 1, 64, 1)
+
+	// A block that is not the last moves, and the old address is a release.
+	z := born(a, 32)
+	m := grown(a, x, 64, 96)
+	if m == x || m == nil {
+		t.Fatal("the resize did not move the block")
+	}
+	rel := a.Released()
+	if len(rel) != 1 || rel[0].Base != uintptr(x) || rel[0].Size != 64 || rel[0].Reason != mem.ByResize {
+		t.Errorf("%d releases after the move", len(rel))
+	}
+	free(rel)
+	gone(a, z)
+	gone(a, m)
+	counts(t, "freed", a, 0, 0, 1)
+	a.Destroy()
+	b.destroy()
+}
+
+// A phantom is an allocator that gives out addresses that are no memory,
+// as a test wants them, for the requests that ask for an alignment of 32;
+// the others go to the allocator under it. The blocks are only noted by
+// the tracker, never touched.
+type phantom struct {
+	inner mem.Allocator
+	next  [4]uintptr
+	n     int
+	given int
+}
+
+// Alloc gives the next address of the script.
+func (f *phantom) Alloc(size, align uintptr) unsafe.Pointer {
+	if align < 32 {
+		return f.inner.Alloc(size, align)
+	}
+	f.given++
+	return unsafe.Pointer(f.next[f.given-1])
+}
+
+// Free passes the blocks of the tracker on.
+func (f *phantom) Free(p unsafe.Pointer) {
+	for i := 0; i < f.given; i++ {
+		if uintptr(p) == f.next[i] {
+			return
+		}
+	}
+	f.inner.Free(p)
+}
+
+// Resize is passed on.
+func (f *phantom) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return f.inner.Resize(p, oldSize, newSize, align)
+}
+
+// FreeAll is passed on.
+func (f *phantom) FreeAll() { f.inner.FreeAll() }
+
+// TestReuseHighAddresses: the ranges end above the largest address, and
+// the sum of an address and a size wraps. The offset of an address inside
+// a block, and the overlap of a block with a record, are worked out by
+// subtracting the lower address from the higher one, so they are right.
+func TestReuseHighAddresses(t *testing.T) {
+	top := ^uintptr(0)
+	f := phantom{inner: context.allocator}
+	f.next = [4]uintptr{top - 63, top - 31, 0, 0}
+	a := newHistory(t, 4, &f)
+	// A block of 128 bytes from 64 below the top: its end is 64 above the
+	// largest address.
+	p := born(a, 128)
+	a.Free(unsafe.Pointer(top - 31))
+	list := a.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("%d incidents, want 1", len(list))
+	}
+	incidentIs(t, "inside", list[0], mem.OpFree, mem.InsideLive, "none", 128)
+	if list[0].Offset != 32 {
+		t.Errorf("offset %d, want 32", list[0].Offset)
+	}
+	free(list)
+	gone(a, p)
+	// The record is the block of 128 from top-63; a block that starts 32
+	// above its base is inside that range, though the range's end wrapped
+	// round to a small number.
+	q := born(a, 16)
+	if uintptr(q) != top-31 || a.Reused() != 1 || a.Retained() != 0 {
+		t.Errorf("Reused %d, Retained %d: the record was not dropped by a block inside its range", a.Reused(), a.Retained())
+	}
+	gone(a, q)
+	// The base of the dropped record is nothing now.
+	a.Free(unsafe.Pointer(top - 63))
+	list = a.Incidents()
+	if len(list) != 2 {
+		t.Fatalf("%d incidents, want 2", len(list))
+	}
+	incidentIs(t, "after", list[1], mem.OpFree, mem.Unknown, "none", 0)
+	free(list)
+	a.Destroy()
+}
+
+// A mover is an allocator whose Resize always moves the block.
+type mover struct {
+	inner mem.Allocator
+}
+
+// Alloc is passed on.
+func (m *mover) Alloc(size, align uintptr) unsafe.Pointer { return m.inner.Alloc(size, align) }
+
+// Free is passed on.
+func (m *mover) Free(p unsafe.Pointer) { m.inner.Free(p) }
+
+// Resize takes a new block, copies and gives the old one back.
+func (m *mover) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := m.inner.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	keep := oldSize
+	if newSize < keep {
+		keep = newSize
+	}
+	mem.Copy(q, p, keep)
+	m.inner.Free(p)
+	return q
+}
+
+// FreeAll is passed on.
+func (m *mover) FreeAll() { m.inner.FreeAll() }
+
+// worker allocates, grows and frees blocks of a, and frees an address
+// that is no block now and then, and counts the rounds that it made.
+func worker(a *mem.Tracking, rounds int, done *int) {
+	for i := 0; i < rounds; i++ {
+		p := a.Alloc(16, 8)
+		if p == nil {
+			continue
+		}
+		q := a.Resize(p, 16, 64, 8)
+		if q == nil {
+			q = p
+		}
+		a.Free(q)
+		*done++
+		if i%4 == 0 {
+			var local int
+			a.Free(unsafe.Pointer(&local))
+		}
+	}
+}
+
+// TestHistoryThreads: threads allocate, resize and free through one
+// guarded tracker with a history, with invalid frees among them. The
+// counts do not depend on the order of the threads: every block is
+// retired once by its free, every move once by the resize, and the
+// records are in the ring, evicted or dropped on reuse; the incidents
+// and the omitted ones are the invalid frees.
+func TestHistoryThreads(t *testing.T) {
+	const workers = 4
+	const rounds = 40
+	outer := mem.NewTracking(context.allocator, true)
+	under := mover{inner: outer}
+	a := mem.NewTracking(&under, true)
+	if a == nil || !a.Guard() || !a.EnableHistory(8) {
+		t.Fatal("NewTracking, Guard and EnableHistory")
+	}
+	var done [workers]int
+	var started [workers]*thread.Thread
+	for w := 0; w < workers; w++ {
+		n := &done[w]
+		th, err := thread.Start(func() cant { worker(a, rounds, n) })
+		if err != nil {
+			t.Fatalf("thread %d: %v", w, err)
+		}
+		started[w] = th
+	}
+	for w := range started {
+		if err := started[w].Join(); err != nil {
+			t.Errorf("thread %d: %v", w, err)
+		}
+	}
+	total := 0
+	for w := range done {
+		total += done[w]
+	}
+	bad := workers * (rounds / 4)
+	counts(t, "after the threads", a, 0, 0, bad)
+	if total != workers*rounds {
+		t.Errorf("%d rounds, want %d", total, workers*rounds)
+	}
+	if got := retired(a); got != 2*total {
+		t.Errorf("Retained %d + Evicted %d + Reused %d = %d, want %d: a free and a move for each round", a.Retained(), a.Evicted(), a.Reused(), got, 2*total)
+	}
+	if a.Retained() > 8 {
+		t.Errorf("Retained() = %d over the bound of 8", a.Retained())
+	}
+	list := a.Incidents()
+	if len(list)+a.Omitted() != bad || len(list) != 8 {
+		t.Errorf("%d incidents and %d omitted, want 8 and %d", len(list), a.Omitted(), bad-8)
+	}
+	for i := range list {
+		incidentIs(t, "invalid free", list[i], mem.OpFree, mem.Unknown, "none", 0)
+	}
+	free(list)
+	// The threads are done: a FreeAll of the blocks that the test holds.
+	var held [5]unsafe.Pointer
+	for i := range held {
+		held[i] = a.Alloc(16, 8)
+	}
+	a.FreeAll()
+	counts(t, "after FreeAll", a, 0, 0, bad)
+	if got := retired(a); got != 2*total+5 {
+		t.Errorf("%d blocks retired after FreeAll, want %d", got, 2*total+5)
+	}
+	rel := a.Released()
+	if len(rel) != a.Retained() {
+		t.Errorf("%d releases for %d retained", len(rel), a.Retained())
+	}
+	free(rel)
+	a.Destroy()
+	counts(t, "the allocator under it", outer, 0, 0, 0)
+	if bad := outer.BadFrees(); bad != nil {
+		t.Errorf("the allocator under it saw %d invalid operations", len(bad))
+	}
+	outer.Destroy()
+}
+
+// wiper frees all the blocks in use again and again.
+func wiper(a *mem.Tracking, rounds int) {
+	for i := 0; i < rounds; i++ {
+		a.FreeAll()
+		_ = a.Live()
+	}
+}
+
+// TestHistoryThreadsFreeAll: FreeAll while other threads allocate, resize
+// and free. Which of their frees are invalid depends on the order, so the
+// counts that are asked are those that do not: the explained invalid
+// operations and the omitted ones are the invalid operations, the ring is
+// within its bound, and when the threads are done a FreeAll leaves
+// nothing, in the tracker and in the allocator under it.
+func TestHistoryThreadsFreeAll(t *testing.T) {
+	const workers = 3
+	const rounds = 40
+	outer := mem.NewTracking(context.allocator, true)
+	under := mover{inner: outer}
+	a := mem.NewTracking(&under, true)
+	if a == nil || !a.Guard() || !a.EnableHistory(4) {
+		t.Fatal("NewTracking, Guard and EnableHistory")
+	}
+	var done [workers]int
+	var started [workers + 1]*thread.Thread
+	for w := 0; w < workers; w++ {
+		n := &done[w]
+		th, err := thread.Start(func() cant { worker(a, rounds, n) })
+		if err != nil {
+			t.Fatalf("thread %d: %v", w, err)
+		}
+		started[w] = th
+	}
+	th, err := thread.Start(func() cant { wiper(a, rounds) })
+	if err != nil {
+		t.Fatalf("the thread that wipes: %v", err)
+	}
+	started[workers] = th
+	for w := range started {
+		if err := started[w].Join(); err != nil {
+			t.Errorf("thread %d: %v", w, err)
+		}
+	}
+	a.FreeAll()
+	counts(t, "after FreeAll", a, 0, 0, a.DoubleFrees())
+	if a.DoubleFrees() < workers*(rounds/4) {
+		t.Errorf("DoubleFrees() = %d, want at least the %d frees of an address that is no block", a.DoubleFrees(), workers*(rounds/4))
+	}
+	list := a.Incidents()
+	if len(list)+a.Omitted() != a.DoubleFrees() || len(list) > 4 || a.Retained() > 4 {
+		t.Errorf("%d incidents and %d omitted for %d invalid operations; Retained %d over a bound of 4", len(list), a.Omitted(), a.DoubleFrees(), a.Retained())
+	}
+	free(list)
+	a.Destroy()
+	counts(t, "the allocator under it", outer, 0, 0, 0)
+	if bad := outer.BadFrees(); bad != nil {
+		t.Errorf("the allocator under it saw %d invalid operations", len(bad))
+	}
+	outer.Destroy()
+}
+
+// An expected is the list of explanations that a run of the sweeps owes.
+type expected struct {
+	op     [6]mem.Op
+	rel    [6]mem.Relation
+	reason [6]string
+	n      int
+}
+
+// add adds an expected incident.
+func (e *expected) add(op mem.Op, rel mem.Relation, reason string) {
+	e.op[e.n], e.rel[e.n], e.reason[e.n] = op, rel, reason
+	e.n++
+}
+
+// take removes an incident like in from e and reports whether there was one.
+func (e *expected) take(in mem.Incident) bool {
+	for i := 0; i < e.n; i++ {
+		if e.op[i] == in.Op && e.rel[i] == in.Relation && e.reason[i] == in.Reason.String() {
+			e.n--
+			e.op[i], e.rel[i], e.reason[i] = e.op[e.n], e.rel[e.n], e.reason[e.n]
+			return true
+		}
+	}
+	return false
+}
+
+// reuseRun is the run of the sweeps: a block that is freed and whose
+// address is given out again, grown (in place, moved or refused,
+// whatever the allocator does), a block that FreeAll takes with it, and
+// the stale operations that follow. It returns the invalid operations that
+// it made, with their explanations, and it leaves nothing in use.
+func reuseRun(a *mem.Tracking) expected {
+	var want expected
+	if p := born(a, 16); p != nil {
+		gone(a, p)
+	}
+	live := born(a, 16) // the same address, a second life
+	var old unsafe.Pointer
+	if live != nil {
+		if moved := grown(a, live, 16, 48); moved != nil && moved != live {
+			old, live = live, moved
+		}
+	}
+	if old != nil {
+		gone(a, old)
+		want.add(mem.OpFree, mem.AfterRelease, "resize")
+		grown(a, old, 16, 48)
+		want.add(mem.OpResize, mem.AfterRelease, "resize")
+	}
+	born(a, 16)
+	wiped(a)
+	if live != nil {
+		gone(a, live)
+		want.add(mem.OpFree, mem.AfterRelease, "freeAll")
+	}
+	foreign(a)
+	want.add(mem.OpFree, mem.Unknown, "none")
+	return want
+}
+
+// freedBy is the function that ends the route of the release of a block
+// that was retired for the reason.
+func freedBy(reason mem.Reason) string {
+	switch reason {
+	case mem.ByResize:
+		return "->grown"
+	case mem.ByFreeAll:
+		return "->wiped"
+	}
+	return "->gone"
+}
+
+// detailsRight reports an error for a route of the history that is
+// available and wrong: a detail may be unavailable, never wrong.
+func detailsRight(t *testing.T, what string, a *mem.Tracking) {
+	rel := a.Released()
+	for i := range rel {
+		if rel[i].Alloc != route("") && !endsWith(string(rel[i].Alloc), "->born") {
+			t.Errorf("%s: release %d was allocated at %q", what, i, string(rel[i].Alloc))
+		}
+		if rel[i].Freed != route("") && !endsWith(string(rel[i].Freed), freedBy(rel[i].Reason)) {
+			t.Errorf("%s: release %d (%v) was retired at %q", what, i, rel[i].Reason, string(rel[i].Freed))
+		}
+	}
+	free(rel)
+	list := a.Incidents()
+	for i := range list {
+		in := &list[i]
+		if in.Relation == mem.AfterRelease {
+			if in.Alloc != route("") && !endsWith(string(in.Alloc), "->born") {
+				t.Errorf("%s: incident %d was allocated at %q", what, i, string(in.Alloc))
+			}
+			if in.Freed != route("") && !endsWith(string(in.Freed), freedBy(in.Reason)) {
+				t.Errorf("%s: incident %d (%v) was retired at %q", what, i, in.Reason, string(in.Freed))
+			}
+		}
+	}
+	free(list)
+}
+
+// TestReuseSweep refuses the requests that Alloc, Free, Resize and
+// FreeAll make of the allocator under them with a history on: from each
+// request on (Failing) and each alone (once), for an allocator that
+// moves a block that grows, one that does it in place and one that
+// refuses, and for a history of one record and of four. The counts are
+// those of the run, whatever was refused; no explanation that is kept is
+// wrong; a block that could not be resized is in use and is freed; the
+// tracker is usable; the allocator under it holds nothing at the end.
+func TestReuseSweep(t *testing.T) {
+	for _, mode := range []int{moves, inPlace, refuses} {
+		for _, capacity := range []int{1, 4} {
+			base := recycler{inner: context.allocator, mode: mode}
+			count := mem.NewFailing(-1, &base)
+			probe := mem.NewTracking(count.Allocator(), true)
+			warm(probe)
+			ringAt := count.Allocations()
+			if !probe.EnableHistory(capacity) || count.Allocations() != ringAt+1 {
+				t.Fatalf("mode %d, capacity %d: the reservation is not one request", mode, capacity)
+			}
+			first := count.Allocations()
+			want := reuseRun(probe)
+			total := count.Allocations()
+			counts(t, "the probe", probe, 0, 0, want.n)
+			if want.n < 2 {
+				t.Errorf("mode %d, capacity %d: %d invalid operations", mode, capacity, want.n)
+			}
+			if probe.Omitted() != want.n-capacity && want.n > capacity || probe.Omitted() != 0 && want.n <= capacity {
+				t.Errorf("mode %d, capacity %d: %d omitted for %d invalid operations", mode, capacity, probe.Omitted(), want.n)
+			}
+			if mode == moves && capacity == 4 && (probe.Retained() != 2 || probe.Reused() != 2 || probe.Evicted() != 0 || missing(probe) != 0) {
+				t.Errorf("the run: Retained %d, Reused %d, Evicted %d, %d unavailable; want 2, 2, 0, 0", probe.Retained(), probe.Reused(), probe.Evicted(), missing(probe))
+			}
+			detailsRight(t, "the probe", probe)
+			probe.Destroy()
+			base.drain()
+			if total-first < 5 {
+				t.Fatalf("mode %d, capacity %d: the run asked %d times", mode, capacity, total-first)
+			}
+			for n := ringAt; n < total; n++ {
+				for style := 0; style < 2; style++ {
+					outer := mem.NewTracking(context.allocator, false)
+					r := recycler{inner: outer, mode: mode}
+					failing := mem.NewFailing(n, &r)
+					single := once{inner: &r, n: n}
+					var under mem.Allocator = &failing
+					refused := failing.Refused
+					if style == 1 {
+						under = &single
+						refused = func() int { return single.refused }
+					}
+					a := mem.NewTracking(under, true)
+					warm(a)
+					enabled := a.EnableHistory(capacity)
+					sweepReuse(t, mode, capacity, n, style, a, outer, &r, enabled, n == ringAt, refused)
+				}
+			}
+		}
+	}
+}
+
+// sweepReuse is one run of TestReuseSweep, and what it must show.
+func sweepReuse(t *testing.T, mode, capacity, n, style int, a, outer *mem.Tracking, r *recycler, enabled, ringRefused bool, refused func() int) {
+	what := "refusing a request"
+	want := reuseRun(a)
+	counts(t, what, a, 0, 0, want.n)
+	if refused() < 1 || style == 1 && refused() != 1 {
+		t.Errorf("mode %d, capacity %d, request %d, style %d: %d refused", mode, capacity, n, style, refused())
+	}
+	if enabled == ringRefused {
+		t.Errorf("mode %d, capacity %d, request %d, style %d: EnableHistory is %v", mode, capacity, n, style, enabled)
+	}
+	if enabled {
+		list := a.Incidents()
+		if len(list)+a.Omitted() != want.n {
+			t.Errorf("mode %d, capacity %d, request %d, style %d: %d incidents and %d omitted for %d invalid operations", mode, capacity, n, style, len(list), a.Omitted(), want.n)
+		}
+		left := want
+		for i := range list {
+			if !left.take(list[i]) {
+				t.Errorf("mode %d, capacity %d, request %d, style %d: incident %d (%v, %v, %v) is not one of the run's", mode, capacity, n, style, i, list[i].Op, list[i].Relation, list[i].Reason)
+			}
+		}
+		free(list)
+		if a.Retained() > capacity {
+			t.Errorf("mode %d, capacity %d, request %d, style %d: Retained() = %d", mode, capacity, n, style, a.Retained())
+		}
+		detailsRight(t, what, a)
+	} else if a.HistoryCap() != 0 || a.Released() != nil || a.Incidents() != nil {
+		t.Errorf("mode %d, capacity %d, request %d, style %d: history after a refused reservation", mode, capacity, n, style)
+	}
+	// The tracker is usable, and gives back what it has.
+	if p := born(a, 16); p != nil {
+		gone(a, p)
+	}
+	if a.Live() != 0 || a.Bytes() != 0 {
+		t.Errorf("mode %d, capacity %d, request %d, style %d: %d blocks, %d bytes in use", mode, capacity, n, style, a.Live(), a.Bytes())
+	}
+	if bad := a.BadFrees(); len(bad) > want.n {
+		t.Errorf("mode %d, capacity %d, request %d, style %d: %d routes for %d invalid operations", mode, capacity, n, style, len(bad), want.n)
+	} else {
+		free(bad)
+	}
+	a.Destroy()
+	r.drain()
+	counts(t, "the allocator under it", outer, 0, 0, 0)
+	outer.Destroy()
+}

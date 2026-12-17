@@ -1,0 +1,236 @@
+// The history of a tracking allocator across reuse, resizing and threads
+// (step 54.2, SPEC §11.4 and §27.1): the evidence of an address is that of
+// its latest life, FreeAll and a Resize that moves retire the old
+// addresses with their reasons, and several threads share one guarded
+// tracker. Nothing here prints an address or depends on the order of
+// threads.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"thread"
+	"unsafe"
+)
+
+// A lifo is an allocator that gives a block that was freed to the next
+// request of its size (rounded up to 32 bytes), the last one freed first, so that addresses are
+// reused at once, and grows a block by moving it. It keeps what it has
+// taken until Destroy.
+type lifo struct {
+	inner mem.Allocator
+	live  [64]unsafe.Pointer
+	size  [64]uintptr
+	free  [64]bool
+	n     int
+}
+
+// Alloc reuses the last block that was freed with this size.
+func (l *lifo) Alloc(size, align uintptr) unsafe.Pointer {
+	size = (size + 31) &^ 31
+	for i := l.n - 1; i >= 0; i-- {
+		if l.free[i] && l.size[i] == size {
+			l.free[i] = false
+			mem.Zero(l.live[i], size)
+			return l.live[i]
+		}
+	}
+	if l.n == len(l.live) {
+		return nil
+	}
+	p := l.inner.Alloc(size, align)
+	if p == nil {
+		return nil
+	}
+	l.live[l.n], l.size[l.n], l.n = p, size, l.n+1
+	return p
+}
+
+// Free keeps the block for the next request of its size.
+func (l *lifo) Free(p unsafe.Pointer) {
+	for i := 0; i < l.n; i++ {
+		if l.live[i] == p {
+			l.free[i] = true
+		}
+	}
+}
+
+// Resize always moves.
+func (l *lifo) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := l.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	keep := oldSize
+	if newSize < keep {
+		keep = newSize
+	}
+	mem.Copy(q, p, keep)
+	l.Free(p)
+	return q
+}
+
+// FreeAll gives every block back to the next requests.
+func (l *lifo) FreeAll() {
+	for i := 0; i < l.n; i++ {
+		l.free[i] = true
+	}
+}
+
+// Destroy gives the memory back to the allocator under the lifo.
+func (l *lifo) Destroy() {
+	for i := 0; i < l.n; i++ {
+		l.inner.Free(l.live[i])
+	}
+}
+
+// A mover is the heap, but a Resize always moves the block, which the heap
+// does or does not, as it finds room.
+type mover struct {
+	inner mem.Allocator
+}
+
+// Alloc is passed on.
+func (m *mover) Alloc(size, align uintptr) unsafe.Pointer { return m.inner.Alloc(size, align) }
+
+// Free is passed on.
+func (m *mover) Free(p unsafe.Pointer) { m.inner.Free(p) }
+
+// Resize takes a new block and gives the old one back.
+func (m *mover) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := m.inner.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	keep := oldSize
+	if newSize < keep {
+		keep = newSize
+	}
+	mem.Copy(q, p, keep)
+	m.inner.Free(p)
+	return q
+}
+
+// FreeAll is passed on.
+func (m *mover) FreeAll() { m.inner.FreeAll() }
+
+// born, gone, grown and wiped are the places of the routes.
+func born(a mem.Allocator, size uintptr) unsafe.Pointer { return a.Alloc(size, 8) }
+func gone(a mem.Allocator, p unsafe.Pointer)            { a.Free(p) }
+func grown(a mem.Allocator, p unsafe.Pointer, oldSize, newSize uintptr) unsafe.Pointer {
+	return a.Resize(p, oldSize, newSize, 8)
+}
+func wiped(a mem.Allocator) { a.FreeAll() }
+
+// show prints the invalid operations that the tracker explained after the
+// first from, and returns how many it has explained.
+func show(label string, a *mem.Tracking, from int) int {
+	list := a.Incidents()
+	n := len(list)
+	for i := from; i < n; i++ {
+		in := list[i]
+		fmt.Printf("%s: %s, %s", label, in.Op, in.Relation)
+		if in.Relation == mem.AfterRelease {
+			fmt.Printf(", by %s, size %d, allocated at %s, released at %s", in.Reason, in.Size, tail(in.Alloc), tail(in.Freed))
+		}
+		fmt.Println()
+	}
+	free(list)
+	return n
+}
+
+// tail returns the last step of a route.
+func tail(r route) string {
+	s := string(r)
+	for i := len(s) - 1; i > 0; i-- {
+		if s[i] == '>' {
+			return s[i+1:]
+		}
+	}
+	return s
+}
+
+// worker allocates, grows and frees blocks, and frees an address that is
+// no block now and then.
+func worker(a *mem.Tracking, rounds int, done *int) {
+	for i := 0; i < rounds; i++ {
+		p := a.Alloc(16, 8)
+		q := a.Resize(p, 16, 64, 8)
+		a.Free(q)
+		*done++
+		if i%4 == 0 {
+			var local int
+			a.Free(unsafe.Pointer(&local))
+		}
+	}
+}
+
+func main() {
+	// An address is given out again: the free of the first life is gone.
+	l := lifo{inner: context.allocator}
+	a := mem.NewTracking(&l, true)
+	a.EnableHistory(5)
+	p := born(a, 16)
+	gone(a, p)
+	q := born(a, 24)
+	fmt.Println("the address was reused:", q == p)
+	wiped(a)
+	gone(a, q)
+	seen := show("free after reuse", a, 0)
+	fmt.Println("retained:", a.Retained(), "reused:", a.Reused(), "evicted:", a.Evicted())
+
+	// A resize that moves a block: the old address is retired, the block
+	// keeps the route that allocated it.
+	r := born(a, 32)
+	s := grown(a, r, 32, 96)
+	fmt.Println("the block moved:", s != nil && s != r)
+	gone(a, r)
+	grown(a, r, 32, 96)
+	seen = show("after the move", a, seen)
+	leaks := a.Leaks()
+	fmt.Println("in use:", len(leaks), "block of", leaks[0].Size, "bytes allocated at", tail(leaks[0].Route))
+	free(leaks)
+	gone(a, s)
+
+	// FreeAll past the capacity of the history.
+	var held [7]unsafe.Pointer
+	for i := range held {
+		held[i] = born(a, uintptr(40+8*i))
+	}
+	before := a.Retained() + a.Evicted() + a.Reused()
+	wiped(a)
+	fmt.Println("FreeAll of 7 blocks: retained", a.Retained(), "of", a.HistoryCap(), "and retired", a.Retained()+a.Evicted()+a.Reused()-before)
+	gone(a, held[6])
+	gone(a, held[0])
+	show("after FreeAll", a, seen)
+	fmt.Println("invalid operations:", a.DoubleFrees(), "live:", a.Live(), "bytes:", a.Bytes())
+	a.Destroy()
+	l.Destroy()
+
+	// Threads share one guarded tracker.
+	heap := mover{inner: context.allocator}
+	t := mem.NewTracking(&heap, true)
+	t.Guard()
+	t.EnableHistory(8)
+	var done [4]int
+	var started [4]*thread.Thread
+	for w := range started {
+		n := &done[w]
+		th, err := thread.Start(func() cant { worker(t, 25, n) })
+		if err != nil {
+			fmt.Println("no thread:", err.Message)
+			return
+		}
+		started[w] = th
+	}
+	for w := range started {
+		started[w].Join()
+	}
+	rounds := done[0] + done[1] + done[2] + done[3]
+	fmt.Println("threads: rounds", rounds, "live", t.Live(), "bytes", t.Bytes(), "invalid", t.DoubleFrees())
+	fmt.Println("threads: retired", t.Retained()+t.Evicted()+t.Reused(), "retained at most 8:", t.Retained() <= 8)
+	list := t.Incidents()
+	fmt.Println("threads: explained", len(list), "omitted", t.Omitted())
+	free(list)
+	t.Destroy()
+}

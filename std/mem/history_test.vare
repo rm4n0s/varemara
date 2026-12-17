@@ -492,11 +492,18 @@ func TestHistoryBacking(t *testing.T) {
 	if outer.Live() < 3 { // the tracker, its map, the ring
 		t.Errorf("the backing tracker has %d blocks", outer.Live())
 	}
+	// Twenty blocks are in use at once, so that no address is given out
+	// again (a block that reuses an address drops the old record, step
+	// 54.2), and then released one after the other.
+	var held [20]*int
+	for i := range held {
+		held[i] = allocBuffer(a)
+	}
 	var steady int
-	for i := 0; i < 20; i++ {
-		release(allocBuffer(a), a)
+	for i := range held {
+		release(held[i], a)
 		if i == 3 {
-			steady = outer.Live()
+			steady = outer.Live() - 2*(len(held)-4) // without the blocks still held, each with its route
 		}
 	}
 	// 20 releases through a ring of two: the memory is the one of the
