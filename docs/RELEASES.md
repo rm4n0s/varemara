@@ -2,6 +2,48 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.2 (2026-12-17)
+
+Memory source locations, SPEC §27.2 (milestone M55). With `varemara test -mem-history N` a report says where: the file, the line and the column of the call that allocated a block, of the call that released it and of the call that was wrong, on the native backend and through C, with the sanitizers too. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.1 builds and runs as before; the tests report as before unless the flag is given.
+
+**What is new**
+
+- **Positions in the history report** (steps 55.1 to 55.3). In a test with `-mem-history N` above 0 the compiler gives each memory operation of the source (`new`, `make`, `clone`, `here`, `free`, `freeAll`, the free of an error that nothing holds any more, and a call of `Alloc`, `Free`, `Resize` or `FreeAll` of an allocator) a number in a table of positions, writes it into one word of the frame of the function that holds the operation, and the tracking allocator keeps it behind each route. `mem.Pos`, `Leak.Site`, `Release.AllocSite`, `Release.FreedSite`, `Incident.AllocSite`, `Incident.FreedSite`, `Incident.AskedSite` and `Tracking.BadSites` read them. Two operations of one line have two columns; a deferred call has the position where it was written; a block that no operation of the source asked for (the growth of a dynamic array or of a map, the memory of an error) reads `unavailable` with its route.
+- **The report** (step 55.3). A double free says where the block was allocated, where it was first freed and where it was freed again, and a leak line ends with the position of its allocation:
+
+  ```text
+  --- FAIL: TestBuffer (0.00s)
+      double free
+          allocated    TestBuffer             55.3-reports/buffer_test.vare:8:7
+          first freed  TestBuffer->discard    55.3-reports/buffer_test.vare:3:2
+          freed again  TestBuffer->discard    55.3-reports/buffer_test.vare:4:2
+  ```
+
+  A leak line ends with the position of its allocation, `leak: 24 bytes in 3 blocks, TestLeakSites at 55.3-reports/leaks_test.vare:19:7`, and leaks are grouped by route and by position: two allocations of one function on two lines are two lines. `GUIDE.md` ("Reading a memory report") and `AI_GUIDE.md` (R3) say how to read it and how to measure what it costs. The report of a test without the flag is unchanged to the byte (`testdata/vtest/8.2-leak`).
+- **The regression corpus** (step 55.3). The six memory fixes of the reviews of M23, M38, M40 and M53 each have a test that fails without the fix; `testdata/vtest/55.3-corpus` runs them with the history on, and `docs/implemented-proofs/55.3-corpus.txt` shows each one without and with the fix and has the table that step 59.5 reads.
+
+**What is not there**
+
+- A position for the memory of an error (`fail`) and for the growth by `append` and by a map store: they read `unavailable` (QUESTIONS 511, 517, 521).
+- Checks of memory by `varemara vet`, the sanitizer routes and ownership contracts (M56 to M59).
+- Positions for a program that is no test: only `varemara test -mem-history` builds a program with them (QUESTIONS 519).
+
+**What it costs**
+
+- A program that is not a test of `-mem-history` is what it was: the six reference programs are the same to the byte, natively and in the C.
+- A test with `-mem-history N` has one word more in the frame of every step, a table of positions as constant data, and 8 bytes behind each route that the tracker keeps. The time of the history is the scan of its ring on each allocation (QUESTIONS 488). `varemara test std/encoding/json` (139 tests, 7,068 lines of tests, native, the test binary in the cache), measured interleaved (off, 16, 1024, four rounds), first on a machine that was loaded by other work (load 22 to 26) and then in a quiet window (load 9 falling to 5): at load 22 to 26 history off 19.7 to 24.2 s, 16 20.6 to 21.9 s, 1024 24.6 to 30.2 s; at load 5 to 9 history off 9.1 to 9.9 s, 16 9.5 to 9.8 s, 1024 11.7 to 11.9 s. Peak memory 118 MB off, 120 MB at 16, 127 MB at 1024 in every run. So 16 costs nothing that the noise does not hide, and 1024 costs about two seconds in ten (a fifth) on this test; the loaded numbers say the same with a spread of five seconds, and the larger first measurement of step 55.2 for 1024 (19 to 20 s at load 8 to 14) was load. The table, with the load next to each number, is in the entry of step 55.3 of `docs/IMPLEMENTED.md`.
+
+**What changes**
+
+- **`varemara version` prints `0.8.2`.**
+- The lines of a history report are those of SPEC §27.2 in a test that carries positions (the lines of 0.8.1 had routes only, and the size of the block); a tool that read them has to read the new ones.
+
+**Known limits**
+
+- The history is for tests: positions add a word to each frame of a test program, and the scan of the ring makes `-mem-history 1024` dearer than 16.
+- The report is the one of what the tracker sees (calls of allocators); a read through a freed pointer calls no allocator, and the address sanitizer is what reports it.
+- `thread.Start(func() cant { work(&x) })` writes into the thread's copy of `x`, by §12.3; make the pointer outside the literal (QUESTIONS 522).
+
 ## 0.8.1 (2026-12-17)
 
 Memory diagnostics, SPEC §27.1 (milestone M54). A tracking allocator can keep what it knew of the blocks it released, and `varemara test -mem-history N` uses that to tell a second release of a block from a free of storage that never was a block. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.0 builds and runs as before; the tests report as before unless the flag is given.

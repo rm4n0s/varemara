@@ -1,32 +1,43 @@
 === RUN   TestDoubleFree
 --- FAIL: TestDoubleFree (0.00s)
-    double free: TestDoubleFree->twice
-        8 bytes, allocated at TestDoubleFree, retired by free at TestDoubleFree->twice
-    bad free: TestDoubleFree
+    double free
+        allocated    TestDoubleFree           54.3-history/history_test.vare:21:8
+        first freed  TestDoubleFree->twice    54.3-history/history_test.vare:13:2
+        freed again  TestDoubleFree->twice    54.3-history/history_test.vare:14:2
+    bad free
+        freed  TestDoubleFree    54.3-history/history_test.vare:23:2
 === RUN   TestFreeAfterFreeAll
 --- FAIL: TestFreeAfterFreeAll (0.00s)
-    free after freeAll: TestFreeAfterFreeAll
-        32 bytes, allocated at TestFreeAfterFreeAll, retired by freeAll at TestFreeAfterFreeAll
+    free after freeAll
+        allocated            TestFreeAfterFreeAll    54.3-history/history_test.vare:29:7
+        released by freeAll  TestFreeAfterFreeAll    54.3-history/history_test.vare:31:2
+        freed again          TestFreeAfterFreeAll    54.3-history/history_test.vare:32:2
 === RUN   TestInterior
 --- FAIL: TestInterior (0.00s)
-    bad free: TestInterior
-        inside a block of 32 bytes at offset 8, allocated at TestInterior
+    bad free, inside a block of 32 bytes at offset 8
+        allocated  TestInterior    54.3-history/history_test.vare:38:7
+        freed      TestInterior    54.3-history/history_test.vare:39:2
 === RUN   TestBadResize
 --- FAIL: TestBadResize (0.00s)
-    bad resize after free: TestBadResize
-        8 bytes, allocated at TestBadResize, retired by free at TestBadResize
-    bad resize: TestBadResize
+    bad resize after free
+        allocated    TestBadResize    54.3-history/history_test.vare:46:7
+        first freed  TestBadResize    54.3-history/history_test.vare:47:2
+        resized      TestBadResize    54.3-history/history_test.vare:48:2
+    bad resize
+        resized  TestBadResize    54.3-history/history_test.vare:50:2
 === RUN   TestClean
 --- PASS: TestClean (0.00s)
 === RUN   TestLeak
 --- FAIL: TestLeak (0.00s)
-    leak: 8 bytes, TestLeak
+    leak: 8 bytes, TestLeak at 54.3-history/history_test.vare:65:7
 === RUN   TestShared
 === RUN   TestShared/first
 --- FAIL: TestShared (0.00s)
     --- PASS: TestShared/first (0.00s)
-    double free: TestShared
-        8 bytes, allocated at TestShared, retired by free at TestShared->T.Run->T.run->TestShared.func1
+    double free
+        allocated    TestShared                                    54.3-history/history_test.vare:72:7
+        first freed  TestShared->T.Run->T.run->TestShared.func1    54.3-history/history_test.vare:74:3
+        freed again  TestShared                                    54.3-history/history_test.vare:76:2
 === RUN   TestGivenUp
 --- FAIL: TestGivenUp (0.00s)
     history_test.vare:85: given up after a double free

@@ -1,0 +1,14 @@
+=== RUN   TestConvertedErrors
+--- PASS: TestConvertedErrors (0.00s)
+=== RUN   TestPackageInit
+--- PASS: TestPackageInit (0.00s)
+=== RUN   TestHiddenFields
+--- PASS: TestHiddenFields (0.00s)
+=== RUN   TestReflectMapResult
+--- PASS: TestReflectMapResult (0.00s)
+=== RUN   TestMapKeysSurviveGrowth
+--- PASS: TestMapKeysSurviveGrowth (0.00s)
+=== RUN   TestCounterWithoutRoutes
+--- PASS: TestCounterWithoutRoutes (0.00s)
+PASS
+ok  	55.3-corpus

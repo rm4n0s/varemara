@@ -1,0 +1,38 @@
+=== RUN   TestBuffer
+--- FAIL: TestBuffer (0.00s)
+    double free
+        allocated    TestBuffer             55.3-reports/buffer_test.vare:8:7
+        first freed  TestBuffer->discard    55.3-reports/buffer_test.vare:3:2
+        freed again  TestBuffer->discard    55.3-reports/buffer_test.vare:4:2
+=== RUN   TestLeakSites
+--- FAIL: TestLeakSites (0.00s)
+    leak: 8 bytes, TestLeakSites at 55.3-reports/leaks_test.vare:16:6
+    leak: 8 bytes, TestLeakSites at 55.3-reports/leaks_test.vare:17:6
+    leak: 24 bytes in 3 blocks, TestLeakSites at 55.3-reports/leaks_test.vare:19:7
+=== RUN   TestLeakColumns
+--- FAIL: TestLeakColumns (0.00s)
+    leak: 8 bytes, TestLeakColumns at 55.3-reports/leaks_test.vare:25:9
+    leak: 8 bytes, TestLeakColumns at 55.3-reports/leaks_test.vare:25:19
+=== RUN   TestLeakGrowth
+--- FAIL: TestLeakGrowth (0.00s)
+    leak: 256 bytes, TestLeakGrowth at unavailable
+=== RUN   TestLeakCalled
+--- FAIL: TestLeakCalled (0.00s)
+    leak: 16 bytes in 2 blocks, TestLeakCalled->leaky at 55.3-reports/leaks_test.vare:38:28
+=== RUN   TestAfterFreeAll
+--- FAIL: TestAfterFreeAll (0.00s)
+    free after freeAll
+        allocated            TestAfterFreeAll    55.3-reports/leaks_test.vare:50:7
+        released by freeAll  TestAfterFreeAll    55.3-reports/leaks_test.vare:51:2
+        freed again          TestAfterFreeAll    55.3-reports/leaks_test.vare:52:2
+=== RUN   TestInside
+--- FAIL: TestInside (0.00s)
+    bad free, inside a block of 32 bytes at offset 16
+        allocated  TestInside    55.3-reports/leaks_test.vare:57:7
+        freed      TestInside    55.3-reports/leaks_test.vare:58:2
+    bad free
+        freed  TestInside    55.3-reports/leaks_test.vare:60:2
+=== RUN   TestNoRoutes
+--- PASS: TestNoRoutes (0.00s)
+FAIL
+FAIL	55.3-reports

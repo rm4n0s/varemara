@@ -2,6 +2,7 @@ package testing
 
 import (
 	"mem"
+	"runtime"
 	"unsafe"
 )
 
@@ -625,5 +626,125 @@ func TestMemHistory32(t *T) {
 		if n, ok := memCount[int32](tt.text); n != tt.want || ok != tt.ok {
 			t.Errorf("memCount[int32](%q) = %d, %t, want %d, %t", tt.text, n, ok, tt.want, tt.ok)
 		}
+	}
+}
+
+// TestSitedIncident is the report of an invalid operation in a program that
+// has the positions (SPEC §27.2), written from incidents that the test makes
+// up, since this program has none: the heading, the labels of the lines, the
+// two columns, and "unavailable" for a position and a route that are not
+// known.
+func TestSitedIncident(t *T) {
+	at := func(file string, line, col int) mem.Pos { return mem.Pos{File: file, Line: line, Col: col} }
+	tests := [...]struct {
+		name string
+		in   mem.Incident
+		want string
+	}{
+		{"double free", mem.Incident{Op: mem.OpFree, Relation: mem.AfterRelease, Reason: mem.ByFree, Size: 8,
+			Alloc: route("TestBuffer"), Freed: route("TestBuffer->discard"), Asked: route("TestBuffer->discard"),
+			AllocSite: at("buffer_test.vare", 8, 7), FreedSite: at("buffer_test.vare", 3, 2), AskedSite: at("buffer_test.vare", 4, 2)},
+			"    double free\n" +
+				"        allocated    TestBuffer             buffer_test.vare:8:7\n" +
+				"        first freed  TestBuffer->discard    buffer_test.vare:3:2\n" +
+				"        freed again  TestBuffer->discard    buffer_test.vare:4:2\n"},
+		{"free after resize", mem.Incident{Op: mem.OpFree, Relation: mem.AfterRelease, Reason: mem.ByResize, Size: 8,
+			Alloc: route("T"), Freed: route("T->grow"), Asked: route("T"),
+			AllocSite: at("a.vare", 1, 1), FreedSite: at("a.vare", 12, 3), AskedSite: at("a.vare", 100, 20)},
+			"    free after resize\n" +
+				"        allocated        T          a.vare:1:1\n" +
+				"        moved by resize  T->grow    a.vare:12:3\n" +
+				"        freed again      T          a.vare:100:20\n"},
+		{"free after freeAll", mem.Incident{Op: mem.OpFree, Relation: mem.AfterRelease, Reason: mem.ByFreeAll, Size: 32,
+			Alloc: route("T"), Freed: route("T"), Asked: route("T"), AllocSite: at("a.vare", 1, 2), FreedSite: at("a.vare", 3, 4), AskedSite: at("a.vare", 5, 6)},
+			"    free after freeAll\n" +
+				"        allocated            T    a.vare:1:2\n" +
+				"        released by freeAll  T    a.vare:3:4\n" +
+				"        freed again          T    a.vare:5:6\n"},
+		{"bad resize after free", mem.Incident{Op: mem.OpResize, Relation: mem.AfterRelease, Reason: mem.ByFree, Size: 8,
+			Alloc: route("T"), Freed: route("T"), Asked: route("T"), AllocSite: at("a.vare", 1, 2), FreedSite: at("a.vare", 3, 4), AskedSite: at("a.vare", 5, 6)},
+			"    bad resize after free\n" +
+				"        allocated    T    a.vare:1:2\n" +
+				"        first freed  T    a.vare:3:4\n" +
+				"        resized      T    a.vare:5:6\n"},
+		{"bad resize after freeAll", mem.Incident{Op: mem.OpResize, Relation: mem.AfterRelease, Reason: mem.ByFreeAll, Size: 8,
+			Alloc: route("T"), Freed: route("T"), Asked: route("T")},
+			"    bad resize after freeAll\n" +
+				"        allocated            T    unavailable\n" +
+				"        released by freeAll  T    unavailable\n" +
+				"        resized              T    unavailable\n"},
+		{"inside a block", mem.Incident{Op: mem.OpFree, Relation: mem.InsideLive, Size: 32, Offset: 8,
+			Alloc: route("T"), Asked: route("T->close"), AllocSite: at("a.vare", 7, 8), AskedSite: at("b.vare", 9, 1)},
+			"    bad free, inside a block of 32 bytes at offset 8\n" +
+				"        allocated  T           a.vare:7:8\n" +
+				"        freed      T->close    b.vare:9:1\n"},
+		{"inside a block, resized", mem.Incident{Op: mem.OpResize, Relation: mem.InsideLive, Size: 16, Offset: 4,
+			Alloc: route("T"), Asked: route("T"), AllocSite: at("a.vare", 7, 8), AskedSite: at("a.vare", 9, 1)},
+			"    bad resize, inside a block of 16 bytes at offset 4\n" +
+				"        allocated  T    a.vare:7:8\n" +
+				"        resized    T    a.vare:9:1\n"},
+		{"unknown free", mem.Incident{Op: mem.OpFree, Asked: route("T->close"), AskedSite: at("a.vare", 3, 3)},
+			"    bad free\n        freed  T->close    a.vare:3:3\n"},
+		{"unknown resize, no route", mem.Incident{Op: mem.OpResize},
+			"    bad resize\n        resized  unavailable    unavailable\n"},
+	}
+	for _, tt := range tests {
+		inner := T{name: "TestX"}
+		inner.out.init()
+		inner.sitedIncident(&tt.in)
+		if got := inner.out.string(); got != tt.want {
+			t.Errorf("%s: the report is\n%s\nwant\n%s", tt.name, got, tt.want)
+		}
+		inner.out.free()
+	}
+}
+
+// sitedLeaks and sitedDouble are what TestGuardedSited runs.
+func sitedLeaks(t *T) {
+	_ = new(int)
+	_ = new(int)
+}
+
+func sitedDouble(t *T) {
+	p := new(int)
+	free(p)
+	free(p)
+}
+
+// TestGuardedSited: a test that has the positions in its report (the field
+// sited, which Main sets for a program that carries them; this program does
+// not, so every position is unavailable; with -mem-history it does, and the
+// test returns) has them in the lines: the leaks of
+// one route stay one line when the position is the same, and an incident is
+// the block of lines of SPEC §27.2.
+func TestGuardedSited(t *T) {
+	if runtime.HasSites() {
+		// This run has the positions itself (the package is tested with
+		// -mem-history): they are real, and testdata/vtest/55.3-reports is
+		// the test of the lines that have them.
+		return
+	}
+	tests := [...]struct {
+		name string
+		f    func(t *T)
+		want string
+	}{
+		{"TestLeaks", sitedLeaks, "--- FAIL: TestLeaks (0.00s)\n    leak: 16 bytes in 2 blocks, sitedLeaks at unavailable\n"},
+		{"TestDouble", sitedDouble, "--- FAIL: TestDouble (0.00s)\n    double free\n" +
+			"        allocated    sitedDouble    unavailable\n" +
+			"        first freed  sitedDouble    unavailable\n" +
+			"        freed again  sitedDouble    unavailable\n"},
+	}
+	for _, tt := range tests {
+		inner := T{name: tt.name, history: 4, sited: true}
+		inner.out.init()
+		inner.guarded(tt.f)
+		look(&inner, func(got string) {
+			if got != tt.want || !inner.failed {
+				t.Errorf("%s: failed %t, the report is\n%s\nwant\n%s", tt.name, inner.failed, got, tt.want)
+			}
+		})
+		inner.out.free()
+		dropKept()
 	}
 }

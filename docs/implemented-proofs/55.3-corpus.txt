@@ -1,0 +1,995 @@
+== testdata/vtest/55.3-corpus/corpus_test.vare
+// Step 55.3 (SPEC §27.2 and §27.6): the memory mistakes that the reviews of
+// M23, M38 and M40 and of M53 found, one test for each, run with the history
+// on (the flags of this package are -v and -mem-history 16, the file
+// "flags"). Every test takes its memory from the guarded tracker of the
+// test, so a test fails with the report of the runner, with the positions of
+// the allocation and of the two releases, when the mistake is back. The
+// programs of testdata/run and the tests of std that first showed each one
+// stay where they are (docs/implemented-proofs/55.3-corpus.txt has the table).
+package corpus
+
+import (
+	"encoding/json"
+	"mem"
+	"reflect"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// --- M23 review, 46061393: a conversion makes no error (testdata/run/23.1-lent).
+
+func broken(n int) cant Broken {
+	fail Broken("it is broken", n: n)
+}
+
+func give() error {
+	err := broken(0)
+	return err
+}
+
+type box struct {
+	err   error
+	value any
+}
+
+func declared(t *testing.T) {
+	err := broken(1)
+	other := error(err)
+	if err != nil || other == nil {
+		t.Errorf("declared: the error did not move: %t %t", err == nil, other != nil)
+	}
+}
+
+func assigned(t *testing.T) {
+	var b box
+	err := broken(2)
+	b.err = error(error(err))
+	if err != nil || b.err == nil {
+		t.Errorf("assigned: the error did not move")
+	}
+	b.err = error(b.err)
+	free(b.err)
+}
+
+func returned() error {
+	err := broken(3)
+	return error(err)
+}
+
+func appended(t *testing.T) {
+	err := broken(4)
+	var list [dynamic]error
+	list = append(list, error(err))
+	if err != nil || len(list) != 1 {
+		t.Errorf("appended: the error did not move")
+	}
+	free(list[0])
+	free(list)
+}
+
+func boxed(t *testing.T) {
+	var b box
+	err := broken(5)
+	a := any(err)
+	if err != nil || a == nil {
+		t.Errorf("boxed: the error did not move")
+	}
+	free(a.(error))
+	again := broken(6)
+	b.value = any(error(again))
+	free(b.value.(error))
+}
+
+func thrownAway() {
+	_ = error(give())
+	_ = error(error(give()))
+	_ = any(give())
+}
+
+func freed(t *testing.T) {
+	err := broken(7)
+	free(error(err))
+	if err != nil {
+		t.Errorf("freed: the error is still there after free(error(err))")
+	}
+	free(error(give()))
+}
+
+func freedLater() {
+	err := broken(8)
+	defer free(error(err))
+	defer free(give())
+	defer free(error(give()))
+}
+
+func looked(t *testing.T) {
+	err := broken(9)
+	var a any = err
+	{
+		var typed error = a.(error)
+		var untyped = a.(error)
+		short := a.(error)
+		if typed.Message != "it is broken" || untyped.Message != typed.Message || short.Message != typed.Message {
+			t.Errorf("looked: %q %q %q", typed.Message, untyped.Message, short.Message)
+		}
+	}
+	free(a.(error))
+}
+
+// TestConvertedErrors: each holder that a conversion makes is the only one,
+// so each error is freed once, whether the program frees it or the cleanup
+// of the function does.
+func TestConvertedErrors(t *testing.T) {
+	declared(t)
+	assigned(t)
+	if err := returned(); err == nil {
+		t.Errorf("returned: nothing came back")
+	}
+	appended(t)
+	boxed(t)
+	thrownAway()
+	freed(t)
+	freedLater()
+	looked(t)
+}
+
+// --- M53 review, f112fc5e: a variable of a package takes an error from a place
+// (testdata/run/53.1-package-move). Its blocks come from the heap of the
+// program, before the tests run, so the test gives them back to the heap.
+
+type holderBox struct{ err error }
+
+var byKey = makeMap()
+var holder = makeBox()
+var list = makeList()
+
+var fromMap error = byKey["a"]
+var fromField error = holder.err
+var fromElement error = list[0]
+var fromPair, found = byKey["b"]
+var converted error = error(byKey["c"])
+var asAny any = byKey["d"]
+var other = byKey["e"]
+var fromVariable error = other
+var _, kept = byKey["f"]
+
+func makeMap() map[string]error {
+	m := make(map[string]error)
+	for _, k := range [...]string{"a", "b", "c", "d", "e", "f"} {
+		m[k] = broken(len(k))
+	}
+	return m
+}
+
+func makeBox() holderBox {
+	var b holderBox
+	b.err = broken(10)
+	return b
+}
+
+func makeList() [dynamic]error {
+	var l [dynamic]error
+	e := broken(11)
+	l = append(l, e)
+	return l
+}
+
+// releaseInit gives the blocks of the variables back to the heap: through
+// the holder that took each error, and then through the place that it came
+// from, which must be a free of nil.
+func releaseInit() {
+	context.allocator = mem.Heap()
+	free(fromMap)
+	free(fromField)
+	free(fromElement)
+	free(fromPair)
+	free(converted)
+	free(asAny.(error))
+	free(fromVariable)
+
+	free(byKey["a"])
+	free(holder.err)
+	free(list[0])
+	free(byKey["b"])
+	free(byKey["c"])
+	free(byKey["d"])
+	free(byKey["e"])
+	free(other)
+	free(byKey["f"])
+	free(byKey)
+	free(list)
+}
+
+// TestPackageInit: the places that the initializers took an error from are
+// nil. The test stops before it frees anything when one is not, since the
+// frees would be the use after free that the fix is about.
+func TestPackageInit(t *testing.T) {
+	moved := fromMap != nil && byKey["a"] == nil &&
+		fromField != nil && holder.err == nil &&
+		fromElement != nil && list[0] == nil &&
+		fromPair != nil && found && byKey["b"] == nil &&
+		converted != nil && byKey["c"] == nil &&
+		asAny != nil && byKey["d"] == nil &&
+		fromVariable != nil && other == nil && byKey["e"] == nil &&
+		kept && byKey["f"] != nil && len(byKey) == 6
+	if !moved {
+		t.Fatalf("an error that a variable of the package took is still in its place too")
+	}
+	releaseInit()
+}
+
+// --- M38 review, ab709ee4: Free looks only at the fields that JSON has
+// (testdata/run/38.3-free-hidden).
+
+type Inner struct{ Name string }
+
+type Outer struct {
+	Inner
+	Name string
+}
+
+type A struct{ Tags []int }
+
+type B struct{ Tags []int }
+
+type Both struct {
+	A
+	B
+	N string
+}
+
+type Leaf struct {
+	Name string
+	Hid  string
+}
+
+type Mid struct {
+	*Leaf
+	Hid  string
+	List []int
+}
+
+type Top struct {
+	Mid
+	Name string `json:"top"`
+}
+
+// foreign takes two ints from the temporary arena, which is no block of the
+// tracker: a free of them is a bad free.
+func foreign() []int {
+	context.allocator = context.temp
+	return make([]int, 2)
+}
+
+// TestHiddenFields: a field that an embedding hides is never written by
+// Unmarshal, so Free never gives it back; what Unmarshal made is given back.
+func TestHiddenFields(t *testing.T) {
+	var o Outer
+	o.Inner.Name = "a constant"
+	err := json.Unmarshal(strings.Bytes(`{"Name":"x"}`, context.temp), &o)
+	if err != nil || o.Name != "x" || o.Inner.Name != "a constant" {
+		t.Errorf("outer: %v %q %q", err, o.Name, o.Inner.Name)
+	}
+	json.Free(&o)
+	if o.Name != "" || o.Inner.Name != "" {
+		t.Errorf("outer freed: %q %q", o.Name, o.Inner.Name)
+	}
+
+	var b Both
+	b.A.Tags = foreign()
+	err = json.Unmarshal(strings.Bytes(`{"Tags":[1],"N":"n"}`, context.temp), &b)
+	if err != nil || len(b.A.Tags) != 2 || b.B.Tags != nil || b.N != "n" {
+		t.Errorf("both: %v %d %v %q", err, len(b.A.Tags), b.B.Tags == nil, b.N)
+	}
+	json.Free(&b)
+
+	var top Top
+	err = json.Unmarshal(strings.Bytes(`{"Name":"n","Hid":"h","List":[1,2],"top":"t"}`, context.temp), &top)
+	if err != nil || top.Leaf == nil || top.Leaf.Name != "n" || top.Mid.Hid != "h" || len(top.List) != 2 || top.Name != "t" {
+		t.Fatalf("top: %v", err)
+	}
+	json.Free(&top)
+	if top.Leaf != nil || top.Name != "" {
+		t.Errorf("top freed: %t %q", top.Leaf == nil, top.Name)
+	}
+}
+
+// --- M40 review, 2328fe64: the block of a result of a call, and never the
+// map that a result holds (testdata/run/40.R-call-free-results).
+
+var global = map[string]int{"a": 1}
+
+func getMap() map[string]int { return global }
+
+func getPtr(p *int) *int { return p }
+
+func failing(n int) (map[string]int, int) cant Bad {
+	if n > 0 {
+		fail Bad("no")
+	}
+	return nil, 1
+}
+
+// TestReflectMapResult: FreeResults gives the block of a result back, a call
+// that fails leaves nothing, and the map of the callee is the callee's.
+func TestReflectMapResult(t *testing.T) {
+	a := context.allocator
+	n := 5
+	out, _ := reflect.ValueOf(getPtr).Call([]reflect.Value{reflect.ValueOf(&n)}, a)
+	reflect.FreeResults(out, a)
+
+	_, err := reflect.ValueOf(failing).Call([]reflect.Value{reflect.ValueOf(1)}, a)
+	if err == nil {
+		t.Errorf("the failing call did not fail")
+	}
+	free(err)
+
+	out, _ = reflect.ValueOf(getMap).Call(nil, a)
+	if out[0].Len() != 1 {
+		t.Errorf("the map has %d entries", out[0].Len())
+	}
+	reflect.FreeResults(out, a)
+	global["b"] = 2
+	if global["a"] != 1 || global["b"] != 2 || len(global) != 2 {
+		t.Errorf("the map of the callee was freed: %d entries", len(global))
+	}
+
+	out, _ = reflect.ValueOf(getMap).Call(nil, a)
+	reflect.Free(out[0], a)
+	free(out, a)
+	if global["a"] != 1 || global["b"] != 2 {
+		t.Errorf("Free of a result that is a map freed the callee's map")
+	}
+
+	m := reflect.MakeMap(reflect.TypeOf(global), a)
+	m.SetMapIndex(reflect.ValueOf("k"), reflect.ValueOf(7))
+	if m.Len() != 1 || m.MapIndex(reflect.ValueOf("k")).Int() != 7 {
+		t.Errorf("the map of MakeMap has %d entries", m.Len())
+	}
+	reflect.Free(m, a)
+}
+
+// --- M40 review, bc2c67f1: the keys that MapKeys gives outlive a growth of
+// the map (std/reflect, TestMapKeysAreCopies).
+
+// wiping is an allocator that writes over every block that it takes back, as
+// one that gives memory back to the system may leave it: a pointer into a
+// block that was freed reads 0xAA.
+type wiping struct{ mem.Allocator }
+
+func (w *wiping) Alloc(size, align uintptr) unsafe.Pointer {
+	hdr := max(align, 16)
+	raw := w.Allocator.Alloc(size+hdr, hdr)
+	if raw == nil {
+		return nil
+	}
+	p := unsafe.Add(raw, hdr)
+	*(*uintptr)(unsafe.Add(p, -8)) = size
+	*(*uintptr)(unsafe.Add(p, -16)) = hdr
+	return p
+}
+
+func (w *wiping) Free(p unsafe.Pointer) {
+	if p == nil {
+		return
+	}
+	size := *(*uintptr)(unsafe.Add(p, -8))
+	hdr := *(*uintptr)(unsafe.Add(p, -16))
+	for i := uintptr(0); i < size; i++ {
+		*(*byte)(unsafe.Add(p, i)) = 0xAA
+	}
+	w.Allocator.Free(unsafe.Add(p, -int(hdr)))
+}
+
+func (w *wiping) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := w.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	mem.Copy(q, p, min(oldSize, newSize))
+	w.Free(p)
+	return q
+}
+
+func (w *wiping) FreeAll() { w.Allocator.FreeAll() }
+
+// TestMapKeysSurviveGrowth: the idiom of Go, to walk MapKeys() and add
+// entries, reads keys after the map has grown and given its entries back.
+func TestMapKeysSurviveGrowth(t *testing.T) {
+	under := wiping{context.allocator}
+	a := mem.Allocator(&under)
+	m := make(map[int]int, a)
+	for i := 0; i < 4; i++ {
+		m[i] = i * 10
+	}
+	v := reflect.ValueOf(m)
+	keys := v.MapKeys(a)
+	for _, k := range keys {
+		for j := 0; j < 40; j++ {
+			v.SetMapIndex(reflect.ValueOf(int(k.Int())*1000+100+j), reflect.ValueOf(j))
+		}
+	}
+	sum := 0
+	for _, k := range keys {
+		sum += int(k.Int())
+	}
+	if len(keys) != 4 || sum != 0+1+2+3 || len(m) != 4+4*40 {
+		t.Errorf("after the map grew: %d keys, their sum is %d, the map has %d entries", len(keys), sum, len(m))
+	}
+	free(keys, a)
+	free(m)
+}
+
+// --- M38 review, 0ca8e218: the counter that has no routes.
+
+// TestCounterWithoutRoutes: a tracker made without routes lists nothing of
+// an invalid free, so only DoubleFrees can fail a test that checks it; the
+// same free on a tracker with routes is listed with its position.
+func TestCounterWithoutRoutes(t *testing.T) {
+	count := mem.NewTracking(mem.Heap(), false)
+	defer count.Destroy()
+	routed := mem.NewTracking(mem.Heap(), true)
+	defer routed.Destroy()
+	without, with := count.EnableHistory(4), routed.EnableHistory(4)
+	if without || !with {
+		t.Errorf("a history needs routes: %t without, %t with", without, with)
+	}
+	for _, tr := range [...]*mem.Tracking{count, routed} {
+		p := tr.Alloc(8, 8)
+		tr.Free(p)
+		tr.Free(p)
+	}
+	if count.DoubleFrees() != 1 || routed.DoubleFrees() != 1 {
+		t.Errorf("double frees: %d and %d, want 1 and 1", count.DoubleFrees(), routed.DoubleFrees())
+	}
+	bad := count.BadFrees()
+	sites := count.BadSites()
+	if len(bad) != 0 || len(sites) != 0 {
+		t.Errorf("a tracker without routes lists %d routes and %d positions", len(bad), len(sites))
+	}
+	free(bad)
+	free(sites)
+	bad = routed.BadFrees()
+	sites = routed.BadSites()
+	if len(bad) != 1 || len(sites) != 1 || sites[0].Line < 1 {
+		t.Errorf("a tracker with routes lists %d routes and %d positions", len(bad), len(sites))
+	}
+	free(bad)
+	free(sites)
+	if count.Live() != 0 || routed.Live() != 0 {
+		t.Errorf("blocks in use: %d and %d", count.Live(), routed.Live())
+	}
+}
+
+== testdata/vtest/55.3-corpus/proof.sh
+#!/bin/bash
+# The proof of step 55.3 (scripts/proof.sh 55.3-corpus testdata/vtest/55.3-corpus -script=proof.sh):
+# for each of the six memory fixes of SPEC §27.2, the test that holds it, run
+# on the compiler (or the library) with the source of that fix taken out of
+# a copy of this tree, and on this tree; and the table for step 59.5.
+# $VAREMARA is the compiler built from this tree. The copies are made in a
+# temporary directory, which is removed at the end.
+set -u
+export LC_ALL=C
+root=$(pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cap=${CAP:-}
+
+# prefix <name> <commit> <path>...: a copy of this tree with the source part
+# of <commit> reverted, and its compiler in $work/<name>/varemara.
+prefix() {
+	name=$1
+	commit=$2
+	shift 2
+	mkdir -p "$work/$name"
+	git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t "$work/$name"
+	git diff "$commit^" "$commit" -- "$@" | (cd "$work/$name" && patch -R -p1 -s)
+	(cd "$work/$name" && go build -o varemara ./cmd/varemara)
+}
+
+# show <title> <command...>: the command, its first lines (addresses and
+# times are written as ADDR and TIME) and its exit code.
+show() {
+	title=$1
+	shift
+	echo "--- $title"
+	echo "\$ $*" | sed -e "s|$work|WORK|g" -e "s|$VAREMARA|varemara|g"
+	out=$("$@" 2>&1)
+	status=$?
+	printf '%s\n' "$out" | head -${LINES_SHOWN:-8} | sed -e 's/0x[0-9a-f]\{6,\}/ADDR/g' -e 's/([0-9.]*s)/(TIME)/g' -e 's/==[0-9][0-9]*==/==PID==/g' -e 's/varemara-run-[0-9]*/varemara-run-N/g' -e "s|$work|WORK|g"
+	echo "exit code $status"
+	echo
+}
+
+# showgrep <pattern> <title> <command...>: show, but only the lines that match.
+showgrep() {
+	pattern=$1
+	title=$2
+	shift 2
+	echo "--- $title"
+	echo "\$ $*" | sed -e "s|$work|WORK|g" -e "s|$VAREMARA|varemara|g"
+	out=$("$@" 2>&1)
+	status=$?
+	printf '%s\n' "$out" | grep -E "$pattern" | head -${LINES_SHOWN:-6} | sed -e 's/0x[0-9a-f]\{6,\}/ADDR/g' -e 's/==[0-9][0-9]*==/==PID==/g' -e "s|$work|WORK|g"
+	echo "exit code $status"
+	echo
+}
+
+# same <golden> <title> <command...>: the output of the command against a golden file.
+same() {
+	golden=$1
+	title=$2
+	shift 2
+	echo "--- $title"
+	echo "\$ $*" | sed -e "s|$work|WORK|g" -e "s|$VAREMARA|varemara|g"
+	out=$("$@" 2>&1)
+	status=$?
+	if [ "$out" = "$(cat "$golden")" ]; then echo "the output is $golden, byte for byte"; else echo "the output differs from $golden:"; printf '%s\n' "$out" | head -8; fi
+	echo "exit code $status"
+	echo
+}
+
+echo "The six fixes of SPEC 27.2 (the commits are in the history of this repository)."
+echo "Each section runs a test on a copy of this tree with the source of the fix taken out"
+echo "(\"before\") and on this tree (\"after\"). A run that ends in a crash has no report: the"
+echo "program is gone before the runner can say anything (exit code 139 is a segmentation fault)."
+echo
+
+# 1. 46061393 M23 review: a converted error has one holder.
+echo "=========== 1. 46061393 M23 review: give a converted error one holder (lowering, internal/lower; checker, internal/types)"
+prefix lent-all 46061393 internal/lower internal/types
+prefix lent-lower 46061393 internal/lower
+cd "$work/lent-all"
+show "before, checker and lowering: the program of M23 is refused" ./varemara run testdata/run/23.1-lent
+cd "$work/lent-lower"
+show "before, lowering only: the error is freed twice (the count of double frees grows)" ./varemara run testdata/run/23.1-lent
+show "before, lowering only, in the corpus on the guarded tracker (the program ends)" ./varemara test -v -mem-history 16 -run TestConvertedErrors testdata/vtest/55.3-corpus
+showgrep "ERROR|#[0-3] " "before, lowering only, through C with the address sanitizer" ./varemara test -backend c -sanitize -mem-history 16 -run TestConvertedErrors testdata/vtest/55.3-corpus
+cd "$root"
+same testdata/run/23.1-lent/want.txt "after: the same program" "$VAREMARA" run testdata/run/23.1-lent
+show "after: the corpus test" "$VAREMARA" test -v -mem-history 16 -run TestConvertedErrors testdata/vtest/55.3-corpus
+
+# 2. f112fc5e M53 review: package variables move an error from a place.
+echo "=========== 2. f112fc5e M53 review: move an error that a variable of a package takes from a place (lowering, internal/lower)"
+prefix pkginit f112fc5e internal/lower
+cd "$work/pkginit"
+show "before: the places keep the error (false where true is wanted)" ./varemara run testdata/run/53.1-package-move
+showgrep "ERROR|#[0-3] " "before, through C with the address sanitizer" ./varemara run -backend c -sanitize testdata/run/53.1-package-move
+show "before, the corpus test" ./varemara test -v -mem-history 16 -run TestPackageInit testdata/vtest/55.3-corpus
+cd "$root"
+same testdata/run/53.1-package-move/want.txt "after: the same program" "$VAREMARA" run testdata/run/53.1-package-move
+show "after: the corpus test" "$VAREMARA" test -v -mem-history 16 -run TestPackageInit testdata/vtest/55.3-corpus
+
+# 3. ab709ee4 M38 review: json.Free of an embedded struct frees what JSON reaches.
+echo "=========== 3. ab709ee4 M38 review: free only what the JSON fields of an embedded struct reach (library, std/encoding/json)"
+prefix hidden ab709ee4 std/encoding/json/free.vare
+cd "$work/hidden"
+show "before: the program (double frees 2 where 0 is wanted)" ./varemara run testdata/run/38.3-free-hidden
+showgrep "free\\(\\)|invalid pointer|double" "before, through C with gcc: the C library aborts" ./varemara run -backend c -cc gcc testdata/run/38.3-free-hidden
+show "before, the test of the package" ./varemara test -run TestFreeHiddenFields std/encoding/json
+show "before, the corpus test: the report of the history with the position of each bad free" ./varemara test -v -mem-history 16 -run TestHiddenFields testdata/vtest/55.3-corpus
+cd "$root"
+same testdata/run/38.3-free-hidden/want.txt "after: the program" "$VAREMARA" run testdata/run/38.3-free-hidden
+show "after: the corpus test" "$VAREMARA" test -v -mem-history 16 -run TestHiddenFields testdata/vtest/55.3-corpus
+
+# 4. 2328fe64 M40 review: reflect.Free gives back the block of a result, never the callee's map.
+echo "=========== 4. 2328fe64 M40 review: give back the block of a result and never the map in it (library, std/reflect)"
+prefix results 2328fe64 std/reflect/call.vare std/reflect/value.vare
+cd "$work/results"
+show "before: the program" ./varemara run testdata/run/40.R-call-free-results
+show "before, the test of the package" ./varemara test -v -run TestCallResultIsAMap std/reflect
+showgrep "ERROR|#[0-1] " "before, the test through C with the address sanitizer" ./varemara test -backend c -sanitize -run TestCallResultIsAMap std/reflect
+show "before, the corpus test (the program is gone before the report)" ./varemara test -v -mem-history 16 -run TestReflectMapResult testdata/vtest/55.3-corpus
+cd "$root"
+same testdata/run/40.R-call-free-results/want.txt "after: the program" "$VAREMARA" run testdata/run/40.R-call-free-results
+show "after: the corpus test" "$VAREMARA" test -v -mem-history 16 -run TestReflectMapResult testdata/vtest/55.3-corpus
+
+# 5. bc2c67f1 M40 review: MapKeys gives copies of the keys.
+echo "=========== 5. bc2c67f1 M40 review: give copies of the keys in MapKeys (library, std/reflect)"
+prefix keys bc2c67f1 std/reflect/map.vare
+cd "$work/keys"
+show "before, the test of the package" ./varemara test -run TestMapKeysAreCopies std/reflect
+showgrep "ERROR|#[0-1] " "before, the test of the package through C with the address sanitizer" ./varemara test -backend c -sanitize -run TestMapKeysAreCopies std/reflect
+show "before, the corpus test" ./varemara test -v -mem-history 16 -run TestMapKeysSurviveGrowth testdata/vtest/55.3-corpus
+cd "$root"
+show "after: the test of the package" "$VAREMARA" test -v -run TestMapKeysAreCopies std/reflect
+show "after: the corpus test" "$VAREMARA" test -v -mem-history 16 -run TestMapKeysSurviveGrowth testdata/vtest/55.3-corpus
+
+# 6. 0ca8e218 M38 review: the counter of a tracker without routes.
+echo "=========== 6. 0ca8e218 M38 review: check the double frees of the embedded JSON program (the test, not the code)"
+echo "The program printed len(BadFrees()) of a tracker made without routes, which has no entry"
+echo "whatever happens: \"bad frees: 0\" could not fail. The same double free on both kinds of tracker:"
+mkdir -p "$work/counter"
+cat > "$work/counter/main.vare" <<'EOF'
+package main
+
+import "mem"
+
+func main() {
+	count := mem.NewTracking(mem.Heap(), false)
+	routed := mem.NewTracking(mem.Heap(), true)
+	for _, tr := range [...]*mem.Tracking{count, routed} {
+		p := tr.Alloc(8, 8)
+		tr.Free(p)
+		tr.Free(p)
+	}
+	println("without routes: double frees", count.DoubleFrees(), "listed", len(count.BadFrees()))
+	println("with routes:    double frees", routed.DoubleFrees(), "listed", len(routed.BadFrees()))
+	count.Destroy()
+	routed.Destroy()
+}
+EOF
+printf 'module example.com/counter\n' > "$work/counter/vare.mod"
+show "the same double free on a tracker without routes and on one with them (the old line of 38.3-embedded-json looked at the number listed, which is 0 for the first)" "$VAREMARA" run "$work/counter"
+show "the corpus test" "$VAREMARA" test -v -mem-history 16 -run TestCounterWithoutRoutes testdata/vtest/55.3-corpus
+
+# The closure of thread.Start (QUESTIONS 522).
+echo "=========== thread.Start and &x (QUESTIONS 522): a rule of SPEC 12.3, not a bug"
+mkdir -p "$work/clos"
+cp "$root/testdata/run/55.3-thread-copy/main.vare" "$work/clos/main.vare"
+printf 'module example.com/clos\n' > "$work/clos/vare.mod"
+cat "$work/clos/main.vare"
+echo
+show "native" "$VAREMARA" run "$work/clos"
+show "through C" "$VAREMARA" run -backend c "$work/clos"
+
+# The table for step 59.5.
+cat <<'EOF'
+=========== The table for step 59.5 (SPEC 27.6): which regression each check should catch
+Layer is the one that had the mistake. "Tracker" is the tracking allocator of a test (its counts and, with
+-mem-history N, its report); "sanitizer" is the address sanitizer through C; "vet" is a column for 59.5 to fill.
+Observed above: what a run without the fix gives.
+
+| fix | milestone | layer | the mistake | tests that hold it | seen without the fix by | in the history report | vet (59.5) |
+|---|---|---|---|---|---|---|---|
+| 46061393 | M23 review | checker + lowering | `error(err)` and `any(err)` taken for a call that makes an error: the holder is not left nil and the error is freed twice; `var err error = v.(error)` was not lent | testdata/run/23.1-lent, testdata/errors/23.1-lent.vare, corpus TestConvertedErrors | the checker (a diagnostic on a right program); the counter DoubleFrees() and the output (`freed twice: 1`); in the corpus the exit code 139 and the address sanitizer (see the section) | none: the program ends before it can write one | to fill in |
+| f112fc5e | M53 review | lowering | variables of a package took an error from a map element, a field or an element and left it in its place: two holders, a use after free | testdata/run/53.1-package-move, corpus TestPackageInit | the output (the places are not nil); the address sanitizer (see the section) | none: the corpus test stops at the check of the places | to fill in |
+| ab709ee4 | M38 review | library | json.Free freed the fields that embedding hides: a constant, memory of another allocator | std/encoding/json TestFreeHiddenFields, testdata/run/38.3-free-hidden, corpus TestHiddenFields | the counter (double frees 2); the test of the package (frees of what is no block); the C library under gcc (see the section) | bad free at std/encoding/json/free.vare:62:3, twice, with the route from the test | to fill in |
+| 2328fe64 | M40 review | library | reflect.Free freed the map that a result holds and left the block of the result; a failing call left a block | std/reflect TestCallResultIsAMap, testdata/run/40.R-call-free-results, corpus TestReflectMapResult | the counter (a block left after the failing call); a panic (a nil interface, exit code 2); the address sanitizer (see the section) | none: the panic ends the test | to fill in |
+| bc2c67f1 | M40 review | library | MapKeys gave views of the entries of the map, and a growth of the map gave their block back | std/reflect TestMapKeysAreCopies, corpus TestMapKeysSurviveGrowth | the sum of the keys, with an allocator that wipes what it frees; the address sanitizer (see the section) | none: a read through a freed pointer calls no allocator (SPEC 27.2) | to fill in |
+| 0ca8e218 | M38 review | test | the check of the double frees of a program looked at the list of a tracker without routes, which is always empty | testdata/run/38.3-embedded-json, corpus TestCounterWithoutRoutes | the counter DoubleFrees() and not the list | a tracker without routes has no report; with routes and a history: the positions of the two frees | to fill in |
+EOF
+
+$ testdata/vtest/55.3-corpus/proof.sh
+The six fixes of SPEC 27.2 (the commits are in the history of this repository).
+Each section runs a test on a copy of this tree with the source of the fix taken out
+("before") and on this tree ("after"). A run that ends in a crash has no report: the
+program is gone before the runner can say anything (exit code 139 is a segmentation fault).
+
+=========== 1. 46061393 M23 review: give a converted error one holder (lowering, internal/lower; checker, internal/types)
+--- before, checker and lowering: the program of M23 is refused
+$ ./varemara run testdata/run/23.1-lent
+testdata/run/23.1-lent/main.vare:98:21: cannot store a.(error): the interface still holds the error (use a.(error).Clone())
+exit code 1
+
+--- before, lowering only: the error is freed twice (the count of double frees grows)
+$ ./varemara run testdata/run/23.1-lent
+moved: false true
+declared -> blocks: 0 freed twice: 1
+moved: false true
+kept: true
+assigned -> blocks: 0 freed twice: 2
+returned: true
+returned -> blocks: 0 freed twice: 3
+moved: false 1
+exit code 0
+
+--- before, lowering only, in the corpus on the guarded tracker (the program ends)
+$ ./varemara test -v -mem-history 16 -run TestConvertedErrors testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestConvertedErrors
+exit code 139
+
+--- before, lowering only, through C with the address sanitizer
+$ ./varemara test -backend c -sanitize -mem-history 16 -run TestConvertedErrors testdata/vtest/55.3-corpus
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+    #0 ADDR in runtime_freeError std/runtime/error.vare:196
+    #1 ADDR in _55_3_corpus_declared testdata/vtest/55.3-corpus/corpus_test.vare:39
+    #2 ADDR in _55_3_corpus_TestConvertedErrors testdata/vtest/55.3-corpus/corpus_test.vare:124
+    #3 ADDR in _55_3_corpus_TestConvertedErrors_value testdata/vtest/55.3-corpus/corpus_test.vare:125
+    #0 ADDR in free.part.0 (/lib64/libasan.so.8+ADDR) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+exit code 1
+
+--- after: the same program
+$ varemara run testdata/run/23.1-lent
+the output is testdata/run/23.1-lent/want.txt, byte for byte
+exit code 0
+
+--- after: the corpus test
+$ varemara test -v -mem-history 16 -run TestConvertedErrors testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestConvertedErrors
+--- PASS: TestConvertedErrors (TIME)
+PASS
+ok  	55.3-corpus
+exit code 0
+
+=========== 2. f112fc5e M53 review: move an error that a variable of a package takes from a place (lowering, internal/lower)
+--- before: the places keep the error (false where true is wanted)
+$ ./varemara run testdata/run/53.1-package-move
+map: true false
+field: true false
+element: true false
+pair: true true false
+conversion: true false
+interface: true false
+variable: true false false
+blank: true true 6
+exit code 0
+
+--- before, through C with the address sanitizer
+$ ./varemara run -backend c -sanitize testdata/run/53.1-package-move
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+    #0 ADDR in runtime_freeError std/runtime/error.vare:196
+    #1 ADDR in main_main testdata/run/53.1-package-move/main.vare:78
+    #2 ADDR in runtime_runMain std/runtime/start_hosted.vare:39
+    #3 ADDR in runtime_rt0 std/runtime/start_hosted.vare:29
+    #0 ADDR in free.part.0 (/lib64/libasan.so.8+ADDR) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+exit code 1
+
+--- before, the corpus test
+$ ./varemara test -v -mem-history 16 -run TestPackageInit testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestPackageInit
+--- FAIL: TestPackageInit (TIME)
+    corpus_test.vare:217: an error that a variable of the package took is still in its place too
+FAIL
+FAIL	55.3-corpus
+exit code 1
+
+--- after: the same program
+$ varemara run testdata/run/53.1-package-move
+the output is testdata/run/53.1-package-move/want.txt, byte for byte
+exit code 0
+
+--- after: the corpus test
+$ varemara test -v -mem-history 16 -run TestPackageInit testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestPackageInit
+--- PASS: TestPackageInit (TIME)
+PASS
+ok  	55.3-corpus
+exit code 0
+
+=========== 3. ab709ee4 M38 review: free only what the JSON fields of an embedded struct reach (library, std/encoding/json)
+--- before: the program (double frees 2 where 0 is wanted)
+$ ./varemara run testdata/run/38.3-free-hidden
+outer: true x a constant
+outer freed: true true
+both: true 2 true n
+top: true true n h 2 t
+top freed: true true
+double frees: 2 live: 0
+exit code 0
+
+--- before, through C with gcc: the C library aborts
+$ ./varemara run -backend c -cc gcc testdata/run/38.3-free-hidden
+free(): invalid pointer
+exit code 134
+
+--- before, the test of the package
+$ ./varemara test -run TestFreeHiddenFields std/encoding/json
+--- FAIL: TestFreeHiddenFields (TIME)
+    embed_test.vare:591: Free of a field that is hidden: 1 frees of what is no block
+    embed_test.vare:616: Free of two fields that hide each other: 2 frees of what is no block
+    embed_test.vare:647: Free of fields behind a pointer: 2 frees of what is no block
+FAIL
+FAIL	encoding/json
+exit code 1
+
+--- before, the corpus test: the report of the history with the position of each bad free
+$ ./varemara test -v -mem-history 16 -run TestHiddenFields testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestHiddenFields
+--- FAIL: TestHiddenFields (TIME)
+    bad free
+        freed  TestHiddenFields->Free->freeValue->freeValue->freeValue->freeBlock->release    std/encoding/json/free.vare:62:3
+    bad free
+        freed  TestHiddenFields->Free->freeValue->freeValue->freeValue->freeBlock->release    std/encoding/json/free.vare:62:3
+FAIL
+exit code 1
+
+--- after: the program
+$ varemara run testdata/run/38.3-free-hidden
+the output is testdata/run/38.3-free-hidden/want.txt, byte for byte
+exit code 0
+
+--- after: the corpus test
+$ varemara test -v -mem-history 16 -run TestHiddenFields testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestHiddenFields
+--- PASS: TestHiddenFields (TIME)
+PASS
+ok  	55.3-corpus
+exit code 0
+
+=========== 4. 2328fe64 M40 review: give back the block of a result and never the map in it (library, std/reflect)
+--- before: the program
+$ ./varemara run testdata/run/40.R-call-free-results
+5 blocks: 2
+after FreeResults of a pointer: 0
+failed: true
+after the failing call: 1
+1 blocks: 3
+after FreeResults of a map: 2 0
+0 2 2
+panic: call of a method of a nil interface value
+exit code 2
+
+--- before, the test of the package
+$ ./varemara test -v -run TestCallResultIsAMap std/reflect
+backend: native
+=== RUN   TestCallResultIsAMap
+panic: call of a method of a nil interface value
+route: main->Main->T.guarded->T.within->T.run->TestCallResultIsAMap->Free
+exit code 2
+
+--- before, the test through C with the address sanitizer
+$ ./varemara test -backend c -sanitize -run TestCallResultIsAMap std/reflect
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+    #0 ADDR in runtime_mapFind std/runtime/map.vare:184
+    #1 ADDR in runtime_mapSet std/runtime/map.vare:241
+    #0 ADDR in free.part.0 (/lib64/libasan.so.8+ADDR) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+    #1 ADDR in runtime_osFree std/runtime/os_libc.vare:149
+    #0 ADDR in calloc (/lib64/libasan.so.8+ADDR) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+exit code 1
+
+--- before, the corpus test (the program is gone before the report)
+$ ./varemara test -v -mem-history 16 -run TestReflectMapResult testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestReflectMapResult
+panic: call of a method of a nil interface value
+route: main->Main->T.guarded->T.within->T.run->TestReflectMapResult->Free
+exit code 2
+
+--- after: the program
+$ varemara run testdata/run/40.R-call-free-results
+the output is testdata/run/40.R-call-free-results/want.txt, byte for byte
+exit code 0
+
+--- after: the corpus test
+$ varemara test -v -mem-history 16 -run TestReflectMapResult testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestReflectMapResult
+--- PASS: TestReflectMapResult (TIME)
+PASS
+ok  	55.3-corpus
+exit code 0
+
+=========== 5. bc2c67f1 M40 review: give copies of the keys in MapKeys (library, std/reflect)
+--- before, the test of the package
+$ ./varemara test -run TestMapKeysAreCopies std/reflect
+--- FAIL: TestMapKeysAreCopies (TIME)
+    varemara_test.vare:3118: after the map grew: 4 keys, their sum is -6148914691236517208, the map has 47 entries
+FAIL
+FAIL	reflect
+exit code 1
+
+--- before, the test of the package through C with the address sanitizer
+$ ./varemara test -backend c -sanitize -run TestMapKeysAreCopies std/reflect
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+    #0 ADDR in reflect_load__int std/reflect/value.vare:128
+    #1 ADDR in reflect_Value_Int std/reflect/value.vare:533
+    #0 ADDR in free.part.0 (/lib64/libasan.so.8+ADDR) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+    #1 ADDR in runtime_osFree std/runtime/os_libc.vare:149
+    #0 ADDR in calloc (/lib64/libasan.so.8+ADDR) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+exit code 1
+
+--- before, the corpus test
+$ ./varemara test -v -mem-history 16 -run TestMapKeysSurviveGrowth testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestMapKeysSurviveGrowth
+--- FAIL: TestMapKeysSurviveGrowth (TIME)
+    corpus_test.vare:418: after the map grew: 4 keys, their sum is 0, the map has 50 entries
+FAIL
+FAIL	55.3-corpus
+exit code 1
+
+--- after: the test of the package
+$ varemara test -v -run TestMapKeysAreCopies std/reflect
+backend: native
+=== RUN   TestMapKeysAreCopies
+--- PASS: TestMapKeysAreCopies (TIME)
+PASS
+ok  	reflect
+exit code 0
+
+--- after: the corpus test
+$ varemara test -v -mem-history 16 -run TestMapKeysSurviveGrowth testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestMapKeysSurviveGrowth
+--- PASS: TestMapKeysSurviveGrowth (TIME)
+PASS
+ok  	55.3-corpus
+exit code 0
+
+=========== 6. 0ca8e218 M38 review: check the double frees of the embedded JSON program (the test, not the code)
+The program printed len(BadFrees()) of a tracker made without routes, which has no entry
+whatever happens: "bad frees: 0" could not fail. The same double free on both kinds of tracker:
+--- the same double free on a tracker without routes and on one with them (the old line of 38.3-embedded-json looked at the number listed, which is 0 for the first)
+$ varemara run WORK/counter
+without routes: double frees 1 listed 0
+with routes:    double frees 1 listed 1
+exit code 0
+
+--- the corpus test
+$ varemara test -v -mem-history 16 -run TestCounterWithoutRoutes testdata/vtest/55.3-corpus
+backend: native
+=== RUN   TestCounterWithoutRoutes
+--- PASS: TestCounterWithoutRoutes (TIME)
+PASS
+ok  	55.3-corpus
+exit code 0
+
+=========== thread.Start and &x (QUESTIONS 522): a rule of SPEC 12.3, not a bug
+// thread.Start works on a clone of its function (SPEC §12.3, GUIDE "Threads",
+// AI_GUIDE T1): the variables that the literal uses are copies, and so is the
+// variable that &x names inside it. What a thread shall change for others it
+// gets as a pointer made outside the literal. A closure that is not cloned
+// uses the variables where they are (SPEC §5.2). This is the rule, not a bug
+// (QUESTIONS 522); the program holds the rule.
+package main
+
+import (
+	"fmt"
+	"thread"
+)
+
+func bump(p *int) { *p += 1 }
+
+func main() {
+	x := 0
+	th, err := thread.Start(func() cant { bump(&x) })
+	if err != nil {
+		fmt.Println("no thread:", err.Message)
+		return
+	}
+	th.Join()
+	fmt.Println("&x inside the literal of Start:", x)
+
+	y := 0
+	p := &y
+	th, err = thread.Start(func() cant { bump(p) })
+	if err != nil {
+		fmt.Println("no thread:", err.Message)
+		return
+	}
+	th.Join()
+	fmt.Println("a pointer made outside:", y)
+
+	z := 0
+	func() { bump(&z) }()
+	fmt.Println("a closure that is not cloned:", z)
+}
+
+--- native
+$ varemara run WORK/clos
+&x inside the literal of Start: 0
+a pointer made outside: 1
+a closure that is not cloned: 1
+exit code 0
+
+--- through C
+$ varemara run -backend c WORK/clos
+&x inside the literal of Start: 0
+a pointer made outside: 1
+a closure that is not cloned: 1
+exit code 0
+
+=========== The table for step 59.5 (SPEC 27.6): which regression each check should catch
+Layer is the one that had the mistake. "Tracker" is the tracking allocator of a test (its counts and, with
+-mem-history N, its report); "sanitizer" is the address sanitizer through C; "vet" is a column for 59.5 to fill.
+Observed above: what a run without the fix gives.
+
+| fix | milestone | layer | the mistake | tests that hold it | seen without the fix by | in the history report | vet (59.5) |
+|---|---|---|---|---|---|---|---|
+| 46061393 | M23 review | checker + lowering | `error(err)` and `any(err)` taken for a call that makes an error: the holder is not left nil and the error is freed twice; `var err error = v.(error)` was not lent | testdata/run/23.1-lent, testdata/errors/23.1-lent.vare, corpus TestConvertedErrors | the checker (a diagnostic on a right program); the counter DoubleFrees() and the output (`freed twice: 1`); in the corpus the exit code 139 and the address sanitizer (see the section) | none: the program ends before it can write one | to fill in |
+| f112fc5e | M53 review | lowering | variables of a package took an error from a map element, a field or an element and left it in its place: two holders, a use after free | testdata/run/53.1-package-move, corpus TestPackageInit | the output (the places are not nil); the address sanitizer (see the section) | none: the corpus test stops at the check of the places | to fill in |
+| ab709ee4 | M38 review | library | json.Free freed the fields that embedding hides: a constant, memory of another allocator | std/encoding/json TestFreeHiddenFields, testdata/run/38.3-free-hidden, corpus TestHiddenFields | the counter (double frees 2); the test of the package (frees of what is no block); the C library under gcc (see the section) | bad free at std/encoding/json/free.vare:62:3, twice, with the route from the test | to fill in |
+| 2328fe64 | M40 review | library | reflect.Free freed the map that a result holds and left the block of the result; a failing call left a block | std/reflect TestCallResultIsAMap, testdata/run/40.R-call-free-results, corpus TestReflectMapResult | the counter (a block left after the failing call); a panic (a nil interface, exit code 2); the address sanitizer (see the section) | none: the panic ends the test | to fill in |
+| bc2c67f1 | M40 review | library | MapKeys gave views of the entries of the map, and a growth of the map gave their block back | std/reflect TestMapKeysAreCopies, corpus TestMapKeysSurviveGrowth | the sum of the keys, with an allocator that wipes what it frees; the address sanitizer (see the section) | none: a read through a freed pointer calls no allocator (SPEC 27.2) | to fill in |
+| 0ca8e218 | M38 review | test | the check of the double frees of a program looked at the list of a tracker without routes, which is always empty | testdata/run/38.3-embedded-json, corpus TestCounterWithoutRoutes | the counter DoubleFrees() and not the list | a tracker without routes has no report; with routes and a history: the positions of the two frees | to fill in |
+exit code 0
