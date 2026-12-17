@@ -1,0 +1,26 @@
+package p 1 names
+f	function f	func(s []int)
+recorded: 3 defs, 4 uses, 5 types, 2 scopes, 0 initializers
+types
+00004:0010	[]int	type	[]int
+00004:0012	int	type	int
+00004:0019	clear	builtin	invalid type
+00004:0025	s	var	[]int
+00004:0028	s	var	[]int
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(s []int)
+00004:0008	s	variable s	[]int
+uses
+00004:0012	int	type int	-
+00004:0019	clear	builtin clear	-
+00004:0025	s	variable s	00004:0008
+00004:0028	s	variable s	00004:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestClearOf-11.vare:4:28: too many arguments for clear (expected 1, found 2)
+exit 1

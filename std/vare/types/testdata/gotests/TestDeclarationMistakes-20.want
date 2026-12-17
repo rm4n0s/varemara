@@ -1,0 +1,23 @@
+package p 1 names
+f	function f	func(a int) (a string)
+recorded: 4 defs, 2 uses, 3 types, 2 scopes, 0 initializers
+types
+00004:0010	int	type	int
+00004:0018	string	type	string
+00004:0035	""	const ""	string
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(a int) (a string)
+00004:0008	a	variable a	int
+00004:0016	a	variable a	string
+uses
+00004:0010	int	type int	-
+00004:0018	string	type string	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-20.vare:4:16: a redeclared in the results of this function
+exit 1

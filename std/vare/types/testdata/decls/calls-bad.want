@@ -14,6 +14,262 @@ s	variable s	string
 two	variable two	func() (int, string)
 warm	variable warm	func(c p.Celsius) p.Celsius
 recorded: 56 defs, 66 uses, 126 types, 10 scopes, 33 initializers
+types
+00005:0014	float64	type	float64
+00008:0014	int	type	int
+00008:0021	string	type	string
+00009:0017	int	type	int
+00009:0024	string	type	string
+00009:0043	int	type	int
+00012:0010	func() int	type	func() int
+00012:0017	int	type	int
+00013:0010	func() (int, string)	type	func() (int, string)
+00013:0018	int	type	int
+00013:0023	string	type	string
+00014:0010	func(a, b int) int	type	func(a int, b int) int
+00014:0020	int	type	int
+00014:0025	int	type	int
+00015:0010	func(c Celsius) Celsius	type	func(c p.Celsius) p.Celsius
+00015:0017	Celsius	type	p.Celsius
+00015:0026	Celsius	type	p.Celsius
+00016:0010	func(int) bool	type	func(int) bool
+00016:0015	int	type	int
+00016:0020	bool	type	bool
+00017:0010	int	type	int
+00018:0010	int	type	int
+00019:0010	string	type	string
+00020:0010	float64	type	float64
+00021:0010	func()	type	func()
+00025:0010	add	var	func(a int, b int) int
+00025:0010	add(1)	value	int
+00025:0014	1	const 1	untyped int
+00026:0010	add	var	func(a int, b int) int
+00026:0010	add()	value	int
+00027:0010	add	var	func(a int, b int) int
+00027:0010	add(1, 2, 3)	value	int
+00027:0014	1	const 1	untyped int
+00027:0017	2	const 2	untyped int
+00027:0020	3	const 3	untyped int
+00028:0010	add	var	func(a int, b int) int
+00028:0010	add(1, s)	value	int
+00028:0014	1	const 1	int
+00028:0017	s	var	string
+00029:0010	add	var	func(a int, b int) int
+00029:0010	add("a", 2)	value	int
+00029:0014	"a"	const "a"	untyped string
+00029:0019	2	const 2	int
+00030:0010	add	var	func(a int, b int) int
+00030:0010	add(1.5, 2)	value	int
+00030:0014	1.5	const 1.5	untyped float
+00030:0019	2	const 2	int
+00031:0010	add	var	func(a int, b int) int
+00031:0010	add(f, i)	value	int
+00031:0014	f	var	float64
+00031:0017	i	var	int
+00032:0010	add	var	func(a int, b int) int
+00032:0010	add(two())	value	int
+00032:0014	two	var	func() (int, string)
+00032:0014	two()	value	(int, string)
+00033:0010	add	var	func(a int, b int) int
+00033:0010	add(one())	value	int
+00033:0014	one	var	func() int
+00033:0014	one()	value	int
+00034:0010	add	var	func(a int, b int) int
+00034:0010	add(1, two())	value	int
+00034:0014	1	const 1	untyped int
+00034:0017	two	var	func() (int, string)
+00034:0017	two()	value	(int, string)
+00035:0010	add	var	func(a int, b int) int
+00035:0010	add(none(), 1)	value	int
+00035:0014	none	value	func()
+00035:0014	none()	void	()
+00035:0022	1	const 1	untyped int
+00036:0010	add	var	func(a int, b int) int
+00036:0010	add(none())	value	int
+00036:0014	none	value	func()
+00036:0014	none()	void	()
+00037:0010	add	var	func(a int, b int) int
+00037:0010	add(1, nil)	value	int
+00037:0014	1	const 1	int
+00037:0017	nil	nil	untyped nil
+00038:0010	add	var	func(a int, b int) int
+00038:0010	add(int, 1)	value	int
+00038:0014	int	type	int
+00038:0019	1	const 1	untyped int
+00039:0010	add	var	func(a int, b int) int
+00039:0010	add(i, undefined)	value	int
+00039:0014	i	var	int
+00040:0010	warm	var	func(c p.Celsius) p.Celsius
+00040:0010	warm(f)	value	p.Celsius
+00040:0015	f	var	float64
+00041:0010	fn	var	func(int) bool
+00041:0010	fn(1, 2)	value	bool
+00041:0013	1	const 1	untyped int
+00041:0016	2	const 2	untyped int
+00042:0010	fn	var	func(int) bool
+00042:0010	fn("a")	value	bool
+00042:0013	"a"	const "a"	untyped string
+00043:0010	notFn	var	int
+00044:0010	i	var	int
+00045:0010	1	const 1	untyped int
+00046:0010	one	var	func() int
+00046:0010	one()	value	int
+00047:0010	nil	nil	untyped nil
+00049:0010	add	var	func(a int, b int) int
+00049:0010	add(1, i...)	value	int
+00049:0014	1	const 1	untyped int
+00049:0017	i	var	int
+00050:0010	one	var	func() int
+00050:0010	one()	value	int
+00050:0018	none	value	func()
+00050:0018	none()	void	()
+00051:0010	two	var	func() (int, string)
+00051:0010	two()	value	(int, string)
+00051:0018	1	const 1	untyped int
+00052:0011	two	var	func() (int, string)
+00052:0011	two()	value	(int, string)
+00053:0004	int	type	int
+00053:0010	two	var	func() (int, string)
+00053:0010	two()	value	(int, string)
+00054:0010	nothing	var	func()
+00054:0010	nothing(1)	void	()
+00054:0018	1	const 1	untyped int
+00055:0010	mixed	value	func(n int, s string)
+00055:0010	mixed(two())	void	()
+00055:0016	two	var	func() (int, string)
+00055:0016	two()	value	(int, string)
+00056:0010	defaults	value	func(a int, b string, c ...int)
+00056:0010	defaults()	void	()
+00057:0010	mixed	value	func(n int, s string)
+defs
+00003:0009	p	-
+00005:0006	Celsius	type Celsius	p.Celsius
+00007:0006	none	function none	func()
+00008:0006	mixed	function mixed	func(n int, s string)
+00008:0012	n	variable n	int
+00008:0019	s	variable s	string
+00009:0006	defaults	function defaults	func(a int, b string, c ...int)
+00009:0015	a	variable a	int
+00009:0022	b	variable b	string
+00009:0038	c	variable c	[]int
+00012:0002	one	variable one	func() int
+00013:0002	two	variable two	func() (int, string)
+00014:0002	add	variable add	func(a int, b int) int
+00014:0015	a	variable a	int
+00014:0018	b	variable b	int
+00015:0002	warm	variable warm	func(c p.Celsius) p.Celsius
+00015:0015	c	variable c	p.Celsius
+00016:0002	fn	variable fn	func(int) bool
+00017:0002	notFn	variable notFn	int
+00018:0002	i	variable i	int
+00019:0002	s	variable s	string
+00020:0002	f	variable f	float64
+00021:0002	nothing	variable nothing	func()
+00025:0002	_	variable _	int
+00026:0002	_	variable _	int
+00027:0002	_	variable _	int
+00028:0002	_	variable _	int
+00029:0002	_	variable _	int
+00030:0002	_	variable _	int
+00031:0002	_	variable _	int
+00032:0002	_	variable _	int
+00033:0002	_	variable _	int
+00034:0002	_	variable _	int
+00035:0002	_	variable _	int
+00036:0002	_	variable _	int
+00037:0002	_	variable _	int
+00038:0002	_	variable _	int
+00039:0002	_	variable _	int
+00040:0002	_	variable _	p.Celsius
+00041:0002	_	variable _	bool
+00042:0002	_	variable _	bool
+00043:0002	_	variable _	invalid type
+00044:0002	_	variable _	invalid type
+00045:0002	_	variable _	invalid type
+00046:0002	_	variable _	invalid type
+00047:0002	_	variable _	invalid type
+00048:0002	_	variable _	invalid type
+00049:0002	_	variable _	int
+00050:0002	_	variable _	invalid type
+00051:0002	_	variable _	invalid type
+00052:0002	_	variable _	invalid type
+00053:0002	_	variable _	int
+00054:0002	_	variable _	invalid type
+00055:0002	_	variable _	invalid type
+00056:0002	_	variable _	invalid type
+00057:0002	_	variable _	func(n int, s string)
+uses
+00005:0014	float64	type float64	-
+00008:0014	int	type int	-
+00008:0021	string	type string	-
+00009:0017	int	type int	-
+00009:0024	string	type string	-
+00009:0043	int	type int	-
+00012:0017	int	type int	-
+00013:0018	int	type int	-
+00013:0023	string	type string	-
+00014:0020	int	type int	-
+00014:0025	int	type int	-
+00015:0017	Celsius	type Celsius	00005:0006
+00015:0026	Celsius	type Celsius	00005:0006
+00016:0015	int	type int	-
+00016:0020	bool	type bool	-
+00017:0010	int	type int	-
+00018:0010	int	type int	-
+00019:0010	string	type string	-
+00020:0010	float64	type float64	-
+00025:0010	add	variable add	00014:0002
+00026:0010	add	variable add	00014:0002
+00027:0010	add	variable add	00014:0002
+00028:0010	add	variable add	00014:0002
+00028:0017	s	variable s	00019:0002
+00029:0010	add	variable add	00014:0002
+00030:0010	add	variable add	00014:0002
+00031:0010	add	variable add	00014:0002
+00031:0014	f	variable f	00020:0002
+00031:0017	i	variable i	00018:0002
+00032:0010	add	variable add	00014:0002
+00032:0014	two	variable two	00013:0002
+00033:0010	add	variable add	00014:0002
+00033:0014	one	variable one	00012:0002
+00034:0010	add	variable add	00014:0002
+00034:0017	two	variable two	00013:0002
+00035:0010	add	variable add	00014:0002
+00035:0014	none	function none	00007:0006
+00036:0010	add	variable add	00014:0002
+00036:0014	none	function none	00007:0006
+00037:0010	add	variable add	00014:0002
+00037:0017	nil	nil	-
+00038:0010	add	variable add	00014:0002
+00038:0014	int	type int	-
+00039:0010	add	variable add	00014:0002
+00039:0014	i	variable i	00018:0002
+00040:0010	warm	variable warm	00015:0002
+00040:0015	f	variable f	00020:0002
+00041:0010	fn	variable fn	00016:0002
+00042:0010	fn	variable fn	00016:0002
+00043:0010	notFn	variable notFn	00017:0002
+00044:0010	i	variable i	00018:0002
+00046:0010	one	variable one	00012:0002
+00047:0010	nil	nil	-
+00049:0010	add	variable add	00014:0002
+00049:0017	i	variable i	00018:0002
+00050:0010	one	variable one	00012:0002
+00050:0018	none	function none	00007:0006
+00051:0010	two	variable two	00013:0002
+00052:0011	two	variable two	00013:0002
+00053:0004	int	type int	-
+00053:0010	two	variable two	00013:0002
+00054:0010	nothing	variable nothing	00021:0002
+00055:0010	mixed	function mixed	00008:0006
+00055:0016	two	variable two	00013:0002
+00056:0010	defaults	function defaults	00009:0006
+00057:0010	mixed	function mixed	00008:0006
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/calls-bad.vare:9:14: a function with a ... parameter has no default values
 testdata/decls/calls-bad.vare:25:14: not enough arguments in call to add: have (number), want (int, int)

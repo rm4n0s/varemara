@@ -1,0 +1,54 @@
+package cdecls 6 names
+Pi	variable Pi	float64
+digits	variable digits	int32
+e	variable e	float64
+name	variable name	string
+two	variable two	int32
+use	function use	func()
+recorded: 10 defs, 9 uses, 11 types, 2 scopes, 1 initializers
+types
+00009:0008	float64	type	float64
+00012:0009	2.7	const 2.7	float64
+00015:0009	int32	type	int32
+00018:0012	int32	type	int32
+00021:0010	string	type	string
+00024:0002	Pi	value	float64
+00024:0007	3	const 3	untyped int
+00025:0008	Pi	value	float64
+00027:0007	Pi	value	float64
+00028:0002	1	const 1	float64
+00028:0002	x	var	float64
+defs
+00006:0009	cdecls	-
+00009:0005	Pi	variable Pi	float64
+00012:0005	e	variable e	float64
+00015:0005	two	variable two	int32
+00018:0005	digits	variable digits	int32
+00021:0005	name	variable name	string
+00023:0006	use	function use	func()
+00025:0002	p	variable p	invalid type
+00026:0002	_	-
+00027:0002	x	variable x	float64
+uses
+00009:0008	float64	type float64	-
+00015:0009	int32	type int32	-
+00018:0012	int32	type int32	-
+00021:0010	string	type string	-
+00024:0002	Pi	variable Pi	00009:0005
+00025:0008	Pi	variable Pi	00009:0005
+00026:0006	p	variable p	00025:0002
+00027:0007	Pi	variable Pi	00009:0005
+00028:0002	x	variable x	00027:0002
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-12.1-include.vare:12:5: the //vare:extern variable e has a value: the C header gives it
+testdata/reduced/errors-12.1-include.vare:15:5: //vare:extern takes one name, the name of the constant in C; found 2
+testdata/reduced/errors-12.1-include.vare:18:5: //vare:extern 2x: 2x is not a name of C
+testdata/reduced/errors-12.1-include.vare:21:5: the //vare:extern variable name has the type string: a constant of C is a number or a pointer
+testdata/reduced/errors-12.1-include.vare:24:2: cannot assign to Pi (neither addressable nor a map index expression)
+testdata/reduced/errors-12.1-include.vare:25:8: invalid operation: cannot take address of Pi (value of type float64)
+exit 1

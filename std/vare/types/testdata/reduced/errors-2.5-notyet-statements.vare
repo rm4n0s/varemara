@@ -1,0 +1,56 @@
+// What the checker of this step can check of testdata/errors/2.5-notyet-statements.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What later steps implement, continued: the forms of range, of an index
+// and of a literal, the expressions and the statements. A variable that is
+// used only in such a place counts as used.
+package notyet
+
+var dyn [dynamic]int
+
+var mp map[string]int
+
+var str string
+
+func variadic(a int) {}
+
+func calls() {}
+
+func canFail() {}
+
+func ranges() {
+	for range str {
+	}
+	for range 10 {
+	}
+	for range dyn {
+	}
+	for range mp {
+	}
+}
+
+func indexes() {
+	_ = str[0]
+	_ = dyn[0]
+	_ = mp["a"]
+	_ = str[1:]
+	_ = dyn[1:]
+	_ = [dynamic]int{1}
+	_ = map[string]int{}
+}
+
+func statements(x any, place int) grows Hit {
+	three := 3
+	defer variadic(three)
+	four := 4
+	_ = four
+	five := 5
+	grow Hit(n: five)
+	six := 6
+	resume place { // ERROR "resume needs a place, what here() returns; found place (variable of type int)"
+		_ = six
+	}
+	seven := 7
+	if seven > 0 {
+		fail Broken("broken", n: seven) // ERROR "fail in a function without cant: the function cannot fail (SPEC §9.1)"
+	}
+}

@@ -1,0 +1,4 @@
+// A program of the Go test TestClearOf: slice (internal/types), checked with the golden file next to it.
+package p
+
+func f(s []byte) { clear(s) }

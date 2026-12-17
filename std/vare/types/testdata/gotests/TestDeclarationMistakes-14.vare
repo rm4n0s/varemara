@@ -1,0 +1,4 @@
+// A program of the Go test TestDeclarationMistakes: grow without a grows list (internal/types), checked with the golden file next to it.
+package p
+
+func g() { grow Done() }

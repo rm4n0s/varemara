@@ -1,0 +1,4 @@
+// A program of the Go test TestExprString (internal/types), checked with the golden file next to it.
+package p
+
+var x = func(a int) int { return a }

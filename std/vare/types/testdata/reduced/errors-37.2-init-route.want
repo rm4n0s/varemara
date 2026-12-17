@@ -1,0 +1,36 @@
+package main 5 names
+called	variable called	invalid type
+calls	variable calls	route
+fine	variable fine	route
+load	function load	func() cant NoFile
+save	function save	func()
+recorded: 9 defs, 2 uses, 5 types, 4 scopes, 3 initializers
+types
+00007:0039	"no file"	const "no file"	string
+00012:0006	load	value	func() cant NoFile
+00012:0006	load()	value	error
+00015:0012	init->load.NoFile	const "init->load.NoFile"	route
+00019:0013	init->save	const "init->save"	route
+defs
+00005:0009	main	-
+00007:0006	load	function load	func() cant NoFile
+00007:0018	NoFile	tag NoFile	tag
+00009:0006	save	function save	func()
+00011:0006	init	function init	func()
+00012:0002	_	-
+00015:0005	fine	variable fine	route
+00017:0005	called	variable called	invalid type
+00019:0005	calls	variable calls	route
+uses
+00007:0032	NoFile	tag NoFile	00007:0018
+00012:0006	load	function load	00007:0006
+selections
+routes
+00015:0012	init->load.NoFile	init->load.NoFile
+00019:0013	init->save	init->save
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-37.2-init-route.vare:17:14: undefined step main: the program has no function and no type with that name
+exit 1

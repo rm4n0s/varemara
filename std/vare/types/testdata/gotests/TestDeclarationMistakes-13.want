@@ -1,0 +1,22 @@
+package p 1 names
+g	function g	func() cant Bad grows Done
+recorded: 4 defs, 3 uses, 1 types, 2 scopes, 0 initializers
+types
+00004:0066	"bad"	const "bad"	string
+defs
+00002:0009	p	-
+00004:0006	g	function g	func() cant Bad grows Done
+00004:0015	Bad	tag Bad	tag
+00004:0025	Done	tag Done	tag
+uses
+00004:0037	Bad	tag Bad	00004:0015
+00004:0049	Done	tag Done	00004:0025
+00004:0062	Bad	tag Bad	00004:0015
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-13.vare:4:37: grow: Bad is in the cant list of g: grow adds an outcome, a tag of the grows list
+exit 1

@@ -1,0 +1,43 @@
+// What the checker of this step can check of testdata/errors/7.4-errors.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker says about reading an error (step 7.4, SPEC §9.3).
+package main
+
+func broken() cant Broken {
+	fail Broken("it is broken", n: 1)
+}
+
+type Box struct{ err error }
+
+func members(err error, b Box) {
+	// Read only.
+	err.Tag = broken.Broken // ERROR "cannot assign to err.Tag"
+	err.Message = "other"   // ERROR "cannot assign to err.Message"
+	b.err.Message = "x"     // ERROR "cannot assign to b.err.Message"
+	p := &err.Message       // ERROR "cannot take address of err.Message"
+	_ = p
+	err.Tag.Name = "x" // ERROR "cannot assign to err.Tag.Name"
+
+	// What an error does not have.
+	_ = err.Nope      // ERROR "err.Nope undefined (type error has no field or method Nope)"
+	_ = err.message   // ERROR "err.message undefined"
+	_ = err.Error()   // ERROR "err.Error undefined"
+	_ = err.Metadata  // ERROR "err.Metadata undefined"
+	_ = err.Tag.Route // ERROR "err.Tag.Route undefined"
+
+	var s string = err.Tag  // ERROR "cannot use err.Tag (value of type tag) as string value"
+	var t tag = err.Message // ERROR "cannot use err.Message (value of type string) as tag value"
+	_, _ = s, t
+}
+
+// Only an error has them.
+func others(t tag, r route, e *error) {
+	_ = t.Message // ERROR "t.Message undefined"
+	_ = t.Route() // ERROR "t.Route undefined"
+	_ = r.Full()  // ERROR "r.Full undefined"
+	_ = e.Message // ERROR "e.Message undefined"
+	_ = (*e).Message
+	_ = e.Route() // ERROR "e.Route undefined"
+}
+
+func use(x any) {}

@@ -1,0 +1,449 @@
+package main 18 names
+Reader	type Reader	main.Reader = interface{Read(n int) int cant EOF}
+Repo	type Repo	main.Repo = struct{}
+alsoUnused	function alsoUnused	func() cant Lost
+bare	function bare	func() cant
+cannot	function cannot	func()
+clashParam	function clashParam	func(name string) cant name
+clashResult	function clashResult	func() (ok bool) cant ok
+fails	function fails	func(r *main.Repo, n int, s string, f float64, t tag, p *int, list []int) cant Bad, Worse
+later	function later	func(r *main.Repo) cant
+main	function main	func()
+named	constant named	untyped string
+names	function names	func(e error)
+outer	function outer	func() cant Outer
+passes	function passes	func() cant
+plain	function plain	func() int
+twice	function twice	func() cant A
+unused	function unused	func(n int) cant Used, Never, Either
+values	function values	func(e error, t tag) bool
+recorded: 84 defs, 117 uses, 165 types, 21 scopes, 0 initializers
+types
+00006:0011	struct{}	type	struct{}
+00008:0014	int	type	int
+00008:0027	1	const 1	int
+00011:0010	(&Repo{…})	value	*main.Repo
+00011:0011	&Repo{…}	value	*main.Repo
+00011:0012	Repo	type	main.Repo
+00011:0012	Repo{…}	value	main.Repo
+00011:0025	"a"	const "a"	untyped string
+00014:0013	interface{Read(n int) int cant EOF}	type	interface{Read(n int) int cant EOF}
+00015:0006	func(n int) int cant EOF	type	func(n int) int cant EOF
+00015:0009	int	type	int
+00015:0014	int	type	int
+00021:0009	"a"	const "a"	string
+00024:0022	string	type	string
+00025:0012	"n"	const "n"	string
+00028:0024	bool	type	bool
+00029:0010	"n"	const "n"	string
+00033:0015	int	type	int
+00034:0005	n	var	int
+00034:0005	n > 0	value	bool
+00034:0009	0	const 0	int
+00035:0013	"u"	const "u"	string
+00037:0014	"e"	const "e"	string
+00042:0015	"a constant with a name"	const "a constant with a name"	untyped string
+00045:0014	*Repo	type	*main.Repo
+00045:0015	Repo	type	main.Repo
+00045:0023	int	type	int
+00045:0030	string	type	string
+00045:0040	float64	type	float64
+00045:0051	tag	type	tag
+00045:0058	*int	type	*int
+00045:0059	int	type	int
+00045:0069	[]int	type	[]int
+00045:0071	int	type	int
+00046:0011	"a constant message"	const "a constant message"	string
+00046:0036	n	var	int
+00046:0042	s	var	string
+00046:0048	f	var	float64
+00046:0054	t	var	tag
+00046:0061	n	var	int
+00046:0061	n > 0	value	bool
+00046:0065	0	const 0	int
+00046:0073	Worse	value	tag
+00046:0087	Repo	type	main.Repo
+00046:0108	'x'	const 120	rune
+00046:0116	uint8	type	uint8
+00046:0116	uint8(n)	value	uint8
+00046:0122	n	var	int
+00046:0132	0.5	const 0.5	float64
+00047:0014	"not mine"	const "not mine"	string
+00048:0015	"unknown"	const "unknown"	string
+00050:0011	s	var	string
+00051:0011	"number "	const "number "	string
+00051:0023	s	var	string
+00052:0011	5	const 5	untyped int
+00053:0011	named	const "a constant with a name"	string
+00054:0011	"two "	const "two "	untyped string
+00054:0011	"two " + "parts"	const "two parts"	string
+00054:0020	"parts"	const "parts"	untyped string
+00055:0011	named	const "a constant with a name"	string
+00055:0018	n	var	int
+00056:0011	"twice"	const "twice"	string
+00056:0023	1	const 1	int
+00056:0029	s	var	string
+00056:0035	2	const 2	int
+00057:0011	"a pointer"	const "a pointer"	string
+00057:0027	p	var	*int
+00058:0011	"a slice"	const "a slice"	string
+00058:0028	list	var	[]int
+00059:0011	"a struct"	const "a struct"	string
+00059:0026	*r	var	main.Repo
+00059:0027	r	var	*main.Repo
+00060:0011	"nil"	const "nil"	string
+00060:0021	nil	nil	untyped nil
+00061:0011	"an error"	const "an error"	string
+00061:0026	passes	value	func() cant
+00062:0011	"undefined"	const "undefined"	string
+00063:0013	"w"	const "w"	string
+00068:0011	"no cant"	const "no cant"	string
+00072:0011	"no tags"	const "no tags"	string
+00078:0011	(func() cant Inner literal)	value	func() cant Inner
+00078:0011	func() cant Inner	type	func() cant Inner
+00079:0014	"not mine"	const "not mine"	string
+00080:0014	"mine"	const "mine"	string
+00082:0011	(func() literal)	value	func()
+00082:0011	func()	type	func()
+00083:0014	"no cant"	const "no cant"	string
+00085:0006	inner	var	func() cant Inner
+00085:0006	inner()	value	error
+00086:0002	quiet	var	func()
+00086:0002	quiet()	void	()
+00087:0006	Outer	value	tag
+00087:0006	Outer == Outer	value	bool
+00087:0015	Outer	value	tag
+00088:0013	"mine"	const "mine"	string
+00092:0014	error	type	error
+00093:0006	Repo	type	main.Repo
+00094:0006	Repo	type	main.Repo
+00095:0006	fails.Bad	value	tag
+00098:0006	Repo	type	main.Repo
+00104:0006	plain	value	func() int
+00105:0006	passes	value	func() cant
+00106:0006	Repo	type	main.Repo
+00107:0006	Reader.Read.EOF	value	tag
+00112:0015	error	type	error
+00112:0024	tag	type	tag
+00112:0029	bool	type	bool
+00113:0008	tag	type	tag
+00113:0014	Repo	type	main.Repo
+00114:0011	tag	type	tag
+00115:0006	t	var	tag
+00115:0006	t == u	value	bool
+00115:0011	u	var	tag
+00116:0006	t	var	tag
+00116:0006	t != fails.Bad	value	bool
+00116:0011	fails.Bad	value	tag
+00117:0006	e	var	error
+00117:0006	e.Tag	value	tag
+00117:0015	Repo	type	main.Repo
+00118:0006	len	builtin	invalid type
+00118:0006	len(t.Name)	value	int
+00118:0006	len(t.Name) + len(t.Func)	value	int
+00118:0010	t	var	tag
+00118:0010	t.Name	value	string
+00118:0020	len	builtin	invalid type
+00118:0020	len(t.Func)	value	int
+00118:0024	t	var	tag
+00118:0024	t.Func	value	string
+00119:0006	map[tag]bool	type	map[tag]bool
+00119:0006	map[tag]bool{…}	value	map[tag]bool
+00119:0010	tag	type	tag
+00119:0014	bool	type	bool
+00119:0019	u	var	tag
+00119:0022	true	const true	bool
+00120:0006	t	var	tag
+00120:0010	u	var	tag
+00121:0006	t	var	tag
+00121:0011	"Exists"	const "Exists"	untyped string
+00122:0006	t	var	tag
+00122:0011	nil	nil	untyped nil
+00123:0006	t	var	tag
+00124:0006	e	var	error
+00124:0006	e.Tag	value	tag
+00125:0002	t	var	tag
+00125:0002	t.Name	value	string
+00125:0011	"other"	const "other"	untyped string
+00126:0002	e	var	error
+00126:0002	e.Tag	value	tag
+00126:0010	u	var	tag
+00127:0002	Repo	type	main.Repo
+00127:0021	u	var	tag
+00128:0008	string	type	string
+00128:0017	u	var	tag
+00129:0002	u	var	tag
+00129:0006	"Exists"	const "Exists"	untyped string
+00130:0006	e	var	error
+00130:0006	e.Message	value	string
+00131:0006	s	var	string
+00132:0009	zero	var	tag
+00132:0009	zero == t	value	bool
+00132:0017	t	var	tag
+00136:0014	*Repo	type	*main.Repo
+00136:0015	Repo	type	main.Repo
+00137:0010	r	var	*main.Repo
+00137:0017	"a"	const "a"	untyped string
+defs
+00004:0009	main	-
+00006:0006	Repo	type Repo	main.Repo
+00008:0006	plain	function plain	func() int
+00010:0006	passes	function passes	func() cant
+00011:0002	_	-
+00014:0006	Reader	type Reader	main.Reader
+00015:0002	Read	function Read	func(n int) int cant EOF
+00015:0007	n	variable n	int
+00015:0023	EOF	tag EOF	tag
+00020:0006	twice	function twice	func() cant A
+00020:0019	A	tag A	tag
+00024:0006	clashParam	function clashParam	func(name string) cant name
+00024:0017	name	variable name	string
+00024:0035	name	tag name	tag
+00028:0006	clashResult	function clashResult	func() (ok bool) cant ok
+00028:0021	ok	variable ok	bool
+00028:0035	ok	tag ok	tag
+00033:0006	unused	function unused	func(n int) cant Used, Never, Either
+00033:0013	n	variable n	int
+00033:0025	Used	tag Used	tag
+00033:0031	Never	tag Never	tag
+00033:0038	Either	tag Either	tag
+00040:0006	alsoUnused	function alsoUnused	func() cant Lost
+00040:0024	Lost	tag Lost	tag
+00042:0007	named	constant named	untyped string
+00045:0006	fails	function fails	func(r *main.Repo, n int, s string, f float64, t tag, p *int, list []int) cant Bad, Worse
+00045:0012	r	variable r	*main.Repo
+00045:0021	n	variable n	int
+00045:0028	s	variable s	string
+00045:0038	f	variable f	float64
+00045:0049	t	variable t	tag
+00045:0056	p	variable p	*int
+00045:0064	list	variable list	[]int
+00045:0081	Bad	tag Bad	tag
+00045:0086	Worse	tag Worse	tag
+00067:0006	cannot	function cannot	func()
+00071:0006	bare	function bare	func() cant
+00077:0006	outer	function outer	func() cant Outer
+00077:0019	Outer	tag Outer	tag
+00078:0002	inner	variable inner	func() cant Inner
+00078:0023	Inner	tag Inner	tag
+00082:0002	quiet	variable quiet	func()
+00085:0002	_	-
+00087:0002	_	-
+00092:0006	names	function names	func(e error)
+00092:0012	e	variable e	error
+00093:0002	_	-
+00094:0002	_	-
+00095:0002	_	-
+00096:0002	_	-
+00097:0002	_	-
+00098:0002	_	-
+00099:0002	_	-
+00100:0002	_	-
+00101:0002	_	-
+00102:0002	_	-
+00103:0002	_	-
+00104:0002	_	-
+00105:0002	_	-
+00106:0002	_	-
+00107:0002	_	-
+00112:0006	values	function values	func(e error, t tag) bool
+00112:0013	e	variable e	error
+00112:0022	t	variable t	tag
+00113:0006	u	variable u	tag
+00114:0006	zero	variable zero	tag
+00115:0002	_	-
+00116:0002	_	-
+00117:0002	_	-
+00118:0002	_	-
+00119:0002	_	-
+00120:0002	_	-
+00121:0002	_	-
+00122:0002	_	-
+00123:0002	_	-
+00124:0002	_	-
+00128:0006	s	variable s	string
+00130:0002	_	-
+00131:0002	_	-
+00136:0006	later	function later	func(r *main.Repo) cant
+00136:0012	r	variable r	*main.Repo
+00137:0002	_	variable _	invalid type
+00137:0005	e	variable e	invalid type
+00141:0006	main	function main	func()
+uses
+00008:0014	int	type int	-
+00011:0012	Repo	type Repo	00006:0006
+00015:0009	int	type int	-
+00015:0014	int	type int	-
+00021:0007	A	tag A	00020:0019
+00024:0022	string	type string	-
+00025:0007	name	tag name	00024:0035
+00028:0024	bool	type bool	-
+00029:0007	ok	tag ok	00028:0035
+00033:0015	int	type int	-
+00034:0005	n	variable n	00033:0013
+00035:0008	Used	tag Used	00033:0025
+00037:0007	Either	tag Either	00033:0038
+00045:0015	Repo	type Repo	00006:0006
+00045:0023	int	type int	-
+00045:0030	string	type string	-
+00045:0040	float64	type float64	-
+00045:0051	tag	type tag	-
+00045:0059	int	type int	-
+00045:0071	int	type int	-
+00046:0007	Bad	tag Bad	00045:0081
+00046:0036	n	variable n	00045:0021
+00046:0042	s	variable s	00045:0028
+00046:0048	f	variable f	00045:0038
+00046:0054	t	variable t	00045:0049
+00046:0061	n	variable n	00045:0021
+00046:0073	Worse	tag Worse	00045:0086
+00046:0087	Repo	type Repo	00006:0006
+00046:0116	uint8	type uint8	-
+00046:0122	n	variable n	00045:0021
+00049:0007	Bad	tag Bad	00045:0081
+00050:0007	Bad	tag Bad	00045:0081
+00050:0011	s	variable s	00045:0028
+00051:0007	Bad	tag Bad	00045:0081
+00051:0023	s	variable s	00045:0028
+00052:0007	Bad	tag Bad	00045:0081
+00053:0007	Bad	tag Bad	00045:0081
+00053:0011	named	constant named	00042:0007
+00054:0007	Bad	tag Bad	00045:0081
+00055:0007	Bad	tag Bad	00045:0081
+00055:0011	named	constant named	00042:0007
+00055:0018	n	variable n	00045:0021
+00056:0007	Bad	tag Bad	00045:0081
+00056:0029	s	variable s	00045:0028
+00057:0007	Bad	tag Bad	00045:0081
+00057:0027	p	variable p	00045:0056
+00058:0007	Bad	tag Bad	00045:0081
+00058:0028	list	variable list	00045:0064
+00059:0007	Bad	tag Bad	00045:0081
+00059:0027	r	variable r	00045:0012
+00060:0007	Bad	tag Bad	00045:0081
+00060:0021	nil	nil	-
+00061:0007	Bad	tag Bad	00045:0081
+00061:0026	passes	function passes	00010:0006
+00062:0007	Bad	tag Bad	00045:0081
+00063:0007	Worse	tag Worse	00045:0086
+00080:0008	Inner	tag Inner	00078:0023
+00085:0006	inner	variable inner	00078:0002
+00086:0002	quiet	variable quiet	00082:0002
+00087:0006	Outer	tag Outer	00077:0019
+00087:0015	Outer	tag Outer	00077:0019
+00088:0007	Outer	tag Outer	00077:0019
+00092:0014	error	type error	-
+00093:0006	Repo	type Repo	00006:0006
+00094:0006	Repo	type Repo	00006:0006
+00095:0006	fails	function fails	00045:0006
+00095:0012	Bad	tag Bad	00045:0081
+00098:0006	Repo	type Repo	00006:0006
+00099:0006	fails	function fails	00045:0006
+00104:0006	plain	function plain	00008:0006
+00105:0006	passes	function passes	00010:0006
+00106:0006	Repo	type Repo	00006:0006
+00107:0006	Reader	type Reader	00014:0006
+00107:0018	EOF	tag EOF	00015:0023
+00112:0015	error	type error	-
+00112:0024	tag	type tag	-
+00112:0029	bool	type bool	-
+00113:0008	tag	type tag	-
+00113:0014	Repo	type Repo	00006:0006
+00114:0011	tag	type tag	-
+00115:0006	t	variable t	00112:0022
+00115:0011	u	variable u	00113:0006
+00116:0006	t	variable t	00112:0022
+00116:0011	fails	function fails	00045:0006
+00116:0017	Bad	tag Bad	00045:0081
+00117:0006	e	variable e	00112:0013
+00117:0015	Repo	type Repo	00006:0006
+00118:0006	len	builtin len	-
+00118:0010	t	variable t	00112:0022
+00118:0020	len	builtin len	-
+00118:0024	t	variable t	00112:0022
+00119:0010	tag	type tag	-
+00119:0014	bool	type bool	-
+00119:0019	u	variable u	00113:0006
+00119:0022	true	constant true	-
+00120:0006	t	variable t	00112:0022
+00120:0010	u	variable u	00113:0006
+00121:0006	t	variable t	00112:0022
+00122:0006	t	variable t	00112:0022
+00122:0011	nil	nil	-
+00123:0006	t	variable t	00112:0022
+00124:0006	e	variable e	00112:0013
+00125:0002	t	variable t	00112:0022
+00126:0002	e	variable e	00112:0013
+00126:0010	u	variable u	00113:0006
+00127:0002	Repo	type Repo	00006:0006
+00127:0021	u	variable u	00113:0006
+00128:0008	string	type string	-
+00128:0017	u	variable u	00113:0006
+00129:0002	u	variable u	00113:0006
+00130:0006	e	variable e	00112:0013
+00131:0006	s	variable s	00128:0006
+00132:0009	zero	variable zero	00114:0006
+00132:0017	t	variable t	00112:0022
+00136:0015	Repo	type Repo	00006:0006
+00137:0010	r	variable r	00136:0012
+00138:0007	e	variable e	00137:0005
+selections
+routes
+slicelits
+implicits
+captures
+00078:0011	
+00082:0011	
+---
+testdata/reduced/errors-7.3-fail.vare:11:20: (&Repo{…}).Save undefined (type *Repo has no field or method Save)
+testdata/reduced/errors-7.3-fail.vare:20:22: A is listed twice after cant
+testdata/reduced/errors-7.3-fail.vare:24:35: the tag name has the name of a parameter (declared at testdata/reduced/errors-7.3-fail.vare:24:17)
+testdata/reduced/errors-7.3-fail.vare:28:35: the tag ok has the name of a result (declared at testdata/reduced/errors-7.3-fail.vare:28:21)
+testdata/reduced/errors-7.3-fail.vare:33:31: tag Never is declared and never used
+testdata/reduced/errors-7.3-fail.vare:40:24: tag Lost is declared and never used
+testdata/reduced/errors-7.3-fail.vare:46:92: Repo.Save undefined (type Repo has no method Save)
+testdata/reduced/errors-7.3-fail.vare:47:7: fail: Exists is not in the cant list of fails
+testdata/reduced/errors-7.3-fail.vare:48:7: fail: Missing is not in the cant list of fails
+testdata/reduced/errors-7.3-fail.vare:49:10: fail needs a message: Bad("what could not be done")
+testdata/reduced/errors-7.3-fail.vare:50:11: the message of fail is a constant string: what changes goes into the metadata, as key: value (SPEC §9.2)
+testdata/reduced/errors-7.3-fail.vare:51:21: cannot add strings at run time (use strings.Concat)
+testdata/reduced/errors-7.3-fail.vare:52:11: the message of fail is a constant string: what changes goes into the metadata, as key: value (SPEC §9.2)
+testdata/reduced/errors-7.3-fail.vare:55:18: after the message of fail come pairs, key: value
+testdata/reduced/errors-7.3-fail.vare:56:32: the key n is given twice
+testdata/reduced/errors-7.3-fail.vare:57:27: the value of p is a *int: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/reduced/errors-7.3-fail.vare:58:28: the value of list is a []int: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/reduced/errors-7.3-fail.vare:59:26: the value of r is a Repo: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/reduced/errors-7.3-fail.vare:60:21: the value of v is nil: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/reduced/errors-7.3-fail.vare:61:26: the value of e is a func() cant: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/reduced/errors-7.3-fail.vare:62:27: undefined: nothing
+testdata/reduced/errors-7.3-fail.vare:68:2: fail in a function without cant: the function cannot fail (SPEC §9.1)
+testdata/reduced/errors-7.3-fail.vare:72:7: fail: Bad is not in the cant list of bare, which has no tags: a bare cant passes on what its calls can't do
+testdata/reduced/errors-7.3-fail.vare:79:8: fail: Outer is not in the cant list of this function literal
+testdata/reduced/errors-7.3-fail.vare:83:3: fail in a function without cant: the function cannot fail (SPEC §9.1)
+testdata/reduced/errors-7.3-fail.vare:93:11: Repo.Save undefined (type Repo has no method Save)
+testdata/reduced/errors-7.3-fail.vare:94:11: Repo.Load undefined (type Repo has no method Load)
+testdata/reduced/errors-7.3-fail.vare:96:6: undefined: Stack
+testdata/reduced/errors-7.3-fail.vare:97:6: undefined: Find
+testdata/reduced/errors-7.3-fail.vare:98:11: Repo.Save undefined (type Repo has no method Save)
+testdata/reduced/errors-7.3-fail.vare:99:12: fails has no tag Exists: its cant list has Bad, Worse
+testdata/reduced/errors-7.3-fail.vare:100:6: undefined: Find
+testdata/reduced/errors-7.3-fail.vare:101:6: undefined: Stack
+testdata/reduced/errors-7.3-fail.vare:102:6: undefined: Exists
+testdata/reduced/errors-7.3-fail.vare:103:6: undefined: Save
+testdata/reduced/errors-7.3-fail.vare:104:12: plain.Exists undefined (type func() int has no field or method Exists)
+testdata/reduced/errors-7.3-fail.vare:105:13: passes.Exists undefined (type func() cant has no field or method Exists)
+testdata/reduced/errors-7.3-fail.vare:106:11: Repo.Missing undefined (type Repo has no method Missing)
+testdata/reduced/errors-7.3-fail.vare:107:6: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.3-fail.vare:113:19: Repo.Save undefined (type Repo has no method Save)
+testdata/reduced/errors-7.3-fail.vare:117:20: Repo.Load undefined (type Repo has no method Load)
+testdata/reduced/errors-7.3-fail.vare:120:6: invalid operation: t < u (operator < not defined on tag)
+testdata/reduced/errors-7.3-fail.vare:121:11: invalid operation: t == "Exists" (mismatched types tag and untyped string)
+testdata/reduced/errors-7.3-fail.vare:122:11: invalid operation: t == nil (mismatched types tag and untyped nil)
+testdata/reduced/errors-7.3-fail.vare:123:8: t.Pkg undefined (type tag has no field or method Pkg)
+testdata/reduced/errors-7.3-fail.vare:124:12: e.Tag.Missing undefined (type tag has no field or method Missing)
+testdata/reduced/errors-7.3-fail.vare:125:2: cannot assign to t.Name (neither addressable nor a map index expression)
+testdata/reduced/errors-7.3-fail.vare:126:2: cannot assign to e.Tag (neither addressable nor a map index expression)
+testdata/reduced/errors-7.3-fail.vare:127:7: Repo.Save undefined (type Repo has no method Save)
+testdata/reduced/errors-7.3-fail.vare:128:17: cannot use u (variable of type tag) as string value in variable declaration
+too many errors
+exit 1

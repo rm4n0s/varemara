@@ -1,0 +1,500 @@
+package main 15 names
+Counter	type Counter	main.Counter = struct{n int}
+Getter	type Getter	main.Getter = interface{get() int}
+adder	function adder	func(n int) func(int) int
+bodies	function bodies	func(list []int)
+calls	function calls	func(f func(int) int, p func() (int, int), n int)
+counter	function counter	func() func() int
+double	function double	func(n int) int
+fine	function fine	func() func() int
+named	function named	func() (result func() int, n int)
+nested	function nested	func() int
+notChecked	function notChecked	func() func() int
+pair	function pair	func() (int, int)
+risky	function risky	func(n int) int cant Bad
+total	variable total	int
+types	function types	func()
+recorded: 83 defs, 115 uses, 224 types, 61 scopes, 0 initializers
+types
+00007:0015	int	type	int
+00007:0020	int	type	int
+00007:0033	2	const 2	int
+00007:0033	2 * n	value	int
+00007:0037	n	var	int
+00009:0014	int	type	int
+00009:0019	int	type	int
+00009:0033	1	const 1	int
+00009:0036	2	const 2	int
+00011:0014	int	type	int
+00011:0019	int	type	int
+00012:0005	n	var	int
+00012:0005	n < 0	value	bool
+00012:0009	0	const 0	int
+00013:0012	"negative"	const "negative"	string
+00015:0009	n	var	int
+00018:0014	struct{n int}	type	struct{n int}
+00018:0024	int	type	int
+00020:0013	interface{get() int}	type	interface{get() int}
+00021:0005	func() int	type	func() int
+00021:0008	int	type	int
+00026:0008	func(int) int	type	func(int) int
+00026:0013	int	type	int
+00026:0018	int	type	int
+00026:0024	double	value	func(n int) int
+00027:0008	func(int)	type	func(int)
+00027:0013	int	type	int
+00027:0020	double	value	func(n int) int
+00028:0008	func(string) int	type	func(string) int
+00028:0013	string	type	string
+00028:0021	int	type	int
+00028:0027	f	var	func(int) int
+00029:0008	func(...int) int	type	func(...int) int
+00029:0016	int	type	int
+00029:0021	int	type	int
+00029:0027	f	var	func(int) int
+00030:0008	func(int) int cant	type	func(int) int cant
+00030:0013	int	type	int
+00030:0018	int	type	int
+00030:0029	f	var	func(int) int
+00031:0008	func(int) int	type	func(int) int
+00031:0013	int	type	int
+00031:0018	int	type	int
+00031:0024	risky	value	func(n int) int cant Bad
+00032:0009	func(int) int cant	type	func(int) int cant
+00032:0014	int	type	int
+00032:0019	int	type	int
+00032:0030	risky	value	func(n int) int cant Bad
+00033:0021	g	var	func(int)
+00033:0024	h	var	func(string) int
+00033:0027	v	var	func(...int) int
+00033:0030	c	var	func(int) int cant
+00033:0033	r	var	func(int) int
+00033:0036	ok	var	func(int) int cant
+00034:0006	f	var	func(int) int
+00034:0011	double	value	func(n int) int
+00035:0006	f	var	func(int) int
+00035:0006	f == nil	value	bool
+00035:0011	nil	nil	untyped nil
+00036:0006	f	var	func(int) int
+00036:0010	f	var	func(int) int
+00037:0002	f	var	func(int) int
+00037:0006	1	const 1	untyped int
+00038:0002	double	value	func(n int) int
+00038:0011	f	var	func(int) int
+00041:0014	func(int) int	type	func(int) int
+00041:0019	int	type	int
+00041:0024	int	type	int
+00041:0031	func() (int, int)	type	func() (int, int)
+00041:0039	int	type	int
+00041:0044	int	type	int
+00041:0052	int	type	int
+00042:0006	f	var	func(int) int
+00042:0006	f(1)	value	int
+00042:0008	1	const 1	int
+00043:0006	f	var	func(int) int
+00043:0006	f()	value	int
+00044:0006	f	var	func(int) int
+00044:0006	f(1, 2)	value	int
+00044:0008	1	const 1	untyped int
+00044:0011	2	const 2	untyped int
+00045:0006	f	var	func(int) int
+00045:0006	f("one")	value	int
+00045:0008	"one"	const "one"	untyped string
+00046:0006	f	var	func(int) int
+00046:0006	f(p())	value	int
+00046:0008	p	var	func() (int, int)
+00046:0008	p()	value	(int, int)
+00047:0010	p	var	func() (int, int)
+00047:0010	p()	value	(int, int)
+00048:0009	a	var	int
+00048:0012	b	var	int
+00049:0006	n	var	int
+00049:0008	1	const 1	untyped int
+00050:0006	(func() literal)	value	func()
+00050:0006	(func() literal)()	void	()
+00050:0006	func()	type	func()
+00051:0006	(func() int literal)	value	func() int
+00051:0006	(func() int literal)()	value	int
+00051:0006	func() int	type	func() int
+00051:0013	int	type	int
+00051:0026	1	const 1	int
+00052:0008	func(int) int cant	type	func(int) int cant
+00052:0013	int	type	int
+00052:0018	int	type	int
+00052:0029	risky	value	func(n int) int cant Bad
+00053:0006	r	var	func(int) int cant
+00053:0006	r(1)	value	int
+00053:0008	1	const 1	int
+00057:0018	[]int	type	[]int
+00057:0020	int	type	int
+00058:0006	(func() int literal)	value	func() int
+00058:0006	func() int	type	func() int
+00058:0013	int	type	int
+00060:0006	(func() int literal)	value	func() int
+00060:0006	func() int	type	func() int
+00060:0013	int	type	int
+00061:0010	"one"	const "one"	untyped string
+00063:0006	(func() literal)	value	func()
+00063:0006	func()	type	func()
+00064:0013	1	const 1	int
+00066:0006	(func(a int, a string) literal)	value	func(a int, a string)
+00066:0006	func(a int, a string)	type	func(a int, a string)
+00066:0013	int	type	int
+00066:0020	string	type	string
+00067:0006	(func(n int = 1) literal)	value	func(n int)
+00067:0006	func(n int = 1)	type	func(n int)
+00067:0013	int	type	int
+00068:0012	list	var	[]int
+00069:0007	(func() literal)	value	func()
+00069:0007	func()	type	func()
+00072:0007	(func() literal)	value	func()
+00072:0007	func()	type	func()
+00077:0012	list	var	[]int
+00078:0007	(func() literal)	value	func()
+00078:0007	func()	type	func()
+00086:0006	(func() int literal)	value	func() int
+00086:0006	func() int	type	func() int
+00086:0013	int	type	int
+00087:0011	1	const 1	int
+00088:0006	(func() int literal)	value	func() int
+00088:0006	func() int	type	func() int
+00088:0013	int	type	int
+00088:0026	later	var	int
+00090:0010	2	const 2	int
+00091:0006	(func() int literal)	value	func() int
+00091:0006	func() int	type	func() int
+00091:0013	int	type	int
+00091:0026	used	var	int
+00096:0016	func() int	type	func() int
+00096:0023	int	type	int
+00097:0011	0	const 0	int
+00098:0009	(func() int literal)	value	func() int
+00098:0009	func() int	type	func() int
+00098:0016	int	type	int
+00099:0003	1	const 1	int
+00099:0003	count	var	int
+00100:0010	count	var	int
+00104:0014	int	type	int
+00104:0019	func(int) int	type	func(int) int
+00104:0024	int	type	int
+00104:0029	int	type	int
+00105:0009	(func(m int) int literal)	value	func(m int) int
+00105:0009	func(m int) int	type	func(m int) int
+00105:0016	int	type	int
+00105:0021	int	type	int
+00105:0034	n	var	int
+00105:0034	n + m	value	int
+00105:0038	m	var	int
+00108:0022	func() int	type	func() int
+00108:0029	int	type	int
+00108:0036	int	type	int
+00109:0009	((func() int literal))	value	func() int
+00109:0010	(func() int literal)	value	func() int
+00109:0010	func() int	type	func() int
+00109:0017	int	type	int
+00109:0030	n	var	int
+00109:0036	1	const 1	int
+00114:0011	int	type	int
+00116:0013	func() int	type	func() int
+00116:0020	int	type	int
+00117:0009	(func() int literal)	value	func() int
+00117:0009	func() int	type	func() int
+00117:0016	int	type	int
+00118:0003	1	const 1	int
+00118:0003	total	var	int
+00119:0010	total	var	int
+00125:0015	int	type	int
+00126:0010	1	const 1	int
+00127:0010	(func() func() int literal)	value	func() func() int
+00127:0010	func() func() int	type	func() func() int
+00127:0017	func() int	type	func() int
+00127:0024	int	type	int
+00128:0010	(func() int literal)	value	func() int
+00128:0010	func() int	type	func() int
+00128:0017	int	type	int
+00128:0030	base	var	int
+00130:0011	(func(n int) func() int literal)	value	func(n int) func() int
+00130:0011	func(n int) func() int	type	func(n int) func() int
+00130:0018	int	type	int
+00130:0023	func() int	type	func() int
+00130:0030	int	type	int
+00131:0010	(func() int literal)	value	func() int
+00131:0010	func() int	type	func() int
+00131:0017	int	type	int
+00131:0030	base	var	int
+00131:0030	base + n	value	int
+00131:0037	n	var	int
+00133:0009	make	var	func() func() int
+00133:0009	make()	value	func() int
+00133:0009	make()()	value	int
+00133:0009	make()() + wrong(1)()	value	int
+00133:0020	wrong	var	func(n int) func() int
+00133:0020	wrong(1)	value	func() int
+00133:0020	wrong(1)()	value	int
+00133:0026	1	const 1	int
+00137:0019	func() int	type	func() int
+00137:0026	int	type	int
+00138:0011	0	const 0	int
+00139:0007	(func() int literal)	value	func() int
+00139:0007	func() int	type	func() int
+00139:0014	int	type	int
+00139:0027	count	var	int
+00140:0009	f	var	func() int
+defs
+00005:0009	main	-
+00007:0006	double	function double	func(n int) int
+00007:0013	n	variable n	int
+00009:0006	pair	function pair	func() (int, int)
+00011:0006	risky	function risky	func(n int) int cant Bad
+00011:0012	n	variable n	int
+00011:0028	Bad	tag Bad	tag
+00018:0006	Counter	type Counter	main.Counter
+00018:0022	n	field n	int
+00020:0006	Getter	type Getter	main.Getter
+00021:0002	get	function get	func() int
+00025:0006	types	function types	func()
+00026:0006	f	variable f	func(int) int
+00027:0006	g	variable g	func(int)
+00028:0006	h	variable h	func(string) int
+00029:0006	v	variable v	func(...int) int
+00030:0006	c	variable c	func(int) int cant
+00031:0006	r	variable r	func(int) int
+00032:0006	ok	variable ok	func(int) int cant
+00033:0002	_	-
+00033:0005	_	-
+00033:0008	_	-
+00033:0011	_	-
+00033:0014	_	-
+00033:0017	_	-
+00034:0002	_	-
+00035:0002	_	-
+00036:0002	_	-
+00041:0006	calls	function calls	func(f func(int) int, p func() (int, int), n int)
+00041:0012	f	variable f	func(int) int
+00041:0029	p	variable p	func() (int, int)
+00041:0050	n	variable n	int
+00042:0002	_	-
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00046:0002	_	-
+00047:0002	a	variable a	int
+00047:0005	b	variable b	int
+00048:0002	_	-
+00048:0005	_	-
+00049:0002	_	-
+00050:0002	_	-
+00051:0002	_	-
+00052:0006	r	variable r	func(int) int cant
+00053:0002	_	-
+00057:0006	bodies	function bodies	func(list []int)
+00057:0013	list	variable list	[]int
+00058:0002	_	-
+00060:0002	_	-
+00063:0002	_	-
+00064:0003	unused	variable unused	int
+00066:0002	_	-
+00066:0011	a	variable a	int
+00066:0018	a	variable a	string
+00067:0002	_	-
+00067:0011	n	variable n	int
+00069:0003	_	-
+00072:0003	_	-
+00078:0003	_	-
+00086:0002	_	-
+00087:0002	later	variable later	int
+00088:0002	_	-
+00090:0002	used	variable used	int
+00091:0002	_	-
+00096:0006	counter	function counter	func() func() int
+00097:0002	count	variable count	int
+00104:0006	adder	function adder	func(n int) func(int) int
+00104:0012	n	variable n	int
+00105:0014	m	variable m	int
+00108:0006	named	function named	func() (result func() int, n int)
+00108:0015	result	variable result	func() int
+00108:0034	n	variable n	int
+00114:0005	total	variable total	int
+00116:0006	fine	function fine	func() func() int
+00125:0006	nested	function nested	func() int
+00126:0002	base	variable base	int
+00127:0002	make	variable make	func() func() int
+00130:0002	wrong	variable wrong	func(n int) func() int
+00130:0016	n	variable n	int
+00137:0006	notChecked	function notChecked	func() func() int
+00138:0002	count	variable count	int
+00139:0002	f	variable f	func() int
+uses
+00007:0015	int	type int	-
+00007:0020	int	type int	-
+00007:0037	n	variable n	00007:0013
+00009:0014	int	type int	-
+00009:0019	int	type int	-
+00011:0014	int	type int	-
+00011:0019	int	type int	-
+00012:0005	n	variable n	00011:0012
+00013:0008	Bad	tag Bad	00011:0028
+00015:0009	n	variable n	00011:0012
+00018:0024	int	type int	-
+00021:0008	int	type int	-
+00026:0013	int	type int	-
+00026:0018	int	type int	-
+00026:0024	double	function double	00007:0006
+00027:0013	int	type int	-
+00027:0020	double	function double	00007:0006
+00028:0013	string	type string	-
+00028:0021	int	type int	-
+00028:0027	f	variable f	00026:0006
+00029:0016	int	type int	-
+00029:0021	int	type int	-
+00029:0027	f	variable f	00026:0006
+00030:0013	int	type int	-
+00030:0018	int	type int	-
+00030:0029	f	variable f	00026:0006
+00031:0013	int	type int	-
+00031:0018	int	type int	-
+00031:0024	risky	function risky	00011:0006
+00032:0014	int	type int	-
+00032:0019	int	type int	-
+00032:0030	risky	function risky	00011:0006
+00033:0021	g	variable g	00027:0006
+00033:0024	h	variable h	00028:0006
+00033:0027	v	variable v	00029:0006
+00033:0030	c	variable c	00030:0006
+00033:0033	r	variable r	00031:0006
+00033:0036	ok	variable ok	00032:0006
+00034:0006	f	variable f	00026:0006
+00034:0011	double	function double	00007:0006
+00035:0006	f	variable f	00026:0006
+00035:0011	nil	nil	-
+00036:0006	f	variable f	00026:0006
+00036:0010	f	variable f	00026:0006
+00037:0002	f	variable f	00026:0006
+00038:0002	double	function double	00007:0006
+00038:0011	f	variable f	00026:0006
+00041:0019	int	type int	-
+00041:0024	int	type int	-
+00041:0039	int	type int	-
+00041:0044	int	type int	-
+00041:0052	int	type int	-
+00042:0006	f	variable f	00041:0012
+00043:0006	f	variable f	00041:0012
+00044:0006	f	variable f	00041:0012
+00045:0006	f	variable f	00041:0012
+00046:0006	f	variable f	00041:0012
+00046:0008	p	variable p	00041:0029
+00047:0010	p	variable p	00041:0029
+00048:0009	a	variable a	00047:0002
+00048:0012	b	variable b	00047:0005
+00049:0006	n	variable n	00041:0050
+00051:0013	int	type int	-
+00052:0013	int	type int	-
+00052:0018	int	type int	-
+00052:0029	risky	function risky	00011:0006
+00053:0006	r	variable r	00052:0006
+00057:0020	int	type int	-
+00058:0013	int	type int	-
+00060:0013	int	type int	-
+00066:0013	int	type int	-
+00066:0020	string	type string	-
+00067:0013	int	type int	-
+00068:0012	list	variable list	00057:0013
+00077:0012	list	variable list	00057:0013
+00086:0013	int	type int	-
+00088:0013	int	type int	-
+00088:0026	later	variable later	00087:0002
+00091:0013	int	type int	-
+00091:0026	used	variable used	00090:0002
+00096:0023	int	type int	-
+00098:0016	int	type int	-
+00099:0003	count	variable count	00097:0002
+00100:0010	count	variable count	00097:0002
+00104:0014	int	type int	-
+00104:0024	int	type int	-
+00104:0029	int	type int	-
+00105:0016	int	type int	-
+00105:0021	int	type int	-
+00105:0034	n	variable n	00104:0012
+00105:0038	m	variable m	00105:0014
+00108:0029	int	type int	-
+00108:0036	int	type int	-
+00109:0017	int	type int	-
+00109:0030	n	variable n	00108:0034
+00114:0011	int	type int	-
+00116:0020	int	type int	-
+00117:0016	int	type int	-
+00118:0003	total	variable total	00114:0005
+00119:0010	total	variable total	00114:0005
+00125:0015	int	type int	-
+00127:0024	int	type int	-
+00128:0017	int	type int	-
+00128:0030	base	variable base	00126:0002
+00130:0018	int	type int	-
+00130:0030	int	type int	-
+00131:0017	int	type int	-
+00131:0030	base	variable base	00126:0002
+00131:0037	n	variable n	00130:0016
+00133:0009	make	variable make	00127:0002
+00133:0020	wrong	variable wrong	00130:0002
+00137:0026	int	type int	-
+00139:0014	int	type int	-
+00139:0027	count	variable count	00138:0002
+00140:0009	f	variable f	00139:0002
+selections
+routes
+slicelits
+implicits
+captures
+00050:0006	
+00051:0006	
+00058:0006	
+00060:0006	
+00063:0006	
+00066:0006	
+00067:0006	
+00069:0007	
+00072:0007	
+00078:0007	
+00086:0006	
+00088:0006	later
+00091:0006	used
+00098:0009	count
+00105:0009	n
+00109:0010	n
+00117:0009	
+00127:0010	base
+00128:0010	base
+00130:0011	base
+00131:0010	base n
+00139:0007	count
+---
+testdata/reduced/errors-4.5-functions.vare:27:20: cannot use double (value of type func(n int) int) as func(int) value in variable declaration
+testdata/reduced/errors-4.5-functions.vare:28:27: cannot use f (variable of type func(int) int) as func(string) int value in variable declaration
+testdata/reduced/errors-4.5-functions.vare:29:27: cannot use f (variable of type func(int) int) as func(...int) int value in variable declaration
+testdata/reduced/errors-4.5-functions.vare:30:29: cannot use f (variable of type func(int) int) as func(int) int cant value in variable declaration
+testdata/reduced/errors-4.5-functions.vare:31:24: cannot use risky (value of type func(n int) int cant Bad) as func(int) int value in variable declaration
+testdata/reduced/errors-4.5-functions.vare:34:6: invalid operation: f == double (func can only be compared to nil)
+testdata/reduced/errors-4.5-functions.vare:36:6: invalid operation: operator + not defined on f (variable of type func(int) int)
+testdata/reduced/errors-4.5-functions.vare:37:6: cannot use 1 (untyped int constant) as func(int) int value in assignment
+testdata/reduced/errors-4.5-functions.vare:38:2: cannot assign to double (neither addressable nor a map index expression)
+testdata/reduced/errors-4.5-functions.vare:43:8: not enough arguments in call to f: have (), want (int)
+testdata/reduced/errors-4.5-functions.vare:44:11: too many arguments in call to f: have (number, number), want (int)
+testdata/reduced/errors-4.5-functions.vare:45:8: cannot use "one" (untyped string constant) as int value in argument
+testdata/reduced/errors-4.5-functions.vare:46:8: too many arguments in call to f: have (int, int), want (int)
+testdata/reduced/errors-4.5-functions.vare:49:6: invalid operation: cannot call non-function n (variable of type int)
+testdata/reduced/errors-4.5-functions.vare:50:6: (func() literal)() (no value) used as value
+testdata/reduced/errors-4.5-functions.vare:53:6: the error of r is not used (use try, or assign it)
+testdata/reduced/errors-4.5-functions.vare:59:2: missing return
+testdata/reduced/errors-4.5-functions.vare:61:10: cannot use "one" (untyped string constant) as int value in return statement
+testdata/reduced/errors-4.5-functions.vare:64:3: declared and not used: unused
+testdata/reduced/errors-4.5-functions.vare:66:18: a redeclared in the parameters of this function
+testdata/reduced/errors-4.5-functions.vare:67:19: a function type has no default values: only the parameters of a declared function or method have them (SPEC §6)
+testdata/reduced/errors-4.5-functions.vare:70:4: break is not in a loop or a switch
+testdata/reduced/errors-4.5-functions.vare:73:4: continue is not in a loop
+testdata/reduced/errors-4.5-functions.vare:80:11: break label not defined: outer
+testdata/reduced/errors-4.5-functions.vare:86:26: undefined: later
+testdata/reduced/errors-4.5-functions.vare:98:9: cannot return a closure that uses local variables (use clone)
+testdata/reduced/errors-4.5-functions.vare:105:9: cannot return a closure that uses local variables (use clone)
+testdata/reduced/errors-4.5-functions.vare:109:10: cannot return a closure that uses local variables (use clone)
+testdata/reduced/errors-4.5-functions.vare:131:10: cannot return a closure that uses local variables (use clone)
+exit 1

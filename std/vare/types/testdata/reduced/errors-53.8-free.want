@@ -1,0 +1,25 @@
+package main 3 names
+Name	type Name	main.Name = string
+typed	constant typed	main.Name
+word	constant word	untyped string
+recorded: 4 defs, 2 uses, 4 types, 1 scopes, 0 initializers
+types
+00006:0011	string	type	string
+00008:0014	"word"	const "word"	untyped string
+00010:0013	Name	type	main.Name
+00010:0020	"typed"	const "typed"	main.Name
+defs
+00004:0009	main	-
+00006:0006	Name	type Name	main.Name
+00008:0007	word	constant word	untyped string
+00010:0007	typed	constant typed	main.Name
+uses
+00006:0011	string	type string	-
+00010:0013	Name	type Name	00006:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

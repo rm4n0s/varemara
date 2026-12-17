@@ -1,0 +1,28 @@
+// A program of the Go test TestComplexMistakes: imag is no statement (internal/types), checked with the golden file next to it.
+package p
+
+type Cx complex128
+type Cx64 complex64
+type F float64
+type Flag bool
+
+const N = 10
+const C complex128 = 1 + 2i
+const C64 complex64 = 3 - 1i
+const K int8 = 100
+
+var (
+	z, w complex128
+	z64  complex64
+	cx   Cx
+	f    float64
+	f32  float32
+	ff   F
+	i    int
+	u    uint
+	p    *complex128
+	b    bool
+	fl   Flag
+)
+
+func g() { imag(z64) }

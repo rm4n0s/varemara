@@ -1,0 +1,75 @@
+// What the checker of this step can check of testdata/errors/6.1-generics.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker says about generic functions (step 6.1, SPEC §5.3). A
+// function with type parameters is only parsed until it is used: then
+// the copy for those type arguments is checked like any function, and a
+// mistake in it is shown once, with the instance and where it is used.
+package main
+
+type Stringer interface{ String() string }
+
+type Name struct{ first string }
+
+type Point struct{ x, y int }
+
+type Bag struct{ items []int }
+
+type Counter struct{ n int }
+
+func plain(n int) int { return n }
+
+func arguments() {
+	println(Max[int](1, 2), Max[string]("a", "b"), Max[float64](1, 2))
+	println(Max[Point](Point{}, Point{}).x)
+	println(Max[int, string](1, 2)) // ERROR "got 2 type arguments but Max has 1 type parameters"
+	println(Map[int](nil, nil))     // ERROR "in call to Map, cannot infer U (write the type arguments: Map[...](...))"
+	println(Max(1, 2))              // the type arguments are worked out (step 6.2)
+	f := Max                        // ERROR "cannot use the generic function Max without its type arguments: Max[...]"
+	g := Max[int]
+	h := Max[5]            // ERROR "5 is not a type"
+	k := Max[missingType]  // ERROR "undefined: missingType"
+	m := Max[comparable]   // ERROR "cannot use type comparable outside a type constraint"
+	println(plain[int](1)) // ERROR "invalid operation: plain (value of type func(n int) int) is not a generic function: it takes no type arguments"
+	println(g(1, 2), f, h, k, m)
+	println(Max[int](1, "a"))     // ERROR "cannot use "a" (untyped string constant) as int value in argument"
+	println(Max[int](1))          // ERROR "not enough arguments in call to Max[int]"
+	var s string = Max[int](1, 2) // ERROR "cannot use Max[int](1, 2) (value of type int) as string value in variable declaration"
+	println(s)
+}
+
+func constraints() {
+	println(Contains[int](nil, 1), Contains[Point](nil, Point{}), Contains[*Bag](nil, nil), Contains[any](nil, nil))
+	println(Contains[Bag](nil, Bag{}))       // ERROR "Bag does not satisfy comparable (struct containing []int cannot be compared)"
+	println(Contains[[]int](nil, nil))       // ERROR "[]int does not satisfy comparable (slice can only be compared to nil)"
+	println(Contains[func()](nil, nil))      // ERROR "func() does not satisfy comparable (func can only be compared to nil)"
+	println(Contains[map[int]int](nil, nil)) // ERROR "map[int]int does not satisfy comparable"
+	println(Show[Name](Name{}), Show[*Name](nil), Show[*Counter](nil), Show[Stringer](nil))
+	println(Show[Point](Point{}))     // ERROR "Point does not satisfy Stringer (missing method String)"
+	println(Show[int](1))             // ERROR "int does not satisfy Stringer (missing method String)"
+	println(Show[Counter](Counter{})) // ERROR "Counter does not satisfy Stringer (method String has pointer receiver)"
+	println(Show[Point](Point{}))     // ERROR "Point does not satisfy Stringer (missing method String)"
+}
+
+func values() {
+	var v Max[int] // ERROR "Max[int] is not a type"
+	Max[int] = nil // ERROR "cannot assign to Max[int] (neither addressable nor a map index expression)"
+	p := &Max[int] // ERROR "cannot take address of Max[int]"
+	println(v, p, Max[int] == nil)
+	Max[int] // ERROR "is not used"
+	Max[int](1, 2)
+	defer Map[int, int](nil, nil)
+}
+
+func main() {
+	arguments()
+	constraints()
+	values()
+	Broken[int](1)
+	Broken[string]("a")
+	println(Half[string]("abc"), Half[int](1), Half[[]int](nil))
+	Dup[int, int](1)
+	Blank[int]()
+	OneType[int](1)
+	Unknown[int](1)
+	println(Grow[int](1, 3), External[int](1), NoBody[int](1))
+}

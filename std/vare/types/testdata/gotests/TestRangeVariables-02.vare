@@ -1,0 +1,32 @@
+// A program of the Go test TestRangeVariables (internal/types), checked with the golden file next to it.
+package p
+
+type Count uint16
+
+func f(s string, n int, small uint8, c Count) {
+	for i1, r1 := range s {
+		_, _ = i1, r1
+	}
+	for i2, r2 := range "literal" {
+		_, _ = i2, r2
+	}
+	for i3 := range n {
+		_ = i3
+	}
+	for i4 := range small {
+		_ = i4
+	}
+	for i5 := range c {
+		_ = i5
+	}
+	for i6 := range 10 {
+		_ = i6
+	}
+	const typed int8 = 3
+	for i7 := range typed {
+		_ = i7
+	}
+	for i8 := range 'a' {
+		_ = i8
+	}
+}

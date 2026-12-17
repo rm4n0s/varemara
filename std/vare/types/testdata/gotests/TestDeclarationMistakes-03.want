@@ -1,0 +1,25 @@
+package p 2 names
+e	variable e	error
+v	variable v	any
+recorded: 3 defs, 3 uses, 4 types, 1 scopes, 1 initializers
+types
+00004:0007	any	type	any
+00005:0009	v	var	any
+00005:0009	v.(error)	value	error
+00005:0012	error	type	error
+defs
+00002:0009	p	-
+00004:0005	v	variable v	any
+00005:0005	e	variable e	error
+uses
+00004:0007	any	type any	-
+00005:0009	v	variable v	00004:0005
+00005:0012	error	type error	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-03.vare:5:9: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+exit 1

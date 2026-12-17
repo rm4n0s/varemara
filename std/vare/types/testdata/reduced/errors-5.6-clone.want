@@ -1,0 +1,317 @@
+package main 6 names
+Acc	type Acc	main.Acc = struct{total int}
+Handler	type Handler	main.Handler = func(int) int
+double	function double	func(n int) int
+freeing	function freeing	func(a invalid type)
+maker	function maker	func() func() int
+types	function types	func(a invalid type)
+recorded: 35 defs, 100 uses, 145 types, 19 scopes, 0 initializers
+types
+00008:0014	func(int) int	type	func(int) int
+00008:0019	int	type	int
+00008:0024	int	type	int
+00010:0010	struct{total int}	type	struct{total int}
+00010:0024	int	type	int
+00012:0015	int	type	int
+00012:0020	int	type	int
+00012:0033	2	const 2	int
+00012:0033	2 * n	value	int
+00012:0037	n	var	int
+00014:0014	mem.Allocator	type	invalid type
+00015:0007	1	const 1	int
+00016:0007	(func() int literal)	value	func() int
+00016:0007	func() int	type	func() int
+00016:0014	int	type	int
+00016:0027	n	var	int
+00017:0010	Acc	type	main.Acc
+00020:0008	func() int	type	func() int
+00020:0015	int	type	int
+00020:0021	clone	builtin	invalid type
+00020:0021	clone(f)	value	func() int
+00020:0027	f	var	func() int
+00021:0008	Handler	type	main.Handler
+00021:0018	clone	builtin	invalid type
+00021:0018	clone(double)	value	func(n int) int
+00021:0024	double	value	func(n int) int
+00022:0008	func(int) int	type	func(int) int
+00022:0013	int	type	int
+00022:0018	int	type	int
+00022:0024	clone	builtin	invalid type
+00022:0030	acc	var	main.Acc
+00023:0008	func(*Acc, int) int	type	func(*main.Acc, int) int
+00023:0013	*Acc	type	*main.Acc
+00023:0014	Acc	type	main.Acc
+00023:0019	int	type	int
+00023:0024	int	type	int
+00023:0030	clone	builtin	invalid type
+00023:0036	(*Acc)	type	*main.Acc
+00023:0037	*Acc	type	*main.Acc
+00023:0038	Acc	type	main.Acc
+00024:0008	Handler	type	main.Handler
+00024:0018	clone	builtin	invalid type
+00024:0018	clone(Handler(double))	value	main.Handler
+00024:0024	Handler	type	main.Handler
+00024:0024	Handler(double)	value	main.Handler
+00024:0032	double	value	func(n int) int
+00025:0008	func() string	type	func() string
+00025:0015	string	type	string
+00025:0024	clone	builtin	invalid type
+00025:0024	clone(f)	value	func() int
+00025:0030	f	var	func() int
+00026:0008	int	type	int
+00026:0014	clone	builtin	invalid type
+00026:0014	clone(f)	value	func() int
+00026:0014	clone(f)()	value	int
+00026:0020	f	var	func() int
+00027:0008	int	type	int
+00027:0014	clone	builtin	invalid type
+00027:0014	clone(f)	value	func() int
+00027:0020	f	var	func() int
+00030:0011	clone	builtin	invalid type
+00030:0011	clone(f)	value	(func() int, bool)
+00030:0017	f	var	func() int
+00031:0008	func() int	type	func() int
+00031:0015	int	type	int
+00032:0011	bool	type	bool
+00033:0002	t	var	func() int
+00033:0005	fine	var	bool
+00033:0012	clone	builtin	invalid type
+00033:0018	f	var	func() int
+00034:0013	clone	builtin	invalid type
+00034:0013	clone(f)	value	func() int
+00034:0019	f	var	func() int
+00035:0011	int	type	int
+00035:0017	clone	builtin	invalid type
+00035:0017	clone(f)	value	(func() int, bool)
+00035:0023	f	var	func() int
+00036:0002	println	builtin	invalid type
+00036:0002	println(g, h, k, m, o, p, q, r, s, ok, t, fine, u, v, w, x, y)	void	()
+00036:0010	g	var	func() int
+00036:0013	h	var	main.Handler
+00036:0016	k	var	func(int) int
+00036:0019	m	var	func(*main.Acc, int) int
+00036:0022	o	var	main.Handler
+00036:0025	p	var	func() string
+00036:0028	q	var	int
+00036:0031	r	var	int
+00036:0034	s	var	func() int
+00036:0037	ok	var	bool
+00036:0041	t	var	func() int
+00036:0044	fine	var	bool
+00036:0059	x	var	int
+00036:0062	y	var	int
+00039:0016	mem.Allocator	type	invalid type
+00040:0007	1	const 1	int
+00041:0007	clone	builtin	invalid type
+00041:0007	clone((func() int literal))	value	func() int
+00041:0013	(func() int literal)	value	func() int
+00041:0013	func() int	type	func() int
+00041:0020	int	type	int
+00041:0033	n	var	int
+00042:0002	free	builtin	invalid type
+00042:0002	free(f)	void	()
+00042:0007	f	var	func() int
+00043:0002	free	builtin	invalid type
+00043:0007	f	var	func() int
+00044:0002	free	builtin	invalid type
+00044:0002	free(double)	void	()
+00044:0007	double	value	func(n int) int
+00045:0002	free	builtin	invalid type
+00045:0002	free((func() int literal))	void	()
+00045:0007	(func() int literal)	value	func() int
+00045:0007	func() int	type	func() int
+00045:0014	int	type	int
+00045:0027	n	var	int
+00046:0002	free	builtin	invalid type
+00046:0007	f	var	func() int
+00046:0007	f()	value	int
+00047:0008	free	builtin	invalid type
+00047:0008	free(f)	void	()
+00047:0013	f	var	func() int
+00048:0008	clone	builtin	invalid type
+00048:0008	clone(f)	value	func() int
+00048:0014	f	var	func() int
+00049:0007	free	builtin	invalid type
+00049:0007	free(f)	void	()
+00049:0012	f	var	func() int
+00050:0002	println	builtin	invalid type
+00050:0002	println(g)	void	()
+00055:0014	func() int	type	func() int
+00055:0021	int	type	int
+00056:0007	1	const 1	int
+00057:0005	n	var	int
+00057:0005	n > 1	value	bool
+00057:0009	1	const 1	int
+00058:0010	(func() int literal)	value	func() int
+00058:0010	func() int	type	func() int
+00058:0017	int	type	int
+00058:0030	n	var	int
+00060:0009	clone	builtin	invalid type
+00060:0009	clone((func() int literal))	value	func() int
+00060:0015	(func() int literal)	value	func() int
+00060:0015	func() int	type	func() int
+00060:0022	int	type	int
+00060:0035	n	var	int
+defs
+00006:0009	main	-
+00008:0006	Handler	type Handler	main.Handler
+00010:0006	Acc	type Acc	main.Acc
+00010:0018	total	field total	int
+00012:0006	double	function double	func(n int) int
+00012:0013	n	variable n	int
+00014:0006	types	function types	func(a invalid type)
+00014:0012	a	variable a	invalid type
+00015:0002	n	variable n	int
+00016:0002	f	variable f	func() int
+00017:0006	acc	variable acc	main.Acc
+00020:0006	g	variable g	func() int
+00021:0006	h	variable h	main.Handler
+00022:0006	k	variable k	func(int) int
+00023:0006	m	variable m	func(*main.Acc, int) int
+00024:0006	o	variable o	main.Handler
+00025:0006	p	variable p	func() string
+00026:0006	q	variable q	int
+00027:0006	r	variable r	int
+00030:0002	s	variable s	func() int
+00030:0005	ok	variable ok	bool
+00031:0006	t	variable t	func() int
+00032:0006	fine	variable fine	bool
+00034:0002	u	variable u	invalid type
+00034:0005	v	variable v	invalid type
+00034:0008	w	variable w	invalid type
+00035:0006	x	variable x	int
+00035:0009	y	variable y	int
+00039:0006	freeing	function freeing	func(a invalid type)
+00039:0014	a	variable a	invalid type
+00040:0002	n	variable n	int
+00041:0002	f	variable f	func() int
+00049:0002	g	variable g	invalid type
+00055:0006	maker	function maker	func() func() int
+00056:0002	n	variable n	int
+uses
+00008:0019	int	type int	-
+00008:0024	int	type int	-
+00010:0024	int	type int	-
+00012:0015	int	type int	-
+00012:0020	int	type int	-
+00012:0037	n	variable n	00012:0013
+00016:0014	int	type int	-
+00016:0027	n	variable n	00015:0002
+00017:0010	Acc	type Acc	00010:0006
+00020:0015	int	type int	-
+00020:0021	clone	builtin clone	-
+00020:0027	f	variable f	00016:0002
+00021:0008	Handler	type Handler	00008:0006
+00021:0018	clone	builtin clone	-
+00021:0024	double	function double	00012:0006
+00022:0013	int	type int	-
+00022:0018	int	type int	-
+00022:0024	clone	builtin clone	-
+00022:0030	acc	variable acc	00017:0006
+00022:0039	a	variable a	00014:0012
+00023:0014	Acc	type Acc	00010:0006
+00023:0019	int	type int	-
+00023:0024	int	type int	-
+00023:0030	clone	builtin clone	-
+00023:0038	Acc	type Acc	00010:0006
+00024:0008	Handler	type Handler	00008:0006
+00024:0018	clone	builtin clone	-
+00024:0024	Handler	type Handler	00008:0006
+00024:0032	double	function double	00012:0006
+00025:0015	string	type string	-
+00025:0024	clone	builtin clone	-
+00025:0030	f	variable f	00016:0002
+00026:0008	int	type int	-
+00026:0014	clone	builtin clone	-
+00026:0020	f	variable f	00016:0002
+00027:0008	int	type int	-
+00027:0014	clone	builtin clone	-
+00027:0020	f	variable f	00016:0002
+00030:0011	clone	builtin clone	-
+00030:0017	f	variable f	00016:0002
+00031:0015	int	type int	-
+00032:0011	bool	type bool	-
+00033:0002	t	variable t	00031:0006
+00033:0005	fine	variable fine	00032:0006
+00033:0012	clone	builtin clone	-
+00033:0018	f	variable f	00016:0002
+00033:0021	a	variable a	00014:0012
+00034:0013	clone	builtin clone	-
+00034:0019	f	variable f	00016:0002
+00035:0011	int	type int	-
+00035:0017	clone	builtin clone	-
+00035:0023	f	variable f	00016:0002
+00036:0002	println	builtin println	-
+00036:0010	g	variable g	00020:0006
+00036:0013	h	variable h	00021:0006
+00036:0016	k	variable k	00022:0006
+00036:0019	m	variable m	00023:0006
+00036:0022	o	variable o	00024:0006
+00036:0025	p	variable p	00025:0006
+00036:0028	q	variable q	00026:0006
+00036:0031	r	variable r	00027:0006
+00036:0034	s	variable s	00030:0002
+00036:0037	ok	variable ok	00030:0005
+00036:0041	t	variable t	00031:0006
+00036:0044	fine	variable fine	00032:0006
+00036:0050	u	variable u	00034:0002
+00036:0053	v	variable v	00034:0005
+00036:0056	w	variable w	00034:0008
+00036:0059	x	variable x	00035:0006
+00036:0062	y	variable y	00035:0009
+00041:0007	clone	builtin clone	-
+00041:0020	int	type int	-
+00041:0033	n	variable n	00040:0002
+00042:0002	free	builtin free	-
+00042:0007	f	variable f	00041:0002
+00043:0002	free	builtin free	-
+00043:0007	f	variable f	00041:0002
+00043:0010	a	variable a	00039:0014
+00044:0002	free	builtin free	-
+00044:0007	double	function double	00012:0006
+00045:0002	free	builtin free	-
+00045:0014	int	type int	-
+00045:0027	n	variable n	00040:0002
+00046:0002	free	builtin free	-
+00046:0007	f	variable f	00041:0002
+00047:0008	free	builtin free	-
+00047:0013	f	variable f	00041:0002
+00048:0008	clone	builtin clone	-
+00048:0014	f	variable f	00041:0002
+00049:0007	free	builtin free	-
+00049:0012	f	variable f	00041:0002
+00050:0002	println	builtin println	-
+00050:0010	g	variable g	00049:0002
+00055:0021	int	type int	-
+00057:0005	n	variable n	00056:0002
+00058:0017	int	type int	-
+00058:0030	n	variable n	00056:0002
+00060:0009	clone	builtin clone	-
+00060:0022	int	type int	-
+00060:0035	n	variable n	00056:0002
+selections
+routes
+slicelits
+implicits
+captures
+00016:0007	n
+00041:0013	n
+00045:0007	n
+00058:0010	n
+00060:0015	n
+---
+testdata/reduced/errors-5.6-clone.vare:14:14: undefined: mem
+testdata/reduced/errors-5.6-clone.vare:22:34: acc.Add undefined (type Acc has no field or method Add)
+testdata/reduced/errors-5.6-clone.vare:23:43: (*Acc).Add undefined (type *Acc has no method Add)
+testdata/reduced/errors-5.6-clone.vare:25:24: cannot use clone(f) (value of type func() int) as func() string value in variable declaration
+testdata/reduced/errors-5.6-clone.vare:27:14: cannot use clone(f) (value of type func() int) as int value in variable declaration
+testdata/reduced/errors-5.6-clone.vare:34:13: assignment mismatch: 3 variables but clone returns 1 value
+testdata/reduced/errors-5.6-clone.vare:35:17: cannot use clone(f) (untyped bool value) as int value in assignment
+testdata/reduced/errors-5.6-clone.vare:35:17: cannot use clone(f) (value of type func() int) as int value in assignment
+testdata/reduced/errors-5.6-clone.vare:39:16: undefined: mem
+testdata/reduced/errors-5.6-clone.vare:43:10: invalid argument: free of the function f takes no allocator: a clone holds the one that gave it its memory
+testdata/reduced/errors-5.6-clone.vare:46:7: invalid argument: f() (value of type int) for built-in free: free takes a pointer from new, a slice from make, a string, a dynamic array, a map, a cloned function, a place or an error
+testdata/reduced/errors-5.6-clone.vare:48:8: defer discards result of clone(f) (value of type func() int)
+testdata/reduced/errors-5.6-clone.vare:49:7: free(f) (no value) used as value
+testdata/reduced/errors-5.6-clone.vare:58:10: cannot return a closure that uses local variables (use clone)
+exit 1

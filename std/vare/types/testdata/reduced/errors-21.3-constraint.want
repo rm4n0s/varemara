@@ -1,0 +1,61 @@
+package main 4 names
+dog	type dog	main.dog = struct{}
+main	function main	func()
+namer	type namer	main.namer = interface{Name() string}
+stone	type stone	main.stone = struct{}
+recorded: 6 defs, 11 uses, 24 types, 3 scopes, 0 initializers
+types
+00006:0012	interface{Name() string}	type	interface{Name() string}
+00006:0027	func() string	type	func() string
+00006:0030	string	type	string
+00008:0010	struct{}	type	struct{}
+00010:0012	struct{}	type	struct{}
+00013:0002	println	builtin	invalid type
+00013:0002	println(show(dog{…}))	void	()
+00013:0015	dog	type	main.dog
+00013:0015	dog{…}	value	main.dog
+00014:0002	println	builtin	invalid type
+00014:0002	println(show(stone{…}))	void	()
+00014:0015	stone	type	main.stone
+00014:0015	stone{…}	value	main.stone
+00015:0002	println	builtin	invalid type
+00015:0002	println(both(1) == nil)	void	()
+00015:0015	1	const 1	untyped int
+00015:0021	nil	nil	untyped nil
+00016:0002	println	builtin	invalid type
+00016:0002	println(show[dog, *stone](dog{…}))	void	()
+00016:0015	dog	type	main.dog
+00016:0020	*stone	type	*main.stone
+00016:0021	stone	type	main.stone
+00016:0028	dog	type	main.dog
+00016:0028	dog{…}	value	main.dog
+defs
+00004:0009	main	-
+00006:0006	namer	type namer	main.namer
+00006:0023	Name	function Name	func() string
+00008:0006	dog	type dog	main.dog
+00010:0006	stone	type stone	main.stone
+00012:0006	main	function main	func()
+uses
+00006:0030	string	type string	-
+00013:0002	println	builtin println	-
+00013:0015	dog	type dog	00008:0006
+00014:0002	println	builtin println	-
+00014:0015	stone	type stone	00010:0006
+00015:0002	println	builtin println	-
+00015:0021	nil	nil	-
+00016:0002	println	builtin println	-
+00016:0015	dog	type dog	00008:0006
+00016:0021	stone	type stone	00010:0006
+00016:0028	dog	type dog	00008:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-21.3-constraint.vare:13:10: undefined: show
+testdata/reduced/errors-21.3-constraint.vare:14:10: undefined: show
+testdata/reduced/errors-21.3-constraint.vare:15:10: undefined: both
+testdata/reduced/errors-21.3-constraint.vare:16:10: undefined: show
+exit 1

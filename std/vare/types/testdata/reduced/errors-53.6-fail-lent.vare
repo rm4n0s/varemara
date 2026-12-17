@@ -1,0 +1,46 @@
+// What the checker of this step can check of testdata/errors/53.6-fail-lent.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// The error that a walk hands to its function is lent to it (step 53.6, SPEC
+// §9.6): the walk holds it. The function cannot pass it on; it ends the walk
+// with a copy.
+package main
+
+var kept error
+
+func visit(path string, d fs.DirEntry, err error) bool cant {
+	if err != nil {
+		kept = err // ERROR "cannot store err: a parameter is lent"
+		fail err   // ERROR "cannot pass on err: a parameter is lent"
+	}
+	return true
+}
+
+func main() {
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			fail err // ERROR "cannot pass on err: a parameter is lent"
+		}
+		return true
+	})
+	println(err == nil)
+
+	err = filepath.Walk(".", func(path string, info fs.FileInfo, err error) bool cant {
+		if err != nil {
+			fail err // ERROR "cannot pass on err: a parameter is lent"
+		}
+		return true
+	})
+	println(err == nil)
+
+	err = filepath.WalkDir(".", visit)
+	if err != nil {
+		println(err.Message)
+	}
+	err = filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) bool cant {
+		if err != nil {
+			fail err.Clone()
+		}
+		return true
+	})
+	println(err == nil)
+}

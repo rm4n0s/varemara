@@ -1,0 +1,331 @@
+// Return and the end of a function: which statements end it, and what a return gives back.
+package p
+
+func none()               {}
+func pair() (int, string) { return 1, "a" }
+
+func returns(a int) int {
+	if a > 0 {
+		return 1
+	} else {
+		return 2
+	}
+}
+
+func returnsFor() int {
+	for {
+	}
+}
+
+func returnsForBreak() int {
+	for {
+		break
+	}
+}
+
+func returnsLabeled() int {
+outer:
+	for {
+		for {
+			break outer
+		}
+	}
+}
+
+func returnsLabeledInner() int {
+outer:
+	for {
+		for {
+			break
+		}
+		continue outer
+	}
+}
+
+func returnsSwitch(a int) int {
+	switch a {
+	case 1:
+		return 1
+	default:
+		return 2
+	}
+}
+
+func returnsSwitchBreak(a int) int {
+	switch a {
+	case 1:
+		return 1
+	default:
+		if a > 1 {
+			break
+		}
+		return 2
+	}
+}
+
+func returnsSwitchLabeled(a int) int {
+sw:
+	switch a {
+	case 1:
+		for {
+			break sw
+		}
+	default:
+		return 2
+	}
+}
+
+func returnsSwitchNoDefault(a int) int {
+	switch a {
+	case 1:
+		return 1
+	}
+}
+
+func returnsSwitchFall(a int) int {
+	switch a {
+	case 1:
+		fallthrough
+	default:
+		return 2
+	}
+}
+
+func returnsBlock() int {
+	{
+		return 1
+	}
+}
+
+func returnsIfNoElse(a int) int {
+	if a > 0 {
+		return 1
+	}
+}
+
+func returnsIfElseIf(a int) int {
+	if a > 0 {
+		return 1
+	} else if a < 0 {
+		return 2
+	}
+}
+
+func returnsIfElseIfElse(a int) int {
+	if a > 0 {
+		return 1
+	} else if a < 0 {
+		return 2
+	} else {
+		return 3
+	}
+}
+
+func returnsLoopCond(a int) int {
+	for a > 0 {
+		return 1
+	}
+}
+
+func returnsRange(list []int) int {
+	for range list {
+		return 1
+	}
+}
+
+func returnsEmpty(a int) int {
+	return 1
+
+}
+
+func returnsLabeledStmt(a int) int {
+done:
+	for {
+		if a > 0 {
+			break done
+		}
+	}
+}
+
+func returnsFor2() int {
+	for {
+		switch {
+		case true:
+			break
+		}
+	}
+}
+
+func returnsPanic() int {
+	panic("x")
+}
+
+func returnsBreakInIf(a int) int {
+	for {
+		if a > 0 {
+			break
+		}
+	}
+}
+
+func returnsBreakInSwitchCase(a int) int {
+	for {
+		switch a {
+		case 1:
+			break
+		}
+	}
+}
+
+func values() (int, string) {
+	return
+}
+
+func values2() (n int, s string) {
+	return
+}
+
+func values3() (n int, s string) {
+	{
+		n := 1
+		_ = n
+		return
+	}
+}
+
+func values4() (n int, s string) {
+	return 1
+}
+
+func values5() (n int, s string) {
+	return 1, "a", 2
+}
+
+func values6() int {
+	return
+}
+
+func values7() {
+	return 1
+}
+
+func values8() (int, string) {
+	return pair()
+}
+
+func values9() (int, int) {
+	return pair() // wrong types
+}
+
+func values10() int {
+	return pair()
+}
+
+func values11() {
+	return none()
+}
+
+func values12() int {
+	return none()
+}
+
+func labelledNoBreak(a int, x any, list []int) int {
+outer:
+	for {
+		switch a {
+		case 1:
+		}
+		switch x.(type) {
+		case int:
+		}
+		for range list {
+		}
+		for {
+			break
+		}
+	}
+}
+
+func labelledBreakSwitch(a int) int {
+outer:
+	for {
+		switch a {
+		case 1:
+			break outer
+		}
+	}
+}
+
+func labelledBreakTypeSwitch(x any) int {
+outer:
+	for {
+		switch x.(type) {
+		case int:
+			break outer
+		}
+	}
+}
+
+func labelledBreakRange(list []int) int {
+outer:
+	for {
+		for range list {
+			break outer
+		}
+	}
+}
+
+func labelledBreakFor() int {
+outer:
+	for {
+		for {
+			break outer
+		}
+	}
+}
+
+func labelledBreakInner() int {
+outer:
+	for {
+	inner:
+		for {
+			break outer
+		}
+		break inner
+	}
+}
+
+func labelledOther() int {
+outer:
+	for {
+	inner:
+		for {
+			break inner
+		}
+	}
+}
+
+func labelledIf(a int) int {
+outer:
+	for {
+		if a > 0 {
+			break outer
+		} else {
+			break
+		}
+	}
+}
+
+func labelledNoMore(a int) int {
+outer:
+	for {
+	lab:
+		for {
+			for {
+				break lab
+			}
+		}
+	}
+}
+
+func main() {}

@@ -1,0 +1,23 @@
+package main 2 names
+Mark	type Mark	main.Mark = place
+main	function main	func()
+recorded: 3 defs, 1 uses, 3 types, 2 scopes, 0 initializers
+types
+00008:0011	place	type	place
+00011:0021	1	const 1	untyped int
+00011:0024	"s"	const "s"	untyped string
+defs
+00006:0009	main	-
+00008:0006	Mark	type Mark	main.Mark
+00010:0006	main	function main	func()
+uses
+00008:0011	place	type place	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-9.1-places.vare:11:2: undefined: places
+testdata/reduced/errors-9.1-places.vare:11:9: undefined: mem
+exit 1

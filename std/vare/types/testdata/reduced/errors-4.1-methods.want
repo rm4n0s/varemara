@@ -1,0 +1,208 @@
+package p 8 names
+Any	type Any	p.Any = any
+Num	type Num	p.Num = int
+Ptr	type Ptr	p.Ptr = *p.T
+Slice	type Slice	p.Slice = []int
+T	type T	p.T = struct{a int; name string}
+calls	function calls	func(t p.T, p *p.T, n p.Num, q p.Ptr, pp **p.T)
+get	variable get	invalid type
+makeT	function makeT	func() p.T
+recorded: 37 defs, 45 uses, 75 types, 3 scopes, 1 initializers
+types
+00006:0008	struct{a int; name string}	type	struct{a int; name string}
+00007:0007	int	type	int
+00008:0007	string	type	string
+00011:0010	int	type	int
+00013:0010	*T	type	*p.T
+00013:0011	T	type	p.T
+00015:0010	interface{}	type	any
+00017:0012	[]int	type	[]int
+00017:0014	int	type	int
+00022:0014	T	type	p.T
+00022:0025	T	type	p.T
+00022:0025	T{…}	value	p.T
+00024:0014	T	type	p.T
+00024:0019	*T	type	*p.T
+00024:0020	T	type	p.T
+00024:0025	Num	type	p.Num
+00024:0032	Ptr	type	p.Ptr
+00024:0040	**T	type	**p.T
+00024:0041	*T	type	*p.T
+00024:0042	T	type	p.T
+00025:0006	t	var	p.T
+00026:0006	p	var	*p.T
+00027:0002	t	var	p.T
+00027:0008	1	const 1	untyped int
+00028:0002	p	var	*p.T
+00028:0008	1	const 1	untyped int
+00029:0006	n	var	p.Num
+00030:0006	makeT	value	func() p.T
+00030:0006	makeT()	value	p.T
+00031:0006	T	type	p.T
+00031:0006	T{…}	value	p.T
+00032:0006	Num	type	p.Num
+00032:0006	Num(2)	const 2	p.Num
+00032:0010	2	const 2	p.Num
+00033:0002	(&t)	value	*p.T
+00033:0003	&t	value	*p.T
+00033:0004	t	var	p.T
+00033:0011	2	const 2	untyped int
+00034:0006	(*p)	var	p.T
+00034:0007	*p	var	p.T
+00034:0008	p	var	*p.T
+00035:0006	(*pp)	var	*p.T
+00035:0007	*pp	var	*p.T
+00035:0008	pp	var	**p.T
+00036:0002	(*pp)	var	*p.T
+00036:0003	*pp	var	*p.T
+00036:0004	pp	var	**p.T
+00036:0012	3	const 3	untyped int
+00038:0002	makeT	value	func() p.T
+00038:0002	makeT()	value	p.T
+00038:0014	1	const 1	untyped int
+00039:0002	T	type	p.T
+00039:0002	T{…}	value	p.T
+00039:0010	1	const 1	untyped int
+00040:0006	t	var	p.T
+00041:0006	p	var	*p.T
+00042:0006	n	var	p.Num
+00043:0006	q	var	p.Ptr
+00044:0006	pp	var	**p.T
+00045:0006	t	var	p.T
+00045:0012	1	const 1	untyped int
+00046:0002	t	var	p.T
+00047:0002	t	var	p.T
+00047:0008	"one"	const "one"	untyped string
+00048:0008	string	type	string
+00048:0017	t	var	p.T
+00049:0006	s	var	string
+00050:0007	t	var	p.T
+00050:0013	1	const 1	untyped int
+00052:0002	t	var	p.T
+00053:0002	t	var	p.T
+00054:0006	t	var	p.T
+00054:0006	t.a	var	int
+00055:0010	t	var	p.T
+00056:0006	nil	nil	untyped nil
+defs
+00004:0009	p	-
+00006:0006	T	type T	p.T
+00007:0002	a	field a	int
+00008:0002	name	field name	string
+00011:0006	Num	type Num	p.Num
+00013:0006	Ptr	type Ptr	p.Ptr
+00015:0006	Any	type Any	p.Any
+00017:0006	Slice	type Slice	p.Slice
+00020:0005	get	variable get	invalid type
+00022:0006	makeT	function makeT	func() p.T
+00024:0006	calls	function calls	func(t p.T, p *p.T, n p.Num, q p.Ptr, pp **p.T)
+00024:0012	t	variable t	p.T
+00024:0017	p	variable p	*p.T
+00024:0023	n	variable n	p.Num
+00024:0030	q	variable q	p.Ptr
+00024:0037	pp	variable pp	**p.T
+00025:0002	_	-
+00026:0002	_	-
+00029:0002	_	-
+00030:0002	_	-
+00031:0002	_	-
+00032:0002	_	-
+00034:0002	_	-
+00035:0002	_	-
+00040:0002	_	-
+00041:0002	_	-
+00042:0002	_	-
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00048:0006	s	variable s	string
+00049:0002	_	-
+00050:0002	x	variable x	invalid type
+00051:0002	_	-
+00054:0002	_	-
+00055:0002	_	-
+00056:0002	_	-
+uses
+00007:0007	int	type int	-
+00008:0007	string	type string	-
+00011:0010	int	type int	-
+00013:0011	T	type T	00006:0006
+00017:0014	int	type int	-
+00022:0014	T	type T	00006:0006
+00022:0025	T	type T	00006:0006
+00024:0014	T	type T	00006:0006
+00024:0020	T	type T	00006:0006
+00024:0025	Num	type Num	00011:0006
+00024:0032	Ptr	type Ptr	00013:0006
+00024:0042	T	type T	00006:0006
+00025:0006	t	variable t	00024:0012
+00026:0006	p	variable p	00024:0017
+00027:0002	t	variable t	00024:0012
+00028:0002	p	variable p	00024:0017
+00029:0006	n	variable n	00024:0023
+00030:0006	makeT	function makeT	00022:0006
+00031:0006	T	type T	00006:0006
+00032:0006	Num	type Num	00011:0006
+00033:0004	t	variable t	00024:0012
+00034:0008	p	variable p	00024:0017
+00035:0008	pp	variable pp	00024:0037
+00036:0004	pp	variable pp	00024:0037
+00038:0002	makeT	function makeT	00022:0006
+00039:0002	T	type T	00006:0006
+00040:0006	t	variable t	00024:0012
+00041:0006	p	variable p	00024:0017
+00042:0006	n	variable n	00024:0023
+00043:0006	q	variable q	00024:0030
+00044:0006	pp	variable pp	00024:0037
+00045:0006	t	variable t	00024:0012
+00046:0002	t	variable t	00024:0012
+00047:0002	t	variable t	00024:0012
+00048:0008	string	type string	-
+00048:0017	t	variable t	00024:0012
+00049:0006	s	variable s	00048:0006
+00050:0007	t	variable t	00024:0012
+00051:0006	x	variable x	00050:0002
+00052:0002	t	variable t	00024:0012
+00053:0002	t	variable t	00024:0012
+00054:0006	t	variable t	00024:0012
+00054:0008	a	field a	00007:0002
+00055:0010	t	variable t	00024:0012
+00056:0006	nil	nil	-
+selections
+00054:0006	t.a	field	a	p.T	0	[0]	false	-
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-4.1-methods.vare:20:11: undefined: Get
+testdata/reduced/errors-4.1-methods.vare:25:8: t.Get undefined (type T has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:26:8: p.Get undefined (type *T has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:27:4: t.Set undefined (type T has no field or method Set)
+testdata/reduced/errors-4.1-methods.vare:28:4: p.Set undefined (type *T has no field or method Set)
+testdata/reduced/errors-4.1-methods.vare:29:8: n.Double undefined (type Num has no field or method Double)
+testdata/reduced/errors-4.1-methods.vare:30:14: makeT().Get undefined (type T has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:31:10: T{…}.Get undefined (type T has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:32:13: Num(2).Double undefined (type Num has no field or method Double)
+testdata/reduced/errors-4.1-methods.vare:33:7: (&t).Set undefined (type *T has no field or method Set)
+testdata/reduced/errors-4.1-methods.vare:34:11: (*p).Get undefined (type T has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:35:12: (*pp).Get undefined (type *T has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:36:8: (*pp).Set undefined (type *T has no field or method Set)
+testdata/reduced/errors-4.1-methods.vare:38:10: makeT().Set undefined (type T has no field or method Set)
+testdata/reduced/errors-4.1-methods.vare:39:6: T{…}.Set undefined (type T has no field or method Set)
+testdata/reduced/errors-4.1-methods.vare:40:8: t.Missing undefined (type T has no field or method Missing)
+testdata/reduced/errors-4.1-methods.vare:41:8: p.Missing undefined (type *T has no field or method Missing)
+testdata/reduced/errors-4.1-methods.vare:42:8: n.Get undefined (type Num has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:43:8: q.Get undefined (type Ptr has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:44:9: pp.Get undefined (type **T has no field or method Get: a pointer to a pointer is not followed)
+testdata/reduced/errors-4.1-methods.vare:45:8: t.Get undefined (type T has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:46:4: t.Set undefined (type T has no field or method Set)
+testdata/reduced/errors-4.1-methods.vare:47:4: t.Set undefined (type T has no field or method Set)
+testdata/reduced/errors-4.1-methods.vare:48:19: t.Get undefined (type T has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:50:9: t.Set undefined (type T has no field or method Set)
+testdata/reduced/errors-4.1-methods.vare:52:4: t.Get undefined (type T has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:53:4: cannot refer to blank field or method
+testdata/reduced/errors-4.1-methods.vare:54:10: t.a.Get undefined (type int has no field or method Get)
+testdata/reduced/errors-4.1-methods.vare:55:6: undefined: Get
+testdata/reduced/errors-4.1-methods.vare:56:10: invalid operation: nil has no field or method Get
+exit 1

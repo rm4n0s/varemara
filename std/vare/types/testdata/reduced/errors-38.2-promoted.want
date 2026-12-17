@@ -1,0 +1,538 @@
+package p 46 names
+A	type A	p.A = struct{}
+Adder	type Adder	p.Adder = interface{Add(d int)}
+B	type B	p.B = struct{}
+Bag	type Bag	p.Bag = struct{p.NoFail}
+Clash	type Clash	p.Clash = struct{Name int}
+Closer	type Closer	p.Closer = interface{Close()}
+Core	type Core	p.Core = struct{Size int}
+Counter	type Counter	p.Counter = struct{n int}
+Deeper	type Deeper	p.Deeper = struct{p.Two; p.Fld}
+Fail	type Fail	p.Fail = interface{Take(d int) int cant Empty}
+File	type File	p.File = struct{}
+Fld	type Fld	p.Fld = struct{M int}
+Half	type Half	p.Half = struct{}
+Held	type Held	p.Held = struct{Size string; p.Wide}
+Item	type Item	p.Item = struct{p.Namer; Name string}
+Level	type Level	p.Level = struct{p.Two}
+Logger	type Logger	p.Logger = struct{p.Reader; level int}
+Meter	type Meter	p.Meter = struct{p.Counter}
+MeterP	type MeterP	p.MeterP = struct{*p.Counter}
+Meth	type Meth	p.Meth = struct{p.Plain}
+Mid	type Mid	p.Mid = struct{p.Core}
+Mixed	type Mixed	p.Mixed = struct{p.A; p.Fld}
+Namer	type Namer	p.Namer = struct{}
+NoFail	type NoFail	p.NoFail = struct{}
+Out	type Out	p.Out = struct{p.Mid}
+Own	type Own	p.Own = struct{p.A; p.B}
+Packed	type Packed	p.Packed = struct{tag uint8; p.Counter}
+Plain	type Plain	p.Plain = struct{p.Core}
+Purse	type Purse	p.Purse = struct{}
+Reader	type Reader	p.Reader = interface{Read() int}
+Retake	type Retake	p.Retake = struct{p.NoFail}
+Safe	type Safe	p.Safe = interface{Take(d int) int}
+Speaker	type Speaker	p.Speaker = interface{M()}
+Taker	type Taker	p.Taker = interface{Take(d string) int}
+Top	type Top	p.Top = struct{p.Meth; Size bool}
+Two	type Two	p.Two = struct{p.A; p.B}
+Valuer	type Valuer	p.Valuer = interface{Value() int}
+Wallet	type Wallet	p.Wallet = struct{p.Purse}
+Wide	type Wide	p.Wide = struct{p.Out}
+addresses	function addresses	func(m p.Meter, p *p.Meter, q p.MeterP, mp map[string]p.Meter, ms []p.Meter)
+depths	function depths	func(w p.Wide, h p.Held, t p.Top, o p.Out)
+interfaces	function interfaces	func(f p.File, h p.Half, rc invalid type)
+mk	function mk	func() p.Meter
+mkp	function mkp	func() p.MeterP
+names	function names	func(i p.Item)
+packed	function packed	func(p p.Packed, q *p.Packed)
+recorded: 109 defs, 122 uses, 205 types, 16 scopes, 0 initializers
+types
+00009:0014	struct{n int}	type	struct{n int}
+00009:0024	int	type	int
+00011:0012	struct{Counter}	type	struct{p.Counter}
+00011:0020	Counter	type	p.Counter
+00013:0013	struct{*Counter}	type	struct{*p.Counter}
+00013:0021	*Counter	type	*p.Counter
+00013:0022	Counter	type	p.Counter
+00015:0013	interface{Value() int}	type	interface{Value() int}
+00015:0029	func() int	type	func() int
+00015:0032	int	type	int
+00017:0012	interface{Add(d int)}	type	interface{Add(d int)}
+00017:0026	func(d int)	type	func(d int)
+00017:0029	int	type	int
+00019:0011	Meter	type	p.Meter
+00019:0026	Meter	type	p.Meter
+00019:0026	Meter{…}	value	p.Meter
+00021:0012	MeterP	type	p.MeterP
+00021:0028	MeterP	type	p.MeterP
+00021:0028	MeterP{…}	value	p.MeterP
+00023:0018	Meter	type	p.Meter
+00023:0027	*Meter	type	*p.Meter
+00023:0028	Meter	type	p.Meter
+00023:0037	MeterP	type	p.MeterP
+00023:0048	map[string]Meter	type	map[string]p.Meter
+00023:0052	string	type	string
+00023:0059	Meter	type	p.Meter
+00023:0069	[]Meter	type	[]p.Meter
+00023:0071	Meter	type	p.Meter
+00024:0002	m	var	p.Meter
+00024:0008	1	const 1	untyped int
+00025:0002	p	var	*p.Meter
+00025:0008	1	const 1	untyped int
+00026:0002	q	var	p.MeterP
+00026:0008	1	const 1	untyped int
+00027:0002	ms	var	[]p.Meter
+00027:0002	ms[0]	var	p.Meter
+00027:0005	0	const 0	int
+00027:0012	1	const 1	untyped int
+00028:0002	mkp	value	func() p.MeterP
+00028:0002	mkp()	value	p.MeterP
+00028:0012	1	const 1	untyped int
+00029:0002	mk	value	func() p.Meter
+00029:0002	mk()	value	p.Meter
+00029:0011	1	const 1	untyped int
+00030:0002	Meter	type	p.Meter
+00030:0002	Meter{…}	value	p.Meter
+00030:0014	1	const 1	untyped int
+00031:0002	mp	var	map[string]p.Meter
+00031:0002	mp["a"]	value	p.Meter
+00031:0005	"a"	const "a"	string
+00031:0014	1	const 1	untyped int
+00032:0006	mk	value	func() p.Meter
+00032:0006	mk()	value	p.Meter
+00033:0006	mk	value	func() p.Meter
+00033:0006	mk()	value	p.Meter
+00034:0006	m	var	p.Meter
+00035:0006	Meter	type	p.Meter
+00036:0006	Meter	type	p.Meter
+00037:0006	(*Meter)	type	*p.Meter
+00037:0007	*Meter	type	*p.Meter
+00037:0008	Meter	type	p.Meter
+00038:0006	MeterP	type	p.MeterP
+00039:0006	Meter	type	p.Meter
+00040:0008	mk	value	func() p.Meter
+00040:0008	mk()	value	p.Meter
+00040:0017	1	const 1	untyped int
+00041:0008	m	var	p.Meter
+00041:0014	1	const 1	untyped int
+00045:0008	struct{}	type	struct{}
+00047:0008	struct{}	type	struct{}
+00049:0010	struct{M int}	type	struct{M int}
+00049:0020	int	type	int
+00051:0010	struct{A; B}	type	struct{p.A; p.B}
+00052:0002	A	type	p.A
+00053:0002	B	type	p.B
+00056:0012	struct{A; Fld}	type	struct{p.A; p.Fld}
+00057:0002	A	type	p.A
+00058:0002	Fld	type	p.Fld
+00061:0010	struct{A; B}	type	struct{p.A; p.B}
+00062:0002	A	type	p.A
+00063:0002	B	type	p.B
+00066:0013	struct{Two; Fld}	type	struct{p.Two; p.Fld}
+00067:0002	Two	type	p.Two
+00068:0002	Fld	type	p.Fld
+00071:0012	struct{Two}	type	struct{p.Two}
+00071:0020	Two	type	p.Two
+00073:0014	interface{M()}	type	interface{M()}
+00073:0026	func()	type	func()
+00077:0011	struct{Size int}	type	struct{Size int}
+00077:0024	int	type	int
+00079:0010	struct{Core}	type	struct{p.Core}
+00079:0018	Core	type	p.Core
+00081:0010	struct{Mid}	type	struct{p.Mid}
+00081:0018	Mid	type	p.Mid
+00083:0011	struct{Out}	type	struct{p.Out}
+00083:0019	Out	type	p.Out
+00085:0011	struct{Size string; Wide}	type	struct{Size string; p.Wide}
+00086:0007	string	type	string
+00087:0002	Wide	type	p.Wide
+00090:0012	struct{Core}	type	struct{p.Core}
+00090:0020	Core	type	p.Core
+00092:0011	struct{Plain}	type	struct{p.Plain}
+00092:0019	Plain	type	p.Plain
+00094:0010	struct{Meth; Size bool}	type	struct{p.Meth; Size bool}
+00095:0002	Meth	type	p.Meth
+00096:0007	bool	type	bool
+00099:0015	Wide	type	p.Wide
+00099:0023	Held	type	p.Held
+00099:0031	Top	type	p.Top
+00099:0038	Out	type	p.Out
+00100:0008	string	type	string
+00100:0017	w	var	p.Wide
+00100:0017	w.Size	var	int
+00101:0008	string	type	string
+00101:0017	o	var	p.Out
+00101:0017	o.Size	var	int
+00102:0008	string	type	string
+00102:0017	h	var	p.Held
+00102:0017	h.Size	var	string
+00103:0008	bool	type	bool
+00103:0015	t	var	p.Top
+00103:0015	t.Size	var	bool
+00104:0008	int	type	int
+00104:0014	t	var	p.Top
+00104:0014	t.Meth	var	p.Meth
+00104:0014	t.Meth.Size	var	int
+00105:0006	w	var	p.Wide
+00105:0006	w.Size	var	int
+00105:0006	w.Size + 1	value	int
+00105:0015	1	const 1	int
+00109:0011	interface{Take(d int) int}	type	interface{Take(d int) int}
+00109:0026	func(d int) int	type	func(d int) int
+00109:0029	int	type	int
+00109:0034	int	type	int
+00111:0011	interface{Take(d int) int cant Empty}	type	interface{Take(d int) int cant Empty}
+00111:0026	func(d int) int cant Empty	type	func(d int) int cant Empty
+00111:0029	int	type	int
+00111:0034	int	type	int
+00113:0012	struct{}	type	struct{}
+00115:0013	struct{Purse}	type	struct{p.Purse}
+00115:0021	Purse	type	p.Purse
+00117:0013	struct{}	type	struct{}
+00119:0010	struct{NoFail}	type	struct{p.NoFail}
+00119:0018	NoFail	type	p.NoFail
+00123:0012	interface{Take(d string) int}	type	interface{Take(d string) int}
+00123:0027	func(d string) int	type	func(d string) int
+00123:0030	string	type	string
+00123:0038	int	type	int
+00125:0013	struct{NoFail}	type	struct{p.NoFail}
+00125:0021	NoFail	type	p.NoFail
+00129:0012	struct{}	type	struct{}
+00131:0011	struct{Namer; Name string}	type	struct{p.Namer; Name string}
+00132:0002	Namer	type	p.Namer
+00133:0007	string	type	string
+00136:0012	struct{Name int}	type	struct{Name int}
+00136:0025	int	type	int
+00138:0014	Item	type	p.Item
+00139:0006	len	builtin	invalid type
+00139:0006	len(i.Name)	value	int
+00139:0010	i	var	p.Item
+00139:0010	i.Name	var	string
+00140:0006	i	var	p.Item
+00140:0006	i.Namer	var	p.Namer
+00141:0006	i	var	p.Item
+00141:0006	i.Name	var	string
+00145:0013	interface{Read() int}	type	interface{Read() int}
+00145:0028	func() int	type	func() int
+00145:0031	int	type	int
+00147:0013	interface{Close()}	type	interface{Close()}
+00147:0029	func()	type	func()
+00149:0011	struct{}	type	struct{}
+00151:0011	struct{}	type	struct{}
+00153:0019	File	type	p.File
+00153:0027	Half	type	p.Half
+00153:0036	ReadCloser	type	invalid type
+00154:0008	ReadCloser	type	invalid type
+00154:0021	f	var	p.File
+00155:0008	Both	type	invalid type
+00155:0015	f	var	p.File
+00156:0008	ReadCloser	type	invalid type
+00156:0021	h	var	p.Half
+00157:0008	Reader	type	p.Reader
+00158:0008	Closer	type	p.Closer
+00159:0008	ReadCloser	type	invalid type
+00159:0021	Reader	type	p.Reader
+00159:0021	Reader(nil)	value	p.Reader
+00159:0028	nil	nil	untyped nil
+00166:0013	struct{Reader; level int}	type	struct{p.Reader; level int}
+00167:0002	Reader	type	p.Reader
+00168:0008	int	type	int
+00173:0013	struct{tag uint8; Counter}	type	struct{tag uint8; p.Counter}
+00174:0006	uint8	type	uint8
+00175:0002	Counter	type	p.Counter
+00178:0015	Packed	type	p.Packed
+00178:0025	*Packed	type	*p.Packed
+00178:0026	Packed	type	p.Packed
+00179:0006	p	var	p.Packed
+00180:0002	p	var	p.Packed
+00180:0008	1	const 1	untyped int
+00181:0002	q	var	*p.Packed
+00181:0008	1	const 1	untyped int
+00182:0006	p	var	p.Packed
+00183:0002	p	var	p.Packed
+00183:0002	p.Counter	var	p.Counter
+00183:0016	1	const 1	untyped int
+defs
+00007:0009	p	-
+00009:0006	Counter	type Counter	p.Counter
+00009:0022	n	field n	int
+00011:0006	Meter	type Meter	p.Meter
+00013:0006	MeterP	type MeterP	p.MeterP
+00015:0006	Valuer	type Valuer	p.Valuer
+00015:0024	Value	function Value	func() int
+00017:0006	Adder	type Adder	p.Adder
+00017:0023	Add	function Add	func(d int)
+00017:0027	d	variable d	int
+00019:0006	mk	function mk	func() p.Meter
+00021:0006	mkp	function mkp	func() p.MeterP
+00023:0006	addresses	function addresses	func(m p.Meter, p *p.Meter, q p.MeterP, mp map[string]p.Meter, ms []p.Meter)
+00023:0016	m	variable m	p.Meter
+00023:0025	p	variable p	*p.Meter
+00023:0035	q	variable q	p.MeterP
+00023:0045	mp	variable mp	map[string]p.Meter
+00023:0066	ms	variable ms	[]p.Meter
+00032:0002	_	-
+00033:0002	_	-
+00034:0002	_	-
+00035:0002	_	-
+00036:0002	_	-
+00037:0002	_	-
+00038:0002	_	-
+00039:0002	_	-
+00045:0006	A	type A	p.A
+00047:0006	B	type B	p.B
+00049:0006	Fld	type Fld	p.Fld
+00049:0018	M	field M	int
+00051:0006	Two	type Two	p.Two
+00056:0006	Mixed	type Mixed	p.Mixed
+00061:0006	Own	type Own	p.Own
+00066:0006	Deeper	type Deeper	p.Deeper
+00071:0006	Level	type Level	p.Level
+00073:0006	Speaker	type Speaker	p.Speaker
+00073:0025	M	function M	func()
+00077:0006	Core	type Core	p.Core
+00077:0019	Size	field Size	int
+00079:0006	Mid	type Mid	p.Mid
+00081:0006	Out	type Out	p.Out
+00083:0006	Wide	type Wide	p.Wide
+00085:0006	Held	type Held	p.Held
+00086:0002	Size	field Size	string
+00090:0006	Plain	type Plain	p.Plain
+00092:0006	Meth	type Meth	p.Meth
+00094:0006	Top	type Top	p.Top
+00096:0002	Size	field Size	bool
+00099:0006	depths	function depths	func(w p.Wide, h p.Held, t p.Top, o p.Out)
+00099:0013	w	variable w	p.Wide
+00099:0021	h	variable h	p.Held
+00099:0029	t	variable t	p.Top
+00099:0036	o	variable o	p.Out
+00100:0006	_	variable _	string
+00101:0006	_	variable _	string
+00102:0006	_	variable _	string
+00103:0006	_	variable _	bool
+00104:0006	_	variable _	int
+00105:0002	_	-
+00109:0006	Safe	type Safe	p.Safe
+00109:0022	Take	function Take	func(d int) int
+00109:0027	d	variable d	int
+00111:0006	Fail	type Fail	p.Fail
+00111:0022	Take	function Take	func(d int) int cant Empty
+00111:0027	d	variable d	int
+00111:0043	Empty	tag Empty	tag
+00113:0006	Purse	type Purse	p.Purse
+00115:0006	Wallet	type Wallet	p.Wallet
+00117:0006	NoFail	type NoFail	p.NoFail
+00119:0006	Bag	type Bag	p.Bag
+00123:0006	Taker	type Taker	p.Taker
+00123:0023	Take	function Take	func(d string) int
+00123:0028	d	variable d	string
+00125:0006	Retake	type Retake	p.Retake
+00129:0006	Namer	type Namer	p.Namer
+00131:0006	Item	type Item	p.Item
+00133:0002	Name	field Name	string
+00136:0006	Clash	type Clash	p.Clash
+00136:0020	Name	field Name	int
+00138:0006	names	function names	func(i p.Item)
+00138:0012	i	variable i	p.Item
+00139:0002	_	-
+00140:0002	_	-
+00141:0002	_	-
+00145:0006	Reader	type Reader	p.Reader
+00145:0024	Read	function Read	func() int
+00147:0006	Closer	type Closer	p.Closer
+00147:0024	Close	function Close	func()
+00149:0006	File	type File	p.File
+00151:0006	Half	type Half	p.Half
+00153:0006	interfaces	function interfaces	func(f p.File, h p.Half, rc invalid type)
+00153:0017	f	variable f	p.File
+00153:0025	h	variable h	p.Half
+00153:0033	rc	variable rc	invalid type
+00154:0006	_	variable _	invalid type
+00155:0006	_	variable _	invalid type
+00156:0006	_	variable _	invalid type
+00157:0006	_	variable _	p.Reader
+00158:0006	_	variable _	p.Closer
+00159:0006	_	variable _	invalid type
+00166:0006	Logger	type Logger	p.Logger
+00168:0002	level	field level	int
+00173:0006	Packed	type Packed	p.Packed
+00174:0002	tag	field tag	uint8
+00178:0006	packed	function packed	func(p p.Packed, q *p.Packed)
+00178:0013	p	variable p	p.Packed
+00178:0023	q	variable q	*p.Packed
+00179:0002	_	-
+00182:0002	_	-
+uses
+00009:0024	int	type int	-
+00011:0020	Counter	type Counter	00009:0006
+00013:0022	Counter	type Counter	00009:0006
+00015:0032	int	type int	-
+00017:0029	int	type int	-
+00019:0011	Meter	type Meter	00011:0006
+00019:0026	Meter	type Meter	00011:0006
+00021:0012	MeterP	type MeterP	00013:0006
+00021:0028	MeterP	type MeterP	00013:0006
+00023:0018	Meter	type Meter	00011:0006
+00023:0028	Meter	type Meter	00011:0006
+00023:0037	MeterP	type MeterP	00013:0006
+00023:0052	string	type string	-
+00023:0059	Meter	type Meter	00011:0006
+00023:0071	Meter	type Meter	00011:0006
+00024:0002	m	variable m	00023:0016
+00025:0002	p	variable p	00023:0025
+00026:0002	q	variable q	00023:0035
+00027:0002	ms	variable ms	00023:0066
+00028:0002	mkp	function mkp	00021:0006
+00029:0002	mk	function mk	00019:0006
+00030:0002	Meter	type Meter	00011:0006
+00031:0002	mp	variable mp	00023:0045
+00032:0006	mk	function mk	00019:0006
+00033:0006	mk	function mk	00019:0006
+00034:0006	m	variable m	00023:0016
+00035:0006	Meter	type Meter	00011:0006
+00036:0006	Meter	type Meter	00011:0006
+00037:0008	Meter	type Meter	00011:0006
+00038:0006	MeterP	type MeterP	00013:0006
+00039:0006	Meter	type Meter	00011:0006
+00040:0008	mk	function mk	00019:0006
+00041:0008	m	variable m	00023:0016
+00049:0020	int	type int	-
+00052:0002	A	type A	00045:0006
+00053:0002	B	type B	00047:0006
+00057:0002	A	type A	00045:0006
+00058:0002	Fld	type Fld	00049:0006
+00062:0002	A	type A	00045:0006
+00063:0002	B	type B	00047:0006
+00067:0002	Two	type Two	00051:0006
+00068:0002	Fld	type Fld	00049:0006
+00071:0020	Two	type Two	00051:0006
+00077:0024	int	type int	-
+00079:0018	Core	type Core	00077:0006
+00081:0018	Mid	type Mid	00079:0006
+00083:0019	Out	type Out	00081:0006
+00086:0007	string	type string	-
+00087:0002	Wide	type Wide	00083:0006
+00090:0020	Core	type Core	00077:0006
+00092:0019	Plain	type Plain	00090:0006
+00095:0002	Meth	type Meth	00092:0006
+00096:0007	bool	type bool	-
+00099:0015	Wide	type Wide	00083:0006
+00099:0023	Held	type Held	00085:0006
+00099:0031	Top	type Top	00094:0006
+00099:0038	Out	type Out	00081:0006
+00100:0008	string	type string	-
+00100:0017	w	variable w	00099:0013
+00100:0019	Size	field Size	00077:0019
+00101:0008	string	type string	-
+00101:0017	o	variable o	00099:0036
+00101:0019	Size	field Size	00077:0019
+00102:0008	string	type string	-
+00102:0017	h	variable h	00099:0021
+00102:0019	Size	field Size	00086:0002
+00103:0008	bool	type bool	-
+00103:0015	t	variable t	00099:0029
+00103:0017	Size	field Size	00096:0002
+00104:0008	int	type int	-
+00104:0014	t	variable t	00099:0029
+00104:0016	Meth	field Meth	00095:0002
+00104:0021	Size	field Size	00077:0019
+00105:0006	w	variable w	00099:0013
+00105:0008	Size	field Size	00077:0019
+00109:0029	int	type int	-
+00109:0034	int	type int	-
+00111:0029	int	type int	-
+00111:0034	int	type int	-
+00115:0021	Purse	type Purse	00113:0006
+00119:0018	NoFail	type NoFail	00117:0006
+00123:0030	string	type string	-
+00123:0038	int	type int	-
+00125:0021	NoFail	type NoFail	00117:0006
+00132:0002	Namer	type Namer	00129:0006
+00133:0007	string	type string	-
+00136:0025	int	type int	-
+00138:0014	Item	type Item	00131:0006
+00139:0006	len	builtin len	-
+00139:0010	i	variable i	00138:0012
+00139:0012	Name	field Name	00133:0002
+00140:0006	i	variable i	00138:0012
+00140:0008	Namer	field Namer	00132:0002
+00141:0006	i	variable i	00138:0012
+00141:0008	Name	field Name	00133:0002
+00145:0031	int	type int	-
+00153:0019	File	type File	00149:0006
+00153:0027	Half	type Half	00151:0006
+00154:0021	f	variable f	00153:0017
+00155:0015	f	variable f	00153:0017
+00156:0021	h	variable h	00153:0025
+00157:0008	Reader	type Reader	00145:0006
+00157:0017	rc	variable rc	00153:0033
+00158:0008	Closer	type Closer	00147:0006
+00158:0017	rc	variable rc	00153:0033
+00159:0021	Reader	type Reader	00145:0006
+00159:0028	nil	nil	-
+00160:0002	rc	variable rc	00153:0033
+00161:0002	rc	variable rc	00153:0033
+00162:0002	rc	variable rc	00153:0033
+00167:0002	Reader	type Reader	00145:0006
+00168:0008	int	type int	-
+00174:0006	uint8	type uint8	-
+00175:0002	Counter	type Counter	00009:0006
+00178:0015	Packed	type Packed	00173:0006
+00178:0026	Packed	type Packed	00173:0006
+00179:0006	p	variable p	00178:0013
+00180:0002	p	variable p	00178:0013
+00181:0002	q	variable q	00178:0023
+00182:0006	p	variable p	00178:0013
+00183:0002	p	variable p	00178:0013
+00183:0004	Counter	field Counter	00175:0002
+selections
+00100:0017	w.Size	field	Size	p.Wide	0	[0 0 0 0]	false	-
+00101:0017	o.Size	field	Size	p.Out	0	[0 0 0]	false	-
+00102:0017	h.Size	field	Size	p.Held	0	[0]	false	-
+00103:0015	t.Size	field	Size	p.Top	1	[1]	false	-
+00104:0014	t.Meth	field	Meth	p.Top	0	[0]	false	-
+00104:0014	t.Meth.Size	field	Size	p.Meth	0	[0 0 0]	false	-
+00105:0006	w.Size	field	Size	p.Wide	0	[0 0 0 0]	false	-
+00139:0010	i.Name	field	Name	p.Item	1	[1]	false	-
+00140:0006	i.Namer	field	Namer	p.Item	0	[0]	false	-
+00141:0006	i.Name	field	Name	p.Item	1	[1]	false	-
+00183:0002	p.Counter	field	Counter	p.Packed	1	[1]	false	-
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-38.2-promoted.vare:24:4: m.Add undefined (type Meter has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:25:4: p.Add undefined (type *Meter has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:26:4: q.Add undefined (type MeterP has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:27:8: ms[0].Add undefined (type Meter has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:28:8: mkp().Add undefined (type MeterP has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:29:7: mk().Add undefined (type Meter has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:30:10: Meter{…}.Add undefined (type Meter has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:31:10: mp["a"].Add undefined (type Meter has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:32:11: mk().Add undefined (type Meter has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:33:11: mk().Value undefined (type Meter has no field or method Value)
+testdata/reduced/errors-38.2-promoted.vare:34:8: m.Add undefined (type Meter has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:35:12: Meter.Value undefined (type Meter has no method Value)
+testdata/reduced/errors-38.2-promoted.vare:36:12: Meter.Add undefined (type Meter has no method Add)
+testdata/reduced/errors-38.2-promoted.vare:37:15: (*Meter).Add undefined (type *Meter has no method Add)
+testdata/reduced/errors-38.2-promoted.vare:38:13: MeterP.Add undefined (type MeterP has no method Add)
+testdata/reduced/errors-38.2-promoted.vare:39:12: Meter.Missing undefined (type Meter has no method Missing)
+testdata/reduced/errors-38.2-promoted.vare:40:13: mk().Add undefined (type Meter has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:41:10: m.Add undefined (type Meter has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:100:17: invalid operation: cannot call non-function w.Size (variable of type int)
+testdata/reduced/errors-38.2-promoted.vare:101:17: invalid operation: cannot call non-function o.Size (variable of type int)
+testdata/reduced/errors-38.2-promoted.vare:104:14: invalid operation: cannot call non-function t.Meth.Size (variable of type int)
+testdata/reduced/errors-38.2-promoted.vare:140:14: i.Namer.Name undefined (type Namer has no field or method Name)
+testdata/reduced/errors-38.2-promoted.vare:141:6: invalid operation: cannot call non-function i.Name (variable of type string)
+testdata/reduced/errors-38.2-promoted.vare:153:36: undefined: ReadCloser
+testdata/reduced/errors-38.2-promoted.vare:154:8: undefined: ReadCloser
+testdata/reduced/errors-38.2-promoted.vare:155:8: undefined: Both
+testdata/reduced/errors-38.2-promoted.vare:156:8: undefined: ReadCloser
+testdata/reduced/errors-38.2-promoted.vare:159:8: undefined: ReadCloser
+testdata/reduced/errors-38.2-promoted.vare:179:8: p.Value undefined (type Packed has no field or method Value)
+testdata/reduced/errors-38.2-promoted.vare:180:4: p.Add undefined (type Packed has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:181:4: q.Add undefined (type *Packed has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:182:8: p.Add undefined (type Packed has no field or method Add)
+testdata/reduced/errors-38.2-promoted.vare:183:12: p.Counter.Add undefined (type Counter has no field or method Add)
+exit 1

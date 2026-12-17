@@ -11,6 +11,433 @@ pt	variable pt	*p.Point
 s	variable s	string
 sl	variable sl	[]int
 recorded: 70 defs, 129 uses, 220 types, 2 scopes, 52 initializers
+types
+00005:0012	struct{X, Y int}	type	struct{X int; Y int}
+00005:0025	int	type	int
+00008:0005	int	type	int
+00009:0005	int	type	int
+00010:0005	float64	type	float64
+00011:0005	string	type	string
+00012:0005	[dynamic]int	type	[dynamic]int
+00012:0014	int	type	int
+00013:0005	[dynamic]string	type	[dynamic]string
+00013:0014	string	type	string
+00014:0005	[]int	type	[]int
+00014:0007	int	type	int
+00015:0005	map[string]int	type	map[string]int
+00015:0009	string	type	string
+00015:0016	int	type	int
+00016:0005	*Point	type	*p.Point
+00016:0006	Point	type	p.Point
+00017:0005	func()	type	func()
+00022:0028	new	builtin	invalid type
+00022:0028	new(int)	value	*int
+00022:0032	int	type	int
+00023:0028	new	builtin	invalid type
+00023:0028	new(Point)	value	*p.Point
+00023:0032	Point	type	p.Point
+00024:0028	new	builtin	invalid type
+00024:0028	new([4]Point)	value	*[4]p.Point
+00024:0032	[4]Point	type	[4]p.Point
+00024:0033	4	const 4	untyped int
+00024:0035	Point	type	p.Point
+00025:0028	new	builtin	invalid type
+00025:0032	i	type	invalid type
+00026:0028	new	builtin	invalid type
+00027:0028	new	builtin	invalid type
+00027:0032	int	type	int
+00027:0037	int	type	int
+00027:0042	int	type	int
+00028:0028	new	builtin	invalid type
+00028:0032	undefined	type	invalid type
+00029:0028	new	builtin	invalid type
+00029:0028	new(map[string]int)	value	*map[string]int
+00029:0032	map[string]int	type	map[string]int
+00029:0036	string	type	string
+00029:0043	int	type	int
+00030:0028	make	builtin	invalid type
+00030:0028	make([]int, 3)	value	[]int
+00030:0033	[]int	type	[]int
+00030:0035	int	type	int
+00030:0040	3	const 3	int
+00031:0028	make	builtin	invalid type
+00031:0028	make([]int, n)	value	[]int
+00031:0033	[]int	type	[]int
+00031:0035	int	type	int
+00031:0040	n	var	int
+00032:0028	make	builtin	invalid type
+00032:0028	make([]int, 3, 5)	value	[]int
+00032:0033	[]int	type	[]int
+00032:0035	int	type	int
+00032:0040	3	const 3	int
+00032:0043	5	const 5	int
+00033:0028	make	builtin	invalid type
+00033:0033	[]int	type	[]int
+00033:0035	int	type	int
+00034:0028	make	builtin	invalid type
+00034:0033	[]int	type	[]int
+00034:0035	int	type	int
+00034:0040	-1	const -1	int
+00034:0041	1	const 1	untyped int
+00035:0028	make	builtin	invalid type
+00035:0033	[]int	type	[]int
+00035:0035	int	type	int
+00035:0040	5	const 5	int
+00035:0043	3	const 3	int
+00036:0028	make	builtin	invalid type
+00036:0033	[]int	type	[]int
+00036:0035	int	type	int
+00036:0040	"a"	const "a"	untyped string
+00037:0028	make	builtin	invalid type
+00037:0033	[]int	type	[]int
+00037:0035	int	type	int
+00037:0040	1.5	const 1.5	untyped float
+00038:0028	make	builtin	invalid type
+00038:0033	[]int	type	[]int
+00038:0035	int	type	int
+00038:0040	f	var	float64
+00039:0028	make	builtin	invalid type
+00039:0028	make(map[string]int, 5)	value	map[string]int
+00039:0033	map[string]int	type	map[string]int
+00039:0037	string	type	string
+00039:0044	int	type	int
+00039:0049	5	const 5	int
+00040:0028	make	builtin	invalid type
+00040:0028	make([dynamic]int)	value	[dynamic]int
+00040:0033	[dynamic]int	type	[dynamic]int
+00040:0042	int	type	int
+00041:0028	make	builtin	invalid type
+00041:0028	make([dynamic]int, 3)	value	[dynamic]int
+00041:0033	[dynamic]int	type	[dynamic]int
+00041:0042	int	type	int
+00041:0047	3	const 3	int
+00042:0028	make	builtin	invalid type
+00042:0028	make([dynamic]int, 3, 8)	value	[dynamic]int
+00042:0033	[dynamic]int	type	[dynamic]int
+00042:0042	int	type	int
+00042:0047	3	const 3	int
+00042:0050	8	const 8	int
+00043:0028	make	builtin	invalid type
+00043:0033	[dynamic]int	type	[dynamic]int
+00043:0042	int	type	int
+00043:0047	8	const 8	int
+00043:0050	3	const 3	int
+00044:0028	make	builtin	invalid type
+00044:0033	int	type	int
+00045:0028	make	builtin	invalid type
+00045:0033	Point	type	p.Point
+00046:0028	make	builtin	invalid type
+00046:0033	[3]int	type	[3]int
+00046:0034	3	const 3	untyped int
+00046:0036	int	type	int
+00047:0028	make	builtin	invalid type
+00048:0028	make	builtin	invalid type
+00048:0033	i	type	invalid type
+00049:0028	new	builtin	invalid type
+00049:0028	new(int)	value	(*int, bool)
+00049:0032	int	type	int
+00050:0028	make	builtin	invalid type
+00050:0028	make([]int, 3)	value	([]int, bool)
+00050:0033	[]int	type	[]int
+00050:0035	int	type	int
+00050:0040	3	const 3	int
+00051:0028	new	builtin	invalid type
+00051:0028	new(int)	value	*int
+00051:0032	int	type	int
+00052:0010	int	type	int
+00052:0028	new	builtin	invalid type
+00052:0028	new(int)	value	*int
+00052:0032	int	type	int
+00053:0010	*int	type	*int
+00053:0011	int	type	int
+00053:0028	new	builtin	invalid type
+00053:0028	new(int)	value	*int
+00053:0032	int	type	int
+00054:0010	*Point	type	*p.Point
+00054:0011	Point	type	p.Point
+00054:0028	new	builtin	invalid type
+00054:0028	new(int)	value	*int
+00054:0032	int	type	int
+00055:0010	[dynamic]int	type	[dynamic]int
+00055:0019	int	type	int
+00055:0028	make	builtin	invalid type
+00055:0028	make([dynamic]int, 2)	value	[dynamic]int
+00055:0033	[dynamic]int	type	[dynamic]int
+00055:0042	int	type	int
+00055:0047	2	const 2	int
+00056:0010	[dynamic]string	type	[dynamic]string
+00056:0019	string	type	string
+00056:0028	make	builtin	invalid type
+00056:0028	make([dynamic]int, 2)	value	[dynamic]int
+00056:0033	[dynamic]int	type	[dynamic]int
+00056:0042	int	type	int
+00056:0047	2	const 2	int
+00061:0006	len	builtin	invalid type
+00061:0006	len(d)	value	int
+00061:0006	len(d) + cap(d)	value	int
+00061:0010	d	var	[dynamic]int
+00061:0015	cap	builtin	invalid type
+00061:0015	cap(d)	value	int
+00061:0019	d	var	[dynamic]int
+00062:0006	d	var	[dynamic]int
+00062:0006	d[0]	var	int
+00062:0006	d[0] + d[n]	value	int
+00062:0008	0	const 0	int
+00062:0013	d	var	[dynamic]int
+00062:0013	d[n]	var	int
+00062:0015	n	var	int
+00063:0006	d	var	[dynamic]int
+00063:0006	d[1:]	value	[]int
+00063:0008	1	const 1	int
+00064:0006	append	builtin	invalid type
+00064:0013	d	var	[dynamic]int
+00064:0016	1	const 1	int
+00065:0006	append	builtin	invalid type
+00065:0013	d	var	[dynamic]int
+00065:0016	1	const 1	int
+00065:0019	2	const 2	int
+00065:0022	3	const 3	int
+00066:0006	append	builtin	invalid type
+00066:0013	d	var	[dynamic]int
+00066:0016	"a"	const "a"	untyped string
+00067:0006	append	builtin	invalid type
+00067:0013	d	var	[dynamic]int
+00067:0016	sl	var	[]int
+00068:0006	append	builtin	invalid type
+00068:0013	sl	var	[]int
+00068:0017	1	const 1	untyped int
+00069:0006	append	builtin	invalid type
+00069:0013	ds	var	[dynamic]string
+00069:0017	d	var	[dynamic]int
+00070:0006	append	builtin	invalid type
+00070:0013	d	var	[dynamic]int
+00071:0006	append	builtin	invalid type
+00072:0006	append	builtin	invalid type
+00072:0013	i	var	int
+00072:0016	1	const 1	untyped int
+00073:0006	append	builtin	invalid type
+00073:0013	nil	nil	untyped nil
+00073:0018	1	const 1	untyped int
+00074:0006	append	builtin	invalid type
+00074:0013	d	var	[dynamic]int
+00074:0016	d	var	[dynamic]int
+00075:0006	copy	builtin	invalid type
+00075:0006	copy(d, sl)	value	int
+00075:0011	d	var	[dynamic]int
+00075:0014	sl	var	[]int
+00076:0006	copy	builtin	invalid type
+00076:0006	copy(sl, d)	value	int
+00076:0011	sl	var	[]int
+00076:0015	d	var	[dynamic]int
+00077:0006	clear	builtin	invalid type
+00077:0006	clear(d)	void	()
+00077:0012	d	var	[dynamic]int
+defs
+00003:0009	p	-
+00005:0006	Point	type Point	p.Point
+00005:0020	X	field X	int
+00005:0023	Y	field Y	int
+00008:0002	i	variable i	int
+00009:0002	n	variable n	int
+00010:0002	f	variable f	float64
+00011:0002	s	variable s	string
+00012:0002	d	variable d	[dynamic]int
+00013:0002	ds	variable ds	[dynamic]string
+00014:0002	sl	variable sl	[]int
+00015:0002	m	variable m	map[string]int
+00016:0002	pt	variable pt	*p.Point
+00017:0002	fn	variable fn	func()
+00022:0002	_	variable _	*int
+00023:0002	_	variable _	*p.Point
+00024:0002	_	variable _	*[4]p.Point
+00025:0002	_	variable _	invalid type
+00026:0002	_	variable _	invalid type
+00027:0002	_	variable _	invalid type
+00028:0002	_	variable _	invalid type
+00029:0002	_	variable _	*map[string]int
+00030:0002	_	variable _	[]int
+00031:0002	_	variable _	[]int
+00032:0002	_	variable _	[]int
+00033:0002	_	variable _	invalid type
+00034:0002	_	variable _	invalid type
+00035:0002	_	variable _	invalid type
+00036:0002	_	variable _	invalid type
+00037:0002	_	variable _	invalid type
+00038:0002	_	variable _	invalid type
+00039:0002	_	variable _	map[string]int
+00040:0002	_	variable _	[dynamic]int
+00041:0002	_	variable _	[dynamic]int
+00042:0002	_	variable _	[dynamic]int
+00043:0002	_	variable _	invalid type
+00044:0002	_	variable _	invalid type
+00045:0002	_	variable _	invalid type
+00046:0002	_	variable _	invalid type
+00047:0002	_	variable _	invalid type
+00048:0002	_	variable _	invalid type
+00049:0002	_	variable _	*int
+00049:0005	_	variable _	bool
+00050:0002	_	variable _	[]int
+00050:0005	_	variable _	bool
+00051:0002	_	variable _	invalid type
+00051:0005	_	variable _	invalid type
+00051:0008	_	variable _	invalid type
+00052:0002	_	variable _	int
+00053:0002	_	variable _	*int
+00054:0002	_	variable _	*p.Point
+00055:0002	_	variable _	[dynamic]int
+00056:0002	_	variable _	[dynamic]string
+00061:0002	_	variable _	int
+00062:0002	_	variable _	int
+00063:0002	_	variable _	[]int
+00064:0002	_	variable _	invalid type
+00065:0002	_	variable _	invalid type
+00066:0002	_	variable _	invalid type
+00067:0002	_	variable _	invalid type
+00068:0002	_	variable _	invalid type
+00069:0002	_	variable _	invalid type
+00070:0002	_	variable _	invalid type
+00071:0002	_	variable _	invalid type
+00072:0002	_	variable _	invalid type
+00073:0002	_	variable _	invalid type
+00074:0002	_	variable _	invalid type
+00075:0002	_	variable _	int
+00076:0002	_	variable _	int
+00077:0002	_	variable _	invalid type
+uses
+00005:0025	int	type int	-
+00008:0005	int	type int	-
+00009:0005	int	type int	-
+00010:0005	float64	type float64	-
+00011:0005	string	type string	-
+00012:0014	int	type int	-
+00013:0014	string	type string	-
+00014:0007	int	type int	-
+00015:0009	string	type string	-
+00015:0016	int	type int	-
+00016:0006	Point	type Point	00005:0006
+00022:0028	new	builtin new	-
+00022:0032	int	type int	-
+00023:0028	new	builtin new	-
+00023:0032	Point	type Point	00005:0006
+00024:0028	new	builtin new	-
+00024:0035	Point	type Point	00005:0006
+00025:0028	new	builtin new	-
+00025:0032	i	variable i	00008:0002
+00026:0028	new	builtin new	-
+00027:0028	new	builtin new	-
+00027:0032	int	type int	-
+00027:0037	int	type int	-
+00027:0042	int	type int	-
+00028:0028	new	builtin new	-
+00029:0028	new	builtin new	-
+00029:0036	string	type string	-
+00029:0043	int	type int	-
+00030:0028	make	builtin make	-
+00030:0035	int	type int	-
+00031:0028	make	builtin make	-
+00031:0035	int	type int	-
+00031:0040	n	variable n	00009:0002
+00032:0028	make	builtin make	-
+00032:0035	int	type int	-
+00033:0028	make	builtin make	-
+00033:0035	int	type int	-
+00034:0028	make	builtin make	-
+00034:0035	int	type int	-
+00035:0028	make	builtin make	-
+00035:0035	int	type int	-
+00036:0028	make	builtin make	-
+00036:0035	int	type int	-
+00037:0028	make	builtin make	-
+00037:0035	int	type int	-
+00038:0028	make	builtin make	-
+00038:0035	int	type int	-
+00038:0040	f	variable f	00010:0002
+00039:0028	make	builtin make	-
+00039:0037	string	type string	-
+00039:0044	int	type int	-
+00040:0028	make	builtin make	-
+00040:0042	int	type int	-
+00041:0028	make	builtin make	-
+00041:0042	int	type int	-
+00042:0028	make	builtin make	-
+00042:0042	int	type int	-
+00043:0028	make	builtin make	-
+00043:0042	int	type int	-
+00044:0028	make	builtin make	-
+00044:0033	int	type int	-
+00045:0028	make	builtin make	-
+00045:0033	Point	type Point	00005:0006
+00046:0028	make	builtin make	-
+00046:0036	int	type int	-
+00047:0028	make	builtin make	-
+00048:0028	make	builtin make	-
+00048:0033	i	variable i	00008:0002
+00049:0028	new	builtin new	-
+00049:0032	int	type int	-
+00050:0028	make	builtin make	-
+00050:0035	int	type int	-
+00051:0028	new	builtin new	-
+00051:0032	int	type int	-
+00052:0010	int	type int	-
+00052:0028	new	builtin new	-
+00052:0032	int	type int	-
+00053:0011	int	type int	-
+00053:0028	new	builtin new	-
+00053:0032	int	type int	-
+00054:0011	Point	type Point	00005:0006
+00054:0028	new	builtin new	-
+00054:0032	int	type int	-
+00055:0019	int	type int	-
+00055:0028	make	builtin make	-
+00055:0042	int	type int	-
+00056:0019	string	type string	-
+00056:0028	make	builtin make	-
+00056:0042	int	type int	-
+00061:0006	len	builtin len	-
+00061:0010	d	variable d	00012:0002
+00061:0015	cap	builtin cap	-
+00061:0019	d	variable d	00012:0002
+00062:0006	d	variable d	00012:0002
+00062:0013	d	variable d	00012:0002
+00062:0015	n	variable n	00009:0002
+00063:0006	d	variable d	00012:0002
+00064:0006	append	builtin append	-
+00064:0013	d	variable d	00012:0002
+00065:0006	append	builtin append	-
+00065:0013	d	variable d	00012:0002
+00066:0006	append	builtin append	-
+00066:0013	d	variable d	00012:0002
+00067:0006	append	builtin append	-
+00067:0013	d	variable d	00012:0002
+00067:0016	sl	variable sl	00014:0002
+00068:0006	append	builtin append	-
+00068:0013	sl	variable sl	00014:0002
+00069:0006	append	builtin append	-
+00069:0013	ds	variable ds	00013:0002
+00069:0017	d	variable d	00012:0002
+00070:0006	append	builtin append	-
+00070:0013	d	variable d	00012:0002
+00071:0006	append	builtin append	-
+00072:0006	append	builtin append	-
+00072:0013	i	variable i	00008:0002
+00073:0006	append	builtin append	-
+00073:0013	nil	nil	-
+00074:0006	append	builtin append	-
+00074:0013	d	variable d	00012:0002
+00074:0016	d	variable d	00012:0002
+00075:0006	copy	builtin copy	-
+00075:0011	d	variable d	00012:0002
+00075:0014	sl	variable sl	00014:0002
+00076:0006	copy	builtin copy	-
+00076:0011	sl	variable sl	00014:0002
+00076:0015	d	variable d	00012:0002
+00077:0006	clear	builtin clear	-
+00077:0012	d	variable d	00012:0002
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/allocation.vare:25:32: i is not a type
 testdata/decls/allocation.vare:26:32: not enough arguments for new (expected 1 to 2, found 0)

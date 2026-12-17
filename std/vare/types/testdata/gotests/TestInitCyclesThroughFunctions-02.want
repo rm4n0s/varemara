@@ -1,0 +1,38 @@
+package p 2 names
+a	variable a	int
+f	function f	func(n int) int
+recorded: 4 defs, 6 uses, 14 types, 4 scopes, 1 initializers
+types
+00004:0009	f	value	func(n int) int
+00004:0009	f(3)	value	int
+00004:0011	3	const 3	int
+00006:0010	int	type	int
+00006:0015	int	type	int
+00007:0005	n	var	int
+00007:0005	n == 0	value	bool
+00007:0010	0	const 0	int
+00008:0010	0	const 0	int
+00010:0009	f	value	func(n int) int
+00010:0009	f(n - 1)	value	int
+00010:0011	n	var	int
+00010:0011	n - 1	value	int
+00010:0015	1	const 1	int
+defs
+00002:0009	p	-
+00004:0005	a	variable a	int
+00006:0006	f	function f	func(n int) int
+00006:0008	n	variable n	int
+uses
+00004:0009	f	function f	00006:0006
+00006:0010	int	type int	-
+00006:0015	int	type int	-
+00007:0005	n	variable n	00006:0008
+00010:0009	f	function f	00006:0006
+00010:0011	n	variable n	00006:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

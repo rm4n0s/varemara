@@ -1,0 +1,614 @@
+package main 14 names
+Bag	type Bag	main.Bag = struct{Items []int}
+Point	type Point	main.Point = struct{X int; Y int}
+bad1	variable bad1	map[[]int]string
+bad2	variable bad2	map[main.Bag]int
+bad3	variable bad3	map[func()]int
+bad4	variable bad4	map[map[string]int]int
+bad5	variable bad5	map[[dynamic]int]int
+get	function get	func() map[string]int
+good1	variable good1	map[any]int
+good2	variable good2	map[[2]main.Point]int
+good3	variable good3	map[*main.Bag]main.Bag
+index	function index	func(m map[string]int, p map[main.Point]string, n int, s []int)
+literals	function literals	func(n int)
+two	function two	func() (int, int)
+recorded: 73 defs, 134 uses, 341 types, 6 scopes, 0 initializers
+types
+00008:0012	struct{X, Y int}	type	struct{X int; Y int}
+00008:0025	int	type	int
+00010:0010	struct{Items []int}	type	struct{Items []int}
+00010:0024	[]int	type	[]int
+00010:0026	int	type	int
+00012:0013	int	type	int
+00012:0018	int	type	int
+00012:0036	1	const 1	int
+00012:0039	2	const 2	int
+00013:0012	map[string]int	type	map[string]int
+00013:0016	string	type	string
+00013:0023	int	type	int
+00013:0036	nil	nil	untyped nil
+00016:0010	map[[]int]string	type	map[[]int]string
+00016:0014	[]int	type	[]int
+00016:0016	int	type	int
+00016:0020	string	type	string
+00017:0010	map[Bag]int	type	map[main.Bag]int
+00017:0014	Bag	type	main.Bag
+00017:0018	int	type	int
+00018:0010	map[func()]int	type	map[func()]int
+00018:0014	func()	type	func()
+00018:0021	int	type	int
+00019:0010	map[map[string]int]int	type	map[map[string]int]int
+00019:0014	map[string]int	type	map[string]int
+00019:0018	string	type	string
+00019:0025	int	type	int
+00019:0029	int	type	int
+00020:0010	map[[dynamic]int]int	type	map[[dynamic]int]int
+00020:0014	[dynamic]int	type	[dynamic]int
+00020:0023	int	type	int
+00020:0027	int	type	int
+00021:0011	map[any]int	type	map[any]int
+00021:0015	any	type	any
+00021:0019	int	type	int
+00022:0011	map[[2]Point]int	type	map[[2]main.Point]int
+00022:0015	[2]Point	type	[2]main.Point
+00022:0016	2	const 2	untyped int
+00022:0018	Point	type	main.Point
+00022:0024	int	type	int
+00023:0011	map[*Bag]Bag	type	map[*main.Bag]main.Bag
+00023:0015	*Bag	type	*main.Bag
+00023:0016	Bag	type	main.Bag
+00023:0020	Bag	type	main.Bag
+00025:0014	map[string]int	type	map[string]int
+00025:0018	string	type	string
+00025:0025	int	type	int
+00025:0032	map[Point]string	type	map[main.Point]string
+00025:0036	Point	type	main.Point
+00025:0042	string	type	string
+00025:0052	int	type	int
+00025:0059	[]int	type	[]int
+00025:0061	int	type	int
+00027:0006	m	var	map[string]int
+00027:0006	m["a"]	value	int
+00027:0008	"a"	const "a"	string
+00028:0006	m	var	map[string]int
+00028:0008	1	const 1	untyped int
+00029:0006	m	var	map[string]int
+00029:0008	n	var	int
+00030:0006	m	var	map[string]int
+00030:0008	"a"	const "a"	untyped string
+00030:0013	"b"	const "b"	untyped string
+00031:0006	p	var	map[main.Point]string
+00031:0006	p[Point{…}]	value	string
+00031:0008	Point	type	main.Point
+00031:0008	Point{…}	value	main.Point
+00031:0014	1	const 1	int
+00031:0017	2	const 2	int
+00032:0006	p	var	map[main.Point]string
+00032:0008	1	const 1	untyped int
+00035:0002	m	var	map[string]int
+00035:0002	m["a"]	value	int
+00035:0004	"a"	const "a"	string
+00035:0011	1	const 1	int
+00036:0002	1	const 1	int
+00036:0002	m	var	map[string]int
+00036:0002	m["a"]	value	int
+00036:0004	"a"	const "a"	string
+00037:0002	m	var	map[string]int
+00037:0002	m["a"]	value	int
+00037:0004	"a"	const "a"	string
+00037:0012	1	const 1	int
+00038:0002	m	var	map[string]int
+00038:0002	m["a"]	value	int
+00038:0004	"a"	const "a"	string
+00038:0011	"x"	const "x"	untyped string
+00039:0002	m	var	map[string]int
+00039:0004	1	const 1	untyped int
+00039:0009	1	const 1	untyped int
+00040:0002	m	var	map[string]int
+00040:0002	m["a"]	value	int
+00040:0004	"a"	const "a"	string
+00040:0012	"x"	const "x"	untyped string
+00041:0007	m	var	map[string]int
+00041:0007	m["a"]	value	int
+00041:0009	"a"	const "a"	string
+00042:0009	map[string]Point	type	map[string]main.Point
+00042:0013	string	type	string
+00042:0020	Point	type	main.Point
+00043:0002	pm	var	map[string]main.Point
+00043:0002	pm["a"]	value	main.Point
+00043:0002	pm["a"].X	value	int
+00043:0005	"a"	const "a"	string
+00043:0014	1	const 1	untyped int
+00044:0002	pm	var	map[string]main.Point
+00044:0002	pm["a"]	value	main.Point
+00044:0005	"a"	const "a"	string
+00044:0012	Point	type	main.Point
+00044:0012	Point{…}	value	main.Point
+00044:0018	1	const 1	int
+00044:0021	2	const 2	int
+00045:0006	pm	var	map[string]main.Point
+00045:0006	pm["a"]	value	main.Point
+00045:0006	pm["a"].X	value	int
+00045:0009	"a"	const "a"	string
+00046:0002	get	value	func() map[string]int
+00046:0002	get()	value	map[string]int
+00046:0002	get()["a"]	value	int
+00046:0008	"a"	const "a"	string
+00046:0015	1	const 1	int
+00047:0006	get	value	func() map[string]int
+00047:0006	get()	value	map[string]int
+00047:0006	get()["a"]	value	int
+00047:0012	"a"	const "a"	string
+00051:0011	m	var	map[string]int
+00051:0011	m["a"]	value	(int, bool)
+00051:0013	"a"	const "a"	string
+00052:0015	m	var	map[string]int
+00052:0015	m["a"]	value	(int, bool)
+00052:0017	"a"	const "a"	string
+00053:0002	v	var	int
+00053:0005	ok	var	bool
+00053:0010	m	var	map[string]int
+00053:0010	m["a"]	value	(int, bool)
+00053:0012	"a"	const "a"	string
+00054:0002	v	var	int
+00054:0005	ok	var	bool
+00054:0009	n	var	int
+00054:0013	m	var	map[string]int
+00054:0013	m["a"]	value	int
+00054:0015	"a"	const "a"	string
+00055:0010	s	var	[]int
+00055:0010	s[0]	var	int
+00055:0012	0	const 0	int
+00056:0009	s	var	[]int
+00056:0009	s[1]	var	int
+00056:0011	1	const 1	int
+00057:0008	string	type	string
+00058:0002	z	var	string
+00058:0005	ok	var	bool
+00058:0010	m	var	map[string]int
+00058:0010	m["a"]	value	(int, bool)
+00058:0012	"a"	const "a"	string
+00059:0002	v	var	int
+00059:0005	z	var	string
+00059:0009	m	var	map[string]int
+00059:0009	m["a"]	value	(int, bool)
+00059:0011	"a"	const "a"	string
+00060:0024	v	var	int
+00060:0027	ok	var	bool
+00060:0031	w	var	int
+00060:0034	ok2	var	bool
+00060:0045	z	var	string
+00063:0006	m	var	map[string]int
+00063:0006	m == nil	value	bool
+00063:0011	nil	nil	untyped nil
+00064:0006	m	var	map[string]int
+00064:0011	m	var	map[string]int
+00065:0002	m	var	map[string]int
+00065:0006	nil	nil	untyped nil
+00066:0008	map[string]string	type	map[string]string
+00066:0012	string	type	string
+00066:0019	string	type	string
+00066:0028	m	var	map[string]int
+00067:0006	q	var	map[string]string
+00070:0017	int	type	int
+00071:0006	map[string]int	type	map[string]int
+00071:0006	map[string]int{…}	value	map[string]int
+00071:0010	string	type	string
+00071:0017	int	type	int
+00072:0006	map[string]int	type	map[string]int
+00072:0006	map[string]int{…}	value	map[string]int
+00072:0010	string	type	string
+00072:0017	int	type	int
+00072:0021	"a"	const "a"	string
+00072:0026	1	const 1	int
+00072:0029	"b"	const "b"	string
+00072:0034	2	const 2	int
+00073:0006	map[string]int	type	map[string]int
+00073:0006	map[string]int{…}	value	map[string]int
+00073:0010	string	type	string
+00073:0017	int	type	int
+00073:0021	"a"	const "a"	string
+00073:0026	1	const 1	int
+00074:0003	"b"	const "b"	string
+00074:0008	2	const 2	int
+00078:0006	map[string]int	type	map[string]int
+00078:0006	map[string]int{…}	value	map[string]int
+00078:0010	string	type	string
+00078:0017	int	type	int
+00078:0021	"a"	const "a"	string
+00078:0026	1	const 1	int
+00078:0029	"a"	const "a"	string
+00078:0034	2	const 2	int
+00079:0006	map[int]string	type	map[int]string
+00079:0006	map[int]string{…}	value	map[int]string
+00079:0010	int	type	int
+00079:0014	string	type	string
+00079:0021	1	const 1	int
+00079:0024	"a"	const "a"	string
+00079:0029	2	const 2	int
+00079:0032	"b"	const "b"	string
+00079:0037	1	const 1	int
+00079:0040	"c"	const "c"	string
+00080:0006	map[float64]int	type	map[float64]int
+00080:0006	map[float64]int{…}	value	map[float64]int
+00080:0010	float64	type	float64
+00080:0018	int	type	int
+00080:0022	1	const 1	float64
+00080:0025	1	const 1	int
+00080:0028	1.0	const 1	float64
+00080:0033	2	const 2	int
+00081:0006	map[any]int	type	map[any]int
+00081:0006	map[any]int{…}	value	map[any]int
+00081:0010	any	type	any
+00081:0014	int	type	int
+00081:0018	1	const 1	int
+00081:0021	1	const 1	int
+00081:0024	1	const 1	int
+00081:0027	2	const 2	int
+00082:0006	map[any]int	type	map[any]int
+00082:0006	map[any]int{…}	value	map[any]int
+00082:0010	any	type	any
+00082:0014	int	type	int
+00082:0018	1	const 1	int
+00082:0021	1	const 1	int
+00082:0024	"1"	const "1"	string
+00082:0029	2	const 2	int
+00082:0032	1.0	const 1	float64
+00082:0037	3	const 3	int
+00082:0040	int8	type	int8
+00082:0040	int8(1)	const 1	int8
+00082:0045	1	const 1	int8
+00082:0049	4	const 4	int
+00085:0006	map[string]int	type	map[string]int
+00085:0006	map[string]int{…}	value	map[string]int
+00085:0010	string	type	string
+00085:0017	int	type	int
+00085:0021	"a"	const "a"	untyped string
+00086:0006	map[string]int	type	map[string]int
+00086:0006	map[string]int{…}	value	map[string]int
+00086:0010	string	type	string
+00086:0017	int	type	int
+00086:0021	1	const 1	untyped int
+00086:0024	1	const 1	int
+00087:0006	map[string]int	type	map[string]int
+00087:0006	map[string]int{…}	value	map[string]int
+00087:0010	string	type	string
+00087:0017	int	type	int
+00087:0021	"a"	const "a"	string
+00087:0026	"b"	const "b"	untyped string
+00088:0006	map[string]int	type	map[string]int
+00088:0006	map[string]int{…}	value	map[string]int
+00088:0010	string	type	string
+00088:0017	int	type	int
+00088:0021	n	var	int
+00088:0024	1	const 1	int
+00091:0006	map[Point]string	type	map[main.Point]string
+00091:0006	map[Point]string{…}	value	map[main.Point]string
+00091:0010	Point	type	main.Point
+00091:0016	string	type	string
+00091:0023	{…}	value	main.Point
+00091:0024	1	const 1	int
+00091:0027	2	const 2	int
+00091:0031	"a"	const "a"	string
+00091:0036	{…}	value	main.Point
+00091:0040	3	const 3	int
+00091:0044	"b"	const "b"	string
+00092:0006	map[string]Point	type	map[string]main.Point
+00092:0006	map[string]Point{…}	value	map[string]main.Point
+00092:0010	string	type	string
+00092:0017	Point	type	main.Point
+00092:0023	"a"	const "a"	string
+00092:0028	{…}	value	main.Point
+00092:0029	1	const 1	int
+00092:0032	2	const 2	int
+00092:0036	"b"	const "b"	string
+00092:0041	{…}	value	main.Point
+00093:0006	map[string][]int	type	map[string][]int
+00093:0006	map[string][]int{…}	value	map[string][]int
+00093:0010	string	type	string
+00093:0017	[]int	type	[]int
+00093:0019	int	type	int
+00093:0023	"a"	const "a"	string
+00093:0028	{…}	value	[]int
+00093:0029	1	const 1	int
+00093:0032	2	const 2	int
+00094:0006	map[string]map[string]int	type	map[string]map[string]int
+00094:0006	map[string]map[string]int{…}	value	map[string]map[string]int
+00094:0010	string	type	string
+00094:0017	map[string]int	type	map[string]int
+00094:0021	string	type	string
+00094:0028	int	type	int
+00094:0032	"a"	const "a"	string
+00094:0037	{…}	value	map[string]int
+00094:0038	"b"	const "b"	string
+00094:0043	1	const 1	int
+00097:0006	[dynamic]int	type	[dynamic]int
+00097:0006	[dynamic]int{…}	value	[dynamic]int
+00097:0015	int	type	int
+00097:0019	1	const 1	int
+00097:0022	2	const 2	int
+00097:0025	3	const 3	int
+00098:0006	[dynamic]int	type	[dynamic]int
+00098:0006	[dynamic]int{…}	value	[dynamic]int
+00098:0015	int	type	int
+00099:0006	[dynamic]Point	type	[dynamic]main.Point
+00099:0006	[dynamic]Point{…}	value	[dynamic]main.Point
+00099:0015	Point	type	main.Point
+00099:0021	{…}	value	main.Point
+00099:0022	1	const 1	int
+00099:0025	2	const 2	int
+00099:0029	{…}	value	main.Point
+00100:0006	[dynamic]int	type	[dynamic]int
+00100:0006	[dynamic]int{…}	value	[dynamic]int
+00100:0015	int	type	int
+00100:0019	5	const 5	int
+00100:0022	1	const 1	int
+00100:0025	2	const 2	int
+00101:0006	[dynamic]int	type	[dynamic]int
+00101:0006	[dynamic]int{…}	value	[dynamic]int
+00101:0015	int	type	int
+00101:0019	"a"	const "a"	untyped string
+00102:0006	[dynamic]int	type	[dynamic]int
+00102:0006	[dynamic]int{…}	value	[dynamic]int
+00102:0015	int	type	int
+00102:0019	1	const 1	int
+00102:0022	1	const 1	int
+00102:0025	1	const 1	int
+00102:0028	2	const 2	int
+defs
+00006:0009	main	-
+00008:0006	Point	type Point	main.Point
+00008:0020	X	field X	int
+00008:0023	Y	field Y	int
+00010:0006	Bag	type Bag	main.Bag
+00010:0018	Items	field Items	[]int
+00012:0006	two	function two	func() (int, int)
+00013:0006	get	function get	func() map[string]int
+00016:0005	bad1	variable bad1	map[[]int]string
+00017:0005	bad2	variable bad2	map[main.Bag]int
+00018:0005	bad3	variable bad3	map[func()]int
+00019:0005	bad4	variable bad4	map[map[string]int]int
+00020:0005	bad5	variable bad5	map[[dynamic]int]int
+00021:0005	good1	variable good1	map[any]int
+00022:0005	good2	variable good2	map[[2]main.Point]int
+00023:0005	good3	variable good3	map[*main.Bag]main.Bag
+00025:0006	index	function index	func(m map[string]int, p map[main.Point]string, n int, s []int)
+00025:0012	m	variable m	map[string]int
+00025:0030	p	variable p	map[main.Point]string
+00025:0050	n	variable n	int
+00025:0057	s	variable s	[]int
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00030:0002	_	-
+00031:0002	_	-
+00032:0002	_	-
+00041:0002	_	-
+00042:0006	pm	variable pm	map[string]main.Point
+00045:0002	_	-
+00047:0002	_	-
+00051:0002	v	variable v	int
+00051:0005	ok	variable ok	bool
+00052:0006	w	variable w	int
+00052:0009	ok2	variable ok2	bool
+00055:0002	x	variable x	invalid type
+00055:0005	y	variable y	invalid type
+00057:0006	z	variable z	string
+00060:0002	_	-
+00060:0005	_	-
+00060:0008	_	-
+00060:0011	_	-
+00060:0014	_	-
+00060:0017	_	-
+00060:0020	_	-
+00063:0002	_	-
+00064:0002	_	-
+00066:0006	q	variable q	map[string]string
+00067:0002	_	-
+00070:0006	literals	function literals	func(n int)
+00070:0015	n	variable n	int
+00071:0002	_	-
+00072:0002	_	-
+00073:0002	_	-
+00078:0002	_	-
+00079:0002	_	-
+00080:0002	_	-
+00081:0002	_	-
+00082:0002	_	-
+00085:0002	_	-
+00086:0002	_	-
+00087:0002	_	-
+00088:0002	_	-
+00091:0002	_	-
+00092:0002	_	-
+00093:0002	_	-
+00094:0002	_	-
+00097:0002	_	-
+00098:0002	_	-
+00099:0002	_	-
+00100:0002	_	-
+00101:0002	_	-
+00102:0002	_	-
+uses
+00008:0025	int	type int	-
+00010:0026	int	type int	-
+00012:0013	int	type int	-
+00012:0018	int	type int	-
+00013:0016	string	type string	-
+00013:0023	int	type int	-
+00013:0036	nil	nil	-
+00016:0016	int	type int	-
+00016:0020	string	type string	-
+00017:0014	Bag	type Bag	00010:0006
+00017:0018	int	type int	-
+00018:0021	int	type int	-
+00019:0018	string	type string	-
+00019:0025	int	type int	-
+00019:0029	int	type int	-
+00020:0023	int	type int	-
+00020:0027	int	type int	-
+00021:0015	any	type any	-
+00021:0019	int	type int	-
+00022:0018	Point	type Point	00008:0006
+00022:0024	int	type int	-
+00023:0016	Bag	type Bag	00010:0006
+00023:0020	Bag	type Bag	00010:0006
+00025:0018	string	type string	-
+00025:0025	int	type int	-
+00025:0036	Point	type Point	00008:0006
+00025:0042	string	type string	-
+00025:0052	int	type int	-
+00025:0061	int	type int	-
+00027:0006	m	variable m	00025:0012
+00028:0006	m	variable m	00025:0012
+00029:0006	m	variable m	00025:0012
+00029:0008	n	variable n	00025:0050
+00030:0006	m	variable m	00025:0012
+00031:0006	p	variable p	00025:0030
+00031:0008	Point	type Point	00008:0006
+00032:0006	p	variable p	00025:0030
+00035:0002	m	variable m	00025:0012
+00036:0002	m	variable m	00025:0012
+00037:0002	m	variable m	00025:0012
+00038:0002	m	variable m	00025:0012
+00039:0002	m	variable m	00025:0012
+00040:0002	m	variable m	00025:0012
+00041:0007	m	variable m	00025:0012
+00042:0013	string	type string	-
+00042:0020	Point	type Point	00008:0006
+00043:0002	pm	variable pm	00042:0006
+00043:0010	X	field X	00008:0020
+00044:0002	pm	variable pm	00042:0006
+00044:0012	Point	type Point	00008:0006
+00045:0006	pm	variable pm	00042:0006
+00045:0014	X	field X	00008:0020
+00046:0002	get	function get	00013:0006
+00047:0006	get	function get	00013:0006
+00051:0011	m	variable m	00025:0012
+00052:0015	m	variable m	00025:0012
+00053:0002	v	variable v	00051:0002
+00053:0005	ok	variable ok	00051:0005
+00053:0010	m	variable m	00025:0012
+00054:0002	v	variable v	00051:0002
+00054:0005	ok	variable ok	00051:0005
+00054:0009	n	variable n	00025:0050
+00054:0013	m	variable m	00025:0012
+00055:0010	s	variable s	00025:0057
+00056:0002	x	variable x	00055:0002
+00056:0005	y	variable y	00055:0005
+00056:0009	s	variable s	00025:0057
+00057:0008	string	type string	-
+00058:0002	z	variable z	00057:0006
+00058:0005	ok	variable ok	00051:0005
+00058:0010	m	variable m	00025:0012
+00059:0002	v	variable v	00051:0002
+00059:0005	z	variable z	00057:0006
+00059:0009	m	variable m	00025:0012
+00060:0024	v	variable v	00051:0002
+00060:0027	ok	variable ok	00051:0005
+00060:0031	w	variable w	00052:0006
+00060:0034	ok2	variable ok2	00052:0009
+00060:0039	x	variable x	00055:0002
+00060:0042	y	variable y	00055:0005
+00060:0045	z	variable z	00057:0006
+00063:0006	m	variable m	00025:0012
+00063:0011	nil	nil	-
+00064:0006	m	variable m	00025:0012
+00064:0011	m	variable m	00025:0012
+00065:0002	m	variable m	00025:0012
+00065:0006	nil	nil	-
+00066:0012	string	type string	-
+00066:0019	string	type string	-
+00066:0028	m	variable m	00025:0012
+00067:0006	q	variable q	00066:0006
+00070:0017	int	type int	-
+00071:0010	string	type string	-
+00071:0017	int	type int	-
+00072:0010	string	type string	-
+00072:0017	int	type int	-
+00073:0010	string	type string	-
+00073:0017	int	type int	-
+00078:0010	string	type string	-
+00078:0017	int	type int	-
+00079:0010	int	type int	-
+00079:0014	string	type string	-
+00080:0010	float64	type float64	-
+00080:0018	int	type int	-
+00081:0010	any	type any	-
+00081:0014	int	type int	-
+00082:0010	any	type any	-
+00082:0014	int	type int	-
+00082:0040	int8	type int8	-
+00085:0010	string	type string	-
+00085:0017	int	type int	-
+00086:0010	string	type string	-
+00086:0017	int	type int	-
+00087:0010	string	type string	-
+00087:0017	int	type int	-
+00088:0010	string	type string	-
+00088:0017	int	type int	-
+00088:0021	n	variable n	00070:0015
+00091:0010	Point	type Point	00008:0006
+00091:0016	string	type string	-
+00091:0037	X	field X	00008:0020
+00092:0010	string	type string	-
+00092:0017	Point	type Point	00008:0006
+00093:0010	string	type string	-
+00093:0019	int	type int	-
+00094:0010	string	type string	-
+00094:0021	string	type string	-
+00094:0028	int	type int	-
+00097:0015	int	type int	-
+00098:0015	int	type int	-
+00099:0015	Point	type Point	00008:0006
+00100:0015	int	type int	-
+00101:0015	int	type int	-
+00102:0015	int	type int	-
+selections
+00043:0002	pm["a"].X	field	X	main.Point	0	[0]	false	-
+00045:0006	pm["a"].X	field	X	main.Point	0	[0]	false	-
+routes
+slicelits
+00093:0028	{…}	[2]int
+00097:0006	[dynamic]int{…}	[3]int
+00098:0006	[dynamic]int{…}	[0]int
+00099:0006	[dynamic]Point{…}	[2]main.Point
+00100:0006	[dynamic]int{…}	[7]int
+00101:0006	[dynamic]int{…}	[1]int
+00102:0006	[dynamic]int{…}	[2]int
+implicits
+captures
+---
+testdata/reduced/errors-5.4-maps.vare:16:14: invalid map key type []int
+testdata/reduced/errors-5.4-maps.vare:17:14: invalid map key type Bag
+testdata/reduced/errors-5.4-maps.vare:18:14: invalid map key type func()
+testdata/reduced/errors-5.4-maps.vare:19:14: invalid map key type map[string]int
+testdata/reduced/errors-5.4-maps.vare:20:14: invalid map key type [dynamic]int
+testdata/reduced/errors-5.4-maps.vare:28:8: cannot use 1 (untyped int constant) as string value in map index
+testdata/reduced/errors-5.4-maps.vare:29:8: cannot use n (variable of type int) as string value in map index
+testdata/reduced/errors-5.4-maps.vare:30:13: invalid operation: more than one index
+testdata/reduced/errors-5.4-maps.vare:32:8: cannot use 1 (untyped int constant) as Point value in map index
+testdata/reduced/errors-5.4-maps.vare:38:11: cannot use "x" (untyped string constant) as int value in assignment
+testdata/reduced/errors-5.4-maps.vare:39:4: cannot use 1 (untyped int constant) as string value in map index
+testdata/reduced/errors-5.4-maps.vare:40:2: invalid operation: m["a"] += "x" (mismatched types int and untyped string)
+testdata/reduced/errors-5.4-maps.vare:41:7: invalid operation: cannot take address of m["a"] (value of type int)
+testdata/reduced/errors-5.4-maps.vare:43:2: cannot assign to pm["a"].X (neither addressable nor a map index expression)
+testdata/reduced/errors-5.4-maps.vare:54:13: assignment mismatch: 3 variables but 1 value
+testdata/reduced/errors-5.4-maps.vare:55:10: assignment mismatch: 2 variables but 1 value
+testdata/reduced/errors-5.4-maps.vare:56:9: assignment mismatch: 2 variables but 1 value
+testdata/reduced/errors-5.4-maps.vare:58:10: cannot use m["a"] (value of type int) as string value in assignment
+testdata/reduced/errors-5.4-maps.vare:59:9: cannot use m["a"] (untyped bool value) as string value in assignment
+testdata/reduced/errors-5.4-maps.vare:64:6: invalid operation: m == m (map can only be compared to nil)
+testdata/reduced/errors-5.4-maps.vare:66:28: cannot use m (variable of type map[string]int) as map[string]string value in variable declaration
+testdata/reduced/errors-5.4-maps.vare:78:29: duplicate key "a" in map literal
+testdata/reduced/errors-5.4-maps.vare:79:37: duplicate key 1 in map literal
+testdata/reduced/errors-5.4-maps.vare:80:28: duplicate key 1.0 in map literal
+testdata/reduced/errors-5.4-maps.vare:81:24: duplicate key 1 in map literal
+testdata/reduced/errors-5.4-maps.vare:85:21: missing key in map literal
+testdata/reduced/errors-5.4-maps.vare:86:21: cannot use 1 (untyped int constant) as string value in map literal
+testdata/reduced/errors-5.4-maps.vare:87:26: cannot use "b" (untyped string constant) as int value in map literal
+testdata/reduced/errors-5.4-maps.vare:88:21: cannot use n (variable of type int) as string value in map literal
+testdata/reduced/errors-5.4-maps.vare:101:19: cannot use "a" (untyped string constant) as int value in array or slice literal
+testdata/reduced/errors-5.4-maps.vare:102:25: duplicate index 1 in array or slice literal
+exit 1

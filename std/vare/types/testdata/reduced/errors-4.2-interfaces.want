@@ -1,0 +1,130 @@
+package p 18 names
+A	type A	p.A = interface{M() int}
+B	type B	p.B = interface{M() string}
+Blank	type Blank	p.Blank = any
+File	type File	p.File = struct{}
+Line	type Line	p.Line = struct{}
+Loud	type Loud	p.Loud = struct{}
+Namer	type Namer	p.Namer = interface{Name() string}
+Node	type Node	p.Node = interface{Next() p.Node}
+Odd	type Odd	p.Odd = struct{}
+Quiet	type Quiet	p.Quiet = interface{Read(n int) int}
+Reader	type Reader	p.Reader = interface{Read(n int) int cant}
+Rect	type Rect	p.Rect = struct{w int; h int}
+Shape	type Shape	p.Shape = interface{Area() int; Name() string}
+Square	type Square	p.Square = struct{side int}
+Twice	type Twice	p.Twice = interface{M()}
+returnsNumber	function returnsNumber	func() any
+takes	function takes	func(s p.Shape)
+two	function two	func() (p.Rect, int)
+recorded: 35 defs, 17 uses, 45 types, 14 scopes, 0 initializers
+types
+00006:0012	interface{Area() int; Name() string}	type	interface{Area() int; Name() string}
+00007:0006	func() int	type	func() int
+00007:0009	int	type	int
+00008:0006	func() string	type	func() string
+00008:0009	string	type	string
+00011:0012	interface{Name() string}	type	interface{Name() string}
+00012:0006	func() string	type	func() string
+00012:0009	string	type	string
+00015:0013	interface{Read(n int) int cant}	type	interface{Read(n int) int cant}
+00016:0006	func(n int) int cant	type	func(n int) int cant
+00016:0009	int	type	int
+00016:0014	int	type	int
+00019:0011	struct{w, h int}	type	struct{w int; h int}
+00019:0024	int	type	int
+00021:0013	struct{side int}	type	struct{side int}
+00021:0026	int	type	int
+00023:0011	struct{}	type	struct{}
+00025:0010	struct{}	type	struct{}
+00027:0011	struct{}	type	struct{}
+00029:0012	interface{Read(n int) int}	type	interface{Read(n int) int}
+00030:0006	func(n int) int	type	func(n int) int
+00030:0009	int	type	int
+00030:0014	int	type	int
+00033:0011	struct{}	type	struct{}
+00037:0012	interface{M(); M()}	type	interface{M()}
+00038:0003	func()	type	func()
+00039:0003	func()	type	func()
+00042:0012	interface{_()}	type	any
+00046:0008	interface{M() int}	type	interface{M() int}
+00047:0003	func() int	type	func() int
+00047:0006	int	type	int
+00050:0008	interface{M() string}	type	interface{M() string}
+00051:0003	func() string	type	func() string
+00051:0006	string	type	string
+00055:0011	interface{Next() Node}	type	interface{Next() p.Node}
+00056:0006	func() Node	type	func() p.Node
+00056:0009	Node	type	p.Node
+00059:0014	Shape	type	p.Shape
+00061:0022	any	type	any
+00062:0009	5	const 5	int
+00065:0013	Rect	type	p.Rect
+00065:0019	int	type	int
+00065:0033	Rect	type	p.Rect
+00065:0033	Rect{…}	value	p.Rect
+00065:0041	0	const 0	int
+defs
+00004:0009	p	-
+00006:0006	Shape	type Shape	p.Shape
+00007:0002	Area	function Area	func() int
+00008:0002	Name	function Name	func() string
+00011:0006	Namer	type Namer	p.Namer
+00012:0002	Name	function Name	func() string
+00015:0006	Reader	type Reader	p.Reader
+00016:0002	Read	function Read	func(n int) int cant
+00016:0007	n	variable n	int
+00019:0006	Rect	type Rect	p.Rect
+00019:0019	w	field w	int
+00019:0022	h	field h	int
+00021:0006	Square	type Square	p.Square
+00021:0021	side	field side	int
+00023:0006	Line	type Line	p.Line
+00025:0006	Odd	type Odd	p.Odd
+00027:0006	File	type File	p.File
+00029:0006	Quiet	type Quiet	p.Quiet
+00030:0002	Read	function Read	func(n int) int
+00030:0007	n	variable n	int
+00033:0006	Loud	type Loud	p.Loud
+00037:0006	Twice	type Twice	p.Twice
+00038:0002	M	function M	func()
+00039:0002	M	function M	func()
+00042:0006	Blank	type Blank	p.Blank
+00046:0006	A	type A	p.A
+00047:0002	M	function M	func() int
+00050:0006	B	type B	p.B
+00051:0002	M	function M	func() string
+00055:0006	Node	type Node	p.Node
+00056:0002	Next	function Next	func() p.Node
+00059:0006	takes	function takes	func(s p.Shape)
+00059:0012	s	variable s	p.Shape
+00061:0006	returnsNumber	function returnsNumber	func() any
+00065:0006	two	function two	func() (p.Rect, int)
+uses
+00007:0009	int	type int	-
+00008:0009	string	type string	-
+00012:0009	string	type string	-
+00016:0009	int	type int	-
+00016:0014	int	type int	-
+00019:0024	int	type int	-
+00021:0026	int	type int	-
+00030:0009	int	type int	-
+00030:0014	int	type int	-
+00047:0006	int	type int	-
+00051:0006	string	type string	-
+00056:0009	Node	type Node	00055:0006
+00059:0014	Shape	type Shape	00006:0006
+00061:0022	any	type any	-
+00065:0013	Rect	type Rect	00019:0006
+00065:0019	int	type int	-
+00065:0033	Rect	type Rect	00019:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-4.2-interfaces.vare:39:2: duplicate method M
+testdata/reduced/errors-4.2-interfaces.vare:43:2: methods must have a unique non-blank name
+testdata/reduced/errors-4.2-interfaces.vare:62:9: cannot return 5 as any: an interface holds a copy of such a value in a variable of this function, which is gone after the return (SPEC §5.1); return a pointer, or a value that is an interface already
+exit 1

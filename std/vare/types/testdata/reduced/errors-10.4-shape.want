@@ -1,0 +1,198 @@
+package main 9 names
+Point	type Point	main.Point = struct{X int; Y int}
+called	function called	func()
+field	variable field	invalid type
+fields	function fields	func(v any) int
+main	function main	func()
+reflected	function reflected	func(t *invalid type)
+shape	variable shape	*invalid type
+via	variable via	invalid type
+words	function words	func(v any, m map[string]int)
+recorded: 44 defs, 41 uses, 56 types, 6 scopes, 0 initializers
+types
+00008:0012	struct{X, Y int}	type	struct{X int; Y int}
+00008:0025	int	type	int
+00010:0015	any	type	any
+00010:0020	int	type	int
+00011:0022	v	var	any
+00012:0009	len	builtin	invalid type
+00015:0011	*runtime.Shape	type	*invalid type
+00015:0012	runtime.Shape	type	invalid type
+00017:0011	runtime.ShapeField	type	invalid type
+00019:0009	runtime.ShapeVia	type	invalid type
+00021:0014	any	type	any
+00021:0021	map[string]int	type	map[string]int
+00021:0025	string	type	string
+00021:0032	int	type	int
+00022:0021	v	var	any
+00023:0040	&v	value	*any
+00023:0041	v	var	any
+00024:0009	runtime.MapIter	type	invalid type
+00025:0036	&m	value	*map[string]int
+00025:0037	m	var	map[string]int
+00027:0021	nil	nil	untyped nil
+00027:0026	nil	nil	untyped nil
+00027:0031	nil	nil	untyped nil
+00028:0020	nil	nil	untyped nil
+00028:0025	nil	nil	untyped nil
+00028:0030	nil	nil	untyped nil
+00029:0019	nil	nil	untyped nil
+00029:0024	nil	nil	untyped nil
+00030:0028	nil	nil	untyped nil
+00030:0033	nil	nil	untyped nil
+00035:0018	*runtime.Type	type	*invalid type
+00035:0019	runtime.Type	type	invalid type
+00036:0021	t	var	*invalid type
+00037:0008	runtime.ReflMethod	type	invalid type
+00038:0020	t	var	*invalid type
+00040:0020	t	var	*invalid type
+00041:0008	*runtime.Refl	type	*invalid type
+00041:0009	runtime.Refl	type	invalid type
+00042:0008	runtime.ReflField	type	invalid type
+00043:0008	*runtime.ReflFunc	type	*invalid type
+00043:0009	runtime.ReflFunc	type	invalid type
+00044:0020	t	var	*invalid type
+00044:0023	nil	nil	untyped nil
+00045:0021	t	var	*invalid type
+00045:0024	t	var	*invalid type
+00048:0012	r	var	*invalid type
+00048:0018	g	var	*invalid type
+00053:0009	runtime.CallFrame	type	invalid type
+00063:0008	runtime.Type	type	invalid type
+00064:0002	println	builtin	invalid type
+00064:0002	println(t.Name, runtime.NumArgs() >= 0, fields(Point{…}))	void	()
+00064:0039	0	const 0	untyped int
+00064:0042	fields	value	func(v any) int
+00064:0042	fields(Point{…})	value	int
+00064:0049	Point	type	main.Point
+00064:0049	Point{…}	value	main.Point
+defs
+00006:0009	main	-
+00008:0006	Point	type Point	main.Point
+00008:0020	X	field X	int
+00008:0023	Y	field Y	int
+00010:0006	fields	function fields	func(v any) int
+00010:0013	v	variable v	any
+00011:0002	t	variable t	invalid type
+00015:0005	shape	variable shape	*invalid type
+00017:0005	field	variable field	invalid type
+00019:0005	via	variable via	invalid type
+00021:0006	words	function words	func(v any, m map[string]int)
+00021:0012	v	variable v	any
+00021:0019	m	variable m	map[string]int
+00022:0002	_	-
+00024:0006	it	variable it	invalid type
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00031:0002	_	-
+00035:0006	reflected	function reflected	func(t *invalid type)
+00035:0016	t	variable t	*invalid type
+00036:0002	_	-
+00037:0006	m	variable m	invalid type
+00038:0002	_	-
+00039:0002	_	-
+00040:0002	_	-
+00041:0006	r	variable r	*invalid type
+00042:0006	f	variable f	invalid type
+00043:0006	g	variable g	*invalid type
+00044:0002	_	-
+00045:0002	_	-
+00046:0002	_	-
+00047:0002	_	-
+00048:0002	_	-
+00048:0005	_	-
+00048:0008	_	-
+00052:0006	called	function called	func()
+00053:0006	fr	variable fr	invalid type
+00055:0002	_	-
+00056:0002	_	-
+00057:0002	_	-
+00058:0002	_	-
+00061:0006	main	function main	func()
+00063:0006	t	variable t	invalid type
+uses
+00008:0025	int	type int	-
+00010:0015	any	type any	-
+00010:0020	int	type int	-
+00011:0022	v	variable v	00010:0013
+00012:0009	len	builtin len	-
+00012:0013	t	variable t	00011:0002
+00021:0014	any	type any	-
+00021:0025	string	type string	-
+00021:0032	int	type int	-
+00022:0021	v	variable v	00021:0012
+00023:0041	v	variable v	00021:0012
+00025:0037	m	variable m	00021:0019
+00027:0021	nil	nil	-
+00027:0026	nil	nil	-
+00027:0031	nil	nil	-
+00028:0020	nil	nil	-
+00028:0025	nil	nil	-
+00028:0030	nil	nil	-
+00029:0019	nil	nil	-
+00029:0024	nil	nil	-
+00030:0028	nil	nil	-
+00030:0033	nil	nil	-
+00030:0039	it	variable it	00024:0006
+00031:0006	it	variable it	00024:0006
+00036:0021	t	variable t	00035:0016
+00038:0020	t	variable t	00035:0016
+00039:0026	m	variable m	00037:0006
+00040:0020	t	variable t	00035:0016
+00044:0020	t	variable t	00035:0016
+00044:0023	nil	nil	-
+00045:0021	t	variable t	00035:0016
+00045:0024	t	variable t	00035:0016
+00048:0012	r	variable r	00041:0006
+00048:0015	f	variable f	00042:0006
+00048:0018	g	variable g	00043:0006
+00054:0020	fr	variable fr	00053:0006
+00055:0025	fr	variable fr	00053:0006
+00064:0002	println	builtin println	-
+00064:0010	t	variable t	00063:0006
+00064:0042	fields	function fields	00010:0006
+00064:0049	Point	type Point	00008:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-10.4-shape.vare:11:7: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:15:12: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:17:11: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:19:9: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:22:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:23:9: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:23:25: undefined: unsafe
+testdata/reduced/errors-10.4-shape.vare:24:9: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:25:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:25:21: undefined: unsafe
+testdata/reduced/errors-10.4-shape.vare:26:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:27:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:28:2: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:29:2: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:30:9: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:35:19: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:36:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:37:8: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:38:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:39:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:40:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:41:9: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:42:8: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:43:9: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:44:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:45:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:46:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:47:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:53:9: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:54:2: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:55:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:56:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:57:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:58:6: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:63:8: undefined: runtime
+testdata/reduced/errors-10.4-shape.vare:64:18: undefined: runtime
+exit 1

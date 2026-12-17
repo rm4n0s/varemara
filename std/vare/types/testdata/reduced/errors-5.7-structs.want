@@ -1,0 +1,963 @@
+package main 22 names
+Bytes	type Bytes	main.Bytes = struct{a byte; b byte}
+Entry	type Entry	main.Entry = struct{kind byte; offset int64; tail [3]int32; raw [4]byte; list [dynamic]int; table map[string]int; pair main.Pair; in main.Bytes}
+Extra	type Extra	main.Extra = struct{a byte}
+Fine	type Fine	main.Fine = struct{name string; p *int; any any; inner struct{a float64; b float64}; arr [2]main.Pair}
+Funcs	type Funcs	main.Funcs = struct{f func()}
+Holder	type Holder	main.Holder = struct{n int; entry main.Entry}
+Maps	type Maps	main.Maps = struct{m map[string]int}
+Number	type Number	main.Number = int
+Pair	type Pair	main.Pair = struct{a byte; b int32}
+Rec	type Rec	main.Rec = invalid type
+Slices	type Slices	main.Slices = struct{name string; list []int}
+T1	type T1	main.T1 = struct{X int `json:"x"`}
+T2	type T2	main.T2 = struct{X int `json:"y"`}
+addresses	function addresses	func(e *main.Entry, h *main.Holder)
+bump	function bump	func(p *int64)
+compare	function compare	func()
+counter	variable counter	int
+limit	constant limit	untyped int
+literals	function literals	func() *main.Slices
+main	function main	func()
+marked	function marked	func()
+tags	function tags	func()
+recorded: 106 defs, 289 uses, 427 types, 11 scopes, 0 initializers
+types
+00010:0012	struct{kind byte; offset int64; tail [3]int32; raw [4]byte; list [dynamic]int; table map[string]int; pair Pair; in Bytes}	type	struct{kind byte; offset int64; tail [3]int32; raw [4]byte; list [dynamic]int; table map[string]int; pair main.Pair; in main.Bytes}
+00011:0009	byte	type	byte
+00012:0009	int64	type	int64
+00013:0009	[3]int32	type	[3]int32
+00013:0010	3	const 3	untyped int
+00013:0012	int32	type	int32
+00014:0009	[4]byte	type	[4]byte
+00014:0010	4	const 4	untyped int
+00014:0012	byte	type	byte
+00015:0009	[dynamic]int	type	[dynamic]int
+00015:0018	int	type	int
+00016:0009	map[string]int	type	map[string]int
+00016:0013	string	type	string
+00016:0020	int	type	int
+00017:0009	Pair	type	main.Pair
+00018:0009	Bytes	type	main.Bytes
+00021:0011	struct{a byte; b int32}	type	struct{a byte; b int32}
+00022:0004	byte	type	byte
+00023:0004	int32	type	int32
+00027:0012	struct{a, b byte}	type	struct{a byte; b byte}
+00027:0025	byte	type	byte
+00032:0013	int	type	int
+00038:0013	int	type	int
+00041:0015	4	const 4	untyped int
+00044:0012	struct{a byte}	type	struct{a byte}
+00044:0022	byte	type	byte
+00046:0013	struct{n int; entry Entry}	type	struct{n int; entry main.Entry}
+00047:0008	int	type	int
+00048:0008	Entry	type	main.Entry
+00051:0013	*int64	type	*int64
+00051:0014	int64	type	int64
+00055:0018	*Entry	type	*main.Entry
+00055:0019	Entry	type	main.Entry
+00055:0028	*Holder	type	*main.Holder
+00055:0029	Holder	type	main.Holder
+00056:0012	Entry	type	main.Entry
+00057:0008	local	var	main.Entry
+00057:0008	local.offset	var	int64
+00058:0008	e	var	*main.Entry
+00058:0008	e.offset	var	int64
+00059:0008	h	var	*main.Holder
+00059:0008	h.entry	var	main.Entry
+00059:0008	h.entry.offset	var	int64
+00060:0008	local	var	main.Entry
+00060:0008	local.tail	var	[3]int32
+00061:0008	local	var	main.Entry
+00061:0008	local.tail	var	[3]int32
+00061:0008	local.tail[1]	var	int32
+00061:0019	1	const 1	int
+00062:0008	local	var	main.Entry
+00062:0008	local.pair	var	main.Pair
+00063:0008	local	var	main.Entry
+00063:0008	local.pair	var	main.Pair
+00063:0008	local.pair.b	var	int32
+00064:0023	local	var	main.Entry
+00064:0023	local.offset	var	int64
+00065:0002	bump	value	func(p *int64)
+00065:0002	bump(&local.offset)	void	()
+00065:0008	local	var	main.Entry
+00065:0008	local.offset	var	int64
+00066:0002	local	var	main.Entry
+00066:0002	local.pair	var	main.Pair
+00066:0017	1	const 1	untyped int
+00067:0009	local	var	main.Entry
+00067:0009	local.pair	var	main.Pair
+00068:0010	local	var	main.Entry
+00068:0010	local.tail	var	[3]int32
+00069:0010	e	var	*main.Entry
+00069:0010	e.tail	var	[3]int32
+00069:0017	1	const 1	untyped int
+00069:0019	2	const 2	untyped int
+00070:0002	local	var	main.Entry
+00070:0002	local.list	var	[dynamic]int
+00070:0015	append	builtin	invalid type
+00070:0022	local	var	main.Entry
+00070:0022	local.list	var	[dynamic]int
+00070:0034	1	const 1	untyped int
+00071:0002	e	var	*main.Entry
+00071:0002	e.list	var	[dynamic]int
+00071:0011	append	builtin	invalid type
+00071:0018	e	var	*main.Entry
+00071:0018	e.list	var	[dynamic]int
+00071:0026	1	const 1	untyped int
+00072:0002	local	var	main.Entry
+00072:0002	local.table	var	map[string]int
+00072:0002	local.table["a"]	value	int
+00072:0014	"a"	const "a"	string
+00072:0021	1	const 1	untyped int
+00073:0002	1	const 1	int
+00073:0002	local	var	main.Entry
+00073:0002	local.table	var	map[string]int
+00073:0002	local.table["a"]	value	int
+00073:0014	"a"	const "a"	string
+00074:0002	h	var	*main.Holder
+00074:0002	h.entry	var	main.Entry
+00074:0002	h.entry.table	var	map[string]int
+00074:0002	h.entry.table["b"]	value	int
+00074:0016	"b"	const "b"	string
+00074:0024	2	const 2	int
+00075:0002	free	builtin	invalid type
+00075:0007	local	var	main.Entry
+00075:0007	local.list	var	[dynamic]int
+00076:0002	free	builtin	invalid type
+00076:0007	e	var	*main.Entry
+00076:0007	e.table	var	map[string]int
+00077:0008	free	builtin	invalid type
+00077:0013	local	var	main.Entry
+00077:0013	local.list	var	[dynamic]int
+00078:0002	println	builtin	invalid type
+00078:0002	println(p, q, r, s, t, u, v, w, set, view, part)	void	()
+00081:0007	&local.pair.a	value	*byte
+00081:0008	local	var	main.Entry
+00081:0008	local.pair	var	main.Pair
+00081:0008	local.pair.a	var	byte
+00082:0007	&local.raw	value	*[4]byte
+00082:0008	local	var	main.Entry
+00082:0008	local.raw	var	[4]byte
+00083:0007	&local.kind	value	*byte
+00083:0008	local	var	main.Entry
+00083:0008	local.kind	var	byte
+00084:0011	local	var	main.Entry
+00084:0011	local.raw	var	[4]byte
+00084:0011	local.raw[:]	value	[]byte
+00085:0002	local	var	main.Entry
+00085:0002	local.in	var	main.Bytes
+00086:0010	local	var	main.Entry
+00086:0010	local.in	var	main.Bytes
+00087:0008	&local.in	value	*main.Bytes
+00087:0009	local	var	main.Entry
+00087:0009	local.in	var	main.Bytes
+00090:0011	&local	value	*main.Entry
+00090:0012	local	var	main.Entry
+00091:0011	&h.entry	value	*main.Entry
+00091:0012	h	var	*main.Holder
+00091:0012	h.entry	var	main.Entry
+00092:0009	local	var	main.Entry
+00092:0009	local.pair	var	main.Pair
+00093:0007	local	var	main.Entry
+00093:0007	local.pair	var	main.Pair
+00095:0002	local	var	main.Entry
+00095:0002	local.offset	var	int64
+00095:0018	1	const 1	int64
+00096:0002	1	const 1	int32
+00096:0002	local	var	main.Entry
+00096:0002	local.tail	var	[3]int32
+00096:0002	local.tail[2]	var	int32
+00096:0013	2	const 2	int
+00097:0002	local	var	main.Entry
+00097:0002	local.pair	var	main.Pair
+00097:0002	local.pair.b	var	int32
+00097:0017	4	const 4	int32
+00098:0010	local	var	main.Entry
+00098:0010	local.pair	var	main.Pair
+00099:0002	pair	var	main.Pair
+00099:0011	5	const 5	untyped int
+00100:0002	local	var	main.Entry
+00100:0002	local.pair	var	main.Pair
+00100:0015	pair	var	main.Pair
+00101:0010	local	var	main.Entry
+00101:0010	local.list	var	[dynamic]int
+00102:0002	list	var	[dynamic]int
+00102:0009	append	builtin	invalid type
+00102:0009	append(list, 1)	value	[dynamic]int
+00102:0016	list	var	[dynamic]int
+00102:0022	1	const 1	int
+00103:0002	local	var	main.Entry
+00103:0002	local.list	var	[dynamic]int
+00103:0015	list	var	[dynamic]int
+00104:0002	println	builtin	invalid type
+00104:0002	println(x, y, z, bytes, flip, in, whole, inner, get, n, len(local.table), local.table["a"])	void	()
+00104:0010	x	var	*byte
+00104:0013	y	var	*[4]byte
+00104:0016	z	var	*byte
+00104:0019	bytes	var	[]byte
+00104:0032	in	var	*main.Bytes
+00104:0036	whole	var	*main.Entry
+00104:0043	inner	var	*main.Entry
+00104:0058	len	builtin	invalid type
+00104:0058	len(local.table)	value	int
+00104:0062	local	var	main.Entry
+00104:0062	local.table	var	map[string]int
+00104:0076	local	var	main.Entry
+00104:0076	local.table	var	map[string]int
+00104:0076	local.table["a"]	value	int
+00104:0088	"a"	const "a"	string
+00107:0013	struct{name string; list []int}	type	struct{name string; list []int}
+00108:0007	string	type	string
+00109:0007	[]int	type	[]int
+00109:0009	int	type	int
+00112:0012	struct{f()}	type	struct{f func()}
+00112:0022	func()	type	func()
+00114:0011	struct{m map[string]int}	type	struct{m map[string]int}
+00114:0021	map[string]int	type	map[string]int
+00114:0025	string	type	string
+00114:0032	int	type	int
+00116:0011	struct{name string; p *int; any any; inner struct{a, b float64}; arr [2]Pair}	type	struct{name string; p *int; any any; inner struct{a float64; b float64}; arr [2]main.Pair}
+00117:0008	string	type	string
+00118:0008	*int	type	*int
+00118:0009	int	type	int
+00119:0008	any	type	any
+00120:0008	struct{a, b float64}	type	struct{a float64; b float64}
+00120:0021	float64	type	float64
+00121:0008	[2]Pair	type	[2]main.Pair
+00121:0009	2	const 2	untyped int
+00121:0011	Pair	type	main.Pair
+00126:0013	Slices	type	main.Slices
+00127:0013	Funcs	type	main.Funcs
+00128:0013	Maps	type	main.Maps
+00129:0015	Fine	type	main.Fine
+00130:0002	println	builtin	invalid type
+00130:0002	println(s1 == s2)	void	()
+00130:0010	s1	var	main.Slices
+00130:0016	s2	var	main.Slices
+00131:0002	println	builtin	invalid type
+00131:0002	println(f1 != f2)	void	()
+00131:0010	f1	var	main.Funcs
+00131:0016	f2	var	main.Funcs
+00132:0002	println	builtin	invalid type
+00132:0002	println(m1 == m2)	void	()
+00132:0010	m1	var	main.Maps
+00132:0016	m2	var	main.Maps
+00133:0002	println	builtin	invalid type
+00133:0002	println(ok1 == ok2, ok1 != ok2)	void	()
+00133:0010	ok1	var	main.Fine
+00133:0010	ok1 == ok2	value	bool
+00133:0017	ok2	var	main.Fine
+00133:0022	ok1	var	main.Fine
+00133:0022	ok1 != ok2	value	bool
+00133:0029	ok2	var	main.Fine
+00134:0010	[2]Slices	type	[2]main.Slices
+00134:0011	2	const 2	untyped int
+00134:0013	Slices	type	main.Slices
+00135:0002	println	builtin	invalid type
+00135:0002	println(arr == arr)	void	()
+00135:0010	arr	var	[2]main.Slices
+00135:0017	arr	var	[2]main.Slices
+00136:0010	make	builtin	invalid type
+00136:0010	make(map[Slices]int)	value	map[main.Slices]int
+00136:0015	map[Slices]int	type	map[main.Slices]int
+00136:0019	Slices	type	main.Slices
+00136:0026	int	type	int
+00137:0010	make	builtin	invalid type
+00137:0010	make(map[Fine]int)	value	map[main.Fine]int
+00137:0015	map[Fine]int	type	map[main.Fine]int
+00137:0019	Fine	type	main.Fine
+00137:0024	int	type	int
+00138:0002	println	builtin	invalid type
+00138:0002	println(ok1 == s1)	void	()
+00138:0010	ok1	var	main.Fine
+00138:0017	s1	var	main.Slices
+00139:0002	println	builtin	invalid type
+00139:0002	println(ok1 == nil)	void	()
+00139:0010	ok1	var	main.Fine
+00139:0017	nil	nil	untyped nil
+00140:0002	println	builtin	invalid type
+00140:0002	println(ok1 < ok2)	void	()
+00140:0010	ok1	var	main.Fine
+00140:0016	ok2	var	main.Fine
+00141:0002	println	builtin	invalid type
+00141:0002	println(len(keys), len(fine))	void	()
+00141:0010	len	builtin	invalid type
+00141:0010	len(keys)	value	int
+00141:0014	keys	var	map[main.Slices]int
+00141:0021	len	builtin	invalid type
+00141:0021	len(fine)	value	int
+00141:0025	fine	var	map[main.Fine]int
+00144:0009	struct{X int}	type	struct{X int `json:"x"`}
+00145:0004	int	type	int
+00148:0009	struct{X int}	type	struct{X int `json:"y"`}
+00149:0004	int	type	int
+00155:0009	T1	type	main.T1
+00156:0009	T2	type	main.T2
+00157:0012	struct{X int}	type	struct{X int}
+00157:0022	int	type	int
+00158:0013	struct{X int}	type	struct{X int `json:"x"`}
+00159:0005	int	type	int
+00161:0002	t1	var	main.T1
+00161:0007	t2	var	main.T2
+00162:0002	t1	var	main.T1
+00162:0007	plain	var	struct{X int}
+00163:0002	t1	var	main.T1
+00163:0007	tagged	var	struct{X int `json:"x"`}
+00164:0002	t1	var	main.T1
+00164:0007	T1	type	main.T1
+00164:0007	T1(t2)	value	main.T1
+00164:0010	t2	var	main.T2
+00165:0002	t1	var	main.T1
+00165:0007	T1	type	main.T1
+00165:0007	T1(plain)	value	main.T1
+00165:0010	plain	var	struct{X int}
+00166:0002	t2	var	main.T2
+00166:0007	T2	type	main.T2
+00166:0007	T2(tagged)	value	main.T2
+00166:0010	tagged	var	struct{X int `json:"x"`}
+00167:0008	(*T1)	type	*main.T1
+00167:0008	(*T1)(&t2)	value	*main.T1
+00167:0009	*T1	type	*main.T1
+00167:0010	T1	type	main.T1
+00167:0014	&t2	value	*main.T2
+00167:0015	t2	var	main.T2
+00168:0002	println	builtin	invalid type
+00168:0002	println(t1 == t2)	void	()
+00168:0010	t1	var	main.T1
+00168:0016	t2	var	main.T2
+00169:0002	println	builtin	invalid type
+00169:0002	println(t1 == tagged, t1 == T1(t2), p1.X)	void	()
+00169:0010	t1	var	main.T1
+00169:0010	t1 == tagged	value	bool
+00169:0016	tagged	var	struct{X int `json:"x"`}
+00169:0024	t1	var	main.T1
+00169:0024	t1 == T1(t2)	value	bool
+00169:0030	T1	type	main.T1
+00169:0030	T1(t2)	value	main.T1
+00169:0033	t2	var	main.T2
+00169:0038	p1	var	*main.T1
+00169:0038	p1.X	var	int
+00172:0010	struct{r Rec}	type	struct{r main.Rec}
+00173:0004	Rec	type	main.Rec
+00177:0017	*Slices	type	*main.Slices
+00177:0018	Slices	type	main.Slices
+00178:0007	Slices	type	main.Slices
+00178:0007	Slices{…}	value	main.Slices
+00178:0020	"a"	const "a"	string
+00178:0030	"b"	const "b"	untyped string
+00179:0007	Slices	type	main.Slices
+00179:0007	Slices{…}	value	main.Slices
+00179:0014	"a"	const "a"	string
+00180:0007	Slices	type	main.Slices
+00180:0007	Slices{…}	value	main.Slices
+00180:0014	"a"	const "a"	string
+00180:0019	nil	nil	untyped nil
+00180:0024	3	const 3	untyped int
+00181:0007	Slices	type	main.Slices
+00181:0007	Slices{…}	value	main.Slices
+00181:0020	"a"	const "a"	string
+00181:0031	"b"	const "b"	string
+00182:0007	Slices	type	main.Slices
+00182:0007	Slices{…}	value	main.Slices
+00182:0020	"a"	const "a"	string
+00182:0025	nil	nil	untyped nil
+00183:0007	struct{a int}	type	struct{a int}
+00183:0007	struct{a int}{…}	value	struct{a int}
+00183:0017	int	type	int
+00183:0026	1	const 1	untyped int
+00184:0007	[]Pair	type	[]main.Pair
+00184:0007	[]Pair{…}	value	[]main.Pair
+00184:0009	Pair	type	main.Pair
+00184:0014	{…}	value	main.Pair
+00184:0015	1	const 1	byte
+00184:0018	2	const 2	int32
+00184:0022	{…}	value	main.Pair
+00184:0026	1	const 1	byte
+00184:0032	2	const 2	untyped int
+00185:0007	[2]Pair	type	[2]main.Pair
+00185:0007	[2]Pair{…}	value	[2]main.Pair
+00185:0008	2	const 2	untyped int
+00185:0010	Pair	type	main.Pair
+00185:0015	{…}	value	main.Pair
+00185:0016	1	const 1	byte
+00185:0019	2	const 2	int32
+00185:0022	3	const 3	untyped int
+00185:0026	{…}	value	main.Pair
+00186:0002	println	builtin	invalid type
+00186:0002	println(len(p.name), len(q.name), len(r.name), len(s.name), len(t.name), u.a, len(v), w[0].a)	void	()
+00186:0010	len	builtin	invalid type
+00186:0010	len(p.name)	value	int
+00186:0014	p	var	main.Slices
+00186:0014	p.name	var	string
+00186:0023	len	builtin	invalid type
+00186:0023	len(q.name)	value	int
+00186:0027	q	var	main.Slices
+00186:0027	q.name	var	string
+00186:0036	len	builtin	invalid type
+00186:0036	len(r.name)	value	int
+00186:0040	r	var	main.Slices
+00186:0040	r.name	var	string
+00186:0049	len	builtin	invalid type
+00186:0049	len(s.name)	value	int
+00186:0053	s	var	main.Slices
+00186:0053	s.name	var	string
+00186:0062	len	builtin	invalid type
+00186:0062	len(t.name)	value	int
+00186:0066	t	var	main.Slices
+00186:0066	t.name	var	string
+00186:0075	u	var	struct{a int}
+00186:0075	u.a	var	int
+00186:0080	len	builtin	invalid type
+00186:0080	len(v)	value	int
+00186:0084	v	var	[]main.Pair
+00186:0088	w	var	[2]main.Pair
+00186:0088	w[0]	var	main.Pair
+00186:0088	w[0].a	var	byte
+00186:0090	0	const 0	int
+00187:0005	len	builtin	invalid type
+00187:0005	len(v)	value	int
+00187:0005	len(v) > 0	value	bool
+00187:0009	v	var	[]main.Pair
+00187:0014	0	const 0	int
+00188:0010	&p	value	*main.Slices
+00188:0011	p	var	main.Slices
+00190:0009	&Slices{…}	value	*main.Slices
+00190:0010	Slices	type	main.Slices
+00190:0010	Slices{…}	value	main.Slices
+00194:0002	marked	value	func()
+00194:0002	marked()	void	()
+00195:0002	counter	var	int
+00195:0012	limit	const 4	int
+00196:0002	compare	value	func()
+00196:0002	compare()	void	()
+00197:0002	tags	value	func()
+00197:0002	tags()	void	()
+00198:0002	addresses	value	func(e *main.Entry, h *main.Holder)
+00198:0002	addresses(nil, nil)	void	()
+00198:0012	nil	nil	untyped nil
+00198:0017	nil	nil	untyped nil
+00199:0002	println	builtin	invalid type
+00199:0002	println(literals() == nil, unsafe.Sizeof(Extra{…}), unsafe.Sizeof(Number(0)), unsafe.Sizeof(Rec{…}))	void	()
+00199:0010	literals	value	func() *main.Slices
+00199:0010	literals()	value	*main.Slices
+00199:0010	literals() == nil	value	bool
+00199:0024	nil	nil	untyped nil
+00199:0043	Extra	type	main.Extra
+00199:0043	Extra{…}	value	main.Extra
+00199:0067	Number	type	main.Number
+00199:0067	Number(0)	const 0	main.Number
+00199:0074	0	const 0	main.Number
+00199:0093	Rec	type	main.Rec
+defs
+00007:0009	main	-
+00010:0006	Entry	type Entry	main.Entry
+00011:0002	kind	field kind	byte
+00012:0002	offset	field offset	int64
+00013:0002	tail	field tail	[3]int32
+00014:0002	raw	field raw	[4]byte
+00015:0002	list	field list	[dynamic]int
+00016:0002	table	field table	map[string]int
+00017:0002	pair	field pair	main.Pair
+00018:0002	in	field in	main.Bytes
+00021:0006	Pair	type Pair	main.Pair
+00022:0002	a	field a	byte
+00023:0002	b	field b	int32
+00027:0006	Bytes	type Bytes	main.Bytes
+00027:0020	a	field a	byte
+00027:0023	b	field b	byte
+00032:0006	Number	type Number	main.Number
+00035:0006	marked	function marked	func()
+00038:0005	counter	variable counter	int
+00041:0007	limit	constant limit	untyped int
+00044:0006	Extra	type Extra	main.Extra
+00044:0020	a	field a	byte
+00046:0006	Holder	type Holder	main.Holder
+00047:0002	n	field n	int
+00048:0002	entry	field entry	main.Entry
+00051:0006	bump	function bump	func(p *int64)
+00051:0011	p	variable p	*int64
+00055:0006	addresses	function addresses	func(e *main.Entry, h *main.Holder)
+00055:0016	e	variable e	*main.Entry
+00055:0026	h	variable h	*main.Holder
+00056:0006	local	variable local	main.Entry
+00057:0002	p	variable p	invalid type
+00058:0002	q	variable q	invalid type
+00059:0002	r	variable r	invalid type
+00060:0002	s	variable s	invalid type
+00061:0002	t	variable t	invalid type
+00062:0002	u	variable u	invalid type
+00063:0002	v	variable v	invalid type
+00064:0002	w	variable w	invalid type
+00067:0002	set	variable set	invalid type
+00068:0002	view	variable view	invalid type
+00069:0002	part	variable part	invalid type
+00081:0002	x	variable x	*byte
+00082:0002	y	variable y	*[4]byte
+00083:0002	z	variable z	*byte
+00084:0002	bytes	variable bytes	[]byte
+00086:0002	flip	variable flip	invalid type
+00087:0002	in	variable in	*main.Bytes
+00090:0002	whole	variable whole	*main.Entry
+00091:0002	inner	variable inner	*main.Entry
+00092:0002	get	variable get	invalid type
+00093:0002	n	variable n	invalid type
+00098:0002	pair	variable pair	main.Pair
+00101:0002	list	variable list	[dynamic]int
+00107:0006	Slices	type Slices	main.Slices
+00108:0002	name	field name	string
+00109:0002	list	field list	[]int
+00112:0006	Funcs	type Funcs	main.Funcs
+00112:0020	f	field f	func()
+00114:0006	Maps	type Maps	main.Maps
+00114:0019	m	field m	map[string]int
+00116:0006	Fine	type Fine	main.Fine
+00117:0002	name	field name	string
+00118:0002	p	field p	*int
+00119:0002	any	field any	any
+00120:0002	inner	field inner	struct{a float64; b float64}
+00120:0016	a	field a	float64
+00120:0019	b	field b	float64
+00121:0002	arr	field arr	[2]main.Pair
+00125:0006	compare	function compare	func()
+00126:0006	s1	variable s1	main.Slices
+00126:0010	s2	variable s2	main.Slices
+00127:0006	f1	variable f1	main.Funcs
+00127:0010	f2	variable f2	main.Funcs
+00128:0006	m1	variable m1	main.Maps
+00128:0010	m2	variable m2	main.Maps
+00129:0006	ok1	variable ok1	main.Fine
+00129:0011	ok2	variable ok2	main.Fine
+00134:0006	arr	variable arr	[2]main.Slices
+00136:0002	keys	variable keys	map[main.Slices]int
+00137:0002	fine	variable fine	map[main.Fine]int
+00144:0006	T1	type T1	main.T1
+00145:0002	X	field X	int
+00148:0006	T2	type T2	main.T2
+00149:0002	X	field X	int
+00154:0006	tags	function tags	func()
+00155:0006	t1	variable t1	main.T1
+00156:0006	t2	variable t2	main.T2
+00157:0006	plain	variable plain	struct{X int}
+00157:0020	X	field X	int
+00158:0006	tagged	variable tagged	struct{X int `json:"x"`}
+00159:0003	X	field X	int
+00167:0002	p1	variable p1	*main.T1
+00172:0006	Rec	type Rec	main.Rec
+00173:0002	r	field r	main.Rec
+00177:0006	literals	function literals	func() *main.Slices
+00178:0002	p	variable p	main.Slices
+00179:0002	q	variable q	main.Slices
+00180:0002	r	variable r	main.Slices
+00181:0002	s	variable s	main.Slices
+00182:0002	t	variable t	main.Slices
+00183:0002	u	variable u	struct{a int}
+00183:0015	a	field a	int
+00184:0002	v	variable v	[]main.Pair
+00185:0002	w	variable w	[2]main.Pair
+00193:0006	main	function main	func()
+uses
+00011:0009	byte	type byte	-
+00012:0009	int64	type int64	-
+00013:0012	int32	type int32	-
+00014:0012	byte	type byte	-
+00015:0018	int	type int	-
+00016:0013	string	type string	-
+00016:0020	int	type int	-
+00017:0009	Pair	type Pair	00021:0006
+00018:0009	Bytes	type Bytes	00027:0006
+00022:0004	byte	type byte	-
+00023:0004	int32	type int32	-
+00027:0025	byte	type byte	-
+00032:0013	int	type int	-
+00038:0013	int	type int	-
+00044:0022	byte	type byte	-
+00047:0008	int	type int	-
+00048:0008	Entry	type Entry	00010:0006
+00051:0014	int64	type int64	-
+00055:0019	Entry	type Entry	00010:0006
+00055:0029	Holder	type Holder	00046:0006
+00056:0012	Entry	type Entry	00010:0006
+00057:0008	local	variable local	00056:0006
+00057:0014	offset	field offset	00012:0002
+00058:0008	e	variable e	00055:0016
+00058:0010	offset	field offset	00012:0002
+00059:0008	h	variable h	00055:0026
+00059:0010	entry	field entry	00048:0002
+00059:0016	offset	field offset	00012:0002
+00060:0008	local	variable local	00056:0006
+00060:0014	tail	field tail	00013:0002
+00061:0008	local	variable local	00056:0006
+00061:0014	tail	field tail	00013:0002
+00062:0008	local	variable local	00056:0006
+00062:0014	pair	field pair	00017:0002
+00063:0008	local	variable local	00056:0006
+00063:0014	pair	field pair	00017:0002
+00063:0019	b	field b	00023:0002
+00064:0023	local	variable local	00056:0006
+00064:0029	offset	field offset	00012:0002
+00065:0002	bump	function bump	00051:0006
+00065:0008	local	variable local	00056:0006
+00065:0014	offset	field offset	00012:0002
+00066:0002	local	variable local	00056:0006
+00066:0008	pair	field pair	00017:0002
+00067:0009	local	variable local	00056:0006
+00067:0015	pair	field pair	00017:0002
+00068:0010	local	variable local	00056:0006
+00068:0016	tail	field tail	00013:0002
+00069:0010	e	variable e	00055:0016
+00069:0012	tail	field tail	00013:0002
+00070:0002	local	variable local	00056:0006
+00070:0008	list	field list	00015:0002
+00070:0015	append	builtin append	-
+00070:0022	local	variable local	00056:0006
+00070:0028	list	field list	00015:0002
+00071:0002	e	variable e	00055:0016
+00071:0004	list	field list	00015:0002
+00071:0011	append	builtin append	-
+00071:0018	e	variable e	00055:0016
+00071:0020	list	field list	00015:0002
+00072:0002	local	variable local	00056:0006
+00072:0008	table	field table	00016:0002
+00073:0002	local	variable local	00056:0006
+00073:0008	table	field table	00016:0002
+00074:0002	h	variable h	00055:0026
+00074:0004	entry	field entry	00048:0002
+00074:0010	table	field table	00016:0002
+00075:0002	free	builtin free	-
+00075:0007	local	variable local	00056:0006
+00075:0013	list	field list	00015:0002
+00076:0002	free	builtin free	-
+00076:0007	e	variable e	00055:0016
+00076:0009	table	field table	00016:0002
+00077:0008	free	builtin free	-
+00077:0013	local	variable local	00056:0006
+00077:0019	list	field list	00015:0002
+00078:0002	println	builtin println	-
+00078:0010	p	variable p	00057:0002
+00078:0013	q	variable q	00058:0002
+00078:0016	r	variable r	00059:0002
+00078:0019	s	variable s	00060:0002
+00078:0022	t	variable t	00061:0002
+00078:0025	u	variable u	00062:0002
+00078:0028	v	variable v	00063:0002
+00078:0031	w	variable w	00064:0002
+00078:0034	set	variable set	00067:0002
+00078:0039	view	variable view	00068:0002
+00078:0045	part	variable part	00069:0002
+00081:0008	local	variable local	00056:0006
+00081:0014	pair	field pair	00017:0002
+00081:0019	a	field a	00022:0002
+00082:0008	local	variable local	00056:0006
+00082:0014	raw	field raw	00014:0002
+00083:0008	local	variable local	00056:0006
+00083:0014	kind	field kind	00011:0002
+00084:0011	local	variable local	00056:0006
+00084:0017	raw	field raw	00014:0002
+00085:0002	local	variable local	00056:0006
+00085:0008	in	field in	00018:0002
+00086:0010	local	variable local	00056:0006
+00086:0016	in	field in	00018:0002
+00087:0009	local	variable local	00056:0006
+00087:0015	in	field in	00018:0002
+00090:0012	local	variable local	00056:0006
+00091:0012	h	variable h	00055:0026
+00091:0014	entry	field entry	00048:0002
+00092:0009	local	variable local	00056:0006
+00092:0015	pair	field pair	00017:0002
+00093:0007	local	variable local	00056:0006
+00093:0013	pair	field pair	00017:0002
+00095:0002	local	variable local	00056:0006
+00095:0008	offset	field offset	00012:0002
+00096:0002	local	variable local	00056:0006
+00096:0008	tail	field tail	00013:0002
+00097:0002	local	variable local	00056:0006
+00097:0008	pair	field pair	00017:0002
+00097:0013	b	field b	00023:0002
+00098:0010	local	variable local	00056:0006
+00098:0016	pair	field pair	00017:0002
+00099:0002	pair	variable pair	00098:0002
+00100:0002	local	variable local	00056:0006
+00100:0008	pair	field pair	00017:0002
+00100:0015	pair	variable pair	00098:0002
+00101:0010	local	variable local	00056:0006
+00101:0016	list	field list	00015:0002
+00102:0002	list	variable list	00101:0002
+00102:0009	append	builtin append	-
+00102:0016	list	variable list	00101:0002
+00103:0002	local	variable local	00056:0006
+00103:0008	list	field list	00015:0002
+00103:0015	list	variable list	00101:0002
+00104:0002	println	builtin println	-
+00104:0010	x	variable x	00081:0002
+00104:0013	y	variable y	00082:0002
+00104:0016	z	variable z	00083:0002
+00104:0019	bytes	variable bytes	00084:0002
+00104:0026	flip	variable flip	00086:0002
+00104:0032	in	variable in	00087:0002
+00104:0036	whole	variable whole	00090:0002
+00104:0043	inner	variable inner	00091:0002
+00104:0050	get	variable get	00092:0002
+00104:0055	n	variable n	00093:0002
+00104:0058	len	builtin len	-
+00104:0062	local	variable local	00056:0006
+00104:0068	table	field table	00016:0002
+00104:0076	local	variable local	00056:0006
+00104:0082	table	field table	00016:0002
+00108:0007	string	type string	-
+00109:0009	int	type int	-
+00114:0025	string	type string	-
+00114:0032	int	type int	-
+00117:0008	string	type string	-
+00118:0009	int	type int	-
+00119:0008	any	type any	-
+00120:0021	float64	type float64	-
+00121:0011	Pair	type Pair	00021:0006
+00126:0013	Slices	type Slices	00107:0006
+00127:0013	Funcs	type Funcs	00112:0006
+00128:0013	Maps	type Maps	00114:0006
+00129:0015	Fine	type Fine	00116:0006
+00130:0002	println	builtin println	-
+00130:0010	s1	variable s1	00126:0006
+00130:0016	s2	variable s2	00126:0010
+00131:0002	println	builtin println	-
+00131:0010	f1	variable f1	00127:0006
+00131:0016	f2	variable f2	00127:0010
+00132:0002	println	builtin println	-
+00132:0010	m1	variable m1	00128:0006
+00132:0016	m2	variable m2	00128:0010
+00133:0002	println	builtin println	-
+00133:0010	ok1	variable ok1	00129:0006
+00133:0017	ok2	variable ok2	00129:0011
+00133:0022	ok1	variable ok1	00129:0006
+00133:0029	ok2	variable ok2	00129:0011
+00134:0013	Slices	type Slices	00107:0006
+00135:0002	println	builtin println	-
+00135:0010	arr	variable arr	00134:0006
+00135:0017	arr	variable arr	00134:0006
+00136:0010	make	builtin make	-
+00136:0019	Slices	type Slices	00107:0006
+00136:0026	int	type int	-
+00137:0010	make	builtin make	-
+00137:0019	Fine	type Fine	00116:0006
+00137:0024	int	type int	-
+00138:0002	println	builtin println	-
+00138:0010	ok1	variable ok1	00129:0006
+00138:0017	s1	variable s1	00126:0006
+00139:0002	println	builtin println	-
+00139:0010	ok1	variable ok1	00129:0006
+00139:0017	nil	nil	-
+00140:0002	println	builtin println	-
+00140:0010	ok1	variable ok1	00129:0006
+00140:0016	ok2	variable ok2	00129:0011
+00141:0002	println	builtin println	-
+00141:0010	len	builtin len	-
+00141:0014	keys	variable keys	00136:0002
+00141:0021	len	builtin len	-
+00141:0025	fine	variable fine	00137:0002
+00145:0004	int	type int	-
+00149:0004	int	type int	-
+00155:0009	T1	type T1	00144:0006
+00156:0009	T2	type T2	00148:0006
+00157:0022	int	type int	-
+00159:0005	int	type int	-
+00161:0002	t1	variable t1	00155:0006
+00161:0007	t2	variable t2	00156:0006
+00162:0002	t1	variable t1	00155:0006
+00162:0007	plain	variable plain	00157:0006
+00163:0002	t1	variable t1	00155:0006
+00163:0007	tagged	variable tagged	00158:0006
+00164:0002	t1	variable t1	00155:0006
+00164:0007	T1	type T1	00144:0006
+00164:0010	t2	variable t2	00156:0006
+00165:0002	t1	variable t1	00155:0006
+00165:0007	T1	type T1	00144:0006
+00165:0010	plain	variable plain	00157:0006
+00166:0002	t2	variable t2	00156:0006
+00166:0007	T2	type T2	00148:0006
+00166:0010	tagged	variable tagged	00158:0006
+00167:0010	T1	type T1	00144:0006
+00167:0015	t2	variable t2	00156:0006
+00168:0002	println	builtin println	-
+00168:0010	t1	variable t1	00155:0006
+00168:0016	t2	variable t2	00156:0006
+00169:0002	println	builtin println	-
+00169:0010	t1	variable t1	00155:0006
+00169:0016	tagged	variable tagged	00158:0006
+00169:0024	t1	variable t1	00155:0006
+00169:0030	T1	type T1	00144:0006
+00169:0033	t2	variable t2	00156:0006
+00169:0038	p1	variable p1	00167:0002
+00169:0041	X	field X	00145:0002
+00173:0004	Rec	type Rec	00172:0006
+00177:0018	Slices	type Slices	00107:0006
+00178:0007	Slices	type Slices	00107:0006
+00178:0014	name	field name	00108:0002
+00179:0007	Slices	type Slices	00107:0006
+00180:0007	Slices	type Slices	00107:0006
+00180:0019	nil	nil	-
+00181:0007	Slices	type Slices	00107:0006
+00181:0014	name	field name	00108:0002
+00181:0025	name	field name	00108:0002
+00182:0007	Slices	type Slices	00107:0006
+00182:0014	name	field name	00108:0002
+00182:0025	nil	nil	-
+00183:0017	int	type int	-
+00184:0009	Pair	type Pair	00021:0006
+00184:0023	a	field a	00022:0002
+00185:0010	Pair	type Pair	00021:0006
+00186:0002	println	builtin println	-
+00186:0010	len	builtin len	-
+00186:0014	p	variable p	00178:0002
+00186:0016	name	field name	00108:0002
+00186:0023	len	builtin len	-
+00186:0027	q	variable q	00179:0002
+00186:0029	name	field name	00108:0002
+00186:0036	len	builtin len	-
+00186:0040	r	variable r	00180:0002
+00186:0042	name	field name	00108:0002
+00186:0049	len	builtin len	-
+00186:0053	s	variable s	00181:0002
+00186:0055	name	field name	00108:0002
+00186:0062	len	builtin len	-
+00186:0066	t	variable t	00182:0002
+00186:0068	name	field name	00108:0002
+00186:0075	u	variable u	00183:0002
+00186:0077	a	field a	00183:0015
+00186:0080	len	builtin len	-
+00186:0084	v	variable v	00184:0002
+00186:0088	w	variable w	00185:0002
+00186:0093	a	field a	00022:0002
+00187:0005	len	builtin len	-
+00187:0009	v	variable v	00184:0002
+00188:0011	p	variable p	00178:0002
+00190:0010	Slices	type Slices	00107:0006
+00194:0002	marked	function marked	00035:0006
+00195:0002	counter	variable counter	00038:0005
+00195:0012	limit	constant limit	00041:0007
+00196:0002	compare	function compare	00125:0006
+00197:0002	tags	function tags	00154:0006
+00198:0002	addresses	function addresses	00055:0006
+00198:0012	nil	nil	-
+00198:0017	nil	nil	-
+00199:0002	println	builtin println	-
+00199:0010	literals	function literals	00177:0006
+00199:0024	nil	nil	-
+00199:0043	Extra	type Extra	00044:0006
+00199:0067	Number	type Number	00032:0006
+00199:0093	Rec	type Rec	00172:0006
+selections
+00057:0008	local.offset	field	offset	main.Entry	1	[1]	false	-
+00058:0008	e.offset	field	offset	*main.Entry	1	[1]	true	-
+00059:0008	h.entry	field	entry	*main.Holder	1	[1]	true	-
+00059:0008	h.entry.offset	field	offset	main.Entry	1	[1]	false	-
+00060:0008	local.tail	field	tail	main.Entry	2	[2]	false	-
+00061:0008	local.tail	field	tail	main.Entry	2	[2]	false	-
+00062:0008	local.pair	field	pair	main.Entry	6	[6]	false	-
+00063:0008	local.pair	field	pair	main.Entry	6	[6]	false	-
+00063:0008	local.pair.b	field	b	main.Pair	1	[1]	false	-
+00064:0023	local.offset	field	offset	main.Entry	1	[1]	false	-
+00065:0008	local.offset	field	offset	main.Entry	1	[1]	false	-
+00066:0002	local.pair	field	pair	main.Entry	6	[6]	false	-
+00067:0009	local.pair	field	pair	main.Entry	6	[6]	false	-
+00068:0010	local.tail	field	tail	main.Entry	2	[2]	false	-
+00069:0010	e.tail	field	tail	*main.Entry	2	[2]	true	-
+00070:0002	local.list	field	list	main.Entry	4	[4]	false	-
+00070:0022	local.list	field	list	main.Entry	4	[4]	false	-
+00071:0002	e.list	field	list	*main.Entry	4	[4]	true	-
+00071:0018	e.list	field	list	*main.Entry	4	[4]	true	-
+00072:0002	local.table	field	table	main.Entry	5	[5]	false	-
+00073:0002	local.table	field	table	main.Entry	5	[5]	false	-
+00074:0002	h.entry	field	entry	*main.Holder	1	[1]	true	-
+00074:0002	h.entry.table	field	table	main.Entry	5	[5]	false	-
+00075:0007	local.list	field	list	main.Entry	4	[4]	false	-
+00076:0007	e.table	field	table	*main.Entry	5	[5]	true	-
+00077:0013	local.list	field	list	main.Entry	4	[4]	false	-
+00081:0008	local.pair	field	pair	main.Entry	6	[6]	false	-
+00081:0008	local.pair.a	field	a	main.Pair	0	[0]	false	-
+00082:0008	local.raw	field	raw	main.Entry	3	[3]	false	-
+00083:0008	local.kind	field	kind	main.Entry	0	[0]	false	-
+00084:0011	local.raw	field	raw	main.Entry	3	[3]	false	-
+00085:0002	local.in	field	in	main.Entry	7	[7]	false	-
+00086:0010	local.in	field	in	main.Entry	7	[7]	false	-
+00087:0009	local.in	field	in	main.Entry	7	[7]	false	-
+00091:0012	h.entry	field	entry	*main.Holder	1	[1]	true	-
+00092:0009	local.pair	field	pair	main.Entry	6	[6]	false	-
+00093:0007	local.pair	field	pair	main.Entry	6	[6]	false	-
+00095:0002	local.offset	field	offset	main.Entry	1	[1]	false	-
+00096:0002	local.tail	field	tail	main.Entry	2	[2]	false	-
+00097:0002	local.pair	field	pair	main.Entry	6	[6]	false	-
+00097:0002	local.pair.b	field	b	main.Pair	1	[1]	false	-
+00098:0010	local.pair	field	pair	main.Entry	6	[6]	false	-
+00100:0002	local.pair	field	pair	main.Entry	6	[6]	false	-
+00101:0010	local.list	field	list	main.Entry	4	[4]	false	-
+00103:0002	local.list	field	list	main.Entry	4	[4]	false	-
+00104:0062	local.table	field	table	main.Entry	5	[5]	false	-
+00104:0076	local.table	field	table	main.Entry	5	[5]	false	-
+00169:0038	p1.X	field	X	*main.T1	0	[0]	true	-
+00186:0014	p.name	field	name	main.Slices	0	[0]	false	-
+00186:0027	q.name	field	name	main.Slices	0	[0]	false	-
+00186:0040	r.name	field	name	main.Slices	0	[0]	false	-
+00186:0053	s.name	field	name	main.Slices	0	[0]	false	-
+00186:0066	t.name	field	name	main.Slices	0	[0]	false	-
+00186:0075	u.a	field	a	struct{a int}	0	[0]	false	-
+00186:0088	w[0].a	field	a	main.Pair	0	[0]	false	-
+routes
+slicelits
+00184:0007	[]Pair{…}	[2]main.Pair
+implicits
+captures
+---
+testdata/reduced/errors-5.7-structs.vare:32:6: //vare:packed is for a struct type
+testdata/reduced/errors-5.7-structs.vare:35:6: //vare:packed is for a struct type
+testdata/reduced/errors-5.7-structs.vare:38:5: //vare:packed is for a struct type
+testdata/reduced/errors-5.7-structs.vare:41:7: //vare:packed is for a struct type
+testdata/reduced/errors-5.7-structs.vare:44:6: //vare:packed takes no argument (found "tight")
+testdata/reduced/errors-5.7-structs.vare:57:8: invalid operation: cannot take the address of local.offset: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:58:8: invalid operation: cannot take the address of e.offset: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:59:8: invalid operation: cannot take the address of h.entry.offset: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:60:8: invalid operation: cannot take the address of local.tail: it lies in the packed struct Entry, where its address need not be a multiple of 4; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:61:8: invalid operation: cannot take the address of local.tail[1]: it lies in the packed struct Entry, where its address need not be a multiple of 4; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:62:8: invalid operation: cannot take the address of local.pair: it lies in the packed struct Entry, where its address need not be a multiple of 4; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:63:8: invalid operation: cannot take the address of local.pair.b: it lies in the packed struct Entry, where its address need not be a multiple of 4; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:64:7: undefined: unsafe
+testdata/reduced/errors-5.7-structs.vare:64:23: invalid operation: cannot take the address of local.offset: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:65:8: invalid operation: cannot take the address of local.offset: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:66:13: local.pair.set undefined (type Pair has no field or method set)
+testdata/reduced/errors-5.7-structs.vare:67:20: local.pair.set undefined (type Pair has no field or method set)
+testdata/reduced/errors-5.7-structs.vare:68:10: invalid operation: cannot slice local.tail: it lies in the packed struct Entry, where its address need not be a multiple of 4; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:69:10: invalid operation: cannot slice e.tail: it lies in the packed struct Entry, where its address need not be a multiple of 4; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:70:22: invalid operation: cannot append to local.list: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:71:18: invalid operation: cannot append to e.list: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:72:2: invalid operation: cannot assign to an element of local.table: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:73:2: invalid operation: cannot assign to an element of local.table: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:74:2: invalid operation: cannot assign to an element of h.entry.table: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:75:7: invalid operation: cannot free local.list: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:76:7: invalid operation: cannot free e.table: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:77:13: invalid operation: cannot free local.list: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first
+testdata/reduced/errors-5.7-structs.vare:85:11: local.in.flip undefined (type Bytes has no field or method flip)
+testdata/reduced/errors-5.7-structs.vare:86:19: local.in.flip undefined (type Bytes has no field or method flip)
+testdata/reduced/errors-5.7-structs.vare:92:20: local.pair.get undefined (type Pair has no field or method get)
+testdata/reduced/errors-5.7-structs.vare:93:18: local.pair.get undefined (type Pair has no field or method get)
+testdata/reduced/errors-5.7-structs.vare:99:7: pair.set undefined (type Pair has no field or method set)
+testdata/reduced/errors-5.7-structs.vare:130:10: invalid operation: s1 == s2 (struct containing []int cannot be compared)
+testdata/reduced/errors-5.7-structs.vare:131:10: invalid operation: f1 != f2 (struct containing func() cannot be compared)
+testdata/reduced/errors-5.7-structs.vare:132:10: invalid operation: m1 == m2 (struct containing map[string]int cannot be compared)
+testdata/reduced/errors-5.7-structs.vare:135:10: invalid operation: arr == arr ([2]Slices cannot be compared)
+testdata/reduced/errors-5.7-structs.vare:136:19: invalid map key type Slices
+testdata/reduced/errors-5.7-structs.vare:138:17: invalid operation: ok1 == s1 (mismatched types Fine and Slices)
+testdata/reduced/errors-5.7-structs.vare:139:17: invalid operation: ok1 == nil (mismatched types Fine and untyped nil)
+testdata/reduced/errors-5.7-structs.vare:140:10: invalid operation: ok1 < ok2 (operator < not defined on struct)
+testdata/reduced/errors-5.7-structs.vare:161:7: cannot use t2 (variable of type T2) as T1 value in assignment
+testdata/reduced/errors-5.7-structs.vare:162:7: cannot use plain (variable of type struct{X int}) as T1 value in assignment
+testdata/reduced/errors-5.7-structs.vare:168:16: invalid operation: t1 == t2 (mismatched types T1 and T2)
+testdata/reduced/errors-5.7-structs.vare:172:6: invalid recursive type: Rec refers to itself
+testdata/reduced/errors-5.7-structs.vare:178:25: unknown field nam in struct literal of type Slices
+testdata/reduced/errors-5.7-structs.vare:179:17: too few values in struct literal of type Slices
+testdata/reduced/errors-5.7-structs.vare:180:24: too many values in struct literal of type Slices
+testdata/reduced/errors-5.7-structs.vare:181:25: duplicate field name name in struct literal
+testdata/reduced/errors-5.7-structs.vare:182:25: mixture of field:value and value elements in struct literal
+testdata/reduced/errors-5.7-structs.vare:183:23: unknown field b in struct literal of type struct{a int}
+too many errors
+exit 1

@@ -1,0 +1,4 @@
+// A program of the Go test TestDeclarationMistakes: here with a second value (internal/types), checked with the golden file next to it.
+package p
+
+func f() bool { p, ok := here(); free(p); return ok }

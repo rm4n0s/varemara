@@ -1,0 +1,412 @@
+package main 11 names
+Box	type Box	main.Box = struct{err error; value any}
+assertion	function assertion	func(v any, b *main.Box, list [dynamic]error) error
+assertionFail	function assertionFail	func(v any) cant
+converted	function converted	func(v any, p error, errs []error, b *main.Box) error
+fromPackage	variable fromPackage	error
+kept	variable kept	error
+look	function look	func(err error) bool
+main	function main	func()
+passed	function passed	func(p error) cant
+v	variable v	any
+variable	function variable	func(v any) error
+recorded: 48 defs, 131 uses, 180 types, 10 scopes, 1 initializers
+types
+00006:0010	struct{err error; value any}	type	struct{err error; value any}
+00007:0008	error	type	error
+00008:0008	any	type	any
+00011:0010	error	type	error
+00013:0019	v	var	any
+00013:0019	v.(error)	value	error
+00013:0022	error	type	error
+00015:0007	any	type	any
+00017:0015	error	type	error
+00017:0022	bool	type	bool
+00017:0036	err	var	error
+00017:0036	err != nil	value	bool
+00017:0043	nil	nil	untyped nil
+00020:0018	any	type	any
+00020:0025	*Box	type	*main.Box
+00020:0026	Box	type	main.Box
+00020:0036	[dynamic]error	type	[dynamic]error
+00020:0045	error	type	error
+00020:0052	error	type	error
+00021:0002	kept	var	error
+00021:0009	v	var	any
+00021:0009	v.(error)	value	error
+00021:0012	error	type	error
+00022:0002	b	var	*main.Box
+00022:0002	b.err	var	error
+00022:0010	v	var	any
+00022:0010	v.(error)	value	error
+00022:0013	error	type	error
+00023:0002	b	var	*main.Box
+00023:0002	b.value	var	any
+00023:0012	v	var	any
+00023:0012	v.(error)	value	error
+00023:0015	error	type	error
+00024:0008	any	type	any
+00024:0014	v	var	any
+00024:0014	v.(error)	value	error
+00024:0017	error	type	error
+00025:0008	error	type	error
+00026:0009	bool	type	bool
+00027:0002	e	var	error
+00027:0005	ok	var	bool
+00027:0010	v	var	any
+00027:0010	v.(error)	value	(error, bool)
+00027:0013	error	type	error
+00028:0002	list	var	[dynamic]error
+00028:0009	append	builtin	invalid type
+00028:0016	list	var	[dynamic]error
+00028:0022	v	var	any
+00028:0022	v.(error)	value	error
+00028:0025	error	type	error
+00029:0012	a	var	any
+00029:0015	e	var	error
+00029:0018	ok	var	bool
+00030:0006	look	value	func(err error) bool
+00030:0006	look(v.(error))	value	bool
+00030:0011	v	var	any
+00030:0011	v.(error)	value	error
+00030:0014	error	type	error
+00031:0002	kept	var	error
+00031:0009	v	var	any
+00031:0009	v.(error)	value	error
+00031:0009	v.(error).Clone	builtin	error
+00031:0009	v.(error).Clone()	value	error
+00031:0012	error	type	error
+00032:0009	v	var	any
+00032:0009	v.(error)	value	error
+00032:0012	error	type	error
+00035:0022	any	type	any
+00036:0007	v	var	any
+00036:0007	v.(error)	value	error
+00036:0010	error	type	error
+00040:0017	any	type	any
+00040:0022	error	type	error
+00041:0012	error	type	error
+00041:0020	v	var	any
+00041:0020	v.(error)	value	error
+00041:0023	error	type	error
+00042:0016	v	var	any
+00042:0016	v.(error)	value	error
+00042:0019	error	type	error
+00043:0015	v	var	any
+00043:0015	v.(error)	value	(error, bool)
+00043:0018	error	type	error
+00044:0006	ok	var	bool
+00045:0002	kept	var	error
+00045:0009	typed	var	error
+00046:0002	kept	var	error
+00046:0009	untyped	var	error
+00047:0002	typed	var	error
+00047:0010	nil	nil	untyped nil
+00048:0002	free	builtin	invalid type
+00048:0007	typed	var	error
+00049:0006	look	value	func(err error) bool
+00049:0006	look(typed)	value	bool
+00049:0011	typed	var	error
+00050:0009	short	var	error
+00054:0018	any	type	any
+00054:0025	error	type	error
+00054:0037	[]error	type	[]error
+00054:0039	error	type	error
+00054:0048	*Box	type	*main.Box
+00054:0049	Box	type	main.Box
+00054:0054	error	type	error
+00055:0002	kept	var	error
+00055:0009	error	type	error
+00055:0009	error(v.(error))	value	error
+00055:0015	v	var	any
+00055:0015	v.(error)	value	error
+00055:0018	error	type	error
+00056:0007	error	type	error
+00056:0007	error(v.(error))	value	error
+00056:0013	v	var	any
+00056:0013	v.(error)	value	error
+00056:0016	error	type	error
+00057:0008	any	type	any
+00057:0014	any	type	any
+00057:0014	any(v.(error))	value	any
+00057:0018	v	var	any
+00057:0018	v.(error)	value	error
+00057:0021	error	type	error
+00058:0002	kept	var	error
+00058:0009	error	type	error
+00058:0009	error(p)	value	error
+00058:0015	p	var	error
+00059:0002	b	var	*main.Box
+00059:0002	b.value	var	any
+00059:0012	any	type	any
+00059:0012	any(p)	value	any
+00059:0016	p	var	error
+00060:0002	b	var	*main.Box
+00060:0002	b.value	var	any
+00060:0012	any	type	any
+00060:0012	any(error(p))	value	any
+00060:0016	error	type	error
+00060:0016	error(p)	value	error
+00060:0022	p	var	error
+00061:0010	[]error	type	[]error
+00061:0010	[]error{…}	value	[]error
+00061:0012	error	type	error
+00061:0018	error	type	error
+00061:0018	error(p)	value	error
+00061:0024	p	var	error
+00062:0002	free	builtin	invalid type
+00062:0007	error	type	error
+00062:0007	error(p)	value	error
+00062:0013	p	var	error
+00063:0021	errs	var	[]error
+00064:0003	kept	var	error
+00064:0010	error	type	error
+00064:0010	error(el)	value	error
+00064:0016	el	var	error
+00065:0007	look	value	func(err error) bool
+00065:0007	look(error(el))	value	bool
+00065:0012	error	type	error
+00065:0012	error(el)	value	error
+00065:0018	el	var	error
+00067:0012	e	var	error
+00067:0015	a	var	any
+00067:0018	list	var	[]error
+00069:0006	look	value	func(err error) bool
+00069:0006	look(error(p))	value	bool
+00069:0011	error	type	error
+00069:0011	error(p)	value	error
+00069:0017	p	var	error
+00070:0002	free	builtin	invalid type
+00070:0002	free(error(v.(error)))	void	()
+00070:0007	error	type	error
+00070:0007	error(v.(error))	value	error
+00070:0013	v	var	any
+00070:0013	v.(error)	value	error
+00070:0016	error	type	error
+00071:0009	error	type	error
+00071:0009	error(v.(error))	value	error
+00071:0015	v	var	any
+00071:0015	v.(error)	value	error
+00071:0018	error	type	error
+00074:0015	error	type	error
+00075:0007	error	type	error
+00075:0007	error(p)	value	error
+00075:0013	p	var	error
+defs
+00004:0009	main	-
+00006:0006	Box	type Box	main.Box
+00007:0002	err	field err	error
+00008:0002	value	field value	any
+00011:0005	kept	variable kept	error
+00013:0005	fromPackage	variable fromPackage	error
+00015:0005	v	variable v	any
+00017:0006	look	function look	func(err error) bool
+00017:0011	err	variable err	error
+00020:0006	assertion	function assertion	func(v any, b *main.Box, list [dynamic]error) error
+00020:0016	v	variable v	any
+00020:0023	b	variable b	*main.Box
+00020:0031	list	variable list	[dynamic]error
+00024:0006	a	variable a	any
+00025:0006	e	variable e	error
+00026:0006	ok	variable ok	bool
+00029:0002	_	-
+00029:0005	_	-
+00029:0008	_	-
+00030:0002	_	-
+00035:0006	assertionFail	function assertionFail	func(v any) cant
+00035:0020	v	variable v	any
+00040:0006	variable	function variable	func(v any) error
+00040:0015	v	variable v	any
+00041:0006	typed	variable typed	error
+00042:0006	untyped	variable untyped	error
+00043:0002	short	variable short	error
+00043:0009	ok	variable ok	bool
+00044:0002	_	-
+00049:0002	_	-
+00054:0006	converted	function converted	func(v any, p error, errs []error, b *main.Box) error
+00054:0016	v	variable v	any
+00054:0023	p	variable p	error
+00054:0032	errs	variable errs	[]error
+00054:0046	b	variable b	*main.Box
+00056:0002	e	variable e	error
+00057:0006	a	variable a	any
+00061:0002	list	variable list	[]error
+00063:0006	_	variable _	int
+00063:0009	el	variable el	error
+00065:0003	_	-
+00067:0002	_	-
+00067:0005	_	-
+00067:0008	_	-
+00069:0002	_	-
+00074:0006	passed	function passed	func(p error) cant
+00074:0013	p	variable p	error
+00078:0006	main	function main	func()
+uses
+00007:0008	error	type error	-
+00008:0008	any	type any	-
+00011:0010	error	type error	-
+00013:0019	v	variable v	00015:0005
+00013:0022	error	type error	-
+00015:0007	any	type any	-
+00017:0015	error	type error	-
+00017:0022	bool	type bool	-
+00017:0036	err	variable err	00017:0011
+00017:0043	nil	nil	-
+00020:0018	any	type any	-
+00020:0026	Box	type Box	00006:0006
+00020:0045	error	type error	-
+00020:0052	error	type error	-
+00021:0002	kept	variable kept	00011:0005
+00021:0009	v	variable v	00020:0016
+00021:0012	error	type error	-
+00022:0002	b	variable b	00020:0023
+00022:0004	err	field err	00007:0002
+00022:0010	v	variable v	00020:0016
+00022:0013	error	type error	-
+00023:0002	b	variable b	00020:0023
+00023:0004	value	field value	00008:0002
+00023:0012	v	variable v	00020:0016
+00023:0015	error	type error	-
+00024:0008	any	type any	-
+00024:0014	v	variable v	00020:0016
+00024:0017	error	type error	-
+00025:0008	error	type error	-
+00026:0009	bool	type bool	-
+00027:0002	e	variable e	00025:0006
+00027:0005	ok	variable ok	00026:0006
+00027:0010	v	variable v	00020:0016
+00027:0013	error	type error	-
+00028:0002	list	variable list	00020:0031
+00028:0009	append	builtin append	-
+00028:0016	list	variable list	00020:0031
+00028:0022	v	variable v	00020:0016
+00028:0025	error	type error	-
+00029:0012	a	variable a	00024:0006
+00029:0015	e	variable e	00025:0006
+00029:0018	ok	variable ok	00026:0006
+00030:0006	look	function look	00017:0006
+00030:0011	v	variable v	00020:0016
+00030:0014	error	type error	-
+00031:0002	kept	variable kept	00011:0005
+00031:0009	v	variable v	00020:0016
+00031:0012	error	type error	-
+00032:0009	v	variable v	00020:0016
+00032:0012	error	type error	-
+00035:0022	any	type any	-
+00036:0007	v	variable v	00035:0020
+00036:0010	error	type error	-
+00040:0017	any	type any	-
+00040:0022	error	type error	-
+00041:0012	error	type error	-
+00041:0020	v	variable v	00040:0015
+00041:0023	error	type error	-
+00042:0016	v	variable v	00040:0015
+00042:0019	error	type error	-
+00043:0015	v	variable v	00040:0015
+00043:0018	error	type error	-
+00044:0006	ok	variable ok	00043:0009
+00045:0002	kept	variable kept	00011:0005
+00045:0009	typed	variable typed	00041:0006
+00046:0002	kept	variable kept	00011:0005
+00046:0009	untyped	variable untyped	00042:0006
+00047:0002	typed	variable typed	00041:0006
+00047:0010	nil	nil	-
+00048:0002	free	builtin free	-
+00048:0007	typed	variable typed	00041:0006
+00049:0006	look	function look	00017:0006
+00049:0011	typed	variable typed	00041:0006
+00050:0009	short	variable short	00043:0002
+00054:0018	any	type any	-
+00054:0025	error	type error	-
+00054:0039	error	type error	-
+00054:0049	Box	type Box	00006:0006
+00054:0054	error	type error	-
+00055:0002	kept	variable kept	00011:0005
+00055:0009	error	type error	-
+00055:0015	v	variable v	00054:0016
+00055:0018	error	type error	-
+00056:0007	error	type error	-
+00056:0013	v	variable v	00054:0016
+00056:0016	error	type error	-
+00057:0008	any	type any	-
+00057:0014	any	type any	-
+00057:0018	v	variable v	00054:0016
+00057:0021	error	type error	-
+00058:0002	kept	variable kept	00011:0005
+00058:0009	error	type error	-
+00058:0015	p	variable p	00054:0023
+00059:0002	b	variable b	00054:0046
+00059:0004	value	field value	00008:0002
+00059:0012	any	type any	-
+00059:0016	p	variable p	00054:0023
+00060:0002	b	variable b	00054:0046
+00060:0004	value	field value	00008:0002
+00060:0012	any	type any	-
+00060:0016	error	type error	-
+00060:0022	p	variable p	00054:0023
+00061:0012	error	type error	-
+00061:0018	error	type error	-
+00061:0024	p	variable p	00054:0023
+00062:0002	free	builtin free	-
+00062:0007	error	type error	-
+00062:0013	p	variable p	00054:0023
+00063:0021	errs	variable errs	00054:0032
+00064:0003	kept	variable kept	00011:0005
+00064:0010	error	type error	-
+00064:0016	el	variable el	00063:0009
+00065:0007	look	function look	00017:0006
+00065:0012	error	type error	-
+00065:0018	el	variable el	00063:0009
+00067:0012	e	variable e	00056:0002
+00067:0015	a	variable a	00057:0006
+00067:0018	list	variable list	00061:0002
+00069:0006	look	function look	00017:0006
+00069:0011	error	type error	-
+00069:0017	p	variable p	00054:0023
+00070:0002	free	builtin free	-
+00070:0007	error	type error	-
+00070:0013	v	variable v	00054:0016
+00070:0016	error	type error	-
+00071:0009	error	type error	-
+00071:0015	v	variable v	00054:0016
+00071:0018	error	type error	-
+00074:0015	error	type error	-
+00075:0007	error	type error	-
+00075:0013	p	variable p	00074:0013
+selections
+00022:0002	b.err	field	err	*main.Box	0	[0]	true	-
+00023:0002	b.value	field	value	*main.Box	1	[1]	true	-
+00059:0002	b.value	field	value	*main.Box	1	[1]	true	-
+00060:0002	b.value	field	value	*main.Box	1	[1]	true	-
+routes
+slicelits
+00061:0010	[]error{…}	[1]error
+implicits
+captures
+---
+../../../testdata/errors/23.1-lent.vare:13:19: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:21:9: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:22:10: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:23:12: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:24:14: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:27:10: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:28:22: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:32:9: cannot return v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:36:7: cannot pass on v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:45:9: cannot store typed: the variable of a type assertion is lent: the interface still holds the error (use typed.Clone())
+../../../testdata/errors/23.1-lent.vare:46:9: cannot store untyped: the variable of a type assertion is lent: the interface still holds the error (use untyped.Clone())
+../../../testdata/errors/23.1-lent.vare:47:2: cannot assign to typed: the variable of a type assertion is lent: the interface still holds the error (SPEC §9.6)
+../../../testdata/errors/23.1-lent.vare:48:7: cannot free typed: the variable of a type assertion is lent: the interface still holds the error (SPEC §9.6)
+../../../testdata/errors/23.1-lent.vare:50:9: cannot return short: the variable of a type assertion is lent: the interface still holds the error (use short.Clone())
+../../../testdata/errors/23.1-lent.vare:55:9: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:56:7: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:57:14: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:58:15: cannot store p: a parameter is lent: the caller still holds the error (use p.Clone())
+../../../testdata/errors/23.1-lent.vare:59:16: cannot store p: a parameter is lent: the caller still holds the error (use p.Clone())
+../../../testdata/errors/23.1-lent.vare:60:22: cannot store p: a parameter is lent: the caller still holds the error (use p.Clone())
+../../../testdata/errors/23.1-lent.vare:61:24: cannot store p: a parameter is lent: the caller still holds the error (use p.Clone())
+../../../testdata/errors/23.1-lent.vare:62:13: cannot free p: a parameter is lent: the caller still holds the error (SPEC §9.6)
+../../../testdata/errors/23.1-lent.vare:64:16: cannot store el: the variable of a range is lent: the element still holds the error (use el.Clone())
+../../../testdata/errors/23.1-lent.vare:71:9: cannot return v.(error): the interface still holds the error (use v.(error).Clone())
+../../../testdata/errors/23.1-lent.vare:75:13: cannot pass on p: a parameter is lent: the caller still holds the error (use p.Clone())
+exit 1

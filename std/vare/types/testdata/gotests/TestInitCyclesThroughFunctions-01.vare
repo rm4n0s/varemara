@@ -1,0 +1,6 @@
+// A program of the Go test TestInitCyclesThroughFunctions: a function that assigns the v (internal/types), checked with the golden file next to it.
+package p
+
+var a = f()
+
+func f() int { a = 1; return 2 }

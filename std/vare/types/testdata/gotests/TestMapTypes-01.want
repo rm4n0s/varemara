@@ -1,0 +1,171 @@
+package p 6 names
+Index	type Index	p.Index = map[string][]p.Point
+Point	type Point	p.Point = struct{X int; Y int}
+empty	variable empty	map[string]bool
+f	function f	func(k p.Point, s string)
+index	variable index	p.Index
+m	variable m	map[p.Point]float64
+recorded: 32 defs, 46 uses, 74 types, 4 scopes, 1 initializers
+types
+00004:0012	struct{X, Y int}	type	struct{X int; Y int}
+00004:0025	int	type	int
+00006:0012	map[string][]Point	type	map[string][]p.Point
+00006:0016	string	type	string
+00006:0023	[]Point	type	[]p.Point
+00006:0025	Point	type	p.Point
+00008:0007	map[Point]float64	type	map[p.Point]float64
+00008:0011	Point	type	p.Point
+00008:0017	float64	type	float64
+00010:0011	Index	type	p.Index
+00012:0011	map[string]bool	type	map[string]bool
+00012:0015	string	type	string
+00012:0022	bool	type	bool
+00012:0029	nil	nil	untyped nil
+00014:0010	Point	type	p.Point
+00014:0019	string	type	string
+00015:0006	m	var	map[p.Point]float64
+00015:0006	m[k]	value	float64
+00015:0008	k	var	p.Point
+00016:0006	index	var	p.Index
+00016:0006	index[s]	value	[]p.Point
+00016:0012	s	var	string
+00017:0006	index	var	p.Index
+00017:0006	index[s]	value	[]p.Point
+00017:0006	index[s][0]	var	p.Point
+00017:0006	index[s][0].X	var	int
+00017:0012	s	var	string
+00017:0015	0	const 0	int
+00018:0011	m	var	map[p.Point]float64
+00018:0011	m[k]	value	(float64, bool)
+00018:0013	k	var	p.Point
+00019:0017	(index[s])	value	([]p.Point, bool)
+00019:0018	index	var	p.Index
+00019:0018	index[s]	value	([]p.Point, bool)
+00019:0024	s	var	string
+00020:0015	v	var	float64
+00020:0018	ok	var	bool
+00020:0022	list	var	[]p.Point
+00020:0028	found	var	bool
+00021:0002	m	var	map[p.Point]float64
+00021:0002	m[k]	value	float64
+00021:0004	k	var	p.Point
+00021:0009	1	const 1	float64
+00022:0002	m	var	map[p.Point]float64
+00022:0002	m[k]	value	float64
+00022:0004	k	var	p.Point
+00022:0010	2	const 2	float64
+00023:0006	len	builtin	invalid type
+00023:0006	len(index)	value	int
+00023:0010	index	var	p.Index
+00024:0006	m	var	map[p.Point]float64
+00024:0006	m == nil	value	bool
+00024:0011	nil	nil	untyped nil
+00025:0026	index	var	p.Index
+00026:0010	key	var	string
+00026:0015	value	var	[]p.Point
+00028:0010	make	builtin	invalid type
+00028:0010	make(Index, 10)	value	p.Index
+00028:0015	Index	type	p.Index
+00028:0022	10	const 10	int
+00029:0009	map[Point]string	type	map[p.Point]string
+00029:0009	map[Point]string{…}	value	map[p.Point]string
+00029:0013	Point	type	p.Point
+00029:0019	string	type	string
+00029:0026	{…}	value	p.Point
+00029:0027	1	const 1	int
+00029:0030	2	const 2	int
+00029:0034	"a"	const "a"	string
+00030:0009	made	var	p.Index
+00030:0015	lit	var	map[p.Point]string
+00031:0002	delete	builtin	invalid type
+00031:0002	delete(m, k)	void	()
+00031:0009	m	var	map[p.Point]float64
+00031:0012	k	var	p.Point
+defs
+00002:0009	p	-
+00004:0006	Point	type Point	p.Point
+00004:0020	X	field X	int
+00004:0023	Y	field Y	int
+00006:0006	Index	type Index	p.Index
+00008:0005	m	variable m	map[p.Point]float64
+00010:0005	index	variable index	p.Index
+00012:0005	empty	variable empty	map[string]bool
+00014:0006	f	function f	func(k p.Point, s string)
+00014:0008	k	variable k	p.Point
+00014:0017	s	variable s	string
+00015:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	v	variable v	float64
+00018:0005	ok	variable ok	bool
+00019:0002	list	variable list	[]p.Point
+00019:0008	found	variable found	bool
+00020:0002	_	-
+00020:0005	_	-
+00020:0008	_	-
+00020:0011	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0006	key	variable key	string
+00025:0011	value	variable value	[]p.Point
+00026:0003	_	-
+00026:0006	_	-
+00028:0002	made	variable made	p.Index
+00029:0002	lit	variable lit	map[p.Point]string
+00030:0002	_	-
+00030:0005	_	-
+uses
+00004:0025	int	type int	-
+00006:0016	string	type string	-
+00006:0025	Point	type Point	00004:0006
+00008:0011	Point	type Point	00004:0006
+00008:0017	float64	type float64	-
+00010:0011	Index	type Index	00006:0006
+00012:0015	string	type string	-
+00012:0022	bool	type bool	-
+00012:0029	nil	nil	-
+00014:0010	Point	type Point	00004:0006
+00014:0019	string	type string	-
+00015:0006	m	variable m	00008:0005
+00015:0008	k	variable k	00014:0008
+00016:0006	index	variable index	00010:0005
+00016:0012	s	variable s	00014:0017
+00017:0006	index	variable index	00010:0005
+00017:0012	s	variable s	00014:0017
+00017:0018	X	field X	00004:0020
+00018:0011	m	variable m	00008:0005
+00018:0013	k	variable k	00014:0008
+00019:0018	index	variable index	00010:0005
+00019:0024	s	variable s	00014:0017
+00020:0015	v	variable v	00018:0002
+00020:0018	ok	variable ok	00018:0005
+00020:0022	list	variable list	00019:0002
+00020:0028	found	variable found	00019:0008
+00021:0002	m	variable m	00008:0005
+00021:0004	k	variable k	00014:0008
+00022:0002	m	variable m	00008:0005
+00022:0004	k	variable k	00014:0008
+00023:0006	len	builtin len	-
+00023:0010	index	variable index	00010:0005
+00024:0006	m	variable m	00008:0005
+00024:0011	nil	nil	-
+00025:0026	index	variable index	00010:0005
+00026:0010	key	variable key	00025:0006
+00026:0015	value	variable value	00025:0011
+00028:0010	make	builtin make	-
+00028:0015	Index	type Index	00006:0006
+00029:0013	Point	type Point	00004:0006
+00029:0019	string	type string	-
+00030:0009	made	variable made	00028:0002
+00030:0015	lit	variable lit	00029:0002
+00031:0002	delete	builtin delete	-
+00031:0009	m	variable m	00008:0005
+00031:0012	k	variable k	00014:0008
+selections
+00017:0006	index[s][0].X	field	X	p.Point	0	[0]	false	-
+routes
+slicelits
+implicits
+captures
+---
+exit 0

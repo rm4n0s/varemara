@@ -1,0 +1,456 @@
+package main 13 names
+Box	type Box	main.Box = struct{err error}
+broken	function broken	func() cant Broken
+cannot	function cannot	func(err error)
+fails	function fails	func(b *main.Box, n int, t tag) cant Mine
+kept	variable kept	error
+lent	function lent	func(err error, b *main.Box, errs [dynamic]error, m map[string]error, s *invalid type) error
+look	function look	func(err error) bool
+main	function main	func()
+passes	function passes	func(err error) cant
+plain	function plain	func() int
+two	function two	func(n int, err error) (int, error)
+value	function value	func() int cant Bad
+views	function views	func(errs []error, a any, b *main.Box)
+recorded: 65 defs, 136 uses, 187 types, 20 scopes, 0 initializers
+types
+00009:0014	"it is broken"	const "it is broken"	string
+00012:0014	int	type	int
+00013:0011	"no value"	const "no value"	string
+00016:0014	int	type	int
+00016:0027	1	const 1	int
+00018:0010	struct{err error}	type	struct{err error}
+00018:0022	error	type	error
+00020:0010	error	type	error
+00022:0015	error	type	error
+00022:0022	bool	type	bool
+00022:0036	err	var	error
+00022:0036	err != nil	value	bool
+00022:0043	nil	nil	untyped nil
+00025:0015	error	type	error
+00025:0024	*Box	type	*main.Box
+00025:0025	Box	type	main.Box
+00025:0035	[dynamic]error	type	[dynamic]error
+00025:0044	error	type	error
+00025:0053	map[string]error	type	map[string]error
+00025:0057	string	type	string
+00025:0064	error	type	error
+00025:0073	*Stack[error]	type	*invalid type
+00025:0074	Stack[error]	type	invalid type
+00025:0088	error	type	error
+00026:0002	kept	var	error
+00026:0009	err	var	error
+00027:0002	b	var	*main.Box
+00027:0002	b.err	var	error
+00027:0010	err	var	error
+00028:0011	err	var	error
+00029:0012	error	type	error
+00029:0020	err	var	error
+00030:0008	any	type	any
+00030:0014	err	var	error
+00031:0009	Box	type	main.Box
+00031:0009	Box{…}	value	main.Box
+00031:0018	err	var	error
+00032:0010	[]error	type	[]error
+00032:0010	[]error{…}	value	[]error
+00032:0012	error	type	error
+00032:0018	err	var	error
+00033:0009	[1]error	type	[1]error
+00033:0009	[1]error{…}	value	[1]error
+00033:0010	1	const 1	untyped int
+00033:0012	error	type	error
+00033:0018	(err)	var	error
+00033:0019	err	var	error
+00034:0002	m	var	map[string]error
+00034:0002	m["a"]	value	error
+00034:0004	"a"	const "a"	string
+00034:0011	err	var	error
+00035:0009	map[string]error	type	map[string]error
+00035:0009	map[string]error{…}	value	map[string]error
+00035:0013	string	type	string
+00035:0020	error	type	error
+00035:0026	"a"	const "a"	string
+00035:0031	err	var	error
+00036:0002	errs	var	[dynamic]error
+00036:0009	append	builtin	invalid type
+00036:0016	errs	var	[dynamic]error
+00036:0022	err	var	error
+00037:0002	s	var	*invalid type
+00037:0009	err	var	error
+00038:0011	err	var	error
+00039:0002	err	var	error
+00039:0008	nil	nil	untyped nil
+00040:0002	err	var	error
+00040:0008	broken	value	func() cant Broken
+00040:0008	broken()	value	error
+00041:0012	value	value	func() int cant Bad
+00041:0012	value()	value	(int, error)
+00042:0002	free	builtin	invalid type
+00042:0007	err	var	error
+00043:0030	other	var	error
+00043:0037	third	var	error
+00043:0044	a	var	any
+00043:0047	box	var	main.Box
+00043:0052	list	var	[]error
+00043:0058	arr	var	[1]error
+00043:0063	lit	var	map[string]error
+00043:0068	errs	var	[dynamic]error
+00043:0074	n	var	int
+00046:0006	err	var	error
+00047:0006	look	value	func(err error) bool
+00047:0006	look(err)	value	bool
+00047:0011	err	var	error
+00048:0006	err	var	error
+00048:0006	err.Tag	value	tag
+00049:0007	&err	value	*error
+00049:0008	err	var	error
+00050:0002	kept	var	error
+00050:0009	err	var	error
+00050:0009	err.Clone	builtin	error
+00050:0009	err.Clone()	value	error
+00051:0002	b	var	*main.Box
+00051:0002	b.err	var	error
+00051:0010	(*p)	var	error
+00051:0010	(*p).Clone	builtin	error
+00051:0010	(*p).Clone()	value	error
+00051:0011	*p	var	error
+00051:0012	p	var	*error
+00052:0002	s	var	*invalid type
+00052:0009	err	var	error
+00052:0009	err.Clone	builtin	error
+00052:0009	err.Clone()	value	error
+00053:0002	(func() literal)	value	func()
+00053:0002	(func() literal)()	void	()
+00053:0002	func()	type	func()
+00054:0003	kept	var	error
+00054:0010	err	var	error
+00056:0009	err	var	error
+00059:0017	error	type	error
+00060:0007	err	var	error
+00063:0012	int	type	int
+00063:0021	error	type	error
+00063:0029	int	type	int
+00063:0034	error	type	error
+00064:0009	n	var	int
+00064:0012	err	var	error
+00068:0017	[]error	type	[]error
+00068:0019	error	type	error
+00068:0028	any	type	any
+00068:0035	*Box	type	*main.Box
+00068:0036	Box	type	main.Box
+00069:0020	errs	var	[]error
+00070:0003	kept	var	error
+00070:0010	e	var	error
+00071:0003	e	var	error
+00071:0007	nil	nil	untyped nil
+00072:0003	free	builtin	invalid type
+00072:0008	e	var	error
+00073:0007	look	value	func(err error) bool
+00073:0007	look(e)	value	bool
+00073:0012	e	var	error
+00075:0017	errs	var	[]error
+00076:0003	kept	var	error
+00076:0010	errs	var	[]error
+00076:0010	errs[i]	var	error
+00076:0015	i	var	int
+00077:0003	free	builtin	invalid type
+00077:0003	free(errs[i])	void	()
+00077:0008	errs	var	[]error
+00077:0008	errs[i]	var	error
+00077:0013	i	var	int
+00079:0014	a	var	any
+00080:0007	error	type	error
+00081:0003	b	var	*main.Box
+00081:0003	b.err	var	error
+00081:0011	e	var	error
+00082:0003	free	builtin	invalid type
+00082:0008	e	var	error
+00083:0007	look	value	func(err error) bool
+00083:0007	look(e)	value	bool
+00083:0012	e	var	error
+00084:0007	int	type	int
+00085:0007	e	var	int
+00090:0014	*Box	type	*main.Box
+00090:0015	Box	type	main.Box
+00090:0022	int	type	int
+00090:0029	tag	type	tag
+00091:0009	broken	value	func() cant Broken
+00091:0009	broken()	value	error
+00092:0007	err	var	error
+00093:0007	b	var	*main.Box
+00093:0007	b.err	var	error
+00094:0007	broken	value	func() cant Broken
+00094:0007	broken()	value	error
+00095:0007	kept	var	error
+00096:0007	err	var	error
+00096:0007	err.Clone	builtin	error
+00096:0007	err.Clone()	value	error
+00097:0007	(err)	var	error
+00097:0008	err	var	error
+00098:0007	nil	nil	untyped nil
+00099:0007	n	var	int
+00100:0007	t	var	tag
+00101:0007	"broken"	const "broken"	untyped string
+00102:0007	value	value	func() int cant Bad
+00102:0007	value()	value	(int, error)
+00103:0007	plain	value	func() int
+00103:0007	plain()	value	int
+00104:0007	Mine	value	tag
+00106:0012	"mine"	const "mine"	string
+00109:0017	error	type	error
+00110:0011	broken	value	func() cant Broken
+00110:0011	broken()	value	error
+00111:0007	local	var	error
+defs
+00006:0009	main	-
+00008:0006	broken	function broken	func() cant Broken
+00008:0020	Broken	tag Broken	tag
+00012:0006	value	function value	func() int cant Bad
+00012:0023	Bad	tag Bad	tag
+00016:0006	plain	function plain	func() int
+00018:0006	Box	type Box	main.Box
+00018:0018	err	field err	error
+00020:0005	kept	variable kept	error
+00022:0006	look	function look	func(err error) bool
+00022:0011	err	variable err	error
+00025:0006	lent	function lent	func(err error, b *main.Box, errs [dynamic]error, m map[string]error, s *invalid type) error
+00025:0011	err	variable err	error
+00025:0022	b	variable b	*main.Box
+00025:0030	errs	variable errs	[dynamic]error
+00025:0051	m	variable m	map[string]error
+00025:0071	s	variable s	*invalid type
+00028:0002	other	variable other	error
+00029:0006	third	variable third	error
+00030:0006	a	variable a	any
+00031:0002	box	variable box	main.Box
+00032:0002	list	variable list	[]error
+00033:0002	arr	variable arr	[1]error
+00035:0002	lit	variable lit	map[string]error
+00038:0002	_	-
+00041:0002	n	variable n	int
+00043:0002	_	-
+00043:0005	_	-
+00043:0008	_	-
+00043:0011	_	-
+00043:0014	_	-
+00043:0017	_	-
+00043:0020	_	-
+00043:0023	_	-
+00043:0026	_	-
+00046:0002	_	-
+00047:0002	_	-
+00048:0002	_	-
+00049:0002	p	variable p	*error
+00059:0006	passes	function passes	func(err error) cant
+00059:0013	err	variable err	error
+00063:0006	two	function two	func(n int, err error) (int, error)
+00063:0010	n	variable n	int
+00063:0017	err	variable err	error
+00068:0006	views	function views	func(errs []error, a any, b *main.Box)
+00068:0012	errs	variable errs	[]error
+00068:0026	a	variable a	any
+00068:0033	b	variable b	*main.Box
+00069:0006	_	variable _	int
+00069:0009	e	variable e	error
+00073:0003	_	-
+00075:0006	i	variable i	int
+00079:0009	e	-
+00083:0003	_	-
+00085:0003	_	-
+00090:0006	fails	function fails	func(b *main.Box, n int, t tag) cant Mine
+00090:0012	b	variable b	*main.Box
+00090:0020	n	variable n	int
+00090:0027	t	variable t	tag
+00090:0039	Mine	tag Mine	tag
+00091:0002	err	variable err	error
+00109:0006	cannot	function cannot	func(err error)
+00109:0013	err	variable err	error
+00110:0002	local	variable local	error
+00114:0006	main	function main	func()
+uses
+00009:0007	Broken	tag Broken	00008:0020
+00012:0014	int	type int	-
+00013:0007	Bad	tag Bad	00012:0023
+00016:0014	int	type int	-
+00018:0022	error	type error	-
+00020:0010	error	type error	-
+00022:0015	error	type error	-
+00022:0022	bool	type bool	-
+00022:0036	err	variable err	00022:0011
+00022:0043	nil	nil	-
+00025:0015	error	type error	-
+00025:0025	Box	type Box	00018:0006
+00025:0044	error	type error	-
+00025:0057	string	type string	-
+00025:0064	error	type error	-
+00025:0088	error	type error	-
+00026:0002	kept	variable kept	00020:0005
+00026:0009	err	variable err	00025:0011
+00027:0002	b	variable b	00025:0022
+00027:0004	err	field err	00018:0018
+00027:0010	err	variable err	00025:0011
+00028:0011	err	variable err	00025:0011
+00029:0012	error	type error	-
+00029:0020	err	variable err	00025:0011
+00030:0008	any	type any	-
+00030:0014	err	variable err	00025:0011
+00031:0009	Box	type Box	00018:0006
+00031:0013	err	field err	00018:0018
+00031:0018	err	variable err	00025:0011
+00032:0012	error	type error	-
+00032:0018	err	variable err	00025:0011
+00033:0012	error	type error	-
+00033:0019	err	variable err	00025:0011
+00034:0002	m	variable m	00025:0051
+00034:0011	err	variable err	00025:0011
+00035:0013	string	type string	-
+00035:0020	error	type error	-
+00035:0031	err	variable err	00025:0011
+00036:0002	errs	variable errs	00025:0030
+00036:0009	append	builtin append	-
+00036:0016	errs	variable errs	00025:0030
+00036:0022	err	variable err	00025:0011
+00037:0002	s	variable s	00025:0071
+00037:0009	err	variable err	00025:0011
+00038:0011	err	variable err	00025:0011
+00039:0002	err	variable err	00025:0011
+00039:0008	nil	nil	-
+00040:0002	err	variable err	00025:0011
+00040:0008	broken	function broken	00008:0006
+00041:0005	err	variable err	00025:0011
+00041:0012	value	function value	00012:0006
+00042:0002	free	builtin free	-
+00042:0007	err	variable err	00025:0011
+00043:0030	other	variable other	00028:0002
+00043:0037	third	variable third	00029:0006
+00043:0044	a	variable a	00030:0006
+00043:0047	box	variable box	00031:0002
+00043:0052	list	variable list	00032:0002
+00043:0058	arr	variable arr	00033:0002
+00043:0063	lit	variable lit	00035:0002
+00043:0068	errs	variable errs	00025:0030
+00043:0074	n	variable n	00041:0002
+00046:0006	err	variable err	00025:0011
+00047:0006	look	function look	00022:0006
+00047:0011	err	variable err	00025:0011
+00048:0006	err	variable err	00025:0011
+00049:0008	err	variable err	00025:0011
+00050:0002	kept	variable kept	00020:0005
+00050:0009	err	variable err	00025:0011
+00051:0002	b	variable b	00025:0022
+00051:0004	err	field err	00018:0018
+00051:0012	p	variable p	00049:0002
+00052:0002	s	variable s	00025:0071
+00052:0009	err	variable err	00025:0011
+00054:0003	kept	variable kept	00020:0005
+00054:0010	err	variable err	00025:0011
+00056:0009	err	variable err	00025:0011
+00059:0017	error	type error	-
+00060:0007	err	variable err	00059:0013
+00063:0012	int	type int	-
+00063:0021	error	type error	-
+00063:0029	int	type int	-
+00063:0034	error	type error	-
+00064:0009	n	variable n	00063:0010
+00064:0012	err	variable err	00063:0017
+00068:0019	error	type error	-
+00068:0028	any	type any	-
+00068:0036	Box	type Box	00018:0006
+00069:0020	errs	variable errs	00068:0012
+00070:0003	kept	variable kept	00020:0005
+00070:0010	e	variable e	00069:0009
+00071:0003	e	variable e	00069:0009
+00071:0007	nil	nil	-
+00072:0003	free	builtin free	-
+00072:0008	e	variable e	00069:0009
+00073:0007	look	function look	00022:0006
+00073:0012	e	variable e	00069:0009
+00075:0017	errs	variable errs	00068:0012
+00076:0003	kept	variable kept	00020:0005
+00076:0010	errs	variable errs	00068:0012
+00076:0015	i	variable i	00075:0006
+00077:0003	free	builtin free	-
+00077:0008	errs	variable errs	00068:0012
+00077:0013	i	variable i	00075:0006
+00079:0014	a	variable a	00068:0026
+00080:0007	error	type error	-
+00081:0003	b	variable b	00068:0033
+00081:0005	err	field err	00018:0018
+00081:0011	e	variable e	00079:0009
+00082:0003	free	builtin free	-
+00082:0008	e	variable e	00079:0009
+00083:0007	look	function look	00022:0006
+00083:0012	e	variable e	00079:0009
+00084:0007	int	type int	-
+00085:0007	e	variable e	00079:0009
+00090:0015	Box	type Box	00018:0006
+00090:0022	int	type int	-
+00090:0029	tag	type tag	-
+00091:0009	broken	function broken	00008:0006
+00092:0007	err	variable err	00091:0002
+00093:0007	b	variable b	00090:0012
+00093:0009	err	field err	00018:0018
+00094:0007	broken	function broken	00008:0006
+00095:0007	kept	variable kept	00020:0005
+00096:0007	err	variable err	00091:0002
+00097:0008	err	variable err	00091:0002
+00098:0007	nil	nil	-
+00099:0007	n	variable n	00090:0020
+00100:0007	t	variable t	00090:0027
+00102:0007	value	function value	00012:0006
+00103:0007	plain	function plain	00016:0006
+00104:0007	Mine	tag Mine	00090:0039
+00106:0007	Mine	tag Mine	00090:0039
+00109:0017	error	type error	-
+00110:0011	broken	function broken	00008:0006
+00111:0007	local	variable local	00110:0002
+selections
+00027:0002	b.err	field	err	*main.Box	0	[0]	true	-
+00051:0002	b.err	field	err	*main.Box	0	[0]	true	-
+00081:0003	b.err	field	err	*main.Box	0	[0]	true	-
+00093:0007	b.err	field	err	*main.Box	0	[0]	true	-
+routes
+slicelits
+00032:0010	[]error{…}	[1]error
+implicits
+00080:0002	e	error
+00084:0002	e	int
+captures
+00053:0002	err
+---
+testdata/reduced/errors-7.5-life.vare:25:74: undefined: Stack
+testdata/reduced/errors-7.5-life.vare:26:9: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:27:10: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:28:11: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:29:20: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:30:14: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:31:18: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:32:18: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:33:19: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:34:11: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:35:31: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:36:22: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:38:6: undefined: Same
+testdata/reduced/errors-7.5-life.vare:39:2: cannot assign to err: a parameter is lent: the caller still holds the error (SPEC §9.6)
+testdata/reduced/errors-7.5-life.vare:40:2: cannot assign to err: a parameter is lent: the caller still holds the error (SPEC §9.6)
+testdata/reduced/errors-7.5-life.vare:41:5: cannot assign to err: a parameter is lent: the caller still holds the error (SPEC §9.6)
+testdata/reduced/errors-7.5-life.vare:42:7: cannot free err: a parameter is lent: the caller still holds the error (SPEC §9.6)
+testdata/reduced/errors-7.5-life.vare:54:10: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:56:9: cannot return err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:60:7: cannot pass on err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:64:12: cannot return err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-7.5-life.vare:70:10: cannot store e: the variable of a range is lent: the element still holds the error (use e.Clone())
+testdata/reduced/errors-7.5-life.vare:71:3: cannot assign to e: the variable of a range is lent: the element still holds the error (SPEC §9.6)
+testdata/reduced/errors-7.5-life.vare:72:8: cannot free e: the variable of a range is lent: the element still holds the error (SPEC §9.6)
+testdata/reduced/errors-7.5-life.vare:81:11: cannot store e: the variable of a type switch is lent: the interface still holds the error (use e.Clone())
+testdata/reduced/errors-7.5-life.vare:82:8: cannot free e: the variable of a type switch is lent: the interface still holds the error (SPEC §9.6)
+testdata/reduced/errors-7.5-life.vare:98:7: fail of nil does nothing: fail passes on an error, or makes one with a tag, fail Tag("message")
+testdata/reduced/errors-7.5-life.vare:99:7: cannot fail with n (variable of type int): fail passes on an error, or makes one with a tag, fail Tag("message")
+testdata/reduced/errors-7.5-life.vare:100:7: cannot fail with t (variable of type tag): fail passes on an error, or makes one with a tag, fail Tag("message")
+testdata/reduced/errors-7.5-life.vare:101:7: cannot fail with "broken" (untyped string constant): fail passes on an error, or makes one with a tag, fail Tag("message")
+testdata/reduced/errors-7.5-life.vare:102:7: fail passes on one error: value() has results (use try)
+testdata/reduced/errors-7.5-life.vare:103:7: cannot fail with plain() (value of type int): fail passes on an error, or makes one with a tag, fail Tag("message")
+testdata/reduced/errors-7.5-life.vare:104:7: cannot fail with Mine (value of type tag): fail passes on an error, or makes one with a tag, fail Tag("message")
+testdata/reduced/errors-7.5-life.vare:105:7: undefined: missing
+testdata/reduced/errors-7.5-life.vare:111:2: fail in a function without cant: the function cannot fail (SPEC §9.1)
+exit 1

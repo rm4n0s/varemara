@@ -1,0 +1,17 @@
+package p 1 names
+f	function f	func()
+recorded: 3 defs, 0 uses, 0 types, 3 scopes, 0 initializers
+types
+defs
+00002:0009	p	-
+00004:0006	init	function init	func()
+00005:0006	f	function f	func()
+uses
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-18.vare:5:15: undefined: init
+exit 1

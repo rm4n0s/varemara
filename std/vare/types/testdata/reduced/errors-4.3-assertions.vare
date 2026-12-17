@@ -1,0 +1,43 @@
+// What the checker of this step can check of testdata/errors/4.3-assertions.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// Type assertions and type switches that the checker refuses (step 4.3).
+package main
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type Texted interface {
+	Area() string
+}
+
+type Rect struct{ w, h int }
+
+type Square struct{ side int }
+
+func both(n int, ok bool) {}
+
+// A type switch whose cases all return ends its function when it has a
+// default.
+func ends(a any) int {
+	switch a.(type) {
+	case int:
+		return 1
+	default:
+		return 2
+	}
+}
+
+func endsNot(a any) int {
+	switch a.(type) {
+	case int:
+		return 1
+	}
+} // ERROR "missing return"
+
+// The constraint comparable is no type of a value.
+var c comparable // ERROR "cannot use type comparable outside a type constraint"

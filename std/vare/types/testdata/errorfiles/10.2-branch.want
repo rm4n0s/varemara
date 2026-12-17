@@ -1,0 +1,175 @@
+package main 6 names
+guard	constant guard	untyped string
+loops	function loops	func(names []string)
+main	function main	func()
+named	function named	func(name string, s main.state, n int)
+state	type state	main.state = string
+values	function values	func(name string)
+recorded: 22 defs, 55 uses, 67 types, 21 scopes, 0 initializers
+types
+00005:0015	"Guard"	const "Guard"	untyped string
+00007:0012	string	type	string
+00009:0017	string	type	string
+00009:0027	state	type	main.state
+00009:0036	int	type	int
+00010:0009	guard	const "Guard"	string
+00011:0009	name	var	string
+00012:0009	"Chasing"	const "Chasing"	string
+00013:0009	string	type	string
+00013:0009	string(s)	value	string
+00013:0016	s	var	main.state
+00014:0005	n	var	int
+00014:0005	n > 0	value	bool
+00014:0009	0	const 0	int
+00015:0010	"Positive"	const "Positive"	string
+00017:0010	"Other"	const "Other"	string
+00019:0009	n	var	int
+00020:0007	1	const 1	int
+00021:0010	"One"	const "One"	string
+00024:0009	name	var	string
+00024:0015	name	var	string
+00025:0009	n	var	int
+00026:0009	s	var	main.state
+00032:0018	[]string	type	[]string
+00032:0020	string	type	string
+00033:0023	names	var	[]string
+00034:0010	name	var	string
+00036:0011	0	const 0	int
+00036:0014	i	var	int
+00036:0014	i < 2	value	bool
+00036:0018	2	const 2	int
+00036:0021	1	const 1	int
+00036:0021	i	var	int
+00037:0006	i	var	int
+00037:0006	i == 1	value	bool
+00037:0011	1	const 1	int
+00038:0011	"Second"	const "Second"	string
+00040:0010	i	var	int
+00041:0008	0	const 0	int
+00042:0011	"First"	const "First"	string
+00046:0023	names	var	[]string
+00047:0011	(func() literal)	value	func()
+00047:0011	func()	type	func()
+00048:0011	name	var	string
+00050:0003	step	var	func()
+00050:0003	step()	void	()
+00055:0018	string	type	string
+00056:0007	branch	builtin	invalid type
+00056:0014	name	var	string
+00058:0008	branch	builtin	invalid type
+00058:0015	name	var	string
+00059:0002	println	builtin	invalid type
+00059:0002	println(branch(name))	void	()
+00059:0010	branch	builtin	invalid type
+00059:0017	name	var	string
+00060:0007	branch	builtin	invalid type
+00065:0002	named	value	func(name string, s main.state, n int)
+00065:0002	named("a", "b", 1)	void	()
+00065:0008	"a"	const "a"	string
+00065:0013	"b"	const "b"	main.state
+00065:0018	1	const 1	int
+00066:0002	loops	value	func(names []string)
+00066:0002	loops(nil)	void	()
+00066:0008	nil	nil	untyped nil
+00067:0002	values	value	func(name string)
+00067:0002	values("c")	void	()
+00067:0009	"c"	const "c"	string
+defs
+00003:0009	main	-
+00005:0007	guard	constant guard	untyped string
+00007:0006	state	type state	main.state
+00009:0006	named	function named	func(name string, s main.state, n int)
+00009:0012	name	variable name	string
+00009:0025	s	variable s	main.state
+00009:0034	n	variable n	int
+00032:0006	loops	function loops	func(names []string)
+00032:0012	names	variable names	[]string
+00033:0006	_	variable _	int
+00033:0009	name	variable name	string
+00036:0006	i	variable i	int
+00046:0006	_	variable _	int
+00046:0009	name	variable name	string
+00047:0003	step	variable step	func()
+00055:0006	values	function values	func(name string)
+00055:0013	name	variable name	string
+00056:0002	x	variable x	invalid type
+00057:0002	_	-
+00060:0002	f	variable f	invalid type
+00061:0002	_	-
+00064:0006	main	function main	func()
+uses
+00007:0012	string	type string	-
+00009:0017	string	type string	-
+00009:0027	state	type state	00007:0006
+00009:0036	int	type int	-
+00010:0002	branch	builtin branch	-
+00010:0009	guard	constant guard	00005:0007
+00011:0002	branch	builtin branch	-
+00011:0009	name	variable name	00009:0012
+00012:0002	branch	builtin branch	-
+00013:0002	branch	builtin branch	-
+00013:0009	string	type string	-
+00013:0016	s	variable s	00009:0025
+00014:0005	n	variable n	00009:0034
+00015:0003	branch	builtin branch	-
+00017:0003	branch	builtin branch	-
+00019:0009	n	variable n	00009:0034
+00021:0003	branch	builtin branch	-
+00023:0002	branch	builtin branch	-
+00024:0002	branch	builtin branch	-
+00024:0009	name	variable name	00009:0012
+00024:0015	name	variable name	00009:0012
+00025:0002	branch	builtin branch	-
+00025:0009	n	variable n	00009:0034
+00026:0002	branch	builtin branch	-
+00026:0009	s	variable s	00009:0025
+00027:0002	branch	builtin branch	-
+00032:0020	string	type string	-
+00033:0023	names	variable names	00032:0012
+00034:0003	branch	builtin branch	-
+00034:0010	name	variable name	00033:0009
+00036:0014	i	variable i	00036:0006
+00036:0021	i	variable i	00036:0006
+00037:0006	i	variable i	00036:0006
+00038:0004	branch	builtin branch	-
+00040:0010	i	variable i	00036:0006
+00042:0004	branch	builtin branch	-
+00046:0023	names	variable names	00032:0012
+00048:0004	branch	builtin branch	-
+00048:0011	name	variable name	00046:0009
+00050:0003	step	variable step	00047:0003
+00055:0018	string	type string	-
+00056:0007	branch	builtin branch	-
+00056:0014	name	variable name	00055:0013
+00057:0006	x	variable x	00056:0002
+00058:0008	branch	builtin branch	-
+00058:0015	name	variable name	00055:0013
+00059:0002	println	builtin println	-
+00059:0010	branch	builtin branch	-
+00059:0017	name	variable name	00055:0013
+00060:0007	branch	builtin branch	-
+00061:0006	f	variable f	00060:0002
+00065:0002	named	function named	00009:0006
+00066:0002	loops	function loops	00032:0006
+00066:0008	nil	nil	-
+00067:0002	values	function values	00055:0006
+selections
+routes
+slicelits
+implicits
+captures
+00047:0011	name
+---
+../../../testdata/errors/10.2-branch.vare:23:9: not enough arguments for branch (expected 1, found 0)
+../../../testdata/errors/10.2-branch.vare:24:15: too many arguments for branch (expected 1, found 2)
+../../../testdata/errors/10.2-branch.vare:25:9: cannot use n (variable of type int) as string value in argument to branch
+../../../testdata/errors/10.2-branch.vare:26:9: cannot use s (variable of type state) as string value in argument to branch
+../../../testdata/errors/10.2-branch.vare:27:9: undefined: missing
+../../../testdata/errors/10.2-branch.vare:34:3: branch in a loop: move the loop body into a function
+../../../testdata/errors/10.2-branch.vare:38:4: branch in a loop: move the loop body into a function
+../../../testdata/errors/10.2-branch.vare:42:4: branch in a loop: move the loop body into a function
+../../../testdata/errors/10.2-branch.vare:56:7: branch is a statement of its own: it names the step of its function from there on (SPEC §8.3)
+../../../testdata/errors/10.2-branch.vare:58:8: branch is a statement of its own: it names the step of its function from there on (SPEC §8.3)
+../../../testdata/errors/10.2-branch.vare:59:10: branch is a statement of its own: it names the step of its function from there on (SPEC §8.3)
+../../../testdata/errors/10.2-branch.vare:60:7: branch (built-in) must be called
+exit 1

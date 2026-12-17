@@ -12,6 +12,130 @@ q	variable q	p.Point
 v	variable v	p.WithSlice
 w	variable w	p.WithSlice
 recorded: 31 defs, 36 uses, 49 types, 2 scopes, 11 initializers
+types
+00005:0012	struct{X, Y int}	type	struct{X int; Y int}
+00005:0025	int	type	int
+00007:0011	struct{From, To Point; Name string}	type	struct{From p.Point; To p.Point; Name string}
+00008:0011	Point	type	p.Point
+00009:0011	string	type	string
+00012:0016	struct{items []int; n int}	type	struct{items []int; n int}
+00013:0008	[]int	type	[]int
+00013:0010	int	type	int
+00014:0008	int	type	int
+00017:0014	float64	type	float64
+00019:0008	func() Point	type	func() p.Point
+00019:0015	Point	type	p.Point
+00021:0007	map[WithSlice]int	type	map[p.WithSlice]int
+00021:0011	WithSlice	type	p.WithSlice
+00021:0021	int	type	int
+00024:0005	Point	type	p.Point
+00025:0005	Point	type	p.Point
+00026:0005	WithSlice	type	p.WithSlice
+00027:0005	WithSlice	type	p.WithSlice
+00028:0005	Line	type	p.Line
+00029:0005	*Point	type	*p.Point
+00029:0006	Point	type	p.Point
+00033:0006	w	var	p.WithSlice
+00033:0011	v	var	p.WithSlice
+00034:0006	w	var	p.WithSlice
+00034:0011	v	var	p.WithSlice
+00035:0006	p	var	p.Point
+00035:0011	l	var	p.Line
+00036:0006	p	var	p.Point
+00036:0011	pp	var	*p.Point
+00037:0006	p	var	p.Point
+00037:0010	q	var	p.Point
+00038:0006	p	var	p.Point
+00038:0011	nil	nil	untyped nil
+00039:0006	p	var	p.Point
+00039:0010	q	var	p.Point
+00040:0006	p	var	p.Point
+00040:0011	1	const 1	untyped int
+00041:0006	p	var	p.Point
+00041:0006	p == q	value	bool
+00041:0011	q	var	p.Point
+00042:0006	*pp	var	p.Point
+00042:0006	*pp == p	value	bool
+00042:0007	pp	var	*p.Point
+00042:0013	p	var	p.Point
+00043:0006	l	var	p.Line
+00043:0006	l == Line{…}	value	bool
+00043:0011	Line	type	p.Line
+00043:0011	Line{…}	value	p.Line
+defs
+00003:0009	p	-
+00005:0006	Point	type Point	p.Point
+00005:0020	X	field X	int
+00005:0023	Y	field Y	int
+00007:0006	Line	type Line	p.Line
+00008:0002	From	field From	p.Point
+00008:0008	To	field To	p.Point
+00009:0002	Name	field Name	string
+00012:0006	WithSlice	type WithSlice	p.WithSlice
+00013:0002	items	field items	[]int
+00014:0002	n	field n	int
+00017:0006	Celsius	type Celsius	p.Celsius
+00019:0005	pt	variable pt	func() p.Point
+00021:0005	m	variable m	map[p.WithSlice]int
+00024:0002	p	variable p	p.Point
+00025:0002	q	variable q	p.Point
+00026:0002	w	variable w	p.WithSlice
+00027:0002	v	variable v	p.WithSlice
+00028:0002	l	variable l	p.Line
+00029:0002	pp	variable pp	*p.Point
+00033:0002	_	variable _	invalid type
+00034:0002	_	variable _	invalid type
+00035:0002	_	variable _	invalid type
+00036:0002	_	variable _	invalid type
+00037:0002	_	variable _	invalid type
+00038:0002	_	variable _	invalid type
+00039:0002	_	variable _	invalid type
+00040:0002	_	variable _	invalid type
+00041:0002	_	variable _	bool
+00042:0002	_	variable _	bool
+00043:0002	_	variable _	bool
+uses
+00005:0025	int	type int	-
+00008:0011	Point	type Point	00005:0006
+00009:0011	string	type string	-
+00013:0010	int	type int	-
+00014:0008	int	type int	-
+00017:0014	float64	type float64	-
+00019:0015	Point	type Point	00005:0006
+00021:0011	WithSlice	type WithSlice	00012:0006
+00021:0021	int	type int	-
+00024:0005	Point	type Point	00005:0006
+00025:0005	Point	type Point	00005:0006
+00026:0005	WithSlice	type WithSlice	00012:0006
+00027:0005	WithSlice	type WithSlice	00012:0006
+00028:0005	Line	type Line	00007:0006
+00029:0006	Point	type Point	00005:0006
+00033:0006	w	variable w	00026:0002
+00033:0011	v	variable v	00027:0002
+00034:0006	w	variable w	00026:0002
+00034:0011	v	variable v	00027:0002
+00035:0006	p	variable p	00024:0002
+00035:0011	l	variable l	00028:0002
+00036:0006	p	variable p	00024:0002
+00036:0011	pp	variable pp	00029:0002
+00037:0006	p	variable p	00024:0002
+00037:0010	q	variable q	00025:0002
+00038:0006	p	variable p	00024:0002
+00038:0011	nil	nil	-
+00039:0006	p	variable p	00024:0002
+00039:0010	q	variable q	00025:0002
+00040:0006	p	variable p	00024:0002
+00041:0006	p	variable p	00024:0002
+00041:0011	q	variable q	00025:0002
+00042:0007	pp	variable pp	00029:0002
+00042:0013	p	variable p	00024:0002
+00043:0006	l	variable l	00028:0002
+00043:0011	Line	type Line	00007:0006
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/structs-comparisons.vare:21:11: invalid map key type WithSlice
 testdata/decls/structs-comparisons.vare:33:6: invalid operation: w == v (struct containing []int cannot be compared)

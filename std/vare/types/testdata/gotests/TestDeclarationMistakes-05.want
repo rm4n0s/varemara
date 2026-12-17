@@ -1,0 +1,22 @@
+package p 1 names
+f	function f	func()
+recorded: 4 defs, 2 uses, 2 types, 2 scopes, 0 initializers
+types
+00004:0017	branch	builtin	invalid type
+00004:0024	"a"	const "a"	untyped string
+defs
+00002:0009	p	-
+00004:0006	f	function f	func()
+00004:0012	x	variable x	invalid type
+00004:0030	_	-
+uses
+00004:0017	branch	builtin branch	-
+00004:0034	x	variable x	00004:0012
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-05.vare:4:17: branch is a statement of its own: it names the step of its function from there on (SPEC §8.3)
+exit 1

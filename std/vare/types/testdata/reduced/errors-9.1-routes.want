@@ -1,0 +1,105 @@
+package main 8 names
+direct	function direct	func() cant
+event	type event	main.event = struct{cause place}
+flush	function flush	func() cant
+kill	function kill	func()
+open	function open	func(e main.event) cant Stuck
+queue	variable queue	[4]main.event
+queued	variable queued	int
+step	function step	func()
+recorded: 13 defs, 26 uses, 44 types, 11 scopes, 0 initializers
+types
+00008:0012	struct{cause place}	type	struct{cause place}
+00009:0008	place	type	place
+00012:0011	[4]event	type	[4]main.event
+00012:0012	4	const 4	untyped int
+00012:0014	event	type	main.event
+00013:0012	int	type	int
+00015:0013	event	type	main.event
+00016:0005	e	var	main.event
+00016:0005	e.cause	var	place
+00016:0005	e.cause == nil	value	bool
+00016:0016	nil	nil	untyped nil
+00017:0014	"stuck"	const "stuck"	string
+00023:0002	queue	var	[4]main.event
+00023:0002	queue[queued]	var	main.event
+00023:0008	queued	var	int
+00023:0018	event	type	main.event
+00023:0018	event{…}	value	main.event
+00023:0031	here	builtin	invalid type
+00023:0031	here()	value	place
+00024:0002	1	const 1	int
+00024:0002	queued	var	int
+00028:0002	kill	value	func()
+00028:0002	kill()	void	()
+00033:0011	0	const 0	int
+00033:0014	i	var	int
+00033:0014	i < queued	value	bool
+00033:0018	queued	var	int
+00033:0026	1	const 1	int
+00033:0026	i	var	int
+00034:0010	queue	var	[4]main.event
+00034:0010	queue[i]	var	main.event
+00034:0010	queue[i].cause	var	place
+00034:0016	i	var	int
+00035:0004	try open(queue[i])	void	()
+00035:0008	open	value	func(e main.event) cant Stuck
+00035:0008	open(queue[i])	void	()
+00035:0013	queue	var	[4]main.event
+00035:0013	queue[i]	var	main.event
+00035:0019	i	var	int
+00042:0002	try open(event{…})	void	()
+00042:0006	open	value	func(e main.event) cant Stuck
+00042:0006	open(event{…})	void	()
+00042:0011	event	type	main.event
+00042:0011	event{…}	value	main.event
+defs
+00006:0009	main	-
+00008:0006	event	type event	main.event
+00009:0002	cause	field cause	place
+00012:0005	queue	variable queue	[4]main.event
+00013:0005	queued	variable queued	int
+00015:0006	open	function open	func(e main.event) cant Stuck
+00015:0011	e	variable e	main.event
+00015:0025	Stuck	tag Stuck	tag
+00022:0006	kill	function kill	func()
+00027:0006	step	function step	func()
+00032:0006	flush	function flush	func() cant
+00033:0006	i	variable i	int
+00041:0006	direct	function direct	func() cant
+uses
+00009:0008	place	type place	-
+00012:0014	event	type event	00008:0006
+00013:0012	int	type int	-
+00015:0013	event	type event	00008:0006
+00016:0005	e	variable e	00015:0011
+00016:0007	cause	field cause	00009:0002
+00016:0016	nil	nil	-
+00017:0008	Stuck	tag Stuck	00015:0025
+00023:0002	queue	variable queue	00012:0005
+00023:0008	queued	variable queued	00013:0005
+00023:0018	event	type event	00008:0006
+00023:0024	cause	field cause	00009:0002
+00023:0031	here	builtin here	-
+00024:0002	queued	variable queued	00013:0005
+00028:0002	kill	function kill	00022:0006
+00033:0014	i	variable i	00033:0006
+00033:0018	queued	variable queued	00013:0005
+00033:0026	i	variable i	00033:0006
+00034:0010	queue	variable queue	00012:0005
+00034:0016	i	variable i	00033:0006
+00034:0019	cause	field cause	00009:0002
+00035:0008	open	function open	00015:0006
+00035:0013	queue	variable queue	00012:0005
+00035:0019	i	variable i	00033:0006
+00042:0006	open	function open	00015:0006
+00042:0011	event	type event	00008:0006
+selections
+00016:0005	e.cause	field	cause	main.event	0	[0]	false	-
+00034:0010	queue[i].cause	field	cause	main.event	0	[0]	false	-
+routes
+slicelits
+implicits
+captures
+---
+exit 0

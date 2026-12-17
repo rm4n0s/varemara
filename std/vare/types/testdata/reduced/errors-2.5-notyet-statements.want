@@ -1,0 +1,132 @@
+package notyet 9 names
+calls	function calls	func()
+canFail	function canFail	func()
+dyn	variable dyn	[dynamic]int
+indexes	function indexes	func()
+mp	variable mp	map[string]int
+ranges	function ranges	func()
+statements	function statements	func(x any, place int) grows Hit
+str	variable str	string
+variadic	function variadic	func(a int)
+recorded: 28 defs, 27 uses, 53 types, 18 scopes, 0 initializers
+types
+00008:0009	[dynamic]int	type	[dynamic]int
+00008:0018	int	type	int
+00010:0008	map[string]int	type	map[string]int
+00010:0012	string	type	string
+00010:0019	int	type	int
+00012:0009	string	type	string
+00014:0017	int	type	int
+00021:0012	str	var	string
+00023:0012	10	const 10	int
+00025:0012	dyn	var	[dynamic]int
+00027:0012	mp	var	map[string]int
+00032:0006	str	var	string
+00032:0006	str[0]	value	byte
+00032:0010	0	const 0	int
+00033:0006	dyn	var	[dynamic]int
+00033:0006	dyn[0]	var	int
+00033:0010	0	const 0	int
+00034:0006	mp	var	map[string]int
+00034:0006	mp["a"]	value	int
+00034:0009	"a"	const "a"	string
+00035:0006	str	var	string
+00035:0006	str[1:]	value	string
+00035:0010	1	const 1	int
+00036:0006	dyn	var	[dynamic]int
+00036:0006	dyn[1:]	value	[]int
+00036:0010	1	const 1	int
+00037:0006	[dynamic]int	type	[dynamic]int
+00037:0006	[dynamic]int{…}	value	[dynamic]int
+00037:0015	int	type	int
+00037:0019	1	const 1	int
+00038:0006	map[string]int	type	map[string]int
+00038:0006	map[string]int{…}	value	map[string]int
+00038:0010	string	type	string
+00038:0017	int	type	int
+00041:0019	any	type	any
+00041:0030	int	type	int
+00042:0011	3	const 3	int
+00043:0008	variadic	value	func(a int)
+00043:0008	variadic(three)	void	()
+00043:0017	three	var	int
+00044:0010	4	const 4	int
+00045:0006	four	var	int
+00046:0010	5	const 5	int
+00047:0014	five	var	int
+00048:0009	6	const 6	int
+00049:0009	place	var	int
+00050:0007	six	var	int
+00052:0011	7	const 7	int
+00053:0005	seven	var	int
+00053:0005	seven > 0	value	bool
+00053:0013	0	const 0	int
+00054:0015	"broken"	const "broken"	string
+00054:0028	seven	var	int
+defs
+00006:0009	notyet	-
+00008:0005	dyn	variable dyn	[dynamic]int
+00010:0005	mp	variable mp	map[string]int
+00012:0005	str	variable str	string
+00014:0006	variadic	function variadic	func(a int)
+00014:0015	a	variable a	int
+00016:0006	calls	function calls	func()
+00018:0006	canFail	function canFail	func()
+00020:0006	ranges	function ranges	func()
+00031:0006	indexes	function indexes	func()
+00032:0002	_	-
+00033:0002	_	-
+00034:0002	_	-
+00035:0002	_	-
+00036:0002	_	-
+00037:0002	_	-
+00038:0002	_	-
+00041:0006	statements	function statements	func(x any, place int) grows Hit
+00041:0017	x	variable x	any
+00041:0024	place	variable place	int
+00041:0041	Hit	tag Hit	tag
+00042:0002	three	variable three	int
+00044:0002	four	variable four	int
+00045:0002	_	-
+00046:0002	five	variable five	int
+00048:0002	six	variable six	int
+00050:0003	_	-
+00052:0002	seven	variable seven	int
+uses
+00008:0018	int	type int	-
+00010:0012	string	type string	-
+00010:0019	int	type int	-
+00012:0009	string	type string	-
+00014:0017	int	type int	-
+00021:0012	str	variable str	00012:0005
+00025:0012	dyn	variable dyn	00008:0005
+00027:0012	mp	variable mp	00010:0005
+00032:0006	str	variable str	00012:0005
+00033:0006	dyn	variable dyn	00008:0005
+00034:0006	mp	variable mp	00010:0005
+00035:0006	str	variable str	00012:0005
+00036:0006	dyn	variable dyn	00008:0005
+00037:0015	int	type int	-
+00038:0010	string	type string	-
+00038:0017	int	type int	-
+00041:0019	any	type any	-
+00041:0030	int	type int	-
+00043:0008	variadic	function variadic	00014:0006
+00043:0017	three	variable three	00042:0002
+00045:0006	four	variable four	00044:0002
+00047:0007	Hit	tag Hit	00041:0041
+00047:0014	five	variable five	00046:0002
+00049:0009	place	variable place	00041:0024
+00050:0007	six	variable six	00048:0002
+00053:0005	seven	variable seven	00052:0002
+00054:0028	seven	variable seven	00052:0002
+selections
+routes
+slicelits
+00037:0006	[dynamic]int{…}	[1]int
+implicits
+captures
+---
+testdata/reduced/errors-2.5-notyet-statements.vare:49:9: resume needs a place, what here() returns; found place (variable of type int)
+testdata/reduced/errors-2.5-notyet-statements.vare:54:3: fail in a function without cant: the function cannot fail (SPEC §9.1)
+exit 1

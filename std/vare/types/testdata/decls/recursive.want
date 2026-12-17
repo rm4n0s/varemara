@@ -13,6 +13,74 @@ H	type H	p.H = invalid type
 M	type M	p.M = map[string]p.M
 S	type S	p.S = struct{next *p.S; list []p.S}
 recorded: 20 defs, 15 uses, 25 types, 1 scopes, 0 initializers
+types
+00004:0008	struct{a A}	type	struct{a p.A}
+00004:0018	A	type	p.A
+00005:0008	struct{c C}	type	struct{c p.C}
+00005:0018	C	type	p.C
+00006:0008	struct{d B}	type	struct{d p.B}
+00006:0018	B	type	p.B
+00007:0008	struct{p *D}	type	struct{p *p.D}
+00007:0018	*D	type	*p.D
+00007:0019	D	type	p.D
+00008:0008	[]E	type	[]p.E
+00008:0010	E	type	p.E
+00009:0008	F	type	p.F
+00010:0008	H	type	p.H
+00011:0008	G	type	p.G
+00012:0008	map[string]M	type	map[string]p.M
+00012:0012	string	type	string
+00012:0019	M	type	p.M
+00013:0008	struct{next *S; list []S}	type	struct{next *p.S; list []p.S}
+00014:0007	*S	type	*p.S
+00014:0008	S	type	p.S
+00015:0007	[]S	type	[]p.S
+00015:0009	S	type	p.S
+00017:0011	AA	type	invalid type
+00018:0011	AC	type	invalid type
+00019:0011	AB	type	invalid type
+defs
+00002:0009	p	-
+00004:0006	A	type A	p.A
+00004:0016	a	field a	p.A
+00005:0006	B	type B	p.B
+00005:0016	c	field c	p.C
+00006:0006	C	type C	p.C
+00006:0016	d	field d	p.B
+00007:0006	D	type D	p.D
+00007:0016	p	field p	*p.D
+00008:0006	E	type E	p.E
+00009:0006	F	type F	p.F
+00010:0006	G	type G	p.G
+00011:0006	H	type H	p.H
+00012:0006	M	type M	p.M
+00013:0006	S	type S	p.S
+00014:0002	next	field next	*p.S
+00015:0002	list	field list	[]p.S
+00017:0006	AA	type AA	invalid type
+00018:0006	AB	type AB	invalid type
+00019:0006	AC	type AC	invalid type
+uses
+00004:0018	A	type A	00004:0006
+00005:0018	C	type C	00006:0006
+00006:0018	B	type B	00005:0006
+00007:0019	D	type D	00007:0006
+00008:0010	E	type E	00008:0006
+00009:0008	F	type F	00009:0006
+00010:0008	H	type H	00011:0006
+00011:0008	G	type G	00010:0006
+00012:0012	string	type string	-
+00012:0019	M	type M	00012:0006
+00014:0008	S	type S	00013:0006
+00015:0009	S	type S	00013:0006
+00017:0011	AA	type AA	00017:0006
+00018:0011	AC	type AC	00019:0006
+00019:0011	AB	type AB	00018:0006
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/recursive.vare:4:6: invalid recursive type: A refers to itself
 testdata/decls/recursive.vare:5:6: invalid recursive type B: B refers to C, C refers to B

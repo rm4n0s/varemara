@@ -1,0 +1,36 @@
+package main 4 names
+load	function load	func() cant NoFile
+main	function main	func()
+none	variable none	invalid type
+tag	variable tag	invalid type
+recorded: 8 defs, 5 uses, 5 types, 4 scopes, 2 initializers
+types
+00005:0039	"no file"	const "no file"	string
+00008:0006	load	value	func() cant NoFile
+00008:0006	load()	value	error
+00016:0002	println	builtin	invalid type
+00016:0002	println(tag, none)	void	()
+defs
+00003:0009	main	-
+00005:0006	load	function load	func() cant NoFile
+00005:0018	NoFile	tag NoFile	tag
+00007:0006	init	function init	func()
+00008:0002	_	-
+00011:0005	tag	variable tag	invalid type
+00013:0005	none	variable none	invalid type
+00015:0006	main	function main	func()
+uses
+00005:0032	NoFile	tag NoFile	00005:0018
+00008:0006	load	function load	00005:0006
+00016:0002	println	builtin println	-
+00016:0010	tag	variable tag	00011:0005
+00016:0015	none	variable none	00013:0005
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/37.2-init-tag.vare:11:22: load has no tag Missing: its cant list has NoFile
+../../../testdata/errors/37.2-init-tag.vare:13:23: init has no tag Missing: it has no tags of its own
+exit 1

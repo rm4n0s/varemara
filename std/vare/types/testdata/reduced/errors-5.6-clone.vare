@@ -1,0 +1,61 @@
+// What the checker of this step can check of testdata/errors/5.6-clone.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker says about clone (step 5.6, SPEC §5.2): it takes a
+// function value and an allocator, and gives a function value of the same
+// type, which free gives back.
+package main
+
+type Handler func(int) int
+
+type Acc struct{ total int }
+
+func double(n int) int { return 2 * n }
+
+func types(a mem.Allocator) {
+	n := 1
+	f := func() int { return n }
+	var acc Acc
+
+	// The type of the clone is the type of the function.
+	var g func() int = clone(f)
+	var h Handler = clone(double)
+	var k func(int) int = clone(acc.Add, a)
+	var m func(*Acc, int) int = clone((*Acc).Add)
+	var o Handler = clone(Handler(double))
+	var p func() string = clone(f) // ERROR "cannot use clone(f) (value of type func() int) as func() string value in variable declaration"
+	var q int = clone(f)()
+	var r int = clone(f) // ERROR "cannot use clone(f) (value of type func() int) as int value in variable declaration"
+
+	// With two values: the function and whether there was memory.
+	s, ok := clone(f)
+	var t func() int
+	var fine bool
+	t, fine = clone(f, a)
+	u, v, w := clone(f)     // ERROR "assignment mismatch: 3 variables but clone returns 1 value"
+	var x, y int = clone(f) // ERROR "as int value in assignment"
+	println(g, h, k, m, o, p, q, r, s, ok, t, fine, u, v, w, x, y)
+}
+
+func freeing(a mem.Allocator) {
+	n := 1
+	f := clone(func() int { return n })
+	free(f)
+	free(f, a) // ERROR "invalid argument: free of the function f takes no allocator: a clone holds the one that gave it its memory"
+	free(double)
+	free(func() int { return n })
+	free(f()) // ERROR "invalid argument: f() (value of type int) for built-in free"
+	defer free(f)
+	defer clone(f) // ERROR "defer discards result of clone(f) (value of type func() int)"
+	g := free(f)   // ERROR "free(f) (no value) used as value"
+	println(g)
+}
+
+// A closure that is returned is cloned first; the literal itself is still
+// refused.
+func maker() func() int {
+	n := 1
+	if n > 1 {
+		return func() int { return n } // ERROR "cannot return a closure that uses local variables (use clone)"
+	}
+	return clone(func() int { return n })
+}

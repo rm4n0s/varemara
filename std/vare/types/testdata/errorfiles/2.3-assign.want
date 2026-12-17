@@ -1,0 +1,519 @@
+package p 11 names
+Celsius	type Celsius	p.Celsius = float64
+assign	function assign	func()
+declare	function declare	func()
+define	function define	func()
+global	variable global	int
+limit	constant limit	untyped int
+none	function none	func()
+one	function one	func() int
+operations	function operations	func()
+two	function two	func() (int, string)
+unused	function unused	func()
+recorded: 109 defs, 135 uses, 201 types, 12 scopes, 0 initializers
+types
+00004:0014	float64	type	float64
+00006:0015	10	const 10	untyped int
+00008:0012	int	type	int
+00010:0013	int	type	int
+00010:0018	string	type	string
+00010:0035	1	const 1	int
+00010:0038	"a"	const "a"	string
+00012:0012	int	type	int
+00012:0035	1	const 1	int
+00015:0011	int	type	int
+00016:0008	string	type	string
+00017:0008	Celsius	type	p.Celsius
+00018:0002	a	var	int
+00018:0006	"x"	const "x"	untyped string
+00019:0002	a	var	int
+00019:0006	s	var	string
+00020:0002	a	var	int
+00020:0006	1.5	const 1.5	untyped float
+00021:0002	c	var	p.Celsius
+00021:0006	a	var	int
+00022:0002	a	var	int
+00022:0005	b	var	int
+00022:0009	1	const 1	untyped int
+00023:0002	a	var	int
+00023:0006	1	const 1	untyped int
+00023:0009	2	const 2	untyped int
+00024:0002	a	var	int
+00024:0005	b	var	int
+00024:0009	1	const 1	untyped int
+00024:0012	2	const 2	untyped int
+00024:0015	3	const 3	untyped int
+00025:0002	a	var	int
+00025:0005	b	var	int
+00025:0009	two	value	func() (int, string)
+00025:0009	two()	value	(int, string)
+00026:0002	a	var	int
+00026:0006	two	value	func() (int, string)
+00026:0006	two()	value	(int, string)
+00027:0002	a	var	int
+00027:0005	b	var	int
+00027:0008	s	var	string
+00027:0012	two	value	func() (int, string)
+00027:0012	two()	value	(int, string)
+00028:0002	a	var	int
+00028:0006	none	value	func()
+00028:0006	none()	void	()
+00029:0002	a	var	int
+00029:0005	b	var	int
+00029:0009	one	value	func() int
+00029:0009	one()	value	int
+00030:0002	limit	const 10	untyped int
+00030:0010	1	const 1	untyped int
+00031:0002	1	const 1	untyped int
+00031:0006	a	var	int
+00032:0002	a	var	int
+00032:0002	a + b	value	int
+00032:0006	b	var	int
+00032:0010	1	const 1	untyped int
+00033:0002	one	value	func() int
+00033:0002	one()	value	int
+00033:0010	1	const 1	untyped int
+00034:0002	one	value	func() int
+00034:0008	nil	nil	untyped nil
+00035:0002	int	type	int
+00035:0008	1	const 1	untyped int
+00036:0002	nil	nil	untyped nil
+00036:0008	1	const 1	untyped int
+00037:0014	1	const 1	untyped int
+00038:0006	nil	nil	untyped nil
+00039:0006	none	value	func()
+00039:0006	none()	void	()
+00040:0006	int	type	int
+00041:0002	a	var	int
+00042:0015	a	var	int
+00042:0018	b	var	int
+00042:0021	s	var	string
+00042:0024	c	var	p.Celsius
+00043:0002	global	var	int
+00043:0011	a	var	int
+00047:0008	int	type	int
+00048:0008	string	type	string
+00049:0008	float64	type	float64
+00050:0009	bool	type	bool
+00051:0002	a	var	int
+00051:0007	"x"	const "x"	untyped string
+00052:0002	a	var	int
+00052:0007	f	var	float64
+00053:0002	a	var	int
+00053:0007	1.5	const 1.5	untyped float
+00054:0002	s	var	string
+00054:0007	"x"	const "x"	string
+00055:0002	s	var	string
+00055:0007	"x"	const "x"	string
+00056:0002	ok	var	bool
+00056:0008	true	const true	bool
+00057:0002	f	var	float64
+00057:0007	2	const 2	float64
+00058:0002	f	var	float64
+00058:0008	1	const 1	untyped int
+00059:0002	a	var	int
+00059:0007	0	const 0	int
+00060:0002	a	var	int
+00060:0005	s	var	string
+00060:0010	1	const 1	untyped int
+00060:0013	2	const 2	untyped int
+00061:0002	limit	const 10	untyped int
+00061:0011	1	const 1	untyped int
+00062:0007	1	const 1	untyped int
+00063:0002	s	var	string
+00064:0002	ok	var	bool
+00065:0002	1	const 1	untyped int
+00065:0002	limit	const 10	untyped int
+00066:0002	1	const 1	int
+00066:0002	one	value	func() int
+00066:0002	one()	value	int
+00067:0002	1	const 1	float64
+00067:0002	f	var	float64
+00068:0002	1	const 1	int
+00068:0002	a	var	int
+00072:0007	1	const 1	int
+00073:0007	2	const 2	int
+00074:0010	1	const 1	int
+00074:0013	2	const 2	int
+00075:0010	1	const 1	untyped int
+00076:0007	1	const 1	untyped int
+00076:0010	2	const 2	untyped int
+00077:0010	two	value	func() (int, string)
+00077:0010	two()	value	(int, string)
+00078:0013	two	value	func() (int, string)
+00078:0013	two()	value	(int, string)
+00079:0007	none	value	func()
+00079:0007	none()	void	()
+00080:0007	nil	nil	untyped nil
+00081:0010	"x"	const "x"	untyped string
+00081:0015	1	const 1	int
+00083:0007	1	const 1	int
+00084:0002	(a)	var	int
+00084:0003	a	var	int
+00084:0009	1	const 1	int
+00085:0012	"s"	const "s"	string
+00086:0011	1.5	const 1.5	float64
+00087:0009	2	const 2	int
+00088:0045	e	var	int
+00088:0048	f	var	string
+00088:0066	l	var	int
+00089:0018	a	var	int
+00089:0024	global	var	string
+00089:0032	limit	var	float64
+00089:0039	one	var	int
+00093:0008	int	type	int
+00093:0014	"x"	const "x"	untyped string
+00094:0013	1	const 1	untyped int
+00095:0019	1	const 1	int
+00095:0022	2	const 2	int
+00096:0010	1	const 1	int
+00097:0013	two	value	func() (int, string)
+00097:0013	two()	value	(int, string)
+00098:0011	int	type	int
+00098:0017	two	value	func() (int, string)
+00098:0017	two()	value	(int, string)
+00099:0010	none	value	func()
+00099:0010	none()	void	()
+00100:0010	nil	nil	untyped nil
+00101:0008	T	type	invalid type
+00103:0008	string	type	string
+00104:0012	a	var	int
+00105:0010	int8	type	int8
+00105:0017	200	const 200	untyped int
+00107:0009	struct{p P}	type	struct{p p.P}
+00107:0020	P	type	p.P
+00108:0011	Q	type	invalid type
+00109:0009	[limit]R	type	[10]p.R
+00109:0010	limit	const 10	untyped int
+00109:0016	R	type	p.R
+00110:0039	a	var	int
+00110:0048	d	var	int
+00110:0051	e	var	int
+00110:0054	f	var	string
+00110:0057	g	var	int
+00110:0060	h	var	int
+00111:0012	b2	var	int
+00111:0016	c2	var	int
+00115:0007	1	const 1	int
+00116:0008	int	type	int
+00117:0013	1	const 1	int
+00117:0016	2	const 2	int
+00118:0007	1	const 1	int
+00119:0002	e	var	int
+00119:0006	2	const 2	int
+00120:0007	1	const 1	int
+00121:0002	1	const 1	int
+00121:0002	f	var	int
+00122:0007	1	const 1	int
+00123:0002	g	var	int
+00123:0007	2	const 2	int
+00124:0006	d	var	int
+00125:0010	1	const 1	int
+00125:0013	true	const true	bool
+00128:0008	1	const 1	int
+00130:0012	1	const 1	untyped int
+00131:0009	int	type	int
+defs
+00002:0009	p	-
+00004:0006	Celsius	type Celsius	p.Celsius
+00006:0007	limit	constant limit	untyped int
+00008:0005	global	variable global	int
+00010:0006	two	function two	func() (int, string)
+00011:0006	none	function none	func()
+00012:0006	one	function one	func() int
+00014:0006	assign	function assign	func()
+00015:0006	a	variable a	int
+00015:0009	b	variable b	int
+00016:0006	s	variable s	string
+00017:0006	c	variable c	p.Celsius
+00038:0002	_	-
+00039:0002	_	-
+00040:0002	_	-
+00042:0002	_	-
+00042:0005	_	-
+00042:0008	_	-
+00042:0011	_	-
+00046:0006	operations	function operations	func()
+00047:0006	a	variable a	int
+00048:0006	s	variable s	string
+00049:0006	f	variable f	float64
+00050:0006	ok	variable ok	bool
+00071:0006	define	function define	func()
+00072:0002	a	variable a	int
+00075:0002	b	variable b	invalid type
+00075:0005	c	variable c	invalid type
+00076:0002	d	variable d	invalid type
+00077:0002	e	variable e	int
+00077:0005	f	variable f	string
+00078:0002	g	variable g	invalid type
+00078:0005	h	variable h	invalid type
+00078:0008	i	variable i	invalid type
+00079:0002	j	variable j	invalid type
+00080:0002	k	variable k	invalid type
+00081:0005	l	variable l	int
+00082:0002	m	variable m	invalid type
+00083:0002	_	variable _	int
+00085:0002	global	variable global	string
+00086:0002	limit	variable limit	float64
+00087:0002	one	variable one	int
+00088:0002	_	-
+00088:0005	_	-
+00088:0008	_	-
+00088:0011	_	-
+00088:0014	_	-
+00088:0017	_	-
+00088:0020	_	-
+00088:0023	_	-
+00088:0026	_	-
+00088:0029	_	-
+00088:0032	_	-
+00089:0002	_	-
+00089:0005	_	-
+00089:0008	_	-
+00089:0011	_	-
+00089:0014	_	-
+00092:0006	declare	function declare	func()
+00093:0006	a	variable a	int
+00094:0006	b	variable b	invalid type
+00094:0009	c	variable c	invalid type
+00095:0006	b2	variable b2	int
+00095:0010	c2	variable c2	int
+00095:0014	d2	variable d2	invalid type
+00096:0006	d	variable d	int
+00097:0006	e	variable e	int
+00097:0009	f	variable f	string
+00098:0006	g	variable g	int
+00098:0009	h	variable h	int
+00099:0006	i	variable i	invalid type
+00100:0006	j	variable j	invalid type
+00101:0006	k	variable k	invalid type
+00102:0006	l	variable l	invalid type
+00104:0008	m	constant m	invalid type
+00105:0008	n	constant n	int8
+00106:0008	o	constant o	invalid type
+00107:0007	P	type P	p.P
+00107:0018	p	field p	p.P
+00108:0007	Q	type Q	invalid type
+00109:0007	R	type R	p.R
+00110:0002	_	-
+00110:0005	_	-
+00110:0008	_	-
+00110:0011	_	-
+00110:0014	_	-
+00110:0017	_	-
+00110:0020	_	-
+00110:0023	_	-
+00110:0026	_	-
+00110:0029	_	-
+00110:0032	_	-
+00110:0035	_	-
+00111:0002	_	-
+00111:0005	_	-
+00111:0008	_	-
+00114:0006	unused	function unused	func()
+00115:0002	a	variable a	int
+00116:0006	b	variable b	int
+00117:0006	c	variable c	int
+00117:0009	d	variable d	int
+00118:0002	e	variable e	int
+00120:0002	f	variable f	int
+00122:0002	g	variable g	int
+00124:0002	_	-
+00125:0005	h	variable h	int
+00128:0003	i	variable i	int
+00130:0008	k	constant k	untyped int
+00131:0007	T	type T	p.T
+uses
+00004:0014	float64	type float64	-
+00008:0012	int	type int	-
+00010:0013	int	type int	-
+00010:0018	string	type string	-
+00012:0012	int	type int	-
+00015:0011	int	type int	-
+00016:0008	string	type string	-
+00017:0008	Celsius	type Celsius	00004:0006
+00018:0002	a	variable a	00015:0006
+00019:0002	a	variable a	00015:0006
+00019:0006	s	variable s	00016:0006
+00020:0002	a	variable a	00015:0006
+00021:0002	c	variable c	00017:0006
+00021:0006	a	variable a	00015:0006
+00022:0002	a	variable a	00015:0006
+00022:0005	b	variable b	00015:0009
+00023:0002	a	variable a	00015:0006
+00024:0002	a	variable a	00015:0006
+00024:0005	b	variable b	00015:0009
+00025:0002	a	variable a	00015:0006
+00025:0005	b	variable b	00015:0009
+00025:0009	two	function two	00010:0006
+00026:0002	a	variable a	00015:0006
+00026:0006	two	function two	00010:0006
+00027:0002	a	variable a	00015:0006
+00027:0005	b	variable b	00015:0009
+00027:0008	s	variable s	00016:0006
+00027:0012	two	function two	00010:0006
+00028:0002	a	variable a	00015:0006
+00028:0006	none	function none	00011:0006
+00029:0002	a	variable a	00015:0006
+00029:0005	b	variable b	00015:0009
+00029:0009	one	function one	00012:0006
+00030:0002	limit	constant limit	00006:0007
+00031:0006	a	variable a	00015:0006
+00032:0002	a	variable a	00015:0006
+00032:0006	b	variable b	00015:0009
+00033:0002	one	function one	00012:0006
+00034:0002	one	function one	00012:0006
+00034:0008	nil	nil	-
+00035:0002	int	type int	-
+00036:0002	nil	nil	-
+00038:0006	nil	nil	-
+00039:0006	none	function none	00011:0006
+00040:0006	int	type int	-
+00041:0002	a	variable a	00015:0006
+00042:0015	a	variable a	00015:0006
+00042:0018	b	variable b	00015:0009
+00042:0021	s	variable s	00016:0006
+00042:0024	c	variable c	00017:0006
+00043:0002	global	variable global	00008:0005
+00043:0011	a	variable a	00015:0006
+00047:0008	int	type int	-
+00048:0008	string	type string	-
+00049:0008	float64	type float64	-
+00050:0009	bool	type bool	-
+00051:0002	a	variable a	00047:0006
+00052:0002	a	variable a	00047:0006
+00052:0007	f	variable f	00049:0006
+00053:0002	a	variable a	00047:0006
+00054:0002	s	variable s	00048:0006
+00055:0002	s	variable s	00048:0006
+00056:0002	ok	variable ok	00050:0006
+00056:0008	true	constant true	-
+00057:0002	f	variable f	00049:0006
+00058:0002	f	variable f	00049:0006
+00059:0002	a	variable a	00047:0006
+00060:0002	a	variable a	00047:0006
+00060:0005	s	variable s	00048:0006
+00061:0002	limit	constant limit	00006:0007
+00063:0002	s	variable s	00048:0006
+00064:0002	ok	variable ok	00050:0006
+00065:0002	limit	constant limit	00006:0007
+00066:0002	one	function one	00012:0006
+00067:0002	f	variable f	00049:0006
+00068:0002	a	variable a	00047:0006
+00073:0002	a	variable a	00072:0002
+00074:0002	a	variable a	00072:0002
+00077:0010	two	function two	00010:0006
+00078:0013	two	function two	00010:0006
+00079:0007	none	function none	00011:0006
+00080:0007	nil	nil	-
+00081:0002	a	variable a	00072:0002
+00084:0003	a	variable a	00072:0002
+00088:0036	b	variable b	00075:0002
+00088:0039	c	variable c	00075:0005
+00088:0042	d	variable d	00076:0002
+00088:0045	e	variable e	00077:0002
+00088:0048	f	variable f	00077:0005
+00088:0051	g	variable g	00078:0002
+00088:0054	h	variable h	00078:0005
+00088:0057	i	variable i	00078:0008
+00088:0060	j	variable j	00079:0002
+00088:0063	k	variable k	00080:0002
+00088:0066	l	variable l	00081:0005
+00089:0018	a	variable a	00072:0002
+00089:0021	m	variable m	00082:0002
+00089:0024	global	variable global	00085:0002
+00089:0032	limit	variable limit	00086:0002
+00089:0039	one	variable one	00087:0002
+00093:0008	int	type int	-
+00097:0013	two	function two	00010:0006
+00098:0011	int	type int	-
+00098:0017	two	function two	00010:0006
+00099:0010	none	function none	00011:0006
+00100:0010	nil	nil	-
+00103:0008	string	type string	-
+00104:0012	a	variable a	00093:0006
+00105:0010	int8	type int8	-
+00107:0020	P	type P	00107:0007
+00108:0011	Q	type Q	00108:0007
+00109:0010	limit	constant limit	00006:0007
+00109:0016	R	type R	00109:0007
+00110:0039	a	variable a	00093:0006
+00110:0042	b	variable b	00094:0006
+00110:0045	c	variable c	00094:0009
+00110:0048	d	variable d	00096:0006
+00110:0051	e	variable e	00097:0006
+00110:0054	f	variable f	00097:0009
+00110:0057	g	variable g	00098:0006
+00110:0060	h	variable h	00098:0009
+00110:0063	i	variable i	00099:0006
+00110:0066	j	variable j	00100:0006
+00110:0069	k	variable k	00101:0006
+00110:0072	l	variable l	00102:0006
+00111:0012	b2	variable b2	00095:0006
+00111:0016	c2	variable c2	00095:0010
+00111:0020	d2	variable d2	00095:0014
+00116:0008	int	type int	-
+00119:0002	e	variable e	00118:0002
+00121:0002	f	variable f	00120:0002
+00123:0002	g	variable g	00122:0002
+00124:0006	d	variable d	00117:0009
+00125:0013	true	constant true	-
+00131:0009	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.3-assign.vare:18:6: cannot use "x" (untyped string constant) as int value in assignment
+../../../testdata/errors/2.3-assign.vare:19:6: cannot use s (variable of type string) as int value in assignment
+../../../testdata/errors/2.3-assign.vare:20:6: cannot use 1.5 (untyped float constant) as int value in assignment (truncated)
+../../../testdata/errors/2.3-assign.vare:21:6: cannot use a (variable of type int) as Celsius value in assignment
+../../../testdata/errors/2.3-assign.vare:22:9: assignment mismatch: 2 variables but 1 value
+../../../testdata/errors/2.3-assign.vare:23:6: assignment mismatch: 1 variable but 2 values
+../../../testdata/errors/2.3-assign.vare:24:9: assignment mismatch: 2 variables but 3 values
+../../../testdata/errors/2.3-assign.vare:25:9: cannot use two() (value of type string) as int value in assignment
+../../../testdata/errors/2.3-assign.vare:26:6: assignment mismatch: 1 variable but two returns 2 values
+../../../testdata/errors/2.3-assign.vare:27:12: assignment mismatch: 3 variables but two returns 2 values
+../../../testdata/errors/2.3-assign.vare:28:6: none() (no value) used as value
+../../../testdata/errors/2.3-assign.vare:29:9: assignment mismatch: 2 variables but one returns 1 value
+../../../testdata/errors/2.3-assign.vare:30:2: cannot assign to limit (neither addressable nor a map index expression)
+../../../testdata/errors/2.3-assign.vare:31:2: cannot assign to 1 (neither addressable nor a map index expression)
+../../../testdata/errors/2.3-assign.vare:32:2: cannot assign to a + b (neither addressable nor a map index expression)
+../../../testdata/errors/2.3-assign.vare:33:2: cannot assign to one() (neither addressable nor a map index expression)
+../../../testdata/errors/2.3-assign.vare:34:2: cannot assign to one (neither addressable nor a map index expression)
+../../../testdata/errors/2.3-assign.vare:35:2: int (type) is not an expression
+../../../testdata/errors/2.3-assign.vare:36:2: cannot assign to nil (neither addressable nor a map index expression)
+../../../testdata/errors/2.3-assign.vare:37:2: undefined: undefined
+../../../testdata/errors/2.3-assign.vare:38:6: use of untyped nil in assignment to _ identifier
+../../../testdata/errors/2.3-assign.vare:39:6: none() (no value) used as value
+../../../testdata/errors/2.3-assign.vare:40:6: int (type) is not an expression
+../../../testdata/errors/2.3-assign.vare:41:6: cannot use _ as value
+../../../testdata/errors/2.3-assign.vare:51:2: invalid operation: a += "x" (mismatched types int and untyped string)
+../../../testdata/errors/2.3-assign.vare:52:2: invalid operation: a += f (mismatched types int and float64)
+../../../testdata/errors/2.3-assign.vare:53:7: 1.5 (untyped float constant) truncated to int
+../../../testdata/errors/2.3-assign.vare:54:4: cannot add strings at run time (use strings.Concat)
+../../../testdata/errors/2.3-assign.vare:55:2: invalid operation: operator - not defined on s (variable of type string)
+../../../testdata/errors/2.3-assign.vare:56:2: invalid operation: operator + not defined on ok (variable of type bool)
+../../../testdata/errors/2.3-assign.vare:57:2: invalid operation: operator % not defined on f (variable of type float64)
+../../../testdata/errors/2.3-assign.vare:58:2: invalid operation: shifted operand f (variable of type float64) must be integer
+../../../testdata/errors/2.3-assign.vare:59:7: invalid operation: division by zero
+../../../testdata/errors/2.3-assign.vare:60:7: assignment operation += requires single-valued expressions
+../../../testdata/errors/2.3-assign.vare:61:2: cannot assign to limit (neither addressable nor a map index expression)
+../../../testdata/errors/2.3-assign.vare:62:2: cannot use _ as value
+../../../testdata/errors/2.3-assign.vare:63:2: invalid operation: s++ (non-numeric type string)
+../../../testdata/errors/2.3-assign.vare:64:2: invalid operation: ok-- (non-numeric type bool)
+../../../testdata/errors/2.3-assign.vare:65:2: cannot assign to limit (neither addressable nor a map index expression)
+../../../testdata/errors/2.3-assign.vare:66:2: cannot assign to one() (neither addressable nor a map index expression)
+../../../testdata/errors/2.3-assign.vare:73:4: no new variables on left side of :=
+../../../testdata/errors/2.3-assign.vare:74:5: a repeated on left side of :=
+../../../testdata/errors/2.3-assign.vare:75:10: assignment mismatch: 2 variables but 1 value
+../../../testdata/errors/2.3-assign.vare:76:7: assignment mismatch: 1 variable but 2 values
+../../../testdata/errors/2.3-assign.vare:78:13: assignment mismatch: 3 variables but two returns 2 values
+../../../testdata/errors/2.3-assign.vare:79:7: none() (no value) used as value
+../../../testdata/errors/2.3-assign.vare:80:7: use of untyped nil in assignment
+../../../testdata/errors/2.3-assign.vare:81:10: cannot use "x" (untyped string constant) as int value in assignment
+../../../testdata/errors/2.3-assign.vare:82:7: undefined: m
+../../../testdata/errors/2.3-assign.vare:83:4: no new variables on left side of :=
+too many errors
+exit 1

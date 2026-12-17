@@ -1,0 +1,21 @@
+package p 1 names
+g	function g	func(p int)
+recorded: 3 defs, 2 uses, 2 types, 3 scopes, 0 initializers
+types
+00004:0010	int	type	int
+00005:0009	p	var	int
+defs
+00002:0009	p	-
+00004:0006	g	function g	func(p int)
+00004:0008	p	variable p	int
+uses
+00004:0010	int	type int	-
+00005:0009	p	variable p	00004:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-22.vare:5:9: resume needs a place, what here() returns; found p (variable of type int)
+exit 1

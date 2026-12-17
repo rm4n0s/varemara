@@ -1,0 +1,79 @@
+package main 7 names
+Buffer	type Buffer	main.Buffer = struct{}
+File	type File	main.File = struct{}
+Quiet	type Quiet	main.Quiet = interface{Write(p []byte) int}
+Short	type Short	main.Short = struct{}
+Sink	type Sink	main.Sink = interface{Write(p []byte) int cant}
+main	function main	func()
+plain	function plain	func(p []byte) int
+recorded: 16 defs, 14 uses, 27 types, 5 scopes, 0 initializers
+types
+00007:0011	interface{Write(p []byte) int cant}	type	interface{Write(p []byte) int cant}
+00008:0007	func(p []byte) int cant	type	func(p []byte) int cant
+00008:0010	[]byte	type	[]byte
+00008:0012	byte	type	byte
+00008:0018	int	type	int
+00011:0012	interface{Write(p []byte) int}	type	interface{Write(p []byte) int}
+00012:0007	func(p []byte) int	type	func(p []byte) int
+00012:0010	[]byte	type	[]byte
+00012:0012	byte	type	byte
+00012:0018	int	type	int
+00015:0013	struct{}	type	struct{}
+00017:0011	struct{}	type	struct{}
+00019:0012	struct{}	type	struct{}
+00021:0014	[]byte	type	[]byte
+00021:0016	byte	type	byte
+00021:0022	int	type	int
+00021:0035	len	builtin	invalid type
+00021:0035	len(p)	value	int
+00021:0039	p	var	[]byte
+00024:0008	Buffer	type	main.Buffer
+00025:0012	nil	nil	untyped nil
+00026:0014	&b	value	*main.Buffer
+00026:0015	b	var	main.Buffer
+00026:0018	nil	nil	untyped nil
+00027:0009	&b	value	*main.Buffer
+00027:0010	b	var	main.Buffer
+00027:0013	nil	nil	untyped nil
+defs
+00005:0009	main	-
+00007:0006	Sink	type Sink	main.Sink
+00008:0002	Write	function Write	func(p []byte) int cant
+00008:0008	p	variable p	[]byte
+00011:0006	Quiet	type Quiet	main.Quiet
+00012:0002	Write	function Write	func(p []byte) int
+00012:0008	p	variable p	[]byte
+00015:0006	Buffer	type Buffer	main.Buffer
+00017:0006	File	type File	main.File
+00019:0006	Short	type Short	main.Short
+00021:0006	plain	function plain	func(p []byte) int
+00021:0012	p	variable p	[]byte
+00023:0006	main	function main	func()
+00024:0006	b	variable b	main.Buffer
+00025:0002	_	-
+00026:0002	_	-
+uses
+00008:0012	byte	type byte	-
+00008:0018	int	type int	-
+00012:0012	byte	type byte	-
+00012:0018	int	type int	-
+00021:0016	byte	type byte	-
+00021:0022	int	type int	-
+00021:0035	len	builtin len	-
+00021:0039	p	variable p	00021:0012
+00024:0008	Buffer	type Buffer	00015:0006
+00025:0012	nil	nil	-
+00026:0015	b	variable b	00024:0006
+00026:0018	nil	nil	-
+00027:0010	b	variable b	00024:0006
+00027:0013	nil	nil	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-53.3-cant.vare:25:6: undefined: count
+testdata/reduced/errors-53.3-cant.vare:26:6: undefined: generic
+testdata/reduced/errors-53.3-cant.vare:27:2: undefined: silent
+exit 1

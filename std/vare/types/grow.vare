@@ -1,10 +1,13 @@
 // Ported to Varemara from internal/types/grow.go of the compiler: step 42.5 part B
 // has DestinyPath and fateType, which the check of context.fate needs; the rest of
-// the file is ported in step 42.6.
+// the file is step 42.6 part B's, and the file is whole.
 
 package types
 
-import "vare/scanner"
+import (
+	"vare/ast"
+	"vare/scanner"
+)
 
 // DestinyPath is the import path of the package destiny, which has the
 // type of the tree that context.fate points to.
@@ -15,4 +18,43 @@ const DestinyPath = "destiny"
 // a package that was checked without that package.
 func (check *Checker) fateType(pos scanner.Pos) Type {
 	return check.libraryPointer(pos, "context.fate", DestinyPath, "Tree")
+}
+
+// growStmt checks a grow statement.
+func (check *Checker) growStmt(s *ast.GrowStmt) {
+	call := s.Call
+	if call == nil {
+		return // the parser said what is wrong
+	}
+	sig := check.sig
+	var tag *TagName
+	outcomes := 0
+	if sig != nil {
+		for _, t := range sig.own {
+			if !t.outcome {
+				if t.name == call.Tag.Name {
+					check.errorf(call.Tag.Pos(), "grow: %s is in the cant list of %s: grow adds an outcome, a tag of the grows list", call.Tag.Name, check.funcName())
+					check.recordUse(call.Tag, t)
+					outcomes = -1
+					break
+				}
+				continue
+			}
+			outcomes++
+			if t.name == call.Tag.Name {
+				tag = t
+			}
+		}
+	}
+	switch {
+	case tag != nil:
+		tag.failed = true
+		check.recordUse(call.Tag, tag)
+	case outcomes < 0:
+	case outcomes == 0:
+		check.errorf(call.Tag.Pos(), "grow: %s is not in a grows list: the function that grows an outcome declares it, func f() grows %s (SPEC §10.1)", call.Tag.Name, call.Tag.Name)
+	default:
+		check.errorf(call.Tag.Pos(), "grow: %s is not in the grows list of %s", call.Tag.Name, check.funcName())
+	}
+	check.metaPairs(call.Pairs)
 }

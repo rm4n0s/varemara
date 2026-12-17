@@ -1,0 +1,65 @@
+// What the checker of this step can check of testdata/errors/4.2-interfaces.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// Interface types and what can be put into them (SPEC §5.1, §6).
+package p
+
+type Shape interface {
+	Area() int
+	Name() string
+}
+
+type Namer interface {
+	Name() string
+}
+
+type Reader interface {
+	Read(n int) int cant
+}
+
+type Rect struct{ w, h int }
+
+type Square struct{ side int }
+
+type Line struct{}
+
+type Odd struct{}
+
+type File struct{}
+
+type Quiet interface {
+	Read(n int) int
+}
+
+type Loud struct{}
+
+// The declaration of an interface type.
+
+type Twice interface {
+	M()
+	M() // ERROR "duplicate method M"
+}
+
+type Blank interface {
+	_() // ERROR "methods must have a unique non-blank name"
+}
+
+type A interface {
+	M() int
+}
+
+type B interface {
+	M() string
+}
+
+// A method may name its own interface.
+type Node interface {
+	Next() Node
+}
+
+func takes(s Shape) {}
+
+func returnsNumber() any {
+	return 5 // ERROR "cannot return 5 as any: an interface holds a copy of such a value"
+}
+
+func two() (Rect, int) { return Rect{}, 0 }

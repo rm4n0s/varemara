@@ -1,0 +1,27 @@
+package p 1 names
+f	function f	func(a [4]int)
+recorded: 3 defs, 3 uses, 8 types, 2 scopes, 0 initializers
+types
+00004:0010	[4]int	type	[4]int
+00004:0011	4	const 4	untyped int
+00004:0013	int	type	int
+00004:0020	clear	builtin	invalid type
+00004:0020	clear(a[1:])	void	()
+00004:0026	a	var	[4]int
+00004:0026	a[1:]	value	[]int
+00004:0028	1	const 1	int
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(a [4]int)
+00004:0008	a	variable a	[4]int
+uses
+00004:0013	int	type int	-
+00004:0020	clear	builtin clear	-
+00004:0026	a	variable a	00004:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

@@ -1,0 +1,114 @@
+// What the checker of this step can check of testdata/errors/7.5-life.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker says about the life of an error (step 7.5, SPEC
+// §9.2, §9.6): an error has one holder, so a variable that only looks at
+// an error cannot give it away; and what fail passes on is an error.
+package main
+
+func broken() cant Broken {
+	fail Broken("it is broken")
+}
+
+func value() int cant Bad {
+	fail Bad("no value")
+}
+
+func plain() int { return 1 }
+
+type Box struct{ err error }
+
+var kept error
+
+func look(err error) bool { return err != nil }
+
+// A parameter is lent: the caller still holds the error.
+func lent(err error, b *Box, errs [dynamic]error, m map[string]error, s *Stack[error]) error {
+	kept = err                        // ERROR "cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())"
+	b.err = err                       // ERROR "cannot store err: a parameter is lent"
+	other := err                      // ERROR "cannot store err: a parameter is lent"
+	var third error = err             // ERROR "cannot store err: a parameter is lent"
+	var a any = err                   // ERROR "cannot store err: a parameter is lent"
+	box := Box{err: err}              // ERROR "cannot store err: a parameter is lent"
+	list := []error{err}              // ERROR "cannot store err: a parameter is lent"
+	arr := [1]error{(err)}            // ERROR "cannot store err: a parameter is lent"
+	m["a"] = err                      // ERROR "cannot store err: a parameter is lent"
+	lit := map[string]error{"a": err} // ERROR "cannot store err: a parameter is lent"
+	errs = append(errs, err)          // ERROR "cannot store err: a parameter is lent"
+	s.Push(err)                       // ERROR "cannot store err: a parameter is lent"
+	_ = Same(err)                     // ERROR "cannot store err: a parameter is lent"
+	err = nil                         // ERROR "cannot assign to err: a parameter is lent: the caller still holds the error (SPEC §9.6)"
+	err = broken()                    // ERROR "cannot assign to err: a parameter is lent"
+	n, err := value()                 // ERROR "cannot assign to err: a parameter is lent"
+	free(err)                         // ERROR "cannot free err: a parameter is lent: the caller still holds the error (SPEC §9.6)"
+	_, _, _, _, _, _, _, _, _ = other, third, a, box, list, arr, lit, errs, n
+
+	// What is allowed: to look, to lend it on, and to keep a copy.
+	_ = err
+	_ = look(err)
+	_ = err.Tag
+	p := &err
+	kept = err.Clone()
+	b.err = (*p).Clone()
+	s.Push(err.Clone())
+	func() {
+		kept = err // ERROR "cannot store err: a parameter is lent"
+	}()
+	return err // ERROR "cannot return err: a parameter is lent: the caller still holds the error (use err.Clone())"
+}
+
+func passes(err error) cant {
+	fail err // ERROR "cannot pass on err: a parameter is lent: the caller still holds the error (use err.Clone())"
+}
+
+func two(n int, err error) (int, error) {
+	return n, err // ERROR "cannot return err: a parameter is lent"
+}
+
+// The variable of a range and of a type switch are lent too.
+func views(errs []error, a any, b *Box) {
+	for _, e := range errs {
+		kept = e // ERROR "cannot store e: the variable of a range is lent: the element still holds the error (use e.Clone())"
+		e = nil  // ERROR "cannot assign to e: the variable of a range is lent: the element still holds the error (SPEC §9.6)"
+		free(e)  // ERROR "cannot free e: the variable of a range is lent"
+		_ = look(e)
+	}
+	for i := range errs {
+		kept = errs[i] // the element itself moves
+		free(errs[i])
+	}
+	switch e := a.(type) {
+	case error:
+		b.err = e // ERROR "cannot store e: the variable of a type switch is lent: the interface still holds the error (use e.Clone())"
+		free(e)   // ERROR "cannot free e: the variable of a type switch is lent"
+		_ = look(e)
+	case int:
+		_ = e
+	}
+}
+
+// fail passes on an error.
+func fails(b *Box, n int, t tag) cant Mine {
+	err := broken()
+	fail err
+	fail b.err
+	fail broken()
+	fail kept
+	fail err.Clone()
+	fail (err)
+	fail nil      // ERROR "fail of nil does nothing"
+	fail n        // ERROR "cannot fail with n (variable of type int): fail passes on an error, or makes one with a tag"
+	fail t        // ERROR "cannot fail with t (variable of type tag)"
+	fail "broken" // ERROR "cannot fail with "broken" (untyped string constant)"
+	fail value()  // ERROR "fail passes on one error: value() has results (use try)"
+	fail plain()  // ERROR "cannot fail with plain() (value of type int)"
+	fail Mine     // ERROR "cannot fail with Mine"
+	fail missing  // ERROR "undefined: missing"
+	fail Mine("mine")
+}
+
+func cannot(err error) {
+	local := broken()
+	fail local // ERROR "fail in a function without cant: the function cannot fail (SPEC §9.1)"
+}
+
+func main() {}

@@ -179,20 +179,6 @@ type instCtx struct {
 	reported map[instDiag]bool         // the diagnostics shown so far, for all instances of one generic declaration
 }
 
-// A label is a label of a function (stmt.go, step 42.6).
-type label struct {
-	name string
-	pos  scanner.Pos
-	used bool
-}
-
-// A labelScope holds the labels of the function being checked (stmt.go, step
-// 42.6).
-type labelScope struct {
-	declared map[string]*label
-	stack    []*label
-}
-
 // SimdPath is the import path of the package simd (vector.go, step 42.7).
 const SimdPath = "simd"
 

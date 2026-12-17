@@ -1,0 +1,679 @@
+package p 18 names
+A	type A	p.A = interface{M()}
+Any	type Any	p.Any = any
+B	type B	p.B = interface{M() int}
+C	type C	p.C = interface{M() cant E}
+D	type D	p.D = interface{N()}
+F	type F	p.F = interface{M(); N()}
+Num	type Num	p.Num = int
+assertions	function assertions	func(a any, n int, s p.Any, e error, f func(), p *int)
+breaks	function breaks	func(a any) int
+interfaces	function interfaces	func(a p.A, b p.B, c p.C, d p.D, f p.F)
+main	function main	func()
+notTerminating	function notTerminating	func(a any) int
+results	function results	func(a any) (int, bool)
+results2	function results2	func(a any) (int, bool)
+switches	function switches	func(a any, n int, e error, s p.Any)
+terminating	function terminating	func(a any) int
+typed	function typed	func(a any) int
+variables	function variables	func(a any, n int)
+recorded: 133 defs, 203 uses, 245 types, 89 scopes, 0 initializers
+types
+00005:0010	int	type	int
+00006:0010	interface{}	type	any
+00008:0019	any	type	any
+00008:0026	int	type	int
+00008:0033	Any	type	p.Any
+00008:0040	error	type	error
+00008:0049	func()	type	func()
+00008:0059	*int	type	*int
+00008:0060	int	type	int
+00009:0006	a	var	any
+00009:0006	a.(int)	value	int
+00009:0009	int	type	int
+00010:0011	a	var	any
+00010:0011	a.(string)	value	(string, bool)
+00010:0014	string	type	string
+00011:0009	v	var	string
+00011:0012	ok	var	bool
+00012:0006	s	var	p.Any
+00012:0006	s.(Num)	value	p.Num
+00012:0009	Num	type	p.Num
+00013:0006	n	var	int
+00013:0009	int	type	int
+00014:0010	string	type	string
+00014:0019	n	var	int
+00014:0022	int	type	int
+00015:0006	e	var	error
+00015:0009	int	type	int
+00016:0006	f	var	func()
+00016:0009	int	type	int
+00017:0006	p	var	*int
+00017:0009	*int	type	*int
+00017:0010	int	type	int
+00018:0006	a	var	any
+00018:0009	undefined	type	invalid type
+00019:0014	int	type	int
+00019:0020	a	var	any
+00019:0023	undefinedType	type	invalid type
+00020:0006	a	var	any
+00020:0009	n	type	invalid type
+00021:0002	a	var	any
+00021:0002	a.(int)	value	int
+00021:0005	int	type	int
+00022:0015	a	var	any
+00022:0015	a.(Num)	value	(p.Num, bool)
+00022:0018	Num	type	p.Num
+00023:0013	a	var	any
+00023:0013	a.(int)	value	int
+00023:0016	int	type	int
+00024:0012	int	type	int
+00025:0011	string	type	string
+00026:0002	count	var	int
+00026:0009	flag	var	string
+00026:0016	a	var	any
+00026:0016	a.(int)	value	(int, bool)
+00026:0019	int	type	int
+00027:0002	flag	var	string
+00027:0012	a	var	any
+00027:0012	a.(int)	value	(int, bool)
+00027:0015	int	type	int
+00028:0021	bad	var	string
+00028:0026	cascade	var	int
+00028:0035	w	var	p.Num
+00028:0038	ok2	var	bool
+00028:0043	count	var	int
+00028:0050	flag	var	string
+00032:0016	any	type	any
+00032:0022	int	type	int
+00032:0027	bool	type	bool
+00033:0009	a	var	any
+00033:0009	a.(int)	value	int
+00033:0012	int	type	int
+00036:0017	any	type	any
+00036:0023	int	type	int
+00036:0028	bool	type	bool
+00037:0011	a	var	any
+00037:0011	a.(int)	value	(int, bool)
+00037:0014	int	type	int
+00038:0009	v	var	int
+00038:0012	ok	var	bool
+00041:0017	any	type	any
+00041:0024	int	type	int
+00041:0031	error	type	error
+00041:0040	Any	type	p.Any
+00042:0014	a	var	any
+00043:0007	int	type	int
+00044:0007	v	var	int
+00044:0007	v + 1	value	int
+00044:0011	1	const 1	int
+00045:0007	string	type	string
+00045:0015	bool	type	bool
+00046:0007	v	var	any
+00047:0007	nil	nil	untyped nil
+00048:0007	v	var	any
+00049:0007	undefined	type	invalid type
+00050:0007	[]int	type	[]int
+00050:0009	int	type	int
+00051:0007	len	builtin	invalid type
+00051:0007	len(v)	value	int
+00051:0011	v	var	[]int
+00052:0007	int	type	int
+00053:0007	nil	nil	untyped nil
+00054:0007	Num	type	p.Num
+00056:0007	v	var	any
+00058:0009	n	var	int
+00059:0007	int	type	int
+00061:0009	e	var	error
+00062:0007	int	type	int
+00064:0014	a	var	any
+00065:0007	int	type	int
+00067:0014	a	var	any
+00068:0007	int	type	int
+00070:0014	a	var	any
+00071:0007	int	type	int
+00072:0007	string	type	string
+00073:0007	y	var	string
+00075:0009	a	var	any
+00079:0014	a	var	any
+00080:0007	int	type	int
+00082:0007	string	type	string
+00083:0007	v	var	string
+00085:0009	s	var	p.Any
+00086:0007	Any	type	p.Any
+00086:0012	nil	nil	untyped nil
+00087:0007	n	type	invalid type
+00089:0014	5	const 5	int
+00089:0017	a	var	any
+00090:0007	int	type	int
+00091:0007	k	var	int
+00093:0014	a	var	any
+00094:0007	int	type	int
+00096:0007	Num	type	p.Num
+00100:0007	k	var	p.Num
+00104:0018	any	type	any
+00104:0025	int	type	int
+00106:0014	a	var	any
+00107:0007	int	type	int
+00107:0012	string	type	string
+00108:0009	string	type	string
+00108:0018	v	var	any
+00109:0007	s	var	string
+00110:0007	undefined	type	invalid type
+00110:0018	undefined	type	invalid type
+00111:0007	v	var	any
+00112:0007	bool	type	bool
+00113:0009	int	type	int
+00113:0015	v	var	bool
+00114:0007	s	var	int
+00115:0007	nil	nil	untyped nil
+00116:0009	int	type	int
+00116:0015	v	var	any
+00117:0007	s	var	int
+00119:0014	n	var	int
+00120:0007	int	type	int
+00120:0012	string	type	string
+00121:0009	string	type	string
+00122:0007	s	var	string
+00125:0009	a	var	any
+00126:0007	int	type	int
+00127:0008	1	const 1	int
+00128:0007	z	var	int
+00129:0007	string	type	string
+00132:0014	a	var	any
+00133:0007	int	type	int
+00134:0008	1	const 1	int
+00135:0007	z	var	int
+00138:0007	w	var	any
+00142:0014	any	type	any
+00142:0019	int	type	int
+00143:0014	a	var	any
+00144:0007	int	type	int
+00145:0010	v	var	int
+00146:0007	string	type	string
+00147:0010	len	builtin	invalid type
+00147:0010	len(v)	value	int
+00147:0014	v	var	string
+00149:0010	0	const 0	int
+00153:0023	any	type	any
+00153:0028	int	type	int
+00154:0009	a	var	any
+00155:0007	int	type	int
+00156:0010	1	const 1	int
+00160:0020	any	type	any
+00160:0025	int	type	int
+00161:0009	a	var	any
+00162:0007	int	type	int
+00163:0010	1	const 1	int
+00165:0010	0	const 0	int
+00169:0015	any	type	any
+00169:0020	int	type	int
+00170:0009	a	var	any
+00171:0007	int	type	int
+00172:0010	1	const 1	int
+00178:0008	interface{M()}	type	interface{M()}
+00178:0020	func()	type	func()
+00179:0008	interface{M() int}	type	interface{M() int}
+00179:0020	func() int	type	func() int
+00179:0023	int	type	int
+00180:0008	interface{M() cant E}	type	interface{M() cant E}
+00180:0020	func() cant E	type	func() cant E
+00181:0008	interface{N()}	type	interface{N()}
+00181:0020	func()	type	func()
+00182:0008	interface{M(); N()}	type	interface{M(); N()}
+00183:0003	func()	type	func()
+00184:0003	func()	type	func()
+00187:0019	A	type	p.A
+00187:0024	B	type	p.B
+00187:0029	C	type	p.C
+00187:0034	D	type	p.D
+00187:0039	F	type	p.F
+00188:0006	a	var	p.A
+00188:0009	B	type	p.B
+00189:0006	a	var	p.A
+00189:0006	a.(C)	value	p.C
+00189:0009	C	type	p.C
+00190:0006	a	var	p.A
+00190:0006	a.(D)	value	p.D
+00190:0009	D	type	p.D
+00191:0006	a	var	p.A
+00191:0006	a.(F)	value	p.F
+00191:0009	F	type	p.F
+00192:0006	b	var	p.B
+00192:0009	A	type	p.A
+00193:0006	c	var	p.C
+00193:0006	c.(A)	value	p.A
+00193:0009	A	type	p.A
+00194:0006	c	var	p.C
+00194:0009	B	type	p.B
+00195:0008	string	type	string
+00195:0017	a	var	p.A
+00195:0020	B	type	p.B
+00196:0011	a	var	p.A
+00196:0014	B	type	p.B
+00197:0012	s	var	string
+00197:0018	ok	var	bool
+00198:0009	a	var	p.A
+00199:0007	B	type	p.B
+00200:0007	C	type	p.C
+00201:0007	D	type	p.D
+00201:0010	F	type	p.F
+00202:0007	A	type	p.A
+00204:0014	f	var	p.F
+00205:0007	B	type	p.B
+00206:0007	w	var	p.B
+00207:0007	A	type	p.A
+00208:0007	w	var	p.A
+defs
+00003:0009	p	-
+00005:0006	Num	type Num	p.Num
+00006:0006	Any	type Any	p.Any
+00008:0006	assertions	function assertions	func(a any, n int, s p.Any, e error, f func(), p *int)
+00008:0017	a	variable a	any
+00008:0024	n	variable n	int
+00008:0031	s	variable s	p.Any
+00008:0038	e	variable e	error
+00008:0047	f	variable f	func()
+00008:0057	p	variable p	*int
+00009:0002	_	-
+00010:0002	v	variable v	string
+00010:0005	ok	variable ok	bool
+00011:0002	_	-
+00011:0005	_	-
+00012:0002	_	-
+00013:0002	_	-
+00014:0006	bad	variable bad	string
+00015:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00019:0006	cascade	variable cascade	int
+00020:0002	_	-
+00022:0006	w	variable w	p.Num
+00022:0009	ok2	variable ok2	bool
+00023:0002	x	variable x	invalid type
+00023:0005	y	variable y	invalid type
+00023:0008	z	variable z	invalid type
+00024:0006	count	variable count	int
+00025:0006	flag	variable flag	string
+00027:0008	_	-
+00028:0002	_	-
+00028:0005	_	-
+00028:0008	_	-
+00028:0011	_	-
+00028:0014	_	-
+00028:0017	_	-
+00029:0002	_	-
+00029:0005	_	-
+00029:0008	_	-
+00032:0006	results	function results	func(a any) (int, bool)
+00032:0014	a	variable a	any
+00036:0006	results2	function results2	func(a any) (int, bool)
+00036:0015	a	variable a	any
+00037:0002	v	variable v	int
+00037:0005	ok	variable ok	bool
+00041:0006	switches	function switches	func(a any, n int, e error, s p.Any)
+00041:0015	a	variable a	any
+00041:0022	n	variable n	int
+00041:0029	e	variable e	error
+00041:0038	s	variable s	p.Any
+00042:0009	v	-
+00044:0003	_	-
+00046:0003	_	-
+00048:0003	_	-
+00051:0003	_	-
+00056:0003	_	-
+00067:0009	x	-
+00070:0009	y	-
+00073:0003	_	-
+00079:0009	v	-
+00083:0003	_	-
+00089:0009	k	variable k	int
+00091:0003	_	-
+00093:0009	k	-
+00100:0003	_	-
+00104:0006	variables	function variables	func(a any, n int)
+00104:0016	a	variable a	any
+00104:0023	n	variable n	int
+00106:0009	v	-
+00108:0007	s	variable s	string
+00109:0003	_	-
+00111:0003	_	-
+00113:0007	s	variable s	int
+00114:0003	_	-
+00116:0007	s	variable s	int
+00117:0003	_	-
+00119:0009	v	-
+00121:0007	s	variable s	string
+00122:0003	_	-
+00127:0003	z	variable z	int
+00128:0003	_	-
+00130:0003	_	-
+00132:0009	w	-
+00134:0003	z	variable z	int
+00135:0003	_	-
+00137:0003	_	-
+00138:0003	_	-
+00142:0006	typed	function typed	func(a any) int
+00142:0012	a	variable a	any
+00143:0009	v	-
+00153:0006	notTerminating	function notTerminating	func(a any) int
+00153:0021	a	variable a	any
+00160:0006	terminating	function terminating	func(a any) int
+00160:0018	a	variable a	any
+00169:0006	breaks	function breaks	func(a any) int
+00169:0013	a	variable a	any
+00178:0006	A	type A	p.A
+00178:0019	M	function M	func()
+00179:0006	B	type B	p.B
+00179:0019	M	function M	func() int
+00180:0006	C	type C	p.C
+00180:0019	M	function M	func() cant E
+00180:0028	E	tag E	tag
+00181:0006	D	type D	p.D
+00181:0019	N	function N	func()
+00182:0006	F	type F	p.F
+00183:0002	M	function M	func()
+00184:0002	N	function N	func()
+00187:0006	interfaces	function interfaces	func(a p.A, b p.B, c p.C, d p.D, f p.F)
+00187:0017	a	variable a	p.A
+00187:0022	b	variable b	p.B
+00187:0027	c	variable c	p.C
+00187:0032	d	variable d	p.D
+00187:0037	f	variable f	p.F
+00188:0002	_	-
+00189:0002	_	-
+00190:0002	_	-
+00191:0002	_	-
+00192:0002	_	-
+00193:0002	_	-
+00194:0002	_	-
+00195:0006	s	variable s	string
+00196:0002	v	variable v	invalid type
+00196:0005	ok	variable ok	bool
+00197:0002	_	-
+00197:0005	_	-
+00197:0008	_	-
+00204:0009	w	-
+00206:0003	_	-
+00208:0003	_	-
+00212:0006	main	function main	func()
+uses
+00005:0010	int	type int	-
+00008:0019	any	type any	-
+00008:0026	int	type int	-
+00008:0033	Any	type Any	00006:0006
+00008:0040	error	type error	-
+00008:0060	int	type int	-
+00009:0006	a	variable a	00008:0017
+00009:0009	int	type int	-
+00010:0011	a	variable a	00008:0017
+00010:0014	string	type string	-
+00011:0009	v	variable v	00010:0002
+00011:0012	ok	variable ok	00010:0005
+00012:0006	s	variable s	00008:0031
+00012:0009	Num	type Num	00005:0006
+00013:0006	n	variable n	00008:0024
+00013:0009	int	type int	-
+00014:0010	string	type string	-
+00014:0019	n	variable n	00008:0024
+00014:0022	int	type int	-
+00015:0006	e	variable e	00008:0038
+00015:0009	int	type int	-
+00016:0006	f	variable f	00008:0047
+00016:0009	int	type int	-
+00017:0006	p	variable p	00008:0057
+00017:0010	int	type int	-
+00018:0006	a	variable a	00008:0017
+00019:0014	int	type int	-
+00019:0020	a	variable a	00008:0017
+00020:0006	a	variable a	00008:0017
+00020:0009	n	variable n	00008:0024
+00021:0002	a	variable a	00008:0017
+00021:0005	int	type int	-
+00022:0015	a	variable a	00008:0017
+00022:0018	Num	type Num	00005:0006
+00023:0013	a	variable a	00008:0017
+00023:0016	int	type int	-
+00024:0012	int	type int	-
+00025:0011	string	type string	-
+00026:0002	count	variable count	00024:0006
+00026:0009	flag	variable flag	00025:0006
+00026:0016	a	variable a	00008:0017
+00026:0019	int	type int	-
+00027:0002	flag	variable flag	00025:0006
+00027:0012	a	variable a	00008:0017
+00027:0015	int	type int	-
+00028:0021	bad	variable bad	00014:0006
+00028:0026	cascade	variable cascade	00019:0006
+00028:0035	w	variable w	00022:0006
+00028:0038	ok2	variable ok2	00022:0009
+00028:0043	count	variable count	00024:0006
+00028:0050	flag	variable flag	00025:0006
+00029:0012	x	variable x	00023:0002
+00029:0015	y	variable y	00023:0005
+00029:0018	z	variable z	00023:0008
+00032:0016	any	type any	-
+00032:0022	int	type int	-
+00032:0027	bool	type bool	-
+00033:0009	a	variable a	00032:0014
+00033:0012	int	type int	-
+00036:0017	any	type any	-
+00036:0023	int	type int	-
+00036:0028	bool	type bool	-
+00037:0011	a	variable a	00036:0015
+00037:0014	int	type int	-
+00038:0009	v	variable v	00037:0002
+00038:0012	ok	variable ok	00037:0005
+00041:0017	any	type any	-
+00041:0024	int	type int	-
+00041:0031	error	type error	-
+00041:0040	Any	type Any	00006:0006
+00042:0014	a	variable a	00041:0015
+00043:0007	int	type int	-
+00044:0007	v	variable v	00042:0009
+00045:0007	string	type string	-
+00045:0015	bool	type bool	-
+00046:0007	v	variable v	00042:0009
+00047:0007	nil	nil	-
+00048:0007	v	variable v	00042:0009
+00050:0009	int	type int	-
+00051:0007	len	builtin len	-
+00051:0011	v	variable v	00042:0009
+00052:0007	int	type int	-
+00053:0007	nil	nil	-
+00054:0007	Num	type Num	00005:0006
+00056:0007	v	variable v	00042:0009
+00058:0009	n	variable n	00041:0022
+00059:0007	int	type int	-
+00061:0009	e	variable e	00041:0029
+00062:0007	int	type int	-
+00064:0014	a	variable a	00041:0015
+00065:0007	int	type int	-
+00067:0014	a	variable a	00041:0015
+00068:0007	int	type int	-
+00070:0014	a	variable a	00041:0015
+00071:0007	int	type int	-
+00072:0007	string	type string	-
+00073:0007	y	variable y	00070:0009
+00075:0009	a	variable a	00041:0015
+00079:0014	a	variable a	00041:0015
+00080:0007	int	type int	-
+00082:0007	string	type string	-
+00083:0007	v	variable v	00079:0009
+00085:0009	s	variable s	00041:0038
+00086:0007	Any	type Any	00006:0006
+00086:0012	nil	nil	-
+00087:0007	n	variable n	00041:0022
+00089:0017	a	variable a	00041:0015
+00090:0007	int	type int	-
+00091:0007	k	variable k	00089:0009
+00093:0014	a	variable a	00041:0015
+00094:0007	int	type int	-
+00096:0007	Num	type Num	00005:0006
+00100:0007	k	variable k	00093:0009
+00104:0018	any	type any	-
+00104:0025	int	type int	-
+00106:0014	a	variable a	00104:0016
+00107:0007	int	type int	-
+00107:0012	string	type string	-
+00108:0009	string	type string	-
+00108:0018	v	variable v	00106:0009
+00109:0007	s	variable s	00108:0007
+00111:0007	v	variable v	00106:0009
+00112:0007	bool	type bool	-
+00113:0009	int	type int	-
+00113:0015	v	variable v	00106:0009
+00114:0007	s	variable s	00113:0007
+00115:0007	nil	nil	-
+00116:0009	int	type int	-
+00116:0015	v	variable v	00106:0009
+00117:0007	s	variable s	00116:0007
+00119:0014	n	variable n	00104:0023
+00120:0007	int	type int	-
+00120:0012	string	type string	-
+00121:0009	string	type string	-
+00121:0018	v	variable v	00119:0009
+00122:0007	s	variable s	00121:0007
+00125:0009	a	variable a	00104:0016
+00126:0007	int	type int	-
+00128:0007	z	variable z	00127:0003
+00129:0007	string	type string	-
+00132:0014	a	variable a	00104:0016
+00133:0007	int	type int	-
+00135:0007	z	variable z	00134:0003
+00138:0007	w	variable w	00132:0009
+00142:0014	any	type any	-
+00142:0019	int	type int	-
+00143:0014	a	variable a	00142:0012
+00144:0007	int	type int	-
+00145:0010	v	variable v	00143:0009
+00146:0007	string	type string	-
+00147:0010	len	builtin len	-
+00147:0014	v	variable v	00143:0009
+00153:0023	any	type any	-
+00153:0028	int	type int	-
+00154:0009	a	variable a	00153:0021
+00155:0007	int	type int	-
+00160:0020	any	type any	-
+00160:0025	int	type int	-
+00161:0009	a	variable a	00160:0018
+00162:0007	int	type int	-
+00169:0015	any	type any	-
+00169:0020	int	type int	-
+00170:0009	a	variable a	00169:0013
+00171:0007	int	type int	-
+00179:0023	int	type int	-
+00187:0019	A	type A	00178:0006
+00187:0024	B	type B	00179:0006
+00187:0029	C	type C	00180:0006
+00187:0034	D	type D	00181:0006
+00187:0039	F	type F	00182:0006
+00188:0006	a	variable a	00187:0017
+00188:0009	B	type B	00179:0006
+00189:0006	a	variable a	00187:0017
+00189:0009	C	type C	00180:0006
+00190:0006	a	variable a	00187:0017
+00190:0009	D	type D	00181:0006
+00191:0006	a	variable a	00187:0017
+00191:0009	F	type F	00182:0006
+00192:0006	b	variable b	00187:0022
+00192:0009	A	type A	00178:0006
+00193:0006	c	variable c	00187:0027
+00193:0009	A	type A	00178:0006
+00194:0006	c	variable c	00187:0027
+00194:0009	B	type B	00179:0006
+00195:0008	string	type string	-
+00195:0017	a	variable a	00187:0017
+00195:0020	B	type B	00179:0006
+00196:0011	a	variable a	00187:0017
+00196:0014	B	type B	00179:0006
+00197:0012	s	variable s	00195:0006
+00197:0015	v	variable v	00196:0002
+00197:0018	ok	variable ok	00196:0005
+00198:0009	a	variable a	00187:0017
+00199:0007	B	type B	00179:0006
+00200:0007	C	type C	00180:0006
+00201:0007	D	type D	00181:0006
+00201:0010	F	type F	00182:0006
+00202:0007	A	type A	00178:0006
+00204:0014	f	variable f	00187:0037
+00205:0007	B	type B	00179:0006
+00206:0007	w	variable w	00204:0009
+00207:0007	A	type A	00178:0006
+00208:0007	w	variable w	00204:0009
+selections
+routes
+slicelits
+implicits
+00043:0002	v	int
+00045:0002	v	any
+00047:0002	v	any
+00049:0002	v	invalid type
+00050:0002	v	[]int
+00052:0002	v	int
+00053:0002	v	any
+00054:0002	v	p.Num
+00055:0002	v	any
+00068:0002	x	int
+00071:0002	y	int
+00072:0002	y	string
+00080:0002	v	int
+00082:0002	v	string
+00094:0002	k	int
+00096:0002	k	p.Num
+00107:0002	v	any
+00110:0002	v	any
+00112:0002	v	bool
+00115:0002	v	any
+00120:0002	v	invalid type
+00133:0002	w	int
+00136:0002	w	any
+00144:0002	v	int
+00146:0002	v	string
+00148:0002	v	any
+00205:0002	w	p.B
+00207:0002	w	p.A
+captures
+---
+testdata/decls/stmts-assert.vare:13:6: invalid operation: n (variable of type int) is not an interface
+testdata/decls/stmts-assert.vare:14:19: invalid operation: n (variable of type int) is not an interface
+testdata/decls/stmts-assert.vare:15:6: invalid operation: e (variable of type error) is not an interface
+testdata/decls/stmts-assert.vare:16:6: invalid operation: f (variable of type func()) is not an interface
+testdata/decls/stmts-assert.vare:17:6: invalid operation: p (variable of type *int) is not an interface
+testdata/decls/stmts-assert.vare:18:9: undefined: undefined
+testdata/decls/stmts-assert.vare:19:23: undefined: undefinedType
+testdata/decls/stmts-assert.vare:20:9: n is not a type
+testdata/decls/stmts-assert.vare:21:2: a.(int) (value of type int) is not used
+testdata/decls/stmts-assert.vare:23:13: assignment mismatch: 3 variables but 1 value
+testdata/decls/stmts-assert.vare:26:16: cannot use a.(int) (untyped bool value) as string value in assignment
+testdata/decls/stmts-assert.vare:27:12: cannot use a.(int) (value of type int) as string value in assignment
+testdata/decls/stmts-assert.vare:33:9: not enough return values: have (int), want (int, bool)
+testdata/decls/stmts-assert.vare:49:7: undefined: undefined
+testdata/decls/stmts-assert.vare:52:7: duplicate case int in type switch (previous case at testdata/decls/stmts-assert.vare:43:7)
+testdata/decls/stmts-assert.vare:53:7: duplicate case nil in type switch (previous case at testdata/decls/stmts-assert.vare:47:7)
+testdata/decls/stmts-assert.vare:58:9: n (variable of type int) is not an interface
+testdata/decls/stmts-assert.vare:61:9: e (variable of type error) is not an interface
+testdata/decls/stmts-assert.vare:64:9: no new variable on left side of :=
+testdata/decls/stmts-assert.vare:67:9: declared and not used: x
+testdata/decls/stmts-assert.vare:77:2: multiple defaults in switch (first at testdata/decls/stmts-assert.vare:76:2)
+testdata/decls/stmts-assert.vare:81:3: cannot fallthrough in type switch
+testdata/decls/stmts-assert.vare:87:7: n is not a type
+testdata/decls/stmts-assert.vare:108:18: cannot use v (variable of type any) as string value in variable declaration: need type assertion
+testdata/decls/stmts-assert.vare:110:7: undefined: undefined
+testdata/decls/stmts-assert.vare:110:18: undefined: undefined
+testdata/decls/stmts-assert.vare:113:15: cannot use v (variable of type bool) as int value in variable declaration
+testdata/decls/stmts-assert.vare:116:15: cannot use v (variable of type any) as int value in variable declaration: need type assertion
+testdata/decls/stmts-assert.vare:119:14: n (variable of type int) is not an interface
+testdata/decls/stmts-assert.vare:130:7: undefined: z
+testdata/decls/stmts-assert.vare:137:7: undefined: z
+testdata/decls/stmts-assert.vare:158:1: missing return
+testdata/decls/stmts-assert.vare:176:1: missing return
+testdata/decls/stmts-assert.vare:188:9: impossible type assertion: a.(B): A and B have the method M with different types
+testdata/decls/stmts-assert.vare:192:9: impossible type assertion: b.(A): B and A have the method M with different types
+testdata/decls/stmts-assert.vare:194:9: impossible type assertion: c.(B): C and B have the method M with different types
+testdata/decls/stmts-assert.vare:195:20: impossible type assertion: a.(B): A and B have the method M with different types
+testdata/decls/stmts-assert.vare:196:14: impossible type assertion: a.(B): A and B have the method M with different types
+testdata/decls/stmts-assert.vare:199:7: impossible type switch case: B: A and B have the method M with different types
+testdata/decls/stmts-assert.vare:205:7: impossible type switch case: B: F and B have the method M with different types
+exit 1

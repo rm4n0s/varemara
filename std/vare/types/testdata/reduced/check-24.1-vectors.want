@@ -1,0 +1,113 @@
+package main 2 names
+IndexByte	function IndexByte	func(s []byte, c byte) int
+main	function main	func()
+recorded: 12 defs, 30 uses, 51 types, 11 scopes, 0 initializers
+types
+00006:0018	[]byte	type	[]byte
+00006:0020	byte	type	byte
+00006:0028	byte	type	byte
+00006:0034	int	type	int
+00007:0026	c	var	byte
+00008:0007	0	const 0	int
+00009:0008	i	var	int
+00009:0008	i + 16	value	int
+00009:0008	i + 16 <= len(s)	value	bool
+00009:0010	16	const 16	int
+00009:0016	len	builtin	invalid type
+00009:0016	len(s)	value	int
+00009:0020	s	var	[]byte
+00009:0024	i	var	int
+00009:0029	16	const 16	int
+00010:0026	s	var	[]byte
+00010:0026	s[i:]	value	[]byte
+00010:0028	i	var	int
+00010:0055	0	const 0	untyped int
+00011:0011	i	var	int
+00014:0008	i	var	int
+00014:0008	i < len(s)	value	bool
+00014:0012	len	builtin	invalid type
+00014:0012	len(s)	value	int
+00014:0016	s	var	[]byte
+00014:0020	1	const 1	int
+00014:0020	i	var	int
+00015:0006	s	var	[]byte
+00015:0006	s[i]	var	byte
+00015:0006	s[i] == c	value	bool
+00015:0008	i	var	int
+00015:0014	c	var	byte
+00016:0011	i	var	int
+00019:0009	-1	const -1	int
+00019:0010	1	const 1	untyped int
+00023:0007	simd.F32x4	type	invalid type
+00023:0018	1	const 1	untyped int
+00023:0021	2	const 2	untyped int
+00023:0024	3	const 3	untyped int
+00023:0027	4	const 4	untyped int
+00024:0023	0.5	const 0.5	untyped float
+00027:0002	println	builtin	invalid type
+00027:0002	println(sum, IndexByte([]byte{…}, 2))	void	()
+00027:0015	IndexByte	value	func(s []byte, c byte) int
+00027:0015	IndexByte([]byte{…}, 2)	value	int
+00027:0025	[]byte	type	[]byte
+00027:0025	[]byte{…}	value	[]byte
+00027:0027	byte	type	byte
+00027:0032	1	const 1	byte
+00027:0035	2	const 2	byte
+00027:0039	2	const 2	byte
+defs
+00004:0009	main	-
+00006:0006	IndexByte	function IndexByte	func(s []byte, c byte) int
+00006:0016	s	variable s	[]byte
+00006:0026	c	variable c	byte
+00007:0002	want	variable want	invalid type
+00008:0002	i	variable i	int
+00010:0006	m	variable m	invalid type
+00022:0006	main	function main	func()
+00023:0002	a	variable a	invalid type
+00024:0002	b	variable b	invalid type
+00025:0002	c	variable c	invalid type
+00026:0002	sum	variable sum	invalid type
+uses
+00006:0020	byte	type byte	-
+00006:0028	byte	type byte	-
+00006:0034	int	type int	-
+00007:0026	c	variable c	00006:0026
+00009:0008	i	variable i	00008:0002
+00009:0016	len	builtin len	-
+00009:0020	s	variable s	00006:0016
+00009:0024	i	variable i	00008:0002
+00010:0026	s	variable s	00006:0016
+00010:0028	i	variable i	00008:0002
+00010:0036	want	variable want	00007:0002
+00010:0050	m	variable m	00010:0006
+00011:0011	i	variable i	00008:0002
+00011:0036	m	variable m	00010:0006
+00014:0008	i	variable i	00008:0002
+00014:0012	len	builtin len	-
+00014:0016	s	variable s	00006:0016
+00014:0020	i	variable i	00008:0002
+00015:0006	s	variable s	00006:0016
+00015:0008	i	variable i	00008:0002
+00015:0014	c	variable c	00006:0026
+00016:0011	i	variable i	00008:0002
+00025:0007	a	variable a	00023:0002
+00025:0009	b	variable b	00024:0002
+00025:0013	a	variable a	00023:0002
+00026:0009	c	variable c	00025:0002
+00027:0002	println	builtin println	-
+00027:0010	sum	variable sum	00026:0002
+00027:0015	IndexByte	function IndexByte	00006:0006
+00027:0027	byte	type byte	-
+selections
+routes
+slicelits
+00027:0025	[]byte{…}	[2]byte
+implicits
+captures
+---
+testdata/reduced/check-24.1-vectors.vare:7:10: undefined: simd
+testdata/reduced/check-24.1-vectors.vare:10:11: undefined: simd
+testdata/reduced/check-24.1-vectors.vare:11:15: undefined: bits
+testdata/reduced/check-24.1-vectors.vare:23:7: undefined: simd
+testdata/reduced/check-24.1-vectors.vare:24:7: undefined: simd
+exit 1

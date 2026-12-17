@@ -1,0 +1,23 @@
+package p 1 names
+f	function f	func(n int) cant A, B
+recorded: 5 defs, 2 uses, 2 types, 2 scopes, 0 initializers
+types
+00004:0010	int	type	int
+00004:0034	"b"	const "b"	string
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(n int) cant A, B
+00004:0008	n	variable n	int
+00004:0020	A	tag A	tag
+00004:0023	B	tag B	tag
+uses
+00004:0010	int	type int	-
+00004:0032	B	tag B	00004:0023
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-25.vare:4:20: tag A is declared and never used
+exit 1

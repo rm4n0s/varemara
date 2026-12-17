@@ -1,0 +1,49 @@
+package main 4 names
+counter	type counter	main.counter = struct{n int}
+main	function main	func()
+ordinary	function ordinary	func()
+use	function use	func()
+recorded: 13 defs, 4 uses, 7 types, 4 scopes, 0 initializers
+types
+00006:0014	struct{n int}	type	struct{n int}
+00006:0024	int	type	int
+00011:0007	1	const 1	untyped int
+00015:0022	ordinary	value	func()
+00016:0022	1	const 1	untyped int
+00021:0015	use	value	func()
+00021:0015	use()	void	()
+defs
+00004:0009	main	-
+00006:0006	counter	type counter	main.counter
+00006:0022	n	field n	int
+00008:0006	ordinary	function ordinary	func()
+00010:0006	use	function use	func()
+00012:0002	f	variable f	invalid type
+00013:0002	_	-
+00014:0002	_	-
+00015:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00021:0006	main	function main	func()
+uses
+00006:0024	int	type int	-
+00015:0022	ordinary	function ordinary	00008:0006
+00018:0006	f	variable f	00012:0002
+00021:0015	use	function use	00010:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-17.1-export.vare:11:2: undefined: tick
+testdata/reduced/errors-17.1-export.vare:12:7: undefined: tick
+testdata/reduced/errors-17.1-export.vare:13:6: undefined: unsafe
+testdata/reduced/errors-17.1-export.vare:13:22: undefined: tick
+testdata/reduced/errors-17.1-export.vare:14:6: undefined: unsafe
+testdata/reduced/errors-17.1-export.vare:14:22: undefined: handler
+testdata/reduced/errors-17.1-export.vare:15:6: undefined: unsafe
+testdata/reduced/errors-17.1-export.vare:16:6: undefined: unsafe
+testdata/reduced/errors-17.1-export.vare:17:6: undefined: unsafe
+exit 1

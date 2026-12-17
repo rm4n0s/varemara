@@ -1,0 +1,450 @@
+package p 46 names
+labelledBreakFor	function labelledBreakFor	func() int
+labelledBreakInner	function labelledBreakInner	func() int
+labelledBreakRange	function labelledBreakRange	func(list []int) int
+labelledBreakSwitch	function labelledBreakSwitch	func(a int) int
+labelledBreakTypeSwitch	function labelledBreakTypeSwitch	func(x any) int
+labelledIf	function labelledIf	func(a int) int
+labelledNoBreak	function labelledNoBreak	func(a int, x any, list []int) int
+labelledNoMore	function labelledNoMore	func(a int) int
+labelledOther	function labelledOther	func() int
+main	function main	func()
+none	function none	func()
+pair	function pair	func() (int, string)
+returns	function returns	func(a int) int
+returnsBlock	function returnsBlock	func() int
+returnsBreakInIf	function returnsBreakInIf	func(a int) int
+returnsBreakInSwitchCase	function returnsBreakInSwitchCase	func(a int) int
+returnsEmpty	function returnsEmpty	func(a int) int
+returnsFor	function returnsFor	func() int
+returnsFor2	function returnsFor2	func() int
+returnsForBreak	function returnsForBreak	func() int
+returnsIfElseIf	function returnsIfElseIf	func(a int) int
+returnsIfElseIfElse	function returnsIfElseIfElse	func(a int) int
+returnsIfNoElse	function returnsIfNoElse	func(a int) int
+returnsLabeled	function returnsLabeled	func() int
+returnsLabeledInner	function returnsLabeledInner	func() int
+returnsLabeledStmt	function returnsLabeledStmt	func(a int) int
+returnsLoopCond	function returnsLoopCond	func(a int) int
+returnsPanic	function returnsPanic	func() int
+returnsRange	function returnsRange	func(list []int) int
+returnsSwitch	function returnsSwitch	func(a int) int
+returnsSwitchBreak	function returnsSwitchBreak	func(a int) int
+returnsSwitchFall	function returnsSwitchFall	func(a int) int
+returnsSwitchLabeled	function returnsSwitchLabeled	func(a int) int
+returnsSwitchNoDefault	function returnsSwitchNoDefault	func(a int) int
+values	function values	func() (int, string)
+values10	function values10	func() int
+values11	function values11	func()
+values12	function values12	func() int
+values2	function values2	func() (n int, s string)
+values3	function values3	func() (n int, s string)
+values4	function values4	func() (n int, s string)
+values5	function values5	func() (n int, s string)
+values6	function values6	func() int
+values7	function values7	func()
+values8	function values8	func() (int, string)
+values9	function values9	func() (int, int)
+recorded: 80 defs, 107 uses, 174 types, 158 scopes, 0 initializers
+types
+00005:0014	int	type	int
+00005:0019	string	type	string
+00005:0036	1	const 1	int
+00005:0039	"a"	const "a"	string
+00007:0016	int	type	int
+00007:0021	int	type	int
+00008:0005	a	var	int
+00008:0005	a > 0	value	bool
+00008:0009	0	const 0	int
+00009:0010	1	const 1	int
+00011:0010	2	const 2	int
+00015:0019	int	type	int
+00020:0024	int	type	int
+00026:0023	int	type	int
+00035:0028	int	type	int
+00045:0022	int	type	int
+00045:0027	int	type	int
+00046:0009	a	var	int
+00047:0007	1	const 1	int
+00048:0010	1	const 1	int
+00050:0010	2	const 2	int
+00054:0027	int	type	int
+00054:0032	int	type	int
+00055:0009	a	var	int
+00056:0007	1	const 1	int
+00057:0010	1	const 1	int
+00059:0006	a	var	int
+00059:0006	a > 1	value	bool
+00059:0010	1	const 1	int
+00062:0010	2	const 2	int
+00066:0029	int	type	int
+00066:0034	int	type	int
+00068:0009	a	var	int
+00069:0007	1	const 1	int
+00074:0010	2	const 2	int
+00078:0031	int	type	int
+00078:0036	int	type	int
+00079:0009	a	var	int
+00080:0007	1	const 1	int
+00081:0010	1	const 1	int
+00085:0026	int	type	int
+00085:0031	int	type	int
+00086:0009	a	var	int
+00087:0007	1	const 1	int
+00090:0010	2	const 2	int
+00094:0021	int	type	int
+00096:0010	1	const 1	int
+00100:0024	int	type	int
+00100:0029	int	type	int
+00101:0005	a	var	int
+00101:0005	a > 0	value	bool
+00101:0009	0	const 0	int
+00102:0010	1	const 1	int
+00106:0024	int	type	int
+00106:0029	int	type	int
+00107:0005	a	var	int
+00107:0005	a > 0	value	bool
+00107:0009	0	const 0	int
+00108:0010	1	const 1	int
+00109:0012	a	var	int
+00109:0012	a < 0	value	bool
+00109:0016	0	const 0	int
+00110:0010	2	const 2	int
+00114:0028	int	type	int
+00114:0033	int	type	int
+00115:0005	a	var	int
+00115:0005	a > 0	value	bool
+00115:0009	0	const 0	int
+00116:0010	1	const 1	int
+00117:0012	a	var	int
+00117:0012	a < 0	value	bool
+00117:0016	0	const 0	int
+00118:0010	2	const 2	int
+00120:0010	3	const 3	int
+00124:0024	int	type	int
+00124:0029	int	type	int
+00125:0006	a	var	int
+00125:0006	a > 0	value	bool
+00125:0010	0	const 0	int
+00126:0010	1	const 1	int
+00130:0024	[]int	type	[]int
+00130:0026	int	type	int
+00130:0031	int	type	int
+00131:0012	list	var	[]int
+00132:0010	1	const 1	int
+00136:0021	int	type	int
+00136:0026	int	type	int
+00137:0009	1	const 1	int
+00141:0027	int	type	int
+00141:0032	int	type	int
+00144:0006	a	var	int
+00144:0006	a > 0	value	bool
+00144:0010	0	const 0	int
+00150:0020	int	type	int
+00153:0008	true	const true	bool
+00159:0021	int	type	int
+00160:0002	panic	builtin	invalid type
+00160:0002	panic("x")	void	()
+00160:0008	"x"	const "x"	string
+00163:0025	int	type	int
+00163:0030	int	type	int
+00165:0006	a	var	int
+00165:0006	a > 0	value	bool
+00165:0010	0	const 0	int
+00171:0033	int	type	int
+00171:0038	int	type	int
+00173:0010	a	var	int
+00174:0008	1	const 1	int
+00180:0016	int	type	int
+00180:0021	string	type	string
+00184:0019	int	type	int
+00184:0026	string	type	string
+00188:0019	int	type	int
+00188:0026	string	type	string
+00190:0008	1	const 1	int
+00191:0007	n	var	int
+00196:0019	int	type	int
+00196:0026	string	type	string
+00197:0009	1	const 1	untyped int
+00200:0019	int	type	int
+00200:0026	string	type	string
+00201:0009	1	const 1	untyped int
+00201:0012	"a"	const "a"	untyped string
+00201:0017	2	const 2	untyped int
+00204:0016	int	type	int
+00209:0009	1	const 1	untyped int
+00212:0017	int	type	int
+00212:0022	string	type	string
+00213:0009	pair	value	func() (int, string)
+00213:0009	pair()	value	(int, string)
+00216:0017	int	type	int
+00216:0022	int	type	int
+00217:0009	pair	value	func() (int, string)
+00217:0009	pair()	value	(int, string)
+00220:0017	int	type	int
+00221:0009	pair	value	func() (int, string)
+00221:0009	pair()	value	(int, string)
+00225:0009	none	value	func()
+00225:0009	none()	void	()
+00228:0017	int	type	int
+00229:0009	none	value	func()
+00229:0009	none()	void	()
+00232:0024	int	type	int
+00232:0031	any	type	any
+00232:0041	[]int	type	[]int
+00232:0043	int	type	int
+00232:0048	int	type	int
+00235:0010	a	var	int
+00236:0008	1	const 1	int
+00238:0010	x	var	any
+00239:0008	int	type	int
+00241:0013	list	var	[]int
+00249:0028	int	type	int
+00249:0033	int	type	int
+00252:0010	a	var	int
+00253:0008	1	const 1	int
+00259:0032	any	type	any
+00259:0037	int	type	int
+00262:0010	x	var	any
+00263:0008	int	type	int
+00269:0030	[]int	type	[]int
+00269:0032	int	type	int
+00269:0037	int	type	int
+00272:0013	list	var	[]int
+00278:0025	int	type	int
+00287:0027	int	type	int
+00298:0022	int	type	int
+00308:0019	int	type	int
+00308:0024	int	type	int
+00311:0006	a	var	int
+00311:0006	a > 0	value	bool
+00311:0010	0	const 0	int
+00319:0023	int	type	int
+00319:0028	int	type	int
+defs
+00002:0009	p	-
+00004:0006	none	function none	func()
+00005:0006	pair	function pair	func() (int, string)
+00007:0006	returns	function returns	func(a int) int
+00007:0014	a	variable a	int
+00015:0006	returnsFor	function returnsFor	func() int
+00020:0006	returnsForBreak	function returnsForBreak	func() int
+00026:0006	returnsLabeled	function returnsLabeled	func() int
+00035:0006	returnsLabeledInner	function returnsLabeledInner	func() int
+00045:0006	returnsSwitch	function returnsSwitch	func(a int) int
+00045:0020	a	variable a	int
+00054:0006	returnsSwitchBreak	function returnsSwitchBreak	func(a int) int
+00054:0025	a	variable a	int
+00066:0006	returnsSwitchLabeled	function returnsSwitchLabeled	func(a int) int
+00066:0027	a	variable a	int
+00078:0006	returnsSwitchNoDefault	function returnsSwitchNoDefault	func(a int) int
+00078:0029	a	variable a	int
+00085:0006	returnsSwitchFall	function returnsSwitchFall	func(a int) int
+00085:0024	a	variable a	int
+00094:0006	returnsBlock	function returnsBlock	func() int
+00100:0006	returnsIfNoElse	function returnsIfNoElse	func(a int) int
+00100:0022	a	variable a	int
+00106:0006	returnsIfElseIf	function returnsIfElseIf	func(a int) int
+00106:0022	a	variable a	int
+00114:0006	returnsIfElseIfElse	function returnsIfElseIfElse	func(a int) int
+00114:0026	a	variable a	int
+00124:0006	returnsLoopCond	function returnsLoopCond	func(a int) int
+00124:0022	a	variable a	int
+00130:0006	returnsRange	function returnsRange	func(list []int) int
+00130:0019	list	variable list	[]int
+00136:0006	returnsEmpty	function returnsEmpty	func(a int) int
+00136:0019	a	variable a	int
+00141:0006	returnsLabeledStmt	function returnsLabeledStmt	func(a int) int
+00141:0025	a	variable a	int
+00150:0006	returnsFor2	function returnsFor2	func() int
+00159:0006	returnsPanic	function returnsPanic	func() int
+00163:0006	returnsBreakInIf	function returnsBreakInIf	func(a int) int
+00163:0023	a	variable a	int
+00171:0006	returnsBreakInSwitchCase	function returnsBreakInSwitchCase	func(a int) int
+00171:0031	a	variable a	int
+00180:0006	values	function values	func() (int, string)
+00184:0006	values2	function values2	func() (n int, s string)
+00184:0017	n	variable n	int
+00184:0024	s	variable s	string
+00188:0006	values3	function values3	func() (n int, s string)
+00188:0017	n	variable n	int
+00188:0024	s	variable s	string
+00190:0003	n	variable n	int
+00191:0003	_	-
+00196:0006	values4	function values4	func() (n int, s string)
+00196:0017	n	variable n	int
+00196:0024	s	variable s	string
+00200:0006	values5	function values5	func() (n int, s string)
+00200:0017	n	variable n	int
+00200:0024	s	variable s	string
+00204:0006	values6	function values6	func() int
+00208:0006	values7	function values7	func()
+00212:0006	values8	function values8	func() (int, string)
+00216:0006	values9	function values9	func() (int, int)
+00220:0006	values10	function values10	func() int
+00224:0006	values11	function values11	func()
+00228:0006	values12	function values12	func() int
+00232:0006	labelledNoBreak	function labelledNoBreak	func(a int, x any, list []int) int
+00232:0022	a	variable a	int
+00232:0029	x	variable x	any
+00232:0036	list	variable list	[]int
+00249:0006	labelledBreakSwitch	function labelledBreakSwitch	func(a int) int
+00249:0026	a	variable a	int
+00259:0006	labelledBreakTypeSwitch	function labelledBreakTypeSwitch	func(x any) int
+00259:0030	x	variable x	any
+00269:0006	labelledBreakRange	function labelledBreakRange	func(list []int) int
+00269:0025	list	variable list	[]int
+00278:0006	labelledBreakFor	function labelledBreakFor	func() int
+00287:0006	labelledBreakInner	function labelledBreakInner	func() int
+00298:0006	labelledOther	function labelledOther	func() int
+00308:0006	labelledIf	function labelledIf	func(a int) int
+00308:0017	a	variable a	int
+00319:0006	labelledNoMore	function labelledNoMore	func(a int) int
+00319:0021	a	variable a	int
+00331:0006	main	function main	func()
+uses
+00005:0014	int	type int	-
+00005:0019	string	type string	-
+00007:0016	int	type int	-
+00007:0021	int	type int	-
+00008:0005	a	variable a	00007:0014
+00015:0019	int	type int	-
+00020:0024	int	type int	-
+00026:0023	int	type int	-
+00035:0028	int	type int	-
+00045:0022	int	type int	-
+00045:0027	int	type int	-
+00046:0009	a	variable a	00045:0020
+00054:0027	int	type int	-
+00054:0032	int	type int	-
+00055:0009	a	variable a	00054:0025
+00059:0006	a	variable a	00054:0025
+00066:0029	int	type int	-
+00066:0034	int	type int	-
+00068:0009	a	variable a	00066:0027
+00078:0031	int	type int	-
+00078:0036	int	type int	-
+00079:0009	a	variable a	00078:0029
+00085:0026	int	type int	-
+00085:0031	int	type int	-
+00086:0009	a	variable a	00085:0024
+00094:0021	int	type int	-
+00100:0024	int	type int	-
+00100:0029	int	type int	-
+00101:0005	a	variable a	00100:0022
+00106:0024	int	type int	-
+00106:0029	int	type int	-
+00107:0005	a	variable a	00106:0022
+00109:0012	a	variable a	00106:0022
+00114:0028	int	type int	-
+00114:0033	int	type int	-
+00115:0005	a	variable a	00114:0026
+00117:0012	a	variable a	00114:0026
+00124:0024	int	type int	-
+00124:0029	int	type int	-
+00125:0006	a	variable a	00124:0022
+00130:0026	int	type int	-
+00130:0031	int	type int	-
+00131:0012	list	variable list	00130:0019
+00136:0021	int	type int	-
+00136:0026	int	type int	-
+00141:0027	int	type int	-
+00141:0032	int	type int	-
+00144:0006	a	variable a	00141:0025
+00150:0020	int	type int	-
+00153:0008	true	constant true	-
+00159:0021	int	type int	-
+00160:0002	panic	builtin panic	-
+00163:0025	int	type int	-
+00163:0030	int	type int	-
+00165:0006	a	variable a	00163:0023
+00171:0033	int	type int	-
+00171:0038	int	type int	-
+00173:0010	a	variable a	00171:0031
+00180:0016	int	type int	-
+00180:0021	string	type string	-
+00184:0019	int	type int	-
+00184:0026	string	type string	-
+00188:0019	int	type int	-
+00188:0026	string	type string	-
+00191:0007	n	variable n	00190:0003
+00196:0019	int	type int	-
+00196:0026	string	type string	-
+00200:0019	int	type int	-
+00200:0026	string	type string	-
+00204:0016	int	type int	-
+00212:0017	int	type int	-
+00212:0022	string	type string	-
+00213:0009	pair	function pair	00005:0006
+00216:0017	int	type int	-
+00216:0022	int	type int	-
+00217:0009	pair	function pair	00005:0006
+00220:0017	int	type int	-
+00221:0009	pair	function pair	00005:0006
+00225:0009	none	function none	00004:0006
+00228:0017	int	type int	-
+00229:0009	none	function none	00004:0006
+00232:0024	int	type int	-
+00232:0031	any	type any	-
+00232:0043	int	type int	-
+00232:0048	int	type int	-
+00235:0010	a	variable a	00232:0022
+00238:0010	x	variable x	00232:0029
+00239:0008	int	type int	-
+00241:0013	list	variable list	00232:0036
+00249:0028	int	type int	-
+00249:0033	int	type int	-
+00252:0010	a	variable a	00249:0026
+00259:0032	any	type any	-
+00259:0037	int	type int	-
+00262:0010	x	variable x	00259:0030
+00263:0008	int	type int	-
+00269:0032	int	type int	-
+00269:0037	int	type int	-
+00272:0013	list	variable list	00269:0025
+00278:0025	int	type int	-
+00287:0027	int	type int	-
+00298:0022	int	type int	-
+00308:0019	int	type int	-
+00308:0024	int	type int	-
+00311:0006	a	variable a	00308:0017
+00319:0023	int	type int	-
+00319:0028	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/decls/stmts-returns.vare:24:1: missing return
+testdata/decls/stmts-returns.vare:33:1: missing return
+testdata/decls/stmts-returns.vare:64:1: missing return
+testdata/decls/stmts-returns.vare:76:1: missing return
+testdata/decls/stmts-returns.vare:83:1: missing return
+testdata/decls/stmts-returns.vare:104:1: missing return
+testdata/decls/stmts-returns.vare:112:1: missing return
+testdata/decls/stmts-returns.vare:128:1: missing return
+testdata/decls/stmts-returns.vare:134:1: missing return
+testdata/decls/stmts-returns.vare:148:1: missing return
+testdata/decls/stmts-returns.vare:169:1: missing return
+testdata/decls/stmts-returns.vare:181:2: not enough return values: have (), want (int, string)
+testdata/decls/stmts-returns.vare:192:3: result parameter n not in scope at return (inner declaration at testdata/decls/stmts-returns.vare:190:3)
+testdata/decls/stmts-returns.vare:197:9: not enough return values: have (number), want (int, string)
+testdata/decls/stmts-returns.vare:201:17: too many return values: have (number, string, number), want (int, string)
+testdata/decls/stmts-returns.vare:205:2: not enough return values: have (), want (int)
+testdata/decls/stmts-returns.vare:209:9: too many return values: have (number), want ()
+testdata/decls/stmts-returns.vare:217:9: cannot use pair() (value of type string) as int value in return statement
+testdata/decls/stmts-returns.vare:221:9: too many return values: have (int, string), want (int)
+testdata/decls/stmts-returns.vare:225:9: none() (no value) used as value
+testdata/decls/stmts-returns.vare:229:9: none() (no value) used as value
+testdata/decls/stmts-returns.vare:233:1: label outer defined and not used
+testdata/decls/stmts-returns.vare:257:1: missing return
+testdata/decls/stmts-returns.vare:267:1: missing return
+testdata/decls/stmts-returns.vare:276:1: missing return
+testdata/decls/stmts-returns.vare:285:1: missing return
+testdata/decls/stmts-returns.vare:294:9: invalid break label inner
+testdata/decls/stmts-returns.vare:296:1: missing return
+testdata/decls/stmts-returns.vare:299:1: label outer defined and not used
+testdata/decls/stmts-returns.vare:317:1: missing return
+testdata/decls/stmts-returns.vare:320:1: label outer defined and not used
+exit 1

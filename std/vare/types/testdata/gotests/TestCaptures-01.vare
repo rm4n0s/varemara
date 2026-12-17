@@ -1,0 +1,32 @@
+// A program of the Go test TestCaptures (internal/types), checked with the golden file next to it.
+package p
+
+var global int
+
+func f(param int) (result int) {
+	local := 1
+	other := 2
+	_ = other
+	a := func() int { return 42 }
+	b := func(n int) int {
+		own := n + global
+		return own + local + param + local
+	}
+	c := func() {
+		result = param
+		d := func() int {
+			inner := local
+			e := func() int { return inner + other }
+			return e()
+		}
+		_ = d
+	}
+	shadow := func(local int) int { return local }
+	_, _, _, _ = a, b, c, shadow
+	return 0
+}
+
+var v = func() int {
+	x := 1
+	return func() int { return x + global }()
+}

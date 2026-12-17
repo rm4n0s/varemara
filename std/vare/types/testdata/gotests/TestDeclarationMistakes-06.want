@@ -1,0 +1,27 @@
+package p 1 names
+f	function f	func(names []string)
+recorded: 5 defs, 4 uses, 4 types, 4 scopes, 0 initializers
+types
+00004:0014	[]string	type	[]string
+00004:0016	string	type	string
+00005:0020	names	var	[]string
+00006:0010	n	var	string
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(names []string)
+00004:0008	names	variable names	[]string
+00005:0006	_	variable _	int
+00005:0009	n	variable n	string
+uses
+00004:0016	string	type string	-
+00005:0020	names	variable names	00004:0008
+00006:0003	branch	builtin branch	-
+00006:0010	n	variable n	00005:0009
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-06.vare:6:3: branch in a loop: move the loop body into a function
+exit 1

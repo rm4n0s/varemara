@@ -1,0 +1,37 @@
+package p 1 names
+g	function g	func(v any)
+recorded: 4 defs, 8 uses, 11 types, 2 scopes, 0 initializers
+types
+00004:0010	any	type	any
+00004:0017	free	builtin	invalid type
+00004:0017	free(v.(error))	void	()
+00004:0022	v	var	any
+00004:0022	v.(error)	value	error
+00004:0025	error	type	error
+00004:0041	v	var	any
+00004:0041	v.(error)	value	error
+00004:0044	error	type	error
+00004:0052	free	builtin	invalid type
+00004:0057	err	var	error
+defs
+00002:0009	p	-
+00004:0006	g	function g	func(v any)
+00004:0008	v	variable v	any
+00004:0034	err	variable err	error
+uses
+00004:0010	any	type any	-
+00004:0017	free	builtin free	-
+00004:0022	v	variable v	00004:0008
+00004:0025	error	type error	-
+00004:0041	v	variable v	00004:0008
+00004:0044	error	type error	-
+00004:0052	free	builtin free	-
+00004:0057	err	variable err	00004:0034
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-11.vare:4:57: cannot free err: the variable of a type assertion is lent: the interface still holds the error (SPEC §9.6)
+exit 1

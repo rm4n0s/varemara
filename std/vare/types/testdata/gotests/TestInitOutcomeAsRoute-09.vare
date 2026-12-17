@@ -1,0 +1,16 @@
+// A program of the Go test TestInitOutcomeAsRoute: literal of a function (internal/types), checked with the golden file next to it.
+package p
+
+func init() grows Started { grow Started(n: 1) }
+
+func register() grows Registered { grow Registered(n: 2) }
+
+type holder struct{ r route }
+
+func take(r route) {}
+
+func result() route { return init.Started }
+
+func results() (int, route) { return 1, init.Started }
+func outer()                {}
+func f()                    { var r route = outer.func1.Broken; _ = r }

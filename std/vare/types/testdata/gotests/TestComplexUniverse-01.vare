@@ -1,0 +1,14 @@
+// A program of the Go test TestComplexUniverse (internal/types), checked with the golden file next to it.
+package p
+
+type Point struct{ real, imag float64 }
+
+func complex(a, b int) int { return a + b }
+
+func f() float64 {
+	p := Point{real: 1, imag: 2}
+	real := p.real
+	return real + p.imag
+}
+
+var _ = complex(1, 2)

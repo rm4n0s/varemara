@@ -1,0 +1,26 @@
+package p 2 names
+g	function g	func() cant Bad
+h	function h	func() cant
+recorded: 5 defs, 3 uses, 4 types, 3 scopes, 0 initializers
+types
+00004:0030	"bad"	const "bad"	string
+00005:0026	g	value	func() cant Bad
+00005:0026	g()	value	error
+00005:0036	e	var	error
+defs
+00002:0009	p	-
+00004:0006	g	function g	func() cant Bad
+00004:0015	Bad	tag Bad	tag
+00005:0006	h	function h	func() cant
+00005:0021	e	variable e	error
+uses
+00004:0026	Bad	tag Bad	00004:0015
+00005:0026	g	function g	00004:0006
+00005:0036	e	variable e	00005:0021
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

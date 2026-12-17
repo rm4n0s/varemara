@@ -1,0 +1,118 @@
+package main 2 names
+box	type box	main.box = struct{err error}
+main	function main	func()
+recorded: 18 defs, 33 uses, 46 types, 16 scopes, 0 initializers
+types
+00005:0010	struct{err error}	type	struct{err error}
+00005:0022	error	type	error
+00008:0010	[]error	type	[]error
+00008:0010	[]error{…}	value	[]error
+00008:0012	error	type	error
+00008:0018	nil	nil	untyped nil
+00009:0010	error	type	error
+00010:0008	box	type	main.box
+00011:0008	any	type	any
+00012:0007	map[string]error	type	map[string]error
+00012:0007	map[string]error{…}	value	map[string]error
+00012:0011	string	type	string
+00012:0018	error	type	error
+00013:0009	err	var	error
+00013:0021	errs	var	[]error
+00015:0009	b	var	main.box
+00015:0009	b.err	var	error
+00015:0023	errs	var	[]error
+00017:0009	m	var	map[string]error
+00017:0009	m["a"]	value	error
+00017:0011	"a"	const "a"	string
+00017:0024	errs	var	[]error
+00019:0009	v	var	any
+00019:0019	m	var	map[string]error
+00021:0019	errs	var	[]error
+00023:0017	errs	var	[]error
+00024:0003	err	var	error
+00024:0009	errs	var	[]error
+00024:0009	errs[i]	var	error
+00024:0014	i	var	int
+00026:0020	errs	var	[]error
+00027:0003	println	builtin	invalid type
+00027:0003	println(e == nil, err == nil, b.err == nil, v == nil)	void	()
+00027:0011	e	var	error
+00027:0011	e == nil	value	bool
+00027:0016	nil	nil	untyped nil
+00027:0021	err	var	error
+00027:0021	err == nil	value	bool
+00027:0028	nil	nil	untyped nil
+00027:0033	b	var	main.box
+00027:0033	b.err	var	error
+00027:0033	b.err == nil	value	bool
+00027:0042	nil	nil	untyped nil
+00027:0047	v	var	any
+00027:0047	v == nil	value	bool
+00027:0052	nil	nil	untyped nil
+defs
+00003:0009	main	-
+00005:0006	box	type box	main.box
+00005:0018	err	field err	error
+00007:0006	main	function main	func()
+00008:0002	errs	variable errs	[]error
+00009:0006	err	variable err	error
+00010:0006	b	variable b	main.box
+00011:0006	v	variable v	any
+00012:0002	m	variable m	map[string]error
+00013:0006	_	-
+00015:0006	_	-
+00017:0006	_	-
+00019:0006	_	-
+00021:0006	_	-
+00021:0009	_	-
+00023:0006	i	variable i	int
+00026:0006	_	variable _	int
+00026:0009	e	variable e	error
+uses
+00005:0022	error	type error	-
+00008:0012	error	type error	-
+00008:0018	nil	nil	-
+00009:0010	error	type error	-
+00010:0008	box	type box	00005:0006
+00011:0008	any	type any	-
+00012:0011	string	type string	-
+00012:0018	error	type error	-
+00013:0009	err	variable err	00009:0006
+00013:0021	errs	variable errs	00008:0002
+00015:0009	b	variable b	00010:0006
+00015:0011	err	field err	00005:0018
+00015:0023	errs	variable errs	00008:0002
+00017:0009	m	variable m	00012:0002
+00017:0024	errs	variable errs	00008:0002
+00019:0009	v	variable v	00011:0006
+00019:0019	m	variable m	00012:0002
+00021:0019	errs	variable errs	00008:0002
+00023:0017	errs	variable errs	00008:0002
+00024:0003	err	variable err	00009:0006
+00024:0009	errs	variable errs	00008:0002
+00024:0014	i	variable i	00023:0006
+00026:0020	errs	variable errs	00008:0002
+00027:0003	println	builtin println	-
+00027:0011	e	variable e	00026:0009
+00027:0016	nil	nil	-
+00027:0021	err	variable err	00009:0006
+00027:0028	nil	nil	-
+00027:0033	b	variable b	00010:0006
+00027:0035	err	field err	00005:0018
+00027:0042	nil	nil	-
+00027:0047	v	variable v	00011:0006
+00027:0052	nil	nil	-
+selections
+00015:0009	b.err	field	err	main.box	0	[0]	false	-
+00027:0033	b.err	field	err	main.box	0	[0]	false	-
+routes
+slicelits
+00008:0010	[]error{…}	[1]error
+implicits
+captures
+---
+../../../testdata/errors/53.2-range-errors.vare:13:9: cannot assign to err in a range clause: the element still holds the error (use := and store a Clone)
+../../../testdata/errors/53.2-range-errors.vare:15:9: cannot assign to b.err in a range clause: the element still holds the error (use := and store a Clone)
+../../../testdata/errors/53.2-range-errors.vare:17:9: cannot assign to m["a"] in a range clause: the element still holds the error (use := and store a Clone)
+../../../testdata/errors/53.2-range-errors.vare:19:9: cannot assign to v in a range clause: the element still holds the error (use := and store a Clone)
+exit 1

@@ -1,0 +1,46 @@
+package p 4 names
+base	variable base	int
+first	variable first	int
+scaled	function scaled	func(n int, plus int) int
+start	function start	func() int
+recorded: 7 defs, 9 uses, 14 types, 3 scopes, 2 initializers
+types
+00004:0013	scaled	value	func(n int, plus int) int
+00004:0013	scaled(1)	value	int
+00004:0020	1	const 1	int
+00006:0012	start	value	func() int
+00006:0012	start()	value	int
+00008:0014	int	type	int
+00008:0027	100	const 100	int
+00010:0015	int	type	int
+00010:0025	int	type	int
+00010:0031	base	var	int
+00010:0037	int	type	int
+00010:0050	n	var	int
+00010:0050	n + plus	value	int
+00010:0054	plus	var	int
+defs
+00002:0009	p	-
+00004:0005	first	variable first	int
+00006:0005	base	variable base	int
+00008:0006	start	function start	func() int
+00010:0006	scaled	function scaled	func(n int, plus int) int
+00010:0013	n	variable n	int
+00010:0020	plus	variable plus	int
+uses
+00004:0013	scaled	function scaled	00010:0006
+00006:0012	start	function start	00008:0006
+00008:0014	int	type int	-
+00010:0015	int	type int	-
+00010:0025	int	type int	-
+00010:0031	base	variable base	00006:0005
+00010:0037	int	type int	-
+00010:0050	n	variable n	00010:0013
+00010:0054	plus	variable plus	00010:0020
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

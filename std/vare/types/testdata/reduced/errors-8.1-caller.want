@@ -1,0 +1,41 @@
+package main 2 names
+Log	type Log	main.Log = struct{lines int}
+main	function main	func()
+recorded: 5 defs, 6 uses, 9 types, 2 scopes, 0 initializers
+types
+00008:0010	struct{lines int}	type	struct{lines int}
+00008:0024	int	type	int
+00011:0008	Log	type	main.Log
+00012:0002	l	var	main.Log
+00013:0002	println	builtin	invalid type
+00013:0002	println(where(), l.lines, pid(), generic(1))	void	()
+00013:0019	l	var	main.Log
+00013:0019	l.lines	var	int
+00013:0043	1	const 1	untyped int
+defs
+00006:0009	main	-
+00008:0006	Log	type Log	main.Log
+00008:0018	lines	field lines	int
+00010:0006	main	function main	func()
+00011:0006	l	variable l	main.Log
+uses
+00008:0024	int	type int	-
+00011:0008	Log	type Log	00008:0006
+00012:0002	l	variable l	00011:0006
+00013:0002	println	builtin println	-
+00013:0019	l	variable l	00011:0006
+00013:0021	lines	field lines	00008:0018
+selections
+00013:0019	l.lines	field	lines	main.Log	0	[0]	false	-
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-8.1-caller.vare:12:4: l.Note undefined (type Log has no field or method Note)
+testdata/reduced/errors-8.1-caller.vare:13:10: undefined: where
+testdata/reduced/errors-8.1-caller.vare:13:28: undefined: pid
+testdata/reduced/errors-8.1-caller.vare:13:35: undefined: generic
+testdata/reduced/errors-8.1-caller.vare:14:2: undefined: argument
+testdata/reduced/errors-8.1-caller.vare:15:2: undefined: noBody
+exit 1

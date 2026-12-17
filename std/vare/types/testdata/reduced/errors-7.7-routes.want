@@ -1,0 +1,259 @@
+package main 12 names
+Door	type Door	main.Door = struct{locked bool}
+Opener	type Opener	main.Opener = interface{Open() cant}
+alone	function alone	func() cant Lonely
+apply	function apply	func(f func() cant) cant
+f1	function f1	func() cant AccountIsEmpty
+f2	function f2	func() cant
+f3	function f3	func() cant
+f4	function f4	func(n int) cant
+literal	function literal	func() cant
+main	function main	func()
+routes	function routes	func(err error) bool
+through	function through	func() cant
+recorded: 29 defs, 46 uses, 132 types, 16 scopes, 0 initializers
+types
+00010:0022	"account is empty"	const "account is empty"	string
+00013:0018	try f1()	void	()
+00013:0022	f1	value	func() cant AccountIsEmpty
+00013:0022	f1()	void	()
+00015:0018	try f1()	void	()
+00015:0022	f1	value	func() cant AccountIsEmpty
+00015:0022	f1()	void	()
+00017:0011	int	type	int
+00018:0005	n	var	int
+00018:0005	n == 0	value	bool
+00018:0010	0	const 0	int
+00019:0003	try f2()	void	()
+00019:0007	f2	value	func() cant
+00019:0007	f2()	void	()
+00021:0002	try f3()	void	()
+00021:0006	f3	value	func() cant
+00021:0006	f3()	void	()
+00025:0014	"nobody calls it, and it calls nobody"	const "nobody calls it, and it calls nobody"	string
+00028:0011	struct{locked bool}	type	struct{locked bool}
+00028:0026	bool	type	bool
+00030:0013	interface{Open() cant}	type	interface{Open() cant}
+00031:0006	func() cant	type	func() cant
+00034:0014	func() cant	type	func() cant
+00035:0002	try f()	void	()
+00035:0006	f	var	func() cant
+00035:0006	f()	void	()
+00039:0002	try apply(f2)	void	()
+00039:0006	apply	value	func(f func() cant) cant
+00039:0006	apply(f2)	void	()
+00039:0012	f2	value	func() cant
+00043:0011	(func() cant Inner literal)	value	func() cant Inner
+00043:0011	func() cant Inner	type	func() cant Inner
+00043:0042	"in a literal"	const "in a literal"	string
+00044:0002	try inner()	void	()
+00044:0006	inner	var	func() cant Inner
+00044:0006	inner()	void	()
+00047:0017	error	type	error
+00047:0024	bool	type	bool
+00049:0008	err	var	error
+00049:0008	err.HasRoute	builtin	error
+00049:0008	err.HasRoute(f4->f2->f1.AccountIsEmpty)	value	bool
+00049:0008	err.HasRoute(f4->f2->f1.AccountIsEmpty) || err.HasRoute(f4->f3->f1)	value	bool
+00049:0008	err.HasRoute(f4->f2->f1.AccountIsEmpty) || err.HasRoute(f4->f3->f1) || err.HasRoute(main->f4)	value	bool
+00049:0021	f4->f2->f1.AccountIsEmpty	const "f4->f2->f1.AccountIsEmpty"	route
+00050:0003	err	var	error
+00050:0003	err.HasRoute	builtin	error
+00050:0003	err.HasRoute(f4->f3->f1)	value	bool
+00050:0016	f4->f3->f1	const "f4->f3->f1"	route
+00051:0003	err	var	error
+00051:0003	err.HasRoute	builtin	error
+00051:0003	err.HasRoute(main->f4)	value	bool
+00051:0016	main->f4	const "main->f4"	route
+00052:0003	err	var	error
+00052:0003	err.HasRoute	builtin	error
+00053:0003	err	var	error
+00053:0003	err.HasRoute	builtin	error
+00053:0003	err.HasRoute(through->apply->f2->f1)	value	bool
+00053:0016	through->apply->f2->f1	const "through->apply->f2->f1"	route
+00054:0003	err	var	error
+00054:0003	err.HasRoute	builtin	error
+00054:0003	err.HasRoute(through->f2)	value	bool
+00054:0016	through->f2	const "through->f2"	route
+00055:0003	err	var	error
+00055:0003	err.HasRoute	builtin	error
+00055:0003	err.HasRoute(literal->literal.func1.Inner)	value	bool
+00055:0016	literal->literal.func1.Inner	const "literal->literal.func1.Inner"	route
+00059:0003	err	var	error
+00059:0003	err.HasRoute	builtin	error
+00059:0003	err.HasRoute(f4->f1.AccountIsEmpty)	value	bool
+00059:0016	f4->f1.AccountIsEmpty	const "f4->f1.AccountIsEmpty"	route
+00060:0003	err	var	error
+00060:0003	err.HasRoute	builtin	error
+00060:0003	err.HasRoute(f1->f2)	value	bool
+00060:0016	f1->f2	const "f1->f2"	route
+00061:0003	err	var	error
+00061:0003	err.HasRoute	builtin	error
+00061:0003	err.HasRoute(f2->f4->f2)	value	bool
+00061:0016	f2->f4->f2	const "f2->f4->f2"	route
+00062:0003	err	var	error
+00062:0003	err.HasRoute	builtin	error
+00062:0003	err.HasRoute(f4->alone.Lonely)	value	bool
+00062:0016	f4->alone.Lonely	const "f4->alone.Lonely"	route
+00063:0003	err	var	error
+00063:0003	err.HasRoute	builtin	error
+00063:0003	err.HasRoute(alone->f1)	value	bool
+00063:0016	alone->f1	const "alone->f1"	route
+00064:0003	err	var	error
+00064:0003	err.HasRoute	builtin	error
+00065:0003	err	var	error
+00065:0003	err.HasRoute	builtin	error
+00065:0003	err.HasRoute(apply->f3)	value	bool
+00065:0016	apply->f3	const "apply->f3"	route
+00066:0003	err	var	error
+00066:0003	err.HasRoute	builtin	error
+00066:0003	err.HasRoute(apply->alone)	value	bool
+00066:0016	apply->alone	const "apply->alone"	route
+00067:0003	err	var	error
+00067:0003	err.HasRoute	builtin	error
+00067:0003	err.HasRoute(literal->literal.func2)	value	bool
+00067:0016	literal->literal.func2	const "literal->literal.func2"	route
+00068:0003	err	var	error
+00068:0003	err.HasRoute	builtin	error
+00068:0003	err.HasRoute(literal->literal.func1.Gone)	value	bool
+00068:0016	literal->literal.func1.Gone	const "literal->literal.func1.Gone"	route
+00069:0003	err	var	error
+00069:0003	err.HasRoute	builtin	error
+00069:0003	err.HasRoute(f4->f2.func1)	value	bool
+00069:0016	f4->f2.func1	const "f4->f2.func1"	route
+00070:0003	err	var	error
+00070:0003	err.HasRoute	builtin	error
+00070:0003	err.HasRoute(f4->f2->f2->f1)	value	bool
+00070:0016	f4->f2->f2->f1	const "f4->f2->f2->f1"	route
+00071:0003	err	var	error
+00071:0003	err.HasRoute	builtin	error
+00072:0003	err	var	error
+00072:0003	err.HasRoute	builtin	error
+00076:0009	f4	value	func(n int) cant
+00076:0009	f4(0)	value	error
+00076:0012	0	const 0	int
+00077:0006	routes	value	func(err error) bool
+00077:0006	routes(err)	value	bool
+00077:0013	err	var	error
+00078:0007	&Door{…}	value	*main.Door
+00078:0008	Door	type	main.Door
+00078:0008	Door{…}	value	main.Door
+00079:0012	d	var	*main.Door
+00080:0002	d	var	*main.Door
+00081:0006	through	value	func() cant
+00081:0006	through()	value	error
+00082:0006	literal	value	func() cant
+00082:0006	literal()	value	error
+00083:0008	1	const 1	untyped int
+defs
+00007:0009	main	-
+00009:0006	f1	function f1	func() cant AccountIsEmpty
+00009:0016	AccountIsEmpty	tag AccountIsEmpty	tag
+00013:0006	f2	function f2	func() cant
+00015:0006	f3	function f3	func() cant
+00017:0006	f4	function f4	func(n int) cant
+00017:0009	n	variable n	int
+00024:0006	alone	function alone	func() cant Lonely
+00024:0019	Lonely	tag Lonely	tag
+00028:0006	Door	type Door	main.Door
+00028:0019	locked	field locked	bool
+00030:0006	Opener	type Opener	main.Opener
+00031:0002	Open	function Open	func() cant
+00034:0006	apply	function apply	func(f func() cant) cant
+00034:0012	f	variable f	func() cant
+00038:0006	through	function through	func() cant
+00042:0006	literal	function literal	func() cant
+00043:0002	inner	variable inner	func() cant Inner
+00043:0023	Inner	tag Inner	tag
+00047:0006	routes	function routes	func(err error) bool
+00047:0013	err	variable err	error
+00049:0002	ok	variable ok	invalid type
+00075:0006	main	function main	func()
+00076:0002	err	variable err	error
+00077:0002	_	-
+00078:0002	d	variable d	*main.Door
+00079:0002	_	-
+00081:0002	_	-
+00082:0002	_	-
+uses
+00010:0007	AccountIsEmpty	tag AccountIsEmpty	00009:0016
+00013:0022	f1	function f1	00009:0006
+00015:0022	f1	function f1	00009:0006
+00017:0011	int	type int	-
+00018:0005	n	variable n	00017:0009
+00019:0007	f2	function f2	00013:0006
+00021:0006	f3	function f3	00015:0006
+00025:0007	Lonely	tag Lonely	00024:0019
+00028:0026	bool	type bool	-
+00035:0006	f	variable f	00034:0012
+00039:0006	apply	function apply	00034:0006
+00039:0012	f2	function f2	00013:0006
+00043:0036	Inner	tag Inner	00043:0023
+00044:0006	inner	variable inner	00043:0002
+00047:0017	error	type error	-
+00047:0024	bool	type bool	-
+00049:0008	err	variable err	00047:0013
+00050:0003	err	variable err	00047:0013
+00051:0003	err	variable err	00047:0013
+00052:0003	err	variable err	00047:0013
+00053:0003	err	variable err	00047:0013
+00054:0003	err	variable err	00047:0013
+00055:0003	err	variable err	00047:0013
+00058:0009	ok	variable ok	00049:0002
+00059:0003	err	variable err	00047:0013
+00060:0003	err	variable err	00047:0013
+00061:0003	err	variable err	00047:0013
+00062:0003	err	variable err	00047:0013
+00063:0003	err	variable err	00047:0013
+00064:0003	err	variable err	00047:0013
+00065:0003	err	variable err	00047:0013
+00066:0003	err	variable err	00047:0013
+00067:0003	err	variable err	00047:0013
+00068:0003	err	variable err	00047:0013
+00069:0003	err	variable err	00047:0013
+00070:0003	err	variable err	00047:0013
+00071:0003	err	variable err	00047:0013
+00072:0003	err	variable err	00047:0013
+00076:0009	f4	function f4	00017:0006
+00077:0006	routes	function routes	00047:0006
+00077:0013	err	variable err	00076:0002
+00078:0008	Door	type Door	00028:0006
+00079:0012	d	variable d	00078:0002
+00080:0002	d	variable d	00078:0002
+00081:0006	through	function through	00038:0006
+00082:0006	literal	function literal	00042:0006
+selections
+routes
+00049:0021	f4->f2->f1.AccountIsEmpty	f4->f2->f1.AccountIsEmpty
+00050:0016	f4->f3->f1	f4->f3->f1
+00051:0016	main->f4	main->f4
+00053:0016	through->apply->f2->f1	through->apply->f2->f1
+00054:0016	through->f2	through->f2
+00055:0016	literal->literal.func1.Inner	literal->literal.func1.Inner
+00059:0016	f4->f1.AccountIsEmpty	f4->f1.AccountIsEmpty
+00060:0016	f1->f2	f1->f2
+00061:0016	f2->f4->f2	f2->f4->f2
+00062:0016	f4->alone.Lonely	f4->alone.Lonely
+00063:0016	alone->f1	alone->f1
+00065:0016	apply->f3	apply->f3
+00066:0016	apply->alone	apply->alone
+00067:0016	literal->literal.func2	literal->literal.func2
+00068:0016	literal->literal.func1.Gone	literal->literal.func1.Gone
+00069:0016	f4->f2.func1	f4->f2.func1
+00070:0016	f4->f2->f2->f1	f4->f2->f2->f1
+slicelits
+implicits
+captures
+00043:0011	
+---
+testdata/reduced/errors-7.7-routes.vare:52:16: undefined step enter: the program has no function and no type with that name
+testdata/reduced/errors-7.7-routes.vare:52:28: type Door has no method Open
+testdata/reduced/errors-7.7-routes.vare:64:16: undefined step enter: the program has no function and no type with that name
+testdata/reduced/errors-7.7-routes.vare:64:28: type Door has no method Close
+testdata/reduced/errors-7.7-routes.vare:71:22: undefined step write: the program has no function and no type with that name
+testdata/reduced/errors-7.7-routes.vare:72:21: type Door has no method Open
+testdata/reduced/errors-7.7-routes.vare:72:32: type Door has no method Close
+testdata/reduced/errors-7.7-routes.vare:79:6: undefined: enter
+testdata/reduced/errors-7.7-routes.vare:80:4: d.Close undefined (type *Door has no field or method Close)
+testdata/reduced/errors-7.7-routes.vare:83:2: undefined: write
+exit 1

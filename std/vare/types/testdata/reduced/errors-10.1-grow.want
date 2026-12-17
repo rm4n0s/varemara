@@ -1,0 +1,186 @@
+package main 12 names
+Growing	type Growing	main.Growing = interface{Grow() grows Leaf}
+Orc	type Orc	main.Orc = struct{hp int}
+both	function both	func() cant Broken grows Fixed
+grower	type grower	main.grower = func() grows Later
+main	function main	func()
+named	function named	func(Hit int) grows Hit
+names	function names	func()
+never	function never	func() grows Unused
+outer	function outer	func() grows Outer
+plain	function plain	func()
+twice	function twice	func() cant Same grows Same
+values	function values	func(p *main.Orc) grows Seen
+recorded: 36 defs, 45 uses, 62 types, 14 scopes, 0 initializers
+types
+00008:0010	struct{hp int}	type	struct{hp int}
+00008:0021	int	type	int
+00017:0011	(func() literal)	value	func()
+00017:0011	func()	type	func()
+00020:0002	inner	var	func()
+00020:0002	inner()	void	()
+00021:0009	(func() grows Inner literal)	value	func() grows Inner
+00021:0009	func() grows Inner	type	func() grows Inner
+00024:0002	own	var	func() grows Inner
+00024:0002	own()	void	()
+00031:0013	"no"	const "no"	string
+00032:0014	"yes"	const "yes"	string
+00036:0012	"an error"	const "an error"	string
+00042:0016	int	type	int
+00043:0014	Hit	var	int
+00047:0015	*Orc	type	*main.Orc
+00047:0016	Orc	type	main.Orc
+00048:0015	1	const 1	int
+00048:0021	2	const 2	int
+00049:0017	p	var	*main.Orc
+00050:0017	nil	nil	untyped nil
+00052:0015	1	const 1	int
+00052:0022	true	const true	bool
+00052:0031	1.5	const 1.5	float64
+00052:0039	"text"	const "text"	string
+00052:0050	Orc	type	main.Orc
+00059:0013	func() grows Later	type	func() grows Later
+00061:0014	interface{Grow() grows Leaf}	type	interface{Grow() grows Leaf}
+00062:0006	func() grows Leaf	type	func() grows Leaf
+00067:0008	tag	type	tag
+00067:0014	Orc	type	main.Orc
+00068:0002	t	var	tag
+00068:0006	Orc	type	main.Orc
+00069:0002	t	var	tag
+00070:0006	t	var	tag
+00074:0008	grower	type	main.grower
+00075:0008	Growing	type	main.Growing
+00076:0009	g	var	main.grower
+00076:0012	i	var	main.Growing
+00077:0007	&Orc{…}	value	*main.Orc
+00077:0008	Orc	type	main.Orc
+00077:0008	Orc{…}	value	main.Orc
+00078:0002	o	var	*main.Orc
+00078:0009	1	const 1	untyped int
+00079:0002	plain	value	func()
+00079:0002	plain()	void	()
+00080:0002	outer	value	func() grows Outer
+00080:0002	outer()	void	()
+00081:0006	both	value	func() cant Broken grows Fixed
+00081:0006	both()	value	error
+00082:0006	twice	value	func() cant Same grows Same
+00082:0006	twice()	value	error
+00083:0002	never	value	func() grows Unused
+00083:0002	never()	void	()
+00084:0002	named	value	func(Hit int) grows Hit
+00084:0002	named(1)	void	()
+00084:0008	1	const 1	int
+00085:0002	values	value	func(p *main.Orc) grows Seen
+00085:0002	values(o)	void	()
+00085:0009	o	var	*main.Orc
+00086:0002	names	value	func()
+00086:0002	names()	void	()
+defs
+00006:0009	main	-
+00008:0006	Orc	type Orc	main.Orc
+00008:0018	hp	field hp	int
+00011:0006	plain	function plain	func()
+00015:0006	outer	function outer	func() grows Outer
+00015:0020	Outer	tag Outer	tag
+00017:0002	inner	variable inner	func()
+00021:0002	own	variable own	func() grows Inner
+00021:0022	Inner	tag Inner	tag
+00028:0006	both	function both	func() cant Broken grows Fixed
+00028:0018	Broken	tag Broken	tag
+00028:0031	Fixed	tag Fixed	tag
+00035:0006	twice	function twice	func() cant Same grows Same
+00035:0019	Same	tag Same	tag
+00039:0006	never	function never	func() grows Unused
+00039:0020	Unused	tag Unused	tag
+00042:0006	named	function named	func(Hit int) grows Hit
+00042:0012	Hit	variable Hit	int
+00042:0027	Hit	tag Hit	tag
+00047:0006	values	function values	func(p *main.Orc) grows Seen
+00047:0013	p	variable p	*main.Orc
+00047:0027	Seen	tag Seen	tag
+00059:0006	grower	type grower	main.grower
+00061:0006	Growing	type Growing	main.Growing
+00062:0002	Grow	function Grow	func() grows Leaf
+00066:0006	names	function names	func()
+00067:0006	t	variable t	tag
+00070:0002	_	-
+00073:0006	main	function main	func()
+00074:0006	g	variable g	main.grower
+00075:0006	i	variable i	main.Growing
+00076:0002	_	-
+00076:0005	_	-
+00077:0002	o	variable o	*main.Orc
+00081:0002	_	-
+00082:0002	_	-
+uses
+00008:0021	int	type int	-
+00016:0007	Outer	tag Outer	00015:0020
+00020:0002	inner	variable inner	00017:0002
+00022:0008	Inner	tag Inner	00021:0022
+00024:0002	own	variable own	00021:0002
+00029:0007	Broken	tag Broken	00028:0018
+00030:0007	Fixed	tag Fixed	00028:0031
+00031:0007	Fixed	tag Fixed	00028:0031
+00032:0007	Broken	tag Broken	00028:0018
+00036:0007	Same	tag Same	00035:0019
+00042:0016	int	type int	-
+00043:0007	Hit	tag Hit	00042:0027
+00043:0014	Hit	variable Hit	00042:0012
+00047:0016	Orc	type Orc	00008:0006
+00048:0007	Seen	tag Seen	00047:0027
+00049:0007	Seen	tag Seen	00047:0027
+00049:0017	p	variable p	00047:0013
+00050:0007	Seen	tag Seen	00047:0027
+00050:0017	nil	nil	-
+00051:0007	Seen	tag Seen	00047:0027
+00052:0007	Seen	tag Seen	00047:0027
+00052:0022	true	constant true	-
+00052:0050	Orc	type Orc	00008:0006
+00067:0008	tag	type tag	-
+00067:0014	Orc	type Orc	00008:0006
+00068:0002	t	variable t	00067:0006
+00068:0006	Orc	type Orc	00008:0006
+00069:0002	t	variable t	00067:0006
+00069:0006	both	function both	00028:0006
+00070:0006	t	variable t	00067:0006
+00074:0008	grower	type grower	00059:0006
+00075:0008	Growing	type Growing	00061:0006
+00076:0009	g	variable g	00074:0006
+00076:0012	i	variable i	00075:0006
+00077:0008	Orc	type Orc	00008:0006
+00078:0002	o	variable o	00077:0002
+00079:0002	plain	function plain	00011:0006
+00080:0002	outer	function outer	00015:0006
+00081:0006	both	function both	00028:0006
+00082:0006	twice	function twice	00035:0006
+00083:0002	never	function never	00039:0006
+00084:0002	named	function named	00042:0006
+00085:0002	values	function values	00047:0006
+00085:0009	o	variable o	00077:0002
+00086:0002	names	function names	00066:0006
+selections
+routes
+slicelits
+implicits
+captures
+00017:0011	
+00021:0009	
+---
+testdata/reduced/errors-10.1-grow.vare:12:7: grow: Done is not in a grows list: the function that grows an outcome declares it, func f() grows Done (SPEC §10.1)
+testdata/reduced/errors-10.1-grow.vare:18:8: grow: Outer is not in a grows list: the function that grows an outcome declares it, func f() grows Outer (SPEC §10.1)
+testdata/reduced/errors-10.1-grow.vare:29:7: grow: Broken is in the cant list of both: grow adds an outcome, a tag of the grows list
+testdata/reduced/errors-10.1-grow.vare:31:7: fail: Fixed is an outcome, in the grows list of both: fail makes an error, with a tag of the cant list
+testdata/reduced/errors-10.1-grow.vare:35:30: Same is listed after cant and after grows: an error and an outcome of one function have different names
+testdata/reduced/errors-10.1-grow.vare:39:20: tag Unused is declared and never used
+testdata/reduced/errors-10.1-grow.vare:42:27: the tag Hit has the name of a parameter (declared at testdata/reduced/errors-10.1-grow.vare:42:12)
+testdata/reduced/errors-10.1-grow.vare:48:18: the key a is given twice
+testdata/reduced/errors-10.1-grow.vare:49:17: the value of orc is a *Orc: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/reduced/errors-10.1-grow.vare:50:17: the value of orc is nil: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/reduced/errors-10.1-grow.vare:51:17: undefined: missing
+testdata/reduced/errors-10.1-grow.vare:52:54: Orc.hurt undefined (type Orc has no method hurt)
+testdata/reduced/errors-10.1-grow.vare:67:18: Orc.hurt undefined (type Orc has no method hurt)
+testdata/reduced/errors-10.1-grow.vare:68:10: Orc.hurt undefined (type Orc has no method hurt)
+testdata/reduced/errors-10.1-grow.vare:69:11: both has no tag Missing: its cant list has Broken, and its grows list has Fixed
+testdata/reduced/errors-10.1-grow.vare:78:4: o.hurt undefined (type *Orc has no field or method hurt)
+testdata/reduced/errors-10.1-grow.vare:87:2: undefined: fate
+exit 1

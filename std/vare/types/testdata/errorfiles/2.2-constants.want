@@ -1,0 +1,296 @@
+package p 46 names
+F	constant F	untyped float
+I8	constant I8	int8
+M	constant M	int8
+N	constant N	untyped int
+Small	type Small	p.Small = int8
+U	constant U	uint
+a1	constant a1	invalid type
+a2	constant a2	invalid type
+a3	constant a3	invalid type
+a4	constant a4	invalid type
+a5	constant a5	invalid type
+a6	constant a6	invalid type
+a7	constant a7	invalid type
+a8	constant a8	invalid type
+a9	constant a9	untyped int
+b1	constant b1	untyped int
+b2	constant b2	invalid type
+b3	constant b3	invalid type
+b4	constant b4	invalid type
+b5	constant b5	invalid type
+b6	constant b6	invalid type
+b7	constant b7	invalid type
+b8	constant b8	invalid type
+b9	constant b9	invalid type
+back	constant back	untyped int
+big	constant big	untyped int
+c1	constant c1	invalid type
+c2	constant c2	invalid type
+c3	constant c3	invalid type
+d1	constant d1	int8
+d2	constant d2	uint
+d3	constant d3	int
+d4	constant d4	int
+d5	constant d5	int16
+d6	constant d6	invalid type
+d7	constant d7	p.Small
+e1	constant e1	int8
+e2	constant e2	int8
+e3	constant e3	int8
+exact	constant exact	int
+fits	constant fits	int8
+huge	constant huge	float64
+one	constant one	untyped float
+third	constant third	untyped float
+v	variable v	int
+w	variable w	invalid type
+recorded: 47 defs, 48 uses, 112 types, 1 scopes, 1 initializers
+types
+00006:0012	int8	type	int8
+00008:0011	10	const 10	untyped int
+00009:0010	int8	type	int8
+00009:0017	100	const 100	int8
+00010:0009	int8	type	int8
+00010:0016	-128	const -128	int8
+00010:0017	128	const 128	untyped int
+00011:0009	uint	type	uint
+00011:0016	3	const 3	uint
+00012:0011	2.5	const 2.5	untyped float
+00014:0007	int	type	int
+00017:0007	I8	const 100	int8
+00017:0012	100	const 100	int8
+00018:0007	I8	const 100	int8
+00018:0012	I8	const 100	int8
+00019:0008	M	const -128	int8
+00020:0007	I8	const 100	int8
+00020:0013	1	const 1	untyped int
+00021:0007	Small	type	p.Small
+00021:0007	Small(100)	const 100	p.Small
+00021:0013	100	const 100	p.Small
+00021:0020	100	const 100	p.Small
+00022:0007	^(U - U)	const 18446744073709551615	uint
+00022:0008	(U - U)	const 0	uint
+00022:0009	U	const 3	uint
+00022:0009	U - U	const 0	uint
+00022:0013	U	const 3	uint
+00022:0018	1	const 1	uint
+00023:0007	I8	const 100	int8
+00023:0012	1000	const 1000	untyped int
+00024:0007	I8	const 100	int8
+00024:0012	1.5	const 1.5	untyped float
+00025:0007	1	const 1	untyped int
+00025:0007	1 << 600	const unknown	untyped int
+00025:0012	600	const 600	untyped int
+00026:0007	1	const 1	untyped int
+00026:0007	1 << 500	const 3273390607896141870013189696827599152216642046043064789483291368096133796404674554883270092325904157150886684127560071009217256545885393053328527589376	untyped int
+00026:0007	1 << 500 * (1 << 500)	const unknown	untyped int
+00026:0012	500	const 500	untyped int
+00026:0018	(1 << 500)	const 3273390607896141870013189696827599152216642046043064789483291368096133796404674554883270092325904157150886684127560071009217256545885393053328527589376	untyped int
+00026:0019	1	const 1	untyped int
+00026:0019	1 << 500	const 3273390607896141870013189696827599152216642046043064789483291368096133796404674554883270092325904157150886684127560071009217256545885393053328527589376	untyped int
+00026:0024	500	const 500	untyped int
+00027:0007	N	const 10	untyped int
+00027:0011	0	const 0	untyped int
+00028:0007	F	const 2.5	untyped float
+00028:0011	0.0	const 0	untyped float
+00029:0007	N	const 10	untyped int
+00029:0011	0	const 0	untyped int
+00030:0007	F	const 2.5	untyped float
+00030:0011	2	const 2	untyped float
+00031:0007	N	const 10	untyped int
+00031:0011	"a"	const "a"	untyped string
+00032:0007	I8	const 100	int8
+00032:0012	U	const 3	uint
+00033:0007	v	var	int
+00034:0007	v	var	int
+00034:0007	v + N	value	int
+00034:0011	N	const 10	int
+00035:0007	float64	type	float64
+00035:0007	float64(v)	value	float64
+00035:0015	v	var	int
+00036:0007	nil	nil	untyped nil
+00037:0007	N	const 10	int
+00037:0007	N < v	value	untyped bool
+00037:0011	v	var	int
+00041:0005	int8	type	int8
+00041:0013	128	const 128	untyped int
+00042:0005	uint	type	uint
+00042:0013	-1	const -1	untyped int
+00042:0014	1	const 1	untyped int
+00043:0005	int	type	int
+00043:0013	1.5	const 1.5	untyped float
+00044:0005	int	type	int
+00044:0013	"a"	const "a"	untyped string
+00045:0005	int16	type	int16
+00045:0013	I8	const 100	int8
+00046:0005	[]int	type	[]int
+00046:0007	int	type	int
+00047:0005	Small	type	p.Small
+00047:0013	I8	const 100	int8
+00053:0005	int8	type	int8
+00053:0012	100	const 100	untyped int
+00053:0012	100 * (iota + 1)	const 300	untyped int
+00053:0018	(iota + 1)	const 3	untyped int
+00053:0019	iota	const 2	untyped int
+00053:0019	iota + 1	const 3	untyped int
+00053:0026	1	const 1	untyped int
+00060:0010	1	const 1	untyped int
+00060:0010	1 << 100	const 1267650600228229401496703205376	untyped int
+00060:0015	100	const 100	untyped int
+00061:0010	big	const 1267650600228229401496703205376	untyped int
+00061:0010	big >> 98	const 4	untyped int
+00061:0017	98	const 98	untyped int
+00062:0010	1.0	const 1	untyped float
+00062:0010	1.0 / 3	const 0.333333	untyped float
+00062:0016	3	const 3	untyped float
+00063:0010	third	const 0.333333	untyped float
+00063:0010	third * 3	const 1	untyped float
+00063:0018	3	const 3	untyped float
+00064:0008	int8	type	int8
+00064:0015	big	const 1267650600228229401496703205376	untyped int
+00064:0015	big >> 94	const 64	int8
+00064:0022	94	const 94	untyped int
+00065:0008	int	type	int
+00065:0014	0.1	const 0.1	untyped float
+00065:0014	0.1 * 10	const 1	int
+00065:0020	10	const 10	untyped float
+00066:0008	float64	type	float64
+00066:0018	1	const 1	untyped int
+00066:0018	1 << 500	const 3.27339e+150	float64
+00066:0023	500	const 500	untyped int
+defs
+00004:0009	p	-
+00006:0006	Small	type Small	p.Small
+00008:0007	N	constant N	untyped int
+00009:0007	I8	constant I8	int8
+00010:0007	M	constant M	int8
+00011:0007	U	constant U	uint
+00012:0007	F	constant F	untyped float
+00014:0005	v	variable v	int
+00017:0002	a1	constant a1	invalid type
+00018:0002	a2	constant a2	invalid type
+00019:0002	a3	constant a3	invalid type
+00020:0002	a4	constant a4	invalid type
+00021:0002	a5	constant a5	invalid type
+00022:0002	a6	constant a6	invalid type
+00023:0002	a7	constant a7	invalid type
+00024:0002	a8	constant a8	invalid type
+00025:0002	a9	constant a9	untyped int
+00026:0002	b1	constant b1	untyped int
+00027:0002	b2	constant b2	invalid type
+00028:0002	b3	constant b3	invalid type
+00029:0002	b4	constant b4	invalid type
+00030:0002	b5	constant b5	invalid type
+00031:0002	b6	constant b6	invalid type
+00032:0002	b7	constant b7	invalid type
+00033:0002	b8	constant b8	invalid type
+00034:0002	b9	constant b9	invalid type
+00035:0002	c1	constant c1	invalid type
+00036:0002	c2	constant c2	invalid type
+00037:0002	c3	constant c3	invalid type
+00041:0002	d1	constant d1	int8
+00042:0002	d2	constant d2	uint
+00043:0002	d3	constant d3	int
+00044:0002	d4	constant d4	int
+00045:0002	d5	constant d5	int16
+00046:0002	d6	constant d6	invalid type
+00047:0002	d7	constant d7	p.Small
+00050:0005	w	variable w	invalid type
+00053:0002	e1	constant e1	int8
+00054:0002	e2	constant e2	int8
+00055:0002	e3	constant e3	int8
+00060:0002	big	constant big	untyped int
+00061:0002	back	constant back	untyped int
+00062:0002	third	constant third	untyped float
+00063:0002	one	constant one	untyped float
+00064:0002	fits	constant fits	int8
+00065:0002	exact	constant exact	int
+00066:0002	huge	constant huge	float64
+uses
+00006:0012	int8	type int8	-
+00009:0010	int8	type int8	-
+00010:0009	int8	type int8	-
+00011:0009	uint	type uint	-
+00014:0007	int	type int	-
+00017:0007	I8	constant I8	00009:0007
+00018:0007	I8	constant I8	00009:0007
+00018:0012	I8	constant I8	00009:0007
+00019:0008	M	constant M	00010:0007
+00020:0007	I8	constant I8	00009:0007
+00021:0007	Small	type Small	00006:0006
+00022:0009	U	constant U	00011:0007
+00022:0013	U	constant U	00011:0007
+00023:0007	I8	constant I8	00009:0007
+00024:0007	I8	constant I8	00009:0007
+00027:0007	N	constant N	00008:0007
+00028:0007	F	constant F	00012:0007
+00029:0007	N	constant N	00008:0007
+00030:0007	F	constant F	00012:0007
+00031:0007	N	constant N	00008:0007
+00032:0007	I8	constant I8	00009:0007
+00032:0012	U	constant U	00011:0007
+00033:0007	v	variable v	00014:0005
+00034:0007	v	variable v	00014:0005
+00034:0011	N	constant N	00008:0007
+00035:0007	float64	type float64	-
+00035:0015	v	variable v	00014:0005
+00036:0007	nil	nil	-
+00037:0007	N	constant N	00008:0007
+00037:0011	v	variable v	00014:0005
+00041:0005	int8	type int8	-
+00042:0005	uint	type uint	-
+00043:0005	int	type int	-
+00044:0005	int	type int	-
+00045:0005	int16	type int16	-
+00045:0013	I8	constant I8	00009:0007
+00046:0007	int	type int	-
+00047:0005	Small	type Small	00006:0006
+00047:0013	I8	constant I8	00009:0007
+00050:0009	iota	constant iota	-
+00053:0005	int8	type int8	-
+00053:0019	iota	constant iota	-
+00061:0010	big	constant big	00060:0002
+00063:0010	third	constant third	00062:0002
+00064:0008	int8	type int8	-
+00064:0015	big	constant big	00060:0002
+00065:0008	int	type int	-
+00066:0008	float64	type float64	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.2-constants.vare:17:7: constant 200 overflows int8
+../../../testdata/errors/2.2-constants.vare:18:7: constant 10000 overflows int8
+../../../testdata/errors/2.2-constants.vare:19:7: constant 128 overflows int8
+../../../testdata/errors/2.2-constants.vare:20:7: constant 200 overflows int8
+../../../testdata/errors/2.2-constants.vare:21:7: constant 200 overflows Small
+../../../testdata/errors/2.2-constants.vare:22:7: constant 18446744073709551616 overflows uint
+../../../testdata/errors/2.2-constants.vare:23:12: 1000 (untyped int constant) overflows int8
+../../../testdata/errors/2.2-constants.vare:24:12: 1.5 (untyped float constant) truncated to int8
+../../../testdata/errors/2.2-constants.vare:25:9: constant shift overflow
+../../../testdata/errors/2.2-constants.vare:26:16: constant multiplication overflow
+../../../testdata/errors/2.2-constants.vare:27:11: invalid operation: division by zero
+../../../testdata/errors/2.2-constants.vare:28:11: invalid operation: division by zero
+../../../testdata/errors/2.2-constants.vare:29:11: invalid operation: division by zero
+../../../testdata/errors/2.2-constants.vare:30:7: invalid operation: operator % not defined on F (untyped float constant 2.5)
+../../../testdata/errors/2.2-constants.vare:31:7: invalid operation: N + "a" (mismatched types untyped int and untyped string)
+../../../testdata/errors/2.2-constants.vare:32:7: invalid operation: I8 + U (mismatched types int8 and uint)
+../../../testdata/errors/2.2-constants.vare:33:7: v (variable of type int) is not constant
+../../../testdata/errors/2.2-constants.vare:34:7: v + N (value of type int) is not constant
+../../../testdata/errors/2.2-constants.vare:35:7: float64(v) (value of type float64) is not constant
+../../../testdata/errors/2.2-constants.vare:36:7: nil is not constant
+../../../testdata/errors/2.2-constants.vare:37:7: N < v (untyped bool value) is not constant
+../../../testdata/errors/2.2-constants.vare:41:13: cannot use 128 (untyped int constant) as int8 value in constant declaration (overflows)
+../../../testdata/errors/2.2-constants.vare:42:13: cannot use -1 (untyped int constant) as uint value in constant declaration (overflows)
+../../../testdata/errors/2.2-constants.vare:43:13: cannot use 1.5 (untyped float constant) as int value in constant declaration (truncated)
+../../../testdata/errors/2.2-constants.vare:44:13: cannot use "a" (untyped string constant) as int value in constant declaration
+../../../testdata/errors/2.2-constants.vare:45:13: cannot use I8 (constant 100 of type int8) as int16 value in constant declaration
+../../../testdata/errors/2.2-constants.vare:46:5: invalid constant type []int
+../../../testdata/errors/2.2-constants.vare:47:13: cannot use I8 (constant 100 of type int8) as Small value in constant declaration
+../../../testdata/errors/2.2-constants.vare:50:9: cannot use iota outside constant declaration
+../../../testdata/errors/2.2-constants.vare:54:2: cannot use 100 * (iota + 1) (untyped int constant 200) as int8 value in constant declaration (overflows)
+../../../testdata/errors/2.2-constants.vare:55:2: cannot use 100 * (iota + 1) (untyped int constant 300) as int8 value in constant declaration (overflows)
+exit 1

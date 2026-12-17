@@ -1,0 +1,34 @@
+// A program of the Go test TestDynamicTypes (internal/types), checked with the golden file next to it.
+package p
+
+type Vec struct{ X, Y float64 }
+
+type Names [dynamic]string
+
+var a [dynamic]int
+
+var v [dynamic]Vec
+
+var names Names
+
+func f(i, j int) {
+	_ = a[i]
+	_ = v[i].X
+	_ = &v[i]
+	_ = a[i:j]
+	_ = a[:j:j]
+	_ = names[1:]
+	_ = len(a)
+	_ = cap(names)
+	_ = a == nil
+	a = append(a, i)
+	names = append(names, "x")
+	a = a[:j]
+	for k, e := range v {
+		_, _ = k, e
+	}
+	m := make([dynamic]Vec, i, j)
+	n, ok := make(Names, i)
+	_, _, _ = m, n, ok
+	_ = copy(a, a[1:])
+}

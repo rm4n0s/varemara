@@ -1,0 +1,4 @@
+// A program of the Go test TestClearOf: a pointer to an array (internal/types), checked with the golden file next to it.
+package p
+
+func f(a *[4]int) { clear(a) }

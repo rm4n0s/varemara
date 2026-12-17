@@ -11,6 +11,136 @@ sl	variable sl	func() []int
 ss	variable ss	[2][]int
 t	variable t	[]int
 recorded: 29 defs, 35 uses, 58 types, 4 scopes, 15 initializers
+types
+00005:0012	struct{X, Y int}	type	struct{X int; Y int}
+00005:0025	int	type	int
+00007:0015	3	const 3	untyped int
+00009:0009	func() [3]int	type	func() [3]int
+00009:0016	[3]int	type	[3]int
+00009:0017	3	const 3	untyped int
+00009:0019	int	type	int
+00010:0008	func() []int	type	func() []int
+00010:0015	[]int	type	[]int
+00010:0017	int	type	int
+00013:0005	[3]int	type	[3]int
+00013:0006	3	const 3	untyped int
+00013:0008	int	type	int
+00014:0005	[3]int	type	[3]int
+00014:0006	3	const 3	untyped int
+00014:0008	int	type	int
+00015:0005	[4]int	type	[4]int
+00015:0006	4	const 4	untyped int
+00015:0008	int	type	int
+00016:0005	[]int	type	[]int
+00016:0007	int	type	int
+00017:0005	[]int	type	[]int
+00017:0007	int	type	int
+00018:0005	[2]func()	type	[2]func()
+00018:0006	2	const 2	untyped int
+00018:0008	func()	type	func()
+00019:0005	[2][]int	type	[2][]int
+00019:0006	2	const 2	untyped int
+00019:0008	[]int	type	[]int
+00019:0010	int	type	int
+00023:0006	a	var	[3]int
+00023:0011	c	var	[4]int
+00024:0006	s	var	[]int
+00024:0011	t	var	[]int
+00025:0006	a	var	[3]int
+00025:0011	s	var	[]int
+00026:0006	a	var	[3]int
+00026:0010	b	var	[3]int
+00027:0006	a	var	[3]int
+00027:0011	nil	nil	untyped nil
+00028:0006	fs	var	[2]func()
+00028:0012	fs	var	[2]func()
+00029:0006	ss	var	[2][]int
+00029:0012	ss	var	[2][]int
+00030:0006	a	var	[3]int
+00030:0010	b	var	[3]int
+00031:0006	s	var	[]int
+00031:0010	t	var	[]int
+00032:0006	a	var	[3]int
+00032:0006	a == b	value	bool
+00032:0011	b	var	[3]int
+00033:0006	s	var	[]int
+00033:0006	s == nil	value	bool
+00033:0011	nil	nil	untyped nil
+00034:0006	c	var	[4]int
+00035:0006	a	var	[3]int
+00036:0006	nil	nil	untyped nil
+00037:0006	nil	nil	untyped nil
+defs
+00003:0009	p	-
+00005:0006	Point	type Point	p.Point
+00005:0020	X	field X	int
+00005:0023	Y	field Y	int
+00007:0007	limit	constant limit	untyped int
+00009:0005	arr	variable arr	func() [3]int
+00010:0005	sl	variable sl	func() []int
+00013:0002	a	variable a	[3]int
+00014:0002	b	variable b	[3]int
+00015:0002	c	variable c	[4]int
+00016:0002	s	variable s	[]int
+00017:0002	t	variable t	[]int
+00018:0002	fs	variable fs	[2]func()
+00019:0002	ss	variable ss	[2][]int
+00023:0002	_	variable _	invalid type
+00024:0002	_	variable _	invalid type
+00025:0002	_	variable _	invalid type
+00026:0002	_	variable _	invalid type
+00027:0002	_	variable _	invalid type
+00028:0002	_	variable _	invalid type
+00029:0002	_	variable _	invalid type
+00030:0002	_	variable _	invalid type
+00031:0002	_	variable _	invalid type
+00032:0002	_	variable _	bool
+00033:0002	_	variable _	bool
+00034:0002	_	variable _	[4]int
+00035:0002	_	variable _	[3]int
+00036:0002	_	variable _	invalid type
+00037:0002	_	variable _	invalid type
+uses
+00005:0025	int	type int	-
+00009:0019	int	type int	-
+00010:0017	int	type int	-
+00013:0008	int	type int	-
+00014:0008	int	type int	-
+00015:0008	int	type int	-
+00016:0007	int	type int	-
+00017:0007	int	type int	-
+00019:0010	int	type int	-
+00023:0006	a	variable a	00013:0002
+00023:0011	c	variable c	00015:0002
+00024:0006	s	variable s	00016:0002
+00024:0011	t	variable t	00017:0002
+00025:0006	a	variable a	00013:0002
+00025:0011	s	variable s	00016:0002
+00026:0006	a	variable a	00013:0002
+00026:0010	b	variable b	00014:0002
+00027:0006	a	variable a	00013:0002
+00027:0011	nil	nil	-
+00028:0006	fs	variable fs	00018:0002
+00028:0012	fs	variable fs	00018:0002
+00029:0006	ss	variable ss	00019:0002
+00029:0012	ss	variable ss	00019:0002
+00030:0006	a	variable a	00013:0002
+00030:0010	b	variable b	00014:0002
+00031:0006	s	variable s	00016:0002
+00031:0010	t	variable t	00017:0002
+00032:0006	a	variable a	00013:0002
+00032:0011	b	variable b	00014:0002
+00033:0006	s	variable s	00016:0002
+00033:0011	nil	nil	-
+00034:0006	c	variable c	00015:0002
+00035:0006	a	variable a	00013:0002
+00036:0006	nil	nil	-
+00037:0006	nil	nil	-
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/arrays-comparisons.vare:23:11: invalid operation: a == c (mismatched types [3]int and [4]int)
 testdata/decls/arrays-comparisons.vare:24:6: invalid operation: s == t (slice can only be compared to nil)

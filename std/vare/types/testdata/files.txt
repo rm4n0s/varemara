@@ -1,11 +1,35 @@
-# The programs of testdata/errors that the checker of this step checks (step 42.6, part A):
-# the diagnostics of vare/types are the compiler's, line for line. The list is sorted,
-# never gets shorter, and step 42.8 checks every program without it.
+# The programs of testdata/errors (and of testdata/check, with the prefix check/) that the checker of this step checks (step 42.6 part B):
+# the diagnostics of vare/types are the compiler's, line for line, and what it records is what internal/types records.
+# The list is sorted, never gets shorter, and step 42.8 checks every program without it. The ones that are left out stop with
+# "not ported yet" (an import, a method, a generic, an interface that has methods) or print what only the routes or the
+# runtime package of the compiler can say ("route: ...", "needs the package runtime").
+10.2-branch.vare
 12.1-noinclude.vare
+2.1-decls.vare
 2.2-assign.vare
 2.2-comparisons.vare
 2.2-constants.vare
 2.2-conversions.vare
 2.2-operators.vare
 2.2-shifts.vare
+2.3-assign.vare
+2.3-calls.vare
+2.3-statements.vare
+2.4-arrays.vare
+2.4-builtins.vare
+2.4-pointers.vare
+2.4-structs.vare
+2.5-more.vare
+23.1-lent.vare
+3.4-builtins.vare
+37.1-clear.vare
+37.1-minmax.vare
+37.2-init-tag.vare
+39.1-complex-builtins.vare
+39.1-complex-operators.vare
+39.1-complex-order.vare
+53.2-range-errors.vare
 9.2-nostep.vare
+check/2.3-statements.vare
+check/2.4-composite.vare
+check/2.5-arraylen.vare

@@ -1,0 +1,23 @@
+package p 1 names
+f	function f	func(s string)
+recorded: 3 defs, 3 uses, 3 types, 2 scopes, 0 initializers
+types
+00004:0010	string	type	string
+00004:0020	clear	builtin	invalid type
+00004:0026	s	var	string
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(s string)
+00004:0008	s	variable s	string
+uses
+00004:0010	string	type string	-
+00004:0020	clear	builtin clear	-
+00004:0026	s	variable s	00004:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestClearOf-05.vare:4:26: invalid argument: cannot clear s (variable of type string): argument must be a map, a slice or a dynamic array
+exit 1

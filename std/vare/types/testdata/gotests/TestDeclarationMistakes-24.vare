@@ -1,0 +1,9 @@
+// A program of the Go test TestDeclarationMistakes: tag listed twice (internal/types), checked with the golden file next to it.
+package p
+
+func f(n int) cant A, B, A {
+	if n > 0 {
+		fail A("a")
+	}
+	fail B("b")
+}

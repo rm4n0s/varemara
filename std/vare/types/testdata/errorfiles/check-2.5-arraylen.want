@@ -1,0 +1,65 @@
+package arraylen 6 names
+Sized	type Sized	arraylen.Sized = [8]byte
+Twice	type Twice	arraylen.Twice = [16]int
+lengths	function lengths	func() (int, int)
+sized	variable sized	arraylen.Sized
+table	variable table	[8]int
+twice	variable twice	arraylen.Twice
+recorded: 7 defs, 15 uses, 25 types, 2 scopes, 0 initializers
+types
+00005:0011	[8]int	type	[8]int
+00005:0012	8	const 8	untyped int
+00005:0014	int	type	int
+00007:0012	[len(table)]byte	type	[8]byte
+00007:0013	len	builtin	invalid type
+00007:0013	len(table)	const 8	int
+00007:0017	table	var	[8]int
+00007:0024	byte	type	byte
+00009:0012	[len(table) * 2]int	type	[16]int
+00009:0013	len	builtin	invalid type
+00009:0013	len(table)	const 8	int
+00009:0013	len(table) * 2	const 16	int
+00009:0017	table	var	[8]int
+00009:0026	2	const 2	int
+00009:0028	int	type	int
+00011:0011	Sized	type	arraylen.Sized
+00013:0011	Twice	type	arraylen.Twice
+00015:0017	int	type	int
+00015:0022	int	type	int
+00016:0009	len	builtin	invalid type
+00016:0009	len(sized)	const 8	int
+00016:0013	sized	var	arraylen.Sized
+00016:0021	len	builtin	invalid type
+00016:0021	len(twice)	const 16	int
+00016:0025	twice	var	arraylen.Twice
+defs
+00003:0009	arraylen	-
+00005:0005	table	variable table	[8]int
+00007:0006	Sized	type Sized	arraylen.Sized
+00009:0006	Twice	type Twice	arraylen.Twice
+00011:0005	sized	variable sized	arraylen.Sized
+00013:0005	twice	variable twice	arraylen.Twice
+00015:0006	lengths	function lengths	func() (int, int)
+uses
+00005:0014	int	type int	-
+00007:0013	len	builtin len	-
+00007:0017	table	variable table	00005:0005
+00007:0024	byte	type byte	-
+00009:0013	len	builtin len	-
+00009:0017	table	variable table	00005:0005
+00009:0028	int	type int	-
+00011:0011	Sized	type Sized	00007:0006
+00013:0011	Twice	type Twice	00009:0006
+00015:0017	int	type int	-
+00015:0022	int	type int	-
+00016:0009	len	builtin len	-
+00016:0013	sized	variable sized	00011:0005
+00016:0021	len	builtin len	-
+00016:0025	twice	variable twice	00013:0005
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

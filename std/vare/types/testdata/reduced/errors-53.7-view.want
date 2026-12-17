@@ -1,0 +1,679 @@
+package main 33 names
+Box	type Box	main.Box = struct{rows [2][4]int; s []int}
+List	type List	main.List = []int
+Row	type Row	main.Row = [4]int
+address	function address	func() []int
+addressOfLiteral	function addressOfLiteral	func() []int
+arrayLiteral	function arrayLiteral	func() []int
+countedLiteral	function countedLiteral	func() []int
+elsewhere	function elsewhere	func() int
+field	function field	func(i int) []int
+global	variable global	[4]int
+inCall	function inCall	func() []int
+inLiteral	function inLiteral	func() func() []int
+literal	function literal	func() []int
+main	function main	func()
+named	function named	func() main.List
+ofDynamic	function ofDynamic	func() []int
+ofPackage	function ofPackage	func() []int
+ofSlice	function ofSlice	func(s []int) ([]int, []int)
+ofString	function ofString	func(s string) string
+outer	function outer	func() int
+parameter	function parameter	func(a [4]int) []int
+parens	function parens	func() []int
+part	function part	func() []int
+result	function result	func() (a [4]int, s []int)
+second	function second	func() (int, []string)
+three	function three	func() main.List
+throughKept	function throughKept	func() []int
+throughPointer	function throughPointer	func(p *main.Box, q *[4]int) ([]int, []int, []int, []int)
+unnamed	function unnamed	func() []int
+values	function values	func() ([dynamic]int, [3]int)
+variable	function variable	func() []int
+whole	function whole	func() []int
+wrap	function wrap	func(s []int) []int
+recorded: 97 defs, 141 uses, 361 types, 35 scopes, 0 initializers
+types
+00008:0011	[]int	type	[]int
+00008:0013	int	type	int
+00010:0010	[4]int	type	[4]int
+00010:0011	4	const 4	untyped int
+00010:0013	int	type	int
+00012:0010	struct{rows [2][4]int; s []int}	type	struct{rows [2][4]int; s []int}
+00013:0007	[2][4]int	type	[2][4]int
+00013:0008	2	const 2	untyped int
+00013:0010	[4]int	type	[4]int
+00013:0011	4	const 4	untyped int
+00013:0013	int	type	int
+00014:0007	[]int	type	[]int
+00014:0009	int	type	int
+00017:0012	[4]int	type	[4]int
+00017:0013	4	const 4	untyped int
+00017:0015	int	type	int
+00019:0016	[]int	type	[]int
+00019:0018	int	type	int
+00020:0009	[]int	type	[]int
+00020:0009	[]int{…}	value	[]int
+00020:0011	int	type	int
+00020:0015	1	const 1	int
+00020:0018	2	const 2	int
+00020:0021	3	const 3	int
+00023:0014	List	type	main.List
+00024:0009	List	type	main.List
+00024:0009	List{…}	value	main.List
+00024:0014	1	const 1	int
+00024:0017	2	const 2	int
+00027:0016	[]int	type	[]int
+00027:0018	int	type	int
+00028:0009	List	type	main.List
+00028:0009	List{…}	value	main.List
+00028:0014	1	const 1	int
+00028:0017	2	const 2	int
+00031:0015	[]int	type	[]int
+00031:0017	int	type	int
+00032:0009	([]int{…})	value	[]int
+00032:0010	[]int	type	[]int
+00032:0010	[]int{…}	value	[]int
+00032:0012	int	type	int
+00035:0016	int	type	int
+00035:0021	[]string	type	[]string
+00035:0023	string	type	string
+00036:0009	1	const 1	int
+00036:0012	[]string	type	[]string
+00036:0012	[]string{…}	value	[]string
+00036:0014	string	type	string
+00036:0021	"a"	const "a"	string
+00039:0014	[]int	type	[]int
+00039:0016	int	type	int
+00040:0008	[4]int	type	[4]int
+00040:0009	4	const 4	untyped int
+00040:0011	int	type	int
+00041:0009	a	var	[4]int
+00041:0009	a[:]	value	[]int
+00044:0013	[]int	type	[]int
+00044:0015	int	type	int
+00045:0008	[4]int	type	[4]int
+00045:0009	4	const 4	untyped int
+00045:0011	int	type	int
+00046:0009	a	var	[4]int
+00046:0009	a[1:3]	value	[]int
+00046:0011	1	const 1	int
+00046:0013	3	const 3	int
+00049:0014	List	type	main.List
+00050:0008	Row	type	main.Row
+00051:0009	(a[0:2:3])	value	[]int
+00051:0010	a	var	main.Row
+00051:0010	a[0:2:3]	value	[]int
+00051:0012	0	const 0	int
+00051:0014	2	const 2	int
+00051:0016	3	const 3	int
+00054:0014	int	type	int
+00054:0019	[]int	type	[]int
+00054:0021	int	type	int
+00055:0008	Box	type	main.Box
+00056:0009	b	var	main.Box
+00056:0009	b.rows	var	[2][4]int
+00056:0009	b.rows[i]	var	[4]int
+00056:0009	b.rows[i][:]	value	[]int
+00056:0016	i	var	int
+00059:0018	[4]int	type	[4]int
+00059:0019	4	const 4	untyped int
+00059:0021	int	type	int
+00059:0026	[]int	type	[]int
+00059:0028	int	type	int
+00060:0009	a	var	[4]int
+00060:0009	a[:]	value	[]int
+00063:0018	[4]int	type	[4]int
+00063:0019	4	const 4	untyped int
+00063:0021	int	type	int
+00063:0028	[]int	type	[]int
+00063:0030	int	type	int
+00064:0009	a	var	[4]int
+00064:0012	a	var	[4]int
+00064:0012	a[:]	value	[]int
+00067:0021	[]int	type	[]int
+00067:0023	int	type	int
+00068:0009	[3]int	type	[3]int
+00068:0009	[3]int{…}	value	[3]int
+00068:0010	3	const 3	untyped int
+00068:0012	int	type	int
+00068:0016	1	const 1	int
+00068:0019	2	const 2	int
+00068:0022	3	const 3	int
+00071:0023	[]int	type	[]int
+00071:0025	int	type	int
+00072:0009	([...]int{…})	value	[3]int
+00072:0010	[...]int	type	[3]int
+00072:0010	[...]int{…}	value	[3]int
+00072:0015	int	type	int
+00072:0019	1	const 1	int
+00072:0022	2	const 2	int
+00072:0025	3	const 3	int
+00072:0029	1	const 1	untyped int
+00075:0018	func() []int	type	func() []int
+00075:0025	[]int	type	[]int
+00075:0027	int	type	int
+00076:0009	(func() []int literal)	value	func() []int
+00076:0009	func() []int	type	func() []int
+00076:0016	[]int	type	[]int
+00076:0018	int	type	int
+00077:0009	[4]int	type	[4]int
+00077:0010	4	const 4	untyped int
+00077:0012	int	type	int
+00078:0006	a	var	[4]int
+00078:0006	a[0]	var	int
+00078:0006	a[0] == 0	value	bool
+00078:0008	0	const 0	int
+00078:0014	0	const 0	int
+00079:0011	[]int	type	[]int
+00079:0011	[]int{…}	value	[]int
+00079:0013	int	type	int
+00079:0017	1	const 1	int
+00081:0010	a	var	[4]int
+00081:0010	a[:]	value	[]int
+00086:0016	[]int	type	[]int
+00086:0018	int	type	int
+00087:0008	[4]int	type	[4]int
+00087:0009	4	const 4	untyped int
+00087:0011	int	type	int
+00088:0009	(&a)	value	*[4]int
+00088:0009	(&a)[:]	value	[]int
+00088:0010	&a	value	*[4]int
+00088:0011	a	var	[4]int
+00091:0025	[]int	type	[]int
+00091:0027	int	type	int
+00092:0009	(&[3]int{…})	value	*[3]int
+00092:0009	(&[3]int{…})[:]	value	[]int
+00092:0010	&[3]int{…}	value	*[3]int
+00092:0011	[3]int	type	[3]int
+00092:0011	[3]int{…}	value	[3]int
+00092:0012	3	const 3	untyped int
+00092:0014	int	type	int
+00092:0018	1	const 1	int
+00092:0021	2	const 2	int
+00092:0024	3	const 3	int
+00096:0018	int	type	int
+00097:0007	[3]int	type	[3]int
+00097:0007	[3]int{…}	value	[3]int
+00097:0008	3	const 3	untyped int
+00097:0010	int	type	int
+00097:0014	1	const 1	int
+00097:0017	2	const 2	int
+00097:0020	3	const 3	int
+00098:0009	len	builtin	invalid type
+00102:0017	[]int	type	[]int
+00102:0019	int	type	int
+00103:0007	[]int	type	[]int
+00103:0007	[]int{…}	value	[]int
+00103:0009	int	type	int
+00103:0013	1	const 1	int
+00104:0009	s	var	[]int
+00107:0013	[]int	type	[]int
+00107:0015	int	type	int
+00107:0020	[]int	type	[]int
+00107:0022	int	type	int
+00107:0035	s	var	[]int
+00109:0015	[]int	type	[]int
+00109:0017	int	type	int
+00110:0009	wrap	value	func(s []int) []int
+00110:0009	wrap([]int{…})	value	[]int
+00110:0014	[]int	type	[]int
+00110:0014	[]int{…}	value	[]int
+00110:0016	int	type	int
+00110:0020	1	const 1	int
+00113:0016	[]int	type	[]int
+00113:0018	int	type	int
+00113:0024	[]int	type	[]int
+00113:0026	int	type	int
+00113:0031	[]int	type	[]int
+00113:0033	int	type	int
+00114:0007	[]int	type	[]int
+00114:0007	[]int{…}	value	[]int
+00114:0009	int	type	int
+00114:0013	1	const 1	int
+00114:0016	2	const 2	int
+00115:0009	s	var	[]int
+00115:0009	s[1:]	value	[]int
+00115:0011	1	const 1	int
+00115:0016	t	var	[]int
+00115:0016	t[1:]	value	[]int
+00115:0018	1	const 1	int
+00118:0023	*Box	type	*main.Box
+00118:0024	Box	type	main.Box
+00118:0031	*[4]int	type	*[4]int
+00118:0032	[4]int	type	[4]int
+00118:0033	4	const 4	untyped int
+00118:0035	int	type	int
+00118:0041	[]int	type	[]int
+00118:0043	int	type	int
+00118:0048	[]int	type	[]int
+00118:0050	int	type	int
+00118:0055	[]int	type	[]int
+00118:0057	int	type	int
+00118:0062	[]int	type	[]int
+00118:0064	int	type	int
+00119:0009	p	var	*main.Box
+00119:0009	p.rows	var	[2][4]int
+00119:0009	p.rows[0]	var	[4]int
+00119:0009	p.rows[0][:]	value	[]int
+00119:0016	0	const 0	int
+00119:0023	q	var	*[4]int
+00119:0023	q[:]	value	[]int
+00119:0029	(*q)	var	[4]int
+00119:0029	(*q)[1:]	value	[]int
+00119:0030	*q	var	[4]int
+00119:0031	q	var	*[4]int
+00119:0034	1	const 1	int
+00119:0039	p	var	*main.Box
+00119:0039	p.s	var	[]int
+00119:0039	p.s[1:]	value	[]int
+00119:0043	1	const 1	int
+00122:0018	[]int	type	[]int
+00122:0020	int	type	int
+00123:0009	global	var	[4]int
+00123:0009	global[:]	value	[]int
+00126:0020	[]int	type	[]int
+00126:0022	int	type	int
+00127:0008	[4]int	type	[4]int
+00127:0009	4	const 4	untyped int
+00127:0011	int	type	int
+00128:0007	&a	value	*[4]int
+00128:0008	a	var	[4]int
+00129:0009	p	var	*[4]int
+00129:0009	p[:]	value	[]int
+00133:0016	[dynamic]int	type	[dynamic]int
+00133:0025	int	type	int
+00133:0030	[3]int	type	[3]int
+00133:0031	3	const 3	untyped int
+00133:0033	int	type	int
+00134:0009	[dynamic]int	type	[dynamic]int
+00134:0009	[dynamic]int{…}	value	[dynamic]int
+00134:0018	int	type	int
+00134:0022	1	const 1	int
+00134:0026	[3]int	type	[3]int
+00134:0026	[3]int{…}	value	[3]int
+00134:0027	3	const 3	untyped int
+00134:0029	int	type	int
+00134:0033	1	const 1	int
+00134:0036	2	const 2	int
+00134:0039	3	const 3	int
+00137:0018	[]int	type	[]int
+00137:0020	int	type	int
+00138:0007	[dynamic]int	type	[dynamic]int
+00138:0007	[dynamic]int{…}	value	[dynamic]int
+00138:0016	int	type	int
+00138:0020	1	const 1	int
+00139:0009	d	var	[dynamic]int
+00139:0009	d[:]	value	[]int
+00142:0017	string	type	string
+00142:0025	string	type	string
+00143:0009	s	var	string
+00143:0009	s[1:]	value	string
+00143:0011	1	const 1	int
+00147:0014	int	type	int
+00148:0008	[4]int	type	[4]int
+00148:0009	4	const 4	untyped int
+00148:0011	int	type	int
+00149:0007	(func() []int literal)	value	func() []int
+00149:0007	func() []int	type	func() []int
+00149:0014	[]int	type	[]int
+00149:0016	int	type	int
+00150:0010	a	var	[4]int
+00150:0010	a[:]	value	[]int
+00152:0009	len	builtin	invalid type
+00152:0009	len(f())	value	int
+00152:0013	f	var	func() []int
+00152:0013	f()	value	[]int
+00156:0008	Row	type	main.Row
+00157:0008	Box	type	main.Box
+00158:0008	[4]int	type	[4]int
+00158:0009	4	const 4	untyped int
+00158:0011	int	type	int
+00159:0015	literal	value	func() []int
+00159:0015	literal()	value	[]int
+00159:0026	named	value	func() main.List
+00159:0026	named()	value	main.List
+00159:0035	unnamed	value	func() []int
+00159:0035	unnamed()	value	[]int
+00159:0046	parens	value	func() []int
+00159:0046	parens()	value	[]int
+00160:0009	second	value	func() (int, []string)
+00160:0009	second()	value	(int, []string)
+00161:0012	whole	value	func() []int
+00161:0012	whole()	value	[]int
+00161:0021	part	value	func() []int
+00161:0021	part()	value	[]int
+00161:0029	three	value	func() main.List
+00161:0029	three()	value	main.List
+00162:0012	field	value	func(i int) []int
+00162:0012	field(0)	value	[]int
+00162:0018	0	const 0	int
+00162:0022	parameter	value	func(a [4]int) []int
+00162:0022	parameter([4]int{…})	value	[]int
+00162:0032	[4]int	type	[4]int
+00162:0032	[4]int{…}	value	[4]int
+00162:0033	4	const 4	untyped int
+00162:0035	int	type	int
+00162:0043	r	var	main.Row
+00163:0009	result	value	func() (a [4]int, s []int)
+00163:0009	result()	value	(a [4]int, s []int)
+00164:0012	arrayLiteral	value	func() []int
+00164:0012	arrayLiteral()	value	[]int
+00164:0028	countedLiteral	value	func() []int
+00164:0028	countedLiteral()	value	[]int
+00164:0046	inLiteral	value	func() func() []int
+00164:0046	inLiteral()	value	func() []int
+00165:0009	address	value	func() []int
+00165:0009	address()	value	[]int
+00165:0020	addressOfLiteral	value	func() []int
+00165:0020	addressOfLiteral()	value	[]int
+00166:0006	elsewhere	value	func() int
+00166:0006	elsewhere()	value	int
+00167:0006	throughKept	value	func() []int
+00167:0006	throughKept()	value	[]int
+00168:0009	variable	value	func() []int
+00168:0009	variable()	value	[]int
+00168:0021	inCall	value	func() []int
+00168:0021	inCall()	value	[]int
+00169:0009	ofSlice	value	func(s []int) ([]int, []int)
+00169:0009	ofSlice(nil)	value	([]int, []int)
+00169:0017	nil	nil	untyped nil
+00170:0015	throughPointer	value	func(p *main.Box, q *[4]int) ([]int, []int, []int, []int)
+00170:0015	throughPointer(&b, &q)	value	([]int, []int, []int, []int)
+00170:0030	&b	value	*main.Box
+00170:0031	b	var	main.Box
+00170:0034	&q	value	*[4]int
+00170:0035	q	var	[4]int
+00171:0006	ofPackage	value	func() []int
+00171:0006	ofPackage()	value	[]int
+00172:0009	values	value	func() ([dynamic]int, [3]int)
+00172:0009	values()	value	([dynamic]int, [3]int)
+00173:0012	ofDynamic	value	func() []int
+00173:0012	ofDynamic()	value	[]int
+00173:0025	ofString	value	func(s string) string
+00173:0025	ofString("ab")	value	string
+00173:0034	"ab"	const "ab"	string
+00173:0041	outer	value	func() int
+00173:0041	outer()	value	int
+defs
+00006:0009	main	-
+00008:0006	List	type List	main.List
+00010:0006	Row	type Row	main.Row
+00012:0006	Box	type Box	main.Box
+00013:0002	rows	field rows	[2][4]int
+00014:0002	s	field s	[]int
+00017:0005	global	variable global	[4]int
+00019:0006	literal	function literal	func() []int
+00023:0006	named	function named	func() main.List
+00027:0006	unnamed	function unnamed	func() []int
+00031:0006	parens	function parens	func() []int
+00035:0006	second	function second	func() (int, []string)
+00039:0006	whole	function whole	func() []int
+00040:0006	a	variable a	[4]int
+00044:0006	part	function part	func() []int
+00045:0006	a	variable a	[4]int
+00049:0006	three	function three	func() main.List
+00050:0006	a	variable a	main.Row
+00054:0006	field	function field	func(i int) []int
+00054:0012	i	variable i	int
+00055:0006	b	variable b	main.Box
+00059:0006	parameter	function parameter	func(a [4]int) []int
+00059:0016	a	variable a	[4]int
+00063:0006	result	function result	func() (a [4]int, s []int)
+00063:0016	a	variable a	[4]int
+00063:0026	s	variable s	[]int
+00067:0006	arrayLiteral	function arrayLiteral	func() []int
+00071:0006	countedLiteral	function countedLiteral	func() []int
+00075:0006	inLiteral	function inLiteral	func() func() []int
+00077:0007	a	variable a	[4]int
+00086:0006	address	function address	func() []int
+00087:0006	a	variable a	[4]int
+00091:0006	addressOfLiteral	function addressOfLiteral	func() []int
+00096:0006	elsewhere	function elsewhere	func() int
+00097:0002	s	variable s	invalid type
+00102:0006	variable	function variable	func() []int
+00103:0002	s	variable s	[]int
+00107:0006	wrap	function wrap	func(s []int) []int
+00107:0011	s	variable s	[]int
+00109:0006	inCall	function inCall	func() []int
+00113:0006	ofSlice	function ofSlice	func(s []int) ([]int, []int)
+00113:0014	s	variable s	[]int
+00114:0002	t	variable t	[]int
+00118:0006	throughPointer	function throughPointer	func(p *main.Box, q *[4]int) ([]int, []int, []int, []int)
+00118:0021	p	variable p	*main.Box
+00118:0029	q	variable q	*[4]int
+00122:0006	ofPackage	function ofPackage	func() []int
+00126:0006	throughKept	function throughKept	func() []int
+00127:0006	a	variable a	[4]int
+00128:0002	p	variable p	*[4]int
+00133:0006	values	function values	func() ([dynamic]int, [3]int)
+00137:0006	ofDynamic	function ofDynamic	func() []int
+00138:0002	d	variable d	[dynamic]int
+00142:0006	ofString	function ofString	func(s string) string
+00142:0015	s	variable s	string
+00147:0006	outer	function outer	func() int
+00148:0006	a	variable a	[4]int
+00149:0002	f	variable f	func() []int
+00155:0006	main	function main	func()
+00156:0006	r	variable r	main.Row
+00157:0006	b	variable b	main.Box
+00158:0006	q	variable q	[4]int
+00159:0002	_	-
+00159:0005	_	-
+00159:0008	_	-
+00159:0011	_	-
+00160:0002	_	-
+00160:0005	_	-
+00161:0002	_	-
+00161:0005	_	-
+00161:0008	_	-
+00162:0002	_	-
+00162:0005	_	-
+00162:0008	_	-
+00163:0002	_	-
+00163:0005	_	-
+00164:0002	_	-
+00164:0005	_	-
+00164:0008	_	-
+00165:0002	_	-
+00165:0005	_	-
+00166:0002	_	-
+00167:0002	_	-
+00168:0002	_	-
+00168:0005	_	-
+00169:0002	_	-
+00169:0005	_	-
+00170:0002	_	-
+00170:0005	_	-
+00170:0008	_	-
+00170:0011	_	-
+00171:0002	_	-
+00172:0002	_	-
+00172:0005	_	-
+00173:0002	_	-
+00173:0005	_	-
+00173:0008	_	-
+uses
+00008:0013	int	type int	-
+00010:0013	int	type int	-
+00013:0013	int	type int	-
+00014:0009	int	type int	-
+00017:0015	int	type int	-
+00019:0018	int	type int	-
+00020:0011	int	type int	-
+00023:0014	List	type List	00008:0006
+00024:0009	List	type List	00008:0006
+00027:0018	int	type int	-
+00028:0009	List	type List	00008:0006
+00031:0017	int	type int	-
+00032:0012	int	type int	-
+00035:0016	int	type int	-
+00035:0023	string	type string	-
+00036:0014	string	type string	-
+00039:0016	int	type int	-
+00040:0011	int	type int	-
+00041:0009	a	variable a	00040:0006
+00044:0015	int	type int	-
+00045:0011	int	type int	-
+00046:0009	a	variable a	00045:0006
+00049:0014	List	type List	00008:0006
+00050:0008	Row	type Row	00010:0006
+00051:0010	a	variable a	00050:0006
+00054:0014	int	type int	-
+00054:0021	int	type int	-
+00055:0008	Box	type Box	00012:0006
+00056:0009	b	variable b	00055:0006
+00056:0011	rows	field rows	00013:0002
+00056:0016	i	variable i	00054:0012
+00059:0021	int	type int	-
+00059:0028	int	type int	-
+00060:0009	a	variable a	00059:0016
+00063:0021	int	type int	-
+00063:0030	int	type int	-
+00064:0009	a	variable a	00063:0016
+00064:0012	a	variable a	00063:0016
+00067:0023	int	type int	-
+00068:0012	int	type int	-
+00071:0025	int	type int	-
+00072:0015	int	type int	-
+00075:0027	int	type int	-
+00076:0018	int	type int	-
+00077:0012	int	type int	-
+00078:0006	a	variable a	00077:0007
+00079:0013	int	type int	-
+00081:0010	a	variable a	00077:0007
+00086:0018	int	type int	-
+00087:0011	int	type int	-
+00088:0011	a	variable a	00087:0006
+00091:0027	int	type int	-
+00092:0014	int	type int	-
+00096:0018	int	type int	-
+00097:0010	int	type int	-
+00098:0009	len	builtin len	-
+00098:0013	s	variable s	00097:0002
+00102:0019	int	type int	-
+00103:0009	int	type int	-
+00104:0009	s	variable s	00103:0002
+00107:0015	int	type int	-
+00107:0022	int	type int	-
+00107:0035	s	variable s	00107:0011
+00109:0017	int	type int	-
+00110:0009	wrap	function wrap	00107:0006
+00110:0016	int	type int	-
+00113:0018	int	type int	-
+00113:0026	int	type int	-
+00113:0033	int	type int	-
+00114:0009	int	type int	-
+00115:0009	s	variable s	00113:0014
+00115:0016	t	variable t	00114:0002
+00118:0024	Box	type Box	00012:0006
+00118:0035	int	type int	-
+00118:0043	int	type int	-
+00118:0050	int	type int	-
+00118:0057	int	type int	-
+00118:0064	int	type int	-
+00119:0009	p	variable p	00118:0021
+00119:0011	rows	field rows	00013:0002
+00119:0023	q	variable q	00118:0029
+00119:0031	q	variable q	00118:0029
+00119:0039	p	variable p	00118:0021
+00119:0041	s	field s	00014:0002
+00122:0020	int	type int	-
+00123:0009	global	variable global	00017:0005
+00126:0022	int	type int	-
+00127:0011	int	type int	-
+00128:0008	a	variable a	00127:0006
+00129:0009	p	variable p	00128:0002
+00133:0025	int	type int	-
+00133:0033	int	type int	-
+00134:0018	int	type int	-
+00134:0029	int	type int	-
+00137:0020	int	type int	-
+00138:0016	int	type int	-
+00139:0009	d	variable d	00138:0002
+00142:0017	string	type string	-
+00142:0025	string	type string	-
+00143:0009	s	variable s	00142:0015
+00147:0014	int	type int	-
+00148:0011	int	type int	-
+00149:0016	int	type int	-
+00150:0010	a	variable a	00148:0006
+00152:0009	len	builtin len	-
+00152:0013	f	variable f	00149:0002
+00156:0008	Row	type Row	00010:0006
+00157:0008	Box	type Box	00012:0006
+00158:0011	int	type int	-
+00159:0015	literal	function literal	00019:0006
+00159:0026	named	function named	00023:0006
+00159:0035	unnamed	function unnamed	00027:0006
+00159:0046	parens	function parens	00031:0006
+00160:0009	second	function second	00035:0006
+00161:0012	whole	function whole	00039:0006
+00161:0021	part	function part	00044:0006
+00161:0029	three	function three	00049:0006
+00162:0012	field	function field	00054:0006
+00162:0022	parameter	function parameter	00059:0006
+00162:0035	int	type int	-
+00162:0043	r	variable r	00156:0006
+00163:0009	result	function result	00063:0006
+00164:0012	arrayLiteral	function arrayLiteral	00067:0006
+00164:0028	countedLiteral	function countedLiteral	00071:0006
+00164:0046	inLiteral	function inLiteral	00075:0006
+00165:0009	address	function address	00086:0006
+00165:0020	addressOfLiteral	function addressOfLiteral	00091:0006
+00166:0006	elsewhere	function elsewhere	00096:0006
+00167:0006	throughKept	function throughKept	00126:0006
+00168:0009	variable	function variable	00102:0006
+00168:0021	inCall	function inCall	00109:0006
+00169:0009	ofSlice	function ofSlice	00113:0006
+00169:0017	nil	nil	-
+00170:0015	throughPointer	function throughPointer	00118:0006
+00170:0031	b	variable b	00157:0006
+00170:0035	q	variable q	00158:0006
+00171:0006	ofPackage	function ofPackage	00122:0006
+00172:0009	values	function values	00133:0006
+00173:0012	ofDynamic	function ofDynamic	00137:0006
+00173:0025	ofString	function ofString	00142:0006
+00173:0041	outer	function outer	00147:0006
+selections
+00056:0009	b.rows	field	rows	main.Box	0	[0]	false	-
+00119:0009	p.rows	field	rows	*main.Box	0	[0]	true	-
+00119:0039	p.s	field	s	*main.Box	1	[1]	true	-
+routes
+slicelits
+00020:0009	[]int{…}	[3]int
+00024:0009	List{…}	[2]int
+00028:0009	List{…}	[2]int
+00032:0010	[]int{…}	[0]int
+00036:0012	[]string{…}	[1]string
+00079:0011	[]int{…}	[1]int
+00103:0007	[]int{…}	[1]int
+00110:0014	[]int{…}	[1]int
+00114:0007	[]int{…}	[2]int
+00134:0009	[dynamic]int{…}	[1]int
+00138:0007	[dynamic]int{…}	[1]int
+implicits
+captures
+00076:0009	
+00149:0007	a
+---
+testdata/reduced/errors-53.7-view.vare:20:9: cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:24:9: cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:28:9: cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:32:9: cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:36:12: cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:41:9: cannot return a slice of a: a is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:46:9: cannot return a slice of a: a is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:51:9: cannot return a slice of a: a is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:56:9: cannot return a slice of b.rows[i]: b is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:60:9: cannot return a slice of a: a is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:64:12: cannot return a slice of a: a is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:68:9: cannot return a slice of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:72:9: cannot return a slice of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:79:11: cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:81:10: cannot return a slice of a: a is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:88:9: cannot return a slice of a: a is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:92:9: cannot return a slice of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
+testdata/reduced/errors-53.7-view.vare:97:7: invalid operation: [3]int{…} (value of type [3]int) (slice of unaddressable value)
+testdata/reduced/errors-53.7-view.vare:162:45: r.receiver undefined (type Row has no field or method receiver)
+exit 1

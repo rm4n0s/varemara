@@ -1,0 +1,58 @@
+package p 3 names
+f	function f	func(s []int8)
+show	function show	func(values ...any)
+sum	function sum	func(scale float64, nums ...int8)
+recorded: 8 defs, 11 uses, 24 types, 4 scopes, 0 initializers
+types
+00004:0016	float64	type	float64
+00004:0033	int8	type	int8
+00006:0021	any	type	any
+00008:0010	[]int8	type	[]int8
+00008:0012	int8	type	int8
+00009:0002	sum	value	func(scale float64, nums ...int8)
+00009:0002	sum(1, 2, 3)	void	()
+00009:0006	1	const 1	float64
+00009:0009	2	const 2	int8
+00009:0012	3	const 3	int8
+00010:0002	sum	value	func(scale float64, nums ...int8)
+00010:0002	sum(1, s...)	void	()
+00010:0006	1	const 1	float64
+00010:0009	s	var	[]int8
+00011:0002	sum	value	func(scale float64, nums ...int8)
+00011:0002	sum(1, nil...)	void	()
+00011:0006	1	const 1	float64
+00011:0009	nil	nil	untyped nil
+00012:0002	show	value	func(values ...any)
+00012:0002	show(4, "five", 6.5, nil)	void	()
+00012:0007	4	const 4	int
+00012:0010	"five"	const "five"	string
+00012:0018	6.5	const 6.5	float64
+00012:0023	nil	nil	untyped nil
+defs
+00002:0009	p	-
+00004:0006	sum	function sum	func(scale float64, nums ...int8)
+00004:0010	scale	variable scale	float64
+00004:0025	nums	variable nums	[]int8
+00006:0006	show	function show	func(values ...any)
+00006:0011	values	variable values	[]any
+00008:0006	f	function f	func(s []int8)
+00008:0008	s	variable s	[]int8
+uses
+00004:0016	float64	type float64	-
+00004:0033	int8	type int8	-
+00006:0021	any	type any	-
+00008:0012	int8	type int8	-
+00009:0002	sum	function sum	00004:0006
+00010:0002	sum	function sum	00004:0006
+00010:0009	s	variable s	00008:0008
+00011:0002	sum	function sum	00004:0006
+00011:0009	nil	nil	-
+00012:0002	show	function show	00006:0006
+00012:0023	nil	nil	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

@@ -1,0 +1,787 @@
+package main 14 names
+Four	type Four	main.Four = invalid type
+Holder	type Holder	main.Holder = struct{v invalid type; n int}
+Summer	type Summer	main.Summer = interface{Sum() float32}
+Tight	type Tight	main.Tight = struct{flag bool; v invalid type}
+comparisons	function comparisons	func(v invalid type, w invalid type, h main.Holder, k main.Holder, m invalid type, a any, b any)
+constraints	function constraints	func(v invalid type, u invalid type)
+elements	function elements	func(v invalid type, p *invalid type, h *main.Holder, m map[int]invalid type, t *main.Tight, i int)
+functions	function functions	func(s []float32, b []byte, d [dynamic]float32, arr *[8]int32)
+get	function get	func() invalid type
+literals	function literals	func(f float32)
+main	function main	func()
+masks	function masks	func(v invalid type, f invalid type, b invalid type)
+methods	function methods	func(v invalid type, b invalid type, f invalid type, d invalid type, w invalid type, p *invalid type, n int, s []int32)
+operators	function operators	func(v invalid type, w invalid type, f invalid type, g invalid type, u invalid type, n int, four main.Four)
+recorded: 190 defs, 253 uses, 264 types, 18 scopes, 0 initializers
+types
+00006:0011	simd.F32x4	type	invalid type
+00008:0013	struct{v simd.F32x4; n int}	type	struct{v invalid type; n int}
+00009:0004	simd.F32x4	type	invalid type
+00010:0004	int	type	int
+00014:0012	struct{flag bool; v simd.F32x4}	type	struct{flag bool; v invalid type}
+00015:0007	bool	type	bool
+00016:0007	simd.F32x4	type	invalid type
+00019:0012	simd.F32x4	type	invalid type
+00019:0032	simd.F32x4	type	invalid type
+00021:0017	float32	type	float32
+00022:0006	simd.F32x4	type	invalid type
+00023:0006	simd.F32x4	type	invalid type
+00023:0017	1	const 1	untyped int
+00023:0020	f	var	float32
+00023:0023	3	const 3	untyped int
+00023:0026	f	var	float32
+00023:0026	f * 2	value	float32
+00023:0030	2	const 2	float32
+00024:0006	simd.F32x4	type	invalid type
+00024:0017	1	const 1	untyped int
+00024:0020	2	const 2	untyped int
+00024:0023	3	const 3	untyped int
+00025:0006	simd.F32x4	type	invalid type
+00025:0017	1	const 1	untyped int
+00025:0020	2	const 2	untyped int
+00025:0023	3	const 3	untyped int
+00025:0026	4	const 4	untyped int
+00025:0029	5	const 5	untyped int
+00026:0006	simd.F32x4	type	invalid type
+00026:0020	1	const 1	untyped int
+00026:0026	2	const 2	untyped int
+00027:0006	simd.I8x16	type	invalid type
+00027:0017	300	const 300	untyped int
+00027:0022	0	const 0	untyped int
+00027:0025	0	const 0	untyped int
+00027:0028	0	const 0	untyped int
+00027:0031	0	const 0	untyped int
+00027:0034	0	const 0	untyped int
+00027:0037	0	const 0	untyped int
+00027:0040	0	const 0	untyped int
+00027:0043	0	const 0	untyped int
+00027:0046	0	const 0	untyped int
+00027:0049	0	const 0	untyped int
+00027:0052	0	const 0	untyped int
+00027:0055	0	const 0	untyped int
+00027:0058	0	const 0	untyped int
+00027:0061	0	const 0	untyped int
+00027:0064	0	const 0	untyped int
+00028:0006	simd.I64x2	type	invalid type
+00028:0017	f	var	float32
+00028:0020	1	const 1	untyped int
+00029:0006	simd.Mask32x4	type	invalid type
+00030:0006	simd.Mask32x4	type	invalid type
+00030:0020	1	const 1	untyped int
+00030:0023	1	const 1	untyped int
+00030:0026	1	const 1	untyped int
+00030:0029	1	const 1	untyped int
+00031:0006	[2]simd.I64x2	type	[2]invalid type
+00031:0006	[2]simd.I64x2{…}	value	[2]invalid type
+00031:0007	2	const 2	untyped int
+00031:0009	simd.I64x2	type	invalid type
+00031:0021	1	const 1	untyped int
+00031:0024	2	const 2	untyped int
+00031:0029	3	const 3	untyped int
+00031:0032	4	const 4	untyped int
+00032:0006	Four	type	main.Four
+00032:0011	1	const 1	untyped int
+00032:0014	2	const 2	untyped int
+00032:0017	3	const 3	untyped int
+00032:0020	4	const 4	untyped int
+00033:0006	simd.F32x5	type	invalid type
+00036:0017	simd.I32x4	type	invalid type
+00036:0031	*simd.I32x4	type	*invalid type
+00036:0032	simd.I32x4	type	invalid type
+00036:0046	*Holder	type	*main.Holder
+00036:0047	Holder	type	main.Holder
+00036:0057	map[int]simd.I32x4	type	map[int]invalid type
+00036:0061	int	type	int
+00036:0065	simd.I32x4	type	invalid type
+00036:0079	*Tight	type	*main.Tight
+00036:0080	Tight	type	main.Tight
+00036:0089	int	type	int
+00037:0004	0	const 0	untyped int
+00037:0011	3	const 3	untyped int
+00037:0018	i	var	int
+00038:0004	i	var	int
+00038:0010	2	const 2	untyped int
+00039:0004	1	const 1	untyped int
+00040:0002	h	var	*main.Holder
+00040:0002	h.v	var	invalid type
+00040:0006	1	const 1	untyped int
+00040:0011	2	const 2	untyped int
+00041:0002	(*p)	var	invalid type
+00041:0003	*p	var	invalid type
+00041:0004	p	var	*invalid type
+00041:0007	1	const 1	untyped int
+00041:0012	2	const 2	untyped int
+00042:0002	t	var	*main.Tight
+00042:0002	t.v	var	invalid type
+00042:0006	1	const 1	untyped int
+00042:0011	2	const 2	untyped int
+00043:0006	m	var	map[int]invalid type
+00043:0006	m[1]	value	invalid type
+00043:0008	1	const 1	int
+00043:0011	2	const 2	untyped int
+00044:0006	get	value	func() invalid type
+00044:0006	get()	value	invalid type
+00044:0012	1	const 1	untyped int
+00045:0008	4	const 4	untyped int
+00046:0008	-1	const -1	untyped int
+00046:0009	1	const 1	untyped int
+00047:0008	"a"	const "a"	untyped string
+00048:0009	1	const 1	untyped int
+00049:0007	get	value	func() invalid type
+00049:0007	get()	value	invalid type
+00049:0013	1	const 1	untyped int
+00050:0002	get	value	func() invalid type
+00050:0002	get()	value	invalid type
+00050:0008	1	const 1	untyped int
+00050:0013	2	const 2	untyped int
+00051:0002	m	var	map[int]invalid type
+00051:0002	m[1]	value	invalid type
+00051:0004	1	const 1	int
+00051:0007	2	const 2	untyped int
+00051:0012	3	const 3	untyped int
+00052:0008	1	const 1	untyped int
+00052:0010	2	const 2	untyped int
+00053:0006	&t.v	value	*invalid type
+00053:0007	t	var	*main.Tight
+00053:0007	t.v	var	invalid type
+00056:0006	len	builtin	invalid type
+00057:0002	println	builtin	invalid type
+00057:0002	println(v)	void	()
+00060:0021	simd.I32x4	type	invalid type
+00060:0038	simd.F32x4	type	invalid type
+00060:0052	simd.U32x4	type	invalid type
+00060:0066	int	type	int
+00060:0076	Four	type	main.Four
+00065:0009	n	var	int
+00065:0012	3	const 3	untyped int
+00065:0021	1	const 1	untyped int
+00067:0008	2	const 2	untyped int
+00068:0002	four	var	main.Four
+00068:0009	four	var	main.Four
+00068:0009	four + four	value	main.Four
+00068:0016	four	var	main.Four
+00069:0006	four	var	main.Four
+00070:0017	four	var	main.Four
+00071:0002	four	var	main.Four
+00071:0009	Four	type	main.Four
+00072:0006	four	var	main.Four
+00082:0010	2	const 2	untyped int
+00083:0006	2	const 2	untyped int
+00084:0007	n	var	int
+00086:0010	nil	nil	untyped nil
+00087:0010	"a"	const "a"	untyped string
+00089:0006	n	var	int
+00090:0011	1	const 1	untyped int
+00091:0011	-1	const -1	untyped int
+00091:0012	1	const 1	untyped int
+00092:0011	1.5	const 1.5	untyped float
+00096:0023	simd.I32x4	type	invalid type
+00096:0040	Holder	type	main.Holder
+00096:0050	simd.Mask32x4	type	invalid type
+00096:0070	any	type	any
+00100:0011	nil	nil	untyped nil
+00101:0006	h	var	main.Holder
+00101:0006	h == k	value	bool
+00101:0011	k	var	main.Holder
+00105:0011	1	const 1	untyped int
+00106:0006	a	var	any
+00106:0006	a == b	value	bool
+00106:0011	b	var	any
+00107:0010	map[simd.I32x4]int	type	map[invalid type]int
+00107:0014	simd.I32x4	type	invalid type
+00107:0025	int	type	int
+00108:0006	set	var	map[invalid type]int
+00113:0020	simd.I32x4	type	invalid type
+00113:0034	simd.U32x4	type	invalid type
+00119:0018	[]float32	type	[]float32
+00119:0020	float32	type	float32
+00119:0031	[]byte	type	[]byte
+00119:0033	byte	type	byte
+00119:0041	[dynamic]float32	type	[dynamic]float32
+00119:0050	float32	type	float32
+00119:0063	*[8]int32	type	*[8]int32
+00119:0064	[8]int32	type	[8]int32
+00119:0065	8	const 8	untyped int
+00119:0067	int32	type	int32
+00120:0022	1	const 1	untyped int
+00121:0021	s	var	[]float32
+00122:0021	d	var	[dynamic]float32
+00122:0021	d[:]	value	[]float32
+00123:0025	arr	var	*[8]int32
+00123:0025	arr[2:]	value	[]int32
+00123:0029	2	const 2	int
+00124:0021	b	var	[]byte
+00126:0021	s	var	[]float32
+00126:0024	4	const 4	untyped int
+00127:0021	s	var	[]float32
+00128:0022	256	const 256	untyped int
+00129:0024	b	var	[]byte
+00132:0027	s	var	[]float32
+00132:0046	s	var	[]float32
+00132:0046	s[4:]	value	[]float32
+00132:0048	4	const 4	int
+00136:0020	1	const 1	untyped int
+00137:0017	s	var	[]float32
+00140:0016	simd.I32x4	type	invalid type
+00140:0030	simd.U8x16	type	invalid type
+00140:0044	simd.F32x4	type	invalid type
+00140:0058	simd.F64x2	type	invalid type
+00140:0072	simd.I16x16	type	invalid type
+00140:0087	*simd.F32x4	type	*invalid type
+00140:0088	simd.F32x4	type	invalid type
+00140:0102	int	type	int
+00140:0109	[]int32	type	[]int32
+00140:0111	int32	type	int32
+00141:0010	s	var	[]int32
+00142:0014	s	var	[]int32
+00142:0014	s[1:]	value	[]int32
+00142:0016	1	const 1	int
+00143:0006	p	var	*invalid type
+00163:0017	n	var	int
+00164:0006	int	type	int
+00165:0016	3	const 3	untyped int
+00165:0019	2	const 2	untyped int
+00165:0022	1	const 1	untyped int
+00165:0025	0	const 0	untyped int
+00166:0016	3	const 3	untyped int
+00166:0019	2	const 2	untyped int
+00166:0022	1	const 1	untyped int
+00167:0016	3	const 3	untyped int
+00167:0019	2	const 2	untyped int
+00167:0022	1	const 1	untyped int
+00167:0025	4	const 4	untyped int
+00168:0016	3	const 3	untyped int
+00168:0019	2	const 2	untyped int
+00168:0022	1	const 1	untyped int
+00168:0025	n	var	int
+00169:0016	3	const 3	untyped int
+00169:0019	2	const 2	untyped int
+00169:0022	1	const 1	untyped int
+00169:0025	-1	const -1	untyped int
+00169:0026	1	const 1	untyped int
+00179:0014	s	var	[]int32
+00182:0014	simd.I32x4	type	invalid type
+00182:0028	simd.F32x4	type	invalid type
+00182:0042	simd.U8x16	type	invalid type
+00186:0011	uint8	type	uint8
+00187:0011	uint16	type	uint16
+00188:0009	bits	var	uint8
+00188:0015	wide	var	uint16
+00189:0041	2	const 2	untyped int
+00194:0015	1	const 1	untyped int
+00194:0018	2	const 2	untyped int
+00197:0008	0	const 0	untyped int
+00201:0013	interface{Sum() float32}	type	interface{Sum() float32}
+00201:0027	func() float32	type	func() float32
+00201:0030	float32	type	float32
+00204:0008	Summer	type	main.Summer
+00204:0017	get	value	func() invalid type
+00204:0017	get()	value	invalid type
+00205:0006	s	var	main.Summer
+defs
+00004:0009	main	-
+00006:0006	Four	type Four	main.Four
+00008:0006	Holder	type Holder	main.Holder
+00009:0002	v	field v	invalid type
+00010:0002	n	field n	int
+00014:0006	Tight	type Tight	main.Tight
+00015:0002	flag	field flag	bool
+00016:0002	v	field v	invalid type
+00019:0006	get	function get	func() invalid type
+00021:0006	literals	function literals	func(f float32)
+00021:0015	f	variable f	float32
+00022:0002	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00030:0002	_	-
+00031:0002	_	-
+00032:0002	_	-
+00033:0002	_	-
+00036:0006	elements	function elements	func(v invalid type, p *invalid type, h *main.Holder, m map[int]invalid type, t *main.Tight, i int)
+00036:0015	v	variable v	invalid type
+00036:0029	p	variable p	*invalid type
+00036:0044	h	variable h	*main.Holder
+00036:0055	m	variable m	map[int]invalid type
+00036:0077	t	variable t	*main.Tight
+00036:0087	i	variable i	int
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00046:0002	_	-
+00047:0002	_	-
+00048:0002	_	-
+00049:0002	_	-
+00052:0002	_	-
+00053:0002	_	-
+00056:0002	_	-
+00060:0006	operators	function operators	func(v invalid type, w invalid type, f invalid type, g invalid type, u invalid type, n int, four main.Four)
+00060:0016	v	variable v	invalid type
+00060:0019	w	variable w	invalid type
+00060:0033	f	variable f	invalid type
+00060:0036	g	variable g	invalid type
+00060:0050	u	variable u	invalid type
+00060:0064	n	variable n	int
+00060:0071	four	variable four	main.Four
+00061:0002	_	-
+00062:0002	_	-
+00063:0002	_	-
+00064:0002	_	-
+00065:0002	_	-
+00069:0002	_	-
+00073:0002	_	-
+00074:0002	_	-
+00076:0002	_	-
+00077:0002	_	-
+00078:0002	_	-
+00079:0002	_	-
+00080:0002	_	-
+00081:0002	_	-
+00082:0002	_	-
+00083:0002	_	-
+00085:0002	_	-
+00086:0002	_	-
+00087:0002	_	-
+00088:0002	_	-
+00089:0002	_	-
+00090:0002	_	-
+00091:0002	_	-
+00092:0002	_	-
+00096:0006	comparisons	function comparisons	func(v invalid type, w invalid type, h main.Holder, k main.Holder, m invalid type, a any, b any)
+00096:0018	v	variable v	invalid type
+00096:0021	w	variable w	invalid type
+00096:0035	h	variable h	main.Holder
+00096:0038	k	variable k	main.Holder
+00096:0048	m	variable m	invalid type
+00096:0065	a	variable a	any
+00096:0068	b	variable b	any
+00097:0002	_	-
+00098:0002	_	-
+00099:0002	_	-
+00100:0002	_	-
+00101:0002	_	-
+00102:0002	_	-
+00103:0002	_	-
+00104:0002	_	-
+00105:0002	_	-
+00106:0002	_	-
+00107:0006	set	variable set	map[invalid type]int
+00108:0002	_	-
+00113:0006	constraints	function constraints	func(v invalid type, u invalid type)
+00113:0018	v	variable v	invalid type
+00113:0032	u	variable u	invalid type
+00114:0002	_	-
+00115:0002	_	-
+00116:0002	_	-
+00119:0006	functions	function functions	func(s []float32, b []byte, d [dynamic]float32, arr *[8]int32)
+00119:0016	s	variable s	[]float32
+00119:0029	b	variable b	[]byte
+00119:0039	d	variable d	[dynamic]float32
+00119:0059	arr	variable arr	*[8]int32
+00120:0002	_	-
+00121:0002	_	-
+00122:0002	_	-
+00123:0002	_	-
+00124:0002	_	-
+00125:0002	_	-
+00126:0002	_	-
+00127:0002	_	-
+00128:0002	_	-
+00129:0002	_	-
+00130:0002	f	variable f	invalid type
+00131:0002	_	-
+00132:0002	lo	variable lo	invalid type
+00132:0006	hi	variable hi	invalid type
+00133:0002	_	-
+00134:0002	_	-
+00135:0002	_	-
+00136:0002	_	-
+00140:0006	methods	function methods	func(v invalid type, b invalid type, f invalid type, d invalid type, w invalid type, p *invalid type, n int, s []int32)
+00140:0014	v	variable v	invalid type
+00140:0028	b	variable b	invalid type
+00140:0042	f	variable f	invalid type
+00140:0056	d	variable d	invalid type
+00140:0070	w	variable w	invalid type
+00140:0085	p	variable p	*invalid type
+00140:0100	n	variable n	int
+00140:0107	s	variable s	[]int32
+00143:0002	_	-
+00144:0002	_	-
+00145:0002	_	-
+00146:0002	_	-
+00147:0002	_	-
+00148:0002	_	-
+00149:0002	_	-
+00150:0002	_	-
+00151:0002	_	-
+00152:0002	_	-
+00153:0002	_	-
+00154:0002	_	-
+00155:0002	_	-
+00156:0002	_	-
+00157:0002	_	-
+00158:0002	_	-
+00159:0002	_	-
+00160:0002	_	-
+00161:0002	_	-
+00162:0002	_	-
+00163:0002	_	-
+00164:0002	_	-
+00165:0002	_	-
+00166:0002	_	-
+00167:0002	_	-
+00168:0002	_	-
+00169:0002	_	-
+00170:0002	_	-
+00171:0002	_	-
+00172:0002	_	-
+00173:0002	_	-
+00174:0002	g	variable g	invalid type
+00175:0002	_	-
+00176:0002	h	variable h	invalid type
+00177:0002	_	-
+00179:0002	_	-
+00182:0006	masks	function masks	func(v invalid type, f invalid type, b invalid type)
+00182:0012	v	variable v	invalid type
+00182:0026	f	variable f	invalid type
+00182:0040	b	variable b	invalid type
+00183:0002	m	variable m	invalid type
+00184:0002	_	-
+00185:0002	_	-
+00186:0006	bits	variable bits	uint8
+00187:0006	wide	variable wide	uint16
+00188:0002	_	-
+00188:0005	_	-
+00191:0002	_	-
+00192:0002	_	-
+00193:0002	_	-
+00194:0002	_	-
+00195:0002	_	-
+00196:0002	_	-
+00197:0002	_	-
+00198:0002	_	-
+00201:0006	Summer	type Summer	main.Summer
+00201:0024	Sum	function Sum	func() float32
+00203:0006	main	function main	func()
+00204:0006	s	variable s	main.Summer
+00205:0002	_	-
+uses
+00010:0004	int	type int	-
+00015:0007	bool	type bool	-
+00021:0017	float32	type float32	-
+00023:0020	f	variable f	00021:0015
+00023:0026	f	variable f	00021:0015
+00028:0017	f	variable f	00021:0015
+00032:0006	Four	type Four	00006:0006
+00036:0047	Holder	type Holder	00008:0006
+00036:0061	int	type int	-
+00036:0080	Tight	type Tight	00014:0006
+00036:0089	int	type int	-
+00037:0002	v	variable v	00036:0015
+00037:0009	v	variable v	00036:0015
+00037:0016	v	variable v	00036:0015
+00037:0018	i	variable i	00036:0087
+00038:0002	v	variable v	00036:0015
+00038:0004	i	variable i	00036:0087
+00039:0002	v	variable v	00036:0015
+00040:0002	h	variable h	00036:0044
+00040:0004	v	field v	00009:0002
+00041:0004	p	variable p	00036:0029
+00042:0002	t	variable t	00036:0077
+00042:0004	v	field v	00016:0002
+00043:0006	m	variable m	00036:0055
+00044:0006	get	function get	00019:0006
+00045:0006	v	variable v	00036:0015
+00046:0006	v	variable v	00036:0015
+00047:0006	v	variable v	00036:0015
+00048:0007	v	variable v	00036:0015
+00049:0007	get	function get	00019:0006
+00050:0002	get	function get	00019:0006
+00051:0002	m	variable m	00036:0055
+00052:0006	v	variable v	00036:0015
+00053:0007	t	variable t	00036:0077
+00053:0009	v	field v	00016:0002
+00054:0012	v	variable v	00036:0015
+00056:0006	len	builtin len	-
+00056:0010	v	variable v	00036:0015
+00057:0002	println	builtin println	-
+00057:0010	v	variable v	00036:0015
+00060:0066	int	type int	-
+00060:0076	Four	type Four	00006:0006
+00061:0006	v	variable v	00060:0016
+00061:0010	w	variable w	00060:0019
+00061:0012	v	variable v	00060:0016
+00061:0016	w	variable w	00060:0019
+00061:0018	v	variable v	00060:0016
+00061:0022	w	variable w	00060:0019
+00061:0026	v	variable v	00060:0016
+00061:0029	w	variable w	00060:0019
+00062:0006	f	variable f	00060:0033
+00062:0008	g	variable g	00060:0036
+00062:0010	f	variable f	00060:0033
+00062:0014	g	variable g	00060:0036
+00062:0018	f	variable f	00060:0033
+00063:0007	v	variable v	00060:0016
+00063:0012	w	variable w	00060:0019
+00064:0007	f	variable f	00060:0033
+00065:0006	v	variable v	00060:0016
+00065:0009	n	variable n	00060:0064
+00065:0016	w	variable w	00060:0019
+00065:0019	u	variable u	00060:0050
+00066:0002	v	variable v	00060:0016
+00066:0007	w	variable w	00060:0019
+00067:0002	v	variable v	00060:0016
+00068:0002	four	variable four	00060:0071
+00068:0009	four	variable four	00060:0071
+00068:0016	four	variable four	00060:0071
+00069:0006	four	variable four	00060:0071
+00070:0002	f	variable f	00060:0033
+00070:0017	four	variable four	00060:0071
+00071:0002	four	variable four	00060:0071
+00071:0009	Four	type Four	00006:0006
+00071:0014	f	variable f	00060:0033
+00072:0002	f	variable f	00060:0033
+00072:0006	four	variable four	00060:0071
+00073:0006	v	variable v	00060:0016
+00073:0010	w	variable w	00060:0019
+00074:0006	v	variable v	00060:0016
+00074:0010	w	variable w	00060:0019
+00075:0002	v	variable v	00060:0016
+00075:0007	w	variable w	00060:0019
+00076:0006	f	variable f	00060:0033
+00076:0010	g	variable g	00060:0036
+00077:0006	f	variable f	00060:0033
+00077:0010	g	variable g	00060:0036
+00078:0007	f	variable f	00060:0033
+00079:0007	v	variable v	00060:0016
+00080:0007	v	variable v	00060:0016
+00081:0006	v	variable v	00060:0016
+00081:0011	w	variable w	00060:0019
+00082:0006	v	variable v	00060:0016
+00083:0010	f	variable f	00060:0033
+00084:0002	v	variable v	00060:0016
+00084:0007	n	variable n	00060:0064
+00085:0006	v	variable v	00060:0016
+00085:0010	u	variable u	00060:0050
+00086:0006	v	variable v	00060:0016
+00086:0010	nil	nil	-
+00087:0006	v	variable v	00060:0016
+00088:0006	v	variable v	00060:0016
+00088:0011	w	variable w	00060:0019
+00089:0006	n	variable n	00060:0064
+00089:0011	w	variable w	00060:0019
+00090:0006	f	variable f	00060:0033
+00091:0006	v	variable v	00060:0016
+00092:0006	v	variable v	00060:0016
+00093:0002	v	variable v	00060:0016
+00096:0040	Holder	type Holder	00008:0006
+00096:0070	any	type any	-
+00097:0006	v	variable v	00096:0018
+00097:0011	w	variable w	00096:0021
+00098:0006	v	variable v	00096:0018
+00098:0010	w	variable w	00096:0021
+00099:0006	v	variable v	00096:0018
+00099:0008	w	variable w	00096:0021
+00099:0013	w	variable w	00096:0021
+00100:0006	v	variable v	00096:0018
+00100:0011	nil	nil	-
+00101:0006	h	variable h	00096:0035
+00101:0011	k	variable k	00096:0038
+00102:0006	m	variable m	00096:0048
+00102:0011	m	variable m	00096:0048
+00103:0006	m	variable m	00096:0048
+00103:0010	m	variable m	00096:0048
+00104:0007	m	variable m	00096:0048
+00105:0006	m	variable m	00096:0048
+00106:0006	a	variable a	00096:0065
+00106:0011	b	variable b	00096:0068
+00107:0025	int	type int	-
+00108:0006	set	variable set	00107:0006
+00109:0005	m	variable m	00096:0048
+00114:0013	v	variable v	00113:0018
+00115:0013	u	variable u	00113:0032
+00116:0012	v	variable v	00113:0018
+00116:0015	v	variable v	00113:0018
+00119:0020	float32	type float32	-
+00119:0033	byte	type byte	-
+00119:0050	float32	type float32	-
+00119:0067	int32	type int32	-
+00121:0021	s	variable s	00119:0016
+00122:0021	d	variable d	00119:0039
+00123:0025	arr	variable arr	00119:0059
+00124:0021	b	variable b	00119:0029
+00126:0021	s	variable s	00119:0016
+00127:0021	s	variable s	00119:0016
+00129:0024	b	variable b	00119:0029
+00131:0006	f	variable f	00130:0002
+00132:0027	s	variable s	00119:0016
+00132:0046	s	variable s	00119:0016
+00133:0016	lo	variable lo	00132:0002
+00133:0020	hi	variable hi	00132:0006
+00134:0016	lo	variable lo	00132:0002
+00134:0020	lo	variable lo	00132:0002
+00135:0026	lo	variable lo	00132:0002
+00135:0030	hi	variable hi	00132:0006
+00135:0045	lo	variable lo	00132:0002
+00135:0049	hi	variable hi	00132:0006
+00136:0016	lo	variable lo	00132:0002
+00137:0017	s	variable s	00119:0016
+00140:0102	int	type int	-
+00140:0111	int32	type int32	-
+00141:0002	v	variable v	00140:0014
+00141:0010	s	variable s	00140:0107
+00142:0002	v	variable v	00140:0014
+00142:0014	s	variable s	00140:0107
+00143:0006	p	variable p	00140:0085
+00143:0016	f	variable f	00140:0042
+00144:0006	v	variable v	00140:0014
+00145:0006	b	variable b	00140:0028
+00146:0006	v	variable v	00140:0014
+00146:0015	v	variable v	00140:0014
+00147:0006	f	variable f	00140:0042
+00147:0015	f	variable f	00140:0042
+00148:0006	v	variable v	00140:0014
+00148:0015	v	variable v	00140:0014
+00149:0006	v	variable v	00140:0014
+00150:0006	w	variable w	00140:0070
+00151:0006	d	variable d	00140:0056
+00152:0006	b	variable b	00140:0028
+00153:0006	f	variable f	00140:0042
+00154:0006	d	variable d	00140:0056
+00154:0015	d	variable d	00140:0056
+00155:0006	d	variable d	00140:0056
+00156:0006	f	variable f	00140:0042
+00157:0006	f	variable f	00140:0042
+00158:0006	f	variable f	00140:0042
+00159:0006	f	variable f	00140:0042
+00160:0006	f	variable f	00140:0042
+00161:0006	f	variable f	00140:0042
+00162:0017	f	variable f	00140:0042
+00163:0017	n	variable n	00140:0100
+00164:0006	int	type int	-
+00164:0010	v	variable v	00140:0014
+00165:0006	v	variable v	00140:0014
+00166:0006	v	variable v	00140:0014
+00167:0006	v	variable v	00140:0014
+00168:0006	v	variable v	00140:0014
+00168:0025	n	variable n	00140:0100
+00169:0006	v	variable v	00140:0014
+00170:0006	v	variable v	00140:0014
+00170:0011	f	variable f	00140:0042
+00171:0006	v	variable v	00140:0014
+00172:0006	v	variable v	00140:0014
+00172:0015	v	variable v	00140:0014
+00172:0018	v	variable v	00140:0014
+00173:0006	v	variable v	00140:0014
+00174:0007	v	variable v	00140:0014
+00175:0006	g	variable g	00174:0002
+00177:0006	h	variable h	00176:0002
+00178:0002	v	variable v	00140:0014
+00179:0006	v	variable v	00140:0014
+00179:0014	s	variable s	00140:0107
+00183:0007	v	variable v	00182:0012
+00183:0012	v	variable v	00182:0012
+00184:0006	m	variable m	00183:0002
+00184:0012	f	variable f	00182:0026
+00184:0017	f	variable f	00182:0026
+00184:0024	m	variable m	00183:0002
+00184:0040	v	variable v	00182:0012
+00184:0043	v	variable v	00182:0012
+00185:0006	m	variable m	00183:0002
+00185:0015	f	variable f	00182:0026
+00185:0018	f	variable f	00182:0026
+00186:0011	uint8	type uint8	-
+00186:0019	m	variable m	00183:0002
+00187:0011	uint16	type uint16	-
+00187:0020	b	variable b	00182:0040
+00187:0025	b	variable b	00182:0040
+00188:0009	bits	variable bits	00186:0006
+00188:0015	wide	variable wide	00187:0006
+00189:0005	m	variable m	00183:0002
+00189:0017	m	variable m	00183:0002
+00189:0028	m	variable m	00183:0002
+00191:0006	m	variable m	00183:0002
+00191:0012	b	variable b	00182:0040
+00191:0017	b	variable b	00182:0040
+00192:0006	m	variable m	00183:0002
+00192:0015	v	variable v	00182:0012
+00192:0018	f	variable f	00182:0026
+00193:0006	m	variable m	00183:0002
+00193:0015	b	variable b	00182:0040
+00193:0018	b	variable b	00182:0040
+00194:0006	m	variable m	00183:0002
+00195:0006	m	variable m	00183:0002
+00196:0006	m	variable m	00183:0002
+00197:0006	m	variable m	00183:0002
+00198:0006	m	variable m	00183:0002
+00198:0012	m	variable m	00183:0002
+00201:0030	float32	type float32	-
+00204:0008	Summer	type Summer	00201:0006
+00204:0017	get	function get	00019:0006
+00205:0006	s	variable s	00204:0006
+selections
+00040:0002	h.v	field	v	*main.Holder	0	[0]	true	-
+00042:0002	t.v	field	v	*main.Tight	1	[1]	true	-
+00053:0007	t.v	field	v	*main.Tight	1	[1]	true	-
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-24.1-vectors.vare:6:11: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:9:4: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:16:7: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:19:12: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:19:32: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:22:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:23:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:24:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:25:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:26:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:27:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:28:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:29:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:30:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:31:9: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:33:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:36:17: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:36:32: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:36:65: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:40:2: invalid operation: cannot index h.v (variable with invalid type)
+testdata/reduced/errors-24.1-vectors.vare:41:2: invalid operation: cannot index (*p) (variable with invalid type)
+testdata/reduced/errors-24.1-vectors.vare:42:2: invalid operation: cannot index t.v (variable with invalid type)
+testdata/reduced/errors-24.1-vectors.vare:43:6: invalid operation: cannot index m[1] (value with invalid type)
+testdata/reduced/errors-24.1-vectors.vare:44:6: invalid operation: cannot index get() (value with invalid type)
+testdata/reduced/errors-24.1-vectors.vare:49:7: invalid operation: cannot index get() (value with invalid type)
+testdata/reduced/errors-24.1-vectors.vare:50:2: invalid operation: cannot index get() (value with invalid type)
+testdata/reduced/errors-24.1-vectors.vare:51:2: invalid operation: cannot index m[1] (value with invalid type)
+testdata/reduced/errors-24.1-vectors.vare:60:21: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:60:38: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:60:52: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:69:11: four.Sum undefined (type Four has no field or method Sum)
+testdata/reduced/errors-24.1-vectors.vare:70:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:96:23: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:96:50: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:107:14: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:113:20: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:113:34: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:114:6: undefined: double
+testdata/reduced/errors-24.1-vectors.vare:115:6: undefined: double
+testdata/reduced/errors-24.1-vectors.vare:116:6: undefined: equal
+testdata/reduced/errors-24.1-vectors.vare:120:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:121:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:122:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:123:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:124:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:125:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:126:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:127:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:128:6: undefined: simd
+testdata/reduced/errors-24.1-vectors.vare:129:6: undefined: simd
+too many errors
+exit 1

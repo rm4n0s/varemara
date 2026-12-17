@@ -1,0 +1,323 @@
+package p 13 names
+Celsius	type Celsius	p.Celsius = float64
+Flag	type Flag	p.Flag = bool
+b	variable b	bool
+c	variable c	p.Celsius
+f	variable f	float64
+f32	variable f32	float32
+fl	variable fl	p.Flag
+i	variable i	int
+i8	variable i8	int8
+j	variable j	int
+s	variable s	string
+t	variable t	string
+u	variable u	uint
+recorded: 62 defs, 78 uses, 112 types, 1 scopes, 48 initializers
+types
+00006:0014	float64	type	float64
+00007:0011	bool	type	bool
+00010:0007	int	type	int
+00011:0007	uint	type	uint
+00012:0007	int8	type	int8
+00013:0007	float64	type	float64
+00014:0007	float32	type	float32
+00015:0007	string	type	string
+00016:0007	bool	type	bool
+00017:0007	Celsius	type	p.Celsius
+00018:0007	Flag	type	p.Flag
+00023:0006	i	var	int
+00023:0010	f	var	float64
+00024:0006	i	var	int
+00024:0010	i8	var	int8
+00025:0006	i	var	int
+00025:0010	u	var	uint
+00026:0006	f	var	float64
+00026:0010	f32	var	float32
+00027:0006	c	var	p.Celsius
+00027:0010	f	var	float64
+00028:0006	b	var	bool
+00028:0011	fl	var	p.Flag
+00029:0006	i	var	int
+00029:0010	s	var	string
+00030:0006	i	var	int
+00030:0010	"a"	const "a"	untyped string
+00031:0006	s	var	string
+00031:0010	1	const 1	untyped int
+00032:0006	b	var	bool
+00032:0011	1	const 1	untyped int
+00033:0006	i	var	int
+00033:0010	b	var	bool
+00034:0006	i	var	int
+00034:0010	nil	nil	untyped nil
+00039:0006	b	var	bool
+00039:0010	b	var	bool
+00040:0006	s	var	string
+00040:0010	t	var	string
+00041:0006	s	var	string
+00041:0010	t	var	string
+00042:0006	f	var	float64
+00042:0010	2	const 2	float64
+00043:0006	f	var	float64
+00043:0010	1	const 1	float64
+00044:0006	c	var	p.Celsius
+00044:0010	c	var	p.Celsius
+00045:0006	f	var	float64
+00045:0010	f	var	float64
+00046:0006	f	var	float64
+00046:0011	f	var	float64
+00047:0006	i	var	int
+00047:0011	j	var	int
+00048:0006	s	var	string
+00048:0011	t	var	string
+00049:0007	s	var	string
+00050:0007	b	var	bool
+00051:0007	i	var	int
+00052:0007	f	var	float64
+00053:0007	s	var	string
+00054:0007	(i < j)	value	untyped bool
+00054:0008	i	var	int
+00054:0008	i < j	value	untyped bool
+00054:0012	j	var	int
+00059:0006	i8	var	int8
+00059:0011	200	const 200	untyped int
+00060:0006	u	var	uint
+00060:0010	-1	const -1	untyped int
+00060:0011	1	const 1	untyped int
+00061:0006	i	var	int
+00061:0010	1.5	const 1.5	untyped float
+00062:0006	1e40	const 1e+40	untyped float
+00062:0013	f32	var	float32
+00063:0006	i	var	int
+00063:0010	(1 << 70)	const 1180591620717411303424	untyped int
+00063:0011	1	const 1	untyped int
+00063:0011	1 << 70	const 1180591620717411303424	untyped int
+00063:0016	70	const 70	untyped int
+00068:0006	s	var	string
+00068:0010	t	var	string
+00069:0006	s	var	string
+00069:0010	"x"	const "x"	string
+00070:0006	"x"	const "x"	string
+00070:0012	s	var	string
+00071:0006	"a"	const "a"	untyped string
+00071:0006	"a" + "b"	const "ab"	string
+00071:0012	"b"	const "b"	untyped string
+00071:0018	s	var	string
+00076:0006	i	var	int
+00076:0010	0	const 0	int
+00077:0006	i	var	int
+00077:0010	0	const 0	int
+00078:0006	u	var	uint
+00078:0010	0.0	const 0	uint
+00079:0006	1	const 1	untyped int
+00079:0010	0	const 0	untyped int
+00080:0006	1.5	const 1.5	untyped float
+00080:0012	0	const 0	untyped float
+00081:0006	i	var	int
+00081:0006	i / (j - j)	value	int
+00081:0010	(j - j)	value	int
+00081:0011	j	var	int
+00081:0011	j - j	value	int
+00081:0015	j	var	int
+00082:0006	f	var	float64
+00082:0006	f / 0	value	float64
+00082:0010	0	const 0	float64
+00087:0006	int	type	int
+00087:0012	1	const 1	untyped int
+00088:0007	len	builtin	invalid type
+00089:0006	i	var	int
+00090:0006	i	var	int
+defs
+00004:0009	p	-
+00006:0006	Celsius	type Celsius	p.Celsius
+00007:0006	Flag	type Flag	p.Flag
+00010:0002	i	variable i	int
+00010:0005	j	variable j	int
+00011:0002	u	variable u	uint
+00012:0002	i8	variable i8	int8
+00013:0002	f	variable f	float64
+00014:0002	f32	variable f32	float32
+00015:0002	s	variable s	string
+00015:0005	t	variable t	string
+00016:0002	b	variable b	bool
+00017:0002	c	variable c	p.Celsius
+00018:0002	fl	variable fl	p.Flag
+00023:0002	_	variable _	invalid type
+00024:0002	_	variable _	invalid type
+00025:0002	_	variable _	invalid type
+00026:0002	_	variable _	invalid type
+00027:0002	_	variable _	invalid type
+00028:0002	_	variable _	invalid type
+00029:0002	_	variable _	invalid type
+00030:0002	_	variable _	invalid type
+00031:0002	_	variable _	invalid type
+00032:0002	_	variable _	invalid type
+00033:0002	_	variable _	invalid type
+00034:0002	_	variable _	invalid type
+00039:0002	_	variable _	invalid type
+00040:0002	_	variable _	invalid type
+00041:0002	_	variable _	invalid type
+00042:0002	_	variable _	invalid type
+00043:0002	_	variable _	invalid type
+00044:0002	_	variable _	invalid type
+00045:0002	_	variable _	invalid type
+00046:0002	_	variable _	invalid type
+00047:0002	_	variable _	invalid type
+00048:0002	_	variable _	invalid type
+00049:0002	_	variable _	invalid type
+00050:0002	_	variable _	invalid type
+00051:0002	_	variable _	invalid type
+00052:0002	_	variable _	invalid type
+00053:0002	_	variable _	invalid type
+00054:0002	_	variable _	invalid type
+00059:0002	_	variable _	invalid type
+00060:0002	_	variable _	invalid type
+00061:0002	_	variable _	invalid type
+00062:0002	_	variable _	invalid type
+00063:0002	_	variable _	invalid type
+00068:0002	_	variable _	invalid type
+00069:0002	_	variable _	invalid type
+00070:0002	_	variable _	invalid type
+00071:0002	_	variable _	invalid type
+00076:0002	_	variable _	invalid type
+00077:0002	_	variable _	invalid type
+00078:0002	_	variable _	invalid type
+00079:0002	_	variable _	invalid type
+00080:0002	_	variable _	invalid type
+00081:0002	_	variable _	int
+00082:0002	_	variable _	float64
+00087:0002	_	variable _	invalid type
+00088:0002	_	variable _	invalid type
+00089:0002	_	variable _	invalid type
+00090:0002	_	variable _	invalid type
+uses
+00006:0014	float64	type float64	-
+00007:0011	bool	type bool	-
+00010:0007	int	type int	-
+00011:0007	uint	type uint	-
+00012:0007	int8	type int8	-
+00013:0007	float64	type float64	-
+00014:0007	float32	type float32	-
+00015:0007	string	type string	-
+00016:0007	bool	type bool	-
+00017:0007	Celsius	type Celsius	00006:0006
+00018:0007	Flag	type Flag	00007:0006
+00023:0006	i	variable i	00010:0002
+00023:0010	f	variable f	00013:0002
+00024:0006	i	variable i	00010:0002
+00024:0010	i8	variable i8	00012:0002
+00025:0006	i	variable i	00010:0002
+00025:0010	u	variable u	00011:0002
+00026:0006	f	variable f	00013:0002
+00026:0010	f32	variable f32	00014:0002
+00027:0006	c	variable c	00017:0002
+00027:0010	f	variable f	00013:0002
+00028:0006	b	variable b	00016:0002
+00028:0011	fl	variable fl	00018:0002
+00029:0006	i	variable i	00010:0002
+00029:0010	s	variable s	00015:0002
+00030:0006	i	variable i	00010:0002
+00031:0006	s	variable s	00015:0002
+00032:0006	b	variable b	00016:0002
+00033:0006	i	variable i	00010:0002
+00033:0010	b	variable b	00016:0002
+00034:0006	i	variable i	00010:0002
+00034:0010	nil	nil	-
+00039:0006	b	variable b	00016:0002
+00039:0010	b	variable b	00016:0002
+00040:0006	s	variable s	00015:0002
+00040:0010	t	variable t	00015:0005
+00041:0006	s	variable s	00015:0002
+00041:0010	t	variable t	00015:0005
+00042:0006	f	variable f	00013:0002
+00043:0006	f	variable f	00013:0002
+00044:0006	c	variable c	00017:0002
+00044:0010	c	variable c	00017:0002
+00045:0006	f	variable f	00013:0002
+00045:0010	f	variable f	00013:0002
+00046:0006	f	variable f	00013:0002
+00046:0011	f	variable f	00013:0002
+00047:0006	i	variable i	00010:0002
+00047:0011	j	variable j	00010:0005
+00048:0006	s	variable s	00015:0002
+00048:0011	t	variable t	00015:0005
+00049:0007	s	variable s	00015:0002
+00050:0007	b	variable b	00016:0002
+00051:0007	i	variable i	00010:0002
+00052:0007	f	variable f	00013:0002
+00053:0007	s	variable s	00015:0002
+00054:0008	i	variable i	00010:0002
+00054:0012	j	variable j	00010:0005
+00059:0006	i8	variable i8	00012:0002
+00060:0006	u	variable u	00011:0002
+00061:0006	i	variable i	00010:0002
+00062:0013	f32	variable f32	00014:0002
+00063:0006	i	variable i	00010:0002
+00068:0006	s	variable s	00015:0002
+00068:0010	t	variable t	00015:0005
+00069:0006	s	variable s	00015:0002
+00070:0012	s	variable s	00015:0002
+00071:0018	s	variable s	00015:0002
+00076:0006	i	variable i	00010:0002
+00077:0006	i	variable i	00010:0002
+00078:0006	u	variable u	00011:0002
+00081:0006	i	variable i	00010:0002
+00081:0011	j	variable j	00010:0005
+00081:0015	j	variable j	00010:0005
+00082:0006	f	variable f	00013:0002
+00087:0006	int	type int	-
+00088:0007	len	builtin len	-
+00089:0006	i	variable i	00010:0002
+00090:0006	i	variable i	00010:0002
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.2-operators.vare:23:6: invalid operation: i + f (mismatched types int and float64)
+../../../testdata/errors/2.2-operators.vare:24:6: invalid operation: i - i8 (mismatched types int and int8)
+../../../testdata/errors/2.2-operators.vare:25:6: invalid operation: i * u (mismatched types int and uint)
+../../../testdata/errors/2.2-operators.vare:26:6: invalid operation: f / f32 (mismatched types float64 and float32)
+../../../testdata/errors/2.2-operators.vare:27:6: invalid operation: c + f (mismatched types Celsius and float64)
+../../../testdata/errors/2.2-operators.vare:28:6: invalid operation: b && fl (mismatched types bool and Flag)
+../../../testdata/errors/2.2-operators.vare:29:6: invalid operation: i + s (mismatched types int and string)
+../../../testdata/errors/2.2-operators.vare:30:6: invalid operation: i + "a" (mismatched types int and untyped string)
+../../../testdata/errors/2.2-operators.vare:31:6: invalid operation: s + 1 (mismatched types string and untyped int)
+../../../testdata/errors/2.2-operators.vare:32:6: invalid operation: b || 1 (mismatched types bool and untyped int)
+../../../testdata/errors/2.2-operators.vare:33:6: invalid operation: i & b (mismatched types int and bool)
+../../../testdata/errors/2.2-operators.vare:34:6: invalid operation: i + nil (mismatched types int and untyped nil)
+../../../testdata/errors/2.2-operators.vare:39:6: invalid operation: operator + not defined on b (variable of type bool)
+../../../testdata/errors/2.2-operators.vare:40:6: invalid operation: operator - not defined on s (variable of type string)
+../../../testdata/errors/2.2-operators.vare:41:6: invalid operation: operator * not defined on s (variable of type string)
+../../../testdata/errors/2.2-operators.vare:42:6: invalid operation: operator % not defined on f (variable of type float64)
+../../../testdata/errors/2.2-operators.vare:43:6: invalid operation: operator & not defined on f (variable of type float64)
+../../../testdata/errors/2.2-operators.vare:44:6: invalid operation: operator | not defined on c (variable of type Celsius)
+../../../testdata/errors/2.2-operators.vare:45:6: invalid operation: operator ^ not defined on f (variable of type float64)
+../../../testdata/errors/2.2-operators.vare:46:6: invalid operation: operator &^ not defined on f (variable of type float64)
+../../../testdata/errors/2.2-operators.vare:47:6: invalid operation: operator && not defined on i (variable of type int)
+../../../testdata/errors/2.2-operators.vare:48:6: invalid operation: operator || not defined on s (variable of type string)
+../../../testdata/errors/2.2-operators.vare:49:7: invalid operation: operator - not defined on s (variable of type string)
+../../../testdata/errors/2.2-operators.vare:50:7: invalid operation: operator + not defined on b (variable of type bool)
+../../../testdata/errors/2.2-operators.vare:51:7: invalid operation: operator ! not defined on i (variable of type int)
+../../../testdata/errors/2.2-operators.vare:52:7: invalid operation: operator ^ not defined on f (variable of type float64)
+../../../testdata/errors/2.2-operators.vare:53:7: invalid operation: operator ! not defined on s (variable of type string)
+../../../testdata/errors/2.2-operators.vare:54:7: invalid operation: operator - not defined on (i < j) (untyped bool value)
+../../../testdata/errors/2.2-operators.vare:59:11: 200 (untyped int constant) overflows int8
+../../../testdata/errors/2.2-operators.vare:60:10: -1 (untyped int constant) overflows uint
+../../../testdata/errors/2.2-operators.vare:61:10: 1.5 (untyped float constant) truncated to int
+../../../testdata/errors/2.2-operators.vare:62:6: 1e40 (untyped float constant 1e+40) overflows float32
+../../../testdata/errors/2.2-operators.vare:63:10: (1 << 70) (untyped int constant 1180591620717411303424) overflows int
+../../../testdata/errors/2.2-operators.vare:68:8: cannot add strings at run time (use strings.Concat)
+../../../testdata/errors/2.2-operators.vare:69:8: cannot add strings at run time (use strings.Concat)
+../../../testdata/errors/2.2-operators.vare:70:10: cannot add strings at run time (use strings.Concat)
+../../../testdata/errors/2.2-operators.vare:71:16: cannot add strings at run time (use strings.Concat)
+../../../testdata/errors/2.2-operators.vare:76:10: invalid operation: division by zero
+../../../testdata/errors/2.2-operators.vare:77:10: invalid operation: division by zero
+../../../testdata/errors/2.2-operators.vare:78:10: invalid operation: division by zero
+../../../testdata/errors/2.2-operators.vare:79:10: invalid operation: division by zero
+../../../testdata/errors/2.2-operators.vare:80:12: invalid operation: division by zero
+../../../testdata/errors/2.2-operators.vare:87:6: int (type) is not an expression
+../../../testdata/errors/2.2-operators.vare:88:7: len (built-in) must be called
+../../../testdata/errors/2.2-operators.vare:89:10: cannot use _ as value
+../../../testdata/errors/2.2-operators.vare:90:10: undefined: k
+exit 1

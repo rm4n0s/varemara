@@ -1,0 +1,18 @@
+package p 1 names
+g	function g	func() cant Bad
+recorded: 3 defs, 1 uses, 1 types, 2 scopes, 0 initializers
+types
+00004:0030	"bad"	const "bad"	string
+defs
+00002:0009	p	-
+00004:0006	g	function g	func() cant Bad
+00004:0015	Bad	tag Bad	tag
+uses
+00004:0026	Bad	tag Bad	00004:0015
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

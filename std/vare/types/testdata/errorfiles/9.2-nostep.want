@@ -1,0 +1,16 @@
+package main 1 names
+main	function main	func()
+recorded: 2 defs, 0 uses, 0 types, 2 scopes, 0 initializers
+types
+defs
+00005:0009	main	-
+00007:0006	main	function main	func()
+uses
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/9.2-nostep.vare:4:1: //vare:nostep is for the packages of the standard library: every function of a program is a step of its routes (SPEC §4.5)
+exit 1

@@ -10,7 +10,6 @@
 package types
 
 import (
-	"sort"
 	"vare/ast"
 	"vare/scanner"
 	"vare/token"
@@ -32,63 +31,6 @@ func (check *Checker) addMethod(obj *Func, fdecl *ast.FuncDecl, sig *Signature) 
 func (check *Checker) receiver(scope *Scope, recv *ast.FieldList) *Var {
 	notPorted("Checker.receiver (method.go, step 42.7)")
 	return nil
-}
-
-// funcBody checks the body of a function with the signature sig (stmt.go, step
-// 42.6). This one does the work for a body without statements, which is the
-// check that the function has no result to return and the check of the
-// variables that it declares (only its parameters), and panics for any other.
-func (check *Checker) funcBody(decl *declInfo, sig *Signature, body *ast.BlockStmt) {
-	if len(trimTrailingEmptyStmts(body.List)) != 0 {
-		notPorted("Checker.funcBody (stmt.go, step 42.6): a body with statements")
-	}
-	if sig.results.Len() > 0 {
-		pos := body.Rbrace
-		if !pos.IsValid() {
-			pos = body.Lbrace
-		}
-		check.errorf(pos, "missing return")
-	}
-	check.usage(sig.scope)
-}
-
-// trimTrailingEmptyStmts returns list without the empty statements at its end
-// (stmt.go).
-func trimTrailingEmptyStmts(list []ast.Stmt) []ast.Stmt {
-	for i := len(list); i > 0; i-- {
-		if _, ok := list[i-1].(*ast.EmptyStmt); !ok {
-			return list[:i]
-		}
-	}
-	return nil
-}
-
-// usage reports the variables of scope and of the scopes inside it that
-// are declared and never used (stmt.go).
-func (check *Checker) usage(scope *Scope) {
-	var unused []*Var
-	unused = collectUnused(scope, unused)
-	sort.Slice(unused, func(i, j int) bool { return unused[i].pos < unused[j].pos })
-	for _, v := range unused {
-		check.errorf(v.pos, "declared and not used: %s", v.name)
-	}
-}
-
-// collectUnused adds to list the variables of s and of the scopes inside it
-// that are not used. (Go's usage has a closure that calls itself.)
-func collectUnused(s *Scope, list []*Var) []*Var {
-	for _, obj := range s.elems {
-		if v, ok := obj.(*Var); ok && !v.used {
-			list = appendTo(list, context.temp, v)
-		}
-	}
-	for _, child := range s.children {
-		// A function literal reports its own variables.
-		if !child.isFunc {
-			list = collectUnused(child, list)
-		}
-	}
-	return list
 }
 
 // fateType and the like are in context.vare; the tags are in tag.vare.
@@ -220,24 +162,9 @@ func declareVectors(pkg *Package) {
 // ----------------------------------------------------------------------------
 // Functions of step 42.6 that other files of step 42.6 call, and of step 42.7.
 
-// Checker.returnedInterface (interface.go, step 42.7).
-func (check *Checker) returnedInterface(x *operand, from, to Type) {
-	notPorted("Checker.returnedInterface (interface.go, step 42.7)")
-}
-
 // Checker.funcAddr (directive.go, step 42.7).
 func (check *Checker) funcAddr(x *operand, e *ast.CallExpr) {
 	notPorted("Checker.funcAddr (directive.go, step 42.7)")
-}
-
-// Checker.typeAssertion (assert.go, step 42.6 part B).
-func (check *Checker) typeAssertion(x *operand, e *ast.TypeAssertExpr) {
-	notPorted("Checker.typeAssertion (assert.go, step 42.6 part B)")
-}
-
-// Checker.funcLit (funclit.go, step 42.6 part B).
-func (check *Checker) funcLit(x *operand, e *ast.FuncLit) {
-	notPorted("Checker.funcLit (funclit.go, step 42.6 part B)")
 }
 
 // Checker.vectorUnary (vector.go, step 42.7).
@@ -319,11 +246,6 @@ func (check *Checker) methodSelector(x *operand, e *ast.SelectorExpr, hit member
 // Checker.vectorSelector (vector.go, step 42.7).
 func (check *Checker) vectorSelector(x *operand, e *ast.SelectorExpr, t Type) {
 	notPorted("Checker.vectorSelector (vector.go, step 42.7)")
-}
-
-// Checker.stmtList (stmt.go, step 42.6 part B).
-func (check *Checker) stmtList(ctxt stmtContext, list []ast.Stmt) {
-	notPorted("Checker.stmtList (stmt.go, step 42.6 part B)")
 }
 
 // resolveMethods makes the signatures of the methods of the package (method.go, step

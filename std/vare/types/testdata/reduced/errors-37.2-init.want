@@ -1,0 +1,76 @@
+package main 3 names
+T	type T	main.T = struct{init int}
+U	type U	main.U = int
+main	function main	func()
+recorded: 16 defs, 12 uses, 19 types, 7 scopes, 0 initializers
+types
+00008:0008	struct{init int}	type	struct{init int}
+00008:0021	int	type	int
+00010:0008	int	type	int
+00015:0010	1	const 1	int
+00016:0002	println	builtin	invalid type
+00016:0002	println(init, T{…}.init)	void	()
+00016:0010	init	var	int
+00016:0016	T	type	main.T
+00016:0016	T{…}	value	main.T
+00016:0016	T{…}.init	value	int
+00016:0024	2	const 2	int
+00017:0002	U	type	main.U
+00017:0002	U(0)	const 0	main.U
+00017:0004	0	const 0	main.U
+00020:0013	int	type	int
+00022:0013	int	type	int
+00022:0026	1	const 1	int
+00037:0002	println	builtin	invalid type
+00037:0002	println(f)	void	()
+defs
+00006:0009	main	-
+00008:0006	T	type T	main.T
+00008:0016	init	field init	int
+00010:0006	U	type U	main.U
+00012:0006	init	function init	func()
+00014:0006	init	function init	func()
+00015:0002	init	variable init	int
+00020:0006	init	function init	func(n int)
+00020:0011	n	variable n	int
+00022:0006	init	function init	func() int
+00024:0006	init	function init	func() cant
+00026:0006	init	function init	-
+00028:0006	init	function init	-
+00031:0006	init	function init	-
+00033:0006	main	function main	func()
+00035:0002	f	variable f	invalid type
+uses
+00008:0021	int	type int	-
+00010:0008	int	type int	-
+00016:0002	println	builtin println	-
+00016:0010	init	variable init	00015:0002
+00016:0016	T	type T	00008:0006
+00016:0018	init	field init	00008:0016
+00016:0027	init	field init	00008:0016
+00017:0002	U	type U	00010:0006
+00020:0013	int	type int	-
+00022:0013	int	type int	-
+00037:0002	println	builtin println	-
+00037:0010	f	variable f	00035:0002
+selections
+00016:0016	T{…}.init	field	init	main.T	0	[0]	false	-
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-37.2-init.vare:17:7: U(0).init undefined (type U has no field or method init)
+testdata/reduced/errors-37.2-init.vare:20:6: func init must have no arguments and no return values
+testdata/reduced/errors-37.2-init.vare:22:6: func init must have no arguments and no return values
+testdata/reduced/errors-37.2-init.vare:24:6: func init cannot have cant: what fails in it is handled in it
+testdata/reduced/errors-37.2-init.vare:26:6: func init must have no type parameters
+testdata/reduced/errors-37.2-init.vare:28:6: func init must have a body
+testdata/reduced/errors-37.2-init.vare:31:6: func init cannot have //vare:export
+testdata/reduced/errors-37.2-init.vare:34:2: undefined: init
+testdata/reduced/errors-37.2-init.vare:35:7: undefined: init
+testdata/reduced/errors-37.2-init.vare:36:8: undefined: init
+testdata/reduced/errors-37.2-init.vare:40:5: cannot declare init - must be func
+testdata/reduced/errors-37.2-init.vare:42:7: cannot declare init - must be func
+testdata/reduced/errors-37.2-init.vare:44:6: cannot declare init - must be func
+exit 1

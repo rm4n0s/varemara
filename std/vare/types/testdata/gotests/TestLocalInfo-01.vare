@@ -1,0 +1,24 @@
+// A program of the Go test TestLocalInfo (internal/types), checked with the golden file next to it.
+package p
+
+func f(a int, b float64) (r int) {
+	x := a + 1
+	var y, z = b * 2, "s"
+	const k = 3
+	type T struct{ n int }
+	if x > k {
+		x := y
+		_ = x
+	}
+	for i := 0; i < x; i++ {
+		r += i
+	}
+	switch w := x * 2; w {
+	case 1:
+		v := z
+		_ = v
+	}
+	var t T
+	_ = t
+	return
+}

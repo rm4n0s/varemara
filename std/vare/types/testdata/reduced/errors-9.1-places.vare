@@ -1,0 +1,12 @@
+// What the checker of this step can check of testdata/errors/9.1-places.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker refuses of places (step 9.1, SPEC §8.4): here takes
+// at most an allocator, resume takes a place, and a place is a value
+// that is kept, compared and freed, and nothing else.
+package main
+
+type Mark place
+
+func main() {
+	places(mem.Heap(), 1, "s")
+}

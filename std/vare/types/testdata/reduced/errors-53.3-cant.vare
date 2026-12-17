@@ -1,0 +1,28 @@
+// What the checker of this step can check of testdata/errors/53.3-cant.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// The other direction of SPEC §6 stays a mistake, and so does everything
+// that a method that cannot fail is not.
+package main
+
+type Sink interface {
+	Write(p []byte) int cant
+}
+
+type Quiet interface {
+	Write(p []byte) int
+}
+
+type Buffer struct{}
+
+type File struct{}
+
+type Short struct{}
+
+func plain(p []byte) int { return len(p) }
+
+func main() {
+	var b Buffer
+	_ = count(nil)
+	_ = generic(&b, nil)
+	silent(&b, nil)
+}

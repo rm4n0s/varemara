@@ -18,6 +18,185 @@ sl	variable sl	func() []int
 str	variable str	string
 u8	variable u8	uint8
 recorded: 38 defs, 37 uses, 96 types, 3 scopes, 17 initializers
+types
+00005:0012	struct{X, Y int}	type	struct{X int; Y int}
+00005:0025	int	type	int
+00007:0015	3	const 3	untyped int
+00009:0009	func() [3]int	type	func() [3]int
+00009:0016	[3]int	type	[3]int
+00009:0017	3	const 3	untyped int
+00009:0019	int	type	int
+00010:0008	func() []int	type	func() []int
+00010:0015	[]int	type	[]int
+00010:0017	int	type	int
+00013:0006	[3]int	type	[3]int
+00013:0007	3	const 3	untyped int
+00013:0009	int	type	int
+00014:0006	[5]int	type	[5]int
+00014:0007	5	const 5	untyped int
+00014:0009	int	type	int
+00015:0006	[]int	type	[]int
+00015:0008	int	type	int
+00016:0006	*[3]int	type	*[3]int
+00016:0007	[3]int	type	[3]int
+00016:0008	3	const 3	untyped int
+00016:0010	int	type	int
+00017:0006	*[5]int	type	*[5]int
+00017:0007	[5]int	type	[5]int
+00017:0008	5	const 5	untyped int
+00017:0010	int	type	int
+00018:0006	int	type	int
+00019:0006	float64	type	float64
+00020:0006	string	type	string
+00021:0006	Point	type	p.Point
+00022:0006	*[]int	type	*[]int
+00022:0007	[]int	type	[]int
+00022:0009	int	type	int
+00023:0006	uint8	type	uint8
+00024:0006	int64	type	int64
+00025:0006	[dynamic]int	type	[dynamic]int
+00025:0015	int	type	int
+00026:0006	map[string]int	type	map[string]int
+00026:0010	string	type	string
+00026:0017	int	type	int
+00031:0015	a	var	[3]int
+00031:0015	a[1:6]	value	[]int
+00031:0017	1	const 1	int
+00031:0019	6	const 6	int
+00032:0015	a5	var	[5]int
+00032:0015	a5[3:2]	value	[]int
+00032:0018	3	const 3	int
+00032:0020	2	const 2	int
+00033:0015	s	var	[]int
+00033:0015	s[3:2]	value	[]int
+00033:0017	3	const 3	int
+00033:0019	2	const 2	int
+00034:0015	a5	var	[5]int
+00034:0015	a5[1:3:2]	value	[]int
+00034:0018	1	const 1	int
+00034:0020	3	const 3	int
+00034:0022	2	const 2	int
+00035:0015	a5	var	[5]int
+00035:0015	a5[4:2:5]	value	[]int
+00035:0018	4	const 4	int
+00035:0020	2	const 2	int
+00035:0022	5	const 5	int
+00036:0015	a5	var	[5]int
+00036:0015	a5[-1:]	value	[]int
+00036:0018	-1	const -1	int
+00036:0019	1	const 1	untyped int
+00037:0015	a5	var	[5]int
+00037:0015	a5[:f]	value	[]int
+00037:0019	f	var	float64
+00038:0015	a5	var	[5]int
+00038:0015	a5[:"x"]	value	[]int
+00038:0019	"x"	const "x"	untyped string
+00039:0015	pa5	var	*[5]int
+00039:0015	pa5[2:9]	value	[]int
+00039:0019	2	const 2	int
+00039:0021	9	const 9	int
+00040:0015	i	var	int
+00040:0017	1	const 1	untyped int
+00041:0015	p	var	p.Point
+00042:0015	nil	nil	untyped nil
+00043:0015	arr	var	func() [3]int
+00043:0015	arr()	value	[3]int
+00044:0015	[3]int	type	[3]int
+00044:0015	[3]int{…}	value	[3]int
+00044:0016	3	const 3	untyped int
+00044:0018	int	type	int
+00045:0015	str	var	string
+00045:0019	1	const 1	untyped int
+00045:0021	2	const 2	untyped int
+00045:0023	3	const 3	untyped int
+00046:0015	m	var	map[string]int
+00046:0017	1	const 1	untyped int
+00047:0004	[]string	type	[]string
+00047:0006	string	type	string
+00047:0015	a5	var	[5]int
+00047:0015	a5[:]	value	[]int
+defs
+00003:0009	p	-
+00005:0006	Point	type Point	p.Point
+00005:0020	X	field X	int
+00005:0023	Y	field Y	int
+00007:0007	limit	constant limit	untyped int
+00009:0005	arr	variable arr	func() [3]int
+00010:0005	sl	variable sl	func() []int
+00013:0002	a	variable a	[3]int
+00014:0002	a5	variable a5	[5]int
+00015:0002	s	variable s	[]int
+00016:0002	pa	variable pa	*[3]int
+00017:0002	pa5	variable pa5	*[5]int
+00018:0002	i	variable i	int
+00019:0002	f	variable f	float64
+00020:0002	str	variable str	string
+00021:0002	p	variable p	p.Point
+00022:0002	ps	variable ps	*[]int
+00023:0002	u8	variable u8	uint8
+00024:0002	i64	variable i64	int64
+00025:0002	d	variable d	[dynamic]int
+00026:0002	m	variable m	map[string]int
+00031:0002	_	variable _	[]int
+00032:0002	_	variable _	[]int
+00033:0002	_	variable _	[]int
+00034:0002	_	variable _	[]int
+00035:0002	_	variable _	[]int
+00036:0002	_	variable _	[]int
+00037:0002	_	variable _	[]int
+00038:0002	_	variable _	[]int
+00039:0002	_	variable _	[]int
+00040:0002	_	variable _	invalid type
+00041:0002	_	variable _	invalid type
+00042:0002	_	variable _	invalid type
+00043:0002	_	variable _	invalid type
+00044:0002	_	variable _	invalid type
+00045:0002	_	variable _	invalid type
+00046:0002	_	variable _	invalid type
+00047:0002	_	variable _	[]string
+uses
+00005:0025	int	type int	-
+00009:0019	int	type int	-
+00010:0017	int	type int	-
+00013:0009	int	type int	-
+00014:0009	int	type int	-
+00015:0008	int	type int	-
+00016:0010	int	type int	-
+00017:0010	int	type int	-
+00018:0006	int	type int	-
+00019:0006	float64	type float64	-
+00020:0006	string	type string	-
+00021:0006	Point	type Point	00005:0006
+00022:0009	int	type int	-
+00023:0006	uint8	type uint8	-
+00024:0006	int64	type int64	-
+00025:0015	int	type int	-
+00026:0010	string	type string	-
+00026:0017	int	type int	-
+00031:0015	a	variable a	00013:0002
+00032:0015	a5	variable a5	00014:0002
+00033:0015	s	variable s	00015:0002
+00034:0015	a5	variable a5	00014:0002
+00035:0015	a5	variable a5	00014:0002
+00036:0015	a5	variable a5	00014:0002
+00037:0015	a5	variable a5	00014:0002
+00037:0019	f	variable f	00019:0002
+00038:0015	a5	variable a5	00014:0002
+00039:0015	pa5	variable pa5	00017:0002
+00040:0015	i	variable i	00018:0002
+00041:0015	p	variable p	00021:0002
+00042:0015	nil	nil	-
+00043:0015	arr	variable arr	00009:0005
+00044:0018	int	type int	-
+00045:0015	str	variable str	00020:0002
+00046:0015	m	variable m	00026:0002
+00047:0006	string	type string	-
+00047:0015	a5	variable a5	00014:0002
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/slice-bad.vare:31:19: invalid argument: index 6 out of bounds [0:4]
 testdata/decls/slice-bad.vare:32:20: invalid slice indices: 2 < 3

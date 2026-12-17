@@ -1,0 +1,218 @@
+package p 19 names
+a	variable a	int64
+b	variable b	bool
+c	variable c	uint8
+d	variable d	int
+f	variable f	float64
+g	variable g	float64
+h	variable h	float64
+i	variable i	int
+i8	variable i8	int8
+k	variable k	float64
+l	variable l	float64
+n	variable n	uint
+neg	variable neg	int
+o	variable o	int8
+q	variable q	uint
+r	variable r	string
+s	variable s	string
+u	variable u	uint
+w	variable w	int64
+recorded: 36 defs, 46 uses, 87 types, 1 scopes, 29 initializers
+types
+00005:0006	int	type	int
+00006:0006	int8	type	int8
+00007:0006	uint	type	uint
+00008:0006	float64	type	float64
+00009:0006	string	type	string
+00010:0006	bool	type	bool
+00011:0006	uint	type	uint
+00011:0013	3	const 3	uint
+00012:0006	int	type	int
+00012:0013	-1	const -1	int
+00012:0014	1	const 1	untyped int
+00016:0006	f	var	float64
+00016:0011	1	const 1	untyped int
+00017:0006	s	var	string
+00017:0011	1	const 1	untyped int
+00018:0006	b	var	bool
+00018:0011	n	var	uint
+00019:0006	1.5	const 1.5	untyped float
+00019:0013	n	var	uint
+00020:0006	"a"	const "a"	untyped string
+00020:0013	n	var	uint
+00021:0006	i	var	int
+00021:0011	f	var	float64
+00022:0006	i	var	int
+00022:0011	s	var	string
+00023:0006	i	var	int
+00023:0011	1.5	const 1.5	untyped float
+00024:0006	i	var	int
+00024:0011	-1	const -1	untyped int
+00024:0012	1	const 1	untyped int
+00025:0006	i	var	int
+00025:0011	"a"	const "a"	untyped string
+00026:0006	1	const 1	untyped int
+00026:0011	2000	const 2000	untyped int
+00027:0006	i8	var	int8
+00027:0006	i8 << 8	value	int8
+00027:0012	8	const 8	uint
+00028:0006	i	var	int
+00028:0006	i << neg	value	int
+00028:0011	neg	var	int
+00029:0006	i	var	int
+00029:0006	i << 2.0	value	int
+00029:0011	2.0	const 2	uint
+00030:0006	2.0	const 2	untyped float
+00030:0006	2.0 << 3	const 16	int
+00030:0013	3	const 3	untyped int
+00031:0006	2.0 << n	value	float64
+00031:0013	n	var	uint
+00037:0004	int64	type	int64
+00037:0014	1	const 1	int64
+00037:0014	1 << n	value	int64
+00037:0019	n	var	uint
+00038:0004	uint8	type	uint8
+00038:0014	1	const 1	uint8
+00038:0014	1 << n	value	uint8
+00038:0019	n	var	uint
+00039:0014	1	const 1	int
+00039:0014	1 << n	value	int
+00039:0019	n	var	uint
+00040:0004	float64	type	float64
+00040:0014	1 << n	value	float64
+00040:0019	n	var	uint
+00041:0014	1.0 << n	value	float64
+00041:0021	n	var	uint
+00042:0004	int64	type	int64
+00042:0014	1.0	const 1	int64
+00042:0014	1.0 << n	value	int64
+00042:0021	n	var	uint
+00043:0004	float64	type	float64
+00043:0014	1.0 << n	value	float64
+00043:0021	n	var	uint
+00044:0014	f	var	float64
+00044:0014	f + 1 << n	value	float64
+00044:0018	1 << n	value	float64
+00044:0021	n	var	uint
+00045:0004	int8	type	int8
+00045:0014	1000 << n	value	int8
+00045:0022	n	var	uint
+00046:0014	u	var	uint
+00046:0014	u + 1 << n	value	uint
+00046:0018	1	const 1	uint
+00046:0018	1 << n	value	uint
+00046:0021	n	var	uint
+00047:0004	string	type	string
+00047:0014	1	const 1	untyped int
+00047:0014	1 << n	value	untyped int
+00047:0019	n	var	uint
+defs
+00002:0009	p	-
+00005:0002	i	variable i	int
+00006:0002	i8	variable i8	int8
+00007:0002	u	variable u	uint
+00008:0002	f	variable f	float64
+00009:0002	s	variable s	string
+00010:0002	b	variable b	bool
+00011:0002	n	variable n	uint
+00012:0002	neg	variable neg	int
+00016:0002	_	variable _	invalid type
+00017:0002	_	variable _	invalid type
+00018:0002	_	variable _	invalid type
+00019:0002	_	variable _	invalid type
+00020:0002	_	variable _	invalid type
+00021:0002	_	variable _	invalid type
+00022:0002	_	variable _	invalid type
+00023:0002	_	variable _	invalid type
+00024:0002	_	variable _	invalid type
+00025:0002	_	variable _	invalid type
+00026:0002	_	variable _	invalid type
+00027:0002	_	variable _	int8
+00028:0002	_	variable _	int
+00029:0002	_	variable _	int
+00030:0002	_	variable _	int
+00031:0002	_	variable _	float64
+00037:0002	a	variable a	int64
+00038:0002	c	variable c	uint8
+00039:0002	d	variable d	int
+00040:0002	g	variable g	float64
+00041:0002	h	variable h	float64
+00042:0002	w	variable w	int64
+00043:0002	k	variable k	float64
+00044:0002	l	variable l	float64
+00045:0002	o	variable o	int8
+00046:0002	q	variable q	uint
+00047:0002	r	variable r	string
+uses
+00005:0006	int	type int	-
+00006:0006	int8	type int8	-
+00007:0006	uint	type uint	-
+00008:0006	float64	type float64	-
+00009:0006	string	type string	-
+00010:0006	bool	type bool	-
+00011:0006	uint	type uint	-
+00012:0006	int	type int	-
+00016:0006	f	variable f	00008:0002
+00017:0006	s	variable s	00009:0002
+00018:0006	b	variable b	00010:0002
+00018:0011	n	variable n	00011:0002
+00019:0013	n	variable n	00011:0002
+00020:0013	n	variable n	00011:0002
+00021:0006	i	variable i	00005:0002
+00021:0011	f	variable f	00008:0002
+00022:0006	i	variable i	00005:0002
+00022:0011	s	variable s	00009:0002
+00023:0006	i	variable i	00005:0002
+00024:0006	i	variable i	00005:0002
+00025:0006	i	variable i	00005:0002
+00027:0006	i8	variable i8	00006:0002
+00028:0006	i	variable i	00005:0002
+00028:0011	neg	variable neg	00012:0002
+00029:0006	i	variable i	00005:0002
+00031:0013	n	variable n	00011:0002
+00037:0004	int64	type int64	-
+00037:0019	n	variable n	00011:0002
+00038:0004	uint8	type uint8	-
+00038:0019	n	variable n	00011:0002
+00039:0019	n	variable n	00011:0002
+00040:0004	float64	type float64	-
+00040:0019	n	variable n	00011:0002
+00041:0021	n	variable n	00011:0002
+00042:0004	int64	type int64	-
+00042:0021	n	variable n	00011:0002
+00043:0004	float64	type float64	-
+00043:0021	n	variable n	00011:0002
+00044:0014	f	variable f	00008:0002
+00044:0021	n	variable n	00011:0002
+00045:0004	int8	type int8	-
+00045:0022	n	variable n	00011:0002
+00046:0014	u	variable u	00007:0002
+00046:0021	n	variable n	00011:0002
+00047:0004	string	type string	-
+00047:0019	n	variable n	00011:0002
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.2-shifts.vare:16:6: invalid operation: shifted operand f (variable of type float64) must be integer
+../../../testdata/errors/2.2-shifts.vare:17:6: invalid operation: shifted operand s (variable of type string) must be integer
+../../../testdata/errors/2.2-shifts.vare:18:6: invalid operation: shifted operand b (variable of type bool) must be integer
+../../../testdata/errors/2.2-shifts.vare:19:6: invalid operation: shifted operand 1.5 (untyped float constant) must be integer
+../../../testdata/errors/2.2-shifts.vare:20:6: invalid operation: shifted operand "a" (untyped string constant) must be integer
+../../../testdata/errors/2.2-shifts.vare:21:11: invalid operation: shift count f (variable of type float64) must be integer
+../../../testdata/errors/2.2-shifts.vare:22:11: invalid operation: shift count s (variable of type string) must be integer
+../../../testdata/errors/2.2-shifts.vare:23:11: 1.5 (untyped float constant) truncated to uint
+../../../testdata/errors/2.2-shifts.vare:24:11: invalid operation: negative shift count -1 (untyped int constant)
+../../../testdata/errors/2.2-shifts.vare:25:11: cannot convert "a" (untyped string constant) to type uint
+../../../testdata/errors/2.2-shifts.vare:26:11: invalid operation: invalid shift count 2000 (untyped int constant)
+../../../testdata/errors/2.2-shifts.vare:31:6: invalid operation: shifted operand 2.0 (type float64) must be integer
+../../../testdata/errors/2.2-shifts.vare:40:14: invalid operation: shifted operand 1 (type float64) must be integer
+../../../testdata/errors/2.2-shifts.vare:41:14: invalid operation: shifted operand 1.0 (type float64) must be integer
+../../../testdata/errors/2.2-shifts.vare:43:14: invalid operation: shifted operand 1.0 (type float64) must be integer
+../../../testdata/errors/2.2-shifts.vare:44:18: invalid operation: shifted operand 1 (type float64) must be integer
+../../../testdata/errors/2.2-shifts.vare:45:14: 1000 (untyped int constant) overflows int8
+../../../testdata/errors/2.2-shifts.vare:47:14: cannot use 1 << n (untyped int value) as string value in variable declaration
+exit 1

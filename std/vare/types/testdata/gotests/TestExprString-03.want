@@ -1,0 +1,19 @@
+package p 1 names
+x	variable x	invalid type
+recorded: 2 defs, 1 uses, 1 types, 1 scopes, 1 initializers
+types
+00004:0012	T	type	invalid type
+defs
+00002:0009	p	-
+00004:0005	x	variable x	invalid type
+uses
+00004:0009	x	variable x	00004:0005
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestExprString-03.vare:4:5: initialization cycle: x refers to itself
+testdata/gotests/TestExprString-03.vare:4:12: undefined: T
+exit 1

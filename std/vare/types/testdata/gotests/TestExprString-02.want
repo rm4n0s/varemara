@@ -1,0 +1,25 @@
+package p 1 names
+x	variable x	func(a int) int
+recorded: 3 defs, 3 uses, 5 types, 2 scopes, 1 initializers
+types
+00004:0009	(func(a int) int literal)	value	func(a int) int
+00004:0009	func(a int) int	type	func(a int) int
+00004:0016	int	type	int
+00004:0021	int	type	int
+00004:0034	a	var	int
+defs
+00002:0009	p	-
+00004:0005	x	variable x	func(a int) int
+00004:0014	a	variable a	int
+uses
+00004:0016	int	type int	-
+00004:0021	int	type int	-
+00004:0034	a	variable a	00004:0014
+selections
+routes
+slicelits
+implicits
+captures
+00004:0009	
+---
+exit 0

@@ -1,0 +1,63 @@
+package p 6 names
+f	function f	func(m map[route]int)
+holder	type holder	p.holder = struct{r route}
+register	function register	func() grows Registered
+result	function result	func() route
+results	function results	func() (int, route)
+take	function take	func(r route)
+recorded: 13 defs, 11 uses, 18 types, 7 scopes, 0 initializers
+types
+00004:0045	1	const 1	int
+00006:0055	2	const 2	int
+00008:0013	struct{r route}	type	struct{r route}
+00008:0023	route	type	route
+00010:0013	route	type	route
+00012:0015	route	type	route
+00012:0030	init.Started	const "init.Started"	route
+00014:0017	int	type	int
+00014:0022	route	type	route
+00014:0038	1	const 1	int
+00014:0041	init.Started	const "init.Started"	route
+00015:0010	map[route]int	type	map[route]int
+00015:0014	route	type	route
+00015:0020	int	type	int
+00015:0031	delete	builtin	invalid type
+00015:0031	delete(m, init.Started)	void	()
+00015:0038	m	var	map[route]int
+00015:0041	init.Started	const "init.Started"	route
+defs
+00002:0009	p	-
+00004:0006	init	function init	func() grows Started
+00004:0019	Started	tag Started	tag
+00006:0006	register	function register	func() grows Registered
+00006:0023	Registered	tag Registered	tag
+00008:0006	holder	type holder	p.holder
+00008:0021	r	field r	route
+00010:0006	take	function take	func(r route)
+00010:0011	r	variable r	route
+00012:0006	result	function result	func() route
+00014:0006	results	function results	func() (int, route)
+00015:0006	f	function f	func(m map[route]int)
+00015:0008	m	variable m	map[route]int
+uses
+00004:0034	Started	tag Started	00004:0019
+00006:0041	Registered	tag Registered	00006:0023
+00008:0023	route	type route	-
+00010:0013	route	type route	-
+00012:0015	route	type route	-
+00014:0017	int	type int	-
+00014:0022	route	type route	-
+00015:0014	route	type route	-
+00015:0020	int	type int	-
+00015:0031	delete	builtin delete	-
+00015:0038	m	variable m	00015:0008
+selections
+routes
+00012:0030	init.Started	init.Started
+00014:0041	init.Started	init.Started
+00015:0041	init.Started	init.Started
+slicelits
+implicits
+captures
+---
+exit 0

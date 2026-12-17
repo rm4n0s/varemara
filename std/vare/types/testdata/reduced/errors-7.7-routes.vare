@@ -1,0 +1,84 @@
+// What the checker of this step can check of testdata/errors/7.7-routes.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// A route that the program can never take is a mistake (step 7.7, SPEC
+// §8.6): every step of a route literal must be able to stand directly
+// below the one before it. The file has no other mistake: the calls of a
+// program are looked at when the checker has accepted it.
+package main
+
+func f1() cant AccountIsEmpty {
+	fail AccountIsEmpty("account is empty")
+}
+
+func f2() cant { try f1() }
+
+func f3() cant { try f1() }
+
+func f4(n int) cant {
+	if n == 0 {
+		try f2()
+	}
+	try f3()
+}
+
+func alone() cant Lonely {
+	fail Lonely("nobody calls it, and it calls nobody")
+}
+
+type Door struct{ locked bool }
+
+type Opener interface {
+	Open() cant
+}
+
+func apply(f func() cant) cant {
+	try f()
+}
+
+func through() cant {
+	try apply(f2)
+}
+
+func literal() cant {
+	inner := func() cant Inner { fail Inner("in a literal") }
+	try inner()
+}
+
+func routes(err error) bool {
+	// Routes that the program can take.
+	ok := err.HasRoute(f4->f2->f1.AccountIsEmpty) ||
+		err.HasRoute(f4->f3->f1) ||
+		err.HasRoute(main->f4) ||
+		err.HasRoute(enter->Door.Open.Locked) ||
+		err.HasRoute(through->apply->f2->f1) ||
+		err.HasRoute(through->f2) ||
+		err.HasRoute(literal->literal.func1.Inner)
+
+	// And routes that it cannot.
+	return ok ||
+		err.HasRoute(f4->f1.AccountIsEmpty) || // ERROR "route: f4 never calls f1"
+		err.HasRoute(f1->f2) || // ERROR "route: f1 never calls f2"
+		err.HasRoute(f2->f4->f2) || // ERROR "route: f2 never calls f4"
+		err.HasRoute(f4->alone.Lonely) || // ERROR "route: f4 never calls alone"
+		err.HasRoute(alone->f1) || // ERROR "route: alone never calls f1"
+		err.HasRoute(enter->Door.Close) || // ERROR "route: enter never calls Door.Close"
+		err.HasRoute(apply->f3) || // ERROR "route: apply never calls f3"
+		err.HasRoute(apply->alone) || // ERROR "route: apply never calls alone"
+		err.HasRoute(literal->literal.func2) || // ERROR "route: the program has no function literal.func2"
+		err.HasRoute(literal->literal.func1.Gone) || // ERROR "route: literal.func1 has no tag Gone: its cant list has Inner"
+		err.HasRoute(f4->f2.func1) || // ERROR "route: the program has no function f2.func1"
+		err.HasRoute(f4->f2->f2->f1) || // ERROR "route: f2 never calls f2"
+		err.HasRoute(main->write) || // ERROR "route: write never stands in a route: a function of C or of assembly is no step"
+		err.HasRoute(Door.Open->Door.Close) // ERROR "route: Door.Open never calls Door.Close"
+}
+
+func main() {
+	err := f4(0)
+	_ = routes(err)
+	d := &Door{}
+	_ = enter(d)
+	d.Close()
+	_ = through()
+	_ = literal()
+	write(1)
+}

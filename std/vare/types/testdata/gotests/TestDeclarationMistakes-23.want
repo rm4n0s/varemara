@@ -1,0 +1,26 @@
+package p 1 names
+g	function g	func(v any) error
+recorded: 3 defs, 4 uses, 5 types, 2 scopes, 0 initializers
+types
+00004:0010	any	type	any
+00004:0015	error	type	error
+00004:0030	v	var	any
+00004:0030	v.(error)	value	error
+00004:0033	error	type	error
+defs
+00002:0009	p	-
+00004:0006	g	function g	func(v any) error
+00004:0008	v	variable v	any
+uses
+00004:0010	any	type any	-
+00004:0015	error	type error	-
+00004:0030	v	variable v	00004:0008
+00004:0033	error	type error	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-23.vare:4:30: cannot return v.(error): the interface still holds the error (use v.(error).Clone())
+exit 1

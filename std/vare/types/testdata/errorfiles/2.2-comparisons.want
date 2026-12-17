@@ -1,0 +1,254 @@
+package p 15 names
+Celsius	type Celsius	p.Celsius = float64
+b	variable b	bool
+c	variable c	p.Celsius
+e	variable e	error
+f	variable f	float64
+fn	variable fn	func()
+i	variable i	int
+j	variable j	int
+m	variable m	string
+n	variable n	int
+p	variable p	*int
+q	variable q	*int
+s	variable s	string
+sl	variable sl	[]int
+u	variable u	uint
+recorded: 43 defs, 66 uses, 96 types, 2 scopes, 29 initializers
+types
+00005:0014	float64	type	float64
+00008:0007	int	type	int
+00009:0007	uint	type	uint
+00010:0007	float64	type	float64
+00011:0007	string	type	string
+00012:0007	bool	type	bool
+00013:0007	Celsius	type	p.Celsius
+00014:0007	*int	type	*int
+00014:0008	int	type	int
+00015:0007	func()	type	func()
+00016:0007	[]int	type	[]int
+00016:0009	int	type	int
+00017:0007	error	type	error
+00021:0006	i	var	int
+00021:0011	f	var	float64
+00022:0006	i	var	int
+00022:0011	u	var	uint
+00023:0006	c	var	p.Celsius
+00023:0010	f	var	float64
+00024:0006	i	var	int
+00024:0011	s	var	string
+00025:0006	i	var	int
+00025:0011	"a"	const "a"	untyped string
+00026:0006	s	var	string
+00026:0010	1	const 1	untyped int
+00027:0006	b	var	bool
+00027:0011	1	const 1	untyped int
+00028:0006	i	var	int
+00028:0011	nil	nil	untyped nil
+00029:0006	nil	nil	untyped nil
+00029:0013	s	var	string
+00030:0006	i	var	int
+00030:0011	1.5	const 1.5	untyped float
+00031:0006	u	var	uint
+00031:0011	-1	const -1	untyped int
+00031:0012	1	const 1	untyped int
+00032:0006	b	var	bool
+00032:0010	b	var	bool
+00033:0006	b	var	bool
+00033:0011	true	const true	bool
+00034:0006	p	var	*int
+00034:0010	q	var	*int
+00035:0006	fn	var	func()
+00035:0012	fn	var	func()
+00036:0006	sl	var	[]int
+00036:0012	sl	var	[]int
+00037:0006	sl	var	[]int
+00037:0006	sl != nil	value	bool
+00037:0012	nil	nil	untyped nil
+00038:0006	fn	var	func()
+00038:0006	fn == nil	value	bool
+00038:0012	nil	nil	untyped nil
+00039:0006	nil	nil	untyped nil
+00039:0006	nil != p	value	bool
+00039:0013	p	var	*int
+00040:0006	e	var	error
+00040:0006	e == nil	value	bool
+00040:0011	nil	nil	untyped nil
+00041:0006	e	var	error
+00041:0011	e	var	error
+00042:0006	nil	nil	untyped nil
+00042:0013	nil	nil	untyped nil
+00043:0006	p	var	*int
+00043:0006	p == q	value	bool
+00043:0011	q	var	*int
+00044:0006	i	var	int
+00044:0006	i < j	value	bool
+00044:0006	i < j == b	value	bool
+00044:0010	j	var	int
+00044:0015	b	var	bool
+00045:0006	(i < j)	value	bool
+00045:0006	(i < j) == (f > 1)	value	bool
+00045:0007	i	var	int
+00045:0007	i < j	value	bool
+00045:0011	j	var	int
+00045:0017	(f > 1)	value	bool
+00045:0018	f	var	float64
+00045:0018	f > 1	value	bool
+00045:0022	1	const 1	float64
+00046:0006	i	var	int
+00046:0006	i < j	value	untyped bool
+00046:0010	j	var	int
+00046:0014	2	const 2	untyped int
+00051:0004	int	type	int
+00051:0010	i	var	int
+00051:0010	i < j	value	untyped bool
+00051:0014	j	var	int
+00052:0004	string	type	string
+00052:0013	s	var	string
+00052:0013	s == "a"	value	untyped bool
+00052:0018	"a"	const "a"	string
+00053:0006	(i < j)	value	untyped bool
+00053:0007	i	var	int
+00053:0007	i < j	value	untyped bool
+00053:0011	j	var	int
+00053:0016	1	const 1	untyped int
+defs
+00003:0009	p	-
+00005:0006	Celsius	type Celsius	p.Celsius
+00008:0002	i	variable i	int
+00008:0005	j	variable j	int
+00009:0002	u	variable u	uint
+00010:0002	f	variable f	float64
+00011:0002	s	variable s	string
+00012:0002	b	variable b	bool
+00013:0002	c	variable c	p.Celsius
+00014:0002	p	variable p	*int
+00014:0005	q	variable q	*int
+00015:0002	fn	variable fn	func()
+00016:0002	sl	variable sl	[]int
+00017:0002	e	variable e	error
+00021:0002	_	variable _	invalid type
+00022:0002	_	variable _	invalid type
+00023:0002	_	variable _	invalid type
+00024:0002	_	variable _	invalid type
+00025:0002	_	variable _	invalid type
+00026:0002	_	variable _	invalid type
+00027:0002	_	variable _	invalid type
+00028:0002	_	variable _	invalid type
+00029:0002	_	variable _	invalid type
+00030:0002	_	variable _	invalid type
+00031:0002	_	variable _	invalid type
+00032:0002	_	variable _	invalid type
+00033:0002	_	variable _	invalid type
+00034:0002	_	variable _	invalid type
+00035:0002	_	variable _	invalid type
+00036:0002	_	variable _	invalid type
+00037:0002	_	variable _	bool
+00038:0002	_	variable _	bool
+00039:0002	_	variable _	bool
+00040:0002	_	variable _	bool
+00041:0002	_	variable _	invalid type
+00042:0002	_	variable _	invalid type
+00043:0002	_	variable _	bool
+00044:0002	_	variable _	bool
+00045:0002	_	variable _	bool
+00046:0002	_	variable _	invalid type
+00051:0002	n	variable n	int
+00052:0002	m	variable m	string
+00053:0002	_	variable _	invalid type
+uses
+00005:0014	float64	type float64	-
+00008:0007	int	type int	-
+00009:0007	uint	type uint	-
+00010:0007	float64	type float64	-
+00011:0007	string	type string	-
+00012:0007	bool	type bool	-
+00013:0007	Celsius	type Celsius	00005:0006
+00014:0008	int	type int	-
+00016:0009	int	type int	-
+00017:0007	error	type error	-
+00021:0006	i	variable i	00008:0002
+00021:0011	f	variable f	00010:0002
+00022:0006	i	variable i	00008:0002
+00022:0011	u	variable u	00009:0002
+00023:0006	c	variable c	00013:0002
+00023:0010	f	variable f	00010:0002
+00024:0006	i	variable i	00008:0002
+00024:0011	s	variable s	00011:0002
+00025:0006	i	variable i	00008:0002
+00026:0006	s	variable s	00011:0002
+00027:0006	b	variable b	00012:0002
+00028:0006	i	variable i	00008:0002
+00028:0011	nil	nil	-
+00029:0006	nil	nil	-
+00029:0013	s	variable s	00011:0002
+00030:0006	i	variable i	00008:0002
+00031:0006	u	variable u	00009:0002
+00032:0006	b	variable b	00012:0002
+00032:0010	b	variable b	00012:0002
+00033:0006	b	variable b	00012:0002
+00033:0011	true	constant true	-
+00034:0006	p	variable p	00014:0002
+00034:0010	q	variable q	00014:0005
+00035:0006	fn	variable fn	00015:0002
+00035:0012	fn	variable fn	00015:0002
+00036:0006	sl	variable sl	00016:0002
+00036:0012	sl	variable sl	00016:0002
+00037:0006	sl	variable sl	00016:0002
+00037:0012	nil	nil	-
+00038:0006	fn	variable fn	00015:0002
+00038:0012	nil	nil	-
+00039:0006	nil	nil	-
+00039:0013	p	variable p	00014:0002
+00040:0006	e	variable e	00017:0002
+00040:0011	nil	nil	-
+00041:0006	e	variable e	00017:0002
+00041:0011	e	variable e	00017:0002
+00042:0006	nil	nil	-
+00042:0013	nil	nil	-
+00043:0006	p	variable p	00014:0002
+00043:0011	q	variable q	00014:0005
+00044:0006	i	variable i	00008:0002
+00044:0010	j	variable j	00008:0005
+00044:0015	b	variable b	00012:0002
+00045:0007	i	variable i	00008:0002
+00045:0011	j	variable j	00008:0005
+00045:0018	f	variable f	00010:0002
+00046:0006	i	variable i	00008:0002
+00046:0010	j	variable j	00008:0005
+00051:0004	int	type int	-
+00051:0010	i	variable i	00008:0002
+00051:0014	j	variable j	00008:0005
+00052:0004	string	type string	-
+00052:0013	s	variable s	00011:0002
+00053:0007	i	variable i	00008:0002
+00053:0011	j	variable j	00008:0005
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.2-comparisons.vare:21:11: invalid operation: i == f (mismatched types int and float64)
+../../../testdata/errors/2.2-comparisons.vare:22:11: invalid operation: i != u (mismatched types int and uint)
+../../../testdata/errors/2.2-comparisons.vare:23:10: invalid operation: c < f (mismatched types Celsius and float64)
+../../../testdata/errors/2.2-comparisons.vare:24:11: invalid operation: i == s (mismatched types int and string)
+../../../testdata/errors/2.2-comparisons.vare:25:11: invalid operation: i == "a" (mismatched types int and untyped string)
+../../../testdata/errors/2.2-comparisons.vare:26:10: invalid operation: s < 1 (mismatched types string and untyped int)
+../../../testdata/errors/2.2-comparisons.vare:27:11: invalid operation: b == 1 (mismatched types bool and untyped int)
+../../../testdata/errors/2.2-comparisons.vare:28:11: invalid operation: i == nil (mismatched types int and untyped nil)
+../../../testdata/errors/2.2-comparisons.vare:29:13: invalid operation: nil == s (mismatched types untyped nil and string)
+../../../testdata/errors/2.2-comparisons.vare:30:11: 1.5 (untyped float constant) truncated to int
+../../../testdata/errors/2.2-comparisons.vare:31:11: -1 (untyped int constant) overflows uint
+../../../testdata/errors/2.2-comparisons.vare:32:6: invalid operation: b < b (operator < not defined on bool)
+../../../testdata/errors/2.2-comparisons.vare:33:6: invalid operation: b >= true (operator >= not defined on bool)
+../../../testdata/errors/2.2-comparisons.vare:34:6: invalid operation: p < q (operator < not defined on pointer)
+../../../testdata/errors/2.2-comparisons.vare:35:6: invalid operation: fn == fn (func can only be compared to nil)
+../../../testdata/errors/2.2-comparisons.vare:36:6: invalid operation: sl == sl (slice can only be compared to nil)
+../../../testdata/errors/2.2-comparisons.vare:41:6: invalid operation: e != e (an error can only be compared to nil: compare err.Tag)
+../../../testdata/errors/2.2-comparisons.vare:42:13: invalid operation: nil == nil (operator == not defined on nil)
+../../../testdata/errors/2.2-comparisons.vare:46:14: invalid operation: i < j < 2 (mismatched types untyped bool and untyped int)
+../../../testdata/errors/2.2-comparisons.vare:51:10: cannot use i < j (untyped bool value) as int value in variable declaration
+../../../testdata/errors/2.2-comparisons.vare:52:13: cannot use s == "a" (untyped bool value) as string value in variable declaration
+../../../testdata/errors/2.2-comparisons.vare:53:6: invalid operation: (i < j) + 1 (mismatched types untyped bool and untyped int)
+exit 1

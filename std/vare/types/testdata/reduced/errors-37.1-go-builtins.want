@@ -1,0 +1,467 @@
+package main 6 names
+clear1	function clear1	func()
+main	function main	func()
+max1	function max1	func()
+max2	function max2	func()
+min1	function min1	func()
+min2	function min2	func()
+recorded: 66 defs, 130 uses, 224 types, 7 scopes, 0 initializers
+types
+00012:0008	bool	type	bool
+00013:0008	int	type	int
+00014:0008	string	type	string
+00015:0013	int	type	int
+00016:0008	myint	type	main.myint
+00017:0006	max	builtin	invalid type
+00018:0006	max	builtin	invalid type
+00018:0010	b	var	bool
+00019:0006	max	builtin	invalid type
+00019:0006	max(x)	value	int
+00019:0010	x	var	int
+00020:0006	max	builtin	invalid type
+00020:0006	max(s)	value	string
+00020:0010	s	var	string
+00021:0006	max	builtin	invalid type
+00021:0006	max(x, x)	value	int
+00021:0010	x	var	int
+00021:0013	x	var	int
+00022:0006	max	builtin	invalid type
+00022:0006	max(x, x, x, x, x)	value	int
+00022:0010	x	var	int
+00022:0013	x	var	int
+00022:0016	x	var	int
+00022:0019	x	var	int
+00022:0022	x	var	int
+00023:0008	int	type	int
+00023:0014	max	builtin	invalid type
+00023:0014	max(m)	value	main.myint
+00023:0018	m	var	main.myint
+00024:0006	max	builtin	invalid type
+00024:0010	x	var	int
+00024:0013	m	var	main.myint
+00024:0016	x	var	int
+00025:0006	max	builtin	invalid type
+00025:0006	max(1, x)	value	int
+00025:0010	1	const 1	int
+00025:0013	x	var	int
+00026:0006	max	builtin	invalid type
+00026:0006	max(1.0, x)	value	int
+00026:0010	1.0	const 1	int
+00026:0015	x	var	int
+00027:0006	max	builtin	invalid type
+00027:0010	1.2	const 1.2	untyped float
+00027:0015	x	var	int
+00028:0006	max	builtin	invalid type
+00028:0010	-10	const -10	untyped float
+00028:0011	10	const 10	untyped int
+00028:0015	1.0	const 1	untyped float
+00028:0020	b	var	bool
+00029:0006	max	builtin	invalid type
+00029:0010	x	var	int
+00029:0013	1	const 1	int
+00029:0016	2	const 2	int
+00029:0019	s	var	string
+00032:0007	max	builtin	invalid type
+00032:0007	max(x)	value	int
+00032:0011	x	var	int
+00033:0007	max	builtin	invalid type
+00033:0011	true	const true	untyped bool
+00034:0007	max	builtin	invalid type
+00034:0007	max(1)	const 1	untyped int
+00034:0011	1	const 1	untyped int
+00035:0007	max	builtin	invalid type
+00035:0007	max(1, 2.3, 'a')	const 97	untyped float
+00035:0011	1	const 1	untyped float
+00035:0014	2.3	const 2.3	untyped float
+00035:0019	'a'	const 97	untyped float
+00036:0007	max	builtin	invalid type
+00036:0011	1	const 1	untyped int
+00036:0014	"foo"	const "foo"	untyped string
+00042:0005	int	type	int
+00042:0015	max	builtin	invalid type
+00042:0015	max(1.0)	const 1	int
+00042:0019	1.0	const 1	untyped float
+00043:0005	float32	type	float32
+00043:0015	max	builtin	invalid type
+00043:0015	max(1, 2)	const 2	float32
+00043:0019	1	const 1	untyped int
+00043:0022	2	const 2	untyped int
+00044:0005	byte	type	byte
+00044:0015	max	builtin	invalid type
+00044:0015	max(1, 'a')	const 97	byte
+00044:0019	1	const 1	untyped rune
+00044:0022	'a'	const 97	untyped rune
+00045:0005	int	type	int
+00045:0015	max	builtin	invalid type
+00045:0015	max(1.2, 3)	const 3	int
+00045:0019	1.2	const 1.2	untyped float
+00045:0024	3	const 3	untyped float
+00046:0005	int	type	int
+00046:0015	max	builtin	invalid type
+00046:0015	max(1, 2.3)	const 2.3	untyped float
+00046:0019	1	const 1	untyped float
+00046:0022	2.3	const 2.3	untyped float
+00051:0008	bool	type	bool
+00052:0008	int	type	int
+00053:0008	string	type	string
+00054:0013	int	type	int
+00055:0008	myint	type	main.myint
+00056:0006	min	builtin	invalid type
+00057:0006	min	builtin	invalid type
+00057:0010	b	var	bool
+00058:0006	min	builtin	invalid type
+00058:0006	min(x)	value	int
+00058:0010	x	var	int
+00059:0006	min	builtin	invalid type
+00059:0006	min(s)	value	string
+00059:0010	s	var	string
+00060:0006	min	builtin	invalid type
+00060:0006	min(x, x)	value	int
+00060:0010	x	var	int
+00060:0013	x	var	int
+00061:0006	min	builtin	invalid type
+00061:0006	min(x, x, x, x, x)	value	int
+00061:0010	x	var	int
+00061:0013	x	var	int
+00061:0016	x	var	int
+00061:0019	x	var	int
+00061:0022	x	var	int
+00062:0008	int	type	int
+00062:0014	min	builtin	invalid type
+00062:0014	min(m)	value	main.myint
+00062:0018	m	var	main.myint
+00063:0006	min	builtin	invalid type
+00063:0010	x	var	int
+00063:0013	m	var	main.myint
+00063:0016	x	var	int
+00064:0006	min	builtin	invalid type
+00064:0006	min(1, x)	value	int
+00064:0010	1	const 1	int
+00064:0013	x	var	int
+00065:0006	min	builtin	invalid type
+00065:0006	min(1.0, x)	value	int
+00065:0010	1.0	const 1	int
+00065:0015	x	var	int
+00066:0006	min	builtin	invalid type
+00066:0010	1.2	const 1.2	untyped float
+00066:0015	x	var	int
+00067:0006	min	builtin	invalid type
+00067:0010	-10	const -10	untyped float
+00067:0011	10	const 10	untyped int
+00067:0015	1.0	const 1	untyped float
+00067:0020	b	var	bool
+00068:0006	min	builtin	invalid type
+00068:0010	x	var	int
+00068:0013	1	const 1	int
+00068:0016	2	const 2	int
+00068:0019	s	var	string
+00071:0007	min	builtin	invalid type
+00071:0007	min(x)	value	int
+00071:0011	x	var	int
+00072:0007	min	builtin	invalid type
+00072:0011	true	const true	untyped bool
+00073:0007	min	builtin	invalid type
+00073:0007	min(1)	const 1	untyped int
+00073:0011	1	const 1	untyped int
+00074:0007	min	builtin	invalid type
+00074:0007	min(1, 2.3, 'a')	const 1	untyped float
+00074:0011	1	const 1	untyped float
+00074:0014	2.3	const 2.3	untyped float
+00074:0019	'a'	const 97	untyped float
+00075:0007	min	builtin	invalid type
+00075:0011	1	const 1	untyped int
+00075:0014	"foo"	const "foo"	untyped string
+00081:0005	int	type	int
+00081:0015	min	builtin	invalid type
+00081:0015	min(1.0)	const 1	int
+00081:0019	1.0	const 1	untyped float
+00082:0005	float32	type	float32
+00082:0015	min	builtin	invalid type
+00082:0015	min(1, 2)	const 1	float32
+00082:0019	1	const 1	untyped int
+00082:0022	2	const 2	untyped int
+00083:0005	byte	type	byte
+00083:0015	min	builtin	invalid type
+00083:0015	min(1, 'a')	const 1	byte
+00083:0019	1	const 1	untyped rune
+00083:0022	'a'	const 97	untyped rune
+00084:0005	int	type	int
+00084:0015	min	builtin	invalid type
+00084:0015	min(1, 2.3)	const 1	int
+00084:0019	1	const 1	untyped float
+00084:0022	2.3	const 2.3	untyped float
+00085:0005	int	type	int
+00085:0015	min	builtin	invalid type
+00085:0015	min(1.2, 3)	const 1.2	untyped float
+00085:0019	1.2	const 1.2	untyped float
+00085:0024	3	const 3	untyped float
+00090:0008	[10]int	type	[10]int
+00090:0009	10	const 10	untyped int
+00090:0012	int	type	int
+00091:0008	map[float64]string	type	map[float64]string
+00091:0012	float64	type	float64
+00091:0020	string	type	string
+00092:0008	[]byte	type	[]byte
+00092:0010	byte	type	byte
+00093:0002	clear	builtin	invalid type
+00093:0008	a	var	[10]int
+00094:0002	clear	builtin	invalid type
+00094:0008	&a	value	*[10]int
+00094:0009	a	var	[10]int
+00095:0002	clear	builtin	invalid type
+00095:0002	clear(m)	void	()
+00095:0008	m	var	map[float64]string
+00096:0002	clear	builtin	invalid type
+00096:0002	clear(s)	void	()
+00096:0008	s	var	[]byte
+00097:0002	clear	builtin	invalid type
+00097:0002	clear([]int{…})	void	()
+00097:0008	[]int	type	[]int
+00097:0008	[]int{…}	value	[]int
+00097:0010	int	type	int
+00101:0009	map[int]string	type	map[int]string
+00101:0009	map[int]string{…}	value	map[int]string
+00101:0013	int	type	int
+00101:0017	string	type	string
+00102:0009	[]byte	type	[]byte
+00102:0009	[]byte{…}	value	[]byte
+00102:0011	byte	type	byte
+00102:0016	1	const 1	byte
+00103:0009	[10]int	type	[10]int
+00103:0009	[10]int{…}	value	[10]int
+00103:0010	10	const 10	untyped int
+00103:0013	int	type	int
+defs
+00009:0009	main	-
+00011:0006	max1	function max1	func()
+00012:0006	b	variable b	bool
+00013:0006	x	variable x	int
+00014:0006	s	variable s	string
+00015:0007	myint	type myint	main.myint
+00016:0006	m	variable m	main.myint
+00017:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00021:0002	_	-
+00022:0002	_	-
+00023:0006	_	variable _	int
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00032:0003	_	constant _	invalid type
+00033:0003	_	constant _	invalid type
+00034:0003	_	constant _	untyped int
+00035:0003	_	constant _	untyped float
+00036:0003	_	constant _	invalid type
+00040:0006	max2	function max2	func()
+00042:0003	_	constant _	int
+00043:0003	_	constant _	float32
+00044:0003	_	constant _	byte
+00045:0003	_	constant _	int
+00046:0003	_	constant _	int
+00050:0006	min1	function min1	func()
+00051:0006	b	variable b	bool
+00052:0006	x	variable x	int
+00053:0006	s	variable s	string
+00054:0007	myint	type myint	main.myint
+00055:0006	m	variable m	main.myint
+00056:0002	_	-
+00057:0002	_	-
+00058:0002	_	-
+00059:0002	_	-
+00060:0002	_	-
+00061:0002	_	-
+00062:0006	_	variable _	int
+00063:0002	_	-
+00064:0002	_	-
+00065:0002	_	-
+00066:0002	_	-
+00067:0002	_	-
+00068:0002	_	-
+00071:0003	_	constant _	invalid type
+00072:0003	_	constant _	invalid type
+00073:0003	_	constant _	untyped int
+00074:0003	_	constant _	untyped float
+00075:0003	_	constant _	invalid type
+00079:0006	min2	function min2	func()
+00081:0003	_	constant _	int
+00082:0003	_	constant _	float32
+00083:0003	_	constant _	byte
+00084:0003	_	constant _	int
+00085:0003	_	constant _	int
+00089:0006	clear1	function clear1	func()
+00090:0006	a	variable a	[10]int
+00091:0006	m	variable m	map[float64]string
+00092:0006	s	variable s	[]byte
+00100:0006	main	function main	func()
+uses
+00012:0008	bool	type bool	-
+00013:0008	int	type int	-
+00014:0008	string	type string	-
+00015:0013	int	type int	-
+00016:0008	myint	type myint	00015:0007
+00017:0006	max	builtin max	-
+00018:0006	max	builtin max	-
+00018:0010	b	variable b	00012:0006
+00019:0006	max	builtin max	-
+00019:0010	x	variable x	00013:0006
+00020:0006	max	builtin max	-
+00020:0010	s	variable s	00014:0006
+00021:0006	max	builtin max	-
+00021:0010	x	variable x	00013:0006
+00021:0013	x	variable x	00013:0006
+00022:0006	max	builtin max	-
+00022:0010	x	variable x	00013:0006
+00022:0013	x	variable x	00013:0006
+00022:0016	x	variable x	00013:0006
+00022:0019	x	variable x	00013:0006
+00022:0022	x	variable x	00013:0006
+00023:0008	int	type int	-
+00023:0014	max	builtin max	-
+00023:0018	m	variable m	00016:0006
+00024:0006	max	builtin max	-
+00024:0010	x	variable x	00013:0006
+00024:0013	m	variable m	00016:0006
+00024:0016	x	variable x	00013:0006
+00025:0006	max	builtin max	-
+00025:0013	x	variable x	00013:0006
+00026:0006	max	builtin max	-
+00026:0015	x	variable x	00013:0006
+00027:0006	max	builtin max	-
+00027:0015	x	variable x	00013:0006
+00028:0006	max	builtin max	-
+00028:0020	b	variable b	00012:0006
+00029:0006	max	builtin max	-
+00029:0010	x	variable x	00013:0006
+00029:0019	s	variable s	00014:0006
+00032:0007	max	builtin max	-
+00032:0011	x	variable x	00013:0006
+00033:0007	max	builtin max	-
+00033:0011	true	constant true	-
+00034:0007	max	builtin max	-
+00035:0007	max	builtin max	-
+00036:0007	max	builtin max	-
+00042:0005	int	type int	-
+00042:0015	max	builtin max	-
+00043:0005	float32	type float32	-
+00043:0015	max	builtin max	-
+00044:0005	byte	type byte	-
+00044:0015	max	builtin max	-
+00045:0005	int	type int	-
+00045:0015	max	builtin max	-
+00046:0005	int	type int	-
+00046:0015	max	builtin max	-
+00051:0008	bool	type bool	-
+00052:0008	int	type int	-
+00053:0008	string	type string	-
+00054:0013	int	type int	-
+00055:0008	myint	type myint	00054:0007
+00056:0006	min	builtin min	-
+00057:0006	min	builtin min	-
+00057:0010	b	variable b	00051:0006
+00058:0006	min	builtin min	-
+00058:0010	x	variable x	00052:0006
+00059:0006	min	builtin min	-
+00059:0010	s	variable s	00053:0006
+00060:0006	min	builtin min	-
+00060:0010	x	variable x	00052:0006
+00060:0013	x	variable x	00052:0006
+00061:0006	min	builtin min	-
+00061:0010	x	variable x	00052:0006
+00061:0013	x	variable x	00052:0006
+00061:0016	x	variable x	00052:0006
+00061:0019	x	variable x	00052:0006
+00061:0022	x	variable x	00052:0006
+00062:0008	int	type int	-
+00062:0014	min	builtin min	-
+00062:0018	m	variable m	00055:0006
+00063:0006	min	builtin min	-
+00063:0010	x	variable x	00052:0006
+00063:0013	m	variable m	00055:0006
+00063:0016	x	variable x	00052:0006
+00064:0006	min	builtin min	-
+00064:0013	x	variable x	00052:0006
+00065:0006	min	builtin min	-
+00065:0015	x	variable x	00052:0006
+00066:0006	min	builtin min	-
+00066:0015	x	variable x	00052:0006
+00067:0006	min	builtin min	-
+00067:0020	b	variable b	00051:0006
+00068:0006	min	builtin min	-
+00068:0010	x	variable x	00052:0006
+00068:0019	s	variable s	00053:0006
+00071:0007	min	builtin min	-
+00071:0011	x	variable x	00052:0006
+00072:0007	min	builtin min	-
+00072:0011	true	constant true	-
+00073:0007	min	builtin min	-
+00074:0007	min	builtin min	-
+00075:0007	min	builtin min	-
+00081:0005	int	type int	-
+00081:0015	min	builtin min	-
+00082:0005	float32	type float32	-
+00082:0015	min	builtin min	-
+00083:0005	byte	type byte	-
+00083:0015	min	builtin min	-
+00084:0005	int	type int	-
+00084:0015	min	builtin min	-
+00085:0005	int	type int	-
+00085:0015	min	builtin min	-
+00090:0012	int	type int	-
+00091:0012	float64	type float64	-
+00091:0020	string	type string	-
+00092:0010	byte	type byte	-
+00093:0002	clear	builtin clear	-
+00093:0008	a	variable a	00090:0006
+00094:0002	clear	builtin clear	-
+00094:0009	a	variable a	00090:0006
+00095:0002	clear	builtin clear	-
+00095:0008	m	variable m	00091:0006
+00096:0002	clear	builtin clear	-
+00096:0008	s	variable s	00092:0006
+00097:0002	clear	builtin clear	-
+00097:0010	int	type int	-
+00101:0013	int	type int	-
+00101:0017	string	type string	-
+00102:0011	byte	type byte	-
+00103:0013	int	type int	-
+selections
+routes
+slicelits
+00097:0008	[]int{…}	[0]int
+00102:0009	[]byte{…}	[1]byte
+implicits
+captures
+---
+testdata/reduced/errors-37.1-go-builtins.vare:17:10: not enough arguments for max (expected 1, found 0)
+testdata/reduced/errors-37.1-go-builtins.vare:18:10: invalid argument: b (variable of type bool) cannot be ordered
+testdata/reduced/errors-37.1-go-builtins.vare:23:14: cannot use max(m) (value of type myint) as int value in variable declaration
+testdata/reduced/errors-37.1-go-builtins.vare:24:13: invalid argument: mismatched types int (previous argument) and myint (type of m)
+testdata/reduced/errors-37.1-go-builtins.vare:27:10: 1.2 (untyped float constant) truncated to int
+testdata/reduced/errors-37.1-go-builtins.vare:28:20: invalid argument: b (variable of type bool) cannot be ordered
+testdata/reduced/errors-37.1-go-builtins.vare:29:19: invalid argument: mismatched types int (previous argument) and string (type of s)
+testdata/reduced/errors-37.1-go-builtins.vare:32:7: max(x) (value of type int) is not constant
+testdata/reduced/errors-37.1-go-builtins.vare:33:11: invalid argument: true (untyped bool constant) cannot be ordered
+testdata/reduced/errors-37.1-go-builtins.vare:36:14: invalid argument: mismatched types untyped int (previous argument) and untyped string (type of "foo")
+testdata/reduced/errors-37.1-go-builtins.vare:46:15: cannot use max(1, 2.3) (untyped float constant 2.3) as int value in constant declaration (truncated)
+testdata/reduced/errors-37.1-go-builtins.vare:56:10: not enough arguments for min (expected 1, found 0)
+testdata/reduced/errors-37.1-go-builtins.vare:57:10: invalid argument: b (variable of type bool) cannot be ordered
+testdata/reduced/errors-37.1-go-builtins.vare:62:14: cannot use min(m) (value of type myint) as int value in variable declaration
+testdata/reduced/errors-37.1-go-builtins.vare:63:13: invalid argument: mismatched types int (previous argument) and myint (type of m)
+testdata/reduced/errors-37.1-go-builtins.vare:66:10: 1.2 (untyped float constant) truncated to int
+testdata/reduced/errors-37.1-go-builtins.vare:67:20: invalid argument: b (variable of type bool) cannot be ordered
+testdata/reduced/errors-37.1-go-builtins.vare:68:19: invalid argument: mismatched types int (previous argument) and string (type of s)
+testdata/reduced/errors-37.1-go-builtins.vare:71:7: min(x) (value of type int) is not constant
+testdata/reduced/errors-37.1-go-builtins.vare:72:11: invalid argument: true (untyped bool constant) cannot be ordered
+testdata/reduced/errors-37.1-go-builtins.vare:75:14: invalid argument: mismatched types untyped int (previous argument) and untyped string (type of "foo")
+testdata/reduced/errors-37.1-go-builtins.vare:85:15: cannot use min(1.2, 3) (untyped float constant 1.2) as int value in constant declaration (truncated)
+testdata/reduced/errors-37.1-go-builtins.vare:93:8: invalid argument: cannot clear a (variable of type [10]int): argument must be a map, a slice or a dynamic array
+testdata/reduced/errors-37.1-go-builtins.vare:94:8: invalid argument: cannot clear &a (value of type *[10]int): argument must be a map, a slice or a dynamic array
+testdata/reduced/errors-37.1-go-builtins.vare:101:2: undefined: clear2
+testdata/reduced/errors-37.1-go-builtins.vare:102:2: undefined: clear2
+testdata/reduced/errors-37.1-go-builtins.vare:103:2: undefined: clear2
+exit 1

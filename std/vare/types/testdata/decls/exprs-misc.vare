@@ -1,0 +1,63 @@
+// Expressions that a statement-free program has: what the checker records for them, and
+// the messages that print them.
+package p
+
+type Pair struct{ a, b int }
+
+var arr [3]int
+var twoD [2][3]int
+var cnt uint
+var fa func() [3]int
+var list []int
+var x float64
+var any1 any
+
+const c1 = len(arr)
+const c2 = len(fa())
+const c3 = len(arr[len(list)])
+const k1 = len(twoD[len(make([]int, 1))])
+const k2 = len(twoD[len(list)])
+const k3 = len(twoD[len(arr)])
+
+var s1 string = len(arr)
+var s2 string = cap(list)
+var s3 string = new(int)
+var sh1 = 1.5 << 2
+var sh2 = x << 2
+var sh3 = x << cnt
+var sh4 = 1.5 << cnt
+var big = arr[1<<70]
+var neg = arr[-1]
+var app = append(append(list, 1), 2)
+var app2 []int = append(list, "s")
+var cmp1 = any1 == 1
+var cmp2 = any1 == nil
+var cmp3 = any1 == "s"
+var cmp4 = 1 == any1
+var cmp5 = 'a' == any1
+var cmp6 = 1.5 == any1
+var lit1 = undefinedT{{1, 2}, 3}
+var lit2 = []undefinedT{{1, 2}, {3, 4}}
+var lit3 = Pair{undefinedV, {1}}
+var lit4 = [...]int{5: 1, 2, 7: 3}
+var lit5 = [2]int{1, 2, 3}
+var lit6 = map[string]int{"a": 1, "a": 2}
+var ptr1 = &Pair{1, 2}
+var ptr2 = *ptr1
+var ptr3 = *x
+var conv1 = string(65)
+var conv2 = float64("s")
+var conv3 = int(1.5)
+var conv4 int8 = 200
+var print1 = print
+var cant1 = cap
+var neg2 = -"s"
+var not1 = !1
+var not2 = !true
+var ord1 = list < list
+var ord2 = "a" < 1
+var ord3 = 1 < 2.5
+var ord4 = arr == arr
+var ord5 = &arr == &arr
+
+func main() {}

@@ -1,0 +1,290 @@
+package main 14 names
+T	type T	main.T = struct{n int; arr [4]int; in struct{v int}; p *main.T; s []int}
+array	function array	func() *int
+fine	function fine	func(p *main.T, s []int, i int) (*int, *int, *int, *int, *main.T, *int)
+global	variable global	main.T
+inLiteral	function inLiteral	func() func() *int
+literal	function literal	func() *main.T
+local	function local	func() *int
+nothing	function nothing	func()
+one	function one	func() int
+parameter	function parameter	func(n int) *int
+parts	function parts	func(i int) (*int, *int, *int, *[4]int)
+result	function result	func() (n int, p *int)
+two	function two	func() (int, int)
+unseen	function unseen	func() *int
+recorded: 36 defs, 71 uses, 136 types, 15 scopes, 0 initializers
+types
+00008:0008	struct{n int; arr [4]int; in struct{v int}; p *T; s []int}	type	struct{n int; arr [4]int; in struct{v int}; p *main.T; s []int}
+00009:0006	int	type	int
+00010:0006	[4]int	type	[4]int
+00010:0007	4	const 4	untyped int
+00010:0009	int	type	int
+00011:0006	struct{v int}	type	struct{v int}
+00011:0016	int	type	int
+00012:0006	*T	type	*main.T
+00012:0007	T	type	main.T
+00013:0006	[]int	type	[]int
+00013:0008	int	type	int
+00017:0012	int	type	int
+00017:0032	1	const 1	int
+00018:0013	int	type	int
+00018:0018	int	type	int
+00018:0032	1	const 1	int
+00018:0035	2	const 2	int
+00020:0012	T	type	main.T
+00024:0014	*int	type	*int
+00024:0015	int	type	int
+00025:0007	5	const 5	int
+00026:0009	&x	value	*int
+00026:0010	x	var	int
+00029:0018	int	type	int
+00029:0023	*int	type	*int
+00029:0024	int	type	int
+00030:0009	&n	value	*int
+00030:0010	n	var	int
+00033:0018	int	type	int
+00033:0025	*int	type	*int
+00033:0026	int	type	int
+00034:0009	1	const 1	int
+00034:0012	&n	value	*int
+00034:0013	n	var	int
+00037:0016	*T	type	*main.T
+00037:0017	T	type	main.T
+00038:0009	&T{…}	value	*main.T
+00038:0010	T	type	main.T
+00038:0010	T{…}	value	main.T
+00038:0015	1	const 1	int
+00041:0014	int	type	int
+00041:0020	*int	type	*int
+00041:0021	int	type	int
+00041:0026	*int	type	*int
+00041:0027	int	type	int
+00041:0032	*int	type	*int
+00041:0033	int	type	int
+00041:0038	*[4]int	type	*[4]int
+00041:0039	[4]int	type	[4]int
+00041:0040	4	const 4	untyped int
+00041:0042	int	type	int
+00042:0008	T	type	main.T
+00043:0009	&t.n	value	*int
+00043:0010	t	var	main.T
+00043:0010	t.n	var	int
+00043:0015	&t.arr[i]	value	*int
+00043:0016	t	var	main.T
+00043:0016	t.arr	var	[4]int
+00043:0016	t.arr[i]	var	int
+00043:0022	i	var	int
+00043:0026	&(t.in.v)	value	*int
+00043:0027	(t.in.v)	var	int
+00043:0028	t	var	main.T
+00043:0028	t.in	var	struct{v int}
+00043:0028	t.in.v	var	int
+00043:0037	&t.arr	value	*[4]int
+00043:0038	t	var	main.T
+00043:0038	t.arr	var	[4]int
+00046:0014	*int	type	*int
+00046:0015	int	type	int
+00047:0010	[4]int	type	[4]int
+00047:0011	4	const 4	untyped int
+00047:0013	int	type	int
+00048:0009	&arr[2]	value	*int
+00048:0010	arr	var	[4]int
+00048:0010	arr[2]	var	int
+00048:0014	2	const 2	int
+00051:0018	func() *int	type	func() *int
+00051:0025	*int	type	*int
+00051:0026	int	type	int
+00052:0009	(func() *int literal)	value	func() *int
+00052:0009	func() *int	type	func() *int
+00052:0016	*int	type	*int
+00052:0017	int	type	int
+00053:0008	1	const 1	int
+00054:0010	&y	value	*int
+00054:0011	y	var	int
+00060:0013	*T	type	*main.T
+00060:0014	T	type	main.T
+00060:0019	[]int	type	[]int
+00060:0021	int	type	int
+00060:0028	int	type	int
+00060:0034	*int	type	*int
+00060:0035	int	type	int
+00060:0040	*int	type	*int
+00060:0041	int	type	int
+00060:0046	*int	type	*int
+00060:0047	int	type	int
+00060:0052	*int	type	*int
+00060:0053	int	type	int
+00060:0058	*T	type	*main.T
+00060:0059	T	type	main.T
+00060:0062	*int	type	*int
+00060:0063	int	type	int
+00061:0008	T	type	main.T
+00062:0002	t	var	main.T
+00062:0002	t.p	var	*main.T
+00062:0008	p	var	*main.T
+00063:0007	new	builtin	invalid type
+00063:0007	new(int)	value	*int
+00063:0011	int	type	int
+00064:0009	&p.n	value	*int
+00064:0010	p	var	*main.T
+00064:0010	p.n	var	int
+00064:0015	&s[i]	value	*int
+00064:0016	s	var	[]int
+00064:0016	s[i]	var	int
+00064:0018	i	var	int
+00064:0022	&t.p.n	value	*int
+00064:0023	t	var	main.T
+00064:0023	t.p	var	*main.T
+00064:0023	t.p.n	var	int
+00064:0030	&t.s[0]	value	*int
+00064:0031	t	var	main.T
+00064:0031	t.s	var	[]int
+00064:0031	t.s[0]	var	int
+00064:0035	0	const 0	int
+00064:0039	&global	value	*main.T
+00064:0040	global	var	main.T
+00064:0048	q	var	*int
+00069:0015	*int	type	*int
+00069:0016	int	type	int
+00070:0007	5	const 5	int
+00071:0007	&x	value	*int
+00071:0008	x	var	int
+00072:0009	p	var	*int
+defs
+00006:0009	main	-
+00008:0006	T	type T	main.T
+00009:0002	n	field n	int
+00010:0002	arr	field arr	[4]int
+00011:0002	in	field in	struct{v int}
+00011:0014	v	field v	int
+00012:0002	p	field p	*main.T
+00013:0002	s	field s	[]int
+00016:0006	nothing	function nothing	func()
+00017:0006	one	function one	func() int
+00018:0006	two	function two	func() (int, int)
+00020:0005	global	variable global	main.T
+00024:0006	local	function local	func() *int
+00025:0002	x	variable x	int
+00029:0006	parameter	function parameter	func(n int) *int
+00029:0016	n	variable n	int
+00033:0006	result	function result	func() (n int, p *int)
+00033:0016	n	variable n	int
+00033:0023	p	variable p	*int
+00037:0006	literal	function literal	func() *main.T
+00041:0006	parts	function parts	func(i int) (*int, *int, *int, *[4]int)
+00041:0012	i	variable i	int
+00042:0006	t	variable t	main.T
+00046:0006	array	function array	func() *int
+00047:0006	arr	variable arr	[4]int
+00051:0006	inLiteral	function inLiteral	func() func() *int
+00053:0003	y	variable y	int
+00060:0006	fine	function fine	func(p *main.T, s []int, i int) (*int, *int, *int, *int, *main.T, *int)
+00060:0011	p	variable p	*main.T
+00060:0017	s	variable s	[]int
+00060:0026	i	variable i	int
+00061:0006	t	variable t	main.T
+00063:0002	q	variable q	*int
+00069:0006	unseen	function unseen	func() *int
+00070:0002	x	variable x	int
+00071:0002	p	variable p	*int
+uses
+00009:0006	int	type int	-
+00010:0009	int	type int	-
+00011:0016	int	type int	-
+00012:0007	T	type T	00008:0006
+00013:0008	int	type int	-
+00017:0012	int	type int	-
+00018:0013	int	type int	-
+00018:0018	int	type int	-
+00020:0012	T	type T	00008:0006
+00024:0015	int	type int	-
+00026:0010	x	variable x	00025:0002
+00029:0018	int	type int	-
+00029:0024	int	type int	-
+00030:0010	n	variable n	00029:0016
+00033:0018	int	type int	-
+00033:0026	int	type int	-
+00034:0013	n	variable n	00033:0016
+00037:0017	T	type T	00008:0006
+00038:0010	T	type T	00008:0006
+00038:0012	n	field n	00009:0002
+00041:0014	int	type int	-
+00041:0021	int	type int	-
+00041:0027	int	type int	-
+00041:0033	int	type int	-
+00041:0042	int	type int	-
+00042:0008	T	type T	00008:0006
+00043:0010	t	variable t	00042:0006
+00043:0012	n	field n	00009:0002
+00043:0016	t	variable t	00042:0006
+00043:0018	arr	field arr	00010:0002
+00043:0022	i	variable i	00041:0012
+00043:0028	t	variable t	00042:0006
+00043:0030	in	field in	00011:0002
+00043:0033	v	field v	00011:0014
+00043:0038	t	variable t	00042:0006
+00043:0040	arr	field arr	00010:0002
+00046:0015	int	type int	-
+00047:0013	int	type int	-
+00048:0010	arr	variable arr	00047:0006
+00051:0026	int	type int	-
+00052:0017	int	type int	-
+00054:0011	y	variable y	00053:0003
+00060:0014	T	type T	00008:0006
+00060:0021	int	type int	-
+00060:0028	int	type int	-
+00060:0035	int	type int	-
+00060:0041	int	type int	-
+00060:0047	int	type int	-
+00060:0053	int	type int	-
+00060:0059	T	type T	00008:0006
+00060:0063	int	type int	-
+00061:0008	T	type T	00008:0006
+00062:0002	t	variable t	00061:0006
+00062:0004	p	field p	00012:0002
+00062:0008	p	variable p	00060:0011
+00063:0007	new	builtin new	-
+00063:0011	int	type int	-
+00064:0010	p	variable p	00060:0011
+00064:0012	n	field n	00009:0002
+00064:0016	s	variable s	00060:0017
+00064:0018	i	variable i	00060:0026
+00064:0023	t	variable t	00061:0006
+00064:0025	p	field p	00012:0002
+00064:0027	n	field n	00009:0002
+00064:0031	t	variable t	00061:0006
+00064:0033	s	field s	00013:0002
+00064:0040	global	variable global	00020:0005
+00064:0048	q	variable q	00063:0002
+00069:0016	int	type int	-
+00071:0008	x	variable x	00070:0002
+00072:0009	p	variable p	00071:0002
+selections
+00043:0010	t.n	field	n	main.T	0	[0]	false	-
+00043:0016	t.arr	field	arr	main.T	1	[1]	false	-
+00043:0028	t.in	field	in	main.T	2	[2]	false	-
+00043:0028	t.in.v	field	v	struct{v int}	0	[0]	false	-
+00043:0038	t.arr	field	arr	main.T	1	[1]	false	-
+00062:0002	t.p	field	p	main.T	3	[3]	false	-
+00064:0010	p.n	field	n	*main.T	0	[0]	true	-
+00064:0023	t.p	field	p	main.T	3	[3]	false	-
+00064:0023	t.p.n	field	n	*main.T	0	[0]	true	-
+00064:0031	t.s	field	s	main.T	4	[4]	false	-
+routes
+slicelits
+implicits
+captures
+00052:0009	
+---
+testdata/reduced/errors-5.2-defer.vare:26:9: cannot return the address of x: x is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new
+testdata/reduced/errors-5.2-defer.vare:30:9: cannot return the address of n: n is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new
+testdata/reduced/errors-5.2-defer.vare:34:12: cannot return the address of n: n is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new
+testdata/reduced/errors-5.2-defer.vare:38:9: cannot return the address of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator: p := new(T); *p = T{…}; return p
+testdata/reduced/errors-5.2-defer.vare:43:9: cannot return the address of t.n: t is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new
+testdata/reduced/errors-5.2-defer.vare:43:15: cannot return the address of t.arr[i]: t is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new
+testdata/reduced/errors-5.2-defer.vare:43:26: cannot return the address of (t.in.v): t is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new
+testdata/reduced/errors-5.2-defer.vare:43:37: cannot return the address of t.arr: t is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new
+testdata/reduced/errors-5.2-defer.vare:48:9: cannot return the address of arr[2]: arr is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new
+testdata/reduced/errors-5.2-defer.vare:54:10: cannot return the address of y: y is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new
+exit 1

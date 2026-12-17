@@ -1,0 +1,65 @@
+// What the checker of this step can check of testdata/errors/10.4-shape.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// The shape of a type is for the standard library (SPEC P17, §5.1): a
+// program cannot name it, nor the functions that read a value through
+// it. What else the package runtime exports stays in reach.
+package main
+
+type Point struct{ X, Y int }
+
+func fields(v any) int {
+	t := runtime.TypeOf(v) // ERROR "runtime.TypeOf is for the standard library: a program has no reflection (SPEC §5.1)"
+	return len(t.Shape.Fields)
+}
+
+var shape *runtime.Shape // ERROR "runtime.Shape is for the standard library"
+
+var field runtime.ShapeField // ERROR "runtime.ShapeField is for the standard library"
+
+var via runtime.ShapeVia // ERROR "runtime.ShapeVia is for the standard library"
+
+func words(v any, m map[string]int) {
+	_ = runtime.DataOf(v)                      // ERROR "runtime.DataOf is for the standard library"
+	_, _ = runtime.IfaceOf(unsafe.Pointer(&v)) // ERROR "runtime.IfaceOf is for the standard library"
+	var it runtime.MapIter                     // ERROR "runtime.MapIter is for the standard library"
+	_ = runtime.MapLen(unsafe.Pointer(&m))     // ERROR "runtime.MapLen is for the standard library"
+	_ = runtime.ZeroBlock()                    // ERROR "runtime.ZeroBlock is for the standard library"
+	_ = runtime.MapGet(nil, nil, nil)          // ERROR "runtime.MapGet is for the standard library"
+	runtime.MapDelete(nil, nil, nil)           // ERROR "runtime.MapDelete is for the standard library"
+	runtime.MapClear(nil, nil)                 // ERROR "runtime.MapClear is for the standard library"
+	_, _ = runtime.MapCurrent(nil, nil, &it)   // ERROR "runtime.MapCurrent is for the standard library"
+	_ = it
+}
+
+// What reflect reads of a description (SPEC §24.6) is for the library too.
+func reflected(t *runtime.Type) {
+	_ = runtime.ReflOf(t)      // ERROR "runtime.ReflOf is for the standard library"
+	var m runtime.ReflMethod   // ERROR "runtime.ReflMethod is for the standard library"
+	_ = runtime.PtrOf(t)       // ERROR "runtime.PtrOf is for the standard library"
+	_ = runtime.MethodFunc(&m) // ERROR "runtime.MethodFunc is for the standard library"
+	_ = runtime.PtrOf(t)       // ERROR "runtime.PtrOf is for the standard library"
+	var r *runtime.Refl        // ERROR "runtime.Refl is for the standard library"
+	var f runtime.ReflField    // ERROR "runtime.ReflField is for the standard library"
+	var g *runtime.ReflFunc    // ERROR "runtime.ReflFunc is for the standard library"
+	_ = runtime.AnyOf(t, nil)  // ERROR "runtime.AnyOf is for the standard library"
+	_ = runtime.ItabOf(t, t)   // ERROR "runtime.ItabOf is for the standard library"
+	_ = runtime.FuncVariadic   // ERROR "runtime.FuncVariadic is for the standard library"
+	_ = runtime.ReflComparable // ERROR "runtime.ReflComparable is for the standard library"
+	_, _, _ = r, f, g
+}
+
+// So is the call of a function by its address (SPEC §16.4, §24.6).
+func called() {
+	var fr runtime.CallFrame   // ERROR "runtime.CallFrame is for the standard library"
+	runtime.CallFunc(&fr)      // ERROR "runtime.CallFunc is for the standard library"
+	_ = runtime.CallError(&fr) // ERROR "runtime.CallError is for the standard library"
+	_ = runtime.CallInt        // ERROR "runtime.CallInt is for the standard library"
+	_ = runtime.CallFloat      // ERROR "runtime.CallFloat is for the standard library"
+	_ = runtime.CallMaxWords   // ERROR "runtime.CallMaxWords is for the standard library"
+}
+
+func main() {
+	// The description of a type itself, and the rest of the package.
+	var t runtime.Type
+	println(t.Name, runtime.NumArgs() >= 0, fields(Point{}))
+}

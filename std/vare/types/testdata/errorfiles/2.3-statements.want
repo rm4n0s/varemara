@@ -1,0 +1,318 @@
+package p 8 names
+branches	function branches	func(a int)
+conditions	function conditions	func(a int, s string, p *int)
+labels	function labels	func(a int)
+none	function none	func()
+one	function one	func() int
+switches	function switches	func(a int, s string, f float64, fn func(), sl []int)
+two	function two	func() (int, string)
+unusedValues	function unusedValues	func(a int, b int, s string)
+recorded: 28 defs, 75 uses, 144 types, 110 scopes, 0 initializers
+types
+00005:0012	int	type	int
+00005:0035	1	const 1	int
+00006:0013	int	type	int
+00006:0018	string	type	string
+00006:0035	1	const 1	int
+00006:0038	"a"	const "a"	string
+00009:0019	int	type	int
+00009:0026	string	type	string
+00009:0036	*int	type	*int
+00009:0037	int	type	int
+00010:0005	a	var	int
+00012:0005	s	var	string
+00014:0005	1	const 1	untyped int
+00016:0005	p	var	*int
+00018:0005	nil	nil	untyped nil
+00020:0005	one	value	func() int
+00020:0005	one()	value	int
+00022:0005	none	value	func()
+00022:0005	none()	void	()
+00024:0005	two	value	func() (int, string)
+00024:0005	two()	value	(int, string)
+00026:0010	1	const 1	int
+00026:0013	x	var	int
+00030:0006	a	var	int
+00032:0008	s	var	string
+00034:0011	0	const 0	int
+00034:0014	i	var	int
+00034:0014	i < 3	value	bool
+00034:0018	3	const 3	int
+00034:0026	1	const 1	untyped int
+00036:0011	0	const 0	int
+00036:0014	i	var	int
+00036:0017	1	const 1	int
+00036:0017	i	var	int
+00038:0005	a	var	int
+00038:0005	a > 0	value	bool
+00038:0009	0	const 0	int
+00039:0012	a	var	int
+00043:0024	int	type	int
+00043:0031	string	type	string
+00044:0002	a	var	int
+00045:0002	a	var	int
+00045:0002	a + b	value	int
+00045:0006	b	var	int
+00046:0002	1	const 1	untyped int
+00047:0002	"s"	const "s"	untyped string
+00048:0002	a	var	int
+00048:0002	a == b	value	untyped bool
+00048:0007	b	var	int
+00049:0002	-a	value	int
+00049:0003	a	var	int
+00050:0002	(a)	var	int
+00050:0003	a	var	int
+00051:0002	int	type	int
+00051:0002	int(a)	value	int
+00051:0006	a	var	int
+00052:0002	float64	type	float64
+00052:0002	float64(1)	const 1	float64
+00052:0010	1	const 1	float64
+00053:0002	one	value	func() int
+00054:0002	nil	nil	untyped nil
+00055:0002	int	type	int
+00056:0002	len	builtin	invalid type
+00057:0002	one	value	func() int
+00057:0002	one()	value	int
+00058:0002	(one())	value	int
+00058:0003	one	value	func() int
+00058:0003	one()	value	int
+00059:0002	none	value	func()
+00059:0002	none()	void	()
+00060:0002	two	value	func() (int, string)
+00060:0002	two()	value	(int, string)
+00061:0006	s	var	string
+00064:0017	int	type	int
+00064:0024	string	type	string
+00064:0034	float64	type	float64
+00064:0046	func()	type	func()
+00064:0057	[]int	type	[]int
+00064:0059	int	type	int
+00065:0009	a	var	int
+00066:0007	"x"	const "x"	untyped string
+00067:0007	1.5	const 1.5	untyped float
+00068:0007	s	var	string
+00069:0007	f	var	float64
+00070:0007	nil	nil	untyped nil
+00071:0007	1	const 1	int
+00072:0007	2	const 2	int
+00072:0010	1	const 1	int
+00073:0007	3	const 3	untyped int
+00073:0007	3 - 1	const 2	int
+00073:0011	1	const 1	untyped int
+00074:0007	a	var	int
+00075:0007	a	var	int
+00077:0009	s	var	string
+00078:0007	"a"	const "a"	string
+00079:0007	"a"	const "a"	string
+00080:0007	1	const 1	untyped int
+00083:0007	a	var	int
+00084:0007	1	const 1	untyped int
+00085:0007	a	var	int
+00085:0007	a > 0	value	bool
+00085:0011	0	const 0	int
+00086:0007	true	const true	bool
+00087:0007	true	const true	bool
+00089:0009	a	var	int
+00091:0007	1	const 1	int
+00094:0009	fn	var	func()
+00095:0007	nil	nil	untyped nil
+00096:0007	fn	var	func()
+00098:0009	sl	var	[]int
+00099:0007	nil	nil	untyped nil
+00101:0009	none	value	func()
+00101:0009	none()	void	()
+00103:0009	two	value	func() (int, string)
+00103:0009	two()	value	(int, string)
+00105:0009	nil	nil	untyped nil
+00107:0009	1	const 1	int
+00108:0007	1.0	const 1	int
+00109:0007	1.5	const 1.5	untyped float
+00110:0007	1	const 1	int
+00112:0014	1	const 1	int
+00112:0017	x	var	int
+00114:0014	1	const 1	int
+00118:0017	int	type	int
+00122:0005	a	var	int
+00122:0005	a > 0	value	bool
+00122:0009	0	const 0	int
+00126:0009	a	var	int
+00127:0007	1	const 1	int
+00129:0007	2	const 2	int
+00130:0006	a	var	int
+00130:0006	a > 0	value	bool
+00130:0010	0	const 0	int
+00133:0007	3	const 3	int
+00135:0003	1	const 1	int
+00135:0003	a	var	int
+00136:0007	4	const 4	int
+00144:0015	int	type	int
+00150:0005	a	var	int
+00150:0005	a > 0	value	bool
+00150:0009	0	const 0	int
+00164:0009	a	var	int
+00165:0007	1	const 1	int
+00167:0007	2	const 2	int
+defs
+00003:0009	p	-
+00005:0006	one	function one	func() int
+00006:0006	two	function two	func() (int, string)
+00007:0006	none	function none	func()
+00009:0006	conditions	function conditions	func(a int, s string, p *int)
+00009:0017	a	variable a	int
+00009:0024	s	variable s	string
+00009:0034	p	variable p	*int
+00026:0005	x	variable x	int
+00034:0006	i	variable i	int
+00036:0006	i	variable i	int
+00043:0006	unusedValues	function unusedValues	func(a int, b int, s string)
+00043:0019	a	variable a	int
+00043:0022	b	variable b	int
+00043:0029	s	variable s	string
+00061:0002	_	-
+00064:0006	switches	function switches	func(a int, s string, f float64, fn func(), sl []int)
+00064:0015	a	variable a	int
+00064:0022	s	variable s	string
+00064:0032	f	variable f	float64
+00064:0043	fn	variable fn	func()
+00064:0054	sl	variable sl	[]int
+00112:0009	x	variable x	int
+00114:0009	y	variable y	int
+00118:0006	branches	function branches	func(a int)
+00118:0015	a	variable a	int
+00144:0006	labels	function labels	func(a int)
+00144:0013	a	variable a	int
+uses
+00005:0012	int	type int	-
+00006:0013	int	type int	-
+00006:0018	string	type string	-
+00009:0019	int	type int	-
+00009:0026	string	type string	-
+00009:0037	int	type int	-
+00010:0005	a	variable a	00009:0017
+00012:0005	s	variable s	00009:0024
+00016:0005	p	variable p	00009:0034
+00018:0005	nil	nil	-
+00020:0005	one	function one	00005:0006
+00022:0005	none	function none	00007:0006
+00024:0005	two	function two	00006:0006
+00026:0013	x	variable x	00026:0005
+00030:0006	a	variable a	00009:0017
+00032:0008	s	variable s	00009:0024
+00034:0014	i	variable i	00034:0006
+00036:0014	i	variable i	00036:0006
+00036:0017	i	variable i	00036:0006
+00038:0005	a	variable a	00009:0017
+00039:0012	a	variable a	00009:0017
+00043:0024	int	type int	-
+00043:0031	string	type string	-
+00044:0002	a	variable a	00043:0019
+00045:0002	a	variable a	00043:0019
+00045:0006	b	variable b	00043:0022
+00048:0002	a	variable a	00043:0019
+00048:0007	b	variable b	00043:0022
+00049:0003	a	variable a	00043:0019
+00050:0003	a	variable a	00043:0019
+00051:0002	int	type int	-
+00051:0006	a	variable a	00043:0019
+00052:0002	float64	type float64	-
+00053:0002	one	function one	00005:0006
+00054:0002	nil	nil	-
+00055:0002	int	type int	-
+00056:0002	len	builtin len	-
+00057:0002	one	function one	00005:0006
+00058:0003	one	function one	00005:0006
+00059:0002	none	function none	00007:0006
+00060:0002	two	function two	00006:0006
+00061:0006	s	variable s	00043:0029
+00064:0017	int	type int	-
+00064:0024	string	type string	-
+00064:0034	float64	type float64	-
+00064:0059	int	type int	-
+00065:0009	a	variable a	00064:0015
+00068:0007	s	variable s	00064:0022
+00069:0007	f	variable f	00064:0032
+00070:0007	nil	nil	-
+00074:0007	a	variable a	00064:0015
+00075:0007	a	variable a	00064:0015
+00077:0009	s	variable s	00064:0022
+00083:0007	a	variable a	00064:0015
+00085:0007	a	variable a	00064:0015
+00086:0007	true	constant true	-
+00087:0007	true	constant true	-
+00089:0009	a	variable a	00064:0015
+00094:0009	fn	variable fn	00064:0043
+00095:0007	nil	nil	-
+00096:0007	fn	variable fn	00064:0043
+00098:0009	sl	variable sl	00064:0054
+00099:0007	nil	nil	-
+00101:0009	none	function none	00007:0006
+00103:0009	two	function two	00006:0006
+00105:0009	nil	nil	-
+00112:0017	x	variable x	00112:0009
+00118:0017	int	type int	-
+00122:0005	a	variable a	00118:0015
+00126:0009	a	variable a	00118:0015
+00130:0006	a	variable a	00118:0015
+00135:0003	a	variable a	00118:0015
+00144:0015	int	type int	-
+00150:0005	a	variable a	00144:0013
+00164:0009	a	variable a	00144:0013
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.3-statements.vare:10:5: non-boolean condition in if statement
+../../../testdata/errors/2.3-statements.vare:12:5: non-boolean condition in if statement
+../../../testdata/errors/2.3-statements.vare:14:5: non-boolean condition in if statement
+../../../testdata/errors/2.3-statements.vare:16:5: non-boolean condition in if statement
+../../../testdata/errors/2.3-statements.vare:18:5: non-boolean condition in if statement
+../../../testdata/errors/2.3-statements.vare:20:5: non-boolean condition in if statement
+../../../testdata/errors/2.3-statements.vare:22:5: none() (no value) used as value
+../../../testdata/errors/2.3-statements.vare:24:5: multiple-value two() (value of type (int, string)) in single-value context
+../../../testdata/errors/2.3-statements.vare:26:13: non-boolean condition in if statement
+../../../testdata/errors/2.3-statements.vare:28:5: undefined: undefined
+../../../testdata/errors/2.3-statements.vare:30:6: non-boolean condition in for statement
+../../../testdata/errors/2.3-statements.vare:32:8: non-boolean condition in for statement
+../../../testdata/errors/2.3-statements.vare:34:21: cannot declare in post statement
+../../../testdata/errors/2.3-statements.vare:36:14: non-boolean condition in for statement
+../../../testdata/errors/2.3-statements.vare:39:12: non-boolean condition in if statement
+../../../testdata/errors/2.3-statements.vare:44:2: a (variable of type int) is not used
+../../../testdata/errors/2.3-statements.vare:45:2: a + b (value of type int) is not used
+../../../testdata/errors/2.3-statements.vare:46:2: 1 (untyped int constant) is not used
+../../../testdata/errors/2.3-statements.vare:47:2: "s" (untyped string constant) is not used
+../../../testdata/errors/2.3-statements.vare:48:2: a == b (untyped bool value) is not used
+../../../testdata/errors/2.3-statements.vare:49:2: -a (value of type int) is not used
+../../../testdata/errors/2.3-statements.vare:50:2: (a) (variable of type int) is not used
+../../../testdata/errors/2.3-statements.vare:51:2: int(a) (value of type int) is not used
+../../../testdata/errors/2.3-statements.vare:52:2: float64(1) (constant 1 of type float64) is not used
+../../../testdata/errors/2.3-statements.vare:53:2: one (value of type func() int) is not used
+../../../testdata/errors/2.3-statements.vare:54:2: nil is not used
+../../../testdata/errors/2.3-statements.vare:55:2: int (type) is not an expression
+../../../testdata/errors/2.3-statements.vare:56:2: len (built-in) must be called
+../../../testdata/errors/2.3-statements.vare:66:7: cannot convert "x" (untyped string constant) to type int
+../../../testdata/errors/2.3-statements.vare:67:7: 1.5 (untyped float constant) truncated to int
+../../../testdata/errors/2.3-statements.vare:68:7: invalid case s in switch on a (mismatched types string and int)
+../../../testdata/errors/2.3-statements.vare:69:7: invalid case f in switch on a (mismatched types float64 and int)
+../../../testdata/errors/2.3-statements.vare:70:7: cannot convert nil to type int
+../../../testdata/errors/2.3-statements.vare:72:10: duplicate case 1 (constant of type int) in expression switch (previous case at ../../../testdata/errors/2.3-statements.vare:71:7)
+../../../testdata/errors/2.3-statements.vare:73:7: duplicate case 3 - 1 (constant 2 of type int) in expression switch (previous case at ../../../testdata/errors/2.3-statements.vare:72:7)
+../../../testdata/errors/2.3-statements.vare:79:7: duplicate case "a" (constant of type string) in expression switch (previous case at ../../../testdata/errors/2.3-statements.vare:78:7)
+../../../testdata/errors/2.3-statements.vare:80:7: cannot convert 1 (untyped int constant) to type string
+../../../testdata/errors/2.3-statements.vare:83:7: invalid case a in switch on true (mismatched types int and bool)
+../../../testdata/errors/2.3-statements.vare:84:7: cannot convert 1 (untyped int constant) to type bool
+../../../testdata/errors/2.3-statements.vare:87:7: duplicate case true (constant of type bool) in expression switch (previous case at ../../../testdata/errors/2.3-statements.vare:86:7)
+../../../testdata/errors/2.3-statements.vare:92:2: multiple defaults in switch (first at ../../../testdata/errors/2.3-statements.vare:90:2)
+../../../testdata/errors/2.3-statements.vare:96:7: invalid case fn in switch on fn (func can only be compared to nil)
+../../../testdata/errors/2.3-statements.vare:101:9: none() (no value) used as value
+../../../testdata/errors/2.3-statements.vare:103:9: multiple-value two() (value of type (int, string)) in single-value context
+../../../testdata/errors/2.3-statements.vare:105:9: use of untyped nil in switch expression
+../../../testdata/errors/2.3-statements.vare:109:7: 1.5 (untyped float constant) truncated to int
+../../../testdata/errors/2.3-statements.vare:110:7: duplicate case 1 (constant of type int) in expression switch (previous case at ../../../testdata/errors/2.3-statements.vare:108:7)
+../../../testdata/errors/2.3-statements.vare:114:9: declared and not used: y
+../../../testdata/errors/2.3-statements.vare:119:2: break is not in a loop or a switch
+../../../testdata/errors/2.3-statements.vare:120:2: continue is not in a loop
+too many errors
+exit 1

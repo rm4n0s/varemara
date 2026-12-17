@@ -1,0 +1,58 @@
+package p 6 names
+f	function f	func()
+holder	type holder	p.holder = struct{r route}
+register	function register	func() grows Registered
+result	function result	func() route
+results	function results	func() (int, route)
+take	function take	func(r route)
+recorded: 14 defs, 9 uses, 14 types, 7 scopes, 0 initializers
+types
+00004:0045	1	const 1	int
+00006:0055	2	const 2	int
+00008:0013	struct{r route}	type	struct{r route}
+00008:0023	route	type	route
+00010:0013	route	type	route
+00012:0015	route	type	route
+00012:0030	init.Started	const "init.Started"	route
+00014:0017	int	type	int
+00014:0022	route	type	route
+00014:0038	1	const 1	int
+00014:0041	init.Started	const "init.Started"	route
+00015:0037	route	type	route
+00015:0045	init.func1	const "init.func1"	route
+00015:0061	r	var	route
+defs
+00002:0009	p	-
+00004:0006	init	function init	func() grows Started
+00004:0019	Started	tag Started	tag
+00006:0006	register	function register	func() grows Registered
+00006:0023	Registered	tag Registered	tag
+00008:0006	holder	type holder	p.holder
+00008:0021	r	field r	route
+00010:0006	take	function take	func(r route)
+00010:0011	r	variable r	route
+00012:0006	result	function result	func() route
+00014:0006	results	function results	func() (int, route)
+00015:0006	f	function f	func()
+00015:0035	r	variable r	route
+00015:0057	_	-
+uses
+00004:0034	Started	tag Started	00004:0019
+00006:0041	Registered	tag Registered	00006:0023
+00008:0023	route	type route	-
+00010:0013	route	type route	-
+00012:0015	route	type route	-
+00014:0017	int	type int	-
+00014:0022	route	type route	-
+00015:0037	route	type route	-
+00015:0061	r	variable r	00015:0035
+selections
+routes
+00012:0030	init.Started	init.Started
+00014:0041	init.Started	init.Started
+00015:0045	init.func1	init.func1
+slicelits
+implicits
+captures
+---
+exit 0

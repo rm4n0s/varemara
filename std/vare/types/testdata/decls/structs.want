@@ -8,6 +8,64 @@ S2	type S2	p.S2 = struct{a int; b int; _ int; _ int}
 grouped	variable grouped	int
 notType	variable notType	int
 recorded: 20 defs, 13 uses, 17 types, 1 scopes, 0 initializers
+types
+00004:0009	struct{a int; b string; a bool}	type	struct{a int; b string}
+00005:0004	int	type	int
+00006:0004	string	type	string
+00007:0004	bool	type	bool
+00010:0009	struct{a, b, a int; _ int; _ int}	type	struct{a int; b int; _ int; _ int}
+00011:0010	int	type	int
+00012:0010	int	type	int
+00013:0010	int	type	int
+00017:0013	struct{a uint8; b uint32}	type	struct{a uint8; b uint32}
+00018:0004	uint8	type	uint8
+00019:0004	uint32	type	uint32
+00023:0016	int	type	int
+00026:0012	struct{a int}	type	struct{a int}
+00026:0022	int	type	int
+00029:0013	int	type	int
+00033:0010	int	type	int
+00038:0019	int	type	int
+defs
+00002:0009	p	-
+00004:0006	S1	type S1	p.S1
+00005:0002	a	field a	int
+00006:0002	b	field b	string
+00007:0002	a	field a	bool
+00010:0006	S2	type S2	p.S2
+00011:0002	a	field a	int
+00011:0005	b	field b	int
+00011:0008	a	field a	int
+00012:0002	_	field _	int
+00013:0002	_	field _	int
+00017:0006	Packed	type Packed	p.Packed
+00018:0002	a	field a	uint8
+00019:0002	b	field b	uint32
+00023:0006	NotStruct	type NotStruct	p.NotStruct
+00026:0006	Extra	type Extra	p.Extra
+00026:0020	a	field a	int
+00029:0005	notType	variable notType	int
+00033:0002	grouped	variable grouped	int
+00038:0002	GroupedNotStruct	type GroupedNotStruct	p.GroupedNotStruct
+uses
+00005:0004	int	type int	-
+00006:0004	string	type string	-
+00007:0004	bool	type bool	-
+00011:0010	int	type int	-
+00012:0010	int	type int	-
+00013:0010	int	type int	-
+00018:0004	uint8	type uint8	-
+00019:0004	uint32	type uint32	-
+00023:0016	int	type int	-
+00026:0022	int	type int	-
+00029:0013	int	type int	-
+00033:0010	int	type int	-
+00038:0019	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/structs.vare:7:2: a redeclared (the other declaration is at testdata/decls/structs.vare:5:2)
 testdata/decls/structs.vare:11:8: a redeclared (the other declaration is at testdata/decls/structs.vare:11:2)

@@ -1,0 +1,25 @@
+package p 1 names
+f	function f	func() int8
+recorded: 3 defs, 4 uses, 5 types, 4 scopes, 0 initializers
+types
+00004:0010	int8	type	int8
+00005:0008	int8	type	int8
+00006:0006	k	var	int8
+00006:0016	100	const 100	int8
+00008:0009	k	var	int8
+defs
+00002:0009	p	-
+00004:0006	f	function f	func() int8
+00005:0006	k	variable k	int8
+uses
+00004:0010	int8	type int8	-
+00005:0008	int8	type int8	-
+00006:0006	k	variable k	00005:0006
+00008:0009	k	variable k	00005:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

@@ -1,0 +1,28 @@
+package p 1 names
+g	function g	func(v any) cant
+recorded: 5 defs, 4 uses, 5 types, 2 scopes, 0 initializers
+types
+00004:0010	any	type	any
+00004:0032	v	var	any
+00004:0032	v.(error)	value	(error, bool)
+00004:0035	error	type	error
+00004:0048	err	var	error
+defs
+00002:0009	p	-
+00004:0006	g	function g	func(v any) cant
+00004:0008	v	variable v	any
+00004:0022	err	variable err	error
+00004:0027	_	variable _	bool
+uses
+00004:0010	any	type any	-
+00004:0032	v	variable v	00004:0008
+00004:0035	error	type error	-
+00004:0048	err	variable err	00004:0022
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-26.vare:4:48: cannot pass on err: the variable of a type assertion is lent: the interface still holds the error (use err.Clone())
+exit 1

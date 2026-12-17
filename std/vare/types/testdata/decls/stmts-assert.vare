@@ -1,0 +1,212 @@
+// Type assertions and type switches on an interface without methods (a method waits for step
+// 42.7): the mistakes that stop the value, and the ones that must not follow from them.
+package p
+
+type Num int
+type Any interface{}
+
+func assertions(a any, n int, s Any, e error, f func(), p *int) {
+	_ = a.(int)
+	v, ok := a.(string)
+	_, _ = v, ok
+	_ = s.(Num)
+	_ = n.(int)              // n is not an interface
+	var bad string = n.(int) // no second mistake from the value of the assertion
+	_ = e.(int)              // error is not an interface
+	_ = f.(int)
+	_ = p.(*int)
+	_ = a.(undefined)
+	var cascade int = a.(undefinedType)
+	_ = a.(n) // n is not a type
+	a.(int)   // is not used
+	var w, ok2 = a.(Num)
+	x, y, z := a.(int) // assignment mismatch
+	var count int
+	var flag string
+	count, flag = a.(int) // flag is a string
+	flag, _ = a.(int)
+	_, _, _, _, _, _ = bad, cascade, w, ok2, count, flag
+	_, _, _ = x, y, z
+}
+
+func results(a any) (int, bool) {
+	return a.(int) // not enough return values
+}
+
+func results2(a any) (int, bool) {
+	v, ok := a.(int)
+	return v, ok
+}
+
+func switches(a any, n int, e error, s Any) {
+	switch v := a.(type) {
+	case int:
+		_ = v + 1
+	case string, bool:
+		_ = v
+	case nil:
+		_ = v
+	case undefined:
+	case []int:
+		_ = len(v)
+	case int: // duplicate case
+	case nil: // duplicate nil
+	case Num:
+	default:
+		_ = v
+	}
+	switch n.(type) { // n is not an interface
+	case int:
+	}
+	switch e.(type) { // error is not an interface
+	case int:
+	}
+	switch _ := a.(type) { // no new variable
+	case int:
+	}
+	switch x := a.(type) { // declared and not used
+	case int:
+	}
+	switch y := a.(type) { // used in one case
+	case int:
+	case string:
+		_ = y
+	}
+	switch a.(type) {
+	default:
+	default: // multiple defaults
+	}
+	switch v := a.(type) {
+	case int:
+		fallthrough // cannot fallthrough in type switch
+	case string:
+		_ = v
+	}
+	switch s.(type) {
+	case Any, nil:
+	case n: // n is not a type
+	}
+	switch k := 5; a.(type) {
+	case int:
+		_ = k
+	}
+	switch k := a.(type) {
+	case int:
+		break
+	case Num:
+		for {
+			break
+		}
+		_ = k
+	}
+}
+
+func variables(a any, n int) {
+	// the variable of a case: of the type of the case, or of the value of the switch
+	switch v := a.(type) {
+	case int, string:
+		var s string = v
+		_ = s
+	case undefined, undefined:
+		_ = v
+	case bool:
+		var s int = v
+		_ = s
+	case nil:
+		var s int = v
+		_ = s
+	}
+	switch v := n.(type) {
+	case int, string:
+		var s string = v
+		_ = s
+	}
+	// a name that a case declares is not seen by the next case
+	switch a.(type) {
+	case int:
+		z := 1
+		_ = z
+	case string:
+		_ = z
+	}
+	switch w := a.(type) {
+	case int:
+		z := 1
+		_ = z
+	default:
+		_ = z
+		_ = w
+	}
+}
+
+func typed(a any) int {
+	switch v := a.(type) {
+	case int:
+		return v
+	case string:
+		return len(v)
+	default:
+		return 0
+	}
+}
+
+func notTerminating(a any) int {
+	switch a.(type) {
+	case int:
+		return 1
+	}
+}
+
+func terminating(a any) int {
+	switch a.(type) {
+	case int:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func breaks(a any) int {
+	switch a.(type) {
+	case int:
+		return 1
+	default:
+		break
+	}
+}
+
+type A interface{ M() }
+type B interface{ M() int }
+type C interface{ M() cant E }
+type D interface{ N() }
+type F interface {
+	M()
+	N()
+}
+
+func interfaces(a A, b B, c C, d D, f F) {
+	_ = a.(B)
+	_ = a.(C)
+	_ = a.(D)
+	_ = a.(F)
+	_ = b.(A)
+	_ = c.(A)
+	_ = c.(B)
+	var s string = a.(B)
+	v, ok := a.(B)
+	_, _, _ = s, v, ok
+	switch a.(type) {
+	case B:
+	case C:
+	case D, F:
+	case A:
+	}
+	switch w := f.(type) {
+	case B:
+		_ = w
+	case A:
+		_ = w
+	}
+}
+
+func main() {}

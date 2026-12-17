@@ -14,6 +14,61 @@ u7	variable u7	[dynamic]invalid type
 u8	variable u8	map[string]invalid type
 u9	variable u9	*invalid type
 recorded: 15 defs, 11 uses, 21 types, 1 scopes, 0 initializers
+types
+00004:0007	int	type	int
+00006:0009	missingType	type	invalid type
+00007:0009	n	type	invalid type
+00008:0009	_	type	invalid type
+00009:0009	len	type	invalid type
+00011:0008	_	type	invalid type
+00012:0008	missing	type	invalid type
+00013:0008	[dynamic]missing	type	[dynamic]invalid type
+00013:0017	missing	type	invalid type
+00014:0008	map[string]n	type	map[string]invalid type
+00014:0012	string	type	string
+00014:0019	n	type	invalid type
+00015:0008	*n	type	*invalid type
+00015:0009	n	type	invalid type
+00018:0009	[missing]int	type	[?]int
+00018:0018	int	type	int
+00020:0007	int	type	int
+00022:0009	[k]int	type	[?]int
+00022:0012	int	type	int
+00023:0009	[...]int	type	invalid type
+00023:0014	int	type	int
+defs
+00002:0009	p	-
+00004:0005	n	variable n	int
+00006:0006	U1	type U1	p.U1
+00007:0006	U2	type U2	p.U2
+00008:0006	U3	type U3	p.U3
+00009:0006	U4	type U4	p.U4
+00011:0005	u5	variable u5	invalid type
+00012:0005	u6	variable u6	invalid type
+00013:0005	u7	variable u7	[dynamic]invalid type
+00014:0005	u8	variable u8	map[string]invalid type
+00015:0005	u9	variable u9	*invalid type
+00018:0006	A1	type A1	p.A1
+00020:0005	k	variable k	int
+00022:0006	A2	type A2	p.A2
+00023:0006	A3	type A3	p.A3
+uses
+00004:0007	int	type int	-
+00007:0009	n	variable n	00004:0005
+00009:0009	len	builtin len	-
+00014:0012	string	type string	-
+00014:0019	n	variable n	00004:0005
+00015:0009	n	variable n	00004:0005
+00018:0018	int	type int	-
+00020:0007	int	type int	-
+00022:0010	k	variable k	00020:0005
+00022:0012	int	type int	-
+00023:0014	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/names.vare:6:9: undefined: missingType
 testdata/decls/names.vare:7:9: n is not a type

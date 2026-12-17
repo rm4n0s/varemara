@@ -1,0 +1,417 @@
+package p 9 names
+appends	function appends	func()
+conditions	function conditions	func(a int, s string)
+decls	function decls	func()
+expressions	function expressions	func(a int)
+increments	function increments	func(a int, s string, f float64, p *int, list []int)
+main	function main	func()
+none	function none	func()
+one	function one	func() int
+pair	function pair	func() (int, string)
+recorded: 86 defs, 104 uses, 169 types, 25 scopes, 0 initializers
+types
+00006:0014	int	type	int
+00006:0019	string	type	string
+00006:0036	1	const 1	int
+00006:0039	"a"	const "a"	string
+00009:0015	1	const 1	untyped int
+00010:0021	int	type	int
+00011:0023	1	const 1	int
+00011:0026	2	const 2	int
+00012:0023	pair	value	func() (int, string)
+00012:0023	pair()	value	(int, string)
+00013:0019	undefinedT	type	invalid type
+00013:0032	1	const 1	untyped int
+00014:0015	1	const 1	untyped int
+00014:0018	2	const 2	untyped int
+00015:0013	1	const 1	untyped int
+00016:0011	int	type	int
+00016:0017	1	const 1	int
+00016:0020	2	const 2	int
+00017:0013	pair	value	func() (int, string)
+00017:0013	pair()	value	(int, string)
+00018:0016	pair	value	func() (int, string)
+00018:0016	pair()	value	(int, string)
+00019:0008	int	type	int
+00019:0014	"s"	const "s"	untyped string
+00020:0008	undefinedType	type	invalid type
+00021:0011	int	type	int
+00021:0017	pair	value	func() (int, string)
+00021:0017	pair()	value	(int, string)
+00022:0009	struct{t T}	type	struct{t p.T}
+00022:0019	T	type	p.T
+00023:0009	struct{u *U}	type	struct{u *p.U}
+00023:0019	*U	type	*p.U
+00023:0020	U	type	p.U
+00024:0009	[2]V	type	[2]p.V
+00024:0010	2	const 2	untyped int
+00024:0012	V	type	p.V
+00025:0009	W	type	p.W
+00026:0011	X	type	invalid type
+00028:0005	struct{z Z}	type	struct{z invalid type}
+00028:0015	Z	type	invalid type
+00029:0005	struct{y Y}	type	struct{y p.Y}
+00029:0015	Y	type	p.Y
+00031:0039	a	const 1	int
+00031:0045	e	const 1	int
+00031:0048	f	const 2	int
+00031:0057	i	var	int
+00031:0060	j	var	int
+00031:0063	k	var	int
+00031:0066	l	var	string
+00032:0024	plainA	var	int
+00032:0032	plainB	var	int
+00032:0040	plainC	var	int
+00032:0048	plainD	var	int
+00032:0056	plainE	var	int
+00032:0064	plainF	var	string
+00033:0024	p	var	int
+00033:0030	r	var	int
+00033:0033	s	var	int
+00033:0036	0	const 0	int
+00036:0019	int	type	int
+00036:0026	string	type	string
+00036:0036	float64	type	float64
+00036:0047	*int	type	*int
+00036:0048	int	type	int
+00036:0058	[]int	type	[]int
+00036:0060	int	type	int
+00037:0002	1	const 1	int
+00037:0002	a	var	int
+00038:0002	s	var	string
+00039:0002	1	const 1	float64
+00039:0002	f	var	float64
+00040:0002	p	var	*int
+00041:0002	1	const 1	int
+00041:0002	list	var	[]int
+00041:0002	list[0]	var	int
+00041:0007	0	const 0	int
+00043:0002	1	const 1	int
+00043:0002	one	value	func() int
+00043:0002	one()	value	int
+00044:0002	a	var	int
+00044:0007	1	const 1	int
+00045:0002	a	var	int
+00045:0007	"s"	const "s"	untyped string
+00046:0002	s	var	string
+00046:0007	"s"	const "s"	string
+00047:0002	a	var	int
+00047:0005	f	var	float64
+00047:0010	1	const 1	untyped int
+00047:0013	2	const 2	untyped int
+00048:0002	f	var	float64
+00048:0007	2	const 2	float64
+00049:0002	a	var	int
+00049:0008	1	const 1	uint
+00050:0002	f	var	float64
+00050:0008	1	const 1	untyped int
+00051:0002	a	var	int
+00051:0008	1	const 1	int
+00052:0002	p	var	*int
+00052:0007	1	const 1	untyped int
+00055:0012	int	type	int
+00055:0025	1	const 1	int
+00058:0010	[dynamic]int	type	[dynamic]int
+00058:0019	int	type	int
+00059:0002	dyn	var	[dynamic]int
+00059:0008	append	builtin	invalid type
+00059:0015	append	builtin	invalid type
+00059:0022	dyn	var	[dynamic]int
+00059:0027	1	const 1	int
+00059:0031	2	const 2	untyped int
+00060:0002	dyn	var	[dynamic]int
+00060:0008	append	builtin	invalid type
+00060:0008	append(dyn, dyn...)	value	[dynamic]int
+00060:0015	dyn	var	[dynamic]int
+00060:0020	dyn	var	[dynamic]int
+00061:0011	append	builtin	invalid type
+00061:0018	dyn	var	[dynamic]int
+00061:0023	3	const 3	int
+00062:0002	dyn	var	[dynamic]int
+00062:0008	append	builtin	invalid type
+00062:0022	1	const 1	untyped int
+00062:0026	4	const 4	untyped int
+00063:0008	string	type	string
+00064:0002	s	var	string
+00064:0006	append	builtin	invalid type
+00064:0013	dyn	var	[dynamic]int
+00064:0018	5	const 5	int
+00065:0002	dyn	var	[dynamic]int
+00065:0008	append	builtin	invalid type
+00065:0015	dyn	var	[dynamic]int
+00065:0020	"x"	const "x"	untyped string
+00066:0016	s	var	string
+00069:0020	int	type	int
+00070:0002	a	var	int
+00070:0002	a == 1	value	untyped bool
+00070:0007	1	const 1	int
+00071:0002	one	value	func() int
+00071:0002	one()	value	int
+00072:0002	none	value	func()
+00072:0002	none()	void	()
+00073:0002	-a	value	int
+00073:0003	a	var	int
+00074:0002	len	builtin	invalid type
+00075:0002	int	type	int
+00076:0002	a	var	int
+00079:0019	int	type	int
+00079:0026	string	type	string
+00080:0005	a	var	int
+00082:0010	1	const 1	int
+00082:0013	a	var	int
+00082:0013	a > 0	value	bool
+00082:0017	0	const 0	int
+00083:0012	s	var	string
+00086:0006	a	var	int
+00086:0006	a < 3	value	bool
+00086:0010	3	const 3	int
+00087:0003	1	const 1	int
+00087:0003	a	var	int
+00089:0011	0	const 0	int
+00089:0014	i	var	int
+00089:0014	i < 3	value	bool
+00089:0018	3	const 3	int
+00089:0021	1	const 1	int
+00089:0021	i	var	int
+00091:0006	s	var	string
+00093:0011	0	const 0	int
+00093:0014	i	var	int
+00093:0014	i < 3	value	bool
+00093:0018	3	const 3	int
+00093:0026	1	const 1	untyped int
+defs
+00003:0009	p	-
+00005:0006	none	function none	func()
+00006:0006	pair	function pair	func() (int, string)
+00008:0006	decls	function decls	func()
+00009:0008	a	constant a	untyped int
+00009:0011	b	constant b	invalid type
+00010:0006	plainA	variable plainA	int
+00010:0014	plainB	variable plainB	int
+00011:0006	plainC	variable plainC	int
+00011:0014	plainD	variable plainD	int
+00012:0006	plainE	variable plainE	int
+00012:0014	plainF	variable plainF	string
+00013:0006	undefinedVar	variable undefinedVar	invalid type
+00014:0008	e	constant e	untyped int
+00014:0011	f	constant f	untyped int
+00015:0006	g	variable g	invalid type
+00015:0009	h	variable h	invalid type
+00016:0006	i	variable i	int
+00016:0009	j	variable j	int
+00017:0006	k	variable k	int
+00017:0009	l	variable l	string
+00018:0006	m	variable m	invalid type
+00018:0009	n	variable n	invalid type
+00018:0012	o	variable o	invalid type
+00019:0006	p	variable p	int
+00020:0006	q	variable q	invalid type
+00021:0006	r	variable r	int
+00021:0009	s	variable s	int
+00022:0007	T	type T	p.T
+00022:0017	t	field t	p.T
+00023:0007	U	type U	p.U
+00023:0017	u	field u	*p.U
+00024:0007	V	type V	p.V
+00025:0007	W	type W	p.W
+00026:0007	X	type X	invalid type
+00028:0003	Y	type Y	p.Y
+00028:0013	z	field z	invalid type
+00029:0003	Z	type Z	p.Z
+00029:0013	y	field y	p.Y
+00031:0002	_	-
+00031:0005	_	-
+00031:0008	_	-
+00031:0011	_	-
+00031:0014	_	-
+00031:0017	_	-
+00031:0020	_	-
+00031:0023	_	-
+00031:0026	_	-
+00031:0029	_	-
+00031:0032	_	-
+00031:0035	_	-
+00032:0002	_	-
+00032:0005	_	-
+00032:0008	_	-
+00032:0011	_	-
+00032:0014	_	-
+00032:0017	_	-
+00032:0020	_	-
+00033:0002	_	-
+00033:0005	_	-
+00033:0008	_	-
+00033:0011	_	-
+00033:0014	_	-
+00033:0017	_	-
+00036:0006	increments	function increments	func(a int, s string, f float64, p *int, list []int)
+00036:0017	a	variable a	int
+00036:0024	s	variable s	string
+00036:0034	f	variable f	float64
+00036:0045	p	variable p	*int
+00036:0053	list	variable list	[]int
+00055:0006	one	function one	func() int
+00057:0006	appends	function appends	func()
+00058:0006	dyn	variable dyn	[dynamic]int
+00061:0002	other	variable other	invalid type
+00063:0006	s	variable s	string
+00066:0002	_	-
+00066:0005	_	-
+00069:0006	expressions	function expressions	func(a int)
+00069:0018	a	variable a	int
+00079:0006	conditions	function conditions	func(a int, s string)
+00079:0017	a	variable a	int
+00079:0024	s	variable s	string
+00082:0005	a	variable a	int
+00089:0006	i	variable i	int
+00093:0006	i	variable i	int
+00097:0006	main	function main	func()
+uses
+00006:0014	int	type int	-
+00006:0019	string	type string	-
+00010:0021	int	type int	-
+00012:0023	pair	function pair	00006:0006
+00016:0011	int	type int	-
+00017:0013	pair	function pair	00006:0006
+00018:0016	pair	function pair	00006:0006
+00019:0008	int	type int	-
+00021:0011	int	type int	-
+00021:0017	pair	function pair	00006:0006
+00022:0019	T	type T	00022:0007
+00023:0020	U	type U	00023:0007
+00024:0012	V	type V	00024:0007
+00025:0009	W	type W	00025:0007
+00026:0011	X	type X	00026:0007
+00029:0015	Y	type Y	00028:0003
+00031:0039	a	constant a	00009:0008
+00031:0042	b	constant b	00009:0011
+00031:0045	e	constant e	00014:0008
+00031:0048	f	constant f	00014:0011
+00031:0051	g	variable g	00015:0006
+00031:0054	h	variable h	00015:0009
+00031:0057	i	variable i	00016:0006
+00031:0060	j	variable j	00016:0009
+00031:0063	k	variable k	00017:0006
+00031:0066	l	variable l	00017:0009
+00031:0069	m	variable m	00018:0006
+00031:0072	n	variable n	00018:0009
+00032:0024	plainA	variable plainA	00010:0006
+00032:0032	plainB	variable plainB	00010:0014
+00032:0040	plainC	variable plainC	00011:0006
+00032:0048	plainD	variable plainD	00011:0014
+00032:0056	plainE	variable plainE	00012:0006
+00032:0064	plainF	variable plainF	00012:0014
+00032:0072	undefinedVar	variable undefinedVar	00013:0006
+00033:0021	o	variable o	00018:0012
+00033:0024	p	variable p	00019:0006
+00033:0027	q	variable q	00020:0006
+00033:0030	r	variable r	00021:0006
+00033:0033	s	variable s	00021:0009
+00036:0019	int	type int	-
+00036:0026	string	type string	-
+00036:0036	float64	type float64	-
+00036:0048	int	type int	-
+00036:0060	int	type int	-
+00037:0002	a	variable a	00036:0017
+00038:0002	s	variable s	00036:0024
+00039:0002	f	variable f	00036:0034
+00040:0002	p	variable p	00036:0045
+00041:0002	list	variable list	00036:0053
+00043:0002	one	function one	00055:0006
+00044:0002	a	variable a	00036:0017
+00045:0002	a	variable a	00036:0017
+00046:0002	s	variable s	00036:0024
+00047:0002	a	variable a	00036:0017
+00047:0005	f	variable f	00036:0034
+00048:0002	f	variable f	00036:0034
+00049:0002	a	variable a	00036:0017
+00050:0002	f	variable f	00036:0034
+00051:0002	a	variable a	00036:0017
+00052:0002	p	variable p	00036:0045
+00055:0012	int	type int	-
+00058:0019	int	type int	-
+00059:0002	dyn	variable dyn	00058:0006
+00059:0008	append	builtin append	-
+00059:0015	append	builtin append	-
+00059:0022	dyn	variable dyn	00058:0006
+00060:0002	dyn	variable dyn	00058:0006
+00060:0008	append	builtin append	-
+00060:0015	dyn	variable dyn	00058:0006
+00060:0020	dyn	variable dyn	00058:0006
+00061:0011	append	builtin append	-
+00061:0018	dyn	variable dyn	00058:0006
+00062:0002	dyn	variable dyn	00058:0006
+00062:0008	append	builtin append	-
+00062:0015	other	variable other	00061:0002
+00063:0008	string	type string	-
+00064:0002	s	variable s	00063:0006
+00064:0006	append	builtin append	-
+00064:0013	dyn	variable dyn	00058:0006
+00065:0002	dyn	variable dyn	00058:0006
+00065:0008	append	builtin append	-
+00065:0015	dyn	variable dyn	00058:0006
+00066:0009	other	variable other	00061:0002
+00066:0016	s	variable s	00063:0006
+00069:0020	int	type int	-
+00070:0002	a	variable a	00069:0018
+00071:0002	one	function one	00055:0006
+00072:0002	none	function none	00005:0006
+00073:0003	a	variable a	00069:0018
+00074:0002	len	builtin len	-
+00075:0002	int	type int	-
+00076:0002	a	variable a	00069:0018
+00079:0019	int	type int	-
+00079:0026	string	type string	-
+00080:0005	a	variable a	00079:0017
+00082:0013	a	variable a	00082:0005
+00083:0012	s	variable s	00079:0024
+00086:0006	a	variable a	00079:0017
+00087:0003	a	variable a	00079:0017
+00089:0014	i	variable i	00089:0006
+00089:0021	i	variable i	00089:0006
+00091:0006	s	variable s	00079:0024
+00093:0014	i	variable i	00093:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/decls/stmts-decls.vare:9:11: missing init expr for b
+testdata/decls/stmts-decls.vare:13:19: undefined: undefinedT
+testdata/decls/stmts-decls.vare:14:21: extra init expr 3
+testdata/decls/stmts-decls.vare:15:13: assignment mismatch: 2 variables but 1 value
+testdata/decls/stmts-decls.vare:16:23: extra init expr 3
+testdata/decls/stmts-decls.vare:18:16: assignment mismatch: 3 variables but pair returns 2 values
+testdata/decls/stmts-decls.vare:19:14: cannot use "s" (untyped string constant) as int value in variable declaration
+testdata/decls/stmts-decls.vare:20:8: undefined: undefinedType
+testdata/decls/stmts-decls.vare:21:17: cannot use pair() (value of type string) as int value in assignment
+testdata/decls/stmts-decls.vare:22:7: invalid recursive type: T refers to itself
+testdata/decls/stmts-decls.vare:24:7: invalid recursive type: V refers to itself
+testdata/decls/stmts-decls.vare:25:7: invalid recursive type: W refers to itself
+testdata/decls/stmts-decls.vare:26:7: invalid recursive type: X refers to itself
+testdata/decls/stmts-decls.vare:28:15: undefined: Z
+testdata/decls/stmts-decls.vare:38:2: invalid operation: s++ (non-numeric type string)
+testdata/decls/stmts-decls.vare:40:2: invalid operation: p++ (non-numeric type *int)
+testdata/decls/stmts-decls.vare:42:2: undefined: undefined
+testdata/decls/stmts-decls.vare:43:2: cannot assign to one() (neither addressable nor a map index expression)
+testdata/decls/stmts-decls.vare:45:2: invalid operation: a += "s" (mismatched types int and untyped string)
+testdata/decls/stmts-decls.vare:46:4: cannot add strings at run time (use strings.Concat)
+testdata/decls/stmts-decls.vare:47:7: assignment operation += requires single-valued expressions
+testdata/decls/stmts-decls.vare:48:2: invalid operation: operator % not defined on f (variable of type float64)
+testdata/decls/stmts-decls.vare:50:2: invalid operation: shifted operand f (variable of type float64) must be integer
+testdata/decls/stmts-decls.vare:52:2: invalid operation: p += 1 (mismatched types *int and untyped int)
+testdata/decls/stmts-decls.vare:59:15: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/decls/stmts-decls.vare:61:11: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/decls/stmts-decls.vare:64:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/decls/stmts-decls.vare:65:20: cannot use "x" (untyped string constant) as int value in argument to append
+testdata/decls/stmts-decls.vare:70:2: a == 1 (untyped bool value) is not used
+testdata/decls/stmts-decls.vare:73:2: -a (value of type int) is not used
+testdata/decls/stmts-decls.vare:74:2: len (built-in) must be called
+testdata/decls/stmts-decls.vare:75:2: int (type) is not an expression
+testdata/decls/stmts-decls.vare:76:4: a.x undefined (type int has no field or method x)
+testdata/decls/stmts-decls.vare:80:5: non-boolean condition in if statement
+testdata/decls/stmts-decls.vare:83:12: non-boolean condition in if statement
+testdata/decls/stmts-decls.vare:91:6: non-boolean condition in for statement
+testdata/decls/stmts-decls.vare:93:21: cannot declare in post statement
+exit 1

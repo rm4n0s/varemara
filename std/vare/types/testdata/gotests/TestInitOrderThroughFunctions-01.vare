@@ -1,0 +1,14 @@
+// A program of the Go test TestInitOrderThroughFunctions (internal/types), checked with the golden file next to it.
+package p
+
+var a = f() + 1
+var b = 2
+var c = g(b)
+var d, e = pair()
+var z = 0
+
+func f() int           { return c * h() }
+func g(x int) int      { return x + z }
+func h() int           { return z }
+func pair() (int, int) { return a, b }
+func unused() int      { return a + d + e }

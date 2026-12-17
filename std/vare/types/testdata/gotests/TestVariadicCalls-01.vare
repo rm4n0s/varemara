@@ -1,0 +1,13 @@
+// A program of the Go test TestVariadicCalls (internal/types), checked with the golden file next to it.
+package p
+
+func sum(scale float64, nums ...int8) {}
+
+func show(values ...any) {}
+
+func f(s []int8) {
+	sum(1, 2, 3)
+	sum(1, s...)
+	sum(1, nil...)
+	show(4, "five", 6.5, nil)
+}

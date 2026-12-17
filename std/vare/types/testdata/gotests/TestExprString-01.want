@@ -1,0 +1,19 @@
+package p 1 names
+x	variable x	invalid type
+recorded: 2 defs, 0 uses, 2 types, 2 scopes, 1 initializers
+types
+00004:0011	(func() literal)	value	func()
+00004:0011	func()	type	func()
+defs
+00002:0009	p	-
+00004:0005	x	variable x	invalid type
+uses
+selections
+routes
+slicelits
+implicits
+captures
+00004:0011	
+---
+testdata/gotests/TestExprString-01.vare:4:9: undefined: f
+exit 1

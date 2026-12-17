@@ -6,6 +6,51 @@ none	variable none	func()
 one	variable one	func() int
 two	variable two	func() (int, string)
 recorded: 14 defs, 8 uses, 15 types, 4 scopes, 7 initializers
+types
+00005:0014	float64	type	float64
+00007:0015	10	const 10	untyped int
+00009:0012	int	type	int
+00011:0009	func() (int, string)	type	func() (int, string)
+00011:0017	int	type	int
+00011:0022	string	type	string
+00012:0010	func()	type	func()
+00013:0009	func() int	type	func() int
+00013:0016	int	type	int
+00016:0004	int	type	int
+00016:0010	"x"	const "x"	untyped string
+00017:0010	1	const 1	int
+00018:0010	none	var	func()
+00018:0010	none()	void	()
+00019:0010	nil	nil	untyped nil
+defs
+00003:0009	p	-
+00005:0006	Celsius	type Celsius	p.Celsius
+00007:0007	limit	constant limit	untyped int
+00009:0005	global	variable global	int
+00011:0005	two	variable two	func() (int, string)
+00012:0005	none	variable none	func()
+00013:0005	one	variable one	func() int
+00016:0002	_	variable _	int
+00017:0002	_	variable _	int
+00018:0002	_	variable _	invalid type
+00019:0002	_	variable _	invalid type
+00020:0002	_	variable _	invalid type
+00021:0002	_	variable _	invalid type
+00022:0002	_	variable _	invalid type
+uses
+00005:0014	float64	type float64	-
+00009:0012	int	type int	-
+00011:0017	int	type int	-
+00011:0022	string	type string	-
+00013:0016	int	type int	-
+00016:0004	int	type int	-
+00018:0010	none	variable none	00012:0005
+00019:0010	nil	nil	-
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/assign-declare.vare:16:10: cannot use "x" (untyped string constant) as int value in variable declaration
 testdata/decls/assign-declare.vare:17:13: extra init expr 2

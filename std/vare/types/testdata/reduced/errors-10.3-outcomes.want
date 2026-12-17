@@ -1,0 +1,54 @@
+package main 3 names
+Orc	type Orc	main.Orc = struct{hp int}
+heal	function heal	func(o *main.Orc) grows Healed
+step	function step	func(o *main.Orc)
+recorded: 9 defs, 11 uses, 16 types, 3 scopes, 0 initializers
+types
+00008:0010	struct{hp int}	type	struct{hp int}
+00008:0021	int	type	int
+00010:0013	*Orc	type	*main.Orc
+00010:0014	Orc	type	main.Orc
+00011:0002	1	const 1	int
+00011:0002	o	var	*main.Orc
+00011:0002	o.hp	var	int
+00012:0018	o	var	*main.Orc
+00012:0018	o.hp	var	int
+00015:0013	*Orc	type	*main.Orc
+00015:0014	Orc	type	main.Orc
+00016:0006	o	var	*main.Orc
+00016:0013	1	const 1	untyped int
+00017:0002	heal	value	func(o *main.Orc) grows Healed
+00017:0002	heal(o)	void	()
+00017:0007	o	var	*main.Orc
+defs
+00006:0009	main	-
+00008:0006	Orc	type Orc	main.Orc
+00008:0018	hp	field hp	int
+00010:0006	heal	function heal	func(o *main.Orc) grows Healed
+00010:0011	o	variable o	*main.Orc
+00010:0025	Healed	tag Healed	tag
+00015:0006	step	function step	func(o *main.Orc)
+00015:0011	o	variable o	*main.Orc
+00016:0002	_	-
+uses
+00008:0021	int	type int	-
+00010:0014	Orc	type Orc	00008:0006
+00011:0002	o	variable o	00010:0011
+00011:0004	hp	field hp	00008:0018
+00012:0007	Healed	tag Healed	00010:0025
+00012:0018	o	variable o	00010:0011
+00012:0020	hp	field hp	00008:0018
+00015:0014	Orc	type Orc	00008:0006
+00016:0006	o	variable o	00015:0011
+00017:0002	heal	function heal	00010:0006
+00017:0007	o	variable o	00015:0011
+selections
+00011:0002	o.hp	field	hp	*main.Orc	0	[0]	true	-
+00012:0018	o.hp	field	hp	*main.Orc	0	[0]	true	-
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-10.3-outcomes.vare:16:8: o.hurt undefined (type *Orc has no field or method hurt)
+exit 1

@@ -10,6 +10,85 @@ Map7	type Map7	p.Map7 = map[any]int
 Map8	type Map8	p.Map8 = map[*int]int
 c	variable c	comparable
 recorded: 17 defs, 18 uses, 36 types, 5 scopes, 0 initializers
+types
+00004:0008	interface{M(); M(); _(); N(a int, a int)}	type	interface{M(); N(a int, a int)}
+00005:0003	func()	type	func()
+00006:0003	func()	type	func()
+00008:0003	func(a int, a int)	type	func(a int, a int)
+00008:0006	int	type	int
+00008:0013	int	type	int
+00011:0007	comparable	type	comparable
+00013:0011	map[[]int]string	type	map[[]int]string
+00013:0015	[]int	type	[]int
+00013:0017	int	type	int
+00013:0021	string	type	string
+00014:0011	map[func()]int	type	map[func()]int
+00014:0015	func()	type	func()
+00014:0022	int	type	int
+00015:0011	map[string][]int	type	map[string][]int
+00015:0015	string	type	string
+00015:0022	[]int	type	[]int
+00015:0024	int	type	int
+00016:0011	map[I]int	type	map[p.I]int
+00016:0015	I	type	p.I
+00016:0017	int	type	int
+00017:0011	map[struct{s []int}]int	type	map[struct{s []int}]int
+00017:0015	struct{s []int}	type	struct{s []int}
+00017:0025	[]int	type	[]int
+00017:0027	int	type	int
+00017:0033	int	type	int
+00018:0011	map[error]int	type	map[error]int
+00018:0015	error	type	error
+00018:0021	int	type	int
+00019:0011	map[any]int	type	map[any]int
+00019:0015	any	type	any
+00019:0019	int	type	int
+00020:0011	map[*int]int	type	map[*int]int
+00020:0015	*int	type	*int
+00020:0016	int	type	int
+00020:0020	int	type	int
+defs
+00002:0009	p	-
+00004:0006	I	type I	p.I
+00005:0002	M	function M	func()
+00006:0002	M	function M	func()
+00008:0002	N	function N	func(a int, a int)
+00008:0004	a	variable a	int
+00008:0011	a	variable a	int
+00011:0005	c	variable c	comparable
+00013:0006	Map1	type Map1	p.Map1
+00014:0006	Map2	type Map2	p.Map2
+00015:0006	Map3	type Map3	p.Map3
+00016:0006	Map4	type Map4	p.Map4
+00017:0006	Map5	type Map5	p.Map5
+00017:0023	s	field s	[]int
+00018:0006	Map6	type Map6	p.Map6
+00019:0006	Map7	type Map7	p.Map7
+00020:0006	Map8	type Map8	p.Map8
+uses
+00008:0006	int	type int	-
+00008:0013	int	type int	-
+00011:0007	comparable	type comparable	-
+00013:0017	int	type int	-
+00013:0021	string	type string	-
+00014:0022	int	type int	-
+00015:0015	string	type string	-
+00015:0024	int	type int	-
+00016:0015	I	type I	00004:0006
+00016:0017	int	type int	-
+00017:0027	int	type int	-
+00017:0033	int	type int	-
+00018:0015	error	type error	-
+00018:0021	int	type int	-
+00019:0015	any	type any	-
+00019:0019	int	type int	-
+00020:0016	int	type int	-
+00020:0020	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/interfaces.vare:6:2: duplicate method M
 testdata/decls/interfaces.vare:7:2: methods must have a unique non-blank name

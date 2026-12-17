@@ -1,0 +1,124 @@
+// What the checker of this step can check of testdata/errors/4.6-strings.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker refuses of strings and of range over a string or an
+// integer (step 4.6, SPEC §5).
+package main
+
+type Name string
+
+// Nothing that would need memory: a string is not built at run time and
+// not turned into bytes.
+func building(s, t string, b []byte, r []rune, n int, c rune) {
+	_ = "a" + "b" // two constants: fine
+	_ = s + t     // ERROR "cannot add strings at run time (use strings.Concat)"
+	_ = s + "x"   // ERROR "cannot add strings at run time (use strings.Concat)"
+	s += t        // ERROR "cannot add strings at run time (use strings.Concat)"
+	_ = []byte(s) // ERROR "cannot convert s (variable of type string) to type []byte: use strings.Bytes"
+	_ = string(b) // ERROR "cannot convert b (variable of type []byte) to type string: use strings.FromBytes"
+	_ = []rune(s) // ERROR "cannot convert s (variable of type string) to type []rune: use strings.Runes"
+	_ = string(r) // ERROR "cannot convert r (variable of type []rune) to type string: use strings.FromRunes"
+	_ = string(n) // ERROR "cannot convert n (variable of type int) to type string: only a constant number converts to a string; use strings.FromRune for a character, or the package strconv for the digits of a number"
+	_ = string(c) // ERROR "cannot convert c (variable of type rune) to type string: only a constant number converts to a string; use strings.FromRune for a character, or the package strconv for the digits of a number"
+	_ = string('c')
+	_ = string(rune(65))
+	_ = Name(s)
+	_ = string(Name("n"))
+}
+
+// The bytes of a string are read, not written.
+func bytes(s string, f float64, name Name) {
+	var b byte = s[0]
+	var u uint8 = s[1]
+	var r rune = s[0]   // ERROR "cannot use s[0] (value of type byte) as rune value in variable declaration"
+	var t string = s[0] // ERROR "cannot use s[0] (value of type byte) as string value in variable declaration"
+	_, _, _, _ = b, u, r, t
+	s[0] = 'x'   // ERROR "cannot assign to s[0] (neither addressable nor a map index expression)"
+	_ = &s[0]    // ERROR "cannot take address of s[0]"
+	_ = s[f]     // ERROR "invalid argument: index f (variable of type float64) must be integer"
+	_ = s["0"]   // ERROR "cannot convert "0" (untyped string constant) to type int"
+	_ = s[-1]    // ERROR "invalid argument: index -1 (constant of type int) must not be negative"
+	_ = "abc"[3] // ERROR "invalid argument: index 3 out of bounds [0:3]"
+	_ = "abc"[2]
+	_ = name[0]
+	_ = s[0][0]            // ERROR "invalid operation: cannot index s[0] (value of type byte)"
+	const first = "abc"[0] // ERROR ""abc"[0] (value of type byte) is not constant"
+}
+
+func parts(s string, f float64) {
+	var t string = s[1:3]
+	var n Name = Name(s)[1:]
+	var m Name = s[1:] // ERROR "cannot use s[1:] (value of type string) as Name value in variable declaration"
+	_, _, _ = t, n, m
+	_ = s[1:2:3]  // ERROR "invalid operation: 3-index slice of string"
+	_ = s[f:]     // ERROR "invalid argument: index f (variable of type float64) must be integer"
+	_ = s[2:1]    // ERROR "invalid slice indices: 1 < 2"
+	_ = "abc"[:4] // ERROR "invalid argument: index 4 out of bounds [0:4]"
+	_ = "abc"[3:]
+	_ = "abc"[1:][0]
+	s[1:] = "x" // ERROR "cannot assign to s[1:] (neither addressable nor a map index expression)"
+}
+
+func lengths(s string) {
+	const fixed = len("four")
+	var arr [len("four")]int
+	_ = arr
+	const notFixed = len(s) // ERROR "len(s) (value of type int) is not constant"
+	_ = cap(s)              // ERROR "invalid argument: s (variable of type string) for built-in cap"
+	_ = len(s, s)           // ERROR "too many arguments for len (expected 1, found 2)"
+	_ = s == nil            // ERROR "invalid operation: s == nil (mismatched types string and untyped nil)"
+	_ = s < 1               // ERROR "invalid operation: s < 1 (mismatched types string and untyped int)"
+}
+
+func ranges(s string, n int, small uint8, f float64, p *string) {
+	for i, r := range s {
+		var _ int = i
+		var _ rune = r
+		var _ byte = r   // ERROR "cannot use r (variable of type rune) as byte value in variable declaration"
+		var _ string = r // ERROR "cannot use r (variable of type rune) as string value in variable declaration"
+	}
+	var b byte
+	_ = b
+	for _, b = range s { // ERROR "cannot use b (value of type rune) as byte value in range clause"
+	}
+	for i := range n {
+		var _ int = i
+		var _ string = i // ERROR "cannot use i (variable of type int) as string value in variable declaration"
+	}
+	for i := range small {
+		var _ uint8 = i
+		var _ int = i // ERROR "cannot use i (variable of type uint8) as int value in variable declaration"
+	}
+	for i := range 10 {
+		var _ int = i
+	}
+	for range n {
+	}
+	for i, v := range n { // ERROR "range over n (variable of type int) permits only one iteration variable"
+		_, _ = i, v
+	}
+	for range f { // ERROR "cannot range over f (variable of type float64)"
+	}
+	for range 3.5 { // ERROR "cannot range over 3.5 (untyped float constant)"
+	}
+	for range p { // ERROR "cannot range over p (variable of type *string)"
+	}
+	for i := range s { // ERROR "declared and not used: i"
+	}
+}
+
+func viaUnsafe(s string, b []byte, f float64, p *int) {
+	_ = unsafe.String(&b[0], len(b))
+	_ = unsafe.String(nil, 0)
+	_ = unsafe.StringData(s)
+	_ = unsafe.StringData("constant")
+	_ = unsafe.String(s, 1)           // ERROR "cannot use s (variable of type string) as *byte value in argument to unsafe.String"
+	_ = unsafe.String(p, 1)           // ERROR "cannot use p (variable of type *int) as *byte value in argument to unsafe.String"
+	_ = unsafe.String(&b[0], f)       // ERROR "invalid argument: f (variable of type float64) for unsafe.String: the number of bytes is an integer"
+	_ = unsafe.String(&b[0], 1.5)     // ERROR "cannot use 1.5 (untyped float constant) as int value in argument to unsafe.String (truncated)"
+	_ = unsafe.String(&b[0])          // ERROR "not enough arguments for String (expected 2, found 1)"
+	_ = unsafe.StringData(b)          // ERROR "cannot use b (variable of type []byte) as string value in argument to unsafe.StringData"
+	_ = unsafe.StringData(s, s)       // ERROR "too many arguments for StringData (expected 1, found 2)"
+	*unsafe.StringData(s) = 'x'       // the checker cannot know: unsafe means what it says
+	var q *int = unsafe.StringData(s) // ERROR "cannot use unsafe.StringData(s) (value of type *byte) as *int value in variable declaration"
+	_ = q
+}

@@ -5,6 +5,30 @@ pi	variable pi	float64
 s	variable s	string
 two	variable two	int
 recorded: 6 defs, 5 uses, 5 types, 1 scopes, 0 initializers
+types
+00008:0008	float64	type	float64
+00011:0009	int	type	int
+00014:0009	int	type	int
+00017:0009	int	type	int
+00020:0007	string	type	string
+defs
+00005:0009	p	-
+00008:0005	pi	variable pi	float64
+00011:0005	EOF	variable EOF	int
+00014:0005	bad	variable bad	int
+00017:0005	two	variable two	int
+00020:0005	s	variable s	string
+uses
+00008:0008	float64	type float64	-
+00011:0009	int	type int	-
+00014:0009	int	type int	-
+00017:0009	int	type int	-
+00020:0007	string	type string	-
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/cdirectives.vare:14:5: //vare:extern not-a-name: not-a-name is not a name of C
 testdata/decls/cdirectives.vare:17:5: //vare:extern takes one name, the name of the constant in C; found 2

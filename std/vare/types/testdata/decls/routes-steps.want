@@ -1,0 +1,187 @@
+package p 17 names
+calls	function calls	func()
+grower	function grower	func() grows Done
+load	function load	func() cant NoFile, Bad
+main	function main	func()
+plain	function plain	func()
+r1	variable r1	route
+r2	variable r2	route
+r3	variable r3	route
+r4	variable r4	route
+r5	variable r5	route
+r6	variable r6	route
+r7	variable r7	route
+r8	variable r8	route
+r9	variable r9	route
+save	function save	func() cant Denied
+switches	function switches	func(e error)
+use	function use	func(r route)
+recorded: 26 defs, 36 uses, 60 types, 29 scopes, 9 initializers
+types
+00005:0044	"x"	const "x"	string
+00006:0044	"x"	const "x"	string
+00010:0008	route	type	route
+00010:0016	load	const "load"	route
+00011:0008	route	type	route
+00011:0016	plain	const "plain"	route
+00012:0008	route	type	route
+00012:0016	load.NoFile	const "load.NoFile"	route
+00013:0008	route	type	route
+00013:0016	save->load	const "save->load"	route
+00014:0008	route	type	route
+00015:0008	route	type	route
+00015:0016	5	const 5	untyped int
+00016:0008	route	type	route
+00017:0008	route	type	route
+00017:0016	grower.Done	const "grower.Done"	route
+00018:0008	route	type	route
+00018:0016	plain	value	func()
+00020:0012	route	type	route
+00023:0002	use	value	func(r route)
+00023:0002	use(load)	void	()
+00023:0006	load	const "load"	route
+00024:0002	use	value	func(r route)
+00024:0002	use(plain)	void	()
+00024:0006	plain	const "plain"	route
+00025:0002	use	value	func(r route)
+00025:0002	use(load.NoFile)	void	()
+00025:0006	load.NoFile	const "load.NoFile"	route
+00026:0002	use	value	func(r route)
+00026:0002	use(save->load.Bad)	void	()
+00026:0006	save->load.Bad	const "save->load.Bad"	route
+00027:0002	use	value	func(r route)
+00027:0002	use(nothing)	void	()
+00028:0002	use	value	func(r route)
+00028:0002	use(func1)	void	()
+00029:0002	use	value	func(r route)
+00029:0002	use(calls.func1)	void	()
+00029:0006	calls.func1	const "calls.func1"	route
+00030:0012	route	type	route
+00030:0020	save	const "save"	route
+00031:0002	local	var	route
+00031:0010	load	const "load"	route
+00032:0006	local	var	route
+00035:0017	error	type	error
+00036:0009	e	var	error
+00037:0007	load	const "load"	route
+00038:0007	load.NoFile	value	tag
+00039:0007	save	const "save"	route
+00040:0007	load.NoFile	value	tag
+00041:0007	load	const "load"	route
+00043:0007	calls.func2	const "calls.func2"	route
+00044:0007	nil	nil	untyped nil
+00045:0007	nil	nil	untyped nil
+00046:0007	plain	const "plain"	route
+00047:0007	grower.Done	value	tag
+00049:0007	5	const 5	untyped int
+00050:0007	"s"	const "s"	untyped string
+00051:0007	save->load.Bad	const "save->load.Bad"	route
+00052:0007	save->load	const "save->load"	route
+00054:0009	e	var	error
+defs
+00003:0009	p	-
+00005:0006	load	function load	func() cant NoFile, Bad
+00005:0018	NoFile	tag NoFile	tag
+00005:0026	Bad	tag Bad	tag
+00006:0006	save	function save	func() cant Denied
+00006:0018	Denied	tag Denied	tag
+00007:0006	plain	function plain	func()
+00008:0006	grower	function grower	func() grows Done
+00008:0021	Done	tag Done	tag
+00010:0005	r1	variable r1	route
+00011:0005	r2	variable r2	route
+00012:0005	r3	variable r3	route
+00013:0005	r4	variable r4	route
+00014:0005	r5	variable r5	route
+00015:0005	r6	variable r6	route
+00016:0005	r7	variable r7	route
+00017:0005	r8	variable r8	route
+00018:0005	r9	variable r9	route
+00020:0006	use	function use	func(r route)
+00020:0010	r	variable r	route
+00022:0006	calls	function calls	func()
+00030:0006	local	variable local	route
+00032:0002	_	-
+00035:0006	switches	function switches	func(e error)
+00035:0015	e	variable e	error
+00060:0006	main	function main	func()
+uses
+00005:0037	NoFile	tag NoFile	00005:0018
+00006:0037	Denied	tag Denied	00006:0018
+00008:0037	Done	tag Done	00008:0021
+00010:0008	route	type route	-
+00011:0008	route	type route	-
+00012:0008	route	type route	-
+00013:0008	route	type route	-
+00014:0008	route	type route	-
+00015:0008	route	type route	-
+00016:0008	route	type route	-
+00016:0016	load	function load	00005:0006
+00017:0008	route	type route	-
+00018:0008	route	type route	-
+00018:0016	plain	function plain	00007:0006
+00020:0012	route	type route	-
+00023:0002	use	function use	00020:0006
+00024:0002	use	function use	00020:0006
+00025:0002	use	function use	00020:0006
+00026:0002	use	function use	00020:0006
+00027:0002	use	function use	00020:0006
+00028:0002	use	function use	00020:0006
+00029:0002	use	function use	00020:0006
+00030:0012	route	type route	-
+00031:0002	local	variable local	00030:0006
+00032:0006	local	variable local	00030:0006
+00035:0017	error	type error	-
+00036:0009	e	variable e	00035:0015
+00038:0007	load	function load	00005:0006
+00038:0012	NoFile	tag NoFile	00005:0018
+00040:0007	load	function load	00005:0006
+00040:0012	NoFile	tag NoFile	00005:0018
+00044:0007	nil	nil	-
+00045:0007	nil	nil	-
+00047:0007	grower	function grower	00008:0006
+00047:0014	Done	tag Done	00008:0021
+00054:0009	e	variable e	00035:0015
+selections
+routes
+00010:0016	load	load
+00011:0016	plain	plain
+00012:0016	load.NoFile	load.NoFile
+00013:0016	save->load	save->load
+00017:0016	grower.Done	grower.Done
+00023:0006	load	load
+00024:0006	plain	plain
+00025:0006	load.NoFile	load.NoFile
+00026:0006	save->load.Bad	save->load.Bad
+00029:0006	calls.func1	calls.func1
+00030:0020	save	save
+00031:0010	load	load
+00037:0007	load	load
+00039:0007	save	save
+00041:0007	load	load
+00043:0007	calls.func2	calls.func2
+00046:0007	plain	plain
+00051:0007	save->load.Bad	save->load.Bad
+00052:0007	save->load	save->load
+slicelits
+implicits
+captures
+---
+testdata/decls/routes-steps.vare:5:26: tag Bad is declared and never used
+testdata/decls/routes-steps.vare:14:16: undefined: nothing
+testdata/decls/routes-steps.vare:15:16: cannot use 5 (untyped int constant) as route value in variable declaration
+testdata/decls/routes-steps.vare:16:21: load has no tag Missing: its cant list has NoFile, Bad
+testdata/decls/routes-steps.vare:18:22: plain.Tag undefined (type func() has no field or method Tag)
+testdata/decls/routes-steps.vare:27:6: undefined: nothing
+testdata/decls/routes-steps.vare:28:6: undefined: func1
+testdata/decls/routes-steps.vare:40:7: duplicate case load.NoFile in switch on e (first at testdata/decls/routes-steps.vare:38:7)
+testdata/decls/routes-steps.vare:41:7: duplicate case load in switch on e (first at testdata/decls/routes-steps.vare:37:7)
+testdata/decls/routes-steps.vare:42:7: undefined: func1
+testdata/decls/routes-steps.vare:45:7: duplicate case nil in switch on e (first at testdata/decls/routes-steps.vare:44:7)
+testdata/decls/routes-steps.vare:48:7: undefined: undefined
+testdata/decls/routes-steps.vare:49:7: invalid case 5 (untyped int constant) in switch on e: a case of a switch on an error is a tag, a route or nil
+testdata/decls/routes-steps.vare:50:7: invalid case "s" in switch on e: a string is no route (a route is written without quotes, or converted: route("s"))
+testdata/decls/routes-steps.vare:55:7: undefined: Bad
+testdata/decls/routes-steps.vare:56:7: undefined: Bad
+testdata/decls/routes-steps.vare:56:12: undefined: NoFile
+exit 1

@@ -1,0 +1,28 @@
+package p 1 names
+ask	function ask	func(err error)
+recorded: 5 defs, 3 uses, 5 types, 2 scopes, 0 initializers
+types
+00009:0014	error	type	error
+00010:0006	err	var	error
+00010:0006	err.HasRoute	builtin	error
+00011:0006	err	var	error
+00011:0006	err.HasRoute	builtin	error
+defs
+00007:0009	p	-
+00009:0006	ask	function ask	func(err error)
+00009:0010	err	variable err	error
+00010:0002	_	-
+00011:0002	_	-
+uses
+00009:0014	error	type error	-
+00010:0006	err	variable err	00009:0010
+00011:0006	err	variable err	00009:0010
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-38.4-forwarding-routes.vare:10:19: undefined: bufio
+testdata/reduced/errors-38.4-forwarding-routes.vare:11:19: undefined: bufio
+exit 1

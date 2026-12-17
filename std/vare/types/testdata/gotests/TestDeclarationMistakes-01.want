@@ -1,0 +1,45 @@
+package p 2 names
+g	function g	func(v any)
+last	variable last	error
+recorded: 7 defs, 10 uses, 12 types, 2 scopes, 0 initializers
+types
+00004:0010	error	type	error
+00006:0010	any	type	any
+00006:0017	last	var	error
+00006:0024	v	var	any
+00006:0024	v.(error)	value	error
+00006:0027	error	type	error
+00006:0041	error	type	error
+00006:0048	e	var	error
+00006:0055	v	var	any
+00006:0055	v.(error)	value	(error, bool)
+00006:0058	error	type	error
+00006:0070	e	var	error
+defs
+00002:0009	p	-
+00004:0005	last	variable last	error
+00006:0006	g	function g	func(v any)
+00006:0008	v	variable v	any
+00006:0039	e	variable e	error
+00006:0051	_	-
+00006:0066	_	-
+uses
+00004:0010	error	type error	-
+00006:0010	any	type any	-
+00006:0017	last	variable last	00004:0005
+00006:0024	v	variable v	00006:0008
+00006:0027	error	type error	-
+00006:0041	error	type error	-
+00006:0048	e	variable e	00006:0039
+00006:0055	v	variable v	00006:0008
+00006:0058	error	type error	-
+00006:0070	e	variable e	00006:0039
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-01.vare:6:24: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+testdata/gotests/TestDeclarationMistakes-01.vare:6:55: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
+exit 1
