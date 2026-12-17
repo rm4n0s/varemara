@@ -242,6 +242,7 @@ type lowerer struct {
 	scopes      []*scope                   // the blocks of the source around the statement being lowered
 	keep        *ast.CallExpr              // the call of a defer statement: its operands are worked out and the call is kept
 	kept        *CallStmt                  // that call
+	preFrame    *Local                     // the frame of the function init of a package, known before it is pushed (lowerInits)
 	keptSite    *Global                    // and its CallSite, when what it calls has //vare:caller
 	placeFrame  *Struct                    // the frame of a resume block (place.go)
 	branchFrame *Struct                    // the frame of a branch (place.go)
@@ -601,6 +602,15 @@ func (l *lowerer) lowerInits(pkg Package) {
 		l.planLits(d, d, init.Symbol, init.Name, &n)
 	}
 	l.startFunc(init, nil)
+	if l.opts.Sites && !l.noStep[l.path] && l.hasRuntime {
+		// A memory operation of an initializer is delivered like any
+		// other: it stores its number in the word of the frame (site.go).
+		// The frame is made known to the lowering now, and is pushed in
+		// front of what the function does below, when it is known to do
+		// something.
+		l.preFrame = &Local{Name: l.localName("frame"), Type: l.siteFrameType()}
+		l.frame = l.preFrame
+	}
 	for _, in := range pkg.Result.Info.InitOrder {
 		l.pos = in.Rhs.Pos()
 		if len(in.Lhs) == 1 {
@@ -692,6 +702,13 @@ func (l *lowerer) lowerInits(pkg Package) {
 			init.Pos = order[0].Rhs.Pos()
 		}
 		l.pushFrame()
+		if first, ok := firstStore(body); ok && l.noSite != nil && l.frame != nil && first.Dst.(*FieldOf).X.(*LocalRef).Local == l.frame {
+			// The store of the number of the first operation takes the
+			// place of the one of NoSite that the frame starts with.
+			if n := len(init.Body); n > 0 && init.Body[n-1] == Stmt(l.noSite) {
+				init.Body = init.Body[:n-1]
+			}
+		}
 		init.Body = append(init.Body, body...)
 		l.ret(l.pos, nil)
 		if _, taken := l.symbols[init.Symbol]; !taken {
@@ -708,8 +725,26 @@ func (l *lowerer) lowerInits(pkg Package) {
 			l.prog.Inits = append(l.prog.Inits, l.reach(fn))
 		}
 	}
-	l.fn = nil
+	l.fn, l.frame, l.preFrame = nil, nil, nil
 	l.run()
+}
+
+// firstStore returns the first statement of body if it stores the number of
+// a site into the word of a frame.
+func firstStore(body []Stmt) (*Assign, bool) {
+	if len(body) == 0 {
+		return nil, false
+	}
+	a, ok := body[0].(*Assign)
+	if !ok {
+		return nil, false
+	}
+	f, ok := a.Dst.(*FieldOf)
+	if !ok || f.Index != 1 {
+		return nil, false
+	}
+	_, ok = f.X.(*LocalRef)
+	return a, ok
 }
 
 // isZeroConst reports whether c is the zero value of its type.

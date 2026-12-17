@@ -107,7 +107,11 @@ func (l *lowerer) pushFrame() {
 	}
 	desc := l.step()
 	var frame *Local
-	if l.opts.Sites {
+	if l.preFrame != nil {
+		frame = l.preFrame
+		l.fn.Locals = append(l.fn.Locals, frame)
+		l.preFrame = nil
+	} else if l.opts.Sites {
 		frame = l.newLocal("frame", l.siteFrameType())
 	} else {
 		frame = l.newLocal("frame", FrameType)

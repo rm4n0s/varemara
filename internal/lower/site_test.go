@@ -108,8 +108,10 @@ func TestSitePositions(t *testing.T) {
 		"fails":    nil,
 		"note":     nil,
 		"size":     nil,
+		// the initializer of the package: its frame is there before the operation.
+		"init": {"alloc main.vare:132:11"},
 		// try size(): the failing exit frees err at 118:2, its statement, not at the make (122:7).
-		"operand": {"freeError main.vare:118:2", "freeError main.vare:118:2", "makeSlice main.vare:122:7", "dealloc main.vare:123:2", "freeError main.vare:118:2"},
+		"operand":  {"freeError main.vare:118:2", "freeError main.vare:118:2", "makeSlice main.vare:122:7", "dealloc main.vare:123:2", "freeError main.vare:118:2"},
 		"Bag_Free": nil,
 	}
 	for name, calls := range want {
@@ -413,6 +415,34 @@ func siteStoreOf(t *testing.T, prog *lower.Program, symbol string) []string {
 	return out
 }
 
+// TestSiteStoresInit checks that the function that starts a package delivers
+// the site of its operations as any function does (M55 review): the frame
+// is there when the operation is written, so the call is between the store
+// of its number and the one of NoSite, and the frame does not start with a
+// store that the first one replaces.
+func TestSiteStoresInit(t *testing.T) {
+	prog, _ := loadProgramWith(t, "../../testdata/lower/sites", lower.Options{Sites: true})
+	words := siteStoreOf(t, prog, "main_init")
+	got := strings.Join(words, " ")
+	calls := 0
+	for i, w := range words {
+		id, ok := strings.CutPrefix(w, "call ")
+		if !ok {
+			continue
+		}
+		calls++
+		if i == 0 || i+1 >= len(words) || words[i-1] != "site="+id || words[i+1] != "site=0" {
+			t.Errorf("the call %s of main_init is not between the stores of its number and of NoSite: %s", id, got)
+		}
+	}
+	if calls != 1 {
+		t.Errorf("main_init has %d calls with a site, want 1: %s", calls, got)
+	}
+	if strings.Contains(got, "site=0 site=") {
+		t.Errorf("the frame of main_init starts with a store that the next one replaces: %s", got)
+	}
+}
+
 // TestSiteStores checks what delivers a site: the number of the call is
 // stored into the word of the frame of the function right before the call, and
 // the store of NoSite after it. Two calls in a row share one store of NoSite
@@ -447,7 +477,7 @@ func TestSiteStores(t *testing.T) {
 			t.Errorf("two stores of NoSite in a row: %s", got)
 		}
 	}
-	if !strings.Contains(got, "call 14 site=0") || !strings.Contains(got, "call 16 site=0") {
+	if !strings.Contains(got, "call 15 site=0") || !strings.Contains(got, "call 17 site=0") {
 		t.Errorf("the word is not NoSite after the last call of a run: %s", got)
 	}
 	// A function that has no operation starts its word as NoSite all the same:

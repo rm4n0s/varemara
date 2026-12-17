@@ -1,0 +1,6 @@
+=== RUN   TestInitializer
+--- PASS: TestInitializer (0.00s)
+    init_test.vare:49: leak: 8 bytes at 55.2-init/init_test.vare:23:11
+    init_test.vare:56: release: by free, allocated at 55.2-init/init_test.vare:28:7, freed at 55.2-init/init_test.vare:29:2
+PASS
+ok  	55.2-init

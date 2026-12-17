@@ -126,3 +126,7 @@ func operand(a mem.Allocator) cant Broken {
 func size() int cant Broken {
 	fail Broken("size")
 }
+
+// blk: the memory of the initializer of a package has the position of its
+// operation, as that of a function has.
+var blk = new(int)

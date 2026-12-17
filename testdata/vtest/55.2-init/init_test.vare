@@ -1,0 +1,63 @@
+// Step 55.2, review of M55 (SPEC §27.2): a memory operation of a package
+// initializer has the position of the source like every other: the tracker
+// that the initializer sets up is the one of the test, and the block that the
+// initializer takes and gives back is named by its line and column.
+package initsite
+
+import (
+	"fmt"
+	"mem"
+	"testing"
+)
+
+func newTracker() *mem.Tracking {
+	tr := mem.NewTracking(context.allocator, true)
+	if tr == nil || !tr.EnableHistory(16) {
+		return nil
+	}
+	return tr
+}
+
+var tracker = newTracker()
+
+var blk = new(int, tracker.Allocator())
+
+var gone = takeAndFree(tracker.Allocator())
+
+func takeAndFree(a mem.Allocator) int {
+	p := new(int, a)
+	free(p, a)
+	return 1
+}
+
+// where writes a position as a diagnostic has it. Allocates.
+func where(p mem.Pos) string {
+	if p.Line == 0 {
+		return fmt.Sprintf("%s", "unavailable")
+	}
+	return fmt.Sprintf("%s:%d:%d", p.File, p.Line, p.Col)
+}
+
+// TestInitializer reads the positions that the initializers left.
+func TestInitializer(t *testing.T) {
+	if tracker == nil {
+		t.Fatal("no tracker with a history")
+	}
+	leaks := tracker.Leaks()
+	for _, l := range leaks {
+		at := where(l.Site)
+		t.Logf("leak: %d bytes at %s", l.Size, at)
+		free(at)
+	}
+	free(leaks)
+	rel := tracker.Released()
+	for _, r := range rel {
+		born, gone := where(r.AllocSite), where(r.FreedSite)
+		t.Logf("release: by %s, allocated at %s, freed at %s", r.Reason, born, gone)
+		free(born)
+		free(gone)
+	}
+	free(rel)
+	free(blk, tracker.Allocator())
+	tracker.Destroy()
+}

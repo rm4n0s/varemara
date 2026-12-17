@@ -430,3 +430,15 @@ func main_size(ctx *Context, result0 *int64) ptr {
 	return t
 }
 
+func main_init(ctx *Context) {
+	var t ptr
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_init_step)
+	(*ctx).route = &frame
+	t = call runtime_alloc(ctx, (*ctx).allocator, 8:uint64, 8:uint64)
+	@main_blk = convert(*int64, t)
+	(*ctx).route = frame.parent
+	return
+}
+
