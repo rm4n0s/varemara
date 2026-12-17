@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/rm4n0s/varemara/internal/build"
 )
@@ -27,20 +29,34 @@ const wantFailFile = "want-fail"
 // uses; that line is left out, since it is not the same in every variant.
 func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
-	args := append([]string{"-k", "5", timeLimit(dir), compiler, "test"}, v.Flags...)
+	limit, err := strconv.Atoi(timeLimit(dir))
+	if err != nil {
+		t.Fatalf("timeLimit(%s) is no number: %v", dir, err)
+	}
+	return testPackageWithin(t, compiler, dir, v, time.Duration(limit)*time.Second)
+}
+
+// testPackageWithin is TestPackage with the limit given. A run that is still going
+// at the limit is stopped, and its exit code is 124, as that of timeout(1) was;
+// what its processes were doing, with the stack of every thread of the test program,
+// is at the end of its standard error output (watchdog.go): a hang and a slow run
+// look alike from outside, and the report says which one it was.
+func testPackageWithin(t testing.TB, compiler, dir string, v Variant, limit time.Duration) Outcome {
+	t.Helper()
+	args := []string{"test"}
+	args = append(args, v.Flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command("timeout", args...)
+	cmd := exec.Command(compiler, args...)
 	cmd.Env = CompilerEnv(compiler)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	exit, report, err := runWithin(cmd, limit)
+	if err != nil {
 		t.Fatalf("varemara test %s cannot be started: %v", dir, err)
 	}
-	// Wait fails for every run that does not end with 0: what it did is
-	// in its state.
-	_ = cmd.Wait()
 	said := stderr.Bytes()
 	if bytes.Contains(said, []byte("."+build.TagCCNotFound+"\n")) {
 		t.Skip("no C compiler is installed, and this package uses C")
@@ -48,7 +64,10 @@ func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 	if slices.Contains(args, "-v") && bytes.HasPrefix(said, []byte("backend: ")) {
 		_, said, _ = bytes.Cut(said, []byte("\n"))
 	}
-	return Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: said}
+	if report != "" {
+		said = append(slices.Clone(said), report...)
+	}
+	return Outcome{Output: stdout.Bytes(), Exit: exit, Stderr: said}
 }
 
 // timeLimit returns how many seconds "varemara test" may take on the package in
