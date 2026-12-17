@@ -164,7 +164,11 @@ func (t *T) leaks(track *mem.Tracking, heap mem.Allocator) {
 			t.out.text(" blocks")
 		}
 		t.out.text(", ")
-		t.out.text(below(string(g.at), t.base))
+		if t.history > 0 {
+			t.routeText(g.at) // "unavailable" for a route that could not be kept
+		} else {
+			t.out.text(below(string(g.at), t.base))
+		}
 		t.out.char('\n')
 		t.failed = true
 	}
