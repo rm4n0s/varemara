@@ -5518,3 +5518,35 @@ The cause: `Flush` of a handler that has set no header of its own does not wait 
 **What I chose.** The workload is `varemara test std/encoding/json` (139 tests, 7,068 lines of tests, about 10 s of work on a quiet machine), natively, with the test binary already in the cache (one warm-up of the plain and of the instrumented binary), measured interleaved (off, 16, 1024, four rounds each time) with the load average read before and after each run. The machine is shared with other sessions: the first four rounds ran at load 22 to 26 (off 19.7 to 24.2 s, 16 20.6 to 21.9 s, 1024 24.6 to 30.2 s, with a spread of five seconds that hides the difference between off and 16), and the second four in a window in which the load fell from 9 to 5 (off 9.1 to 9.9 s, 16 9.5 to 9.8 s, 1024 11.7 to 11.9 s); the peak is 118, 120 and 127 MB in seven of the eight rounds (the first round of the loaded machine had 155 and 158 MB for off and 16, the first runs after the warm-up; it did not come back). The result is the pattern that is the same in both: 16 is within the noise of off, 1024 is about a fifth more. The first measurement of 55.2 (1024 at 19 to 20 s with load 8 to 14) was load, as that entry said. The cost of 1024 is the scan of the ring on every allocation (QUESTIONS 488), not the positions: the frame word and the stores are in the 16 rows too.
 
 **If you choose otherwise.** Measure on a machine that does nothing else (`scripts/bench-run.sh` has the same warning); a bound on the ring that is scanned (a hash by base address) would take the 1024 row down, and is a change of `std/mem/history.vare`.
+
+## 560. The copy that `err.Clone` makes has no position (2026-12-17, M55 review)
+
+**The question.** `err.Clone(a)` takes memory from `a` and is a call that the user wrote, but it is lowered as a call of the runtime (`errClone`) that is not one of the memory operations that carry a number (`memoryOps` in `internal/lower/site.go`), so the block of the copy reads `unavailable` in a report, as the block that `fail` makes does. Should it have the position of the call?
+
+**What I chose.** Leave it (the recommended default), and say so: the copy is the third block of the kind that a user does not ask for by name (`fail`, the growth of a dynamic array or of a map, and now `Clone`), the position of an error is not what a leak of an error is about (the tag and the route are, QUESTIONS 521), and a number for it is a one-line change that makes the table larger for every test. `docs/GUIDE.md` ("Reading a memory report") and `docs/RELEASES.md` ("What is not there") now name it. The free of the copy has its position, as every `free` does.
+
+**If you choose otherwise.** Add `errClone` to `memoryOps` and make `errorCall` lower the call inside `atSite(e)`, as the builtins are; a test in `testdata/lower/sites` and one in `testdata/vtest/55.2-sites` would show the position of the call.
+
+## 561. The file of a position in a report (2026-12-17, M55 review)
+
+**The question.** SPEC §27.2 said that the file is "the import path of its package and the file". The library's files print as `std/testing/history_test.vare:742:7`, where `std` is no import path of a package (the package is `testing`).
+
+**What I chose.** The code is right and the wording is changed: the file is named as a trace names it (SPEC §9.3, `fileNames` in `internal/build/build.go`): the import path of the package in the module and the file, and for a package of the library `std/`, its path and the file. §27.2 says so now, with `std/encoding/json/free.vare` as the example. No code changed.
+
+**If you choose otherwise.** A report that names the library by the import path of the package (`encoding/json/free.vare`) would be a second naming of files, different from the trace of an error (§9.3).
+
+## 562. The layouts of `mem.Leak`, `Release` and `Incident` gained `Pos` fields (2026-12-17, M55 review)
+
+**The question.** The readout types grew by 32 bytes for each position (`File` is a string, `Line` and `Col` are ints) in every program that uses them, whether or not the program carries positions (QUESTIONS 516). Does the reason still stand?
+
+**What I chose.** Yes, and nothing changes. The alternative is a second set of types for the program of a test with a history, which a user would have to know about, and the readouts would not be the same type in the two kinds of program. The cost is memory of the readout only: a readout is a slice that the caller frees, and no program that does not call `Leaks`, `Released`, `Incidents` or `BadSites` has a value of these types (checked, as QUESTIONS 516 says, by the six reference programs, whose generated C is the same as before this review: the types are not declared in it).
+
+**If you choose otherwise.** Return the position through methods that take the tracker and the index (`a.LeakSite(i)`), which keeps the readout types as they were and costs a call for each position.
+
+## 563. The frame of `init` is made known before its body, and no program has the number 1 (2026-12-17, M55 review)
+
+**The question.** (a) The finding that the memory operations of a package initializer were numbered and never delivered: how is the frame given to a function whose body is lowered before it is known to need one? (b) The test of the number 1 (`SiteUnavailable`): which operation yields it?
+
+**What I chose.** (a) In a program with `Options.Sites` the frame of `<package>_init` is a local that the lowering knows from the start (`lowerer.preFrame`), so a sited call writes its number into the word of that frame; the function still gets its prologue (`pushFrame`) after the body has been lowered, only when the body does something, as before. Pushing the frame first would have changed the order of the data and locals of the program (`TestSitesChangeNothingElse` compares the dump with the sites taken out, to the byte, and it found it). A program without `Options.Sites` is lowered as it was. (b) None. The number 1 comes from `siteOf` when a position is in no file, and the only functions that are lowered with no position are the ones that the compiler writes (`equal` and `hash` of a type), which allocate nothing; I scanned all of `testdata/lower` and `testdata/run` with `Sites` and found no call that carries it. `TestUnavailable` of `testdata/vtest/55.2-sites` writes the number 1 into the word of a route, as the lowering would, and reads it through `SiteOf` and `SiteAt`; `TestSiteOf` (`site_internal_test.go`) has `siteOf(NoPos) == SiteUnavailable`. The number stays reserved: a later step that writes a function with an allocation and no position uses it.
+
+**If you choose otherwise.** (a) Push the frame in front of the initializers for every program with `Options.Sites`, and accept a changed order of locals in the dump (the test would compare differently). (b) Drop the reserved number: the table would start at 1 for the first operation, and `SiteAt`'s doc comment, the dump and the cache key would change.
