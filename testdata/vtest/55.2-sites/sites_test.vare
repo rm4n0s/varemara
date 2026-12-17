@@ -11,6 +11,7 @@ package sites
 import (
 	"fmt"
 	"mem"
+	"runtime"
 	"testing"
 	"thread"
 	"unsafe"
@@ -423,12 +424,43 @@ func TestSweep(t *testing.T) {
 	free(valid)
 }
 
-// TestUnavailable: the zero position is unavailable.
+// TestUnavailable: the number 1 is the operation whose position is not
+// known (SPEC §27.2). No program the compiler lowers has such a call (the
+// number comes from a position that no file has, which only a function that
+// the compiler writes itself could have, and none of those allocates), so the
+// test makes a route whose word has it, as the lowering would write it:
+// SiteOf reads it back, SiteAt gives the position that is unavailable, as it
+// does for 0 and for a number that has no entry, and the number 2, the first
+// of the table, is a real position.
 func TestUnavailable(t *testing.T) {
 	var p mem.Pos
 	if p.Line > 0 {
 		t.Error("the zero position is valid")
 	}
+	if !runtime.HasSites() {
+		t.Fatal("the program has no table")
+	}
+	steps := runtime.CaptureSited(context.allocator, 0)
+	if len(steps) == 0 {
+		t.Fatal("no route")
+	}
+	word := (*int)(unsafe.Add(unsafe.Pointer(&steps[0]), uintptr(len(steps))*unsafe.Sizeof(runtime.Step{})))
+	if *word != 0 {
+		t.Errorf("no operation is in progress, and the word is %d", *word)
+	}
+	*word = 1
+	if n := runtime.SiteOf(steps); n != 1 {
+		t.Errorf("SiteOf = %d, want the number 1 that was written", n)
+	}
+	for _, n := range []int{0, 1, -1, 1 << 40} {
+		if file, line, col := runtime.SiteAt(n); file != "" || line != 0 || col != 0 {
+			t.Errorf("SiteAt(%d) = %q %d %d, want the position that is unavailable", n, file, line, col)
+		}
+	}
+	if file, line, col := runtime.SiteAt(2); file == "" || line == 0 || col == 0 {
+		t.Errorf("SiteAt(2) = %q %d %d, want a position of the program", file, line, col)
+	}
+	free(steps)
 }
 
 // worker allocates in its own function, which the route names.
