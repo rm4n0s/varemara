@@ -124,6 +124,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-2.5-notyet-calls.vare:33:2: the error of canFail is not used (use try, or assign it)

@@ -1,0 +1,22 @@
+package a
+
+type Celsius float64
+type Word = string
+
+func Map[T, U any](s []T, f func(T) U) []U { return nil }
+
+func Pair[K comparable, V any](k K, v V) (K, V) { return k, v }
+
+func Unused[T any](v T) T { return v + nothing }
+
+func use() {
+	a := Map[int, string]
+	b := Map[int, string]
+	c := (Map)[int, Word]
+	d := Map[string, int]
+	e := Map[Celsius, float64]
+	f := Map[float64, float64]
+	g, h := Pair[string, []int]("k", nil)
+	i, j := Pair[Word, []int]("k", nil)
+	_, _, _, _, _, _, _, _, _, _ = a, b, c, d, e, f, g, h, i, j
+}

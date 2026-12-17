@@ -166,6 +166,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00010:0016	load	r1
 00011:0016	plain	r2

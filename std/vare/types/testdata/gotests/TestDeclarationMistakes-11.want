@@ -32,6 +32,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestDeclarationMistakes-11.vare:4:57: cannot free err: the variable of a type assertion is lent: the interface still holds the error (SPEC §9.6)

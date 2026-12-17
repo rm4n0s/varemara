@@ -489,6 +489,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00049:0031	sum	spread
 00051:0033	sum	notSpread

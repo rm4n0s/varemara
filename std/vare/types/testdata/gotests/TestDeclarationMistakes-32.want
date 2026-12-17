@@ -1,0 +1,28 @@
+package p 2 names
+C	type C	p.C = float64
+N	type N	p.N = interface{~int | ~p.C}
+recorded: 3 defs, 3 uses, 4 types, 1 scopes, 0 initializers
+types
+00003:0008	float64	type	float64
+00004:0008	interface{~int | ~C}	type	interface{~int | ~p.C}
+00004:0020	int	type	int
+00004:0027	C	type	p.C
+defs
+00001:0009	p	-
+00003:0006	C	type C	p.C
+00004:0006	N	type N	p.N
+uses
+00003:0008	float64	type float64	-
+00004:0020	int	type int	-
+00004:0027	C	type C	00003:0006
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+initorder
+---
+testdata/gotests/TestDeclarationMistakes-32.vare:4:27: invalid use of ~ (the underlying type of C is float64)
+exit 1

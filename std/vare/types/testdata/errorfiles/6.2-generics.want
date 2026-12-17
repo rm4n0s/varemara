@@ -1,0 +1,1217 @@
+package main 28 names
+Abs	function Abs	generic function Abs
+Apply	function Apply	generic function Apply
+BadComparable	type BadComparable	main.BadComparable = interface{int | comparable}
+BadIface	type BadIface	main.BadIface = interface{~main.Stringer}
+BadMethods	type BadMethods	main.BadMethods = interface{int | main.Stringer}
+BadTilde	type BadTilde	main.BadTilde = interface{~main.Celsius}
+Both	type Both	main.Both = interface{main.Integer; main.Float}
+Celsius	type Celsius	main.Celsius = float64
+Exact	type Exact	main.Exact = interface{int | string}
+Float	type Float	main.Float = interface{~float32 | ~float64}
+ID	type ID	main.ID = int
+Index	function Index	generic function Index
+Integer	type Integer	main.Integer = interface{~int | ~int8 | ~int16 | ~int32 | ~int64}
+Make	function Make	generic function Make
+Named	type Named	main.Named = interface{~int | ~string; String() string}
+Never	function Never	generic function Never
+Number	type Number	main.Number = interface{main.Integer | main.Float}
+Only	function Only	generic function Only
+Pair	function Pair	generic function Pair
+Show	function Show	generic function Show
+Stringer	type Stringer	main.Stringer = interface{String() string}
+Sum	function Sum	generic function Sum
+Two	function Two	generic function Two
+asValues	function asValues	func()
+inferring	function inferring	func()
+main	function main	func()
+satisfying	function satisfying	func()
+values	function values	func(n main.Number)
+recorded: 110 defs, 363 uses, 578 types, 55 scopes, 0 initializers
+types
+00005:0014	interface{~int | ~int8 | ~int16 | ~int32 | ~int64}	type	interface{~int | ~int8 | ~int16 | ~int32 | ~int64}
+00006:0003	int	type	int
+00006:0010	int8	type	int8
+00006:0018	int16	type	int16
+00006:0027	int32	type	int32
+00006:0036	int64	type	int64
+00009:0012	interface{~float32 | ~float64}	type	interface{~float32 | ~float64}
+00009:0024	float32	type	float32
+00009:0035	float64	type	float64
+00011:0013	interface{Integer | Float}	type	interface{main.Integer | main.Float}
+00011:0024	Integer	type	main.Integer
+00011:0034	Float	type	main.Float
+00013:0012	interface{int | string}	type	interface{int | string}
+00013:0023	int	type	int
+00013:0029	string	type	string
+00015:0015	interface{String() string}	type	interface{String() string}
+00015:0032	func() string	type	func() string
+00015:0035	string	type	string
+00017:0014	float64	type	float64
+00019:0009	int	type	int
+00021:0009	ID	type	main.ID
+00021:0022	string	type	string
+00021:0038	"id"	const "id"	string
+00024:0012	interface{~int | ~string; String() string}	type	interface{~int | ~string; String() string}
+00025:0003	int	type	int
+00025:0010	string	type	string
+00026:0008	func() string	type	func() string
+00026:0011	string	type	string
+00030:0015	interface{~Celsius}	type	interface{~main.Celsius}
+00030:0027	Celsius	type	main.Celsius
+00032:0015	interface{~Stringer}	type	interface{~main.Stringer}
+00032:0027	Stringer	type	main.Stringer
+00034:0017	interface{int | Stringer}	type	interface{int | main.Stringer}
+00034:0028	int	type	int
+00034:0034	Stringer	type	main.Stringer
+00036:0020	interface{int | comparable}	type	interface{int | comparable}
+00036:0031	int	type	int
+00036:0037	comparable	type	comparable
+00039:0011	interface{Integer; Float}	type	interface{main.Integer; main.Float}
+00040:0002	Integer	type	main.Integer
+00041:0002	Float	type	main.Float
+00044:0012	Number	type	main.Number
+00044:0012	Number	type	main.Number
+00044:0012	Number	type	main.Number
+00044:0012	Number	type	main.Number
+00044:0012	Number	type	main.Number
+00044:0012	Number	type	main.Number
+00044:0026	T	type	bool
+00044:0026	T	type	float64
+00044:0026	T	type	int
+00044:0026	T	type	int8
+00044:0026	T	type	main.Celsius
+00044:0026	T	type	string
+00044:0029	T	type	bool
+00044:0029	T	type	float64
+00044:0029	T	type	int
+00044:0029	T	type	int8
+00044:0029	T	type	main.Celsius
+00044:0029	T	type	string
+00045:0012	T	type	float64
+00045:0012	T	type	int
+00045:0012	T	type	int8
+00045:0012	T	type	main.Celsius
+00046:0020	xs	var	[]float64
+00046:0020	xs	var	[]int
+00046:0020	xs	var	[]int8
+00046:0020	xs	var	[]main.Celsius
+00047:0003	total	var	float64
+00047:0003	total	var	int
+00047:0003	total	var	int8
+00047:0003	total	var	main.Celsius
+00047:0012	x	var	float64
+00047:0012	x	var	int
+00047:0012	x	var	int8
+00047:0012	x	var	main.Celsius
+00049:0009	total	var	float64
+00049:0009	total	var	int
+00049:0009	total	var	int8
+00049:0009	total	var	main.Celsius
+00052:0013	Exact	type	main.Exact
+00052:0013	Exact	type	main.Exact
+00052:0013	Exact	type	main.Exact
+00052:0013	Exact	type	main.Exact
+00052:0022	T	type	int
+00052:0022	T	type	main.Celsius
+00052:0022	T	type	main.ID
+00052:0022	T	type	string
+00052:0025	T	type	int
+00052:0025	T	type	main.Celsius
+00052:0025	T	type	main.ID
+00052:0025	T	type	string
+00052:0036	x	var	int
+00052:0036	x	var	string
+00054:0013	Named	type	main.Named
+00054:0013	Named	type	main.Named
+00054:0013	Named	type	main.Named
+00054:0022	T	type	int
+00054:0022	T	type	main.Celsius
+00054:0022	T	type	main.ID
+00054:0025	string	type	string
+00054:0025	string	type	string
+00054:0025	string	type	string
+00054:0041	x	var	main.ID
+00054:0041	x.String	value	func() string
+00054:0041	x.String()	value	string
+00056:0014	Both	type	main.Both
+00056:0014	Both	type	main.Both
+00056:0022	T	type	float64
+00056:0022	T	type	int
+00056:0025	T	type	float64
+00056:0025	T	type	int
+00058:0013	int	type	int
+00058:0013	int	type	int
+00058:0013	int	type	int
+00058:0020	float64	type	float64
+00058:0020	float64	type	float64
+00058:0020	float64	type	float64
+00058:0031	T	type	int
+00058:0031	T	type	main.Celsius
+00058:0031	T	type	uint
+00058:0034	T	type	int
+00058:0034	T	type	main.Celsius
+00058:0034	T	type	uint
+00058:0045	x	var	int
+00058:0045	x	var	main.Celsius
+00060:0013	comparable	type	comparable
+00060:0013	comparable	type	comparable
+00060:0013	comparable	type	comparable
+00060:0027	any	type	any
+00060:0027	any	type	any
+00060:0027	any	type	any
+00060:0034	K	type	[]int
+00060:0034	K	type	float64
+00060:0034	K	type	string
+00060:0039	V	type	int
+00060:0039	V	type	int
+00060:0039	V	type	string
+00060:0042	K	type	[]int
+00060:0042	K	type	float64
+00060:0042	K	type	string
+00060:0053	k	var	float64
+00060:0053	k	var	string
+00062:0015	[]E	type	[]int
+00062:0015	[]E	type	[]int
+00062:0015	[]E	type	[]string
+00062:0017	E	type	int
+00062:0017	E	type	int
+00062:0017	E	type	string
+00062:0022	comparable	type	comparable
+00062:0022	comparable	type	comparable
+00062:0022	comparable	type	comparable
+00062:0036	S	type	[]int
+00062:0036	S	type	[]string
+00062:0036	S	type	int
+00062:0041	E	type	int
+00062:0041	E	type	int
+00062:0041	E	type	string
+00062:0044	int	type	int
+00062:0044	int	type	int
+00062:0044	int	type	int
+00062:0057	-1	const -1	int
+00062:0057	-1	const -1	int
+00062:0058	1	const 1	untyped int
+00062:0058	1	const 1	untyped int
+00064:0013	any	type	any
+00064:0020	T	type	int
+00065:0011	T	type	int
+00066:0009	zero	var	int
+00069:0012	any	type	any
+00069:0012	any	type	any
+00069:0012	any	type	any
+00069:0012	any	type	any
+00069:0012	any	type	any
+00069:0012	any	type	any
+00069:0012	any	type	any
+00069:0022	T	type	*int
+00069:0022	T	type	bool
+00069:0022	T	type	float64
+00069:0022	T	type	int
+00069:0022	T	type	int8
+00069:0022	T	type	rune
+00069:0022	T	type	string
+00069:0025	T	type	*int
+00069:0025	T	type	bool
+00069:0025	T	type	float64
+00069:0025	T	type	int
+00069:0025	T	type	int8
+00069:0025	T	type	rune
+00069:0025	T	type	string
+00069:0036	a	var	*int
+00069:0036	a	var	bool
+00069:0036	a	var	float64
+00069:0036	a	var	int
+00069:0036	a	var	int8
+00069:0036	a	var	rune
+00069:0036	a	var	string
+00071:0017	any	type	any
+00071:0024	T	type	int
+00071:0029	func(T) U	type	func(int) string
+00071:0034	T	type	int
+00071:0037	U	type	string
+00071:0040	U	type	string
+00071:0051	f	var	func(int) string
+00071:0051	f(x)	value	string
+00071:0053	x	var	int
+00074:0015	Number	type	main.Number
+00075:0008	Integer	type	main.Integer
+00076:0008	interface{int | string}	type	interface{int | string}
+00076:0019	int	type	int
+00076:0025	string	type	string
+00077:0011	[]Number	type	[]main.Number
+00077:0013	Number	type	main.Number
+00078:0008	map[string]*Float	type	map[string]*main.Float
+00078:0012	string	type	string
+00078:0019	*Float	type	*main.Float
+00078:0020	Float	type	main.Float
+00079:0007	Number	type	main.Number
+00079:0014	1	const 1	untyped int
+00080:0014	any	type	any
+00080:0014	any(1)	value	any
+00080:0014	any(1).(Number)	value	(main.Number, bool)
+00080:0018	1	const 1	int
+00080:0022	Number	type	main.Number
+00081:0007	Two	value	generic function Two
+00081:0011	Number	type	main.Number
+00081:0019	nil	nil	untyped nil
+00081:0024	nil	nil	untyped nil
+00082:0002	println	builtin	invalid type
+00082:0002	println(v, w, list, m, x, isNum, y)	void	()
+00082:0010	v	var	main.Integer
+00082:0013	w	var	interface{int | string}
+00082:0016	list	var	[]main.Number
+00082:0022	m	var	map[string]*main.Float
+00082:0028	isNum	var	bool
+00086:0002	println	builtin	invalid type
+00086:0002	println(Sum(1, 2), Sum(1.5, 2), Sum[int8](1, 2), Sum(Celsius(1)) == 1, Abs(-1), Abs(Celsius(2)) == 2)	void	()
+00086:0010	Sum	value	func(xs ...int) int
+00086:0010	Sum(1, 2)	value	int
+00086:0014	1	const 1	int
+00086:0017	2	const 2	int
+00086:0021	Sum	value	func(xs ...float64) float64
+00086:0021	Sum(1.5, 2)	value	float64
+00086:0025	1.5	const 1.5	float64
+00086:0030	2	const 2	float64
+00086:0034	Sum	value	generic function Sum
+00086:0034	Sum[int8]	value	func(xs ...int8) int8
+00086:0034	Sum[int8](1, 2)	value	int8
+00086:0038	int8	type	int8
+00086:0044	1	const 1	int8
+00086:0047	2	const 2	int8
+00086:0051	Sum	value	func(xs ...main.Celsius) main.Celsius
+00086:0051	Sum(Celsius(1))	value	main.Celsius
+00086:0051	Sum(Celsius(1)) == 1	value	bool
+00086:0055	Celsius	type	main.Celsius
+00086:0055	Celsius(1)	const 1	main.Celsius
+00086:0063	1	const 1	main.Celsius
+00086:0070	1	const 1	main.Celsius
+00086:0073	Abs	value	func(x int) int
+00086:0073	Abs(-1)	value	int
+00086:0077	-1	const -1	int
+00086:0078	1	const 1	untyped int
+00086:0082	Abs	value	func(x main.Celsius) main.Celsius
+00086:0082	Abs(Celsius(2))	value	main.Celsius
+00086:0082	Abs(Celsius(2)) == 2	value	bool
+00086:0086	Celsius	type	main.Celsius
+00086:0086	Celsius(2)	const 2	main.Celsius
+00086:0094	2	const 2	main.Celsius
+00086:0101	2	const 2	main.Celsius
+00087:0002	println	builtin	invalid type
+00087:0002	println(Sum("a", "b"))	void	()
+00087:0010	Sum	value	generic function Sum
+00087:0014	"a"	const "a"	untyped string
+00087:0019	"b"	const "b"	untyped string
+00088:0002	println	builtin	invalid type
+00088:0002	println(Sum(true))	void	()
+00088:0010	Sum	value	generic function Sum
+00088:0014	true	const true	untyped bool
+00089:0002	println	builtin	invalid type
+00089:0002	println(Sum[string]())	void	()
+00089:0010	Sum	value	generic function Sum
+00089:0014	string	type	string
+00090:0002	println	builtin	invalid type
+00090:0002	println(Abs(uint(1)))	void	()
+00090:0010	Abs	value	generic function Abs
+00090:0014	uint	type	uint
+00090:0014	uint(1)	const 1	uint
+00090:0019	1	const 1	uint
+00091:0002	println	builtin	invalid type
+00091:0002	println(Only(1), Only("s"))	void	()
+00091:0010	Only	value	func(x int) int
+00091:0010	Only(1)	value	int
+00091:0015	1	const 1	int
+00091:0019	Only	value	func(x string) string
+00091:0019	Only("s")	value	string
+00091:0024	"s"	const "s"	string
+00092:0002	println	builtin	invalid type
+00092:0002	println(Only(Celsius(1)))	void	()
+00092:0010	Only	value	generic function Only
+00092:0015	Celsius	type	main.Celsius
+00092:0015	Celsius(1)	const 1	main.Celsius
+00092:0023	1	const 1	main.Celsius
+00093:0002	println	builtin	invalid type
+00093:0002	println(Only(ID(1)))	void	()
+00093:0010	Only	value	generic function Only
+00093:0015	ID	type	main.ID
+00093:0015	ID(1)	const 1	main.ID
+00093:0018	1	const 1	main.ID
+00094:0002	println	builtin	invalid type
+00094:0002	println(Show(ID(1)))	void	()
+00094:0010	Show	value	func(x main.ID) string
+00094:0010	Show(ID(1))	value	string
+00094:0015	ID	type	main.ID
+00094:0015	ID(1)	const 1	main.ID
+00094:0018	1	const 1	main.ID
+00095:0002	println	builtin	invalid type
+00095:0002	println(Show(3))	void	()
+00095:0010	Show	value	generic function Show
+00095:0015	3	const 3	untyped int
+00096:0002	println	builtin	invalid type
+00096:0002	println(Show(Celsius(1)))	void	()
+00096:0010	Show	value	generic function Show
+00096:0015	Celsius	type	main.Celsius
+00096:0015	Celsius(1)	const 1	main.Celsius
+00096:0023	1	const 1	main.Celsius
+00097:0002	println	builtin	invalid type
+00097:0002	println(Never(1))	void	()
+00097:0010	Never	value	generic function Never
+00097:0016	1	const 1	untyped int
+00098:0002	println	builtin	invalid type
+00098:0002	println(Never(1.5))	void	()
+00098:0010	Never	value	generic function Never
+00098:0016	1.5	const 1.5	untyped float
+00102:0002	println	builtin	invalid type
+00102:0002	println(Make())	void	()
+00102:0010	Make	value	generic function Make
+00103:0002	println	builtin	invalid type
+00103:0002	println(Make[int]())	void	()
+00103:0010	Make	value	generic function Make
+00103:0010	Make[int]	value	func() int
+00103:0010	Make[int]()	value	int
+00103:0015	int	type	int
+00104:0002	println	builtin	invalid type
+00104:0002	println(Two(1, "a"))	void	()
+00104:0010	Two	value	generic function Two
+00104:0014	1	const 1	untyped int
+00104:0017	"a"	const "a"	untyped string
+00105:0002	println	builtin	invalid type
+00105:0002	println(Two(1, 2.5), Two(int8(1), 2), Two('a', 1), Two("a", "b"), Two(true, false))	void	()
+00105:0010	Two	value	func(a float64, b float64) float64
+00105:0010	Two(1, 2.5)	value	float64
+00105:0014	1	const 1	float64
+00105:0017	2.5	const 2.5	float64
+00105:0023	Two	value	func(a int8, b int8) int8
+00105:0023	Two(int8(1), 2)	value	int8
+00105:0027	int8	type	int8
+00105:0027	int8(1)	const 1	int8
+00105:0032	1	const 1	int8
+00105:0036	2	const 2	int8
+00105:0040	Two	value	func(a rune, b rune) rune
+00105:0040	Two('a', 1)	value	rune
+00105:0044	'a'	const 97	rune
+00105:0049	1	const 1	rune
+00105:0053	Two	value	func(a string, b string) string
+00105:0053	Two("a", "b")	value	string
+00105:0057	"a"	const "a"	string
+00105:0062	"b"	const "b"	string
+00105:0068	Two	value	func(a bool, b bool) bool
+00105:0068	Two(true, false)	value	bool
+00105:0072	true	const true	bool
+00105:0078	false	const false	bool
+00106:0002	println	builtin	invalid type
+00106:0002	println(Two(int8(1), int16(2)))	void	()
+00106:0010	Two	value	generic function Two
+00106:0014	int8	type	int8
+00106:0014	int8(1)	const 1	int8
+00106:0019	1	const 1	int8
+00106:0023	int16	type	int16
+00106:0023	int16(2)	const 2	int16
+00106:0029	2	const 2	int16
+00107:0002	println	builtin	invalid type
+00107:0002	println(Two(nil, nil))	void	()
+00107:0010	Two	value	generic function Two
+00107:0014	nil	nil	untyped nil
+00107:0019	nil	nil	untyped nil
+00108:0002	println	builtin	invalid type
+00108:0002	println(Two(1, nil))	void	()
+00108:0010	Two	value	func(a int, b int) int
+00108:0010	Two(1, nil)	value	int
+00108:0014	1	const 1	int
+00108:0017	nil	nil	untyped nil
+00109:0008	*int	type	*int
+00109:0009	int	type	int
+00110:0002	println	builtin	invalid type
+00110:0002	println(Two(p, nil) == nil, Two(nil, p) == nil)	void	()
+00110:0010	Two	value	func(a *int, b *int) *int
+00110:0010	Two(p, nil)	value	*int
+00110:0010	Two(p, nil) == nil	value	bool
+00110:0014	p	var	*int
+00110:0017	nil	nil	untyped nil
+00110:0025	nil	nil	untyped nil
+00110:0030	Two	value	func(a *int, b *int) *int
+00110:0030	Two(nil, p)	value	*int
+00110:0030	Two(nil, p) == nil	value	bool
+00110:0034	nil	nil	untyped nil
+00110:0039	p	var	*int
+00110:0045	nil	nil	untyped nil
+00111:0002	println	builtin	invalid type
+00111:0002	println(Pair("k", 1), Pair(1.5, "v"))	void	()
+00111:0010	Pair	value	func(k string, v int) string
+00111:0010	Pair("k", 1)	value	string
+00111:0015	"k"	const "k"	string
+00111:0020	1	const 1	int
+00111:0024	Pair	value	func(k float64, v string) float64
+00111:0024	Pair(1.5, "v")	value	float64
+00111:0029	1.5	const 1.5	float64
+00111:0034	"v"	const "v"	string
+00112:0002	println	builtin	invalid type
+00112:0002	println(Pair(1.5, nil))	void	()
+00112:0010	Pair	value	generic function Pair
+00112:0015	1.5	const 1.5	untyped float
+00112:0020	nil	nil	untyped nil
+00113:0002	println	builtin	invalid type
+00113:0002	println(Pair([]int{…}, 1))	void	()
+00113:0010	Pair	value	generic function Pair
+00113:0015	[]int	type	[]int
+00113:0015	[]int{…}	value	[]int
+00113:0017	int	type	int
+00113:0024	1	const 1	untyped int
+00114:0002	println	builtin	invalid type
+00114:0002	println(Index([]int{…}, 1), Index([]string{…}, "a"), Index[[]string]([]string{…}, "a"), Index[[]string, string]([]string{…}, "a"))	void	()
+00114:0010	Index	value	func(s []int, x int) int
+00114:0010	Index([]int{…}, 1)	value	int
+00114:0016	[]int	type	[]int
+00114:0016	[]int{…}	value	[]int
+00114:0018	int	type	int
+00114:0022	1	const 1	int
+00114:0026	1	const 1	int
+00114:0030	Index	value	func(s []string, x string) int
+00114:0030	Index([]string{…}, "a")	value	int
+00114:0036	[]string	type	[]string
+00114:0036	[]string{…}	value	[]string
+00114:0038	string	type	string
+00114:0045	"a"	const "a"	string
+00114:0051	"a"	const "a"	string
+00114:0057	Index	value	generic function Index
+00114:0057	Index[[]string]	value	func(s []string, x string) int
+00114:0057	Index[[]string]([]string{…}, "a")	value	int
+00114:0063	[]string	type	[]string
+00114:0065	string	type	string
+00114:0073	[]string	type	[]string
+00114:0073	[]string{…}	value	[]string
+00114:0075	string	type	string
+00114:0082	"a"	const "a"	string
+00114:0088	"a"	const "a"	string
+00114:0094	Index	value	generic function Index
+00114:0094	Index[[]string, string]	value	func(s []string, x string) int
+00114:0094	Index[[]string, string]([]string{…}, "a")	value	int
+00114:0100	[]string	type	[]string
+00114:0102	string	type	string
+00114:0110	string	type	string
+00114:0118	[]string	type	[]string
+00114:0118	[]string{…}	value	[]string
+00114:0120	string	type	string
+00114:0127	"a"	const "a"	string
+00114:0133	"a"	const "a"	string
+00115:0002	println	builtin	invalid type
+00115:0002	println(Index([]int{…}, "a"))	void	()
+00115:0010	Index	value	func(s []int, x int) int
+00115:0010	Index([]int{…}, "a")	value	int
+00115:0016	[]int	type	[]int
+00115:0016	[]int{…}	value	[]int
+00115:0018	int	type	int
+00115:0022	1	const 1	int
+00115:0026	"a"	const "a"	untyped string
+00116:0002	println	builtin	invalid type
+00116:0002	println(Index(5, 5))	void	()
+00116:0010	Index	value	generic function Index
+00116:0016	5	const 5	untyped int
+00116:0019	5	const 5	untyped int
+00117:0002	println	builtin	invalid type
+00117:0002	println(Index[[]int]([]string{…}, "a"))	void	()
+00117:0010	Index	value	generic function Index
+00117:0016	[]int	type	[]int
+00117:0018	int	type	int
+00117:0023	[]string	type	[]string
+00117:0023	[]string{…}	value	[]string
+00117:0025	string	type	string
+00117:0032	"a"	const "a"	string
+00117:0038	"a"	const "a"	untyped string
+00118:0002	println	builtin	invalid type
+00118:0002	println(Apply(1, (func(n int) string literal)))	void	()
+00118:0010	Apply	value	func(x int, f func(int) string) string
+00118:0010	Apply(1, (func(n int) string literal))	value	string
+00118:0016	1	const 1	int
+00118:0019	(func(n int) string literal)	value	func(n int) string
+00118:0019	func(n int) string	type	func(n int) string
+00118:0026	int	type	int
+00118:0031	string	type	string
+00118:0047	"s"	const "s"	string
+00119:0002	println	builtin	invalid type
+00119:0002	println(Apply("a", (func(n int) string literal)))	void	()
+00119:0010	Apply	value	func(x int, f func(int) string) string
+00119:0010	Apply("a", (func(n int) string literal))	value	string
+00119:0016	"a"	const "a"	untyped string
+00119:0021	(func(n int) string literal)	value	func(n int) string
+00119:0021	func(n int) string	type	func(n int) string
+00119:0028	int	type	int
+00119:0033	string	type	string
+00119:0049	"s"	const "s"	string
+00120:0002	println	builtin	invalid type
+00120:0002	println(Apply(1, nil))	void	()
+00120:0010	Apply	value	generic function Apply
+00120:0016	1	const 1	untyped int
+00120:0019	nil	nil	untyped nil
+00121:0002	println	builtin	invalid type
+00121:0002	println(Apply[int](1, nil))	void	()
+00121:0010	Apply	value	generic function Apply
+00121:0016	int	type	int
+00121:0021	1	const 1	untyped int
+00121:0024	nil	nil	untyped nil
+00122:0002	println	builtin	invalid type
+00122:0002	println(Apply[int, string](1, nil))	void	()
+00122:0010	Apply	value	generic function Apply
+00122:0010	Apply[int, string]	value	func(x int, f func(int) string) string
+00122:0010	Apply[int, string](1, nil)	value	string
+00122:0016	int	type	int
+00122:0021	string	type	string
+00122:0029	1	const 1	int
+00122:0032	nil	nil	untyped nil
+00123:0002	println	builtin	invalid type
+00123:0002	println(Two[int, string](1, 2))	void	()
+00123:0010	Two	value	generic function Two
+00123:0014	int	type	int
+00123:0019	string	type	string
+00123:0027	1	const 1	untyped int
+00123:0030	2	const 2	untyped int
+00130:0007	Sum	value	generic function Sum
+00131:0007	Sum	value	generic function Sum
+00131:0007	Sum[int]	value	func(xs ...int) int
+00131:0011	int	type	int
+00132:0007	Index	value	generic function Index
+00132:0007	Index[[]int]	value	func(s []int, x int) int
+00132:0013	[]int	type	[]int
+00132:0015	int	type	int
+00133:0007	Apply	value	generic function Apply
+00133:0013	int	type	int
+00134:0008	func(...int8) int8	type	func(...int8) int8
+00134:0016	int8	type	int8
+00134:0022	int8	type	int8
+00134:0029	Sum	value	generic function Sum
+00134:0029	Sum[int8]	value	func(xs ...int8) int8
+00134:0033	int8	type	int8
+00135:0008	func(...int8) int8	type	func(...int8) int8
+00135:0016	int8	type	int8
+00135:0022	int8	type	int8
+00135:0029	Sum	value	generic function Sum
+00136:0002	println	builtin	invalid type
+00136:0002	println(f, g(1), h(nil, 1), k, m(1), n)	void	()
+00136:0013	g	var	func(xs ...int) int
+00136:0013	g(1)	value	int
+00136:0015	1	const 1	int
+00136:0019	h	var	func(s []int, x int) int
+00136:0019	h(nil, 1)	value	int
+00136:0021	nil	nil	untyped nil
+00136:0026	1	const 1	int
+00136:0033	m	var	func(...int8) int8
+00136:0033	m(1)	value	int8
+00136:0035	1	const 1	int8
+00136:0039	n	var	func(...int8) int8
+00137:0002	values	value	func(n main.Number)
+00137:0002	values(nil)	void	()
+00137:0009	nil	nil	untyped nil
+00141:0002	satisfying	value	func()
+00141:0002	satisfying()	void	()
+00142:0002	inferring	value	func()
+00142:0002	inferring()	void	()
+00143:0002	asValues	value	func()
+00143:0002	asValues()	void	()
+defs
+00003:0009	main	-
+00005:0006	Integer	type Integer	main.Integer
+00009:0006	Float	type Float	main.Float
+00011:0006	Number	type Number	main.Number
+00013:0006	Exact	type Exact	main.Exact
+00015:0006	Stringer	type Stringer	main.Stringer
+00015:0026	String	function String	func() string
+00017:0006	Celsius	type Celsius	main.Celsius
+00019:0006	ID	type ID	main.ID
+00021:0007	i	variable i	main.ID
+00021:0013	String	function String	func() string
+00024:0006	Named	type Named	main.Named
+00026:0002	String	function String	func() string
+00030:0006	BadTilde	type BadTilde	main.BadTilde
+00032:0006	BadIface	type BadIface	main.BadIface
+00034:0006	BadMethods	type BadMethods	main.BadMethods
+00036:0006	BadComparable	type BadComparable	main.BadComparable
+00039:0006	Both	type Both	main.Both
+00044:0006	Sum	function Sum	generic function Sum
+00044:0020	xs	variable xs	[]bool
+00044:0020	xs	variable xs	[]float64
+00044:0020	xs	variable xs	[]int
+00044:0020	xs	variable xs	[]int8
+00044:0020	xs	variable xs	[]main.Celsius
+00044:0020	xs	variable xs	[]string
+00045:0006	total	variable total	float64
+00045:0006	total	variable total	int
+00045:0006	total	variable total	int8
+00045:0006	total	variable total	main.Celsius
+00046:0006	_	variable _	int
+00046:0006	_	variable _	int
+00046:0006	_	variable _	int
+00046:0006	_	variable _	int
+00046:0009	x	variable x	float64
+00046:0009	x	variable x	int
+00046:0009	x	variable x	int8
+00046:0009	x	variable x	main.Celsius
+00052:0006	Only	function Only	generic function Only
+00052:0020	x	variable x	int
+00052:0020	x	variable x	main.Celsius
+00052:0020	x	variable x	main.ID
+00052:0020	x	variable x	string
+00054:0006	Show	function Show	generic function Show
+00054:0020	x	variable x	int
+00054:0020	x	variable x	main.Celsius
+00054:0020	x	variable x	main.ID
+00056:0006	Never	function Never	generic function Never
+00056:0020	x	variable x	float64
+00056:0020	x	variable x	int
+00058:0006	Abs	function Abs	generic function Abs
+00058:0029	x	variable x	int
+00058:0029	x	variable x	main.Celsius
+00058:0029	x	variable x	uint
+00060:0006	Pair	function Pair	generic function Pair
+00060:0032	k	variable k	[]int
+00060:0032	k	variable k	float64
+00060:0032	k	variable k	string
+00060:0037	v	variable v	int
+00060:0037	v	variable v	int
+00060:0037	v	variable v	string
+00062:0006	Index	function Index	generic function Index
+00062:0034	s	variable s	[]int
+00062:0034	s	variable s	[]string
+00062:0034	s	variable s	int
+00062:0039	x	variable x	int
+00062:0039	x	variable x	int
+00062:0039	x	variable x	string
+00064:0006	Make	function Make	generic function Make
+00065:0006	zero	variable zero	int
+00069:0006	Two	function Two	generic function Two
+00069:0017	a	variable a	*int
+00069:0017	a	variable a	bool
+00069:0017	a	variable a	float64
+00069:0017	a	variable a	int
+00069:0017	a	variable a	int8
+00069:0017	a	variable a	rune
+00069:0017	a	variable a	string
+00069:0020	b	variable b	*int
+00069:0020	b	variable b	bool
+00069:0020	b	variable b	float64
+00069:0020	b	variable b	int
+00069:0020	b	variable b	int8
+00069:0020	b	variable b	rune
+00069:0020	b	variable b	string
+00071:0006	Apply	function Apply	generic function Apply
+00071:0022	x	variable x	int
+00071:0027	f	variable f	func(int) string
+00074:0006	values	function values	func(n main.Number)
+00074:0013	n	variable n	main.Number
+00075:0006	v	variable v	main.Integer
+00076:0006	w	variable w	interface{int | string}
+00077:0006	list	variable list	[]main.Number
+00078:0006	m	variable m	map[string]*main.Float
+00079:0002	x	variable x	invalid type
+00080:0002	_	variable _	main.Number
+00080:0005	isNum	variable isNum	bool
+00081:0002	y	variable y	invalid type
+00085:0006	satisfying	function satisfying	func()
+00101:0006	inferring	function inferring	func()
+00109:0006	p	variable p	*int
+00118:0024	n	variable n	int
+00119:0026	n	variable n	int
+00129:0006	asValues	function asValues	func()
+00130:0002	f	variable f	invalid type
+00131:0002	g	variable g	func(xs ...int) int
+00132:0002	h	variable h	func(s []int, x int) int
+00133:0002	k	variable k	invalid type
+00134:0006	m	variable m	func(...int8) int8
+00135:0006	n	variable n	func(...int8) int8
+00140:0006	main	function main	func()
+uses
+00006:0003	int	type int	-
+00006:0010	int8	type int8	-
+00006:0018	int16	type int16	-
+00006:0027	int32	type int32	-
+00006:0036	int64	type int64	-
+00009:0024	float32	type float32	-
+00009:0035	float64	type float64	-
+00011:0024	Integer	type Integer	00005:0006
+00011:0034	Float	type Float	00009:0006
+00013:0023	int	type int	-
+00013:0029	string	type string	-
+00015:0035	string	type string	-
+00017:0014	float64	type float64	-
+00019:0009	int	type int	-
+00021:0009	ID	type ID	00019:0006
+00021:0022	string	type string	-
+00025:0003	int	type int	-
+00025:0010	string	type string	-
+00026:0011	string	type string	-
+00030:0027	Celsius	type Celsius	00017:0006
+00032:0027	Stringer	type Stringer	00015:0006
+00034:0028	int	type int	-
+00034:0034	Stringer	type Stringer	00015:0006
+00036:0031	int	type int	-
+00036:0037	comparable	type comparable	-
+00040:0002	Integer	type Integer	00005:0006
+00041:0002	Float	type Float	00009:0006
+00044:0012	Number	type Number	00011:0006
+00044:0012	Number	type Number	00011:0006
+00044:0012	Number	type Number	00011:0006
+00044:0012	Number	type Number	00011:0006
+00044:0012	Number	type Number	00011:0006
+00044:0012	Number	type Number	00011:0006
+00044:0026	T	type T	00044:0010
+00044:0026	T	type T	00044:0010
+00044:0026	T	type T	00044:0010
+00044:0026	T	type T	00044:0010
+00044:0026	T	type T	00044:0010
+00044:0026	T	type T	00044:0010
+00044:0029	T	type T	00044:0010
+00044:0029	T	type T	00044:0010
+00044:0029	T	type T	00044:0010
+00044:0029	T	type T	00044:0010
+00044:0029	T	type T	00044:0010
+00044:0029	T	type T	00044:0010
+00045:0012	T	type T	00044:0010
+00045:0012	T	type T	00044:0010
+00045:0012	T	type T	00044:0010
+00045:0012	T	type T	00044:0010
+00046:0020	xs	variable xs	00044:0020
+00046:0020	xs	variable xs	00044:0020
+00046:0020	xs	variable xs	00044:0020
+00046:0020	xs	variable xs	00044:0020
+00047:0003	total	variable total	00045:0006
+00047:0003	total	variable total	00045:0006
+00047:0003	total	variable total	00045:0006
+00047:0003	total	variable total	00045:0006
+00047:0012	x	variable x	00046:0009
+00047:0012	x	variable x	00046:0009
+00047:0012	x	variable x	00046:0009
+00047:0012	x	variable x	00046:0009
+00049:0009	total	variable total	00045:0006
+00049:0009	total	variable total	00045:0006
+00049:0009	total	variable total	00045:0006
+00049:0009	total	variable total	00045:0006
+00052:0013	Exact	type Exact	00013:0006
+00052:0013	Exact	type Exact	00013:0006
+00052:0013	Exact	type Exact	00013:0006
+00052:0013	Exact	type Exact	00013:0006
+00052:0022	T	type T	00052:0011
+00052:0022	T	type T	00052:0011
+00052:0022	T	type T	00052:0011
+00052:0022	T	type T	00052:0011
+00052:0025	T	type T	00052:0011
+00052:0025	T	type T	00052:0011
+00052:0025	T	type T	00052:0011
+00052:0025	T	type T	00052:0011
+00052:0036	x	variable x	00052:0020
+00052:0036	x	variable x	00052:0020
+00054:0013	Named	type Named	00024:0006
+00054:0013	Named	type Named	00024:0006
+00054:0013	Named	type Named	00024:0006
+00054:0022	T	type T	00054:0011
+00054:0022	T	type T	00054:0011
+00054:0022	T	type T	00054:0011
+00054:0025	string	type string	-
+00054:0025	string	type string	-
+00054:0025	string	type string	-
+00054:0041	x	variable x	00054:0020
+00054:0043	String	function String	00021:0013
+00056:0014	Both	type Both	00039:0006
+00056:0014	Both	type Both	00039:0006
+00056:0022	T	type T	00056:0012
+00056:0022	T	type T	00056:0012
+00056:0025	T	type T	00056:0012
+00056:0025	T	type T	00056:0012
+00058:0013	int	type int	-
+00058:0013	int	type int	-
+00058:0013	int	type int	-
+00058:0020	float64	type float64	-
+00058:0020	float64	type float64	-
+00058:0020	float64	type float64	-
+00058:0031	T	type T	00058:0010
+00058:0031	T	type T	00058:0010
+00058:0031	T	type T	00058:0010
+00058:0034	T	type T	00058:0010
+00058:0034	T	type T	00058:0010
+00058:0034	T	type T	00058:0010
+00058:0045	x	variable x	00058:0029
+00058:0045	x	variable x	00058:0029
+00060:0013	comparable	type comparable	-
+00060:0013	comparable	type comparable	-
+00060:0013	comparable	type comparable	-
+00060:0027	any	type any	-
+00060:0027	any	type any	-
+00060:0027	any	type any	-
+00060:0034	K	type K	00060:0011
+00060:0034	K	type K	00060:0011
+00060:0034	K	type K	00060:0011
+00060:0039	V	type V	00060:0025
+00060:0039	V	type V	00060:0025
+00060:0039	V	type V	00060:0025
+00060:0042	K	type K	00060:0011
+00060:0042	K	type K	00060:0011
+00060:0042	K	type K	00060:0011
+00060:0053	k	variable k	00060:0032
+00060:0053	k	variable k	00060:0032
+00062:0017	E	type E	00062:0020
+00062:0017	E	type E	00062:0020
+00062:0017	E	type E	00062:0020
+00062:0022	comparable	type comparable	-
+00062:0022	comparable	type comparable	-
+00062:0022	comparable	type comparable	-
+00062:0036	S	type S	00062:0012
+00062:0036	S	type S	00062:0012
+00062:0036	S	type S	00062:0012
+00062:0041	E	type E	00062:0020
+00062:0041	E	type E	00062:0020
+00062:0041	E	type E	00062:0020
+00062:0044	int	type int	-
+00062:0044	int	type int	-
+00062:0044	int	type int	-
+00064:0013	any	type any	-
+00064:0020	T	type T	00064:0011
+00065:0011	T	type T	00064:0011
+00066:0009	zero	variable zero	00065:0006
+00069:0012	any	type any	-
+00069:0012	any	type any	-
+00069:0012	any	type any	-
+00069:0012	any	type any	-
+00069:0012	any	type any	-
+00069:0012	any	type any	-
+00069:0012	any	type any	-
+00069:0022	T	type T	00069:0010
+00069:0022	T	type T	00069:0010
+00069:0022	T	type T	00069:0010
+00069:0022	T	type T	00069:0010
+00069:0022	T	type T	00069:0010
+00069:0022	T	type T	00069:0010
+00069:0022	T	type T	00069:0010
+00069:0025	T	type T	00069:0010
+00069:0025	T	type T	00069:0010
+00069:0025	T	type T	00069:0010
+00069:0025	T	type T	00069:0010
+00069:0025	T	type T	00069:0010
+00069:0025	T	type T	00069:0010
+00069:0025	T	type T	00069:0010
+00069:0036	a	variable a	00069:0017
+00069:0036	a	variable a	00069:0017
+00069:0036	a	variable a	00069:0017
+00069:0036	a	variable a	00069:0017
+00069:0036	a	variable a	00069:0017
+00069:0036	a	variable a	00069:0017
+00069:0036	a	variable a	00069:0017
+00071:0017	any	type any	-
+00071:0024	T	type T	00071:0012
+00071:0034	T	type T	00071:0012
+00071:0037	U	type U	00071:0015
+00071:0040	U	type U	00071:0015
+00071:0051	f	variable f	00071:0027
+00071:0053	x	variable x	00071:0022
+00074:0015	Number	type Number	00011:0006
+00075:0008	Integer	type Integer	00005:0006
+00076:0019	int	type int	-
+00076:0025	string	type string	-
+00077:0013	Number	type Number	00011:0006
+00078:0012	string	type string	-
+00078:0020	Float	type Float	00009:0006
+00079:0007	Number	type Number	00011:0006
+00080:0014	any	type any	-
+00080:0022	Number	type Number	00011:0006
+00081:0007	Two	function Two	00069:0006
+00081:0011	Number	type Number	00011:0006
+00081:0019	nil	nil	-
+00081:0024	nil	nil	-
+00082:0002	println	builtin println	-
+00082:0010	v	variable v	00075:0006
+00082:0013	w	variable w	00076:0006
+00082:0016	list	variable list	00077:0006
+00082:0022	m	variable m	00078:0006
+00082:0025	x	variable x	00079:0002
+00082:0028	isNum	variable isNum	00080:0005
+00082:0035	y	variable y	00081:0002
+00086:0002	println	builtin println	-
+00086:0010	Sum	function Sum	00044:0006
+00086:0021	Sum	function Sum	00044:0006
+00086:0034	Sum	function Sum	00044:0006
+00086:0038	int8	type int8	-
+00086:0051	Sum	function Sum	00044:0006
+00086:0055	Celsius	type Celsius	00017:0006
+00086:0073	Abs	function Abs	00058:0006
+00086:0082	Abs	function Abs	00058:0006
+00086:0086	Celsius	type Celsius	00017:0006
+00087:0002	println	builtin println	-
+00087:0010	Sum	function Sum	00044:0006
+00088:0002	println	builtin println	-
+00088:0010	Sum	function Sum	00044:0006
+00088:0014	true	constant true	-
+00089:0002	println	builtin println	-
+00089:0010	Sum	function Sum	00044:0006
+00089:0014	string	type string	-
+00090:0002	println	builtin println	-
+00090:0010	Abs	function Abs	00058:0006
+00090:0014	uint	type uint	-
+00091:0002	println	builtin println	-
+00091:0010	Only	function Only	00052:0006
+00091:0019	Only	function Only	00052:0006
+00092:0002	println	builtin println	-
+00092:0010	Only	function Only	00052:0006
+00092:0015	Celsius	type Celsius	00017:0006
+00093:0002	println	builtin println	-
+00093:0010	Only	function Only	00052:0006
+00093:0015	ID	type ID	00019:0006
+00094:0002	println	builtin println	-
+00094:0010	Show	function Show	00054:0006
+00094:0015	ID	type ID	00019:0006
+00095:0002	println	builtin println	-
+00095:0010	Show	function Show	00054:0006
+00096:0002	println	builtin println	-
+00096:0010	Show	function Show	00054:0006
+00096:0015	Celsius	type Celsius	00017:0006
+00097:0002	println	builtin println	-
+00097:0010	Never	function Never	00056:0006
+00098:0002	println	builtin println	-
+00098:0010	Never	function Never	00056:0006
+00102:0002	println	builtin println	-
+00102:0010	Make	function Make	00064:0006
+00103:0002	println	builtin println	-
+00103:0010	Make	function Make	00064:0006
+00103:0015	int	type int	-
+00104:0002	println	builtin println	-
+00104:0010	Two	function Two	00069:0006
+00105:0002	println	builtin println	-
+00105:0010	Two	function Two	00069:0006
+00105:0023	Two	function Two	00069:0006
+00105:0027	int8	type int8	-
+00105:0040	Two	function Two	00069:0006
+00105:0053	Two	function Two	00069:0006
+00105:0068	Two	function Two	00069:0006
+00105:0072	true	constant true	-
+00105:0078	false	constant false	-
+00106:0002	println	builtin println	-
+00106:0010	Two	function Two	00069:0006
+00106:0014	int8	type int8	-
+00106:0023	int16	type int16	-
+00107:0002	println	builtin println	-
+00107:0010	Two	function Two	00069:0006
+00107:0014	nil	nil	-
+00107:0019	nil	nil	-
+00108:0002	println	builtin println	-
+00108:0010	Two	function Two	00069:0006
+00108:0017	nil	nil	-
+00109:0009	int	type int	-
+00110:0002	println	builtin println	-
+00110:0010	Two	function Two	00069:0006
+00110:0014	p	variable p	00109:0006
+00110:0017	nil	nil	-
+00110:0025	nil	nil	-
+00110:0030	Two	function Two	00069:0006
+00110:0034	nil	nil	-
+00110:0039	p	variable p	00109:0006
+00110:0045	nil	nil	-
+00111:0002	println	builtin println	-
+00111:0010	Pair	function Pair	00060:0006
+00111:0024	Pair	function Pair	00060:0006
+00112:0002	println	builtin println	-
+00112:0010	Pair	function Pair	00060:0006
+00112:0020	nil	nil	-
+00113:0002	println	builtin println	-
+00113:0010	Pair	function Pair	00060:0006
+00113:0017	int	type int	-
+00114:0002	println	builtin println	-
+00114:0010	Index	function Index	00062:0006
+00114:0018	int	type int	-
+00114:0030	Index	function Index	00062:0006
+00114:0038	string	type string	-
+00114:0057	Index	function Index	00062:0006
+00114:0065	string	type string	-
+00114:0075	string	type string	-
+00114:0094	Index	function Index	00062:0006
+00114:0102	string	type string	-
+00114:0110	string	type string	-
+00114:0120	string	type string	-
+00115:0002	println	builtin println	-
+00115:0010	Index	function Index	00062:0006
+00115:0018	int	type int	-
+00116:0002	println	builtin println	-
+00116:0010	Index	function Index	00062:0006
+00117:0002	println	builtin println	-
+00117:0010	Index	function Index	00062:0006
+00117:0018	int	type int	-
+00117:0025	string	type string	-
+00118:0002	println	builtin println	-
+00118:0010	Apply	function Apply	00071:0006
+00118:0026	int	type int	-
+00118:0031	string	type string	-
+00119:0002	println	builtin println	-
+00119:0010	Apply	function Apply	00071:0006
+00119:0028	int	type int	-
+00119:0033	string	type string	-
+00120:0002	println	builtin println	-
+00120:0010	Apply	function Apply	00071:0006
+00120:0019	nil	nil	-
+00121:0002	println	builtin println	-
+00121:0010	Apply	function Apply	00071:0006
+00121:0016	int	type int	-
+00121:0024	nil	nil	-
+00122:0002	println	builtin println	-
+00122:0010	Apply	function Apply	00071:0006
+00122:0016	int	type int	-
+00122:0021	string	type string	-
+00122:0032	nil	nil	-
+00123:0002	println	builtin println	-
+00123:0010	Two	function Two	00069:0006
+00123:0014	int	type int	-
+00123:0019	string	type string	-
+00130:0007	Sum	function Sum	00044:0006
+00131:0007	Sum	function Sum	00044:0006
+00131:0011	int	type int	-
+00132:0007	Index	function Index	00062:0006
+00132:0015	int	type int	-
+00133:0007	Apply	function Apply	00071:0006
+00133:0013	int	type int	-
+00134:0016	int8	type int8	-
+00134:0022	int8	type int8	-
+00134:0029	Sum	function Sum	00044:0006
+00134:0033	int8	type int8	-
+00135:0016	int8	type int8	-
+00135:0022	int8	type int8	-
+00135:0029	Sum	function Sum	00044:0006
+00136:0002	println	builtin println	-
+00136:0010	f	variable f	00130:0002
+00136:0013	g	variable g	00131:0002
+00136:0019	h	variable h	00132:0002
+00136:0021	nil	nil	-
+00136:0030	k	variable k	00133:0002
+00136:0033	m	variable m	00134:0006
+00136:0039	n	variable n	00135:0006
+00137:0002	values	function values	00074:0006
+00137:0009	nil	nil	-
+00141:0002	satisfying	function satisfying	00085:0006
+00142:0002	inferring	function inferring	00101:0006
+00143:0002	asValues	function asValues	00129:0006
+selections
+00054:0041	x.String	method	String	main.ID	0	[]	false	main.ID
+routes
+slicelits
+00113:0015	[]int{…}	[0]int
+00114:0016	[]int{…}	[1]int
+00114:0036	[]string{…}	[1]string
+00114:0073	[]string{…}	[1]string
+00114:0118	[]string{…}	[1]string
+00115:0016	[]int{…}	[1]int
+00117:0023	[]string{…}	[1]string
+implicits
+captures
+00118:0019	
+00119:0021	
+instances
+00086:0010	Sum	func(xs ...int) int	int
+00086:0021	Sum	func(xs ...float64) float64	float64
+00086:0034	Sum	func(xs ...int8) int8	int8
+00086:0051	Sum	func(xs ...main.Celsius) main.Celsius	main.Celsius
+00086:0073	Abs	func(x int) int	int
+00086:0082	Abs	func(x main.Celsius) main.Celsius	main.Celsius
+00091:0010	Only	func(x int) int	int
+00091:0019	Only	func(x string) string	string
+00094:0010	Show	func(x main.ID) string	main.ID
+00103:0010	Make	func() int	int
+00105:0010	Two	func(a float64, b float64) float64	float64
+00105:0023	Two	func(a int8, b int8) int8	int8
+00105:0040	Two	func(a rune, b rune) rune	rune
+00105:0053	Two	func(a string, b string) string	string
+00105:0068	Two	func(a bool, b bool) bool	bool
+00108:0010	Two	func(a int, b int) int	int
+00110:0010	Two	func(a *int, b *int) *int	*int
+00110:0030	Two	func(a *int, b *int) *int	*int
+00111:0010	Pair	func(k string, v int) string	string, int
+00111:0024	Pair	func(k float64, v string) float64	float64, string
+00114:0010	Index	func(s []int, x int) int	[]int, int
+00114:0030	Index	func(s []string, x string) int	[]string, string
+00114:0057	Index	func(s []string, x string) int	[]string, string
+00114:0094	Index	func(s []string, x string) int	[]string, string
+00115:0010	Index	func(s []int, x int) int	[]int, int
+00118:0010	Apply	func(x int, f func(int) string) string	int, string
+00119:0010	Apply	func(x int, f func(int) string) string	int, string
+00122:0010	Apply	func(x int, f func(int) string) string	int, string
+00131:0007	Sum	func(xs ...int) int	int
+00132:0007	Index	func(s []int, x int) int	[]int, int
+00134:0029	Sum	func(xs ...int8) int8	int8
+generics
+Abs	func	T
+Abs	instance	int	func(x int) int
+Abs	instance	main.Celsius	func(x main.Celsius) main.Celsius
+Abs	instance	uint	func(x uint) uint
+Apply	func	T, U
+Apply	instance	int, string	func(x int, f func(int) string) string
+Index	func	S, E
+Index	instance	[]int, int	func(s []int, x int) int
+Index	instance	[]string, string	func(s []string, x string) int
+Index	instance	int, int	func(s int, x int) int
+Make	func	T
+Make	instance	int	func() int
+Never	func	T
+Never	instance	int	func(x int) int
+Never	instance	float64	func(x float64) float64
+Only	func	T
+Only	instance	int	func(x int) int
+Only	instance	string	func(x string) string
+Only	instance	main.Celsius	func(x main.Celsius) main.Celsius
+Only	instance	main.ID	func(x main.ID) main.ID
+Pair	func	K, V
+Pair	instance	string, int	func(k string, v int) string
+Pair	instance	float64, string	func(k float64, v string) float64
+Pair	instance	[]int, int	func(k []int, v int) []int
+Show	func	T
+Show	instance	main.ID	func(x main.ID) string
+Show	instance	int	func(x int) string
+Show	instance	main.Celsius	func(x main.Celsius) string
+Sum	func	T
+Sum	instance	int	func(xs ...int) int
+Sum	instance	float64	func(xs ...float64) float64
+Sum	instance	int8	func(xs ...int8) int8
+Sum	instance	main.Celsius	func(xs ...main.Celsius) main.Celsius
+Sum	instance	string	func(xs ...string) string
+Sum	instance	bool	func(xs ...bool) bool
+Two	func	T
+Two	instance	float64	func(a float64, b float64) float64
+Two	instance	int8	func(a int8, b int8) int8
+Two	instance	rune	func(a rune, b rune) rune
+Two	instance	string	func(a string, b string) string
+Two	instance	bool	func(a bool, b bool) bool
+Two	instance	int	func(a int, b int) int
+Two	instance	*int	func(a *int, b *int) *int
+initorder
+---
+../../../testdata/errors/6.2-generics.vare:30:27: invalid use of ~ (the underlying type of Celsius is float64)
+../../../testdata/errors/6.2-generics.vare:32:27: invalid use of ~ (Stringer is an interface)
+../../../testdata/errors/6.2-generics.vare:34:34: cannot use Stringer in a list of types (Stringer has methods)
+../../../testdata/errors/6.2-generics.vare:36:37: cannot use comparable in a list of types
+../../../testdata/errors/6.2-generics.vare:74:15: cannot use type Number outside a type constraint: the interface has a list of types
+../../../testdata/errors/6.2-generics.vare:75:8: cannot use type Integer outside a type constraint: the interface has a list of types
+../../../testdata/errors/6.2-generics.vare:76:8: cannot use type interface{int | string} outside a type constraint: the interface has a list of types
+../../../testdata/errors/6.2-generics.vare:77:13: cannot use type Number outside a type constraint: the interface has a list of types
+../../../testdata/errors/6.2-generics.vare:78:20: cannot use type Float outside a type constraint: the interface has a list of types
+../../../testdata/errors/6.2-generics.vare:79:7: cannot use type Number outside a type constraint: the interface has a list of types
+../../../testdata/errors/6.2-generics.vare:80:22: cannot use type Number outside a type constraint: the interface has a list of types
+../../../testdata/errors/6.2-generics.vare:81:11: cannot use type Number outside a type constraint: the interface has a list of types
+../../../testdata/errors/6.2-generics.vare:87:10: string does not satisfy Number (string missing in Integer | Float): the type argument for T of Sum, worked out from the call
+../../../testdata/errors/6.2-generics.vare:88:10: bool does not satisfy Number (bool missing in Integer | Float): the type argument for T of Sum, worked out from the call
+../../../testdata/errors/6.2-generics.vare:89:14: string does not satisfy Number (string missing in Integer | Float)
+../../../testdata/errors/6.2-generics.vare:90:10: uint does not satisfy ~int | ~float64 (uint missing in ~int | ~float64): the type argument for T of Abs, worked out from the call
+../../../testdata/errors/6.2-generics.vare:92:10: Celsius does not satisfy Exact (Celsius missing in int | string): the type argument for T of Only, worked out from the call
+../../../testdata/errors/6.2-generics.vare:93:10: ID does not satisfy Exact (possibly missing ~ for int in int | string): the type argument for T of Only, worked out from the call
+../../../testdata/errors/6.2-generics.vare:95:10: int does not satisfy Named (missing method String): the type argument for T of Show, worked out from the call
+../../../testdata/errors/6.2-generics.vare:96:10: Celsius does not satisfy Named (Celsius missing in ~int | ~string): the type argument for T of Show, worked out from the call
+../../../testdata/errors/6.2-generics.vare:97:10: int does not satisfy Both (int missing in ~float32 | ~float64): the type argument for T of Never, worked out from the call
+../../../testdata/errors/6.2-generics.vare:98:10: float64 does not satisfy Both (float64 missing in ~int | ~int8 | ~int16 | ~int32 | ~int64): the type argument for T of Never, worked out from the call
+../../../testdata/errors/6.2-generics.vare:102:15: in call to Make, cannot infer T (write the type arguments: Make[...](...))
+../../../testdata/errors/6.2-generics.vare:104:17: the constants 1 and "a" have no type in common for T of Two
+../../../testdata/errors/6.2-generics.vare:106:23: type int16 of int16(2) does not match int8, which T of Two is already
+../../../testdata/errors/6.2-generics.vare:107:22: in call to Two, cannot infer T (write the type arguments: Two[...](...))
+../../../testdata/errors/6.2-generics.vare:108:17: cannot use nil as int value in argument
+../../../testdata/errors/6.2-generics.vare:112:23: in call to Pair, cannot infer V (write the type arguments: Pair[...](...))
+../../../testdata/errors/6.2-generics.vare:113:10: []int does not satisfy comparable (slice can only be compared to nil): the type argument for K of Pair, worked out from the call
+../../../testdata/errors/6.2-generics.vare:115:26: cannot use "a" (untyped string constant) as int value in argument
+../../../testdata/errors/6.2-generics.vare:116:10: int does not satisfy ~[]int (int missing in ~[]int): the type argument for S of Index, worked out from the call
+../../../testdata/errors/6.2-generics.vare:117:23: type []string of []string{…} does not match []int, which S of Index is already
+../../../testdata/errors/6.2-generics.vare:119:16: cannot use "a" (untyped string constant) as int value in argument
+../../../testdata/errors/6.2-generics.vare:120:22: in call to Apply, cannot infer U (write the type arguments: Apply[...](...))
+../../../testdata/errors/6.2-generics.vare:121:27: in call to Apply, cannot infer U (write the type arguments: Apply[...](...))
+../../../testdata/errors/6.2-generics.vare:123:13: got 2 type arguments but Two has 1 type parameters
+../../../testdata/errors/6.2-generics.vare:130:7: cannot use the generic function Sum without its type arguments: Sum[...]
+../../../testdata/errors/6.2-generics.vare:133:16: in call to Apply, cannot infer U (write the type arguments: Apply[...](...))
+../../../testdata/errors/6.2-generics.vare:135:29: cannot use the generic function Sum without its type arguments: Sum[...]
+exit 1

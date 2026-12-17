@@ -107,6 +107,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestInterfaceEmbedding-04.vare:35:26: x.Close undefined (type ReadWriter has no method Close)

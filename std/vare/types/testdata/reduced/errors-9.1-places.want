@@ -17,6 +17,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-9.1-places.vare:11:2: undefined: places

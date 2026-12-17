@@ -478,6 +478,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00067:0011	Get	get
 ---

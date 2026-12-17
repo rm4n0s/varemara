@@ -101,6 +101,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestComplexMistakes-07.vare:28:12: real(z) (value of type float64) is not used

@@ -672,6 +672,8 @@ implicits
 captures
 00078:0009	
 00151:0007	a
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/53.7-view.vare:18:9: cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make

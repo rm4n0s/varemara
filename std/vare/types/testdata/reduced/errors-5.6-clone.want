@@ -299,6 +299,8 @@ captures
 00045:0007	n
 00058:0010	n
 00060:0015	n
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-5.6-clone.vare:14:14: undefined: mem

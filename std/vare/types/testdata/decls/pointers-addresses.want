@@ -155,6 +155,8 @@ slicelits
 00037:0007	[]int{…}	[1]int
 implicits
 captures
+instances
+generics
 initorder
 00021:0006	&1	_
 00022:0006	&limit	_

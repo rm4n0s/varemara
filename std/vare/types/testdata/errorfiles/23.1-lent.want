@@ -383,6 +383,8 @@ slicelits
 00061:0010	[]error{…}	[1]error
 implicits
 captures
+instances
+generics
 initorder
 00013:0019	v.(error)	fromPackage
 ---

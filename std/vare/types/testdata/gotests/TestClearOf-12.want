@@ -1,0 +1,76 @@
+package p 3 names
+f	function f	generic function f
+g	function g	generic function g
+h	function h	func()
+recorded: 6 defs, 17 uses, 28 types, 4 scopes, 0 initializers
+types
+00003:0011	[]E	type	[]int
+00003:0013	E	type	int
+00003:0018	any	type	any
+00003:0025	S	type	[]int
+00003:0048	clear	builtin	invalid type
+00003:0048	clear(s)	void	()
+00003:0054	s	var	[]int
+00004:0011	map[K]V	type	map[int]int
+00004:0015	K	type	int
+00004:0017	V	type	int
+00004:0022	comparable	type	comparable
+00004:0036	any	type	any
+00004:0043	M	type	map[int]int
+00004:0048	clear	builtin	invalid type
+00004:0048	clear(m)	void	()
+00004:0054	m	var	map[int]int
+00005:0048	f	value	func(s []int)
+00005:0048	f([]int{…})	void	()
+00005:0050	[]int	type	[]int
+00005:0050	[]int{…}	value	[]int
+00005:0052	int	type	int
+00005:0056	1	const 1	int
+00005:0061	g	value	func(m map[int]int)
+00005:0061	g(map[int]int{…})	void	()
+00005:0063	map[int]int	type	map[int]int
+00005:0063	map[int]int{…}	value	map[int]int
+00005:0067	int	type	int
+00005:0071	int	type	int
+defs
+00001:0009	p	-
+00003:0006	f	function f	generic function f
+00003:0023	s	variable s	[]int
+00004:0006	g	function g	generic function g
+00004:0041	m	variable m	map[int]int
+00005:0006	h	function h	func()
+uses
+00003:0013	E	type E	00003:0016
+00003:0018	any	type any	-
+00003:0025	S	type S	00003:0008
+00003:0048	clear	builtin clear	-
+00003:0054	s	variable s	00003:0023
+00004:0015	K	type K	00004:0020
+00004:0017	V	type V	00004:0034
+00004:0022	comparable	type comparable	-
+00004:0036	any	type any	-
+00004:0043	M	type M	00004:0008
+00004:0048	clear	builtin clear	-
+00004:0054	m	variable m	00004:0041
+00005:0048	f	function f	00003:0006
+00005:0052	int	type int	-
+00005:0061	g	function g	00004:0006
+00005:0067	int	type int	-
+00005:0071	int	type int	-
+selections
+routes
+slicelits
+00005:0050	[]int{…}	[1]int
+implicits
+captures
+instances
+00005:0048	f	func(s []int)	[]int, int
+00005:0061	g	func(m map[int]int)	map[int]int, int, int
+generics
+f	func	S, E
+f	instance	[]int, int	func(s []int)
+g	func	M, K, V
+g	instance	map[int]int, int, int	func(m map[int]int)
+initorder
+---
+exit 0

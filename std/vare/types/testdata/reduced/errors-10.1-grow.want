@@ -165,6 +165,8 @@ implicits
 captures
 00017:0011	
 00021:0009	
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-10.1-grow.vare:12:7: grow: Done is not in a grows list: the function that grows an outcome declares it, func f() grows Done (SPEC §10.1)

@@ -110,6 +110,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestInterfaceEmbedding-14.vare:35:8: invalid recursive type: the interface embeds itself

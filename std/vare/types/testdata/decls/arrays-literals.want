@@ -256,6 +256,8 @@ slicelits
 00041:0034	{…}	[0]p.Point
 implicits
 captures
+instances
+generics
 initorder
 00018:0013	[2]int{…}	_
 00019:0013	[2]int{…}	_

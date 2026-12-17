@@ -103,6 +103,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00003:0013	10	limit
 00022:0013	last	value

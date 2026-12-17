@@ -1,0 +1,876 @@
+package main 23 names
+File	type File	main.File = struct{}
+Quiet	type Quiet	main.Quiet = struct{}
+Reader	type Reader	main.Reader = interface{Read(n int) int cant}
+atStart	variable atStart	int
+compare	function compare	func(e1 error, e2 error) bool
+fine	variable fine	int
+lost	variable lost	int
+main	function main	func()
+missing	function missing	func() int cant
+named	function named	func() (n int, s string) cant
+none	function none	func() cant
+notCant	function notCant	func() int
+one	function one	func() int cant
+plain	function plain	func() int
+same	function same	generic function same
+startErr	variable startErr	error
+takes	function takes	func(a int, b int) int
+takes2	function takes2	func(r main.Reader) cant
+tries	function tries	func(r main.Reader, f main.File) int cant
+two	function two	func() (int, string) cant
+types	function types	func()
+types2	function types2	func()
+uses	function uses	func(r main.Reader, f main.File) int cant
+recorded: 184 defs, 233 uses, 363 types, 36 scopes, 3 initializers
+types
+00005:0013	interface{Read(n int) int cant}	type	interface{Read(n int) int cant}
+00006:0006	func(n int) int cant	type	func(n int) int cant
+00006:0009	int	type	int
+00006:0014	int	type	int
+00009:0011	struct{}	type	struct{}
+00011:0009	File	type	main.File
+00011:0022	int	type	int
+00011:0027	int	type	int
+00011:0045	n	var	int
+00012:0009	File	type	main.File
+00014:0012	struct{}	type	struct{}
+00016:0007	Quiet	type	main.Quiet
+00016:0021	int	type	int
+00016:0026	int	type	int
+00016:0039	n	var	int
+00019:0012	int	type	int
+00019:0046	1	const 1	int
+00020:0013	int	type	int
+00020:0018	string	type	string
+00020:0046	1	const 1	int
+00020:0049	"a"	const "a"	string
+00021:0014	int	type	int
+00021:0046	1	const 1	int
+00022:0017	int	type	int
+00022:0024	string	type	string
+00023:0017	int	type	int
+00023:0022	int	type	int
+00023:0046	a	var	int
+00023:0046	a + b	value	int
+00023:0050	b	var	int
+00026:0016	int	type	int
+00030:0016	int	type	int
+00031:0007	try one()	value	int
+00031:0011	one	value	func() int cant
+00031:0011	one()	value	int
+00032:0009	x	var	int
+00035:0015	try one()	value	int
+00035:0019	one	value	func() int cant
+00035:0019	one()	value	int
+00038:0022	one	value	func() int cant
+00038:0022	one()	value	(int, error)
+00039:0012	one	value	func() int cant
+00039:0012	one()	value	int
+00043:0013	Reader	type	main.Reader
+00043:0023	File	type	main.File
+00043:0029	int	type	int
+00044:0002	one	value	func() int cant
+00044:0002	one()	value	int
+00045:0002	none	value	func() cant
+00046:0007	one	value	func() int cant
+00046:0007	one()	value	int
+00047:0010	two	value	func() (int, string) cant
+00047:0010	two()	value	(int, string)
+00048:0007	takes	value	func(a int, b int) int
+00048:0007	takes(one(), 2)	value	int
+00048:0013	one	value	func() int cant
+00048:0013	one()	value	int
+00048:0020	2	const 2	int
+00049:0008	takes	value	func(a int, b int) int
+00049:0008	takes(none(), 2)	value	int
+00049:0014	none	value	func() cant
+00049:0022	2	const 2	untyped int
+00050:0007	one	value	func() int cant
+00050:0007	one()	value	int
+00050:0007	one() + 1	value	int
+00050:0015	1	const 1	int
+00051:0008	none	value	func() cant
+00052:0008	f	var	main.File
+00052:0008	f.Close	value	func() cant
+00053:0002	r	var	main.Reader
+00053:0002	r.Read	value	func(n int) int cant
+00053:0002	r.Read(3)	value	int
+00053:0009	3	const 3	int
+00054:0007	r	var	main.Reader
+00054:0007	r.Read	value	func(n int) int cant
+00055:0002	h	var	func(n int) int cant
+00055:0002	h(5)	value	int
+00055:0004	5	const 5	int
+00056:0011	0	const 0	int
+00056:0014	i	var	int
+00056:0014	i < one()	value	bool
+00056:0018	one	value	func() int cant
+00056:0018	one()	value	int
+00056:0025	1	const 1	int
+00056:0025	i	var	int
+00058:0005	one	value	func() int cant
+00058:0005	one()	value	int
+00058:0005	one() > 0	value	bool
+00058:0013	0	const 0	int
+00060:0008	int	type	int
+00060:0014	one	value	func() int cant
+00060:0014	one()	value	int
+00061:0006	one	value	func() int cant
+00061:0006	one()	value	int
+00062:0011	1	const 1	int
+00062:0014	one	value	func() int cant
+00062:0014	one()	value	int
+00063:0033	x	var	int
+00063:0036	a	var	int
+00063:0039	b	var	string
+00063:0042	y	var	int
+00063:0045	y2	var	int
+00063:0049	z	var	int
+00063:0052	h	var	func(n int) int cant
+00063:0055	v	var	int
+00063:0058	k	var	int
+00063:0061	e0	var	int
+00064:0009	one	value	func() int cant
+00064:0009	one()	value	int
+00068:0015	Reader	type	main.Reader
+00069:0012	one	value	func() int cant
+00069:0012	one()	value	(int, error)
+00070:0016	one	value	func() int cant
+00070:0016	one()	value	(int, error)
+00071:0011	error	type	error
+00071:0019	none	value	func() cant
+00071:0019	none()	value	error
+00072:0016	two	value	func() (int, string) cant
+00072:0016	two()	value	(int, string, error)
+00073:0010	none	value	func() cant
+00073:0010	none()	value	error
+00074:0006	none	value	func() cant
+00074:0006	none()	value	error
+00075:0009	one	value	func() int cant
+00075:0009	one()	value	(int, error)
+00076:0010	one	value	func() int cant
+00076:0010	one()	value	(int, error)
+00077:0013	r	var	main.Reader
+00077:0013	r.Read	value	func(n int) int cant
+00077:0013	r.Read(1)	value	(int, error)
+00077:0020	1	const 1	int
+00078:0013	5	const 5	int
+00078:0016	none	value	func() cant
+00078:0016	none()	value	error
+00079:0011	error	type	error
+00080:0002	late	var	error
+00080:0009	none	value	func() cant
+00080:0009	none()	value	error
+00081:0002	v	var	int
+00081:0005	late	var	error
+00081:0012	one	value	func() int cant
+00081:0012	one()	value	(int, error)
+00082:0013	none	value	func() cant
+00082:0013	none()	value	error
+00082:0021	err8	var	error
+00082:0021	err8 != nil	value	bool
+00082:0029	nil	nil	untyped nil
+00085:0048	v	var	int
+00085:0051	err	var	error
+00085:0056	w	var	int
+00085:0059	err2	var	error
+00085:0065	err3	var	error
+00085:0071	p	var	int
+00085:0074	q	var	string
+00085:0077	err4	var	error
+00085:0083	err5	var	error
+00085:0089	n	var	int
+00085:0092	m	var	int
+00085:0095	err6	var	error
+00085:0101	c	var	int
+00085:0104	err7	var	error
+00085:0110	late	var	error
+00088:0020	two	value	func() (int, string) cant
+00088:0020	two()	value	(int, string, error)
+00089:0010	none	value	func() cant
+00089:0010	none()	value	error
+00093:0010	int	type	int
+00094:0002	num	var	int
+00094:0007	num	var	int
+00094:0013	one	value	func() int cant
+00094:0013	one()	value	(int, error)
+00095:0011	string	type	string
+00095:0020	none	value	func() cant
+00095:0020	none()	value	error
+00096:0009	text	var	string
+00096:0015	num	var	int
+00100:0014	Reader	type	main.Reader
+00100:0024	File	type	main.File
+00100:0030	int	type	int
+00101:0002	try none()	void	()
+00101:0006	none	value	func() cant
+00101:0006	none()	void	()
+00102:0007	try one()	value	int
+00102:0011	one	value	func() int cant
+00102:0011	one()	value	int
+00103:0010	try two()	value	(int, string)
+00103:0014	two	value	func() (int, string) cant
+00103:0014	two()	value	(int, string)
+00104:0007	try r.Read(1)	value	int
+00104:0007	try r.Read(1) + try f.Read(2)	value	int
+00104:0011	r	var	main.Reader
+00104:0011	r.Read	value	func(n int) int cant
+00104:0011	r.Read(1)	value	int
+00104:0018	1	const 1	int
+00104:0023	try f.Read(2)	value	int
+00104:0027	f	var	main.File
+00104:0027	f.Read	value	func(n int) int cant
+00104:0027	f.Read(2)	value	int
+00104:0034	2	const 2	int
+00105:0007	f	var	main.File
+00105:0007	f.Read	value	func(n int) int cant
+00106:0007	try h(4)	value	int
+00106:0011	h	var	func(n int) int cant
+00106:0011	h(4)	value	int
+00106:0013	4	const 4	int
+00107:0007	takes	value	func(a int, b int) int
+00107:0007	takes(try one(), try one())	value	int
+00107:0013	try one()	value	int
+00107:0017	one	value	func() int cant
+00107:0017	one()	value	int
+00107:0024	try one()	value	int
+00107:0028	one	value	func() int cant
+00107:0028	one()	value	int
+00108:0009	(func() int cant literal)	value	func() int cant
+00108:0009	func() int cant	type	func() int cant
+00108:0016	int	type	int
+00108:0034	try one()	value	int
+00108:0038	one	value	func() int cant
+00108:0038	one()	value	int
+00109:0007	try lit()	value	int
+00109:0011	lit	var	func() int cant
+00109:0011	lit()	value	int
+00111:0007	try plain()	value	int
+00111:0011	plain	value	func() int
+00111:0011	plain()	value	int
+00112:0002	try plain()	value	int
+00112:0006	plain	value	func() int
+00112:0006	plain()	value	int
+00113:0006	try none()	void	()
+00113:0010	none	value	func() cant
+00113:0010	none()	void	()
+00114:0007	try two()	value	(int, string)
+00114:0011	two	value	func() (int, string) cant
+00114:0011	two()	value	(int, string)
+00115:0007	try int(a)	value	int
+00115:0011	int	type	int
+00115:0011	int(a)	value	int
+00115:0015	a	var	int
+00116:0007	try len(s)	value	int
+00116:0011	len	builtin	invalid type
+00116:0011	len(s)	value	int
+00116:0015	s	var	string
+00117:0010	try one()	value	int
+00117:0014	one	value	func() int cant
+00117:0014	one()	value	int
+00118:0008	string	type	string
+00118:0017	try one()	value	int
+00118:0021	one	value	func() int cant
+00118:0021	one()	value	int
+00119:0009	(func() int literal)	value	func() int
+00119:0009	func() int	type	func() int
+00119:0016	int	type	int
+00119:0029	try one()	value	int
+00119:0033	one	value	func() int cant
+00119:0033	one()	value	int
+00120:0024	k	var	int
+00120:0030	u	var	int
+00120:0033	w	var	int
+00120:0042	z	var	string
+00121:0009	a	var	int
+00121:0009	a + b	value	int
+00121:0009	a + b + c	value	int
+00121:0009	a + b + c + d	value	int
+00121:0009	a + b + c + d + e	value	int
+00121:0009	a + b + c + d + e + g	value	int
+00121:0009	a + b + c + d + e + g + bad()	value	int
+00121:0013	b	var	int
+00121:0017	c	var	int
+00121:0021	d	var	int
+00121:0025	e	var	int
+00121:0029	g	var	int
+00121:0033	bad	var	func() int
+00121:0033	bad()	value	int
+00126:0008	func()	type	func()
+00126:0017	none	value	func() cant
+00127:0008	func() cant	type	func() cant
+00127:0022	types2	value	func()
+00128:0008	func() cant	type	func() cant
+00128:0022	none	value	func() cant
+00129:0008	func() int cant	type	func() int cant
+00129:0015	int	type	int
+00129:0026	one	value	func() int cant
+00130:0008	Reader	type	main.Reader
+00130:0017	File	type	main.File
+00130:0017	File{…}	value	main.File
+00131:0008	Reader	type	main.Reader
+00131:0017	Quiet	type	main.Quiet
+00131:0017	Quiet{…}	value	main.Quiet
+00132:0021	a	var	func()
+00132:0024	b	var	func() cant
+00132:0027	c	var	func() cant
+00132:0030	d	var	func() int cant
+00132:0033	r	var	main.Reader
+00132:0036	q	var	main.Reader
+00139:0021	error	type	error
+00139:0028	bool	type	bool
+00140:0006	e1	var	error
+00140:0006	e1 == nil	value	bool
+00140:0012	nil	nil	untyped nil
+00141:0006	nil	nil	untyped nil
+00141:0006	nil != e2	value	bool
+00141:0013	e2	var	error
+00142:0006	e1	var	error
+00142:0012	e2	var	error
+00143:0006	e1	var	error
+00143:0012	e2	var	error
+00144:0006	e1	var	error
+00144:0011	e2	var	error
+00145:0011	map[error]int	type	map[error]int
+00145:0015	error	type	error
+00145:0021	int	type	int
+00146:0012	struct{e error}	type	struct{e error}
+00146:0022	error	type	error
+00147:0006	Pair	type	main.Pair
+00147:0006	Pair{…}	value	main.Pair
+00147:0016	Pair	type	main.Pair
+00147:0016	Pair{…}	value	main.Pair
+00148:0006	same	value	generic function same
+00148:0011	e1	var	error
+00148:0015	e2	var	error
+00149:0009	e1	var	error
+00150:0007	e2	var	error
+00151:0007	nil	nil	untyped nil
+00153:0011	error	type	error
+00154:0002	zero	var	error
+00154:0009	nil	nil	untyped nil
+00155:0002	zero	var	error
+00155:0009	0	const 0	untyped int
+00156:0006	keys	var	map[error]int
+00157:0009	zero	var	error
+00157:0009	zero == nil	value	bool
+00157:0017	nil	nil	untyped nil
+00160:0013	comparable	type	comparable
+00160:0030	T	type	error
+00160:0033	bool	type	bool
+00163:0009	uses	value	func(r main.Reader, f main.File) int cant
+00163:0009	uses(nil, File{…})	value	(int, error)
+00163:0014	nil	nil	untyped nil
+00163:0019	File	type	main.File
+00163:0019	File{…}	value	main.File
+00164:0006	takes2	value	func(r main.Reader) cant
+00164:0006	takes2(nil)	value	error
+00164:0013	nil	nil	untyped nil
+00165:0009	tries	value	func(r main.Reader, f main.File) int cant
+00165:0009	tries(nil, File{…})	value	(int, error)
+00165:0015	nil	nil	untyped nil
+00165:0020	File	type	main.File
+00165:0020	File{…}	value	main.File
+00166:0002	types	value	func()
+00166:0002	types()	void	()
+00167:0006	compare	value	func(e1 error, e2 error) bool
+00167:0006	compare(nil, nil)	value	bool
+00167:0014	nil	nil	untyped nil
+00167:0019	nil	nil	untyped nil
+00168:0021	notCant	value	func() int
+00168:0021	notCant()	value	int
+00168:0032	atStart	var	int
+00168:0041	fine	var	int
+00168:0047	startErr	var	error
+00168:0057	lost	var	int
+00168:0063	missing	value	func() int cant
+00169:0012	named	value	func() (n int, s string) cant
+00169:0012	named()	value	(n int, s string, error)
+defs
+00003:0009	main	-
+00005:0006	Reader	type Reader	main.Reader
+00006:0002	Read	function Read	func(n int) int cant
+00006:0007	n	variable n	int
+00009:0006	File	type File	main.File
+00011:0007	f	variable f	main.File
+00011:0015	Read	function Read	func(n int) int cant
+00011:0020	n	variable n	int
+00012:0007	f	variable f	main.File
+00012:0015	Close	function Close	func() cant
+00014:0006	Quiet	type Quiet	main.Quiet
+00016:0014	Read	function Read	func(n int) int
+00016:0019	n	variable n	int
+00018:0006	none	function none	func() cant
+00019:0006	one	function one	func() int cant
+00020:0006	two	function two	func() (int, string) cant
+00021:0006	plain	function plain	func() int
+00022:0006	named	function named	func() (n int, s string) cant
+00022:0015	n	variable n	int
+00022:0022	s	variable s	string
+00023:0006	takes	function takes	func(a int, b int) int
+00023:0012	a	variable a	int
+00023:0015	b	variable b	int
+00026:0006	missing	function missing	func() int cant
+00030:0006	notCant	function notCant	func() int
+00031:0002	x	variable x	int
+00035:0005	atStart	variable atStart	int
+00038:0005	fine	variable fine	int
+00038:0011	startErr	variable startErr	error
+00039:0005	lost	variable lost	int
+00043:0006	uses	function uses	func(r main.Reader, f main.File) int cant
+00043:0011	r	variable r	main.Reader
+00043:0021	f	variable f	main.File
+00046:0002	x	variable x	int
+00047:0002	a	variable a	int
+00047:0005	b	variable b	string
+00048:0002	y	variable y	int
+00049:0002	y2	variable y2	int
+00050:0002	z	variable z	int
+00054:0002	h	variable h	func(n int) int cant
+00056:0006	i	variable i	int
+00060:0006	v	variable v	int
+00061:0002	_	-
+00062:0002	k	variable k	int
+00062:0005	e0	variable e0	int
+00063:0002	_	-
+00063:0005	_	-
+00063:0008	_	-
+00063:0011	_	-
+00063:0014	_	-
+00063:0017	_	-
+00063:0020	_	-
+00063:0023	_	-
+00063:0026	_	-
+00063:0029	_	-
+00068:0006	takes2	function takes2	func(r main.Reader) cant
+00068:0013	r	variable r	main.Reader
+00069:0002	v	variable v	int
+00069:0005	err	variable err	error
+00070:0006	w	variable w	int
+00070:0009	err2	variable err2	error
+00071:0006	err3	variable err3	error
+00072:0002	p	variable p	int
+00072:0005	q	variable q	string
+00072:0008	err4	variable err4	error
+00073:0002	err5	variable err5	error
+00074:0002	_	-
+00075:0002	_	-
+00075:0005	_	-
+00076:0002	n	variable n	int
+00076:0005	_	variable _	error
+00077:0002	m	variable m	int
+00077:0005	err6	variable err6	error
+00078:0002	c	variable c	int
+00078:0005	err7	variable err7	error
+00079:0006	late	variable late	error
+00082:0005	err8	variable err8	error
+00085:0002	_	-
+00085:0005	_	-
+00085:0008	_	-
+00085:0011	_	-
+00085:0014	_	-
+00085:0017	_	-
+00085:0020	_	-
+00085:0023	_	-
+00085:0026	_	-
+00085:0029	_	-
+00085:0032	_	-
+00085:0035	_	-
+00085:0038	_	-
+00085:0041	_	-
+00085:0044	_	-
+00088:0002	p2	variable p2	invalid type
+00088:0006	q2	variable q2	invalid type
+00088:0010	r2	variable r2	invalid type
+00088:0014	e4	variable e4	invalid type
+00089:0002	a	variable a	invalid type
+00089:0005	b	variable b	invalid type
+00090:0002	_	-
+00090:0005	_	-
+00090:0008	_	-
+00090:0011	_	-
+00090:0014	_	-
+00090:0017	_	-
+00093:0006	num	variable num	int
+00095:0006	text	variable text	string
+00096:0002	_	-
+00096:0005	_	-
+00100:0006	tries	function tries	func(r main.Reader, f main.File) int cant
+00100:0012	r	variable r	main.Reader
+00100:0022	f	variable f	main.File
+00102:0002	a	variable a	int
+00103:0002	b	variable b	int
+00103:0005	s	variable s	string
+00104:0002	c	variable c	int
+00105:0002	h	variable h	func(n int) int cant
+00106:0002	d	variable d	int
+00107:0002	e	variable e	int
+00108:0002	lit	variable lit	func() int cant
+00109:0002	g	variable g	int
+00111:0002	k	variable k	int
+00113:0002	_	-
+00114:0002	t	variable t	invalid type
+00115:0002	u	variable u	int
+00116:0002	w	variable w	int
+00117:0002	x	variable x	invalid type
+00117:0005	y	variable y	invalid type
+00118:0006	z	variable z	string
+00119:0002	bad	variable bad	func() int
+00120:0002	_	-
+00120:0005	_	-
+00120:0008	_	-
+00120:0011	_	-
+00120:0014	_	-
+00120:0017	_	-
+00120:0020	_	-
+00125:0006	types	function types	func()
+00126:0006	a	variable a	func()
+00127:0006	b	variable b	func() cant
+00128:0006	c	variable c	func() cant
+00129:0006	d	variable d	func() int cant
+00130:0006	r	variable r	main.Reader
+00131:0006	q	variable q	main.Reader
+00132:0002	_	-
+00132:0005	_	-
+00132:0008	_	-
+00132:0011	_	-
+00132:0014	_	-
+00132:0017	_	-
+00135:0006	types2	function types2	func()
+00139:0006	compare	function compare	func(e1 error, e2 error) bool
+00139:0014	e1	variable e1	error
+00139:0018	e2	variable e2	error
+00140:0002	_	-
+00141:0002	_	-
+00142:0002	_	-
+00143:0002	_	-
+00144:0002	_	-
+00145:0006	keys	variable keys	map[error]int
+00146:0007	Pair	type Pair	main.Pair
+00146:0020	e	field e	error
+00147:0002	_	-
+00148:0002	_	-
+00153:0006	zero	variable zero	error
+00156:0002	_	-
+00160:0006	same	function same	generic function same
+00160:0025	a	variable a	error
+00160:0028	b	variable b	error
+00162:0006	main	function main	func()
+00163:0002	_	-
+00163:0005	_	-
+00164:0002	_	-
+00165:0002	_	-
+00165:0005	_	-
+00167:0002	_	-
+00168:0002	_	-
+00168:0005	_	-
+00168:0008	_	-
+00168:0011	_	-
+00168:0014	_	-
+00168:0017	_	-
+00169:0002	_	-
+00169:0005	_	-
+00169:0008	_	-
+uses
+00006:0009	int	type int	-
+00006:0014	int	type int	-
+00011:0009	File	type File	00009:0006
+00011:0022	int	type int	-
+00011:0027	int	type int	-
+00011:0045	n	variable n	00011:0020
+00012:0009	File	type File	00009:0006
+00016:0007	Quiet	type Quiet	00014:0006
+00016:0021	int	type int	-
+00016:0026	int	type int	-
+00016:0039	n	variable n	00016:0019
+00019:0012	int	type int	-
+00020:0013	int	type int	-
+00020:0018	string	type string	-
+00021:0014	int	type int	-
+00022:0017	int	type int	-
+00022:0024	string	type string	-
+00023:0017	int	type int	-
+00023:0022	int	type int	-
+00023:0046	a	variable a	00023:0012
+00023:0050	b	variable b	00023:0015
+00026:0016	int	type int	-
+00030:0016	int	type int	-
+00031:0011	one	function one	00019:0006
+00032:0009	x	variable x	00031:0002
+00035:0019	one	function one	00019:0006
+00038:0022	one	function one	00019:0006
+00039:0012	one	function one	00019:0006
+00043:0013	Reader	type Reader	00005:0006
+00043:0023	File	type File	00009:0006
+00043:0029	int	type int	-
+00044:0002	one	function one	00019:0006
+00045:0002	none	function none	00018:0006
+00046:0007	one	function one	00019:0006
+00047:0010	two	function two	00020:0006
+00048:0007	takes	function takes	00023:0006
+00048:0013	one	function one	00019:0006
+00049:0008	takes	function takes	00023:0006
+00049:0014	none	function none	00018:0006
+00050:0007	one	function one	00019:0006
+00051:0008	none	function none	00018:0006
+00052:0008	f	variable f	00043:0021
+00052:0010	Close	function Close	00012:0015
+00053:0002	r	variable r	00043:0011
+00053:0004	Read	function Read	00006:0002
+00054:0007	r	variable r	00043:0011
+00054:0009	Read	function Read	00006:0002
+00055:0002	h	variable h	00054:0002
+00056:0014	i	variable i	00056:0006
+00056:0018	one	function one	00019:0006
+00056:0025	i	variable i	00056:0006
+00058:0005	one	function one	00019:0006
+00060:0008	int	type int	-
+00060:0014	one	function one	00019:0006
+00061:0006	one	function one	00019:0006
+00062:0014	one	function one	00019:0006
+00063:0033	x	variable x	00046:0002
+00063:0036	a	variable a	00047:0002
+00063:0039	b	variable b	00047:0005
+00063:0042	y	variable y	00048:0002
+00063:0045	y2	variable y2	00049:0002
+00063:0049	z	variable z	00050:0002
+00063:0052	h	variable h	00054:0002
+00063:0055	v	variable v	00060:0006
+00063:0058	k	variable k	00062:0002
+00063:0061	e0	variable e0	00062:0005
+00064:0009	one	function one	00019:0006
+00068:0015	Reader	type Reader	00005:0006
+00069:0012	one	function one	00019:0006
+00070:0016	one	function one	00019:0006
+00071:0011	error	type error	-
+00071:0019	none	function none	00018:0006
+00072:0016	two	function two	00020:0006
+00073:0010	none	function none	00018:0006
+00074:0006	none	function none	00018:0006
+00075:0009	one	function one	00019:0006
+00076:0010	one	function one	00019:0006
+00077:0013	r	variable r	00068:0013
+00077:0015	Read	function Read	00006:0002
+00078:0016	none	function none	00018:0006
+00079:0011	error	type error	-
+00080:0002	late	variable late	00079:0006
+00080:0009	none	function none	00018:0006
+00081:0002	v	variable v	00069:0002
+00081:0005	late	variable late	00079:0006
+00081:0012	one	function one	00019:0006
+00082:0013	none	function none	00018:0006
+00082:0021	err8	variable err8	00082:0005
+00082:0029	nil	nil	-
+00085:0048	v	variable v	00069:0002
+00085:0051	err	variable err	00069:0005
+00085:0056	w	variable w	00070:0006
+00085:0059	err2	variable err2	00070:0009
+00085:0065	err3	variable err3	00071:0006
+00085:0071	p	variable p	00072:0002
+00085:0074	q	variable q	00072:0005
+00085:0077	err4	variable err4	00072:0008
+00085:0083	err5	variable err5	00073:0002
+00085:0089	n	variable n	00076:0002
+00085:0092	m	variable m	00077:0002
+00085:0095	err6	variable err6	00077:0005
+00085:0101	c	variable c	00078:0002
+00085:0104	err7	variable err7	00078:0005
+00085:0110	late	variable late	00079:0006
+00088:0020	two	function two	00020:0006
+00089:0010	none	function none	00018:0006
+00090:0021	p2	variable p2	00088:0002
+00090:0025	q2	variable q2	00088:0006
+00090:0029	r2	variable r2	00088:0010
+00090:0033	e4	variable e4	00088:0014
+00090:0037	a	variable a	00089:0002
+00090:0040	b	variable b	00089:0005
+00093:0010	int	type int	-
+00094:0002	num	variable num	00093:0006
+00094:0007	num	variable num	00093:0006
+00094:0013	one	function one	00019:0006
+00095:0011	string	type string	-
+00095:0020	none	function none	00018:0006
+00096:0009	text	variable text	00095:0006
+00096:0015	num	variable num	00093:0006
+00100:0014	Reader	type Reader	00005:0006
+00100:0024	File	type File	00009:0006
+00100:0030	int	type int	-
+00101:0006	none	function none	00018:0006
+00102:0011	one	function one	00019:0006
+00103:0014	two	function two	00020:0006
+00104:0011	r	variable r	00100:0012
+00104:0013	Read	function Read	00006:0002
+00104:0027	f	variable f	00100:0022
+00104:0029	Read	function Read	00011:0015
+00105:0007	f	variable f	00100:0022
+00105:0009	Read	function Read	00011:0015
+00106:0011	h	variable h	00105:0002
+00107:0007	takes	function takes	00023:0006
+00107:0017	one	function one	00019:0006
+00107:0028	one	function one	00019:0006
+00108:0016	int	type int	-
+00108:0038	one	function one	00019:0006
+00109:0011	lit	variable lit	00108:0002
+00111:0011	plain	function plain	00021:0006
+00112:0006	plain	function plain	00021:0006
+00113:0010	none	function none	00018:0006
+00114:0011	two	function two	00020:0006
+00115:0011	int	type int	-
+00115:0015	a	variable a	00102:0002
+00116:0011	len	builtin len	-
+00116:0015	s	variable s	00103:0005
+00117:0014	one	function one	00019:0006
+00118:0008	string	type string	-
+00118:0021	one	function one	00019:0006
+00119:0016	int	type int	-
+00119:0033	one	function one	00019:0006
+00120:0024	k	variable k	00111:0002
+00120:0027	t	variable t	00114:0002
+00120:0030	u	variable u	00115:0002
+00120:0033	w	variable w	00116:0002
+00120:0036	x	variable x	00117:0002
+00120:0039	y	variable y	00117:0005
+00120:0042	z	variable z	00118:0006
+00121:0009	a	variable a	00102:0002
+00121:0013	b	variable b	00103:0002
+00121:0017	c	variable c	00104:0002
+00121:0021	d	variable d	00106:0002
+00121:0025	e	variable e	00107:0002
+00121:0029	g	variable g	00109:0002
+00121:0033	bad	variable bad	00119:0002
+00126:0017	none	function none	00018:0006
+00127:0022	types2	function types2	00135:0006
+00128:0022	none	function none	00018:0006
+00129:0015	int	type int	-
+00129:0026	one	function one	00019:0006
+00130:0008	Reader	type Reader	00005:0006
+00130:0017	File	type File	00009:0006
+00131:0008	Reader	type Reader	00005:0006
+00131:0017	Quiet	type Quiet	00014:0006
+00132:0021	a	variable a	00126:0006
+00132:0024	b	variable b	00127:0006
+00132:0027	c	variable c	00128:0006
+00132:0030	d	variable d	00129:0006
+00132:0033	r	variable r	00130:0006
+00132:0036	q	variable q	00131:0006
+00139:0021	error	type error	-
+00139:0028	bool	type bool	-
+00140:0006	e1	variable e1	00139:0014
+00140:0012	nil	nil	-
+00141:0006	nil	nil	-
+00141:0013	e2	variable e2	00139:0018
+00142:0006	e1	variable e1	00139:0014
+00142:0012	e2	variable e2	00139:0018
+00143:0006	e1	variable e1	00139:0014
+00143:0012	e2	variable e2	00139:0018
+00144:0006	e1	variable e1	00139:0014
+00144:0011	e2	variable e2	00139:0018
+00145:0015	error	type error	-
+00145:0021	int	type int	-
+00146:0022	error	type error	-
+00147:0006	Pair	type Pair	00146:0007
+00147:0016	Pair	type Pair	00146:0007
+00148:0006	same	function same	00160:0006
+00148:0011	e1	variable e1	00139:0014
+00148:0015	e2	variable e2	00139:0018
+00149:0009	e1	variable e1	00139:0014
+00150:0007	e2	variable e2	00139:0018
+00151:0007	nil	nil	-
+00153:0011	error	type error	-
+00154:0002	zero	variable zero	00153:0006
+00154:0009	nil	nil	-
+00155:0002	zero	variable zero	00153:0006
+00156:0006	keys	variable keys	00145:0006
+00157:0009	zero	variable zero	00153:0006
+00157:0017	nil	nil	-
+00160:0013	comparable	type comparable	-
+00160:0030	T	type T	00160:0011
+00160:0033	bool	type bool	-
+00163:0009	uses	function uses	00043:0006
+00163:0014	nil	nil	-
+00163:0019	File	type File	00009:0006
+00164:0006	takes2	function takes2	00068:0006
+00164:0013	nil	nil	-
+00165:0009	tries	function tries	00100:0006
+00165:0015	nil	nil	-
+00165:0020	File	type File	00009:0006
+00166:0002	types	function types	00125:0006
+00167:0006	compare	function compare	00139:0006
+00167:0014	nil	nil	-
+00167:0019	nil	nil	-
+00168:0021	notCant	function notCant	00030:0006
+00168:0032	atStart	variable atStart	00035:0005
+00168:0041	fine	variable fine	00038:0005
+00168:0047	startErr	variable startErr	00038:0011
+00168:0057	lost	variable lost	00039:0005
+00168:0063	missing	function missing	00026:0006
+00169:0012	named	function named	00022:0006
+selections
+00052:0008	f.Close	method	Close	main.File	0	[]	false	main.File
+00053:0002	r.Read	method	Read	main.Reader	0	[]	false	main.Reader
+00054:0007	r.Read	method	Read	main.Reader	0	[]	false	main.Reader
+00077:0013	r.Read	method	Read	main.Reader	0	[]	false	main.Reader
+00104:0011	r.Read	method	Read	main.Reader	0	[]	false	main.Reader
+00104:0027	f.Read	method	Read	main.File	0	[]	false	main.File
+00105:0007	f.Read	method	Read	main.File	0	[]	false	main.File
+routes
+slicelits
+implicits
+captures
+00108:0009	
+00119:0009	
+instances
+generics
+same	func	T
+same	instance	error	func(a error, b error) bool
+initorder
+00035:0015	try one()	atStart
+00038:0022	one()	fine startErr
+00039:0012	one()	lost
+---
+../../../testdata/errors/7.2-cant.vare:26:26: missing return
+../../../testdata/errors/7.2-cant.vare:31:7: try in a function without cant: the error of one has nowhere to go (SPEC §9.1)
+../../../testdata/errors/7.2-cant.vare:35:15: try in a function without cant: the error of one has nowhere to go (SPEC §9.1)
+../../../testdata/errors/7.2-cant.vare:39:12: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:44:2: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:45:2: the error of none is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:46:7: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:47:10: the error of two is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:48:13: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:49:14: the error of none is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:50:7: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:51:8: the error of none is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:52:8: the error of f.Close is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:53:2: the error of r.Read is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:55:2: the error of h is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:56:18: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:58:5: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:60:14: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:61:6: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:62:14: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:64:9: the error of one is not used (use try, or assign it)
+../../../testdata/errors/7.2-cant.vare:88:20: assignment mismatch: 4 variables but two returns 3 values
+../../../testdata/errors/7.2-cant.vare:89:10: assignment mismatch: 2 variables but none returns 1 value
+../../../testdata/errors/7.2-cant.vare:94:13: cannot use one() (value of type error) as int value in assignment
+../../../testdata/errors/7.2-cant.vare:95:20: cannot use none() (value of type error) as string value in variable declaration
+../../../testdata/errors/7.2-cant.vare:111:7: try of plain(), which cannot fail
+../../../testdata/errors/7.2-cant.vare:112:2: try of plain(), which cannot fail
+../../../testdata/errors/7.2-cant.vare:113:6: try none() (no value) used as value
+../../../testdata/errors/7.2-cant.vare:114:7: multiple-value try two() (value of type (int, string)) in single-value context
+../../../testdata/errors/7.2-cant.vare:115:7: try of int(a), which cannot fail
+../../../testdata/errors/7.2-cant.vare:116:7: try of len(s), which cannot fail
+../../../testdata/errors/7.2-cant.vare:117:10: assignment mismatch: 2 variables but 1 value
+../../../testdata/errors/7.2-cant.vare:118:17: cannot use try one() (value of type int) as string value in variable declaration
+../../../testdata/errors/7.2-cant.vare:119:29: try in a function without cant: the error of one has nowhere to go (SPEC §9.1)
+../../../testdata/errors/7.2-cant.vare:126:17: cannot use none (value of type func() cant) as func() value in variable declaration
+../../../testdata/errors/7.2-cant.vare:127:22: cannot use types2 (value of type func()) as func() cant value in variable declaration
+../../../testdata/errors/7.2-cant.vare:142:6: invalid operation: e1 == e2 (an error can only be compared to nil: compare err.Tag)
+../../../testdata/errors/7.2-cant.vare:143:6: invalid operation: e1 != e2 (an error can only be compared to nil: compare err.Tag)
+../../../testdata/errors/7.2-cant.vare:144:6: invalid operation: e1 < e2 (operator < not defined on error)
+../../../testdata/errors/7.2-cant.vare:145:15: invalid map key type error
+../../../testdata/errors/7.2-cant.vare:147:6: invalid operation: Pair{…} == Pair{…} (struct containing error cannot be compared)
+../../../testdata/errors/7.2-cant.vare:148:6: error does not satisfy comparable (an error can only be compared to nil: compare err.Tag): the type argument for T of same, worked out from the call
+../../../testdata/errors/7.2-cant.vare:150:7: invalid case e2 in switch on e1 (an error can only be compared to nil: compare err.Tag)
+../../../testdata/errors/7.2-cant.vare:155:9: cannot use 0 (untyped int constant) as error value in assignment
+exit 1

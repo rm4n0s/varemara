@@ -426,7 +426,7 @@ func (check *Checker) errorf(pos scanner.Pos, format string, args ...any) {
 		// Inside an instance of a generic function (SPEC §5.3): the
 		// same mistake is shown once, with the instance that has it
 		// and where that one is used.
-		key := instDiag{pos, msg}
+		key := instDiag{pos, strings.Clone(msg, context.allocator)} // the map keeps the text
 		if check.inst.reported[key] {
 			return
 		}

@@ -1018,6 +1018,8 @@ slicelits
 00107:0006	[dynamic]int{…}	[0]int
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-5.3-dynamic.vare:33:13: not enough arguments for append (expected 1 or more, found 0)

@@ -1,7 +1,12 @@
 // Ported to Varemara from internal/types/constraint.go of the compiler (step 42.5, part A: the
-// functions that do not need the checker; the methods of the Checker are ported in step 42.7).
+// functions that do not need the checker; the methods of the Checker are from step 42.7).
 
 package types
+
+import (
+	"vare/ast"
+	"vare/scanner"
+)
 
 // needsComparable reports whether i, or an interface that it embeds, is comparable.
 func needsComparable(i *Interface, seen []*Interface) bool {
@@ -20,4 +25,85 @@ func needsComparable(i *Interface, seen []*Interface) bool {
 		}
 	}
 	return false
+}
+
+// Constraints (SPEC §5.3): what a type argument must be. For now a
+// constraint is any, comparable, or an interface with methods; a list of
+// types comes with step 6.2.
+
+// constraintType checks e, the constraint of a type parameter, with the
+// type arguments in place, and returns the interface that it is, or nil
+// after a diagnostic. A list of types written as the constraint itself,
+// "[T ~int | ~float64]", is the interface with that list.
+func (check *Checker) constraintType(e ast.Expr) Type {
+	if e == nil {
+		return nil
+	}
+	if isUnion(e) {
+		return ptr(context.allocator, Interface{unions: one(context.allocator, check.union(e)), implicit: true})
+	}
+	t := check.typ(e)
+	if !isValid(t) {
+		return nil
+	}
+	if _, ok := t.Underlying().(*Interface); !ok {
+		// "[T int]": the list of the one type.
+		return ptr(context.allocator, Interface{unions: one(context.allocator, one(context.allocator, ptr(context.allocator, term{typ: t}))), implicit: true})
+	}
+	return t
+}
+
+// satisfies reports whether the type argument targ can stand for a type
+// parameter with the constraint given, and says at pos why not.
+//
+// Inside the signature of a method, a constraint with methods is compared
+// later, when every method of the package has its signature: the type
+// argument may have the very method that is being declared. The answer
+// is then true, and what is wrong is still said at pos.
+func (check *Checker) satisfies(pos scanner.Pos, targ, constraint Type) bool {
+	if iface, _ := constraint.Underlying().(*Interface); iface != nil && check.declaringMethod() && len(iface.methodSet()) > 0 {
+		check.later(ptr(context.allocator, satisfiesCheck{pos, targ, constraint}))
+		return true
+	}
+	cause := check.unsatisfied(targ, constraint)
+	if cause != "" {
+		check.errorf(pos, "%s", cause)
+	}
+	return cause == ""
+}
+
+// A satisfiesCheck is the comparison of a type argument with a constraint that waits until
+// every method of the package has its signature.
+type satisfiesCheck struct {
+	pos        scanner.Pos
+	targ       Type
+	constraint Type
+}
+
+func (c *satisfiesCheck) run(check *Checker) {
+	if cause := check.unsatisfied(c.targ, c.constraint); cause != "" {
+		check.errorf(c.pos, "%s", cause)
+	}
+}
+
+// unsatisfied returns why the type argument targ cannot stand for a type
+// parameter with the constraint given, or "" when it can.
+func (check *Checker) unsatisfied(targ, constraint Type) string {
+	iface, _ := constraint.Underlying().(*Interface)
+	if iface == nil {
+		return ""
+	}
+	if needsComparable(iface, nil) && !Comparable(targ) {
+		return check.sprintf("%s does not satisfy comparable (%s)", targ, check.incomparableCause(targ))
+	}
+	for _, terms := range allUnions(iface, nil, nil) {
+		if !check.inUnion(targ, terms) {
+			return check.sprintf("%s does not satisfy %s (%s)", targ, constraint, check.notInUnion(targ, terms))
+		}
+	}
+	check.resolveMethods()
+	if cause := missingMethod(targ, iface, check.qualifier); cause != "" {
+		return check.sprintf("%s does not satisfy %s (%s)", targ, constraint, cause)
+	}
+	return ""
 }

@@ -57,6 +57,8 @@ slicelits
 implicits
 captures
 00006:0002	
+instances
+generics
 initorder
 ---
 exit 0

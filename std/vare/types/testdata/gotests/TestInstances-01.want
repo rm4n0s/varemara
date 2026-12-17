@@ -1,0 +1,241 @@
+package a 6 names
+Celsius	type Celsius	a.Celsius = float64
+Map	function Map	generic function Map
+Pair	function Pair	generic function Pair
+Unused	function Unused	generic function Unused
+Word	type Word	string
+use	function use	func()
+recorded: 37 defs, 70 uses, 97 types, 11 scopes, 0 initializers
+types
+00003:0014	float64	type	float64
+00004:0013	string	type	string
+00006:0015	any	type	any
+00006:0015	any	type	any
+00006:0015	any	type	any
+00006:0015	any	type	any
+00006:0022	[]T	type	[]a.Celsius
+00006:0022	[]T	type	[]float64
+00006:0022	[]T	type	[]int
+00006:0022	[]T	type	[]string
+00006:0024	T	type	a.Celsius
+00006:0024	T	type	float64
+00006:0024	T	type	int
+00006:0024	T	type	string
+00006:0029	func(T) U	type	func(a.Celsius) float64
+00006:0029	func(T) U	type	func(float64) float64
+00006:0029	func(T) U	type	func(int) string
+00006:0029	func(T) U	type	func(string) int
+00006:0034	T	type	a.Celsius
+00006:0034	T	type	float64
+00006:0034	T	type	int
+00006:0034	T	type	string
+00006:0037	U	type	float64
+00006:0037	U	type	float64
+00006:0037	U	type	int
+00006:0037	U	type	string
+00006:0040	[]U	type	[]float64
+00006:0040	[]U	type	[]float64
+00006:0040	[]U	type	[]int
+00006:0040	[]U	type	[]string
+00006:0042	U	type	float64
+00006:0042	U	type	float64
+00006:0042	U	type	int
+00006:0042	U	type	string
+00006:0053	nil	nil	untyped nil
+00006:0053	nil	nil	untyped nil
+00006:0053	nil	nil	untyped nil
+00006:0053	nil	nil	untyped nil
+00008:0013	comparable	type	comparable
+00008:0027	any	type	any
+00008:0034	K	type	string
+00008:0039	V	type	[]int
+00008:0043	K	type	string
+00008:0046	V	type	[]int
+00008:0058	k	var	string
+00008:0061	v	var	[]int
+00013:0007	Map	value	generic function Map
+00013:0007	Map[int, string]	value	func(s []int, f func(int) string) []string
+00013:0011	int	type	int
+00013:0016	string	type	string
+00014:0007	Map	value	generic function Map
+00014:0007	Map[int, string]	value	func(s []int, f func(int) string) []string
+00014:0011	int	type	int
+00014:0016	string	type	string
+00015:0007	(Map)	value	generic function Map
+00015:0007	(Map)[int, Word]	value	func(s []int, f func(int) string) []string
+00015:0008	Map	value	generic function Map
+00015:0013	int	type	int
+00015:0018	Word	type	string
+00016:0007	Map	value	generic function Map
+00016:0007	Map[string, int]	value	func(s []string, f func(string) int) []int
+00016:0011	string	type	string
+00016:0019	int	type	int
+00017:0007	Map	value	generic function Map
+00017:0007	Map[Celsius, float64]	value	func(s []a.Celsius, f func(a.Celsius) float64) []float64
+00017:0011	Celsius	type	a.Celsius
+00017:0020	float64	type	float64
+00018:0007	Map	value	generic function Map
+00018:0007	Map[float64, float64]	value	func(s []float64, f func(float64) float64) []float64
+00018:0011	float64	type	float64
+00018:0020	float64	type	float64
+00019:0010	Pair	value	generic function Pair
+00019:0010	Pair[string, []int]	value	func(k string, v []int) (string, []int)
+00019:0010	Pair[string, []int]("k", nil)	value	(string, []int)
+00019:0015	string	type	string
+00019:0023	[]int	type	[]int
+00019:0025	int	type	int
+00019:0030	"k"	const "k"	string
+00019:0035	nil	nil	untyped nil
+00020:0010	Pair	value	generic function Pair
+00020:0010	Pair[Word, []int]	value	func(k string, v []int) (string, []int)
+00020:0010	Pair[Word, []int]("k", nil)	value	(string, []int)
+00020:0015	Word	type	string
+00020:0021	[]int	type	[]int
+00020:0023	int	type	int
+00020:0028	"k"	const "k"	string
+00020:0033	nil	nil	untyped nil
+00021:0033	a	var	func(s []int, f func(int) string) []string
+00021:0036	b	var	func(s []int, f func(int) string) []string
+00021:0039	c	var	func(s []int, f func(int) string) []string
+00021:0042	d	var	func(s []string, f func(string) int) []int
+00021:0045	e	var	func(s []a.Celsius, f func(a.Celsius) float64) []float64
+00021:0048	f	var	func(s []float64, f func(float64) float64) []float64
+00021:0051	g	var	string
+00021:0054	h	var	[]int
+00021:0057	i	var	string
+00021:0060	j	var	[]int
+defs
+00001:0009	a	-
+00003:0006	Celsius	type Celsius	a.Celsius
+00004:0006	Word	type Word	string
+00006:0006	Map	function Map	generic function Map
+00006:0020	s	variable s	[]a.Celsius
+00006:0020	s	variable s	[]float64
+00006:0020	s	variable s	[]int
+00006:0020	s	variable s	[]string
+00006:0027	f	variable f	func(a.Celsius) float64
+00006:0027	f	variable f	func(float64) float64
+00006:0027	f	variable f	func(int) string
+00006:0027	f	variable f	func(string) int
+00008:0006	Pair	function Pair	generic function Pair
+00008:0032	k	variable k	string
+00008:0037	v	variable v	[]int
+00010:0006	Unused	function Unused	generic function Unused
+00012:0006	use	function use	func()
+00013:0002	a	variable a	func(s []int, f func(int) string) []string
+00014:0002	b	variable b	func(s []int, f func(int) string) []string
+00015:0002	c	variable c	func(s []int, f func(int) string) []string
+00016:0002	d	variable d	func(s []string, f func(string) int) []int
+00017:0002	e	variable e	func(s []a.Celsius, f func(a.Celsius) float64) []float64
+00018:0002	f	variable f	func(s []float64, f func(float64) float64) []float64
+00019:0002	g	variable g	string
+00019:0005	h	variable h	[]int
+00020:0002	i	variable i	string
+00020:0005	j	variable j	[]int
+00021:0002	_	-
+00021:0005	_	-
+00021:0008	_	-
+00021:0011	_	-
+00021:0014	_	-
+00021:0017	_	-
+00021:0020	_	-
+00021:0023	_	-
+00021:0026	_	-
+00021:0029	_	-
+uses
+00003:0014	float64	type float64	-
+00004:0013	string	type string	-
+00006:0015	any	type any	-
+00006:0015	any	type any	-
+00006:0015	any	type any	-
+00006:0015	any	type any	-
+00006:0024	T	type T	00006:0010
+00006:0024	T	type T	00006:0010
+00006:0024	T	type T	00006:0010
+00006:0024	T	type T	00006:0010
+00006:0034	T	type T	00006:0010
+00006:0034	T	type T	00006:0010
+00006:0034	T	type T	00006:0010
+00006:0034	T	type T	00006:0010
+00006:0037	U	type U	00006:0013
+00006:0037	U	type U	00006:0013
+00006:0037	U	type U	00006:0013
+00006:0037	U	type U	00006:0013
+00006:0042	U	type U	00006:0013
+00006:0042	U	type U	00006:0013
+00006:0042	U	type U	00006:0013
+00006:0042	U	type U	00006:0013
+00006:0053	nil	nil	-
+00006:0053	nil	nil	-
+00006:0053	nil	nil	-
+00006:0053	nil	nil	-
+00008:0013	comparable	type comparable	-
+00008:0027	any	type any	-
+00008:0034	K	type K	00008:0011
+00008:0039	V	type V	00008:0025
+00008:0043	K	type K	00008:0011
+00008:0046	V	type V	00008:0025
+00008:0058	k	variable k	00008:0032
+00008:0061	v	variable v	00008:0037
+00013:0007	Map	function Map	00006:0006
+00013:0011	int	type int	-
+00013:0016	string	type string	-
+00014:0007	Map	function Map	00006:0006
+00014:0011	int	type int	-
+00014:0016	string	type string	-
+00015:0008	Map	function Map	00006:0006
+00015:0013	int	type int	-
+00015:0018	Word	type Word	00004:0006
+00016:0007	Map	function Map	00006:0006
+00016:0011	string	type string	-
+00016:0019	int	type int	-
+00017:0007	Map	function Map	00006:0006
+00017:0011	Celsius	type Celsius	00003:0006
+00017:0020	float64	type float64	-
+00018:0007	Map	function Map	00006:0006
+00018:0011	float64	type float64	-
+00018:0020	float64	type float64	-
+00019:0010	Pair	function Pair	00008:0006
+00019:0015	string	type string	-
+00019:0025	int	type int	-
+00019:0035	nil	nil	-
+00020:0010	Pair	function Pair	00008:0006
+00020:0015	Word	type Word	00004:0006
+00020:0023	int	type int	-
+00020:0033	nil	nil	-
+00021:0033	a	variable a	00013:0002
+00021:0036	b	variable b	00014:0002
+00021:0039	c	variable c	00015:0002
+00021:0042	d	variable d	00016:0002
+00021:0045	e	variable e	00017:0002
+00021:0048	f	variable f	00018:0002
+00021:0051	g	variable g	00019:0002
+00021:0054	h	variable h	00019:0005
+00021:0057	i	variable i	00020:0002
+00021:0060	j	variable j	00020:0005
+selections
+routes
+slicelits
+implicits
+captures
+instances
+00013:0007	Map	func(s []int, f func(int) string) []string	int, string
+00014:0007	Map	func(s []int, f func(int) string) []string	int, string
+00015:0008	Map	func(s []int, f func(int) string) []string	int, string
+00016:0007	Map	func(s []string, f func(string) int) []int	string, int
+00017:0007	Map	func(s []a.Celsius, f func(a.Celsius) float64) []float64	a.Celsius, float64
+00018:0007	Map	func(s []float64, f func(float64) float64) []float64	float64, float64
+00019:0010	Pair	func(k string, v []int) (string, []int)	string, []int
+00020:0010	Pair	func(k string, v []int) (string, []int)	string, []int
+generics
+Map	func	T, U
+Map	instance	int, string	func(s []int, f func(int) string) []string
+Map	instance	string, int	func(s []string, f func(string) int) []int
+Map	instance	a.Celsius, float64	func(s []a.Celsius, f func(a.Celsius) float64) []float64
+Map	instance	float64, float64	func(s []float64, f func(float64) float64) []float64
+Pair	func	K, V
+Pair	instance	string, []int	func(k string, v []int) (string, []int)
+Unused	func	T
+initorder
+---
+exit 0

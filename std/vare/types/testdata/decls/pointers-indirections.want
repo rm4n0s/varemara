@@ -147,6 +147,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00023:0006	*a	_
 00024:0006	*1	_

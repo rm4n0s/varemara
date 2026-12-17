@@ -1,0 +1,107 @@
+package a 16 names
+Arr	function Arr	generic function Arr
+Celsius	type Celsius	a.Celsius = float64
+Index	function Index	generic function Index
+Keys	function Keys	generic function Keys
+Make	function Make	generic function Make
+Map	function Map	generic function Map
+Names	type Names	a.Names = []string
+Ptr	function Ptr	generic function Ptr
+Rest	function Rest	generic function Rest
+Scores	type Scores	a.Scores = map[string]int
+Two	function Two	generic function Two
+length	function length	func(s string) int
+n	variable n	int
+names	variable names	a.Names
+scores	variable scores	a.Scores
+use	function use	func()
+recorded: 21 defs, 18 uses, 26 types, 6 scopes, 0 initializers
+types
+00003:0012	[]string	type	[]string
+00003:0014	string	type	string
+00004:0014	float64	type	float64
+00005:0013	map[string]int	type	map[string]int
+00005:0017	string	type	string
+00005:0024	int	type	int
+00012:0012	any	type	any
+00012:0019	*T	type	*a.Celsius
+00012:0020	T	type	a.Celsius
+00012:0025	func(T) bool	type	func(a.Celsius) bool
+00012:0030	T	type	a.Celsius
+00012:0033	bool	type	bool
+00015:0015	string	type	string
+00015:0023	int	type	int
+00015:0062	0	const 0	int
+00017:0011	Names	type	a.Names
+00018:0012	Scores	type	a.Scores
+00019:0007	int	type	int
+00022:0002	Ptr	value	func(p *a.Celsius, f func(a.Celsius) bool)
+00022:0002	Ptr(nil, (func(c Celsius) bool literal))	void	()
+00022:0006	nil	nil	untyped nil
+00022:0011	(func(c Celsius) bool literal)	value	func(c a.Celsius) bool
+00022:0011	func(c Celsius) bool	type	func(c a.Celsius) bool
+00022:0018	Celsius	type	a.Celsius
+00022:0027	bool	type	bool
+00022:0041	true	const true	bool
+defs
+00001:0009	a	-
+00003:0006	Names	type Names	a.Names
+00004:0006	Celsius	type Celsius	a.Celsius
+00005:0006	Scores	type Scores	a.Scores
+00007:0006	Two	function Two	generic function Two
+00008:0006	Map	function Map	generic function Map
+00009:0006	Index	function Index	generic function Index
+00010:0006	Keys	function Keys	generic function Keys
+00011:0006	Rest	function Rest	generic function Rest
+00012:0006	Ptr	function Ptr	generic function Ptr
+00012:0017	p	variable p	*a.Celsius
+00012:0023	f	variable f	func(a.Celsius) bool
+00013:0006	Arr	function Arr	generic function Arr
+00014:0006	Make	function Make	generic function Make
+00015:0006	length	function length	func(s string) int
+00015:0013	s	variable s	string
+00017:0005	names	variable names	a.Names
+00018:0005	scores	variable scores	a.Scores
+00019:0005	n	variable n	int
+00021:0006	use	function use	func()
+00022:0016	c	variable c	a.Celsius
+uses
+00003:0014	string	type string	-
+00004:0014	float64	type float64	-
+00005:0017	string	type string	-
+00005:0024	int	type int	-
+00012:0012	any	type any	-
+00012:0020	T	type T	00012:0010
+00012:0030	T	type T	00012:0010
+00012:0033	bool	type bool	-
+00015:0015	string	type string	-
+00015:0023	int	type int	-
+00017:0011	Names	type Names	00003:0006
+00018:0012	Scores	type Scores	00005:0006
+00019:0007	int	type int	-
+00022:0002	Ptr	function Ptr	00012:0006
+00022:0006	nil	nil	-
+00022:0018	Celsius	type Celsius	00004:0006
+00022:0027	bool	type bool	-
+00022:0041	true	constant true	-
+selections
+routes
+slicelits
+implicits
+captures
+00022:0011	
+instances
+00022:0002	Ptr	func(p *a.Celsius, f func(a.Celsius) bool)	a.Celsius
+generics
+Arr	func	T
+Index	func	S, E
+Keys	func	M, K, V
+Make	func	To, From
+Map	func	T, U
+Ptr	func	T
+Ptr	instance	a.Celsius	func(p *a.Celsius, f func(a.Celsius) bool)
+Rest	func	T
+Two	func	T
+initorder
+---
+exit 0

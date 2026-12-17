@@ -1,0 +1,260 @@
+package p 9 names
+Bare	function Bare	generic function Bare
+Counter	type Counter	p.Counter = struct{n int}
+Direct	function Direct	generic function Direct
+Disk	type Disk	p.Disk = struct{}
+Drain	function Drain	generic function Drain
+Holder	type Holder	generic type Holder
+Plain	function Plain	generic function Plain
+Source	type Source	p.Source = interface{Next() int cant}
+uses	function uses	func() int cant
+recorded: 42 defs, 67 uses, 102 types, 15 scopes, 0 initializers
+types
+00005:0013	interface{Next() int cant}	type	interface{Next() int cant}
+00005:0028	func() int cant	type	func() int cant
+00005:0031	int	type	int
+00007:0014	struct{n int}	type	struct{n int}
+00007:0024	int	type	int
+00009:0009	Counter	type	p.Counter
+00009:0025	int	type	int
+00009:0038	c	var	p.Counter
+00009:0038	c.n	var	int
+00011:0011	struct{}	type	struct{}
+00013:0007	Disk	type	p.Disk
+00013:0020	int	type	int
+00013:0038	1	const 1	int
+00015:0014	Source	type	p.Source
+00015:0014	Source	type	p.Source
+00015:0024	S	type	p.Counter
+00015:0024	S	type	p.Disk
+00015:0027	int	type	int
+00015:0027	int	type	int
+00016:0007	try s.Next()	value	int
+00016:0007	try s.Next()	value	int
+00016:0011	s	var	p.Counter
+00016:0011	s	var	p.Disk
+00016:0011	s.Next	value	func() int
+00016:0011	s.Next	value	func() int cant
+00016:0011	s.Next()	value	int
+00016:0011	s.Next()	value	int
+00017:0012	s	var	p.Counter
+00017:0012	s	var	p.Disk
+00017:0012	s.Next	value	func() int
+00017:0012	s.Next	value	func() int cant
+00017:0012	s.Next()	value	(int, error)
+00017:0012	s.Next()	value	(int, error)
+00018:0006	err	var	error
+00018:0006	err	var	error
+00019:0006	s	var	p.Counter
+00019:0006	s	var	p.Disk
+00019:0006	s.Next	value	func() int
+00019:0006	s.Next	value	func() int cant
+00019:0006	s.Next()	value	int
+00019:0006	s.Next()	value	int
+00020:0015	s	var	p.Counter
+00020:0015	s	var	p.Disk
+00020:0015	s.Next	value	func() int
+00020:0015	s.Next	value	func() int cant
+00020:0015	s.Next()	value	(int, error)
+00020:0015	s.Next()	value	(int, error)
+00020:0025	err	var	error
+00020:0025	err	var	error
+00020:0025	err != nil	value	bool
+00020:0025	err != nil	value	bool
+00020:0032	nil	nil	untyped nil
+00020:0032	nil	nil	untyped nil
+00021:0008	err	var	error
+00021:0008	err	var	error
+00023:0007	c	var	int
+00023:0007	c	var	int
+00025:0009	a	var	int
+00025:0009	a	var	int
+00025:0009	a + b	value	int
+00025:0009	a + b	value	int
+00025:0013	b	var	int
+00025:0013	b	var	int
+00034:0015	Source	type	p.Source
+00034:0023	struct{s S}	type	struct{s p.Counter}
+00034:0033	S	type	p.Counter
+00036:0009	Holder	type	generic type Holder
+00036:0009	Holder[S]	type	p.Holder[p.Counter]
+00036:0016	S	type	p.Counter
+00036:0026	int	type	int
+00036:0044	try h.s.Next()	value	int
+00036:0048	h	var	p.Holder[p.Counter]
+00036:0048	h.s	var	p.Counter
+00036:0048	h.s.Next	value	func() int
+00036:0048	h.s.Next()	value	int
+00038:0009	Holder	type	generic type Holder
+00038:0009	Holder[S]	type	p.Holder[p.Counter]
+00038:0016	S	type	p.Counter
+00038:0026	int	type	int
+00040:0013	int	type	int
+00041:0007	try Drain(Counter{…})	value	int
+00041:0011	Drain	value	func(s p.Counter) int cant
+00041:0011	Drain(Counter{…})	value	int
+00041:0017	Counter	type	p.Counter
+00041:0017	Counter{…}	value	p.Counter
+00042:0007	try Drain(Disk{…})	value	int
+00042:0011	Drain	value	func(s p.Disk) int cant
+00042:0011	Drain(Disk{…})	value	int
+00042:0017	Disk	type	p.Disk
+00042:0017	Disk{…}	value	p.Disk
+00043:0008	Holder	type	generic type Holder
+00043:0008	Holder[Counter]	type	p.Holder[p.Counter]
+00043:0015	Counter	type	p.Counter
+00044:0007	try h.Get()	value	int
+00044:0011	h	var	p.Holder[p.Counter]
+00044:0011	h.Get	value	func() int cant
+00044:0011	h.Get()	value	int
+00045:0009	a	var	int
+00045:0009	a + b	value	int
+00045:0009	a + b + c	value	int
+00045:0013	b	var	int
+00045:0017	c	var	int
+defs
+00003:0009	p	-
+00005:0006	Source	type Source	p.Source
+00005:0024	Next	function Next	func() int cant
+00007:0006	Counter	type Counter	p.Counter
+00007:0022	n	field n	int
+00009:0007	c	variable c	p.Counter
+00009:0018	Next	function Next	func() int
+00011:0006	Disk	type Disk	p.Disk
+00013:0013	Next	function Next	func() int cant
+00015:0006	Drain	function Drain	generic function Drain
+00015:0022	s	variable s	p.Counter
+00015:0022	s	variable s	p.Disk
+00016:0002	a	variable a	int
+00016:0002	a	variable a	int
+00017:0002	b	variable b	int
+00017:0002	b	variable b	int
+00017:0005	err	variable err	error
+00017:0005	err	variable err	error
+00018:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00019:0002	_	-
+00020:0005	c	variable c	int
+00020:0005	c	variable c	int
+00020:0008	err	variable err	error
+00020:0008	err	variable err	error
+00023:0003	_	-
+00023:0003	_	-
+00028:0006	Direct	function Direct	generic function Direct
+00030:0006	Bare	function Bare	generic function Bare
+00032:0006	Plain	function Plain	generic function Plain
+00034:0006	Holder	type Holder	generic type Holder
+00034:0031	s	field s	p.Counter
+00036:0007	h	variable h	p.Holder[p.Counter]
+00036:0020	Get	function Get	invalid type
+00038:0007	h	variable h	p.Holder[p.Counter]
+00038:0020	Bad	function Bad	invalid type
+00040:0006	uses	function uses	func() int cant
+00041:0002	a	variable a	int
+00042:0002	b	variable b	int
+00043:0006	h	variable h	p.Holder[p.Counter]
+00044:0002	c	variable c	int
+uses
+00005:0031	int	type int	-
+00007:0024	int	type int	-
+00009:0009	Counter	type Counter	00007:0006
+00009:0025	int	type int	-
+00009:0038	c	variable c	00009:0007
+00009:0040	n	field n	00007:0022
+00013:0007	Disk	type Disk	00011:0006
+00013:0020	int	type int	-
+00015:0014	Source	type Source	00005:0006
+00015:0014	Source	type Source	00005:0006
+00015:0024	S	type S	00015:0012
+00015:0024	S	type S	00015:0012
+00015:0027	int	type int	-
+00015:0027	int	type int	-
+00016:0011	s	variable s	00015:0022
+00016:0011	s	variable s	00015:0022
+00016:0013	Next	function Next	00009:0018
+00016:0013	Next	function Next	00013:0013
+00017:0012	s	variable s	00015:0022
+00017:0012	s	variable s	00015:0022
+00017:0014	Next	function Next	00009:0018
+00017:0014	Next	function Next	00013:0013
+00018:0006	err	variable err	00017:0005
+00018:0006	err	variable err	00017:0005
+00019:0006	s	variable s	00015:0022
+00019:0006	s	variable s	00015:0022
+00019:0008	Next	function Next	00009:0018
+00019:0008	Next	function Next	00013:0013
+00020:0015	s	variable s	00015:0022
+00020:0015	s	variable s	00015:0022
+00020:0017	Next	function Next	00009:0018
+00020:0017	Next	function Next	00013:0013
+00020:0025	err	variable err	00020:0008
+00020:0025	err	variable err	00020:0008
+00020:0032	nil	nil	-
+00020:0032	nil	nil	-
+00021:0008	err	variable err	00020:0008
+00021:0008	err	variable err	00020:0008
+00023:0007	c	variable c	00020:0005
+00023:0007	c	variable c	00020:0005
+00025:0009	a	variable a	00016:0002
+00025:0009	a	variable a	00016:0002
+00025:0013	b	variable b	00017:0002
+00025:0013	b	variable b	00017:0002
+00034:0015	Source	type Source	00005:0006
+00034:0033	S	type S	00034:0013
+00036:0009	Holder	type Holder	00034:0006
+00036:0016	S	type S	00036:0016
+00036:0026	int	type int	-
+00036:0048	h	variable h	00036:0007
+00036:0050	s	field s	00034:0031
+00036:0052	Next	function Next	00009:0018
+00038:0009	Holder	type Holder	00034:0006
+00038:0016	S	type S	00038:0016
+00038:0026	int	type int	-
+00040:0013	int	type int	-
+00041:0011	Drain	function Drain	00015:0006
+00041:0017	Counter	type Counter	00007:0006
+00042:0011	Drain	function Drain	00015:0006
+00042:0017	Disk	type Disk	00011:0006
+00043:0008	Holder	type Holder	00034:0006
+00043:0015	Counter	type Counter	00007:0006
+00044:0011	h	variable h	00043:0006
+00044:0013	Get	function Get	00036:0020
+00045:0009	a	variable a	00041:0002
+00045:0013	b	variable b	00042:0002
+00045:0017	c	variable c	00044:0002
+selections
+00009:0038	c.n	field	n	p.Counter	0	[0]	false	-
+00016:0011	s.Next	method	Next	p.Counter	0	[]	false	p.Counter
+00016:0011	s.Next	method	Next	p.Disk	0	[]	false	p.Disk
+00017:0012	s.Next	method	Next	p.Counter	0	[]	false	p.Counter
+00017:0012	s.Next	method	Next	p.Disk	0	[]	false	p.Disk
+00019:0006	s.Next	method	Next	p.Counter	0	[]	false	p.Counter
+00019:0006	s.Next	method	Next	p.Disk	0	[]	false	p.Disk
+00020:0015	s.Next	method	Next	p.Counter	0	[]	false	p.Counter
+00020:0015	s.Next	method	Next	p.Disk	0	[]	false	p.Disk
+00036:0048	h.s	field	s	p.Holder[p.Counter]	0	[0]	false	-
+00036:0048	h.s.Next	method	Next	p.Counter	0	[]	false	p.Counter
+00044:0011	h.Get	method	Get	p.Holder[p.Counter]	0	[]	false	p.Holder[p.Counter]
+routes
+slicelits
+implicits
+captures
+instances
+00041:0011	Drain	func(s p.Counter) int cant	p.Counter
+00042:0011	Drain	func(s p.Disk) int cant	p.Disk
+generics
+Bare	func	S
+Direct	func	C
+Drain	func	S
+Drain	instance	p.Counter	func(s p.Counter) int cant
+Drain	instance	p.Disk	func(s p.Disk) int cant
+Holder	type
+Holder	instance	p.Holder[p.Counter]	struct{s p.Counter}
+Holder	method	Get	func() int cant
+Holder	method	Bad	func() int
+Plain	func	S
+initorder
+---
+testdata/decls/generics-cant.vare:19:6: the error of s.Next is not used (use try, or assign it) (in Drain[Disk], used at testdata/decls/generics-cant.vare:42:11)
+exit 1

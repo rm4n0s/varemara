@@ -53,6 +53,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-21.3-constraint.vare:13:10: undefined: show

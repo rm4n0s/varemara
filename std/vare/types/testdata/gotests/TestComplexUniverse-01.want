@@ -61,6 +61,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00014:0009	complex(1, 2)	_
 ---

@@ -1011,6 +1011,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00012:0022	sums(1, 2)	total average
 00013:0013	later() + 1	early

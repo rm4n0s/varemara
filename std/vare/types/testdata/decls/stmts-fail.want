@@ -355,6 +355,8 @@ captures
 00112:0011	
 00116:0009	
 00133:0007	
+instances
+generics
 initorder
 ---
 testdata/decls/stmts-fail.vare:19:22: A is listed twice after cant

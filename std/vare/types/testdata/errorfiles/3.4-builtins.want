@@ -230,6 +230,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/3.4-builtins.vare:16:10: invalid argument: p (variable of type point) for built-in println: a struct or an array is printed field by field

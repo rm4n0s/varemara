@@ -1,0 +1,24 @@
+package p 2 names
+S	type S	generic type S
+v	variable v	invalid type
+recorded: 3 defs, 1 uses, 1 types, 1 scopes, 0 initializers
+types
+00005:0007	S	type	invalid type
+defs
+00001:0009	p	-
+00003:0006	S	type S	generic type S
+00005:0005	v	variable v	invalid type
+uses
+00005:0007	S	type S	00003:0006
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+S	type
+initorder
+---
+testdata/gotests/TestDeclarationMistakes-31.vare:5:7: cannot use the generic type S without its type arguments: S[...]
+exit 1

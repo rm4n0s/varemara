@@ -143,6 +143,8 @@ captures
 00019:0031	
 00027:0027	
 00039:0030	
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-53.6-fail-lent.vare:10:27: undefined: fs

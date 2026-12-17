@@ -21,6 +21,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestClearOf-11.vare:4:28: too many arguments for clear (expected 1, found 2)

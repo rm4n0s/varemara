@@ -31,6 +31,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-8.1-caller.vare:12:4: l.Note undefined (type Log has no field or method Note)

@@ -436,6 +436,8 @@ slicelits
 00102:0009	[]byte{…}	[1]byte
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-37.1-go-builtins.vare:17:10: not enough arguments for max (expected 1, found 0)

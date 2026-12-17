@@ -117,6 +117,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00035:0025	File{…}	_
 00036:0020	File{…}	_

@@ -1,0 +1,372 @@
+package p 16 names
+Cx	type Cx	p.Cx = complex128
+Point	type Point	p.Point = struct{X complex64; Y complex64}
+a	variable a	complex128
+b	variable b	complex128
+c	variable c	complex64
+d	variable d	complex128
+e	variable e	[2]complex64
+g	function g	func(z complex128, w p.Cx) (complex128, p.Cx)
+generic	function generic	generic function generic
+k1	constant k1	untyped complex
+k2	constant k2	float64
+k3	constant k3	untyped float
+k4	constant k4	int
+m	variable m	map[complex128]string
+n	variable n	map[p.Point]int
+w2	function w2	func(w p.Cx) complex128
+recorded: 38 defs, 97 uses, 191 types, 11 scopes, 9 initializers
+types
+00005:0009	complex128	type	complex128
+00007:0012	struct{X, Y complex64}	type	struct{X complex64; Y complex64}
+00008:0007	complex64	type	complex64
+00012:0004	complex128	type	complex128
+00012:0017	complex	builtin	invalid type
+00012:0017	complex(1, 2)	const (1 + 2i)	complex128
+00012:0025	1	const 1	untyped int
+00012:0028	2	const 2	untyped int
+00013:0017	2	const 2	untyped complex
+00013:0017	2 + 3i	const (2 + 3i)	complex128
+00013:0021	3i	const (0 + 3i)	untyped complex
+00014:0004	complex64	type	complex64
+00014:0017	1	const (1 + 0i)	complex64
+00015:0017	0x1p-2i	const (0 + 0.25i)	complex128
+00016:0017	[2]complex64	type	[2]complex64
+00016:0017	[2]complex64{…}	value	[2]complex64
+00016:0018	2	const 2	untyped int
+00016:0020	complex64	type	complex64
+00016:0030	1i	const (0 + 1i)	complex64
+00016:0034	2	const (2 + 0i)	complex64
+00017:0017	map[complex128]string	type	map[complex128]string
+00017:0017	map[complex128]string{…}	value	map[complex128]string
+00017:0021	complex128	type	complex128
+00017:0032	string	type	string
+00017:0039	1i	const (0 + 1i)	complex128
+00017:0043	"i"	const "i"	string
+00017:0048	1	const (1 + 0i)	complex128
+00017:0051	"one"	const "one"	string
+00018:0017	map[Point]int	type	map[p.Point]int
+00018:0017	map[Point]int{…}	value	map[p.Point]int
+00018:0021	Point	type	p.Point
+00018:0027	int	type	int
+00018:0031	{…}	value	p.Point
+00018:0032	1	const (1 + 0i)	complex64
+00018:0035	2i	const (0 + 2i)	complex64
+00018:0040	1	const 1	int
+00022:0015	1i	const (0 + 1i)	untyped complex
+00022:0015	1i * 1i	const (-1 + 0i)	untyped complex
+00022:0020	1i	const (0 + 1i)	untyped complex
+00023:0005	float64	type	float64
+00023:0015	real	builtin	invalid type
+00023:0015	real(k1)	const -1	float64
+00023:0020	k1	const (-1 + 0i)	untyped complex
+00024:0015	imag	builtin	invalid type
+00024:0015	imag(2 + 3i)	const 3	untyped float
+00024:0020	2	const 2	untyped complex
+00024:0020	2 + 3i	const (2 + 3i)	untyped complex
+00024:0024	3i	const (0 + 3i)	untyped complex
+00025:0005	int	type	int
+00025:0015	2	const 2	untyped complex
+00025:0015	2 + 0i	const 2	int
+00025:0019	0i	const (0 + 0i)	untyped complex
+00028:0010	complex128	type	complex128
+00028:0024	Cx	type	p.Cx
+00028:0029	complex128	type	complex128
+00028:0041	Cx	type	p.Cx
+00029:0002	1	const (1 + 0i)	complex128
+00029:0002	z	var	complex128
+00030:0002	1	const (1 + 0i)	complex128
+00030:0002	z	var	complex128
+00031:0002	z	var	complex128
+00031:0007	1	const (1 + 0i)	complex128
+00032:0002	z	var	complex128
+00032:0007	2i	const (0 + 2i)	complex128
+00033:0002	z	var	complex128
+00033:0007	z	var	complex128
+00034:0002	z	var	complex128
+00034:0007	2	const (2 + 0i)	complex128
+00035:0002	z	var	complex128
+00035:0006	-z	value	complex128
+00035:0007	z	var	complex128
+00036:0002	w	var	p.Cx
+00036:0006	w	var	p.Cx
+00036:0006	w * w	value	p.Cx
+00036:0006	w * w / (1 + 1i)	value	p.Cx
+00036:0010	w	var	p.Cx
+00036:0014	(1 + 1i)	const (1 + 1i)	p.Cx
+00036:0015	1	const 1	untyped complex
+00036:0015	1 + 1i	const (1 + 1i)	p.Cx
+00036:0019	1i	const (0 + 1i)	untyped complex
+00037:0008	float64	type	float64
+00037:0018	real	builtin	invalid type
+00037:0018	real(z)	value	float64
+00037:0023	z	var	complex128
+00038:0008	float32	type	float32
+00038:0018	imag	builtin	invalid type
+00038:0018	imag(complex64(z))	value	float32
+00038:0023	complex64	type	complex64
+00038:0023	complex64(z)	value	complex64
+00038:0033	z	var	complex128
+00039:0009	f	var	float64
+00039:0012	h	var	float32
+00040:0005	z	var	complex128
+00040:0005	z == 0	value	bool
+00040:0005	z == 0 || z != w2(w)	value	bool
+00040:0010	0	const (0 + 0i)	complex128
+00040:0015	z	var	complex128
+00040:0015	z != w2(w)	value	bool
+00040:0020	w2	value	func(w p.Cx) complex128
+00040:0020	w2(w)	value	complex128
+00040:0023	w	var	p.Cx
+00041:0010	z	var	complex128
+00041:0013	w	var	p.Cx
+00043:0009	z	var	complex128
+00044:0007	1i	const (0 + 1i)	complex128
+00044:0011	2	const 2	untyped complex
+00044:0011	2 + 3i	const (2 + 3i)	complex128
+00044:0015	3i	const (0 + 3i)	untyped complex
+00046:0012	3	const 3	int
+00047:0003	z	var	complex128
+00047:0007	complex	builtin	invalid type
+00047:0007	complex(imag(z), real(z))	value	complex128
+00047:0015	imag	builtin	invalid type
+00047:0015	imag(z)	value	float64
+00047:0020	z	var	complex128
+00047:0024	real	builtin	invalid type
+00047:0024	real(z)	value	float64
+00047:0029	z	var	complex128
+00049:0008	*complex128	type	*complex128
+00049:0009	complex128	type	complex128
+00049:0022	&z	value	*complex128
+00049:0023	z	var	complex128
+00050:0002	*p	var	complex128
+00050:0003	p	var	*complex128
+00050:0007	1	const (1 + 0i)	complex128
+00051:0007	[]complex64	type	[]complex64
+00051:0007	[]complex64{…}	value	[]complex64
+00051:0009	complex64	type	complex64
+00051:0019	1	const (1 + 0i)	complex64
+00051:0022	2i	const (0 + 2i)	complex64
+00052:0002	s	var	[]complex64
+00052:0002	s[0]	var	complex64
+00052:0004	0	const 0	int
+00052:0010	3	const (3 + 0i)	complex64
+00053:0008	any	type	any
+00053:0014	z	var	complex128
+00054:0011	i	var	any
+00054:0011	i.(complex128)	value	(complex128, bool)
+00054:0014	complex128	type	complex128
+00055:0006	ok	var	bool
+00056:0002	println	builtin	invalid type
+00056:0002	println(unsafe.Sizeof(z), unsafe.Alignof(w))	void	()
+00056:0010	unsafe.Sizeof	builtin	invalid type
+00056:0010	unsafe.Sizeof(z)	const 16	uintptr
+00056:0024	z	var	complex128
+00056:0028	unsafe.Alignof	builtin	invalid type
+00056:0028	unsafe.Alignof(w)	const 8	uintptr
+00056:0043	w	var	p.Cx
+00057:0009	z	var	complex128
+00057:0012	w	var	p.Cx
+00060:0011	Cx	type	p.Cx
+00060:0015	complex128	type	complex128
+00060:0035	complex128	type	complex128
+00060:0035	complex128(w)	value	complex128
+00060:0046	w	var	p.Cx
+00062:0017	complex64	type	complex64
+00062:0017	complex64	type	complex64
+00062:0030	complex128	type	complex128
+00062:0030	complex128	type	complex128
+00062:0047	T	type	complex128
+00062:0047	T	type	complex64
+00062:0050	T	type	complex128
+00062:0050	T	type	complex64
+00062:0061	x	var	complex128
+00062:0061	x	var	complex64
+00062:0061	x * y	value	complex128
+00062:0061	x * y	value	complex64
+00062:0061	x * y + x / y	value	complex128
+00062:0061	x * y + x / y	value	complex64
+00062:0061	x * y + x / y - x	value	complex128
+00062:0061	x * y + x / y - x	value	complex64
+00062:0063	y	var	complex128
+00062:0063	y	var	complex64
+00062:0067	x	var	complex128
+00062:0067	x	var	complex64
+00062:0067	x / y	value	complex128
+00062:0067	x / y	value	complex64
+00062:0069	y	var	complex128
+00062:0069	y	var	complex64
+00062:0073	x	var	complex128
+00062:0073	x	var	complex64
+00064:0009	generic	value	func(x complex128, y complex128) complex128
+00064:0009	generic(1i, 2)	value	complex128
+00064:0017	1i	const (0 + 1i)	complex128
+00064:0021	2	const (2 + 0i)	complex128
+00065:0009	generic	value	func(x complex64, y complex64) complex64
+00065:0009	generic(complex64(1), 2)	value	complex64
+00065:0017	complex64	type	complex64
+00065:0017	complex64(1)	const (1 + 0i)	complex64
+00065:0027	1	const 1	complex64
+00065:0031	2	const (2 + 0i)	complex64
+defs
+00001:0009	p	-
+00005:0006	Cx	type Cx	p.Cx
+00007:0006	Point	type Point	p.Point
+00008:0002	X	field X	complex64
+00008:0005	Y	field Y	complex64
+00012:0002	a	variable a	complex128
+00013:0002	b	variable b	complex128
+00014:0002	c	variable c	complex64
+00015:0002	d	variable d	complex128
+00016:0002	e	variable e	[2]complex64
+00017:0002	m	variable m	map[complex128]string
+00018:0002	n	variable n	map[p.Point]int
+00022:0002	k1	constant k1	untyped complex
+00023:0002	k2	constant k2	float64
+00024:0002	k3	constant k3	untyped float
+00025:0002	k4	constant k4	int
+00028:0006	g	function g	func(z complex128, w p.Cx) (complex128, p.Cx)
+00028:0008	z	variable z	complex128
+00028:0022	w	variable w	p.Cx
+00037:0006	f	variable f	float64
+00038:0006	h	variable h	float32
+00039:0002	_	-
+00039:0005	_	-
+00049:0006	p	variable p	*complex128
+00051:0002	s	variable s	[]complex64
+00053:0006	i	variable i	any
+00054:0002	_	variable _	complex128
+00054:0005	ok	variable ok	bool
+00055:0002	_	-
+00060:0006	w2	function w2	func(w p.Cx) complex128
+00060:0009	w	variable w	p.Cx
+00062:0006	generic	function generic	generic function generic
+00062:0042	x	variable x	complex128
+00062:0042	x	variable x	complex64
+00062:0045	y	variable y	complex128
+00062:0045	y	variable y	complex64
+00064:0005	_	variable _	complex128
+00065:0005	_	variable _	complex64
+uses
+00005:0009	complex128	type complex128	-
+00008:0007	complex64	type complex64	-
+00012:0004	complex128	type complex128	-
+00012:0017	complex	builtin complex	-
+00014:0004	complex64	type complex64	-
+00016:0020	complex64	type complex64	-
+00017:0021	complex128	type complex128	-
+00017:0032	string	type string	-
+00018:0021	Point	type Point	00007:0006
+00018:0027	int	type int	-
+00023:0005	float64	type float64	-
+00023:0015	real	builtin real	-
+00023:0020	k1	constant k1	00022:0002
+00024:0015	imag	builtin imag	-
+00025:0005	int	type int	-
+00028:0010	complex128	type complex128	-
+00028:0024	Cx	type Cx	00005:0006
+00028:0029	complex128	type complex128	-
+00028:0041	Cx	type Cx	00005:0006
+00029:0002	z	variable z	00028:0008
+00030:0002	z	variable z	00028:0008
+00031:0002	z	variable z	00028:0008
+00032:0002	z	variable z	00028:0008
+00033:0002	z	variable z	00028:0008
+00033:0007	z	variable z	00028:0008
+00034:0002	z	variable z	00028:0008
+00035:0002	z	variable z	00028:0008
+00035:0007	z	variable z	00028:0008
+00036:0002	w	variable w	00028:0022
+00036:0006	w	variable w	00028:0022
+00036:0010	w	variable w	00028:0022
+00037:0008	float64	type float64	-
+00037:0018	real	builtin real	-
+00037:0023	z	variable z	00028:0008
+00038:0008	float32	type float32	-
+00038:0018	imag	builtin imag	-
+00038:0023	complex64	type complex64	-
+00038:0033	z	variable z	00028:0008
+00039:0009	f	variable f	00037:0006
+00039:0012	h	variable h	00038:0006
+00040:0005	z	variable z	00028:0008
+00040:0015	z	variable z	00028:0008
+00040:0020	w2	function w2	00060:0006
+00040:0023	w	variable w	00028:0022
+00041:0010	z	variable z	00028:0008
+00041:0013	w	variable w	00028:0022
+00043:0009	z	variable z	00028:0008
+00047:0003	z	variable z	00028:0008
+00047:0007	complex	builtin complex	-
+00047:0015	imag	builtin imag	-
+00047:0020	z	variable z	00028:0008
+00047:0024	real	builtin real	-
+00047:0029	z	variable z	00028:0008
+00049:0009	complex128	type complex128	-
+00049:0023	z	variable z	00028:0008
+00050:0003	p	variable p	00049:0006
+00051:0009	complex64	type complex64	-
+00052:0002	s	variable s	00051:0002
+00053:0008	any	type any	-
+00053:0014	z	variable z	00028:0008
+00054:0011	i	variable i	00053:0006
+00054:0014	complex128	type complex128	-
+00055:0006	ok	variable ok	00054:0005
+00056:0002	println	builtin println	-
+00056:0010	unsafe	package unsafe	00003:0008
+00056:0017	Sizeof	builtin Sizeof	-
+00056:0024	z	variable z	00028:0008
+00056:0028	unsafe	package unsafe	00003:0008
+00056:0035	Alignof	builtin Alignof	-
+00056:0043	w	variable w	00028:0022
+00057:0009	z	variable z	00028:0008
+00057:0012	w	variable w	00028:0022
+00060:0011	Cx	type Cx	00005:0006
+00060:0015	complex128	type complex128	-
+00060:0035	complex128	type complex128	-
+00060:0046	w	variable w	00060:0009
+00062:0017	complex64	type complex64	-
+00062:0017	complex64	type complex64	-
+00062:0030	complex128	type complex128	-
+00062:0030	complex128	type complex128	-
+00062:0047	T	type T	00062:0014
+00062:0047	T	type T	00062:0014
+00062:0050	T	type T	00062:0014
+00062:0050	T	type T	00062:0014
+00062:0061	x	variable x	00062:0042
+00062:0061	x	variable x	00062:0042
+00062:0063	y	variable y	00062:0045
+00062:0063	y	variable y	00062:0045
+00062:0067	x	variable x	00062:0042
+00062:0067	x	variable x	00062:0042
+00062:0069	y	variable y	00062:0045
+00062:0069	y	variable y	00062:0045
+00062:0073	x	variable x	00062:0042
+00062:0073	x	variable x	00062:0042
+00064:0009	generic	function generic	00062:0006
+00065:0009	generic	function generic	00062:0006
+00065:0017	complex64	type complex64	-
+selections
+routes
+slicelits
+00051:0007	[]complex64{…}	[2]complex64
+implicits
+captures
+instances
+00064:0009	generic	func(x complex128, y complex128) complex128	complex128
+00065:0009	generic	func(x complex64, y complex64) complex64	complex64
+generics
+generic	func	T
+generic	instance	complex128	func(x complex128, y complex128) complex128
+generic	instance	complex64	func(x complex64, y complex64) complex64
+initorder
+00012:0017	complex(1, 2)	a
+00013:0017	2 + 3i	b
+00014:0017	1	c
+00015:0017	0x1p-2i	d
+00016:0017	[2]complex64{…}	e
+00017:0017	map[complex128]string{…}	m
+00018:0017	map[Point]int{…}	n
+00064:0009	generic(1i, 2)	_
+00065:0009	generic(complex64(1), 2)	_
+---
+exit 0

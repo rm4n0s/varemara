@@ -131,6 +131,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-5.5-mem.vare:11:7: undefined: mem

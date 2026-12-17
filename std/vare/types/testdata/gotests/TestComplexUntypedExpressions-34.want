@@ -53,6 +53,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00016:0009	unsafe.Pointer(nil)	_
 ---

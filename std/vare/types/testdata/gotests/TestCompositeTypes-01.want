@@ -138,6 +138,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00030:0014	[3]int{…}[1]	result
 ---

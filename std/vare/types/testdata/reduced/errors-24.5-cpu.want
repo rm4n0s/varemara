@@ -57,6 +57,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00017:0012	1	grouped
 00033:0013	simd.AESEnc(simd.U8x16{…}, simd.U8x16{…})	first

@@ -313,6 +313,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/39.1-complex-order.vare:14:6: invalid operation: z < w (operator < not defined on complex128: complex numbers have no order; compare their parts with real and imag)

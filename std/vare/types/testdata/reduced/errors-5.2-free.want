@@ -37,6 +37,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-5.2-free.vare:13:14: undefined: mem

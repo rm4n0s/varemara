@@ -1,0 +1,226 @@
+package a 4 names
+MyErr	type MyErr	a.MyErr = error
+Stack	type Stack	generic type Stack
+broken	function broken	func() cant Broken
+use	function use	func(lent error)
+recorded: 34 defs, 63 uses, 92 types, 7 scopes, 0 initializers
+types
+00003:0041	"broken"	const "broken"	string
+00005:0012	error	type	error
+00007:0014	any	type	any
+00007:0014	any	type	any
+00007:0019	struct{items [dynamic]T}	type	struct{items [dynamic]error}
+00007:0019	struct{items [dynamic]T}	type	struct{items [dynamic]int}
+00007:0033	[dynamic]T	type	[dynamic]error
+00007:0033	[dynamic]T	type	[dynamic]int
+00007:0042	T	type	error
+00007:0042	T	type	int
+00009:0009	*Stack[T]	type	*a.Stack[error]
+00009:0009	*Stack[T]	type	*a.Stack[int]
+00009:0010	Stack	type	generic type Stack
+00009:0010	Stack	type	generic type Stack
+00009:0010	Stack[T]	type	a.Stack[error]
+00009:0010	Stack[T]	type	a.Stack[int]
+00009:0016	T	type	error
+00009:0016	T	type	int
+00009:0032	T	type	error
+00009:0032	T	type	int
+00009:0037	s	var	*a.Stack[error]
+00009:0037	s	var	*a.Stack[int]
+00009:0037	s.items	var	[dynamic]error
+00009:0037	s.items	var	[dynamic]int
+00009:0047	append	builtin	invalid type
+00009:0047	append	builtin	invalid type
+00009:0047	append(s.items, pushed)	value	[dynamic]error
+00009:0047	append(s.items, pushed)	value	[dynamic]int
+00009:0054	s	var	*a.Stack[error]
+00009:0054	s	var	*a.Stack[int]
+00009:0054	s.items	var	[dynamic]error
+00009:0054	s.items	var	[dynamic]int
+00009:0063	pushed	var	error
+00009:0063	pushed	var	int
+00011:0009	*Stack[T]	type	*a.Stack[error]
+00011:0009	*Stack[T]	type	*a.Stack[int]
+00011:0010	Stack	type	generic type Stack
+00011:0010	Stack	type	generic type Stack
+00011:0010	Stack[T]	type	a.Stack[error]
+00011:0010	Stack[T]	type	a.Stack[int]
+00011:0016	T	type	error
+00011:0016	T	type	int
+00011:0026	T	type	error
+00011:0026	T	type	int
+00012:0012	s	var	*a.Stack[error]
+00012:0012	s	var	*a.Stack[int]
+00012:0012	s.items	var	[dynamic]error
+00012:0012	s.items	var	[dynamic]int
+00012:0012	s.items[0]	var	error
+00012:0012	s.items[0]	var	int
+00012:0020	0	const 0	int
+00012:0020	0	const 0	int
+00013:0009	popped	var	error
+00013:0009	popped	var	int
+00016:0015	error	type	error
+00017:0011	broken	value	func() cant Broken
+00017:0011	broken()	value	error
+00018:0015	error	type	error
+00019:0011	lent	var	error
+00019:0011	lent.Clone	builtin	error
+00019:0011	lent.Clone()	value	error
+00020:0008	Stack	type	generic type Stack
+00020:0008	Stack[error]	type	a.Stack[error]
+00020:0014	error	type	error
+00021:0002	s	var	a.Stack[error]
+00021:0002	s.Push	value	func(pushed error)
+00021:0002	s.Push(local)	void	()
+00021:0009	local	var	error
+00022:0017	s	var	a.Stack[error]
+00022:0017	s.Pop	value	func() error
+00022:0017	s.Pop()	value	error
+00023:0012	error	type	error
+00023:0020	s	var	a.Stack[error]
+00023:0020	s.Pop	value	func() error
+00023:0020	s.Pop()	value	error
+00024:0012	MyErr	type	a.MyErr
+00025:0011	Stack	type	generic type Stack
+00025:0011	Stack[int]	type	a.Stack[int]
+00025:0017	int	type	int
+00026:0002	ints	var	a.Stack[int]
+00026:0002	ints.Push	value	func(pushed int)
+00026:0002	ints.Push(1)	void	()
+00026:0012	1	const 1	int
+00027:0007	ints	var	a.Stack[int]
+00027:0007	ints.Pop	value	func() int
+00027:0007	ints.Pop()	value	int
+00028:0021	declared	var	error
+00028:0031	clone	var	error
+00028:0038	fromGeneric	var	error
+00028:0051	taken	var	error
+00028:0058	named	var	a.MyErr
+00028:0065	n	var	int
+defs
+00001:0009	a	-
+00003:0006	broken	function broken	func() cant Broken
+00003:0020	Broken	tag Broken	tag
+00005:0006	MyErr	type MyErr	a.MyErr
+00007:0006	Stack	type Stack	generic type Stack
+00007:0027	items	field items	[dynamic]error
+00007:0027	items	field items	[dynamic]int
+00009:0007	s	variable s	*a.Stack[error]
+00009:0007	s	variable s	*a.Stack[int]
+00009:0020	Push	function Push	invalid type
+00009:0025	pushed	variable pushed	error
+00009:0025	pushed	variable pushed	int
+00011:0007	s	variable s	*a.Stack[error]
+00011:0007	s	variable s	*a.Stack[int]
+00011:0020	Pop	function Pop	invalid type
+00012:0002	popped	variable popped	error
+00012:0002	popped	variable popped	int
+00016:0006	use	function use	func(lent error)
+00016:0010	lent	variable lent	error
+00017:0002	local	variable local	error
+00018:0006	declared	variable declared	error
+00019:0002	clone	variable clone	error
+00020:0006	s	variable s	a.Stack[error]
+00022:0002	fromGeneric	variable fromGeneric	error
+00023:0006	taken	variable taken	error
+00024:0006	named	variable named	a.MyErr
+00025:0006	ints	variable ints	a.Stack[int]
+00027:0002	n	variable n	int
+00028:0002	_	-
+00028:0005	_	-
+00028:0008	_	-
+00028:0011	_	-
+00028:0014	_	-
+00028:0017	_	-
+uses
+00003:0034	Broken	tag Broken	00003:0020
+00005:0012	error	type error	-
+00007:0014	any	type any	-
+00007:0014	any	type any	-
+00007:0042	T	type T	00007:0012
+00007:0042	T	type T	00007:0012
+00009:0010	Stack	type Stack	00007:0006
+00009:0010	Stack	type Stack	00007:0006
+00009:0016	T	type T	00009:0016
+00009:0016	T	type T	00009:0016
+00009:0032	T	type T	00009:0016
+00009:0032	T	type T	00009:0016
+00009:0037	s	variable s	00009:0007
+00009:0037	s	variable s	00009:0007
+00009:0039	items	field items	00007:0027
+00009:0039	items	field items	00007:0027
+00009:0047	append	builtin append	-
+00009:0047	append	builtin append	-
+00009:0054	s	variable s	00009:0007
+00009:0054	s	variable s	00009:0007
+00009:0056	items	field items	00007:0027
+00009:0056	items	field items	00007:0027
+00009:0063	pushed	variable pushed	00009:0025
+00009:0063	pushed	variable pushed	00009:0025
+00011:0010	Stack	type Stack	00007:0006
+00011:0010	Stack	type Stack	00007:0006
+00011:0016	T	type T	00011:0016
+00011:0016	T	type T	00011:0016
+00011:0026	T	type T	00011:0016
+00011:0026	T	type T	00011:0016
+00012:0012	s	variable s	00011:0007
+00012:0012	s	variable s	00011:0007
+00012:0014	items	field items	00007:0027
+00012:0014	items	field items	00007:0027
+00013:0009	popped	variable popped	00012:0002
+00013:0009	popped	variable popped	00012:0002
+00016:0015	error	type error	-
+00017:0011	broken	function broken	00003:0006
+00018:0015	error	type error	-
+00019:0011	lent	variable lent	00016:0010
+00020:0008	Stack	type Stack	00007:0006
+00020:0014	error	type error	-
+00021:0002	s	variable s	00020:0006
+00021:0004	Push	function Push	00009:0020
+00021:0009	local	variable local	00017:0002
+00022:0017	s	variable s	00020:0006
+00022:0019	Pop	function Pop	00011:0020
+00023:0012	error	type error	-
+00023:0020	s	variable s	00020:0006
+00023:0022	Pop	function Pop	00011:0020
+00024:0012	MyErr	type MyErr	00005:0006
+00025:0011	Stack	type Stack	00007:0006
+00025:0017	int	type int	-
+00026:0002	ints	variable ints	00025:0006
+00026:0007	Push	function Push	00009:0020
+00027:0007	ints	variable ints	00025:0006
+00027:0012	Pop	function Pop	00011:0020
+00028:0021	declared	variable declared	00018:0006
+00028:0031	clone	variable clone	00019:0002
+00028:0038	fromGeneric	variable fromGeneric	00022:0002
+00028:0051	taken	variable taken	00023:0006
+00028:0058	named	variable named	00024:0006
+00028:0065	n	variable n	00027:0002
+selections
+00009:0037	s.items	field	items	*a.Stack[error]	0	[0]	true	-
+00009:0037	s.items	field	items	*a.Stack[int]	0	[0]	true	-
+00009:0054	s.items	field	items	*a.Stack[error]	0	[0]	true	-
+00009:0054	s.items	field	items	*a.Stack[int]	0	[0]	true	-
+00012:0012	s.items	field	items	*a.Stack[error]	0	[0]	true	-
+00012:0012	s.items	field	items	*a.Stack[int]	0	[0]	true	-
+00021:0002	s.Push	method	Push	a.Stack[error]	0	[]	false	a.Stack[error]
+00022:0017	s.Pop	method	Pop	a.Stack[error]	0	[]	false	a.Stack[error]
+00023:0020	s.Pop	method	Pop	a.Stack[error]	0	[]	false	a.Stack[error]
+00026:0002	ints.Push	method	Push	a.Stack[int]	0	[]	false	a.Stack[int]
+00027:0007	ints.Pop	method	Pop	a.Stack[int]	0	[]	false	a.Stack[int]
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Stack	type
+Stack	instance	a.Stack[error]	struct{items [dynamic]error}
+Stack	method	Push	func(pushed error)
+Stack	method	Pop	func() error
+Stack	instance	a.Stack[int]	struct{items [dynamic]int}
+Stack	method	Push	func(pushed int)
+Stack	method	Pop	func() int
+initorder
+---
+exit 0

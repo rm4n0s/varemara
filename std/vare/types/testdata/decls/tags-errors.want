@@ -309,6 +309,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00023:0010	broken.Dead	_
 00024:0010	broken.Gone	_

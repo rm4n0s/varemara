@@ -80,6 +80,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-4.3-assertions.vare:40:1: missing return

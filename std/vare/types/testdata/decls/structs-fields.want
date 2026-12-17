@@ -167,6 +167,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00033:0006	p.Z	_
 00034:0006	pp.Z	_

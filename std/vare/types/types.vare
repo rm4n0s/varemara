@@ -160,7 +160,7 @@ type Named struct {
 	methods    []*Func
 	valid      typeValidity
 	inst       *TypeInstance // for an instance of a generic type: its type arguments
-	lazy       func()        // for an instance: makes its methods, at the first call of allMethods
+	lazy       lazyMethods   // for an instance: makes its methods, at the first call of allMethods
 }
 
 // allMethods returns the methods of t. An instance of a generic type gets
@@ -168,9 +168,15 @@ type Named struct {
 func (t *Named) allMethods() []*Func {
 	if f := t.lazy; f != nil {
 		t.lazy = nil
-		f()
+		f.makeMethods(t)
 	}
 	return t.methods
+}
+
+// A lazyMethods makes the methods of an instance of a generic type. (Go keeps a closure in
+// the type; a closure of Varemara is valid while its function runs, SPEC §5.2.)
+type lazyMethods interface {
+	makeMethods(t *Named)
 }
 
 // A typeValidity says whether a named type was found to contain itself.

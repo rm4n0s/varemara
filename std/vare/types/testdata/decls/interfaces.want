@@ -89,6 +89,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/interfaces.vare:6:2: duplicate method M

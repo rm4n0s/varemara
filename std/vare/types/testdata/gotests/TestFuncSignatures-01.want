@@ -148,6 +148,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestFuncSignatures-01.vare:24:6: missing function body (a function without a body needs //vare:extern)

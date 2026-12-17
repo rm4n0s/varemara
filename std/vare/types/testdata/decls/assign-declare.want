@@ -51,6 +51,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00016:0010	"x"	_
 00017:0010	1	_

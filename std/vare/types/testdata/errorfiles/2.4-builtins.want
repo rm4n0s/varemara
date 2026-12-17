@@ -452,6 +452,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/2.4-builtins.vare:13:8: len(arr()) (value of type int) is not constant

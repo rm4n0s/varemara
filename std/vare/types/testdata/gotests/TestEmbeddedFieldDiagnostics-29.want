@@ -1,0 +1,51 @@
+package p 7 names
+A	type A	p.A = struct{x int; a int}
+B	type B	p.B = struct{x int; b int}
+Box	type Box	generic type Box
+I	type I	p.I = interface{M()}
+Ptr	type Ptr	p.Ptr = *p.A
+T	type T	p.T = struct{p.I}
+Wrap	type Wrap	generic type Wrap
+recorded: 13 defs, 4 uses, 10 types, 2 scopes, 0 initializers
+types
+00003:0008	struct{x, a int}	type	struct{x int; a int}
+00003:0021	int	type	int
+00004:0008	struct{x, b int}	type	struct{x int; b int}
+00004:0021	int	type	int
+00005:0008	interface{M()}	type	interface{M()}
+00005:0020	func()	type	func()
+00006:0010	*A	type	*p.A
+00006:0011	A	type	p.A
+00010:0008	struct{I}	type	struct{p.I}
+00010:0016	I	type	p.I
+defs
+00001:0009	p	-
+00003:0006	A	type A	p.A
+00003:0016	x	field x	int
+00003:0019	a	field a	int
+00004:0006	B	type B	p.B
+00004:0016	x	field x	int
+00004:0019	b	field b	int
+00005:0006	I	type I	p.I
+00005:0019	M	function M	func()
+00006:0006	Ptr	type Ptr	p.Ptr
+00007:0006	Box	type Box	generic type Box
+00008:0006	Wrap	type Wrap	generic type Wrap
+00010:0006	T	type T	p.T
+uses
+00003:0021	int	type int	-
+00004:0021	int	type int	-
+00006:0011	A	type A	00003:0006
+00010:0016	I	type I	00005:0006
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Box	type
+Wrap	type
+initorder
+---
+exit 0

@@ -811,6 +811,8 @@ captures
 00134:0008	
 00182:0008	
 00183:0008	
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/39.1-complex-builtins.vare:16:14: not enough arguments for complex (expected 2, found 0)

@@ -573,6 +573,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/4.6-strings.vare:13:8: cannot add strings at run time (use strings.Concat)

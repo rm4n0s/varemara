@@ -94,7 +94,7 @@ func (c checked) golden() string {
 	}
 	info := c.res.Info
 	out.WriteString(fmt.Sprintf("recorded: %d defs, %d uses, %d types, %d scopes, %d initializers\n", len(info.Defs), len(info.Uses), len(info.Types), len(info.Scopes), len(info.InitOrder)))
-	writeRecorded(&out, c.set, info)
+	writeRecorded(&out, c.set, c.res.Pkg, info)
 	out.WriteString("---\n")
 	out.WriteString(c.messages())
 	if c.diags.Len() == 0 {
@@ -108,7 +108,7 @@ func (c checked) golden() string {
 // writeRecorded writes what the checker recorded, one line for each entry, sorted: the type and
 // the value of every expression, the objects that every name declares and the declaration that
 // every use refers to (the same text as the Go test of tools/internal/dump and internal/frontcompat).
-func writeRecorded(out *strings.Builder, set *scanner.Set, info *Info) {
+func writeRecorded(out *strings.Builder, set *scanner.Set, pkg *Package, info *Info) {
 	at := func(p scanner.Pos) string {
 		q := set.Position(p)
 		return fmt.Sprintf("%05d:%04d", q.Line, q.Col)
@@ -238,6 +238,51 @@ func writeRecorded(out *strings.Builder, set *scanner.Set, info *Info) {
 	for _, l := range lines {
 		out.WriteString(l)
 		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for id, inst := range info.Instances {
+		var targs []string
+		for _, t := range inst.Instance().TypeArgs {
+			targs = appendTo(targs, context.temp, typeText(t))
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s\t%s", at(id.Pos()), id.Name, typeText(inst.Signature()), strings.Join(targs, ", ", context.temp)))
+	}
+	sort.Strings(lines)
+	out.WriteString("instances\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	// The generic functions and types of the package with each instance, in the order of the
+	// first use.
+	out.WriteString("generics\n")
+	for _, name := range pkg.Scope().Names(context.temp) {
+		switch obj := pkg.Scope().Lookup(name).(type) {
+		case *Func:
+			if !obj.IsGeneric() {
+				continue
+			}
+			out.WriteString(fmt.Sprintf("%s\tfunc\t%s\n", name, strings.Join(obj.TypeParams(), ", ", context.temp)))
+			for _, inst := range obj.Instances() {
+				var targs []string
+				for _, t := range inst.Instance().TypeArgs {
+					targs = appendTo(targs, context.temp, typeText(t))
+				}
+				out.WriteString(fmt.Sprintf("%s\tinstance\t%s\t%s\n", name, strings.Join(targs, ", ", context.temp), typeText(inst.Signature())))
+			}
+		case *TypeName:
+			if !obj.IsGeneric() {
+				continue
+			}
+			out.WriteString(fmt.Sprintf("%s\ttype\n", name))
+			for _, named := range obj.Instances() {
+				out.WriteString(fmt.Sprintf("%s\tinstance\t%s\t%s\n", name, typeText(named), typeText(named.Underlying())))
+				for i := 0; i < named.NumMethods(); i++ {
+					m := named.Method(i)
+					out.WriteString(fmt.Sprintf("%s\tmethod\t%s\t%s\n", name, m.Name(), typeText(m.Signature())))
+				}
+			}
+		}
 	}
 	// The order in which the variables start is a result of the check: not sorted.
 	out.WriteString("initorder\n")
@@ -2125,6 +2170,11 @@ func checkWork(t *testing.T) {
 		{"testdata/decls/interfaces-methods.vare", -1, 10},
 		{"testdata/decls/directives-more.vare", -1, 8},
 		{"testdata/decls/unsafe-more.vare", -1, 8},
+		// Generic functions and types (step 42.7 part B).
+		{"testdata/decls/generics-functions.vare", 0, 0},
+		{"testdata/decls/generics-bad.vare", -1, 10},
+		{"testdata/decls/generics-types.vare", 0, 0},
+		{"testdata/decls/generics-types-bad.vare", -1, 10},
 	} {
 		src, err := os.ReadFile(p.name)
 		if err != nil {

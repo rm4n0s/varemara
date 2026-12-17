@@ -1,0 +1,118 @@
+// Generic types (step 42.7): the type with its type arguments in every place a type can be, the
+// methods of each instance, embedding and the constraints of a type.
+package p
+
+type Number interface{ ~int | ~float64 }
+
+type Word = string
+
+type Any interface{}
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Push(v T)            { s.items[0] = v }
+func (s *Stack[T]) Pop() T              { v := s.items[len(s.items)-1]; return v }
+func (s Stack[T]) Len() int             { return len(s.items) }
+func (s Stack[E]) Top() E               { return s.items[0] }
+func (s Stack[T]) First() T             { return s.items[0] }
+func (s Stack[T]) Same(o Stack[T]) bool { return len(s.items) == len(o.items) }
+func (Stack[T]) Name() string           { return "stack" }
+
+type Pair[K comparable, V any] struct {
+	Key   K
+	Value V
+}
+
+func (p Pair[K, V]) Swap() Pair[V, K] { return Pair[V, K]{p.Value, p.Key} }
+
+type List[T any] struct {
+	head *Node[T]
+}
+
+type Node[T any] struct {
+	value T
+	next  *Node[T]
+}
+
+func (l *List[T]) First() T { return l.head.value }
+
+type Number2[T Number] struct{ n T }
+
+func (n Number2[T]) Double() T { return n.n + n.n }
+
+type Tree[T any] struct {
+	Left, Right *Tree[T]
+	Value       T
+}
+
+type Wrapper struct {
+	Stack[int]
+	Pair[string, bool]
+}
+
+type Embeds[T any] struct {
+	Stack[T]
+	extra T
+}
+
+type Alias = Stack[Word]
+
+type Func[T any] func(T) T
+
+func (f Func[T]) Call(v T) T { return f(v) }
+
+type Chan2[T any] map[string]T
+
+var (
+	a Stack[int]
+	b Stack[int]
+	c Stack[Word]
+	d Stack[string]
+	e Stack[Stack[int]]
+	f Pair[string, int]
+	g Pair[int, string]
+	h Stack[bool]
+	i List[float64]
+	j Number2[float64]
+	k Tree[string]
+	l Wrapper
+	m Embeds[int]
+	n Alias
+	o Func[int]
+	p Chan2[bool]
+)
+
+func use() {
+	a.Push(1)
+	_ = b.First()
+	_ = c.Top()
+	_ = f.Swap()
+	_ = a.Len() + m.Len() + m.Stack.Len()
+	_ = l.Stack.Top()
+	_ = l.Pair.Key
+	_ = j.Double()
+	_ = o.Call(1)
+	_ = i.First()
+	_ = n.Name()
+	var any Any = h
+	_ = any
+	var s Stack[int]
+	s.Push(2)
+	_ = s.Same(a)
+	_ = Stack[int]{}.Len()
+	_ = Stack[int](s).Len()
+	_ = Stack[Word](c)
+	_ = Stack[int].Len
+	_ = (*Stack[int]).Push
+	_ = Pair[string, bool].Swap
+	_ = Pair[string, int]{"a", 1}
+	_ = &Pair[string, int]{Key: "a"}
+	_ = Stack[Pair[string, int]]{}
+	_ = []Stack[int]{}
+	_ = map[string]Stack[int]{}
+	_ = d
+	_ = e
+	_ = g
+	_ = k
+	_ = p
+}

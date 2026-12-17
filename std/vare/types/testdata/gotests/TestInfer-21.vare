@@ -1,0 +1,23 @@
+package a
+
+type Names []string
+type Celsius float64
+type Scores map[string]int
+
+func Two[T any](a, b T) T                           { return a }
+func Map[T, U any](s []T, f func(T) U) []U          { return nil }
+func Index[S ~[]E, E comparable](s S, x E) int      { return 0 }
+func Keys[M ~map[K]V, K comparable, V any](m M) []K { return nil }
+func Rest[T any](first T, rest ...T) T              { return first }
+func Ptr[T any](p *T, f func(T) bool)               {}
+func Arr[T any](a [3]T, d [dynamic]T)               {}
+func Make[To, From any](v From) To                  { var z To; return z }
+func length(s string) int                           { return 0 }
+
+var names Names
+var scores Scores
+var n int
+
+func use() {
+	Rest(1, 2.5, 3)
+}

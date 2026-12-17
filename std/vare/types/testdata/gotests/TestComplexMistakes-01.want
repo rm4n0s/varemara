@@ -102,6 +102,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestComplexMistakes-01.vare:28:12: cannot assign to real(z) (neither addressable nor a map index expression)

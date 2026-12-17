@@ -110,6 +110,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-2.1-funcs.vare:6:11: can only use ... with the last parameter of a function

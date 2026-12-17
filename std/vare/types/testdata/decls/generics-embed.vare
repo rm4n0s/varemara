@@ -1,0 +1,60 @@
+// The type parameters in the places where only a type can stand (step 42.7).
+package p
+
+type Embeds[T any] struct {
+	T
+	x int
+}
+
+type EmbedsPointer[T any] struct {
+	*T
+}
+
+type Holds[T any] struct {
+	a [4]T
+	s []T
+	m map[string]T
+	f func(T) T
+	p *T
+	d [dynamic]T
+}
+
+func Alloc[T any](n int) []T {
+	var s [dynamic]T
+	_ = s
+	var arr [3]T
+	_ = arr
+	return make([]T, n)
+}
+
+func Index[T any](x [3]T, s []T, m map[string]T) T {
+	_ = x[0]
+	_ = s[1:]
+	_ = m["a"]
+	return x[2]
+}
+
+func Conv[T ~int](v T) int { return int(v) }
+
+func Len[T ~string | ~[]byte](v T) int { return len(v) }
+
+func Elem[T any](v T) {
+	_ = v.x
+	_ = v[0]
+	_ = len(v)
+	_ = T(1)
+	var i interface{} = v
+	_ = i.(T)
+}
+
+func uses() {
+	_ = Alloc[int](1)
+	_ = Index([3]int{}, nil, nil)
+	_ = Conv(1)
+	_ = Len("a")
+	Elem(1)
+	var e Embeds[int]
+	_ = e
+	var h Holds[int]
+	_ = h
+}

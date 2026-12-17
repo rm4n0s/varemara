@@ -368,6 +368,8 @@ implicits
 00070:0002	v	p.Reader
 00071:0002	v	int
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/interfaces-methods.vare:40:7: cannot use w (variable of type Wrong) as Reader value in assignment: Wrong does not implement Reader (wrong type for method Read: have func() string, want func() int)

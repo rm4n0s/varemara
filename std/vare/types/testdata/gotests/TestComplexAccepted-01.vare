@@ -1,0 +1,65 @@
+package p
+
+import "unsafe"
+
+type Cx complex128
+
+type Point struct {
+	X, Y complex64
+}
+
+var (
+	a complex128 = complex(1, 2)
+	b            = 2 + 3i
+	c complex64  = 1
+	d            = 0x1p-2i
+	e            = [2]complex64{1i, 2}
+	m            = map[complex128]string{1i: "i", 1: "one"}
+	n            = map[Point]int{{1, 2i}: 1}
+)
+
+const (
+	k1         = 1i * 1i
+	k2 float64 = real(k1)
+	k3         = imag(2 + 3i)
+	k4 int     = 2 + 0i
+)
+
+func g(z complex128, w Cx) (complex128, Cx) {
+	z++
+	z--
+	z += 1
+	z -= 2i
+	z *= z
+	z /= 2
+	z = -z
+	w = w * w / (1 + 1i)
+	var f float64 = real(z)
+	var h float32 = imag(complex64(z))
+	_, _ = f, h
+	if z == 0 || z != w2(w) {
+		return z, w
+	}
+	switch z {
+	case 1i, 2 + 3i:
+	}
+	for range 3 {
+		z = complex(imag(z), real(z))
+	}
+	var p *complex128 = &z
+	*p = 1
+	s := []complex64{1, 2i}
+	s[0] += 3
+	var i any = z
+	_, ok := i.(complex128)
+	_ = ok
+	println(unsafe.Sizeof(z), unsafe.Alignof(w))
+	return z, w
+}
+
+func w2(w Cx) complex128 { return complex128(w) }
+
+func generic[T ~complex64 | ~complex128](x, y T) T { return x*y + x/y - x }
+
+var _ = generic(1i, 2)
+var _ = generic(complex64(1), 2)

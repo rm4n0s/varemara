@@ -50,6 +50,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-9.6-method-instances.vare:28:9: undefined: Box

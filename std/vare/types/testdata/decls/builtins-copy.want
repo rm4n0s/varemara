@@ -173,6 +173,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00028:0013	copy(s)	_
 00029:0013	copy(s, s, s)	_

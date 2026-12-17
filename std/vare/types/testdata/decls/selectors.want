@@ -363,6 +363,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00058:0006	t.Name	_
 00059:0006	t.Mid.Name	_

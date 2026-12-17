@@ -723,6 +723,8 @@ slicelits
 00091:0027	{…}	[0]p.Point
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/2.4-arrays.vare:12:8: invalid argument: index 3 out of bounds [0:3]

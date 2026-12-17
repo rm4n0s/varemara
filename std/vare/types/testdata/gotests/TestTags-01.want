@@ -1,0 +1,173 @@
+package a 5 names
+Find	function Find	generic function Find
+Repo	type Repo	a.Repo = struct{}
+Stack	type Stack	generic type Stack
+plain	function plain	func()
+use	function use	func(err error) bool
+recorded: 26 defs, 43 uses, 71 types, 11 scopes, 0 initializers
+types
+00003:0011	struct{}	type	struct{}
+00005:0009	*Repo	type	*a.Repo
+00005:0010	Repo	type	a.Repo
+00005:0023	int	type	int
+00006:0005	n	var	int
+00006:0005	n > 0	value	bool
+00006:0009	0	const 0	int
+00007:0015	"e"	const "e"	string
+00009:0015	"i"	const "i"	string
+00012:0013	comparable	type	comparable
+00012:0013	comparable	type	comparable
+00012:0027	T	type	int
+00012:0027	T	type	string
+00013:0015	"m"	const "m"	string
+00013:0015	"m"	const "m"	string
+00016:0014	any	type	any
+00016:0014	any	type	any
+00016:0019	struct{}	type	struct{}
+00016:0019	struct{}	type	struct{}
+00018:0009	Stack	type	generic type Stack
+00018:0009	Stack	type	generic type Stack
+00018:0009	Stack[T]	type	a.Stack[bool]
+00018:0009	Stack[T]	type	a.Stack[int]
+00018:0015	T	type	bool
+00018:0015	T	type	int
+00018:0049	"e"	const "e"	string
+00018:0049	"e"	const "e"	string
+00022:0014	error	type	error
+00022:0021	bool	type	bool
+00023:0006	Find	value	func(x int) cant Missing
+00023:0006	Find(1)	value	error
+00023:0011	1	const 1	int
+00024:0006	Find	value	func(x string) cant Missing
+00024:0006	Find("s")	value	error
+00024:0011	"s"	const "s"	string
+00025:0006	Stack	type	generic type Stack
+00025:0006	Stack[int]	type	a.Stack[int]
+00025:0006	Stack[int]{…}	value	a.Stack[int]
+00025:0006	Stack[int]{…}.Pop	value	func() cant Empty
+00025:0006	Stack[int]{…}.Pop()	value	error
+00025:0012	int	type	int
+00026:0006	Stack	type	generic type Stack
+00026:0006	Stack[bool]	type	a.Stack[bool]
+00026:0006	Stack[bool]{…}	value	a.Stack[bool]
+00026:0006	Stack[bool]{…}.Pop	value	func() cant Empty
+00026:0006	Stack[bool]{…}.Pop()	value	error
+00026:0012	bool	type	bool
+00027:0009	(func() cant Inner literal)	value	func() cant Inner
+00027:0009	func() cant Inner	type	func() cant Inner
+00027:0040	"i"	const "i"	string
+00028:0006	lit	var	func() cant Inner
+00028:0006	lit()	value	error
+00029:0009	err	var	error
+00029:0009	err.Tag	value	tag
+00029:0009	err.Tag == Repo.Save.Exists	value	bool
+00029:0009	err.Tag == Repo.Save.Exists || err.Tag == Find.Missing	value	bool
+00029:0009	err.Tag == Repo.Save.Exists || err.Tag == Find.Missing || err.Tag == Stack.Pop.Empty	value	bool
+00029:0009	err.Tag == Repo.Save.Exists || err.Tag == Find.Missing || err.Tag == Stack.Pop.Empty || err.Tag == Repo.Save.Invalid	value	bool
+00029:0020	Repo.Save.Exists	value	tag
+00029:0040	err	var	error
+00029:0040	err.Tag	value	tag
+00029:0040	err.Tag == Find.Missing	value	bool
+00029:0051	Find.Missing	value	tag
+00029:0067	err	var	error
+00029:0067	err.Tag	value	tag
+00029:0067	err.Tag == Stack.Pop.Empty	value	bool
+00029:0078	Stack.Pop.Empty	value	tag
+00029:0097	err	var	error
+00029:0097	err.Tag	value	tag
+00029:0097	err.Tag == Repo.Save.Invalid	value	bool
+00029:0108	Repo.Save.Invalid	value	tag
+defs
+00001:0009	a	-
+00003:0006	Repo	type Repo	a.Repo
+00005:0007	r	variable r	*a.Repo
+00005:0016	Save	function Save	func(n int) cant Exists, Invalid
+00005:0021	n	variable n	int
+00005:0033	Exists	tag Exists	tag
+00005:0041	Invalid	tag Invalid	tag
+00012:0006	Find	function Find	generic function Find
+00012:0025	x	variable x	int
+00012:0025	x	variable x	string
+00012:0035	Missing	tag Missing	tag
+00016:0006	Stack	type Stack	generic type Stack
+00018:0007	s	variable s	a.Stack[bool]
+00018:0007	s	variable s	a.Stack[int]
+00018:0019	Pop	function Pop	invalid type
+00018:0030	Empty	tag Empty	tag
+00020:0006	plain	function plain	func()
+00022:0006	use	function use	func(err error) bool
+00022:0010	err	variable err	error
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	lit	variable lit	func() cant Inner
+00027:0021	Inner	tag Inner	tag
+00028:0002	_	-
+uses
+00005:0010	Repo	type Repo	00003:0006
+00005:0023	int	type int	-
+00006:0005	n	variable n	00005:0021
+00007:0008	Exists	tag Exists	00005:0033
+00009:0007	Invalid	tag Invalid	00005:0041
+00012:0013	comparable	type comparable	-
+00012:0013	comparable	type comparable	-
+00012:0027	T	type T	00012:0011
+00012:0027	T	type T	00012:0011
+00013:0007	Missing	tag Missing	00012:0035
+00013:0007	Missing	tag Missing	00012:0035
+00016:0014	any	type any	-
+00016:0014	any	type any	-
+00018:0009	Stack	type Stack	00016:0006
+00018:0009	Stack	type Stack	00016:0006
+00018:0015	T	type T	00018:0015
+00018:0015	T	type T	00018:0015
+00018:0043	Empty	tag Empty	00018:0030
+00018:0043	Empty	tag Empty	00018:0030
+00022:0014	error	type error	-
+00022:0021	bool	type bool	-
+00023:0006	Find	function Find	00012:0006
+00024:0006	Find	function Find	00012:0006
+00025:0006	Stack	type Stack	00016:0006
+00025:0012	int	type int	-
+00025:0019	Pop	function Pop	00018:0019
+00026:0006	Stack	type Stack	00016:0006
+00026:0012	bool	type bool	-
+00026:0020	Pop	function Pop	00018:0019
+00027:0034	Inner	tag Inner	00027:0021
+00028:0006	lit	variable lit	00027:0002
+00029:0009	err	variable err	00022:0010
+00029:0020	Repo	type Repo	00003:0006
+00029:0030	Exists	tag Exists	00005:0033
+00029:0040	err	variable err	00022:0010
+00029:0051	Find	function Find	00012:0006
+00029:0056	Missing	tag Missing	00012:0035
+00029:0067	err	variable err	00022:0010
+00029:0078	Stack	type Stack	00016:0006
+00029:0088	Empty	tag Empty	00018:0030
+00029:0097	err	variable err	00022:0010
+00029:0108	Repo	type Repo	00003:0006
+00029:0118	Invalid	tag Invalid	00005:0041
+selections
+00025:0006	Stack[int]{…}.Pop	method	Pop	a.Stack[int]	0	[]	false	a.Stack[int]
+00026:0006	Stack[bool]{…}.Pop	method	Pop	a.Stack[bool]	0	[]	false	a.Stack[bool]
+routes
+slicelits
+implicits
+captures
+00027:0009	
+instances
+00023:0006	Find	func(x int) cant Missing	int
+00024:0006	Find	func(x string) cant Missing	string
+generics
+Find	func	T
+Find	instance	int	func(x int) cant Missing
+Find	instance	string	func(x string) cant Missing
+Stack	type
+Stack	instance	a.Stack[int]	struct{}
+Stack	method	Pop	func() cant Empty
+Stack	instance	a.Stack[bool]	struct{}
+Stack	method	Pop	func() cant Empty
+initorder
+---
+exit 0

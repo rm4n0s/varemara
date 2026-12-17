@@ -59,14 +59,14 @@ func goCheckDump(dir string, names ...string) (string, bool) {
 	}
 	info := res.Info
 	fmt.Fprintf(&out, "recorded: %d defs, %d uses, %d types, %d scopes, %d initializers\n", len(info.Defs), len(info.Uses), len(info.Types), len(info.Scopes), len(info.InitOrder))
-	writeRecorded(&out, set, info)
+	writeRecorded(&out, set, res.Pkg, info)
 	return out.String(), true
 }
 
 // writeRecorded writes what the checker recorded, one line for each entry, sorted: the type
 // and the value of every expression, the objects that every name declares and the declaration
 // that every use refers to (the same text as "dump check" and the tests of vare/types make).
-func writeRecorded(out *strings.Builder, set *source.Set, info *types.Info) {
+func writeRecorded(out *strings.Builder, set *source.Set, pkg *types.Package, info *types.Info) {
 	at := func(p source.Pos) string {
 		q := set.Position(p)
 		return fmt.Sprintf("%05d:%04d", q.Line, q.Col)
@@ -188,6 +188,50 @@ func writeRecorded(out *strings.Builder, set *source.Set, info *types.Info) {
 	out.WriteString("captures\n")
 	for _, l := range lines {
 		out.WriteString(l + "\n")
+	}
+	lines = lines[:0]
+	for id, inst := range info.Instances {
+		var targs []string
+		for _, t := range inst.Instance().TypeArgs {
+			targs = append(targs, typeText(t))
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s\t%s", at(id.Pos()), id.Name, typeText(inst.Signature()), strings.Join(targs, ", ")))
+	}
+	sort.Strings(lines)
+	out.WriteString("instances\n")
+	for _, l := range lines {
+		out.WriteString(l + "\n")
+	}
+	// The generic functions and types of the package with each instance, in the order of the
+	// first use.
+	out.WriteString("generics\n")
+	for _, name := range pkg.Scope().Names() {
+		switch obj := pkg.Scope().Lookup(name).(type) {
+		case *types.Func:
+			if !obj.IsGeneric() {
+				continue
+			}
+			fmt.Fprintf(out, "%s\tfunc\t%s\n", name, strings.Join(obj.TypeParams(), ", "))
+			for _, inst := range obj.Instances() {
+				var targs []string
+				for _, t := range inst.Instance().TypeArgs {
+					targs = append(targs, typeText(t))
+				}
+				fmt.Fprintf(out, "%s\tinstance\t%s\t%s\n", name, strings.Join(targs, ", "), typeText(inst.Signature()))
+			}
+		case *types.TypeName:
+			if !obj.IsGeneric() {
+				continue
+			}
+			fmt.Fprintf(out, "%s\ttype\n", name)
+			for _, named := range obj.Instances() {
+				fmt.Fprintf(out, "%s\tinstance\t%s\t%s\n", name, typeText(named), typeText(named.Underlying()))
+				for i := 0; i < named.NumMethods(); i++ {
+					m := named.Method(i)
+					fmt.Fprintf(out, "%s\tmethod\t%s\t%s\n", name, m.Name(), typeText(m.Signature()))
+				}
+			}
+		}
 	}
 	// The order in which the variables start is a result of the check: not sorted.
 	out.WriteString("initorder\n")

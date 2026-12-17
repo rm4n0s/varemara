@@ -59,6 +59,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-37.2-init.vare:17:7: U(0).init undefined (type U has no field or method init)

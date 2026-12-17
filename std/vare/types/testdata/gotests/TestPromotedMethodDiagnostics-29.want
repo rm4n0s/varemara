@@ -97,6 +97,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 exit 0

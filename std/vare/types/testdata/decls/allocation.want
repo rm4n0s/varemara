@@ -438,6 +438,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00022:0028	new(int)	_
 00023:0028	new(Point)	_

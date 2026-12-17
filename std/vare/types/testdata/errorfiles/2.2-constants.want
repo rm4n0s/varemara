@@ -261,6 +261,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00050:0009	iota	w
 ---

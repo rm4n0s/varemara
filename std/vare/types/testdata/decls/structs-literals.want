@@ -217,6 +217,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00029:0006	Point{…}	_
 00030:0006	Point{…}	_

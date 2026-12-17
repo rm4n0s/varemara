@@ -1364,6 +1364,8 @@ slicelits
 00229:0043	[]int{…}	[2]int
 implicits
 captures
+instances
+generics
 initorder
 00027:0012	Point{…}	unit
 00028:0012	Point{…}	keyed

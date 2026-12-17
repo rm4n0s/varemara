@@ -1,0 +1,4 @@
+package p
+
+type C float64
+type N interface{ ~int | ~C }

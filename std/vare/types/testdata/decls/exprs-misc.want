@@ -389,6 +389,8 @@ slicelits
 00040:0012	[]undefinedT{…}	[2]invalid type
 implicits
 captures
+instances
+generics
 initorder
 00022:0017	len(arr)	s1
 00023:0017	cap(list)	s2

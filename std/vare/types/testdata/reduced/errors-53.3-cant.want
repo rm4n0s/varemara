@@ -72,6 +72,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-53.3-cant.vare:25:6: undefined: count

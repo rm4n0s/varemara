@@ -18,6 +18,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestDeclarationMistakes-20.vare:4:16: a redeclared in the results of this function

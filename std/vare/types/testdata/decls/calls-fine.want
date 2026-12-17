@@ -163,6 +163,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00020:0009	fn(1)	ok
 00021:0009	two()	a b

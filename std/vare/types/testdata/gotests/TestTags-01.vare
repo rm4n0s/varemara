@@ -1,0 +1,30 @@
+package a
+
+type Repo struct{}
+
+func (r *Repo) Save(n int) cant Exists, Invalid {
+	if n > 0 {
+		fail Exists("e")
+	}
+	fail Invalid("i")
+}
+
+func Find[T comparable](x T) cant Missing {
+	fail Missing("m")
+}
+
+type Stack[T any] struct{}
+
+func (s Stack[T]) Pop() cant Empty { fail Empty("e") }
+
+func plain() {}
+
+func use(err error) bool {
+	_ = Find(1)
+	_ = Find("s")
+	_ = Stack[int]{}.Pop()
+	_ = Stack[bool]{}.Pop()
+	lit := func() cant Inner { fail Inner("i") }
+	_ = lit()
+	return err.Tag == Repo.Save.Exists || err.Tag == Find.Missing || err.Tag == Stack.Pop.Empty || err.Tag == Repo.Save.Invalid
+}

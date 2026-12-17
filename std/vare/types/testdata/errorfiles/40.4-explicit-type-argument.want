@@ -1,0 +1,111 @@
+package main 4 names
+W	type W	main.W = struct{val string}
+first	function first	generic function first
+main	function main	func()
+same	function same	generic function same
+recorded: 11 defs, 25 uses, 45 types, 4 scopes, 0 initializers
+types
+00005:0008	struct{val string}	type	struct{val string}
+00005:0020	string	type	string
+00009:0014	any	type	any
+00009:0014	any	type	any
+00009:0022	[]T	type	[]any
+00009:0022	[]T	type	[]int
+00009:0024	T	type	any
+00009:0024	T	type	int
+00009:0032	T	type	any
+00009:0032	T	type	int
+00009:0035	T	type	any
+00009:0035	T	type	int
+00009:0046	want	var	any
+00009:0046	want	var	int
+00012:0008	W	type	main.W
+00012:0008	W{…}	value	main.W
+00012:0010	"x"	const "x"	string
+00013:0002	println	builtin	invalid type
+00013:0002	println(same[int](vv, vv))	void	()
+00013:0010	same	value	generic function same
+00013:0015	int	type	int
+00013:0020	vv	var	main.W
+00013:0024	vv	var	main.W
+00014:0002	println	builtin	invalid type
+00014:0002	println(first[int]([]string{…}, 1))	void	()
+00014:0010	first	value	generic function first
+00014:0010	first[int]	value	func(xs []int, want int) int
+00014:0010	first[int]([]string{…}, 1)	value	int
+00014:0016	int	type	int
+00014:0021	[]string	type	[]string
+00014:0021	[]string{…}	value	[]string
+00014:0023	string	type	string
+00014:0030	"a"	const "a"	string
+00014:0036	1	const 1	int
+00015:0002	println	builtin	invalid type
+00015:0002	println(first[any]([]string{…}, 1))	void	()
+00015:0010	first	value	generic function first
+00015:0010	first[any]	value	func(xs []any, want any) any
+00015:0010	first[any]([]string{…}, 1)	value	any
+00015:0016	any	type	any
+00015:0021	[]string	type	[]string
+00015:0021	[]string{…}	value	[]string
+00015:0023	string	type	string
+00015:0030	"a"	const "a"	string
+00015:0036	1	const 1	int
+defs
+00003:0009	main	-
+00005:0006	W	type W	main.W
+00005:0016	val	field val	string
+00007:0006	same	function same	generic function same
+00009:0006	first	function first	generic function first
+00009:0019	xs	variable xs	[]any
+00009:0019	xs	variable xs	[]int
+00009:0027	want	variable want	any
+00009:0027	want	variable want	int
+00011:0006	main	function main	func()
+00012:0002	vv	variable vv	main.W
+uses
+00005:0020	string	type string	-
+00009:0014	any	type any	-
+00009:0014	any	type any	-
+00009:0024	T	type T	00009:0012
+00009:0024	T	type T	00009:0012
+00009:0032	T	type T	00009:0012
+00009:0032	T	type T	00009:0012
+00009:0035	T	type T	00009:0012
+00009:0035	T	type T	00009:0012
+00009:0046	want	variable want	00009:0027
+00009:0046	want	variable want	00009:0027
+00012:0008	W	type W	00005:0006
+00013:0002	println	builtin println	-
+00013:0010	same	function same	00007:0006
+00013:0015	int	type int	-
+00013:0020	vv	variable vv	00012:0002
+00013:0024	vv	variable vv	00012:0002
+00014:0002	println	builtin println	-
+00014:0010	first	function first	00009:0006
+00014:0016	int	type int	-
+00014:0023	string	type string	-
+00015:0002	println	builtin println	-
+00015:0010	first	function first	00009:0006
+00015:0016	any	type any	-
+00015:0023	string	type string	-
+selections
+routes
+slicelits
+00014:0021	[]string{…}	[1]string
+00015:0021	[]string{…}	[1]string
+implicits
+captures
+instances
+00014:0010	first	func(xs []int, want int) int	int
+00015:0010	first	func(xs []any, want any) any	any
+generics
+first	func	T
+first	instance	int	func(xs []int, want int) int
+first	instance	any	func(xs []any, want any) any
+same	func	T, V
+initorder
+---
+../../../testdata/errors/40.4-explicit-type-argument.vare:13:24: type W of vv does not match int, which T of same is already
+../../../testdata/errors/40.4-explicit-type-argument.vare:14:21: cannot use []string{…} (value of type []string) as []int value in argument
+../../../testdata/errors/40.4-explicit-type-argument.vare:15:21: cannot use []string{…} (value of type []string) as []any value in argument
+exit 1

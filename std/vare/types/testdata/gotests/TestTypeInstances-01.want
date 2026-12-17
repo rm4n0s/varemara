@@ -1,0 +1,468 @@
+package a 14 names
+Any	type Any	a.Any = any
+Never	type Never	generic type Never
+Pair	type Pair	generic type Pair
+Stack	type Stack	generic type Stack
+Word	type Word	string
+a	variable a	a.Stack[int]
+b	variable b	a.Stack[int]
+c	variable c	a.Stack[string]
+d	variable d	a.Stack[string]
+e	variable e	a.Stack[a.Stack[int]]
+f	variable f	a.Pair[string, int]
+g	variable g	a.Pair[int, string]
+h	variable h	a.Stack[bool]
+use	function use	func()
+recorded: 56 defs, 134 uses, 205 types, 20 scopes, 0 initializers
+types
+00003:0013	string	type	string
+00005:0010	interface{}	type	any
+00007:0014	any	type	any
+00007:0014	any	type	any
+00007:0014	any	type	any
+00007:0014	any	type	any
+00007:0019	struct{items []T}	type	struct{items []a.Stack[int]}
+00007:0019	struct{items []T}	type	struct{items []bool}
+00007:0019	struct{items []T}	type	struct{items []int}
+00007:0019	struct{items []T}	type	struct{items []string}
+00007:0033	[]T	type	[]a.Stack[int]
+00007:0033	[]T	type	[]bool
+00007:0033	[]T	type	[]int
+00007:0033	[]T	type	[]string
+00007:0035	T	type	a.Stack[int]
+00007:0035	T	type	bool
+00007:0035	T	type	int
+00007:0035	T	type	string
+00009:0009	*Stack[T]	type	*a.Stack[a.Stack[int]]
+00009:0009	*Stack[T]	type	*a.Stack[bool]
+00009:0009	*Stack[T]	type	*a.Stack[int]
+00009:0009	*Stack[T]	type	*a.Stack[string]
+00009:0010	Stack	type	generic type Stack
+00009:0010	Stack	type	generic type Stack
+00009:0010	Stack	type	generic type Stack
+00009:0010	Stack	type	generic type Stack
+00009:0010	Stack[T]	type	a.Stack[a.Stack[int]]
+00009:0010	Stack[T]	type	a.Stack[bool]
+00009:0010	Stack[T]	type	a.Stack[int]
+00009:0010	Stack[T]	type	a.Stack[string]
+00009:0016	T	type	a.Stack[int]
+00009:0016	T	type	bool
+00009:0016	T	type	int
+00009:0016	T	type	string
+00009:0027	T	type	a.Stack[int]
+00009:0027	T	type	bool
+00009:0027	T	type	int
+00009:0027	T	type	string
+00009:0032	s	var	*a.Stack[bool]
+00009:0032	s	var	*a.Stack[int]
+00009:0032	s.items	var	[]bool
+00009:0032	s.items	var	[]int
+00009:0032	s.items[0]	var	bool
+00009:0032	s.items[0]	var	int
+00009:0040	0	const 0	int
+00009:0040	0	const 0	int
+00009:0045	v	var	bool
+00009:0045	v	var	int
+00010:0009	Stack	type	generic type Stack
+00010:0009	Stack	type	generic type Stack
+00010:0009	Stack	type	generic type Stack
+00010:0009	Stack	type	generic type Stack
+00010:0009	Stack[E]	type	a.Stack[a.Stack[int]]
+00010:0009	Stack[E]	type	a.Stack[bool]
+00010:0009	Stack[E]	type	a.Stack[int]
+00010:0009	Stack[E]	type	a.Stack[string]
+00010:0015	E	type	a.Stack[int]
+00010:0015	E	type	bool
+00010:0015	E	type	int
+00010:0015	E	type	string
+00010:0025	E	type	a.Stack[int]
+00010:0025	E	type	bool
+00010:0025	E	type	int
+00010:0025	E	type	string
+00010:0039	s	var	a.Stack[bool]
+00010:0039	s	var	a.Stack[string]
+00010:0039	s.items	var	[]bool
+00010:0039	s.items	var	[]string
+00010:0039	s.items[0]	var	bool
+00010:0039	s.items[0]	var	string
+00010:0047	0	const 0	int
+00010:0047	0	const 0	int
+00011:0009	Stack	type	generic type Stack
+00011:0009	Stack	type	generic type Stack
+00011:0009	Stack	type	generic type Stack
+00011:0009	Stack	type	generic type Stack
+00011:0009	Stack[T]	type	a.Stack[a.Stack[int]]
+00011:0009	Stack[T]	type	a.Stack[bool]
+00011:0009	Stack[T]	type	a.Stack[int]
+00011:0009	Stack[T]	type	a.Stack[string]
+00011:0015	T	type	a.Stack[int]
+00011:0015	T	type	bool
+00011:0015	T	type	int
+00011:0015	T	type	string
+00011:0025	T	type	a.Stack[int]
+00011:0025	T	type	bool
+00011:0025	T	type	int
+00011:0025	T	type	string
+00011:0039	s	var	a.Stack[bool]
+00011:0039	s	var	a.Stack[int]
+00011:0039	s.items	var	[]bool
+00011:0039	s.items	var	[]int
+00011:0039	s.items[0]	var	bool
+00011:0039	s.items[0]	var	int
+00011:0039	s.items[0] + s.items[1]	value	int
+00011:0047	0	const 0	int
+00011:0047	0	const 0	int
+00011:0052	s	var	a.Stack[bool]
+00011:0052	s	var	a.Stack[int]
+00011:0052	s.items	var	[]bool
+00011:0052	s.items	var	[]int
+00011:0052	s.items[1]	var	bool
+00011:0052	s.items[1]	var	int
+00011:0060	1	const 1	int
+00011:0060	1	const 1	int
+00012:0009	Stack	type	generic type Stack
+00012:0009	Stack	type	generic type Stack
+00012:0009	Stack	type	generic type Stack
+00012:0009	Stack	type	generic type Stack
+00012:0009	Stack[T]	type	a.Stack[a.Stack[int]]
+00012:0009	Stack[T]	type	a.Stack[bool]
+00012:0009	Stack[T]	type	a.Stack[int]
+00012:0009	Stack[T]	type	a.Stack[string]
+00012:0015	T	type	a.Stack[int]
+00012:0015	T	type	bool
+00012:0015	T	type	int
+00012:0015	T	type	string
+00012:0026	T	type	a.Stack[int]
+00012:0026	T	type	bool
+00012:0026	T	type	int
+00012:0026	T	type	string
+00012:0039	s	var	a.Stack[bool]
+00012:0039	s.items	var	[]bool
+00012:0039	s.items[0]	var	bool
+00012:0047	0	const 0	int
+00012:0052	2	const 2	untyped int
+00014:0013	comparable	type	comparable
+00014:0013	comparable	type	comparable
+00014:0027	any	type	any
+00014:0027	any	type	any
+00014:0032	struct{Key K; Value V}	type	struct{Key int; Value string}
+00014:0032	struct{Key K; Value V}	type	struct{Key string; Value int}
+00015:0008	K	type	int
+00015:0008	K	type	string
+00016:0008	V	type	int
+00016:0008	V	type	string
+00019:0009	Pair	type	generic type Pair
+00019:0009	Pair	type	generic type Pair
+00019:0009	Pair[K, V]	type	a.Pair[int, string]
+00019:0009	Pair[K, V]	type	a.Pair[string, int]
+00019:0014	K	type	int
+00019:0014	K	type	string
+00019:0017	V	type	int
+00019:0017	V	type	string
+00019:0028	Pair	type	generic type Pair
+00019:0028	Pair	type	generic type Pair
+00019:0028	Pair[V, K]	type	a.Pair[int, string]
+00019:0028	Pair[V, K]	type	a.Pair[string, int]
+00019:0033	V	type	int
+00019:0033	V	type	string
+00019:0036	K	type	int
+00019:0036	K	type	string
+00019:0048	Pair	type	generic type Pair
+00019:0048	Pair[V, K]	type	a.Pair[int, string]
+00019:0048	Pair[V, K]{…}	value	a.Pair[int, string]
+00019:0053	V	type	int
+00019:0056	K	type	string
+00019:0059	p	var	a.Pair[string, int]
+00019:0059	p.Value	var	int
+00019:0068	p	var	a.Pair[string, int]
+00019:0068	p.Key	var	string
+00026:0004	Stack	type	generic type Stack
+00026:0004	Stack[int]	type	a.Stack[int]
+00026:0010	int	type	int
+00027:0004	Stack	type	generic type Stack
+00027:0004	Stack[int]	type	a.Stack[int]
+00027:0010	int	type	int
+00028:0004	Stack	type	generic type Stack
+00028:0004	Stack[Word]	type	a.Stack[string]
+00028:0010	Word	type	string
+00029:0004	Stack	type	generic type Stack
+00029:0004	Stack[string]	type	a.Stack[string]
+00029:0010	string	type	string
+00030:0004	Stack	type	generic type Stack
+00030:0004	Stack[Stack[int]]	type	a.Stack[a.Stack[int]]
+00030:0010	Stack	type	generic type Stack
+00030:0010	Stack[int]	type	a.Stack[int]
+00030:0016	int	type	int
+00031:0004	Pair	type	generic type Pair
+00031:0004	Pair[string, int]	type	a.Pair[string, int]
+00031:0009	string	type	string
+00031:0017	int	type	int
+00032:0004	Pair	type	generic type Pair
+00032:0004	Pair[int, string]	type	a.Pair[int, string]
+00032:0009	int	type	int
+00032:0014	string	type	string
+00033:0004	Stack	type	generic type Stack
+00033:0004	Stack[bool]	type	a.Stack[bool]
+00033:0010	bool	type	bool
+00037:0002	a	var	a.Stack[int]
+00037:0002	a.Push	value	func(v int)
+00037:0002	a.Push(1)	void	()
+00037:0009	1	const 1	int
+00038:0006	b	var	a.Stack[int]
+00038:0006	b.Sum	value	func() int
+00038:0006	b.Sum()	value	int
+00039:0006	c	var	a.Stack[string]
+00039:0006	c.Top	value	func() string
+00039:0006	c.Top()	value	string
+00040:0006	f	var	a.Pair[string, int]
+00040:0006	f.Swap	value	func() a.Pair[int, string]
+00040:0006	f.Swap()	value	a.Pair[int, string]
+00041:0011	Any	type	a.Any
+00041:0017	h	var	a.Stack[bool]
+00042:0006	held	var	a.Any
+defs
+00001:0009	a	-
+00003:0006	Word	type Word	string
+00005:0006	Any	type Any	a.Any
+00007:0006	Stack	type Stack	generic type Stack
+00007:0027	items	field items	[]a.Stack[int]
+00007:0027	items	field items	[]bool
+00007:0027	items	field items	[]int
+00007:0027	items	field items	[]string
+00009:0007	s	variable s	*a.Stack[a.Stack[int]]
+00009:0007	s	variable s	*a.Stack[bool]
+00009:0007	s	variable s	*a.Stack[int]
+00009:0007	s	variable s	*a.Stack[string]
+00009:0020	Push	function Push	invalid type
+00009:0025	v	variable v	a.Stack[int]
+00009:0025	v	variable v	bool
+00009:0025	v	variable v	int
+00009:0025	v	variable v	string
+00010:0007	s	variable s	a.Stack[a.Stack[int]]
+00010:0007	s	variable s	a.Stack[bool]
+00010:0007	s	variable s	a.Stack[int]
+00010:0007	s	variable s	a.Stack[string]
+00010:0019	Top	function Top	invalid type
+00011:0007	s	variable s	a.Stack[a.Stack[int]]
+00011:0007	s	variable s	a.Stack[bool]
+00011:0007	s	variable s	a.Stack[int]
+00011:0007	s	variable s	a.Stack[string]
+00011:0019	Sum	function Sum	invalid type
+00012:0007	s	variable s	a.Stack[a.Stack[int]]
+00012:0007	s	variable s	a.Stack[bool]
+00012:0007	s	variable s	a.Stack[int]
+00012:0007	s	variable s	a.Stack[string]
+00012:0019	Half	function Half	invalid type
+00014:0006	Pair	type Pair	generic type Pair
+00015:0002	Key	field Key	int
+00015:0002	Key	field Key	string
+00016:0002	Value	field Value	int
+00016:0002	Value	field Value	string
+00019:0007	p	variable p	a.Pair[int, string]
+00019:0007	p	variable p	a.Pair[string, int]
+00019:0021	Swap	function Swap	invalid type
+00021:0006	Never	type Never	generic type Never
+00023:0019	Wrong	function Wrong	invalid type
+00026:0002	a	variable a	a.Stack[int]
+00027:0002	b	variable b	a.Stack[int]
+00028:0002	c	variable c	a.Stack[string]
+00029:0002	d	variable d	a.Stack[string]
+00030:0002	e	variable e	a.Stack[a.Stack[int]]
+00031:0002	f	variable f	a.Pair[string, int]
+00032:0002	g	variable g	a.Pair[int, string]
+00033:0002	h	variable h	a.Stack[bool]
+00036:0006	use	function use	func()
+00038:0002	_	-
+00039:0002	_	-
+00040:0002	_	-
+00041:0006	held	variable held	a.Any
+00042:0002	_	-
+uses
+00003:0013	string	type string	-
+00007:0014	any	type any	-
+00007:0014	any	type any	-
+00007:0014	any	type any	-
+00007:0014	any	type any	-
+00007:0035	T	type T	00007:0012
+00007:0035	T	type T	00007:0012
+00007:0035	T	type T	00007:0012
+00007:0035	T	type T	00007:0012
+00009:0010	Stack	type Stack	00007:0006
+00009:0010	Stack	type Stack	00007:0006
+00009:0010	Stack	type Stack	00007:0006
+00009:0010	Stack	type Stack	00007:0006
+00009:0016	T	type T	00009:0016
+00009:0016	T	type T	00009:0016
+00009:0016	T	type T	00009:0016
+00009:0016	T	type T	00009:0016
+00009:0027	T	type T	00009:0016
+00009:0027	T	type T	00009:0016
+00009:0027	T	type T	00009:0016
+00009:0027	T	type T	00009:0016
+00009:0032	s	variable s	00009:0007
+00009:0032	s	variable s	00009:0007
+00009:0034	items	field items	00007:0027
+00009:0034	items	field items	00007:0027
+00009:0045	v	variable v	00009:0025
+00009:0045	v	variable v	00009:0025
+00010:0009	Stack	type Stack	00007:0006
+00010:0009	Stack	type Stack	00007:0006
+00010:0009	Stack	type Stack	00007:0006
+00010:0009	Stack	type Stack	00007:0006
+00010:0015	E	type E	00010:0015
+00010:0015	E	type E	00010:0015
+00010:0015	E	type E	00010:0015
+00010:0015	E	type E	00010:0015
+00010:0025	E	type E	00010:0015
+00010:0025	E	type E	00010:0015
+00010:0025	E	type E	00010:0015
+00010:0025	E	type E	00010:0015
+00010:0039	s	variable s	00010:0007
+00010:0039	s	variable s	00010:0007
+00010:0041	items	field items	00007:0027
+00010:0041	items	field items	00007:0027
+00011:0009	Stack	type Stack	00007:0006
+00011:0009	Stack	type Stack	00007:0006
+00011:0009	Stack	type Stack	00007:0006
+00011:0009	Stack	type Stack	00007:0006
+00011:0015	T	type T	00011:0015
+00011:0015	T	type T	00011:0015
+00011:0015	T	type T	00011:0015
+00011:0015	T	type T	00011:0015
+00011:0025	T	type T	00011:0015
+00011:0025	T	type T	00011:0015
+00011:0025	T	type T	00011:0015
+00011:0025	T	type T	00011:0015
+00011:0039	s	variable s	00011:0007
+00011:0039	s	variable s	00011:0007
+00011:0041	items	field items	00007:0027
+00011:0041	items	field items	00007:0027
+00011:0052	s	variable s	00011:0007
+00011:0052	s	variable s	00011:0007
+00011:0054	items	field items	00007:0027
+00011:0054	items	field items	00007:0027
+00012:0009	Stack	type Stack	00007:0006
+00012:0009	Stack	type Stack	00007:0006
+00012:0009	Stack	type Stack	00007:0006
+00012:0009	Stack	type Stack	00007:0006
+00012:0015	T	type T	00012:0015
+00012:0015	T	type T	00012:0015
+00012:0015	T	type T	00012:0015
+00012:0015	T	type T	00012:0015
+00012:0026	T	type T	00012:0015
+00012:0026	T	type T	00012:0015
+00012:0026	T	type T	00012:0015
+00012:0026	T	type T	00012:0015
+00012:0039	s	variable s	00012:0007
+00012:0041	items	field items	00007:0027
+00014:0013	comparable	type comparable	-
+00014:0013	comparable	type comparable	-
+00014:0027	any	type any	-
+00014:0027	any	type any	-
+00015:0008	K	type K	00014:0011
+00015:0008	K	type K	00014:0011
+00016:0008	V	type V	00014:0025
+00016:0008	V	type V	00014:0025
+00019:0009	Pair	type Pair	00014:0006
+00019:0009	Pair	type Pair	00014:0006
+00019:0014	K	type K	00019:0014
+00019:0014	K	type K	00019:0014
+00019:0017	V	type V	00019:0017
+00019:0017	V	type V	00019:0017
+00019:0028	Pair	type Pair	00014:0006
+00019:0028	Pair	type Pair	00014:0006
+00019:0033	V	type V	00019:0017
+00019:0033	V	type V	00019:0017
+00019:0036	K	type K	00019:0014
+00019:0036	K	type K	00019:0014
+00019:0048	Pair	type Pair	00014:0006
+00019:0053	V	type V	00019:0017
+00019:0056	K	type K	00019:0014
+00019:0059	p	variable p	00019:0007
+00019:0061	Value	field Value	00016:0002
+00019:0068	p	variable p	00019:0007
+00019:0070	Key	field Key	00015:0002
+00026:0004	Stack	type Stack	00007:0006
+00026:0010	int	type int	-
+00027:0004	Stack	type Stack	00007:0006
+00027:0010	int	type int	-
+00028:0004	Stack	type Stack	00007:0006
+00028:0010	Word	type Word	00003:0006
+00029:0004	Stack	type Stack	00007:0006
+00029:0010	string	type string	-
+00030:0004	Stack	type Stack	00007:0006
+00030:0010	Stack	type Stack	00007:0006
+00030:0016	int	type int	-
+00031:0004	Pair	type Pair	00014:0006
+00031:0009	string	type string	-
+00031:0017	int	type int	-
+00032:0004	Pair	type Pair	00014:0006
+00032:0009	int	type int	-
+00032:0014	string	type string	-
+00033:0004	Stack	type Stack	00007:0006
+00033:0010	bool	type bool	-
+00037:0002	a	variable a	00026:0002
+00037:0004	Push	function Push	00009:0020
+00038:0006	b	variable b	00027:0002
+00038:0008	Sum	function Sum	00011:0019
+00039:0006	c	variable c	00028:0002
+00039:0008	Top	function Top	00010:0019
+00040:0006	f	variable f	00031:0002
+00040:0008	Swap	function Swap	00019:0021
+00041:0011	Any	type Any	00005:0006
+00041:0017	h	variable h	00033:0002
+00042:0006	held	variable held	00041:0006
+selections
+00009:0032	s.items	field	items	*a.Stack[bool]	0	[0]	true	-
+00009:0032	s.items	field	items	*a.Stack[int]	0	[0]	true	-
+00010:0039	s.items	field	items	a.Stack[bool]	0	[0]	false	-
+00010:0039	s.items	field	items	a.Stack[string]	0	[0]	false	-
+00011:0039	s.items	field	items	a.Stack[bool]	0	[0]	false	-
+00011:0039	s.items	field	items	a.Stack[int]	0	[0]	false	-
+00011:0052	s.items	field	items	a.Stack[bool]	0	[0]	false	-
+00011:0052	s.items	field	items	a.Stack[int]	0	[0]	false	-
+00012:0039	s.items	field	items	a.Stack[bool]	0	[0]	false	-
+00019:0059	p.Value	field	Value	a.Pair[string, int]	1	[1]	false	-
+00019:0068	p.Key	field	Key	a.Pair[string, int]	0	[0]	false	-
+00037:0002	a.Push	method	Push	a.Stack[int]	0	[]	false	a.Stack[int]
+00038:0006	b.Sum	method	Sum	a.Stack[int]	0	[]	false	a.Stack[int]
+00039:0006	c.Top	method	Top	a.Stack[string]	0	[]	false	a.Stack[string]
+00040:0006	f.Swap	method	Swap	a.Pair[string, int]	0	[]	false	a.Pair[string, int]
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Never	type
+Pair	type
+Pair	instance	a.Pair[string, int]	struct{Key string; Value int}
+Pair	method	Swap	func() a.Pair[int, string]
+Pair	instance	a.Pair[int, string]	struct{Key int; Value string}
+Pair	method	Swap	func() a.Pair[string, int]
+Stack	type
+Stack	instance	a.Stack[int]	struct{items []int}
+Stack	method	Push	func(v int)
+Stack	method	Top	func() int
+Stack	method	Sum	func() int
+Stack	method	Half	func() int
+Stack	instance	a.Stack[string]	struct{items []string}
+Stack	method	Push	func(v string)
+Stack	method	Top	func() string
+Stack	method	Sum	func() string
+Stack	method	Half	func() string
+Stack	instance	a.Stack[a.Stack[int]]	struct{items []a.Stack[int]}
+Stack	method	Push	func(v a.Stack[int])
+Stack	method	Top	func() a.Stack[int]
+Stack	method	Sum	func() a.Stack[int]
+Stack	method	Half	func() a.Stack[int]
+Stack	instance	a.Stack[bool]	struct{items []bool}
+Stack	method	Push	func(v bool)
+Stack	method	Top	func() bool
+Stack	method	Sum	func() bool
+Stack	method	Half	func() bool
+initorder
+---
+testdata/gotests/TestTypeInstances-01.vare:11:39: invalid operation: operator + not defined on s.items[0] (variable of type bool) (in Stack[bool].Sum, used at testdata/gotests/TestTypeInstances-01.vare:41:17)
+testdata/gotests/TestTypeInstances-01.vare:12:39: invalid operation: s.items[0] / 2 (mismatched types bool and untyped int) (in Stack[bool].Half, used at testdata/gotests/TestTypeInstances-01.vare:41:17)
+exit 1

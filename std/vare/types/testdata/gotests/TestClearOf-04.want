@@ -21,6 +21,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestClearOf-04.vare:4:23: clear(s) (no value) used as value

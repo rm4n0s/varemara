@@ -1,0 +1,46 @@
+// A call of a method in generic code (step 42.7): the method may fail for some type arguments and
+// not for others, so the call may be written in the forms of a call that can fail.
+package p
+
+type Source interface{ Next() int cant }
+
+type Counter struct{ n int }
+
+func (c Counter) Next() int { return c.n }
+
+type Disk struct{}
+
+func (Disk) Next() int cant { return 1 }
+
+func Drain[S Source](s S) int cant {
+	a := try s.Next()
+	b, err := s.Next()
+	_ = err
+	_ = s.Next()
+	if c, err := s.Next(); err != nil {
+		fail err
+	} else {
+		_ = c
+	}
+	return a + b
+}
+
+func Direct[C Counter](c C) int { return c.Next() }
+
+func Bare[S Source](s S) int { return s.Next() }
+
+func Plain[S interface{ Value() int }](s S) int { return s.Value() }
+
+type Holder[S Source] struct{ s S }
+
+func (h Holder[S]) Get() int cant { return try h.s.Next() }
+
+func (h Holder[S]) Bad() int { return h.s.Next() }
+
+func uses() int cant {
+	a := try Drain(Counter{})
+	b := try Drain(Disk{})
+	var h Holder[Counter]
+	c := try h.Get()
+	return a + b + c
+}

@@ -1,0 +1,63 @@
+package p 8 names
+A	type A	p.A = struct{x int; a int}
+B	type B	p.B = struct{x int; b int}
+Box	type Box	generic type Box
+I	type I	p.I = interface{M()}
+Ptr	type Ptr	p.Ptr = *p.A
+T	type T	p.T = struct{p.A}
+Wrap	type Wrap	generic type Wrap
+f	function f	func(t p.T) int
+recorded: 15 defs, 8 uses, 14 types, 3 scopes, 0 initializers
+types
+00003:0008	struct{x, a int}	type	struct{x int; a int}
+00003:0021	int	type	int
+00004:0008	struct{x, b int}	type	struct{x int; b int}
+00004:0021	int	type	int
+00005:0008	interface{M()}	type	interface{M()}
+00005:0020	func()	type	func()
+00006:0010	*A	type	*p.A
+00006:0011	A	type	p.A
+00010:0008	struct{A}	type	struct{p.A}
+00010:0016	A	type	p.A
+00012:0010	T	type	p.T
+00012:0013	int	type	int
+00012:0026	t	var	p.T
+00012:0026	t.a	var	int
+defs
+00001:0009	p	-
+00003:0006	A	type A	p.A
+00003:0016	x	field x	int
+00003:0019	a	field a	int
+00004:0006	B	type B	p.B
+00004:0016	x	field x	int
+00004:0019	b	field b	int
+00005:0006	I	type I	p.I
+00005:0019	M	function M	func()
+00006:0006	Ptr	type Ptr	p.Ptr
+00007:0006	Box	type Box	generic type Box
+00008:0006	Wrap	type Wrap	generic type Wrap
+00010:0006	T	type T	p.T
+00012:0006	f	function f	func(t p.T) int
+00012:0008	t	variable t	p.T
+uses
+00003:0021	int	type int	-
+00004:0021	int	type int	-
+00006:0011	A	type A	00003:0006
+00010:0016	A	type A	00003:0006
+00012:0010	T	type T	00010:0006
+00012:0013	int	type int	-
+00012:0026	t	variable t	00012:0008
+00012:0028	a	field a	00003:0019
+selections
+00012:0026	t.a	field	a	p.T	1	[0 1]	false	-
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Box	type
+Wrap	type
+initorder
+---
+exit 0

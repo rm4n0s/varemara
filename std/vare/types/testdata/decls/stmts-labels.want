@@ -191,6 +191,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/stmts-labels.vare:8:1: label unused defined and not used

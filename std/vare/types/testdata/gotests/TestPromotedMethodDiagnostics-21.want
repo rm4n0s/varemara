@@ -82,6 +82,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestPromotedMethodDiagnostics-21.vare:27:14: cannot call pointer method P on T: the value has no address

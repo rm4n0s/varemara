@@ -659,6 +659,8 @@ captures
 00132:0011	base
 00133:0010	base n
 00141:0007	count
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/4.5-functions.vare:29:20: cannot use double (value of type func(n int) int) as func(int) value in variable declaration

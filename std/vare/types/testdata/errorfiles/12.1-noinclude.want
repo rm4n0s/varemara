@@ -13,6 +13,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/12.1-noinclude.vare:5:5: the variable Pi has //vare:extern, and the package has no //vare:include: its value comes from a C header (SPEC §14.5)

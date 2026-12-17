@@ -101,6 +101,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestComplexMistakes-03.vare:28:12: complex(1, 2) (untyped complex constant (1 + 2i)) is not used

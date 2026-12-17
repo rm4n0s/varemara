@@ -54,6 +54,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00016:0018	register.Registered	r
 00016:0039	init.Started	s

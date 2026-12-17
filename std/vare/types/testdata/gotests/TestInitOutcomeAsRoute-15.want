@@ -50,6 +50,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00016:0015	init.Started	r
 ---

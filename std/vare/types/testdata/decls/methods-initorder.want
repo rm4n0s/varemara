@@ -101,6 +101,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00016:0013	3	first
 00012:0015	T{…}.get()	viaCall

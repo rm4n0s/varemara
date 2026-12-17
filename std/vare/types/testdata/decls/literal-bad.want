@@ -298,6 +298,8 @@ slicelits
 00052:0013	[]int{…}	[0]int
 implicits
 captures
+instances
+generics
 initorder
 00031:0006	[2]int{…}	_
 00032:0006	[2]int{…}	_

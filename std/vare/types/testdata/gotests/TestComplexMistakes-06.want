@@ -101,6 +101,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestComplexMistakes-06.vare:28:12: imag(z64) (value of type float32) is not used

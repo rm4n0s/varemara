@@ -242,6 +242,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00031:0006	a[3]	_
 00032:0006	a[limit]	_

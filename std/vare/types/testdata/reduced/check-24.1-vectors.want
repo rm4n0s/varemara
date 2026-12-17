@@ -104,6 +104,8 @@ slicelits
 00027:0025	[]byte{…}	[2]byte
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/check-24.1-vectors.vare:7:10: undefined: simd

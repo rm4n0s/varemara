@@ -1,0 +1,365 @@
+package p 18 names
+Alias	type Alias	generic type Alias
+Bounded	type Bounded	generic type Bounded
+Dup	type Dup	generic type Dup
+Loop	type Loop	generic type Loop
+Number	type Number	p.Number = interface{~int | ~float64}
+Pair	type Pair	generic type Pair
+Plain	type Plain	p.Plain = int
+Stack	type Stack	generic type Stack
+a	variable a	invalid type
+b	variable b	invalid type
+c	variable c	invalid type
+d	variable d	invalid type
+e	variable e	p.Bounded[int]
+f	variable f	invalid type
+g	variable g	invalid type
+h	variable h	invalid type
+j	variable j	invalid type
+use	function use	func()
+recorded: 58 defs, 91 uses, 133 types, 12 scopes, 0 initializers
+types
+00004:0013	interface{~int | ~float64}	type	interface{~int | ~float64}
+00004:0025	int	type	int
+00004:0032	float64	type	float64
+00006:0014	any	type	any
+00006:0014	any	type	any
+00006:0019	struct{items []T}	type	struct{items []int}
+00006:0019	struct{items []T}	type	struct{items []string}
+00006:0033	[]T	type	[]int
+00006:0033	[]T	type	[]string
+00006:0035	T	type	int
+00006:0035	T	type	string
+00008:0009	Stack	type	generic type Stack
+00008:0009	Stack	type	generic type Stack
+00008:0009	Stack[T]	type	p.Stack[int]
+00008:0009	Stack[T]	type	p.Stack[string]
+00008:0015	T	type	int
+00008:0015	T	type	string
+00008:0025	int	type	int
+00008:0025	int	type	int
+00010:0009	Stack	type	generic type Stack
+00010:0009	Stack	type	generic type Stack
+00010:0009	Stack[T]	type	p.Stack[int]
+00010:0009	Stack[T]	type	p.Stack[string]
+00010:0015	T	type	int
+00010:0015	T	type	string
+00010:0025	int	type	int
+00010:0025	int	type	int
+00016:0009	Stack	type	generic type Stack
+00016:0009	Stack	type	generic type Stack
+00016:0009	Stack[int]	type	p.Stack[int]
+00016:0009	Stack[int]	type	p.Stack[string]
+00016:0015	int	type	int
+00016:0015	int	type	string
+00022:0009	Stack	type	generic type Stack
+00022:0009	Stack	type	generic type Stack
+00022:0009	Stack[_]	type	invalid type
+00022:0009	Stack[_]	type	invalid type
+00022:0015	_	type	invalid type
+00022:0015	_	type	invalid type
+00026:0013	comparable	type	comparable
+00026:0013	comparable	type	comparable
+00026:0027	any	type	any
+00026:0027	any	type	any
+00026:0032	struct{k K; v V}	type	struct{k int; v string}
+00027:0004	K	type	int
+00028:0004	V	type	string
+00035:0016	Number	type	p.Number
+00035:0016	Number	type	p.Number
+00035:0024	struct{v T}	type	struct{v int}
+00035:0034	T	type	int
+00039:0012	int	type	int
+00041:0009	Plain	type	p.Plain
+00041:0022	Stack	type	generic type Stack
+00041:0022	Stack[int]	type	p.Stack[int]
+00041:0028	int	type	int
+00043:0009	Bounded	type	generic type Bounded
+00043:0009	Bounded[T]	type	p.Bounded[int]
+00043:0017	T	type	int
+00043:0029	T	type	int
+00046:0004	Stack	type	invalid type
+00047:0004	Stack	type	generic type Stack
+00047:0004	Stack[int, int]	type	invalid type
+00047:0010	int	type	int
+00047:0015	int	type	int
+00048:0004	Pair	type	generic type Pair
+00048:0004	Pair[[]int, int]	type	invalid type
+00048:0009	[]int	type	[]int
+00048:0011	int	type	int
+00048:0016	int	type	int
+00049:0004	Bounded	type	generic type Bounded
+00049:0004	Bounded[string]	type	invalid type
+00049:0012	string	type	string
+00050:0004	Bounded	type	generic type Bounded
+00050:0004	Bounded[int]	type	p.Bounded[int]
+00050:0012	int	type	int
+00051:0004	Stack	type	generic type Stack
+00051:0004	Stack[Number]	type	invalid type
+00051:0010	Number	type	p.Number
+00052:0004	Stack	type	generic type Stack
+00052:0004	Stack[undefined]	type	invalid type
+00052:0010	undefined	type	invalid type
+00053:0004	Plain	type	p.Plain
+00053:0004	Plain[int]	type	invalid type
+00054:0004	Pair	type	generic type Pair
+00054:0004	Pair[string]	type	invalid type
+00054:0009	string	type	string
+00058:0008	Stack	type	generic type Stack
+00058:0008	Stack[int]	type	p.Stack[int]
+00058:0014	int	type	int
+00059:0002	s	var	p.Stack[int]
+00060:0002	s	var	p.Stack[int]
+00060:0002	s.items	var	[]int
+00060:0012	nil	nil	untyped nil
+00061:0006	Stack	type	generic type Stack
+00061:0006	Stack[int]	type	p.Stack[int]
+00061:0006	Stack[int]{…}	value	p.Stack[int]
+00061:0012	int	type	int
+00061:0017	1	const 1	untyped int
+00062:0006	Pair	type	generic type Pair
+00062:0006	Pair[int, string]	type	p.Pair[int, string]
+00062:0006	Pair[int, string]{…}	value	p.Pair[int, string]
+00062:0011	int	type	int
+00062:0016	string	type	string
+00062:0024	1	const 1	int
+00062:0027	2	const 2	untyped int
+00063:0006	Stack	type	generic type Stack
+00064:0006	Stack	type	generic type Stack
+00064:0012	int	type	int
+00064:0017	int	type	int
+00064:0022	s	var	p.Stack[int]
+00065:0006	Stack	type	generic type Stack
+00065:0006	Stack[string]	type	p.Stack[string]
+00065:0012	string	type	string
+00065:0020	nil	nil	untyped nil
+00066:0006	Stack	type	generic type Stack
+00066:0012	undefined	type	invalid type
+00066:0023	s	var	p.Stack[int]
+00067:0006	Plain	type	p.Plain
+00067:0012	int	type	int
+00067:0017	1	const 1	untyped int
+00068:0006	Pair	type	generic type Pair
+00068:0011	string	type	string
+00068:0019	int	type	int
+00068:0024	bool	type	bool
+00068:0030	s	var	p.Stack[int]
+00069:0006	Stack	type	generic type Stack
+00069:0012	int	type	int
+00069:0017	int	type	int
+00070:0006	Stack	type	generic type Stack
+00070:0012	undefined	type	invalid type
+00071:0006	Stack	type	generic type Stack
+00071:0006	Stack[int]	type	p.Stack[int]
+00071:0012	int	type	int
+defs
+00002:0009	p	-
+00004:0006	Number	type Number	p.Number
+00006:0006	Stack	type Stack	generic type Stack
+00006:0027	items	field items	[]int
+00006:0027	items	field items	[]string
+00008:0007	s	variable s	p.Stack[int]
+00008:0007	s	variable s	p.Stack[string]
+00008:0019	Len	function Len	invalid type
+00010:0007	s	variable s	p.Stack[int]
+00010:0007	s	variable s	p.Stack[string]
+00010:0019	Bad	function Bad	invalid type
+00012:0016	NoParams	function NoParams	invalid type
+00014:0022	TooMany	function TooMany	invalid type
+00016:0007	s	variable s	p.Stack[int]
+00016:0007	s	variable s	p.Stack[string]
+00016:0021	Named	function Named	invalid type
+00018:0019	Len	function Len	invalid type
+00020:0019	NoBody	function NoBody	invalid type
+00022:0007	s	variable s	invalid type
+00022:0007	s	variable s	invalid type
+00022:0019	Blank	function Blank	invalid type
+00024:0022	Twice	function Twice	invalid type
+00026:0006	Pair	type Pair	generic type Pair
+00027:0002	k	field k	int
+00028:0002	v	field v	string
+00031:0006	Alias	type Alias	generic type Alias
+00033:0006	Loop	type Loop	generic type Loop
+00035:0006	Bounded	type Bounded	generic type Bounded
+00035:0032	v	field v	int
+00037:0006	Dup	type Dup	generic type Dup
+00039:0006	Plain	type Plain	p.Plain
+00041:0007	p	variable p	p.Plain
+00041:0016	Use	function Use	func(s p.Stack[int])
+00041:0020	s	variable s	p.Stack[int]
+00043:0007	b	variable b	p.Bounded[int]
+00043:0021	Wrong	function Wrong	invalid type
+00046:0002	a	variable a	invalid type
+00047:0002	b	variable b	invalid type
+00048:0002	c	variable c	invalid type
+00049:0002	d	variable d	invalid type
+00050:0002	e	variable e	p.Bounded[int]
+00051:0002	f	variable f	invalid type
+00052:0002	g	variable g	invalid type
+00053:0002	h	variable h	invalid type
+00054:0002	j	variable j	invalid type
+00057:0006	use	function use	func()
+00058:0006	s	variable s	p.Stack[int]
+00061:0002	_	-
+00062:0002	_	-
+00063:0002	_	-
+00064:0002	_	-
+00065:0002	_	-
+00066:0002	_	-
+00067:0002	_	-
+00068:0002	_	-
+00069:0002	_	-
+00070:0002	_	-
+00071:0002	_	-
+uses
+00004:0025	int	type int	-
+00004:0032	float64	type float64	-
+00006:0014	any	type any	-
+00006:0014	any	type any	-
+00006:0035	T	type T	00006:0012
+00006:0035	T	type T	00006:0012
+00008:0009	Stack	type Stack	00006:0006
+00008:0009	Stack	type Stack	00006:0006
+00008:0015	T	type T	00008:0015
+00008:0015	T	type T	00008:0015
+00008:0025	int	type int	-
+00008:0025	int	type int	-
+00010:0009	Stack	type Stack	00006:0006
+00010:0009	Stack	type Stack	00006:0006
+00010:0015	T	type T	00010:0015
+00010:0015	T	type T	00010:0015
+00010:0025	int	type int	-
+00010:0025	int	type int	-
+00016:0009	Stack	type Stack	00006:0006
+00016:0009	Stack	type Stack	00006:0006
+00016:0015	int	type int	00016:0015
+00016:0015	int	type int	00016:0015
+00022:0009	Stack	type Stack	00006:0006
+00022:0009	Stack	type Stack	00006:0006
+00026:0013	comparable	type comparable	-
+00026:0013	comparable	type comparable	-
+00026:0027	any	type any	-
+00026:0027	any	type any	-
+00027:0004	K	type K	00026:0011
+00028:0004	V	type V	00026:0025
+00035:0016	Number	type Number	00004:0006
+00035:0016	Number	type Number	00004:0006
+00035:0034	T	type T	00035:0014
+00039:0012	int	type int	-
+00041:0009	Plain	type Plain	00039:0006
+00041:0022	Stack	type Stack	00006:0006
+00041:0028	int	type int	-
+00043:0009	Bounded	type Bounded	00035:0006
+00043:0017	T	type T	00043:0017
+00043:0029	T	type T	00043:0017
+00046:0004	Stack	type Stack	00006:0006
+00047:0004	Stack	type Stack	00006:0006
+00047:0010	int	type int	-
+00047:0015	int	type int	-
+00048:0004	Pair	type Pair	00026:0006
+00048:0011	int	type int	-
+00048:0016	int	type int	-
+00049:0004	Bounded	type Bounded	00035:0006
+00049:0012	string	type string	-
+00050:0004	Bounded	type Bounded	00035:0006
+00050:0012	int	type int	-
+00051:0004	Stack	type Stack	00006:0006
+00051:0010	Number	type Number	00004:0006
+00052:0004	Stack	type Stack	00006:0006
+00053:0004	Plain	type Plain	00039:0006
+00054:0004	Pair	type Pair	00026:0006
+00054:0009	string	type string	-
+00058:0008	Stack	type Stack	00006:0006
+00058:0014	int	type int	-
+00059:0002	s	variable s	00058:0006
+00060:0002	s	variable s	00058:0006
+00060:0004	items	field items	00006:0027
+00060:0012	nil	nil	-
+00061:0006	Stack	type Stack	00006:0006
+00061:0012	int	type int	-
+00062:0006	Pair	type Pair	00026:0006
+00062:0011	int	type int	-
+00062:0016	string	type string	-
+00063:0006	Stack	type Stack	00006:0006
+00064:0006	Stack	type Stack	00006:0006
+00064:0012	int	type int	-
+00064:0017	int	type int	-
+00064:0022	s	variable s	00058:0006
+00065:0006	Stack	type Stack	00006:0006
+00065:0012	string	type string	-
+00065:0020	nil	nil	-
+00066:0006	Stack	type Stack	00006:0006
+00066:0023	s	variable s	00058:0006
+00067:0006	Plain	type Plain	00039:0006
+00067:0012	int	type int	-
+00068:0006	Pair	type Pair	00026:0006
+00068:0011	string	type string	-
+00068:0019	int	type int	-
+00068:0024	bool	type bool	-
+00068:0030	s	variable s	00058:0006
+00069:0006	Stack	type Stack	00006:0006
+00069:0012	int	type int	-
+00069:0017	int	type int	-
+00070:0006	Stack	type Stack	00006:0006
+00071:0006	Stack	type Stack	00006:0006
+00071:0012	int	type int	-
+selections
+00060:0002	s.items	field	items	p.Stack[int]	0	[0]	false	-
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Alias	type
+Bounded	type
+Bounded	instance	p.Bounded[string]	invalid type
+Bounded	instance	p.Bounded[int]	struct{v int}
+Bounded	method	Wrong	func() int
+Dup	type
+Loop	type
+Pair	type
+Pair	instance	p.Pair[[]int, int]	invalid type
+Pair	instance	p.Pair[int, string]	struct{k int; v string}
+Stack	type
+Stack	instance	p.Stack[int]	struct{items []int}
+Stack	method	Len	func() int
+Stack	method	Bad	func() int
+Stack	method	Named	func()
+Stack	method	Blank	func()
+Stack	instance	p.Stack[string]	struct{items []string}
+Stack	method	Len	func() int
+Stack	method	Bad	func() int
+Stack	method	Named	func()
+Stack	method	Blank	func()
+initorder
+---
+testdata/decls/generics-types-bad.vare:12:9: cannot use the generic type Stack without its type parameters: the receiver of a method of it is written (s Stack[T])
+testdata/decls/generics-types-bad.vare:14:9: the receiver names 2 type parameters but Stack has 1
+testdata/decls/generics-types-bad.vare:18:19: method Stack.Len already declared at testdata/decls/generics-types-bad.vare:8:19
+testdata/decls/generics-types-bad.vare:20:19: missing function body
+testdata/decls/generics-types-bad.vare:22:15: cannot use _ as type (in Stack[int].Blank, used at testdata/decls/generics-types-bad.vare:41:22)
+testdata/decls/generics-types-bad.vare:24:9: the receiver names 2 type parameters but Stack has 1
+testdata/decls/generics-types-bad.vare:31:19: a type with type parameters is no alias: write Alias without =
+testdata/decls/generics-types-bad.vare:37:13: T redeclared in the type parameters of Dup
+testdata/decls/generics-types-bad.vare:46:4: cannot use the generic type Stack without its type arguments: Stack[...]
+testdata/decls/generics-types-bad.vare:47:9: got 2 type arguments but Stack has 1 type parameters
+testdata/decls/generics-types-bad.vare:48:4: []int does not satisfy comparable (slice can only be compared to nil)
+testdata/decls/generics-types-bad.vare:49:4: string does not satisfy Number (string missing in ~int | ~float64)
+testdata/decls/generics-types-bad.vare:51:10: cannot use type Number outside a type constraint: the interface has a list of types
+testdata/decls/generics-types-bad.vare:52:10: undefined: undefined
+testdata/decls/generics-types-bad.vare:53:9: Plain is not a generic type: it takes no type arguments
+testdata/decls/generics-types-bad.vare:54:8: got 1 type arguments but Pair has 2 type parameters
+testdata/decls/generics-types-bad.vare:59:4: s.Missing undefined (type Stack[int] has no field or method Missing)
+testdata/decls/generics-types-bad.vare:61:17: cannot use 1 (untyped int constant) as []int value in struct literal
+testdata/decls/generics-types-bad.vare:62:27: cannot use 2 (untyped int constant) as string value in struct literal
+testdata/decls/generics-types-bad.vare:63:6: Stack (type) is not an expression
+testdata/decls/generics-types-bad.vare:64:11: got 2 type arguments but Stack has 1 type parameters
+testdata/decls/generics-types-bad.vare:65:20: cannot convert nil to type Stack[string]
+testdata/decls/generics-types-bad.vare:66:12: undefined: undefined
+testdata/decls/generics-types-bad.vare:67:11: Plain is not a generic type: it takes no type arguments
+testdata/decls/generics-types-bad.vare:68:10: got 3 type arguments but Pair has 2 type parameters
+testdata/decls/generics-types-bad.vare:69:11: got 2 type arguments but Stack has 1 type parameters
+testdata/decls/generics-types-bad.vare:70:12: undefined: undefined
+testdata/decls/generics-types-bad.vare:71:17: Stack[int].Missing undefined (type Stack[int] has no method Missing)
+exit 1

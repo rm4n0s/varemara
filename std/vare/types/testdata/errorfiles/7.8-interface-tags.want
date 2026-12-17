@@ -335,6 +335,8 @@ slicelits
 00066:0010	[]tag{…}	[1]tag
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/7.8-interface-tags.vare:36:8: fail: EOF is not in the cant list of Pipe.Read

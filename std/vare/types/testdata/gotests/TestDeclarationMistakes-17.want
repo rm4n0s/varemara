@@ -32,6 +32,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestDeclarationMistakes-17.vare:4:43: cannot use here() (untyped bool value) as int value in assignment

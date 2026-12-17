@@ -140,6 +140,8 @@ slicelits
 00030:0027	{…}	[1]int
 implicits
 captures
+instances
+generics
 initorder
 00030:0014	[][]int{…}	result
 ---

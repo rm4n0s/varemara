@@ -1,0 +1,194 @@
+// Ported to Varemara from internal/types/typeparam.go of the compiler (step 42.7).
+
+package types
+
+import (
+	"mem"
+	"strings"
+	"vare/ast"
+	"vare/scanner"
+)
+
+// Generic functions (SPEC §5.3, P28, P31). A function with type
+// parameters is parsed and kept. It is checked once for every set of type
+// arguments that the program uses it with: the checker makes a copy of
+// the declaration, binds each type parameter to its argument, and checks
+// the copy as it checks any function. Such a copy is an instance.
+
+// A Generic is the type of a function with type parameters that has not
+// been given its type arguments: "Max" before "Max[int]". No value has
+// this type; the name can only be given type arguments.
+type Generic struct {
+	fn *Func
+}
+
+// Underlying returns the type itself.
+func (g *Generic) Underlying() Type { return g }
+
+// String writes the type as a message shows it.
+func (g *Generic) String(a mem.Allocator) string { return TypeString(g, nil, a) }
+
+// Func returns the function that the type is the type of.
+func (g *Generic) Func() *Func { return g.fn }
+
+// generic is what a function with type parameters keeps for its
+// instances.
+type generic struct {
+	decl      *ast.FuncDecl // the declaration, as parsed
+	info      *declInfo     // the declaration among those of its package
+	file      *Scope        // the scope of the file with the declaration
+	names     []*ast.Ident  // the type parameters, in order
+	instances []*Func       // the instances so far, in the order of their first use
+	reported  map[instDiag]bool
+}
+
+// An instDiag is a diagnostic inside an instance: the same one is shown
+// once, whichever instance has it first.
+type instDiag struct {
+	pos scanner.Pos
+	msg string
+}
+
+// An instCtx is the instance that the checker is inside of: a copy of a
+// generic function, of a generic type, or of a method of one. A
+// diagnostic there ends with its name and where it was first used.
+type instCtx struct {
+	named    *Named            // the generic type's instance, "Stack[int]": nil for a function and a method
+	fn       *Func             // the function or the method, "Max[int]", "Stack[int].Push": nil for a type
+	usedAt   scanner.Pos       // the first use
+	depth    int               // how many instances deep that use stands
+	outer    *instCtx          // the instance that this one was first used in, or nil
+	reported map[instDiag]bool // the diagnostics shown so far, for all instances of one generic declaration
+}
+
+// nameText writes the name of the instance, "Max[int]", "Stack[int]", "Stack[int].Push", in
+// context.temp. (Go keeps a function in the field name; a closure of Varemara is valid while
+// its function runs.)
+func (c *instCtx) nameText(qf Qualifier) string {
+	if c.fn != nil {
+		return instanceName(c.fn, qf)
+	}
+	return TypeString(c.named, qf, context.temp)
+}
+
+// An Instance is a generic function with its type arguments, or a method
+// of a generic type with the type arguments of the type: the copy of the
+// declaration that was checked with them, and what the checker found out
+// about it.
+type Instance struct {
+	Origin   *Func         // the generic function; nil for a method
+	Recv     *Named        // for a method: the instance of the generic type that it is a method of
+	TypeArgs []Type        // one for each type parameter, of the function or of the type
+	Decl     *ast.FuncDecl // the copy of the declaration
+	Info     *Info         // the types of the copy: of the package of the declaration when the instance was made there
+
+	constraints []Type   // the constraint of each type parameter, with the type arguments in place
+	ctx         *instCtx // for diagnostics inside the copy
+	file        *Scope   // for a method: the scope of the file with its declaration
+	decl        *declInfo
+	queued      bool // for a method: its body is checked, or waits to be
+}
+
+// IsGeneric reports whether the function has type parameters and is no
+// instance: it can only be given type arguments.
+func (f *Func) IsGeneric() bool { return f.generic != nil }
+
+// TypeParams returns the names of the type parameters of a generic
+// function, in order.
+func (f *Func) TypeParams() []string {
+	if f.generic == nil {
+		return nil
+	}
+	names := make([]string, len(f.generic.names), context.allocator)
+	for i, id := range f.generic.names {
+		names[i] = id.Name
+	}
+	return names
+}
+
+// Instance returns what makes the function an instance of a generic one,
+// or nil for a function that is none.
+func (f *Func) Instance() *Instance { return f.inst }
+
+// Instances returns the instances of a generic function that the checker
+// has made, in the order of their first use.
+func (f *Func) Instances() []*Func {
+	if f.generic == nil {
+		return nil
+	}
+	return f.generic.instances
+}
+
+// instanceName writes an instance as a program writes it: "Max[int]",
+// and "Stack[int].Push" for a method.
+func instanceName(inst *Func, qf Qualifier) string {
+	if inst.inst.Recv != nil {
+		return cat(TypeString(inst.inst.Recv, qf, context.temp), ".", inst.name)
+	}
+	return cat(inst.name, typeArgsString(inst.inst.TypeArgs, qf))
+}
+
+// typeArgsString writes type arguments in their brackets: "[int, string]".
+func typeArgsString(targs []Type, qf Qualifier) string {
+	context.allocator = context.temp
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, t := range targs {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(TypeString(t, qf, context.temp))
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+// genericDecl resolves the declaration of a function with type
+// parameters: the names are kept, and nothing else of it is checked until
+// it is used with type arguments (P31).
+func (check *Checker) genericDecl(obj *Func, d *declInfo) {
+	fdecl := d.fdecl
+	g := ptr(context.allocator, generic{decl: fdecl, info: d, file: d.file, reported: make(map[instDiag]bool, context.allocator)})
+	seen := make(map[string]bool, context.temp)
+	for _, field := range fdecl.TypeParams.List {
+		for _, name := range field.Names {
+			switch {
+			case name.Name == "_":
+				check.errorf(name.Pos(), "a type parameter needs a name: _ cannot be given a type argument")
+			case seen[name.Name]:
+				check.errorf(name.Pos(), "%s redeclared in the type parameters of %s", name.Name, obj.name)
+			}
+			seen[name.Name] = true
+			g.names = appendTo(g.names, context.allocator, name)
+		}
+		if len(field.Names) == 0 {
+			// "[int]": a constraint without a name.
+			check.errorf(field.Pos(), "a type parameter needs a name before its constraint")
+		}
+	}
+	obj.generic = g
+	obj.typ = ptr(context.allocator, Generic{fn: obj})
+	// The tags belong to the generic function: every instance has them.
+	obj.tags = check.newTags(fdecl.Type.Cant, obj.pkg, stepName(fdecl), nil)
+	obj.grows_ = check.newOutcomes(fdecl.Type.Grows, obj.pkg, stepName(fdecl), nil, obj.tags)
+	if dir := directive(d.directives, "extern"); dir != nil {
+		check.errorf(fdecl.Name.Pos(), "//vare:extern is for a function without type parameters: a function of C has one type")
+	} else if fdecl.Body == nil {
+		check.errorf(fdecl.Name.Pos(), "missing function body")
+	}
+	if directive(d.directives, "caller") != nil {
+		check.errorf(fdecl.Name.Pos(), "//vare:caller is for a function without type parameters")
+	}
+
+	// The body is not checked here, so a package that it names would
+	// count as imported and not used when nothing in this package uses
+	// the function.
+	ast.Inspect(fdecl, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && d.file != nil {
+			if pn, isPkg := d.file.Lookup(id.Name).(*PkgName); isPkg {
+				pn.used = true
+			}
+		}
+		return true
+	})
+}

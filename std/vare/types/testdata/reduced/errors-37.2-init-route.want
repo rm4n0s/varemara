@@ -31,6 +31,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00015:0012	init->load.NoFile	fine
 00017:0014	main->init	called

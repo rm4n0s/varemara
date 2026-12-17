@@ -614,6 +614,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/4.2-interfaces.vare:57:2: duplicate method M

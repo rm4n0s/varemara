@@ -996,6 +996,8 @@ slicelits
 00189:0007	[]Pair{…}	[2]main.Pair
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/5.7-structs.vare:37:6: //vare:packed is for a struct type

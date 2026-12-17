@@ -464,6 +464,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/2.3-assign.vare:18:6: cannot use "x" (untyped string constant) as int value in assignment

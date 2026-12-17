@@ -201,6 +201,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00006:0009	3	n
 00073:0009	n + length()	_

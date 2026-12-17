@@ -21,6 +21,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/cdirectives-bad.vare:1:1: //vare:link needs flags for the linker, such as -lm
