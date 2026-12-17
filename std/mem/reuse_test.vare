@@ -883,6 +883,41 @@ func TestResizeGrowsOverRecord(t *testing.T) {
 	b.destroy()
 }
 
+// TestResizeMoveDropsRecord: a Resize that moves a block gives it a new
+// range of memory, and what the ring knew of that memory goes, as it does
+// for an Alloc (QUESTIONS 484). A block of 16 bytes at X+32 was freed and
+// left a record; another block is moved to X, with 64 bytes, and then
+// freed. A free of X+32 is the free of an address that nothing is known
+// of, not a second free of the old block.
+func TestResizeMoveDropsRecord(t *testing.T) {
+	b := newBump(1024, context.allocator)
+	a := newHistory(t, 8, &b)
+	b.truncate(32, ^uintptr(0))
+	old := born(a, 16) // X+32
+	gone(a, old)
+	b.truncate(128, ^uintptr(0))
+	m := born(a, 16)
+	b.truncate(0, ^uintptr(0)) // the next block starts at X
+	moved := grown(a, m, 16, 64)
+	if moved != b.at(0) || old != b.at(32) {
+		t.Fatal("the block did not move to X")
+	}
+	if a.Reused() != 1 || a.Retained() != 1 || retired(a) != 2 {
+		t.Errorf("Reused %d, Retained %d, %d retired; want 1, 1 and 2 (the record of the old block went, the old address of the moved one came)", a.Reused(), a.Retained(), retired(a))
+	}
+	gone(a, moved)
+	gone(a, old) // X+32: lies in the memory that the moved block had
+	list := a.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("%d incidents, want 1", len(list))
+	}
+	incidentIs(t, "the old block", list[0], mem.OpFree, mem.Unknown, "none", 0)
+	free(list)
+	counts(t, "after", a, 0, 0, 1)
+	a.Destroy()
+	b.destroy()
+}
+
 // A phantom is an allocator that gives out addresses that are no memory,
 // as a test wants them, for the requests that ask for an alignment of 32;
 // the others go to the allocator under it. The blocks are only noted by
