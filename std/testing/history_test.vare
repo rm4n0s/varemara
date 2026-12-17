@@ -312,6 +312,14 @@ func leakedAndDoubled(t *T) {
 	finish()
 }
 
+// leakedOnly leaks one block.
+func leakedOnly(t *T) {
+	begin()
+	p := new(int)
+	*p = 1
+	finish()
+}
+
 // settle runs f as a test with a history of 4 over a heap that refuses, gives
 // its report to at, and returns whether the test failed and whether f ran.
 func settle(heap *refuser, f func(t *T), at func(got string)) (bool, bool) {
@@ -492,6 +500,39 @@ func TestGuardedReport(t *T) {
 	if seen[1] == 0 || seen[2] == 0 {
 		t.Errorf("the refusals gave %v: the line for a leak without a route and the one for no details are both wanted", seen)
 	}
+}
+
+// TestGuardedLeakRoute: the memory for the route of a leak is refused while
+// the test runs: the block is a leak all the same and its line says
+// "unavailable" where the route would be, not nothing (SPEC §27.1). The
+// requests of the test are the block, its route and the memory of the
+// tracker's own map, which the tracker still needs (QUESTIONS 480): the one
+// after the block is refused.
+func TestGuardedLeakRoute(t *T) {
+	probeBase := mem.NewTracking(mem.Heap(), false)
+	probe := newRefuser(probeBase, -1, false, false)
+	whole := "--- FAIL: TestSettle (0.00s)\n    leak: 8 bytes, leakedOnly\n"
+	settle(&probe, leakedOnly, func(got string) {
+		if got != whole {
+			t.Errorf("the probe: the report is\n%s\nwant\n%s", got, whole)
+		}
+	})
+	route := started + 1
+	dropKept()
+	probeBase.Destroy()
+	noRoute := "--- FAIL: TestSettle (0.00s)\n    leak: 8 bytes, unavailable\n"
+	base := mem.NewTracking(mem.Heap(), false)
+	heap := newRefuser(base, route, false, false)
+	failed, _ := settle(&heap, leakedOnly, func(got string) {
+		if got != noRoute {
+			t.Errorf("request %d refused: the report is\n%s\nwant\n%s", route, got, noRoute)
+		}
+	})
+	if !failed || heap.refused != 1 {
+		t.Errorf("request %d: failed %t, %d refused", route, failed, heap.refused)
+	}
+	dropKept()
+	base.Destroy()
 }
 
 // TestInvalidWithoutRoutes: a tracker that has no routes still counts an
