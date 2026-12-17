@@ -1,0 +1,763 @@
+// Tests of the history of a tracking allocator (step 54.1, SPEC §11.4 and
+// §27.1): the releases that it keeps, the invalid operations that it
+// explains, and the memory that all of it takes and gives back.
+package mem_test
+
+import (
+	"mem"
+	"testing"
+	"unsafe"
+)
+
+// newHistory returns a tracker with routes over backing, with a history
+// of n releases.
+func newHistory(t *testing.T, n int, backing mem.Allocator) *mem.Tracking {
+	a := mem.NewTracking(backing, true)
+	if a == nil {
+		t.Fatal("NewTracking returned nil")
+	}
+	if !a.EnableHistory(n) {
+		t.Fatalf("EnableHistory(%d) returned false", n)
+	}
+	return a
+}
+
+// allocBuffer, release, releaseAgain and discard are the functions whose
+// names the routes of the tests end with.
+func allocBuffer(a mem.Allocator) *int { return new(int, a) }
+func release(p *int, a mem.Allocator)  { free(p, a) }
+func releaseAgain(p *int, a mem.Allocator) {
+	free(p, a)
+}
+
+// discard frees p twice: two calls of one function.
+func discard(p *int, a mem.Allocator) {
+	free(p, a)
+	free(p, a)
+}
+
+// routeIs reports an error when the route r does not end with the steps
+// want, or, when want is empty, is not the empty route that reads
+// unavailable.
+func routeIs(t *testing.T, what string, r route, want string) {
+	if want == "" {
+		if r != route("") {
+			t.Errorf("%s = %q, want unavailable", what, string(r))
+		}
+		return
+	}
+	if !endsWith(string(r), want) {
+		t.Errorf("%s = %q, want it to end with %q", what, string(r), want)
+	}
+}
+
+// TestHistoryEnable: the preconditions of EnableHistory, and a tracker
+// that they refuse is as it was.
+func TestHistoryEnable(t *testing.T) {
+	plain := mem.NewTracking(context.allocator, false)
+	defer plain.Destroy()
+	if plain.EnableHistory(4) || plain.HistoryCap() != 0 {
+		t.Error("EnableHistory worked for a tracker without routes")
+	}
+	a := mem.NewTracking(context.allocator, true)
+	defer a.Destroy()
+	if a.EnableHistory(-1) || a.HistoryCap() != 0 {
+		t.Error("EnableHistory(-1) worked")
+	}
+	if !a.EnableHistory(0) || a.HistoryCap() != 0 {
+		t.Error("EnableHistory(0) must report true and leave the history off")
+	}
+	if a.EnableHistory(^0 >> 1) {
+		t.Error("EnableHistory of more records than memory can hold worked")
+	}
+	if !a.EnableHistory(3) || a.HistoryCap() != 3 {
+		t.Fatal("EnableHistory(3) did not work")
+	}
+	if a.EnableHistory(3) || a.EnableHistory(5) || a.HistoryCap() != 3 {
+		t.Error("a second EnableHistory worked")
+	}
+	// A tracker that has blocks, or invalid operations, is not fresh.
+	busy := mem.NewTracking(context.allocator, true)
+	defer busy.Destroy()
+	p := allocBuffer(busy)
+	if busy.EnableHistory(2) {
+		t.Error("EnableHistory worked with a block in use")
+	}
+	release(p, busy)
+	if !busy.EnableHistory(2) {
+		t.Error("EnableHistory did not work for a tracker with nothing in use")
+	}
+	bad := mem.NewTracking(context.allocator, true)
+	defer bad.Destroy()
+	foreign(bad)
+	if bad.EnableHistory(2) {
+		t.Error("EnableHistory worked after an invalid operation")
+	}
+	counts(t, "after the invalid operation", bad, 0, 0, 1)
+}
+
+// TestHistoryNames: the names of the history, and of its enumerations.
+func TestHistoryNames(t *testing.T) {
+	for _, tt := range []struct{ got, want string }{
+		{mem.ByFree.String(), "free"},
+		{mem.NoReason.String(), "none"},
+		{mem.OpFree.String(), "free"},
+		{mem.OpResize.String(), "resize"},
+		{mem.Unknown.String(), "unknown"},
+		{mem.AfterRelease.String(), "after release"},
+		{mem.InsideLive.String(), "inside live"},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("name %q, want %q", tt.got, tt.want)
+		}
+	}
+}
+
+// TestHistoryOff: with the history off, an invalid operation is counted
+// and has no detail, and the readouts are empty.
+func TestHistoryOff(t *testing.T) {
+	for _, n := range []int{-1, 0} {
+		a := mem.NewTracking(context.allocator, true)
+		if n == 0 && !a.EnableHistory(0) {
+			t.Fatal("EnableHistory(0)")
+		}
+		p := allocBuffer(a)
+		discard(p, a)
+		foreign(a)
+		counts(t, "history off", a, 0, 0, 2)
+		if a.Released() != nil || a.Incidents() != nil {
+			t.Error("a readout of the history is not empty")
+		}
+		if a.Retained() != 0 || a.Evicted() != 0 || a.Omitted() != 0 {
+			t.Errorf("counters of the history: %d, %d, %d", a.Retained(), a.Evicted(), a.Omitted())
+		}
+		if bad := a.BadFrees(); len(bad) != 2 {
+			t.Errorf("BadFrees has %d routes, want 2", len(bad))
+		} else {
+			free(bad)
+		}
+		a.Destroy()
+	}
+}
+
+// TestHistoryDoubleFree: two calls of one function, and the neighbour that
+// is legal: the first free alone leaves no incident.
+func TestHistoryDoubleFree(t *testing.T) {
+	a := newHistory(t, 2, context.allocator)
+	defer a.Destroy()
+	ok := allocBuffer(a)
+	release(ok, a)
+	counts(t, "a legal free", a, 0, 0, 0)
+	if a.Incidents() != nil || a.Omitted() != 0 {
+		t.Error("a legal free left an incident")
+	}
+	if a.Retained() != 1 {
+		t.Errorf("Retained() = %d after one free, want 1", a.Retained())
+	}
+	p := allocBuffer(a)
+	discard(p, a)
+	counts(t, "a double free", a, 0, 0, 1)
+	list := a.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("Incidents has %d, want 1", len(list))
+	}
+	in := list[0]
+	if in.Op != mem.OpFree || in.Relation != mem.AfterRelease || in.Reason != mem.ByFree {
+		t.Errorf("incident %v, %v, %v", in.Op, in.Relation, in.Reason)
+	}
+	if in.Size != 8 || in.Offset != 0 {
+		t.Errorf("incident size %d, offset %d, want 8 and 0", in.Size, in.Offset)
+	}
+	routeIs(t, "Alloc", in.Alloc, "TestHistoryDoubleFree->allocBuffer")
+	routeIs(t, "Freed", in.Freed, "TestHistoryDoubleFree->discard")
+	routeIs(t, "Asked", in.Asked, "TestHistoryDoubleFree->discard")
+	free(list)
+	if a.Omitted() != 0 {
+		t.Errorf("Omitted() = %d, want 0", a.Omitted())
+	}
+	// The same routes as BadFrees has.
+	bad := a.BadFrees()
+	if len(bad) != 1 || !endsWith(string(bad[0]), "TestHistoryDoubleFree->discard") {
+		t.Errorf("BadFrees = %v", bad)
+	}
+	free(bad)
+}
+
+// TestHistoryReleases: the ring keeps the last releases, the oldest
+// first, with the routes of the allocations and of the frees.
+func TestHistoryReleases(t *testing.T) {
+	a := newHistory(t, 2, context.allocator)
+	defer a.Destroy()
+	p := allocBuffer(a)
+	q := make([]byte, 40, a)
+	r := allocBuffer(a)
+	release(p, a)
+	free(q, a)
+	rel := a.Released()
+	if len(rel) != 2 {
+		t.Fatalf("Released has %d, want 2", len(rel))
+	}
+	if rel[0].Size != 8 || rel[1].Size != 40 {
+		t.Errorf("sizes %d and %d, want 8 and 40", rel[0].Size, rel[1].Size)
+	}
+	routeIs(t, "first Alloc", rel[0].Alloc, "TestHistoryReleases->allocBuffer")
+	routeIs(t, "first Freed", rel[0].Freed, "TestHistoryReleases->release")
+	routeIs(t, "second Alloc", rel[1].Alloc, "TestHistoryReleases")
+	routeIs(t, "second Release", rel[1].Freed, "TestHistoryReleases")
+	if rel[0].Base != uintptr(unsafe.Pointer(p)) || rel[1].Base != uintptr(unsafe.Pointer(&q[0])) {
+		t.Error("the bases of the releases are not those of the blocks")
+	}
+	if rel[0].Reason != mem.ByFree || rel[1].Reason != mem.ByFree {
+		t.Error("a release without its reason")
+	}
+	free(rel)
+	if a.Retained() != 2 || a.Evicted() != 0 {
+		t.Errorf("Retained() = %d, Evicted() = %d, want 2 and 0", a.Retained(), a.Evicted())
+	}
+	release(r, a) // the third: the first goes
+	rel = a.Released()
+	if len(rel) != 2 || rel[0].Size != 40 || rel[1].Size != 8 || a.Retained() != 2 || a.Evicted() != 1 {
+		t.Errorf("after the third release: %d kept, %d evicted", a.Retained(), a.Evicted())
+	}
+	free(rel)
+	counts(t, "all freed", a, 0, 0, 0)
+}
+
+// TestHistoryCapacityOne: eviction after a bad free keeps the incident
+// whole, and eviction before it makes the address unknown.
+func TestHistoryCapacityOne(t *testing.T) {
+	a := newHistory(t, 1, context.allocator)
+	defer a.Destroy()
+	// After: the incident is a copy, and the next release only evicts the
+	// record from which it was made.
+	p := allocBuffer(a)
+	q := allocBuffer(a)
+	release(p, a)
+	releaseAgain(p, a)
+	release(q, a)
+	if a.Retained() != 1 || a.Evicted() != 1 {
+		t.Errorf("Retained() = %d, Evicted() = %d, want 1 and 1", a.Retained(), a.Evicted())
+	}
+	list := a.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("Incidents has %d, want 1", len(list))
+	}
+	if list[0].Relation != mem.AfterRelease || list[0].Size != 8 {
+		t.Errorf("incident %v, size %d", list[0].Relation, list[0].Size)
+	}
+	routeIs(t, "Alloc", list[0].Alloc, "TestHistoryCapacityOne->allocBuffer")
+	routeIs(t, "Freed", list[0].Freed, "TestHistoryCapacityOne->release")
+	routeIs(t, "Asked", list[0].Asked, "TestHistoryCapacityOne->releaseAgain")
+	free(list)
+	rel := a.Released()
+	if len(rel) != 1 || rel[0].Base != uintptr(unsafe.Pointer(q)) {
+		t.Error("the ring does not hold the last release")
+	}
+	free(rel)
+	counts(t, "after", a, 0, 0, 1)
+	// Before: the release of r is gone when the free of r is asked again.
+	b := newHistory(t, 1, context.allocator)
+	defer b.Destroy()
+	r := allocBuffer(b)
+	s := allocBuffer(b)
+	release(r, b)
+	release(s, b)
+	releaseAgain(r, b)
+	list = b.Incidents()
+	if len(list) != 1 {
+		t.Fatalf("Incidents has %d, want 1", len(list))
+	}
+	if list[0].Relation != mem.Unknown || list[0].Reason != mem.NoReason || list[0].Size != 0 {
+		t.Errorf("incident %v, %v, size %d: an evicted release is no evidence", list[0].Relation, list[0].Reason, list[0].Size)
+	}
+	routeIs(t, "Alloc", list[0].Alloc, "")
+	routeIs(t, "Freed", list[0].Freed, "")
+	routeIs(t, "Asked", list[0].Asked, "TestHistoryCapacityOne->releaseAgain")
+	free(list)
+	counts(t, "before", b, 0, 0, 1)
+}
+
+// TestHistoryCapacityTwo: two releases are both found, the third takes the
+// place of the older, and the incidents are bound by the same number as
+// the ring but on their own.
+func TestHistoryCapacityTwo(t *testing.T) {
+	a := newHistory(t, 2, context.allocator)
+	defer a.Destroy()
+	p := allocBuffer(a)
+	q := allocBuffer(a)
+	r := allocBuffer(a)
+	release(p, a)
+	release(q, a)
+	releaseAgain(p, a)
+	releaseAgain(q, a)
+	release(r, a)
+	rel := a.Released()
+	if len(rel) != 2 || rel[0].Base != uintptr(unsafe.Pointer(q)) || rel[1].Base != uintptr(unsafe.Pointer(r)) {
+		t.Error("the ring does not hold the last two releases, the older first")
+	}
+	free(rel)
+	releaseAgain(p, a) // its release is gone, and the third incident is over the bound
+	list := a.Incidents()
+	if len(list) != 2 || a.Omitted() != 1 {
+		t.Fatalf("%d incidents and %d omitted, want 2 and 1", len(list), a.Omitted())
+	}
+	for i := range list {
+		if list[i].Relation != mem.AfterRelease || list[i].Size != 8 {
+			t.Errorf("incident %d is %v with size %d", i, list[i].Relation, list[i].Size)
+		}
+	}
+	free(list)
+	if a.Retained() != 2 || a.Evicted() != 1 {
+		t.Errorf("Retained() = %d, Evicted() = %d, want 2 and 1", a.Retained(), a.Evicted())
+	}
+	counts(t, "all", a, 0, 0, 3)
+}
+
+// TestHistoryForeign: an address that is no block is unknown, with
+// nothing but the route of the operation.
+func TestHistoryForeign(t *testing.T) {
+	a := newHistory(t, 2, context.allocator)
+	defer a.Destroy()
+	foreign(a)
+	refuse(a)
+	counts(t, "foreign", a, 0, 0, 2)
+	list := a.Incidents()
+	if len(list) != 2 {
+		t.Fatalf("Incidents has %d, want 2", len(list))
+	}
+	for i, op := range []mem.Op{mem.OpFree, mem.OpResize} {
+		in := list[i]
+		if in.Op != op || in.Relation != mem.Unknown || in.Reason != mem.NoReason || in.Size != 0 || in.Offset != 0 {
+			t.Errorf("incident %d: %v, %v, %v, size %d, offset %d", i, in.Op, in.Relation, in.Reason, in.Size, in.Offset)
+		}
+		routeIs(t, "Alloc", in.Alloc, "")
+		routeIs(t, "Freed", in.Freed, "")
+	}
+	routeIs(t, "Asked", list[0].Asked, "TestHistoryForeign->foreign")
+	routeIs(t, "Asked", list[1].Asked, "TestHistoryForeign->refuse")
+	free(list)
+	// Two trackers do not know each other's blocks: the key is the
+	// tracker and the address.
+	b := newHistory(t, 2, context.allocator)
+	defer b.Destroy()
+	p := allocBuffer(a)
+	release(p, a)
+	releaseAgain(p, b)
+	list = b.Incidents()
+	if len(list) != 1 || list[0].Relation != mem.Unknown {
+		t.Errorf("the other tracker: %d incidents, the first %v", len(list), list[0].Relation)
+	}
+	free(list)
+	list = a.Incidents()
+	if len(list) != 2 {
+		t.Errorf("the first tracker has %d incidents, want 2", len(list))
+	}
+	free(list)
+}
+
+// TestHistoryInterior: an address inside a live block gives the offset
+// and the allocation of that block, and the block stays.
+func TestHistoryInterior(t *testing.T) {
+	a := newHistory(t, 8, context.allocator)
+	defer a.Destroy()
+	p := make([]byte, 64, a)
+	a.Free(unsafe.Pointer(&p[16]))
+	if got := a.Resize(unsafe.Pointer(&p[63]), 64, 128, 1); got != nil {
+		t.Error("Resize of an interior address gave a block")
+	}
+	counts(t, "interior", a, 1, 64, 2)
+	// The neighbours: one past the end, and addresses that are nowhere.
+	a.Free(unsafe.Add(unsafe.Pointer(&p[0]), 64))
+	a.Free(unsafe.Pointer(uintptr(8)))
+	a.Free(unsafe.Pointer(^uintptr(0)))
+	counts(t, "neighbours", a, 1, 64, 5)
+	list := a.Incidents()
+	if len(list) != 5 {
+		t.Fatalf("Incidents has %d, want 5", len(list))
+	}
+	want := []struct {
+		op     mem.Op
+		rel    mem.Relation
+		size   uintptr
+		offset uintptr
+	}{
+		{mem.OpFree, mem.InsideLive, 64, 16},
+		{mem.OpResize, mem.InsideLive, 64, 63},
+		{mem.OpFree, mem.Unknown, 0, 0},
+		{mem.OpFree, mem.Unknown, 0, 0},
+		{mem.OpFree, mem.Unknown, 0, 0},
+	}
+	for i, w := range want {
+		in := list[i]
+		if in.Op != w.op || in.Relation != w.rel || in.Size != w.size || in.Offset != w.offset {
+			t.Errorf("incident %d: %v, %v, size %d, offset %d; want %v, %v, %d, %d", i, in.Op, in.Relation, in.Size, in.Offset, w.op, w.rel, w.size, w.offset)
+		}
+		if w.rel == mem.InsideLive {
+			routeIs(t, "Alloc", in.Alloc, "TestHistoryInterior")
+			routeIs(t, "Freed", in.Freed, "")
+		}
+	}
+	free(list)
+	// The block is as it was: the base frees it, once.
+	free(p, a)
+	counts(t, "the base", a, 0, 0, 5)
+	free(p, a)
+	counts(t, "the base again", a, 0, 0, 6)
+	list = a.Incidents()
+	if len(list) != 6 || list[5].Relation != mem.AfterRelease || list[5].Size != 64 {
+		t.Errorf("the second free of the base: %d incidents", len(list))
+	}
+	free(list)
+}
+
+// TestHistoryOmitted: only N incidents have detail, and the others are
+// counted.
+func TestHistoryOmitted(t *testing.T) {
+	a := newHistory(t, 2, context.allocator)
+	defer a.Destroy()
+	for i := 0; i < 5; i++ {
+		foreign(a)
+	}
+	counts(t, "five", a, 0, 0, 5)
+	list := a.Incidents()
+	if len(list) != 2 || a.Omitted() != 3 {
+		t.Errorf("%d incidents and %d omitted, want 2 and 3", len(list), a.Omitted())
+	}
+	free(list)
+	// The ring is another bound: a free is kept even when no incident is.
+	p := allocBuffer(a)
+	release(p, a)
+	releaseAgain(p, a)
+	if a.Omitted() != 4 || a.Retained() != 1 {
+		t.Errorf("Omitted() = %d, Retained() = %d, want 4 and 1", a.Omitted(), a.Retained())
+	}
+	// The count of the old counter is all of them.
+	if bad := a.BadFrees(); len(bad) != 6 {
+		t.Errorf("BadFrees has %d, want 6", len(bad))
+	} else {
+		free(bad)
+	}
+}
+
+// TestHistoryOwnership: a readout is one block of the allocator that is
+// given, which the caller frees with the slice, and nothing of the
+// history is left in the block of the tracker.
+func TestHistoryOwnership(t *testing.T) {
+	a := newHistory(t, 4, context.allocator)
+	defer a.Destroy()
+	p := allocBuffer(a)
+	release(p, a)
+	releaseAgain(p, a)
+	foreign(a)
+	reader := mem.NewTracking(context.allocator, true)
+	defer reader.Destroy()
+	rel := a.Released(reader)
+	list := a.Incidents(reader)
+	if reader.Live() != 2 {
+		t.Errorf("the readouts are %d blocks, want 2", reader.Live())
+	}
+	if len(rel) != 1 || len(list) != 2 {
+		t.Fatalf("%d releases and %d incidents", len(rel), len(list))
+	}
+	if reader.Bytes() < uintptr(len(rel))*unsafe.Sizeof(rel[0])+uintptr(len(list))*unsafe.Sizeof(list[0]) {
+		t.Error("the texts of the routes are not in the blocks")
+	}
+	free(rel, reader)
+	free(list, reader)
+	counts(t, "the reader", reader, 0, 0, 0)
+	// The readouts do not change what they read, and a tracker can read
+	// into itself.
+	rel = a.Released(a)
+	list = a.Incidents(a)
+	if a.Live() != 2 || len(rel) != 1 || len(list) != 2 {
+		t.Errorf("reading into the tracker: %d blocks", a.Live())
+	}
+	free(rel, a)
+	free(list, a)
+	counts(t, "the tracker", a, 0, 0, 2)
+	// An allocator without memory gives nothing, and no panic.
+	refusing := mem.NewFailing(0)
+	if a.Released(refusing.Allocator()) != nil || a.Incidents(refusing.Allocator()) != nil {
+		t.Error("a readout without memory is not nil")
+	}
+}
+
+// TestHistoryBacking: everything that the history takes is a block of
+// the allocator under the tracker, which it gives back: on eviction, and
+// when the tracker is destroyed.
+func TestHistoryBacking(t *testing.T) {
+	outer := mem.NewTracking(context.allocator, true)
+	defer outer.Destroy()
+	a := newHistory(t, 2, outer)
+	if outer.Live() < 3 { // the tracker, its map, the ring
+		t.Errorf("the backing tracker has %d blocks", outer.Live())
+	}
+	var steady int
+	for i := 0; i < 20; i++ {
+		release(allocBuffer(a), a)
+		if i == 3 {
+			steady = outer.Live()
+		}
+	}
+	// 20 releases through a ring of two: the memory is the one of the
+	// fourth round.
+	if got := outer.Live(); got != steady {
+		t.Errorf("after 20 releases the backing tracker has %d blocks, after 4 it had %d", got, steady)
+	}
+	if a.Evicted() != 18 || a.Retained() != 2 {
+		t.Errorf("Evicted() = %d, Retained() = %d, want 18 and 2", a.Evicted(), a.Retained())
+	}
+	// Two incidents have details; the others cost what they always did,
+	// the block of the route that BadFrees reads.
+	foreign(a)
+	foreign(a)
+	full := outer.Live()
+	for i := 0; i < 10; i++ {
+		foreign(a)
+	}
+	if got := outer.Live(); got != full+10 || a.Omitted() != 10 {
+		t.Errorf("ten more invalid operations: %d blocks and %d omitted, want %d and 10", got, a.Omitted(), full+10)
+	}
+	counts(t, "the tracker", a, 0, 0, 12)
+	a.Destroy()
+	counts(t, "the backing tracker", outer, 0, 0, 0)
+	if bad := outer.BadFrees(); bad != nil {
+		t.Errorf("the backing tracker saw %d invalid operations", len(bad))
+	}
+}
+
+// TestHistoryGuarded: the history under the mutex of Guard.
+func TestHistoryGuarded(t *testing.T) {
+	outer := mem.NewTracking(context.allocator, true)
+	defer outer.Destroy()
+	a := mem.NewTracking(outer, true)
+	if !a.Guard() || !a.EnableHistory(2) {
+		t.Fatal("Guard and EnableHistory")
+	}
+	p := allocBuffer(a)
+	discard(p, a)
+	foreign(a)
+	if a.Retained() != 1 || a.Evicted() != 0 || a.Omitted() != 0 || a.HistoryCap() != 2 || a.DoubleFrees() != 2 {
+		t.Error("the counters of a guarded tracker")
+	}
+	list := a.Incidents()
+	if len(list) != 2 {
+		t.Errorf("Incidents has %d, want 2", len(list))
+	}
+	free(list)
+	a.Destroy()
+	counts(t, "the backing tracker", outer, 0, 0, 0)
+}
+
+// pinned allocates a block under a name that branch gives to the step.
+func pinned(a mem.Allocator, name string) *int {
+	branch(name)
+	return new(int, a)
+}
+
+// TestHistoryNamesKept: the route of an allocation that branch named
+// reads the name that it had, whatever the program does with the text
+// of the name afterwards (SPEC §8.3: a name is any string).
+func TestHistoryNamesKept(t *testing.T) {
+	a := newHistory(t, 2, context.allocator)
+	defer a.Destroy()
+	text := make([]byte, 7)
+	defer free(text)
+	for i := 0; i < len(text); i++ {
+		text[i] = "Chasing"[i]
+	}
+	p := pinned(a, unsafe.String(&text[0], len(text)))
+	live := a.Leaks()
+	if len(live) != 1 {
+		t.Fatalf("Leaks has %d, want 1", len(live))
+	}
+	free(live)
+	release(p, a)
+	releaseAgain(p, a)
+	for i := range text {
+		text[i] = 'x'
+	}
+	rel := a.Released()
+	list := a.Incidents()
+	if len(rel) != 1 || len(list) != 1 {
+		t.Fatalf("%d releases, %d incidents", len(rel), len(list))
+	}
+	routeIs(t, "Release.Alloc", rel[0].Alloc, "TestHistoryNamesKept->Chasing")
+	routeIs(t, "Incident.Alloc", list[0].Alloc, "TestHistoryNamesKept->Chasing")
+	free(rel)
+	free(list)
+}
+
+// A relations is the invalid operations that a run made, in order.
+type relations struct {
+	list [3]mem.Relation
+	n    int
+}
+
+// add adds r at the end.
+func (r *relations) add(rel mem.Relation) {
+	r.list[r.n] = rel
+	r.n++
+}
+
+// take removes rel from r and reports whether it was there.
+func (r *relations) take(rel mem.Relation) bool {
+	for i := 0; i < r.n; i++ {
+		if r.list[i] == rel {
+			r.n--
+			r.list[i] = r.list[r.n]
+			return true
+		}
+	}
+	return false
+}
+
+// historyRun is the run of the sweeps: a block that is freed twice, an
+// address that is no block, a block that is hit inside and then freed.
+// It returns the relations of the invalid operations that it made, in
+// order.
+func historyRun(a *mem.Tracking) relations {
+	var want relations
+	if p, ok := new(int, a); ok {
+		release(p, a)
+		releaseAgain(p, a)
+		want.add(mem.AfterRelease)
+	}
+	foreign(a)
+	want.add(mem.Unknown)
+	if q, ok := make([]byte, 64, a); ok {
+		a.Free(unsafe.Pointer(&q[16]))
+		free(q, a)
+		want.add(mem.InsideLive)
+	}
+	return want
+}
+
+// missing counts the details of the history that read unavailable: the
+// routes that are empty. An incident that has none is Omitted().
+func missing(a *mem.Tracking) int {
+	n := 0
+	rel := a.Released()
+	for i := range rel {
+		if rel[i].Alloc == route("") {
+			n++
+		}
+		if rel[i].Freed == route("") {
+			n++
+		}
+	}
+	free(rel)
+	list := a.Incidents()
+	for i := range list {
+		if list[i].Asked == route("") {
+			n++
+		}
+		if list[i].Relation == mem.AfterRelease && (list[i].Alloc == route("") || list[i].Freed == route("")) {
+			n++
+		}
+		if list[i].Relation == mem.InsideLive && list[i].Alloc == route("") {
+			n++
+		}
+	}
+	free(list)
+	return n
+}
+
+// TestHistorySweep refuses the requests that the history makes of the
+// allocator under it: from each request on, as the sweeps of the
+// library do (Failing), and each request alone (once). A history of one
+// record and of four. The counts stay those of the run, the details that
+// could not be kept read unavailable, the relations that are known stay
+// right, the tracker is usable, and the allocator under it holds nothing
+// when the tracker is destroyed.
+func TestHistorySweep(t *testing.T) {
+	for _, capacity := range []int{1, 4} {
+		count := mem.NewFailing(-1)
+		probe := mem.NewTracking(count.Allocator(), true)
+		reserved := count.Allocations()
+		if !probe.EnableHistory(capacity) || count.Allocations() != reserved+1 {
+			t.Fatalf("capacity %d: the reservation is not one request", capacity)
+		}
+		warm(probe)
+		first := count.Allocations()
+		historyRun(probe)
+		total := count.Allocations()
+		if missing(probe) != 0 || probe.Omitted() != 3-capacity && capacity < 3 || probe.Omitted() != 0 && capacity >= 3 {
+			t.Errorf("capacity %d: %d details are missing and %d incidents omitted without a refusal", capacity, missing(probe), probe.Omitted())
+		}
+		probe.Destroy()
+		if total-first < 10 {
+			t.Fatalf("capacity %d: the run asked %d times", capacity, total-first)
+		}
+		for n := reserved; n < total; n++ {
+			if n > reserved && n < first {
+				continue // the first memory of the map: no memory ends the program
+			}
+			for mode := 0; mode < 2; mode++ {
+				outer := mem.NewTracking(context.allocator, false)
+				failing := mem.NewFailing(n, outer)
+				single := once{inner: outer, n: n}
+				var under mem.Allocator = &failing
+				refused := failing.Refused
+				if mode == 1 {
+					under = &single
+					refused = func() int { return single.refused }
+				}
+				a := mem.NewTracking(under, true)
+				enabled := a.EnableHistory(capacity)
+				warm(a)
+				want := historyRun(a)
+				sweepChecks(t, capacity, n, mode, a, outer, enabled, want, n == reserved, refused())
+			}
+		}
+	}
+}
+
+// sweepChecks is what each run of TestHistorySweep must show, and it
+// destroys the tracker and the allocator under it.
+func sweepChecks(t *testing.T, capacity, n, mode int, a, outer *mem.Tracking, enabled bool, want relations, ringRefused bool, refused int) {
+	counts(t, "refusing a request", a, 0, 0, want.n)
+	if refused < 1 || mode == 1 && refused != 1 {
+		t.Errorf("capacity %d, request %d, mode %d: %d refused", capacity, n, mode, refused)
+	}
+	if enabled == ringRefused {
+		t.Errorf("capacity %d, request %d, mode %d: EnableHistory is %v", capacity, n, mode, enabled)
+	}
+	if !enabled {
+		// The refusal was the ring's: the tracker works without history.
+		if a.HistoryCap() != 0 || a.Released() != nil || a.Incidents() != nil || a.Omitted() != 0 {
+			t.Errorf("capacity %d, request %d, mode %d: history after a refused reservation", capacity, n, mode)
+		}
+	} else {
+		list := a.Incidents()
+		if len(list)+a.Omitted() != want.n {
+			t.Errorf("capacity %d, request %d, mode %d: %d incidents and %d omitted for %d invalid operations", capacity, n, mode, len(list), a.Omitted(), want.n)
+		}
+		// What is kept is right, whichever incident was not.
+		left := want
+		for i := range list {
+			if !left.take(list[i].Relation) {
+				t.Errorf("capacity %d, request %d, mode %d: incident %d is %v, not one of the run's", capacity, n, mode, i, list[i].Relation)
+			}
+		}
+		free(list)
+		if want.n == 3 && capacity >= 3 && missing(a)+a.Omitted() == 0 {
+			t.Errorf("capacity %d, request %d, mode %d: refused, and no detail reads unavailable", capacity, n, mode)
+		}
+	}
+	// The tracker is usable, and gives back what it has.
+	if p, ok := new(int, a); ok {
+		release(p, a)
+	}
+	if a.Live() != 0 {
+		t.Errorf("capacity %d, request %d, mode %d: %d blocks in use", capacity, n, mode, a.Live())
+	}
+	if bad := a.BadFrees(); len(bad) > want.n {
+		t.Errorf("capacity %d, request %d, mode %d: %d routes for %d invalid operations", capacity, n, mode, len(bad), want.n)
+	} else {
+		free(bad)
+	}
+	a.Destroy()
+	counts(t, "the allocator under it", outer, 0, 0, 0)
+	outer.Destroy()
+}

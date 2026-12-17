@@ -13,7 +13,9 @@ import (
 //
 // With routes it also remembers the route that allocated each block,
 // and the route of every free of an address that is no block in use.
-// Each of them is one more block of the other allocator.
+// Each of them is one more block of the other allocator. A Tracking with
+// routes can also keep a history that tells a second free from a free of
+// something else (EnableHistory, history.vare).
 //
 // A Tracking is not safe for several threads until Guard is called.
 type Tracking struct {
@@ -24,6 +26,15 @@ type Tracking struct {
 	doubleFrees int
 	routes      bool
 	bad         [dynamic][]runtime.Step // the routes of the frees that were none
+
+	// The history (history.vare); off while histCap is 0.
+	histCap   int        // N: the releases that the ring keeps, and the incidents that have details
+	ring      []released // the last releases, a block of histCap records
+	ringFirst int        // the place of the oldest
+	ringN     int        // how many are kept
+	evicted   int        // the releases that left the ring to make room
+	incidents []incident // the invalid operations with details, len of them in a block of cap
+	omitted   int        // the invalid operations without details
 }
 
 // tracked is what a Tracking knows of a block.
@@ -43,6 +54,14 @@ type sliceHeader struct {
 	data unsafe.Pointer
 	len  int
 	cap  int
+}
+
+// what a dynamic array is made of (SPEC §21).
+type dynamicHeader struct {
+	data  unsafe.Pointer
+	len   int
+	cap   int
+	alloc Allocator
 }
 
 // NewTracking returns an allocator that passes everything on to backing
@@ -113,6 +132,9 @@ func (t *Tracking) note(p unsafe.Pointer, size uintptr) {
 	var steps []runtime.Step
 	if t.routes {
 		steps = runtime.CaptureRoute(t.backing, 2)
+		if t.histCap > 0 {
+			steps = runtime.OwnRoute(t.backing, steps) // the route outlives the names that branch gave
+		}
 	}
 	t.blocks[p] = tracked{size: size, steps: steps}
 	t.bytes += size
@@ -126,14 +148,51 @@ func (t *Tracking) forget(p unsafe.Pointer) {
 	free(b.steps, t.backing)
 }
 
-// wrong counts a free or a resize of an address that is no block in
-// use, and with routes keeps where it was asked for.
-func (t *Tracking) wrong() {
+// wrong counts a free or a resize of the address p, which is no block in
+// use, and with routes keeps where it was asked for. The count does not
+// wait for anything that takes memory: with no memory for the route or
+// for the list of routes the operation is counted all the same, where an
+// append to the list would end the program. The list grows as a dynamic
+// array does, from four, and doubles; it grows here, not in a function
+// of its own, so that its block has the route of an invalid operation as
+// it always had. With a history the operation is explained too (explain).
+func (t *Tracking) wrong(p unsafe.Pointer, resize bool) {
 	t.doubleFrees++
+	asked := -1
 	if t.routes {
-		if steps := runtime.CaptureRoute(t.backing, 2); steps != nil {
-			t.bad = append(t.bad, steps)
+		steps := runtime.CaptureRoute(t.backing, 2)
+		if t.histCap > 0 {
+			steps = runtime.OwnRoute(t.backing, steps)
 		}
+		if steps != nil {
+			d := (*dynamicHeader)(unsafe.Pointer(&t.bad))
+			if d.len == d.cap {
+				c := d.cap * 2
+				if c < 4 {
+					c = 4
+				}
+				size := unsafe.Sizeof(steps)
+				var q unsafe.Pointer
+				if d.cap == 0 {
+					q = t.backing.Alloc(uintptr(c)*size, unsafe.Alignof(steps))
+				} else {
+					q = t.backing.Resize(d.data, uintptr(d.cap)*size, uintptr(c)*size, unsafe.Alignof(steps))
+				}
+				if q != nil {
+					d.data = q
+					d.cap = c
+				}
+			}
+			if d.len < d.cap {
+				t.bad = append(t.bad, steps)
+				asked = len(t.bad) - 1
+			} else {
+				free(steps, t.backing)
+			}
+		}
+	}
+	if t.histCap > 0 {
+		t.explain(p, resize, asked)
 	}
 }
 
@@ -155,12 +214,17 @@ func (t *Tracking) Free(p unsafe.Pointer) {
 		return
 	}
 	t.lock()
-	if _, known := t.blocks[p]; !known {
-		t.wrong()
+	b, known := t.blocks[p]
+	if !known {
+		t.wrong(p, false)
 		t.unlock()
 		return
 	}
-	t.forget(p)
+	if t.histCap > 0 {
+		t.retire(p, b)
+	} else {
+		t.forget(p)
+	}
 	t.backing.Free(p)
 	t.unlock()
 }
@@ -180,7 +244,7 @@ func (t *Tracking) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) uns
 	}
 	b, known := t.blocks[p]
 	if !known {
-		t.wrong()
+		t.wrong(p, true)
 		t.unlock()
 		return nil
 	}
@@ -355,6 +419,7 @@ func (t *Tracking) Destroy() {
 	for _, steps := range t.bad {
 		free(steps, backing)
 	}
+	t.dropHistory()
 	free(t.bad)
 	free(t.blocks)
 	if t.mutex != nil {
