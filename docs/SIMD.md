@@ -2483,6 +2483,21 @@ It was slower than the loop from 1024 bytes on with gcc and natively (0.73 to 1.
 
 What `PORT.md` of `vare/scanner` lists without one, and why: `scanRune` (a rune literal has one character: a run of 16 is a mistake), `scanNumber`, `invalidSep` and `scanEscape` (a few bytes each; the long digits are `digits`), the digits of a number of base 2 or 8 (each digit is compared with the limit of its base, so a run of digits is no run), `startsLine` (the spaces and tabs before a directive), `commentsEndLine` (a look ahead over comments that `scanComment` reads again), `next`, `Next` and `switch2`, `switch3`, `switch4` (a character at a time), `Sort` and `Print` of the diagnostics, `position` and `File` of the set (binary searches), and `ReadFile` (its check is `utf8.Valid`).
 
+## `vare/ast` and `vare/parser` (step 42.2)
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 5 runs of 200ms each. The load average was 24.54 26.06 25.13 at the start and 27.00 25.79 25.14 at the end (the machine was shared with other sessions; the least of five runs keeps most of it out, and the rows are 15 times as fast and more, so the load does not change what they say).
+
+The parser is a loop over tokens, which `vare/scanner` makes with the vectors of step 42.1, and the tree is walked pointer by pointer: the two packages have one loop over bytes, the indentation of a line of `Dump`. Go writes it as `strings.Repeat("  ", depth)`; the port is the loop that writes two spaces for each level (`writeIndentGeneric`, which a build with `-no-simd` and a line of fewer than 64 bytes of indentation run), and `writeIndent` writes the bytes from a block of 64 spaces, 32 levels at a time, from 64 bytes on (the block is copied by the library's own vector moves). The size is the bytes of the indentation (a tree 32 levels deep has 64); the parser accepts no tree deeper than 2000 levels (4,000 bytes). The row of 8 bytes is the loop on both sides, and what it shows is the cost of the test that decides (`2*depth >= 64 && simd.Enabled()`), at most 8 ns for a line, 0.73 with gcc and 1.01 and 0.94 with the others.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `vare/ast.Indent` | 8 | 20.78 | 28.32 | 0.73 | 26.09 | 25.86 | 1.01 | 82.22 | 87.37 | 0.94 |
+| `vare/ast.Indent` | 64 | 156.7 | 10.49 | 14.94 | 214.6 | 6.563 | 32.70 | 554.6 | 36.27 | 15.29 |
+| `vare/ast.Indent` | 1024 | 2531 | 122.3 | 20.70 | 3154 | 90.73 | 34.76 | 8563 | 330.1 | 25.94 |
+| `vare/ast.Indent` | 4000 | 9855 | 467.2 | 21.09 | 12481 | 369.6 | 33.77 | 33068 | 1189 | 27.81 |
+
+A first form of the function called `writeIndentGeneric` below 64 bytes instead of having the loop in its own body, and the row of 8 bytes was 0.84, 0.70 and 1.25 (the call, and the load at 25 to 29); the loop was put into the body and the row is the one above. Every other function of the two packages is without a version, with its reason in the `PORT.md` of the package and in the list below.
+
 ## Kept rows below 1.0 (milestone 41)
 
 The owner's rule (SPEC §17.4) is that a version that is not faster than the ported loop is deleted. `TestSIMDKeptRowsAreFaster` of `docs/simd_test.go` reads the tables of the steps of M41 above (not the ones of the versions that were deleted) and fails for a row of 64 bytes or more, or of a kind of data, that has a ratio below 1.0 with any of gcc, clang and the native backend, unless this section says why it stays. A line that names a row that is not below 1.0 any more fails too, so that the list cannot grow stale. The older steps (25 and before) are not read: their rows below 1.0 are the ones of `docs/QUESTIONS.md` 223.
@@ -2994,6 +3009,15 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `unicode/utf8`
 
 - `Valid`, `ValidString`, `RuneCount`, `RuneCountInString`: versions (step 25.4, the tables). `DecodeLastRune` and `DecodeLastRuneInString` go back at most 4 bytes; `FullRune`, `DecodeRune`, `EncodeRune`, `AppendRune`, `RuneLen`, `RuneStart`, `ValidRune` look at one rune.
+
+### `vare/ast`
+
+- Version (step 42.2, "`vare/ast` and `vare/parser` (step 42.2)"): `writeIndent`, from 64 bytes of indentation, against `writeIndentGeneric`, the loop of the port; `Dump` and `DumpPositions` write the indentation of each line with it.
+- None: `writeInt` (the digits of a line and a column, up to six), `writeFirstLine` (one `strings.IndexByte`, which has a version), `write` and `writeStep` (a few strings, a copy for each), `describe` (a `switch`), `children`, `addIdents`, `addExprs`, `addStmts` and `addDirectives` (a loop over a list of pointers that appends each: nothing to compute on the elements, and a list has a few), `Walk` and `Inspect` (a recursion), `Clone`, `cloneNode` and `cloneSlice` (the copy of a list of pointers is a call for each element, which allocates), `FieldList.NumFields` (a sum over the length of lists of names, behind pointers), `Pos`, `End` and `(*File).End` (single reads).
+
+### `vare/parser`
+
+- None: `consumeComment` (the newlines of a block comment are counted by `strings.Count`, which has a version), `directive` (`strings.Cut` and `strings.TrimSpace` of one comment), `isLitName` (the digits of `func1`, at most a few bytes), `parseIdentList`, `parseExprList`, `parseTagList`, `parseParameterList`, `parseStmtList` and `skipStmt` (loops over tokens, each entry parsed one at a time), `advance` (a loop over tokens that stops at a set), `listGoesOn` and `atComma` (a comparison), `metaPairs` and `hasPair` (the arguments of a `fail` or a `grow`, a few), `appendTo` and `grown` (the growth of a list: the copy is the `Resize` of the allocator, a `memmove`), `reportTypeGuards` and `dropTypeGuard` (a list of the guards that were not taken out, nearly always empty) and `unparen` (nested parentheses).
 
 ### `vare/scanner`
 

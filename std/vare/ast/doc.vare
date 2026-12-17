@@ -1,0 +1,11 @@
+// Ported to Varemara from internal/ast/doc.go of the compiler (step 42.2).
+
+// Package ast declares the nodes of the syntax tree of a Varemara file and a
+// way to print a tree as text. It covers the constructs of SPEC §4 to §10. It
+// is the port of the compiler's package internal/ast: the same names, in the
+// same order, with the same positions.
+//
+// A node is memory of the allocator that the parser was given (see the package
+// vare/parser): the tree is freed all at once, by freeing the arena that the
+// allocator is.
+package ast

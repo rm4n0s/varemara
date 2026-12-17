@@ -1,0 +1,890 @@
+// Ported to Varemara from internal/ast/clone.go of the compiler (step 42.2).
+
+package ast
+
+import (
+	"fmt"
+	"mem"
+)
+
+// Clone returns a copy of the syntax tree n that shares no node with it:
+// every node, every list and every token is new, at the same positions.
+// The checker makes one for each set of type arguments that a generic
+// function is used with (SPEC §5.3), so that what it finds out about one
+// copy is kept apart from what it finds out about another.
+//
+// The compiler's version goes through the fields of a node with the package
+// reflect; here every node type has its own function (below), and a test checks
+// that none is missing. Allocates: the nodes and the lists of the copy are
+// memory of a; the copy is freed with the arena that a is, or not at all (a node
+// is never freed alone).
+func Clone[N Node](n N, a mem.Allocator = context.allocator) N {
+	var zero N
+	var node Node = n
+	if node == nil {
+		return zero
+	}
+	return cloneNode(node, a).(N)
+}
+
+// cloneNode copies the node n and everything below it.
+func cloneNode(n Node, a mem.Allocator) Node {
+	switch n := n.(type) {
+	case *Comment:
+		return cloneComment(n, a)
+	case *CommentGroup:
+		return cloneCommentGroup(n, a)
+	case *Directive:
+		return cloneDirective(n, a)
+	case *Field:
+		return cloneField(n, a)
+	case *FieldList:
+		return cloneFieldList(n, a)
+	case *BadExpr:
+		return cloneBadExpr(n, a)
+	case *Ident:
+		return cloneIdent(n, a)
+	case *BasicLit:
+		return cloneBasicLit(n, a)
+	case *Ellipsis:
+		return cloneEllipsis(n, a)
+	case *FuncLit:
+		return cloneFuncLit(n, a)
+	case *CompositeLit:
+		return cloneCompositeLit(n, a)
+	case *ParenExpr:
+		return cloneParenExpr(n, a)
+	case *SelectorExpr:
+		return cloneSelectorExpr(n, a)
+	case *IndexExpr:
+		return cloneIndexExpr(n, a)
+	case *SliceExpr:
+		return cloneSliceExpr(n, a)
+	case *TypeAssertExpr:
+		return cloneTypeAssertExpr(n, a)
+	case *CallExpr:
+		return cloneCallExpr(n, a)
+	case *StarExpr:
+		return cloneStarExpr(n, a)
+	case *UnaryExpr:
+		return cloneUnaryExpr(n, a)
+	case *BinaryExpr:
+		return cloneBinaryExpr(n, a)
+	case *KeyValueExpr:
+		return cloneKeyValueExpr(n, a)
+	case *TryExpr:
+		return cloneTryExpr(n, a)
+	case *ContextExpr:
+		return cloneContextExpr(n, a)
+	case *RouteStep:
+		return cloneRouteStep(n, a)
+	case *RouteLit:
+		return cloneRouteLit(n, a)
+	case *ArrayType:
+		return cloneArrayType(n, a)
+	case *SliceType:
+		return cloneSliceType(n, a)
+	case *DynamicArrayType:
+		return cloneDynamicArrayType(n, a)
+	case *MapType:
+		return cloneMapType(n, a)
+	case *StructType:
+		return cloneStructType(n, a)
+	case *CantClause:
+		return cloneCantClause(n, a)
+	case *GrowsClause:
+		return cloneGrowsClause(n, a)
+	case *FuncType:
+		return cloneFuncType(n, a)
+	case *InterfaceType:
+		return cloneInterfaceType(n, a)
+	case *MetaPair:
+		return cloneMetaPair(n, a)
+	case *TagCall:
+		return cloneTagCall(n, a)
+	case *BadStmt:
+		return cloneBadStmt(n, a)
+	case *DeclStmt:
+		return cloneDeclStmt(n, a)
+	case *EmptyStmt:
+		return cloneEmptyStmt(n, a)
+	case *LabeledStmt:
+		return cloneLabeledStmt(n, a)
+	case *ExprStmt:
+		return cloneExprStmt(n, a)
+	case *IncDecStmt:
+		return cloneIncDecStmt(n, a)
+	case *AssignStmt:
+		return cloneAssignStmt(n, a)
+	case *DeferStmt:
+		return cloneDeferStmt(n, a)
+	case *ReturnStmt:
+		return cloneReturnStmt(n, a)
+	case *BranchStmt:
+		return cloneBranchStmt(n, a)
+	case *BlockStmt:
+		return cloneBlockStmt(n, a)
+	case *IfStmt:
+		return cloneIfStmt(n, a)
+	case *CaseClause:
+		return cloneCaseClause(n, a)
+	case *SwitchStmt:
+		return cloneSwitchStmt(n, a)
+	case *TypeSwitchStmt:
+		return cloneTypeSwitchStmt(n, a)
+	case *ForStmt:
+		return cloneForStmt(n, a)
+	case *RangeStmt:
+		return cloneRangeStmt(n, a)
+	case *FailStmt:
+		return cloneFailStmt(n, a)
+	case *GrowStmt:
+		return cloneGrowStmt(n, a)
+	case *ResumeStmt:
+		return cloneResumeStmt(n, a)
+	case *ImportSpec:
+		return cloneImportSpec(n, a)
+	case *ValueSpec:
+		return cloneValueSpec(n, a)
+	case *TypeSpec:
+		return cloneTypeSpec(n, a)
+	case *BadDecl:
+		return cloneBadDecl(n, a)
+	case *GenDecl:
+		return cloneGenDecl(n, a)
+	case *FuncDecl:
+		return cloneFuncDecl(n, a)
+	case *File:
+		return cloneFile(n, a)
+	}
+	panic(fmt.Sprintf("ast: unknown node type %T", n))
+}
+
+// cloneExpr, cloneStmt, cloneDecl and cloneSpec copy a node that stands in a
+// field whose type is one of the interfaces, and that may be nil.
+
+func cloneExpr(x Expr, a mem.Allocator) Expr {
+	if x == nil {
+		return nil
+	}
+	return cloneNode(x, a).(Expr)
+}
+
+func cloneStmt(x Stmt, a mem.Allocator) Stmt {
+	if x == nil {
+		return nil
+	}
+	return cloneNode(x, a).(Stmt)
+}
+
+func cloneDecl(x Decl, a mem.Allocator) Decl {
+	if x == nil {
+		return nil
+	}
+	return cloneNode(x, a).(Decl)
+}
+
+func cloneSpec(x Spec, a mem.Allocator) Spec {
+	if x == nil {
+		return nil
+	}
+	return cloneNode(x, a).(Spec)
+}
+
+// cloneSlice copies a list with the function f for each element. A nil list stays
+// nil, and an empty one stays empty.
+func cloneSlice[T any](s []T, a mem.Allocator, f func(T, mem.Allocator) T) []T {
+	if s == nil {
+		return nil
+	}
+	out := make([]T, len(s), a)
+	for i, x := range s {
+		out[i] = f(x, a)
+	}
+	return out
+}
+
+
+func cloneComment(x *Comment, a mem.Allocator) *Comment {
+	if x == nil {
+		return nil
+	}
+	c := new(Comment, a)
+	*c = *x
+	return c
+}
+
+func cloneCommentGroup(x *CommentGroup, a mem.Allocator) *CommentGroup {
+	if x == nil {
+		return nil
+	}
+	c := new(CommentGroup, a)
+	*c = *x
+	c.List = cloneSlice(x.List, a, cloneComment)
+	return c
+}
+
+func cloneDirective(x *Directive, a mem.Allocator) *Directive {
+	if x == nil {
+		return nil
+	}
+	c := new(Directive, a)
+	*c = *x
+	return c
+}
+
+func cloneField(x *Field, a mem.Allocator) *Field {
+	if x == nil {
+		return nil
+	}
+	c := new(Field, a)
+	*c = *x
+	c.Doc = cloneCommentGroup(x.Doc, a)
+	c.Names = cloneSlice(x.Names, a, cloneIdent)
+	c.Type = cloneExpr(x.Type, a)
+	c.Default = cloneExpr(x.Default, a)
+	c.Tag = cloneBasicLit(x.Tag, a)
+	return c
+}
+
+func cloneFieldList(x *FieldList, a mem.Allocator) *FieldList {
+	if x == nil {
+		return nil
+	}
+	c := new(FieldList, a)
+	*c = *x
+	c.List = cloneSlice(x.List, a, cloneField)
+	return c
+}
+
+func cloneBadExpr(x *BadExpr, a mem.Allocator) *BadExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(BadExpr, a)
+	*c = *x
+	return c
+}
+
+func cloneIdent(x *Ident, a mem.Allocator) *Ident {
+	if x == nil {
+		return nil
+	}
+	c := new(Ident, a)
+	*c = *x
+	return c
+}
+
+func cloneBasicLit(x *BasicLit, a mem.Allocator) *BasicLit {
+	if x == nil {
+		return nil
+	}
+	c := new(BasicLit, a)
+	*c = *x
+	return c
+}
+
+func cloneEllipsis(x *Ellipsis, a mem.Allocator) *Ellipsis {
+	if x == nil {
+		return nil
+	}
+	c := new(Ellipsis, a)
+	*c = *x
+	return c
+}
+
+func cloneFuncLit(x *FuncLit, a mem.Allocator) *FuncLit {
+	if x == nil {
+		return nil
+	}
+	c := new(FuncLit, a)
+	*c = *x
+	c.Type = cloneFuncType(x.Type, a)
+	c.Body = cloneBlockStmt(x.Body, a)
+	return c
+}
+
+func cloneCompositeLit(x *CompositeLit, a mem.Allocator) *CompositeLit {
+	if x == nil {
+		return nil
+	}
+	c := new(CompositeLit, a)
+	*c = *x
+	c.Type = cloneExpr(x.Type, a)
+	c.Elts = cloneSlice(x.Elts, a, cloneExpr)
+	return c
+}
+
+func cloneParenExpr(x *ParenExpr, a mem.Allocator) *ParenExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(ParenExpr, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	return c
+}
+
+func cloneSelectorExpr(x *SelectorExpr, a mem.Allocator) *SelectorExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(SelectorExpr, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	c.Sel = cloneIdent(x.Sel, a)
+	return c
+}
+
+func cloneIndexExpr(x *IndexExpr, a mem.Allocator) *IndexExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(IndexExpr, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	c.Indices = cloneSlice(x.Indices, a, cloneExpr)
+	return c
+}
+
+func cloneSliceExpr(x *SliceExpr, a mem.Allocator) *SliceExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(SliceExpr, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	c.Low = cloneExpr(x.Low, a)
+	c.High = cloneExpr(x.High, a)
+	c.Max = cloneExpr(x.Max, a)
+	return c
+}
+
+func cloneTypeAssertExpr(x *TypeAssertExpr, a mem.Allocator) *TypeAssertExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(TypeAssertExpr, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	c.Type = cloneExpr(x.Type, a)
+	return c
+}
+
+func cloneCallExpr(x *CallExpr, a mem.Allocator) *CallExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(CallExpr, a)
+	*c = *x
+	c.Fun = cloneExpr(x.Fun, a)
+	c.Args = cloneSlice(x.Args, a, cloneExpr)
+	return c
+}
+
+func cloneStarExpr(x *StarExpr, a mem.Allocator) *StarExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(StarExpr, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	return c
+}
+
+func cloneUnaryExpr(x *UnaryExpr, a mem.Allocator) *UnaryExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(UnaryExpr, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	return c
+}
+
+func cloneBinaryExpr(x *BinaryExpr, a mem.Allocator) *BinaryExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(BinaryExpr, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	c.Y = cloneExpr(x.Y, a)
+	return c
+}
+
+func cloneKeyValueExpr(x *KeyValueExpr, a mem.Allocator) *KeyValueExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(KeyValueExpr, a)
+	*c = *x
+	c.Key = cloneExpr(x.Key, a)
+	c.Value = cloneExpr(x.Value, a)
+	return c
+}
+
+func cloneTryExpr(x *TryExpr, a mem.Allocator) *TryExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(TryExpr, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	return c
+}
+
+func cloneContextExpr(x *ContextExpr, a mem.Allocator) *ContextExpr {
+	if x == nil {
+		return nil
+	}
+	c := new(ContextExpr, a)
+	*c = *x
+	return c
+}
+
+func cloneRouteStep(x *RouteStep, a mem.Allocator) *RouteStep {
+	if x == nil {
+		return nil
+	}
+	c := new(RouteStep, a)
+	*c = *x
+	c.Names = cloneSlice(x.Names, a, cloneIdent)
+	return c
+}
+
+func cloneRouteLit(x *RouteLit, a mem.Allocator) *RouteLit {
+	if x == nil {
+		return nil
+	}
+	c := new(RouteLit, a)
+	*c = *x
+	c.Steps = cloneSlice(x.Steps, a, cloneRouteStep)
+	return c
+}
+
+func cloneArrayType(x *ArrayType, a mem.Allocator) *ArrayType {
+	if x == nil {
+		return nil
+	}
+	c := new(ArrayType, a)
+	*c = *x
+	c.Len = cloneExpr(x.Len, a)
+	c.Elt = cloneExpr(x.Elt, a)
+	return c
+}
+
+func cloneSliceType(x *SliceType, a mem.Allocator) *SliceType {
+	if x == nil {
+		return nil
+	}
+	c := new(SliceType, a)
+	*c = *x
+	c.Elt = cloneExpr(x.Elt, a)
+	return c
+}
+
+func cloneDynamicArrayType(x *DynamicArrayType, a mem.Allocator) *DynamicArrayType {
+	if x == nil {
+		return nil
+	}
+	c := new(DynamicArrayType, a)
+	*c = *x
+	c.Elt = cloneExpr(x.Elt, a)
+	return c
+}
+
+func cloneMapType(x *MapType, a mem.Allocator) *MapType {
+	if x == nil {
+		return nil
+	}
+	c := new(MapType, a)
+	*c = *x
+	c.Key = cloneExpr(x.Key, a)
+	c.Value = cloneExpr(x.Value, a)
+	return c
+}
+
+func cloneStructType(x *StructType, a mem.Allocator) *StructType {
+	if x == nil {
+		return nil
+	}
+	c := new(StructType, a)
+	*c = *x
+	c.Fields = cloneFieldList(x.Fields, a)
+	return c
+}
+
+func cloneCantClause(x *CantClause, a mem.Allocator) *CantClause {
+	if x == nil {
+		return nil
+	}
+	c := new(CantClause, a)
+	*c = *x
+	c.Tags = cloneSlice(x.Tags, a, cloneIdent)
+	return c
+}
+
+func cloneGrowsClause(x *GrowsClause, a mem.Allocator) *GrowsClause {
+	if x == nil {
+		return nil
+	}
+	c := new(GrowsClause, a)
+	*c = *x
+	c.Tags = cloneSlice(x.Tags, a, cloneIdent)
+	return c
+}
+
+func cloneFuncType(x *FuncType, a mem.Allocator) *FuncType {
+	if x == nil {
+		return nil
+	}
+	c := new(FuncType, a)
+	*c = *x
+	c.Params = cloneFieldList(x.Params, a)
+	c.Results = cloneFieldList(x.Results, a)
+	c.Cant = cloneCantClause(x.Cant, a)
+	c.Grows = cloneGrowsClause(x.Grows, a)
+	return c
+}
+
+func cloneInterfaceType(x *InterfaceType, a mem.Allocator) *InterfaceType {
+	if x == nil {
+		return nil
+	}
+	c := new(InterfaceType, a)
+	*c = *x
+	c.Methods = cloneFieldList(x.Methods, a)
+	return c
+}
+
+func cloneMetaPair(x *MetaPair, a mem.Allocator) *MetaPair {
+	if x == nil {
+		return nil
+	}
+	c := new(MetaPair, a)
+	*c = *x
+	c.Key = cloneIdent(x.Key, a)
+	c.Value = cloneExpr(x.Value, a)
+	return c
+}
+
+func cloneTagCall(x *TagCall, a mem.Allocator) *TagCall {
+	if x == nil {
+		return nil
+	}
+	c := new(TagCall, a)
+	*c = *x
+	c.Tag = cloneIdent(x.Tag, a)
+	c.Message = cloneExpr(x.Message, a)
+	c.Pairs = cloneSlice(x.Pairs, a, cloneMetaPair)
+	return c
+}
+
+func cloneBadStmt(x *BadStmt, a mem.Allocator) *BadStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(BadStmt, a)
+	*c = *x
+	return c
+}
+
+func cloneDeclStmt(x *DeclStmt, a mem.Allocator) *DeclStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(DeclStmt, a)
+	*c = *x
+	c.Decl = cloneDecl(x.Decl, a)
+	return c
+}
+
+func cloneEmptyStmt(x *EmptyStmt, a mem.Allocator) *EmptyStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(EmptyStmt, a)
+	*c = *x
+	return c
+}
+
+func cloneLabeledStmt(x *LabeledStmt, a mem.Allocator) *LabeledStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(LabeledStmt, a)
+	*c = *x
+	c.Label = cloneIdent(x.Label, a)
+	c.Stmt = cloneStmt(x.Stmt, a)
+	return c
+}
+
+func cloneExprStmt(x *ExprStmt, a mem.Allocator) *ExprStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(ExprStmt, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	return c
+}
+
+func cloneIncDecStmt(x *IncDecStmt, a mem.Allocator) *IncDecStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(IncDecStmt, a)
+	*c = *x
+	c.X = cloneExpr(x.X, a)
+	return c
+}
+
+func cloneAssignStmt(x *AssignStmt, a mem.Allocator) *AssignStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(AssignStmt, a)
+	*c = *x
+	c.Lhs = cloneSlice(x.Lhs, a, cloneExpr)
+	c.Rhs = cloneSlice(x.Rhs, a, cloneExpr)
+	return c
+}
+
+func cloneDeferStmt(x *DeferStmt, a mem.Allocator) *DeferStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(DeferStmt, a)
+	*c = *x
+	c.Call = cloneExpr(x.Call, a)
+	return c
+}
+
+func cloneReturnStmt(x *ReturnStmt, a mem.Allocator) *ReturnStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(ReturnStmt, a)
+	*c = *x
+	c.Results = cloneSlice(x.Results, a, cloneExpr)
+	return c
+}
+
+func cloneBranchStmt(x *BranchStmt, a mem.Allocator) *BranchStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(BranchStmt, a)
+	*c = *x
+	c.Label = cloneIdent(x.Label, a)
+	return c
+}
+
+func cloneBlockStmt(x *BlockStmt, a mem.Allocator) *BlockStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(BlockStmt, a)
+	*c = *x
+	c.List = cloneSlice(x.List, a, cloneStmt)
+	return c
+}
+
+func cloneIfStmt(x *IfStmt, a mem.Allocator) *IfStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(IfStmt, a)
+	*c = *x
+	c.Init = cloneStmt(x.Init, a)
+	c.Cond = cloneExpr(x.Cond, a)
+	c.Body = cloneBlockStmt(x.Body, a)
+	c.Else = cloneStmt(x.Else, a)
+	return c
+}
+
+func cloneCaseClause(x *CaseClause, a mem.Allocator) *CaseClause {
+	if x == nil {
+		return nil
+	}
+	c := new(CaseClause, a)
+	*c = *x
+	c.List = cloneSlice(x.List, a, cloneExpr)
+	c.Body = cloneSlice(x.Body, a, cloneStmt)
+	return c
+}
+
+func cloneSwitchStmt(x *SwitchStmt, a mem.Allocator) *SwitchStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(SwitchStmt, a)
+	*c = *x
+	c.Init = cloneStmt(x.Init, a)
+	c.Tag = cloneExpr(x.Tag, a)
+	c.Body = cloneBlockStmt(x.Body, a)
+	return c
+}
+
+func cloneTypeSwitchStmt(x *TypeSwitchStmt, a mem.Allocator) *TypeSwitchStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(TypeSwitchStmt, a)
+	*c = *x
+	c.Init = cloneStmt(x.Init, a)
+	c.Assign = cloneStmt(x.Assign, a)
+	c.Body = cloneBlockStmt(x.Body, a)
+	return c
+}
+
+func cloneForStmt(x *ForStmt, a mem.Allocator) *ForStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(ForStmt, a)
+	*c = *x
+	c.Init = cloneStmt(x.Init, a)
+	c.Cond = cloneExpr(x.Cond, a)
+	c.Post = cloneStmt(x.Post, a)
+	c.Body = cloneBlockStmt(x.Body, a)
+	return c
+}
+
+func cloneRangeStmt(x *RangeStmt, a mem.Allocator) *RangeStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(RangeStmt, a)
+	*c = *x
+	c.Key = cloneExpr(x.Key, a)
+	c.Value = cloneExpr(x.Value, a)
+	c.X = cloneExpr(x.X, a)
+	c.Body = cloneBlockStmt(x.Body, a)
+	return c
+}
+
+func cloneFailStmt(x *FailStmt, a mem.Allocator) *FailStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(FailStmt, a)
+	*c = *x
+	c.Call = cloneTagCall(x.Call, a)
+	c.X = cloneExpr(x.X, a)
+	return c
+}
+
+func cloneGrowStmt(x *GrowStmt, a mem.Allocator) *GrowStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(GrowStmt, a)
+	*c = *x
+	c.Call = cloneTagCall(x.Call, a)
+	return c
+}
+
+func cloneResumeStmt(x *ResumeStmt, a mem.Allocator) *ResumeStmt {
+	if x == nil {
+		return nil
+	}
+	c := new(ResumeStmt, a)
+	*c = *x
+	c.Place = cloneExpr(x.Place, a)
+	c.Body = cloneBlockStmt(x.Body, a)
+	return c
+}
+
+func cloneImportSpec(x *ImportSpec, a mem.Allocator) *ImportSpec {
+	if x == nil {
+		return nil
+	}
+	c := new(ImportSpec, a)
+	*c = *x
+	c.Doc = cloneCommentGroup(x.Doc, a)
+	c.Name = cloneIdent(x.Name, a)
+	c.Path = cloneBasicLit(x.Path, a)
+	return c
+}
+
+func cloneValueSpec(x *ValueSpec, a mem.Allocator) *ValueSpec {
+	if x == nil {
+		return nil
+	}
+	c := new(ValueSpec, a)
+	*c = *x
+	c.Doc = cloneCommentGroup(x.Doc, a)
+	c.Directives = cloneSlice(x.Directives, a, cloneDirective)
+	c.Names = cloneSlice(x.Names, a, cloneIdent)
+	c.Type = cloneExpr(x.Type, a)
+	c.Values = cloneSlice(x.Values, a, cloneExpr)
+	return c
+}
+
+func cloneTypeSpec(x *TypeSpec, a mem.Allocator) *TypeSpec {
+	if x == nil {
+		return nil
+	}
+	c := new(TypeSpec, a)
+	*c = *x
+	c.Doc = cloneCommentGroup(x.Doc, a)
+	c.Directives = cloneSlice(x.Directives, a, cloneDirective)
+	c.Name = cloneIdent(x.Name, a)
+	c.TypeParams = cloneFieldList(x.TypeParams, a)
+	c.Type = cloneExpr(x.Type, a)
+	return c
+}
+
+func cloneBadDecl(x *BadDecl, a mem.Allocator) *BadDecl {
+	if x == nil {
+		return nil
+	}
+	c := new(BadDecl, a)
+	*c = *x
+	return c
+}
+
+func cloneGenDecl(x *GenDecl, a mem.Allocator) *GenDecl {
+	if x == nil {
+		return nil
+	}
+	c := new(GenDecl, a)
+	*c = *x
+	c.Doc = cloneCommentGroup(x.Doc, a)
+	c.Directives = cloneSlice(x.Directives, a, cloneDirective)
+	c.Specs = cloneSlice(x.Specs, a, cloneSpec)
+	return c
+}
+
+func cloneFuncDecl(x *FuncDecl, a mem.Allocator) *FuncDecl {
+	if x == nil {
+		return nil
+	}
+	c := new(FuncDecl, a)
+	*c = *x
+	c.Doc = cloneCommentGroup(x.Doc, a)
+	c.Directives = cloneSlice(x.Directives, a, cloneDirective)
+	c.Recv = cloneFieldList(x.Recv, a)
+	c.Name = cloneIdent(x.Name, a)
+	c.TypeParams = cloneFieldList(x.TypeParams, a)
+	c.Type = cloneFuncType(x.Type, a)
+	c.Body = cloneBlockStmt(x.Body, a)
+	return c
+}
+
+func cloneFile(x *File, a mem.Allocator) *File {
+	if x == nil {
+		return nil
+	}
+	c := new(File, a)
+	*c = *x
+	c.Doc = cloneCommentGroup(x.Doc, a)
+	c.Directives = cloneSlice(x.Directives, a, cloneDirective)
+	c.Name = cloneIdent(x.Name, a)
+	c.Decls = cloneSlice(x.Decls, a, cloneDecl)
+	c.Imports = cloneSlice(x.Imports, a, cloneImportSpec)
+	c.Comments = cloneSlice(x.Comments, a, cloneCommentGroup)
+	return c
+}

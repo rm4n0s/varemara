@@ -1,0 +1,122 @@
+package main
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The tests of the program: the tree of a file under the tracking allocator
+// leaves no block, and the exit codes and the outputs are those of "varemara dev
+// ast" (internal/frontcompat compares them over every file of the repository).
+
+const source = "package p\n\nimport \"fmt\"\n\n// F says it.\nfunc F(a int) cant Bad {\n\tfmt.Println(`a\r\nb`, a)\n\tfail Bad(\"no\", a: a)\n}\n"
+
+const want = `File
+  Name: Ident p
+  GenDecl import
+    ImportSpec
+      Path: BasicLit STRING "fmt"
+  FuncDecl
+    Doc: CommentGroup
+      Comment // F says it.
+    Name: Ident F
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident a
+          Type: Ident int
+      Cant: CantClause
+        Tag: Ident Bad
+    Body: BlockStmt
+      ExprStmt
+        X: CallExpr
+          Fun: SelectorExpr
+            X: Ident fmt
+            Sel: Ident Println
+          Arg: BasicLit STRING ` + "`a\nb`" + `
+          Arg: Ident a
+      FailStmt
+        Call: TagCall
+          Tag: Ident Bad
+          Message: BasicLit STRING "no"
+          MetaPair
+            Key: Ident a
+            Value: Ident a
+`
+
+// write puts text into a file of a directory of its own and returns its name.
+func write(t *testing.T, text string) string {
+	dir, err := os.MkdirTemp("", "dump-", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	name := filepath.JoinIn(context.temp, dir, "a.vare")
+	if err := os.WriteFile(name, strings.Bytes(text, context.temp), 0o600); err != nil {
+		t.Fatal(err.Route())
+	}
+	return name
+}
+
+// TestAstLeavesNoBlock: run with the tracking allocator as the allocator of the
+// context, gives back everything that it took, for a file without mistakes, for
+// one with them and for one that cannot be read.
+func TestAstLeavesNoBlock(t *testing.T) {
+	name := write(t, source)
+	broken := write(t, "package p\nfunc ( {\nvar x = (1 +\n")
+	// The memory of context.temp, which the harness frees, is first asked for
+	// here, so that the tracking allocator of cases does not get its chunk.
+	_ = strings.Concat(context.temp, "temp")
+	cases(t, name, broken)
+	_ = os.RemoveAll(filepath.Dir(name, context.temp))
+	_ = os.RemoveAll(filepath.Dir(broken, context.temp))
+}
+
+// cases is the body of the test, with the tracking allocator in its context for
+// as long as it runs.
+func cases(t *testing.T, name, broken string) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	context.allocator = track.Allocator()
+	tests := []struct {
+		name   string
+		args   []string
+		exit   int
+		stdout string
+		stderr string
+	}{
+		{"a file without mistakes", []string{"ast", name}, 0, want, ""},
+		{"a file with mistakes", []string{"ast", broken}, 1, "", "a.vare:2:8: expected type, found '{'\na.vare:4:1: missing ',' in parameter list\n"},
+		{"a file that is not there", []string{"ast", strings.Concat(context.temp, name, ".none")}, 2, "", "dump: "},
+		{"tokens of a file", []string{"tokens", name}, 0, "", ""},
+		{"no file", []string{"ast"}, 2, "", "dump: usage: dump tokens|ast <file>\n"},
+	}
+	for _, tt := range tests {
+		// The builders hold the allocator that they are made with: run puts an
+		// arena into the context of its own, which is gone when it returns.
+		out, errOut := strings.NewBuilder(track), strings.NewBuilder(track)
+		code := run(tt.args, &out, &errOut)
+		if code != tt.exit {
+			t.Errorf("%s: exit code %d, want %d (stderr %q)", tt.name, code, tt.exit, errOut.String())
+		}
+		if tt.stdout != "" && out.String() != tt.stdout {
+			t.Errorf("%s: standard output:\n%s\nwant:\n%s", tt.name, out.String(), tt.stdout)
+		}
+		if tt.stderr != "" {
+			got := errOut.String()
+			for _, file := range []string{name, broken} {
+				got = strings.ReplaceAll(got, strings.Concat(context.temp, filepath.Dir(file, context.temp), "/"), "", context.temp)
+			}
+			if !strings.Contains(got, tt.stderr) {
+				t.Errorf("%s: standard error output %q, want %q", tt.name, got, tt.stderr)
+			}
+		}
+		out.Free()
+		errOut.Free()
+		if track.Live() != 0 || track.DoubleFrees() != 0 || len(track.BadFrees()) != 0 {
+			t.Errorf("%s: %d blocks live, %d double frees, %d bad frees", tt.name, track.Live(), track.DoubleFrees(), len(track.BadFrees()))
+		}
+	}
+}

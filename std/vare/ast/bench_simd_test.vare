@@ -1,0 +1,43 @@
+// Benchmarks of the one function of the package whose work is a loop over bytes:
+// the indentation of a line of Dump (SPEC §17.4, docs/SIMD.md). A pair is
+// BenchmarkIndent and BenchmarkIndentGeneric, the loop of the port; the sizes are
+// the bytes of the indentation (a tree of 32 levels has 64).
+
+package ast
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+var sink int
+
+func benchIndent(b *testing.B, generic bool) {
+	for _, size := range [...]struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"4000", 4000}} {
+		b.Run(size.name, func(b *testing.B) {
+			arena := mem.NewArena(1 * mem.MB)
+			defer arena.Destroy()
+			sb := strings.NewBuilder(arena.Allocator())
+			sb.Grow(size.n)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				sb.Reset()
+				if generic {
+					writeIndentGeneric(&sb, size.n/2)
+				} else {
+					writeIndent(&sb, size.n/2)
+				}
+				unsafe.Store(&sink, sb.Len())
+			}
+		})
+	}
+}
+
+func BenchmarkIndent(b *testing.B)        { benchIndent(b, false) }
+func BenchmarkIndentGeneric(b *testing.B) { benchIndent(b, true) }

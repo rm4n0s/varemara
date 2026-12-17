@@ -5,17 +5,22 @@
 // builds it, and the tests run it.
 //
 //	dump tokens <file>   one line for each token, as "varemara dev tokens" writes it
+//	dump ast <file>      the syntax tree, as "varemara dev ast" writes it
 //
 // The diagnostics of the file go to the standard error output, sorted, and the
-// exit code is then 1, as for "varemara dev tokens". A file that cannot be read
-// is a message on the standard error output and the exit code 2.
+// exit code is then 1, as for "varemara dev tokens" and "varemara dev ast". A
+// file that cannot be read is a message on the standard error output and the
+// exit code 2.
 package main
 
 import (
 	"fmt"
+	"io"
 	"mem"
 	"os"
 	"strings"
+	"vare/ast"
+	"vare/parser"
 	"vare/scanner"
 	"vare/token"
 )
@@ -27,28 +32,32 @@ const (
 	exitError       = 2 // the program could not do what it was asked
 )
 
-const usage = "usage: dump tokens <file>"
+const usage = "usage: dump tokens|ast <file>"
 
 func main() {
-	os.Exit(run(os.Args[1:]))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// run does the work of the command, with one arena for everything it makes, and
-// returns the exit code.
-func run(args []string) int {
-	if len(args) != 2 || args[0] != "tokens" {
-		return stop(usage)
-	}
+// run does the work of the command, writing to stdout and stderr, with one arena
+// for everything it makes, and returns the exit code. (The test of the program
+// gives it writers of its own.)
+func run(args []string, stdout, stderr io.Writer) int {
 	arena := mem.NewArena(1 * mem.MB)
 	defer arena.Destroy()
 	context.allocator = arena.Allocator()
-	return tokens(args[1])
+	if len(args) != 2 || args[0] != "tokens" && args[0] != "ast" {
+		return stop(stderr, usage)
+	}
+	if args[0] == "ast" {
+		return syntax(args[1], stdout, stderr)
+	}
+	return tokens(args[1], stdout, stderr)
 }
 
 // stop writes a message of the program to the standard error output and returns
 // the exit code of a program that could not do its work.
-func stop(message string) int {
-	if _, err := os.Stderr.WriteString(fmt.Sprintf("dump: %s\n", message)); err != nil {
+func stop(stderr io.Writer, message string) int {
+	if _, err := io.WriteString(stderr, fmt.Sprintf("dump: %s\n", message)); err != nil {
 		return exitError
 	}
 	return exitError
@@ -56,11 +65,11 @@ func stop(message string) int {
 
 // tokens writes the tokens of the file name, one a line: the line and the
 // column, the kind, and the text when the token has one.
-func tokens(name string) int {
+func tokens(name string, stdout, stderr io.Writer) int {
 	file, err := scanner.ReadFile(name)
 	if err != nil {
 		text, _ := err.String("file")
-		return stop(fmt.Sprintf("%s: %s", err.Message, text))
+		return stop(stderr, fmt.Sprintf("%s: %s", err.Message, text))
 	}
 	set := scanner.NewSet()
 	set.Add(file)
@@ -85,15 +94,41 @@ func tokens(name string) int {
 			break
 		}
 	}
-	if _, err := os.Stdout.WriteString(out.String()); err != nil {
-		return stop("the tokens cannot be written")
+	if _, err := io.WriteString(stdout, out.String()); err != nil {
+		return stop(stderr, "the tokens cannot be written")
 	}
 	if diags.Len() == 0 {
 		return exitOK
 	}
 	diags.Sort(set)
-	if err := diags.Print(os.Stderr, set); err != nil {
-		return stop("the diagnostics cannot be written")
+	if err := diags.Print(stderr, set); err != nil {
+		return stop(stderr, "the diagnostics cannot be written")
+	}
+	return exitDiagnostics
+}
+
+// syntax writes the syntax tree of the file name, as ast.Dump prints it: the
+// tree is made in the memory of the arena of run, which is destroyed when the
+// command ends.
+func syntax(name string, stdout, stderr io.Writer) int {
+	file, err := scanner.ReadFile(name)
+	if err != nil {
+		text, _ := err.String("file")
+		return stop(stderr, fmt.Sprintf("%s: %s", err.Message, text))
+	}
+	set := scanner.NewSet()
+	set.Add(file)
+	diags := scanner.NewDiagnostics()
+	tree := parser.ParseFile(file, diags)
+	if err := ast.Dump(stdout, tree); err != nil {
+		return stop(stderr, "the tree cannot be written")
+	}
+	if diags.Len() == 0 {
+		return exitOK
+	}
+	diags.Sort(set)
+	if err := diags.Print(stderr, set); err != nil {
+		return stop(stderr, "the diagnostics cannot be written")
 	}
 	return exitDiagnostics
 }

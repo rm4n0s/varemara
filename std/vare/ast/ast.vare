@@ -1,0 +1,1161 @@
+// Ported to Varemara from internal/ast/ast.go of the compiler (step 42.2).
+
+package ast
+
+import (
+	"vare/scanner"
+	"vare/token"
+)
+
+// Node is a node of the syntax tree.
+type Node interface {
+	Pos() scanner.Pos // position of the first character of the node
+	End() scanner.Pos // position of the first character after the node
+}
+
+// Expr is an expression or a type.
+type Expr interface {
+	Node
+	exprNode()
+}
+
+// Stmt is a statement.
+type Stmt interface {
+	Node
+	stmtNode()
+}
+
+// Decl is a declaration.
+type Decl interface {
+	Node
+	declNode()
+}
+
+// Spec is one entry of an import, const, type or var declaration.
+type Spec interface {
+	Node
+	specNode()
+}
+
+// ----------------------------------------------------------------------------
+// Comments and directives
+
+// Comment is one // or /* */ comment.
+type Comment struct {
+	Slash scanner.Pos // position of the "/" that starts the comment
+	Text  string     // the comment as written, without the newline of a // comment
+}
+
+// Pos returns the position of the comment.
+func (c *Comment) Pos() scanner.Pos { return c.Slash }
+
+// End returns the position after the comment.
+func (c *Comment) End() scanner.Pos { return c.Slash + scanner.Pos(len(c.Text)) }
+
+// CommentGroup is a run of comments with no other token and no empty line
+// between them.
+type CommentGroup struct {
+	List []*Comment // len(List) > 0
+}
+
+// Pos returns the position of the first comment.
+func (g *CommentGroup) Pos() scanner.Pos { return g.List[0].Pos() }
+
+// End returns the position after the last comment.
+func (g *CommentGroup) End() scanner.Pos { return g.List[len(g.List)-1].End() }
+
+// Directive is a "//vare:" comment above a declaration (SPEC §4.5), such as
+// "//vare:export name" or "//vare:include <sqlite3.h>".
+type Directive struct {
+	Slash scanner.Pos // position of the "/" that starts the comment
+	Name  string     // "export", "extern", "link", "include", "packed", "nostep"; may be empty or unknown
+	Args  string     // what follows the name, without surrounding white space
+	Text  string     // the comment as written
+}
+
+// Pos returns the position of the directive.
+func (d *Directive) Pos() scanner.Pos { return d.Slash }
+
+// End returns the position after the directive.
+func (d *Directive) End() scanner.Pos { return d.Slash + scanner.Pos(len(d.Text)) }
+
+// ----------------------------------------------------------------------------
+// Fields
+
+// Field is a field of a struct, a method or an embedded element of an
+// interface, a parameter, a result, or a type parameter.
+//
+// In a struct, Names are the field names and Tag is the optional tag; an
+// embedded field (SPEC §24.3) has no names, and its Type is a type name T, a
+// pointer *T to one, either qualified (pkg.T) or with type arguments (T[A]). In an
+// interface, a method has one name and a *FuncType as its Type; an embedded
+// interface or a type list has no name and its Type is the type, a
+// UnaryExpr with token.Tilde, or a BinaryExpr with token.Or. In a parameter
+// list, Names may be empty (an unnamed parameter), Variadic is set for
+// "...T" (Type is then T), and Default is the default value of "name T = x"
+// (SPEC §6). In a type parameter list, Type is the constraint.
+type Field struct {
+	Doc      *CommentGroup // comment above the field, or nil
+	Names    []*Ident      // names, or nil
+	Type     Expr          // type, or nil when the parser could not find one
+	Ellipsis scanner.Pos    // position of "..." of a variadic parameter, or NoPos
+	Variadic bool          // the parameter is "...T"
+	Default  Expr          // default value of a parameter, or nil
+	Tag      *BasicLit     // tag of a struct field, or nil
+}
+
+// Pos returns the position of the field.
+func (f *Field) Pos() scanner.Pos {
+	switch {
+	case len(f.Names) > 0:
+		return f.Names[0].Pos()
+	case f.Ellipsis.IsValid():
+		return f.Ellipsis
+	case f.Type != nil:
+		return f.Type.Pos()
+	}
+	return scanner.NoPos
+}
+
+// End returns the position after the field.
+func (f *Field) End() scanner.Pos {
+	switch {
+	case f.Tag != nil:
+		return f.Tag.End()
+	case f.Default != nil:
+		return f.Default.End()
+	case f.Type != nil:
+		return f.Type.End()
+	case len(f.Names) > 0:
+		return f.Names[len(f.Names)-1].End()
+	}
+	return scanner.NoPos
+}
+
+// FieldList is a list of fields between parentheses, braces or brackets.
+type FieldList struct {
+	Opening scanner.Pos // position of the opening delimiter, or NoPos
+	List    []*Field   // the fields, or nil
+	Closing scanner.Pos // position of the closing delimiter, or NoPos
+}
+
+// Pos returns the position of the list.
+func (l *FieldList) Pos() scanner.Pos {
+	if l.Opening.IsValid() {
+		return l.Opening
+	}
+	if len(l.List) > 0 {
+		return l.List[0].Pos()
+	}
+	return scanner.NoPos
+}
+
+// End returns the position after the list.
+func (l *FieldList) End() scanner.Pos {
+	if l.Closing.IsValid() {
+		return l.Closing + 1
+	}
+	if n := len(l.List); n > 0 {
+		return l.List[n-1].End()
+	}
+	return scanner.NoPos
+}
+
+// NumFields returns the number of parameters, results or fields that the
+// list declares: a field with several names counts once for each.
+func (l *FieldList) NumFields() int {
+	n := 0
+	if l != nil {
+		for _, f := range l.List {
+			m := len(f.Names)
+			if m == 0 {
+				m = 1
+			}
+			n += m
+		}
+	}
+	return n
+}
+
+// ----------------------------------------------------------------------------
+// Expressions
+
+// BadExpr stands for source text that could not be parsed as an expression.
+type BadExpr struct {
+	From, To scanner.Pos // the range of the text
+}
+
+// Ident is an identifier.
+type Ident struct {
+	NamePos scanner.Pos
+	Name    string
+}
+
+// BasicLit is an integer, floating-point, imaginary, rune or string
+// literal.
+type BasicLit struct {
+	ValuePos scanner.Pos
+	Kind     token.Kind // token.Int, token.Float, token.Imag, token.Rune or token.String
+	Value    string     // the literal as written: 42, 0x7f, 3.14, 2i, 'a', "foo", `\m\n\o`
+}
+
+// Ellipsis is the "..." of an array type whose length is counted from its
+// literal: [...]T{}.
+type Ellipsis struct {
+	Ellipsis scanner.Pos
+}
+
+// FuncLit is a function literal.
+type FuncLit struct {
+	Type *FuncType
+	Body *BlockStmt
+}
+
+// CompositeLit is a composite literal: T{...}.
+type CompositeLit struct {
+	Type   Expr       // the type, or nil for an element whose type is left out
+	Lbrace scanner.Pos // position of "{"
+	Elts   []Expr     // the elements, some of them *KeyValueExpr
+	Rbrace scanner.Pos // position of "}"
+}
+
+// ParenExpr is an expression in parentheses.
+type ParenExpr struct {
+	Lparen scanner.Pos
+	X      Expr
+	Rparen scanner.Pos
+}
+
+// SelectorExpr is X.Sel.
+type SelectorExpr struct {
+	X   Expr
+	Sel *Ident
+}
+
+// IndexExpr is X[i], and X[A, B] with several indices: an index into an
+// array, slice, string or map, or the instantiation of a generic function
+// or type. The parser cannot tell them apart; the checker decides by what X
+// is.
+type IndexExpr struct {
+	X       Expr
+	Lbrack  scanner.Pos
+	Indices []Expr // len(Indices) > 0
+	Rbrack  scanner.Pos
+}
+
+// SliceExpr is X[Low:High] or X[Low:High:Max].
+type SliceExpr struct {
+	X      Expr
+	Lbrack scanner.Pos
+	Low    Expr // or nil
+	High   Expr // or nil
+	Max    Expr // or nil
+	Slice3 bool // two colons were written
+	Rbrack scanner.Pos
+}
+
+// TypeAssertExpr is X.(Type). In the header of a type switch it is
+// X.(type), and Type is nil.
+type TypeAssertExpr struct {
+	X      Expr
+	Lparen scanner.Pos
+	Type   Expr // or nil for X.(type)
+	Rparen scanner.Pos
+}
+
+// CallExpr is a call or a conversion: Fun(Args).
+type CallExpr struct {
+	Fun      Expr
+	Lparen   scanner.Pos
+	Args     []Expr
+	Ellipsis scanner.Pos // position of "..." after the last argument, or NoPos
+	Rparen   scanner.Pos
+}
+
+// StarExpr is *X: a pointer type or the value a pointer points to.
+type StarExpr struct {
+	Star scanner.Pos
+	X    Expr
+}
+
+// UnaryExpr is Op X. Op is one of + - ! ^ &, or token.Tilde in a type list
+// of a constraint (~int).
+type UnaryExpr struct {
+	OpPos scanner.Pos
+	Op    token.Kind
+	X     Expr
+}
+
+// BinaryExpr is X Op Y. In a type list of a constraint Op is token.Or.
+type BinaryExpr struct {
+	X     Expr
+	OpPos scanner.Pos
+	Op    token.Kind
+	Y     Expr
+}
+
+// KeyValueExpr is Key: Value in a composite literal.
+type KeyValueExpr struct {
+	Key   Expr
+	Colon scanner.Pos
+	Value Expr
+}
+
+// TryExpr is "try X" (SPEC §9.1). X is a call.
+type TryExpr struct {
+	Try scanner.Pos
+	X   Expr
+}
+
+// ContextExpr is the keyword "context" as an operand (SPEC §11.1). It is
+// always the X of a SelectorExpr; the checker enforces that.
+type ContextExpr struct {
+	Context scanner.Pos
+}
+
+// RouteStep is one element of a route literal: one dotted name.
+//
+// It holds the identifiers as they stand in the source, one to three of
+// them, because the parser cannot know what they are: "f1" is a function,
+// "UserRepo.Save" a method or a function and its tag, and
+// "UserRepo.Save.UserAlreadyExists" a method and its tag. Only the last
+// step of a route can end in a tag. The checker resolves the names (SPEC
+// §8.6).
+type RouteStep struct {
+	Names []*Ident // len(Names) is 1, 2 or 3
+}
+
+// RouteLit is a route written in the source: steps joined by "->" (SPEC
+// §8.6), such as f4->f2->f1.AccountIsEmpty. It has at least two steps; a
+// route of one step has no "->" and is parsed as an identifier or a
+// selector, which the checker turns into a route where one is expected.
+type RouteLit struct {
+	Steps []*RouteStep // len(Steps) >= 2
+}
+
+// Pos returns the position of the first character of the node.
+func (x *BadExpr) Pos() scanner.Pos { return x.From }
+
+// Pos returns the position of the first character of the node.
+func (x *Ident) Pos() scanner.Pos { return x.NamePos }
+
+// Pos returns the position of the first character of the node.
+func (x *BasicLit) Pos() scanner.Pos { return x.ValuePos }
+
+// Pos returns the position of the first character of the node.
+func (x *Ellipsis) Pos() scanner.Pos { return x.Ellipsis }
+
+// Pos returns the position of the first character of the node.
+func (x *FuncLit) Pos() scanner.Pos { return x.Type.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (x *CompositeLit) Pos() scanner.Pos {
+	if x.Type != nil {
+		return x.Type.Pos()
+	}
+	return x.Lbrace
+}
+
+// Pos returns the position of the first character of the node.
+func (x *ParenExpr) Pos() scanner.Pos { return x.Lparen }
+
+// Pos returns the position of the first character of the node.
+func (x *SelectorExpr) Pos() scanner.Pos { return x.X.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (x *IndexExpr) Pos() scanner.Pos { return x.X.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (x *SliceExpr) Pos() scanner.Pos { return x.X.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (x *TypeAssertExpr) Pos() scanner.Pos { return x.X.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (x *CallExpr) Pos() scanner.Pos { return x.Fun.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (x *StarExpr) Pos() scanner.Pos { return x.Star }
+
+// Pos returns the position of the first character of the node.
+func (x *UnaryExpr) Pos() scanner.Pos { return x.OpPos }
+
+// Pos returns the position of the first character of the node.
+func (x *BinaryExpr) Pos() scanner.Pos { return x.X.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (x *KeyValueExpr) Pos() scanner.Pos { return x.Key.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (x *TryExpr) Pos() scanner.Pos { return x.Try }
+
+// Pos returns the position of the first character of the node.
+func (x *ContextExpr) Pos() scanner.Pos { return x.Context }
+
+// Pos returns the position of the first character of the node.
+func (x *RouteStep) Pos() scanner.Pos { return x.Names[0].Pos() }
+
+// Pos returns the position of the first character of the node.
+func (x *RouteLit) Pos() scanner.Pos { return x.Steps[0].Pos() }
+
+// End returns the position of the first character after the node.
+func (x *BadExpr) End() scanner.Pos { return x.To }
+
+// End returns the position of the first character after the node.
+func (x *Ident) End() scanner.Pos { return x.NamePos + scanner.Pos(len(x.Name)) }
+
+// End returns the position of the first character after the node.
+func (x *BasicLit) End() scanner.Pos { return x.ValuePos + scanner.Pos(len(x.Value)) }
+
+// End returns the position of the first character after the node.
+func (x *Ellipsis) End() scanner.Pos { return x.Ellipsis + 3 }
+
+// End returns the position of the first character after the node.
+func (x *FuncLit) End() scanner.Pos { return x.Body.End() }
+
+// End returns the position of the first character after the node.
+func (x *CompositeLit) End() scanner.Pos { return x.Rbrace + 1 }
+
+// End returns the position of the first character after the node.
+func (x *ParenExpr) End() scanner.Pos { return x.Rparen + 1 }
+
+// End returns the position of the first character after the node.
+func (x *SelectorExpr) End() scanner.Pos { return x.Sel.End() }
+
+// End returns the position of the first character after the node.
+func (x *IndexExpr) End() scanner.Pos { return x.Rbrack + 1 }
+
+// End returns the position of the first character after the node.
+func (x *SliceExpr) End() scanner.Pos { return x.Rbrack + 1 }
+
+// End returns the position of the first character after the node.
+func (x *TypeAssertExpr) End() scanner.Pos { return x.Rparen + 1 }
+
+// End returns the position of the first character after the node.
+func (x *CallExpr) End() scanner.Pos { return x.Rparen + 1 }
+
+// End returns the position of the first character after the node.
+func (x *StarExpr) End() scanner.Pos { return x.X.End() }
+
+// End returns the position of the first character after the node.
+func (x *UnaryExpr) End() scanner.Pos { return x.X.End() }
+
+// End returns the position of the first character after the node.
+func (x *BinaryExpr) End() scanner.Pos { return x.Y.End() }
+
+// End returns the position of the first character after the node.
+func (x *KeyValueExpr) End() scanner.Pos { return x.Value.End() }
+
+// End returns the position of the first character after the node.
+func (x *TryExpr) End() scanner.Pos { return x.X.End() }
+
+// End returns the position of the first character after the node.
+func (x *ContextExpr) End() scanner.Pos { return x.Context + scanner.Pos(len("context")) }
+
+// End returns the position of the first character after the node.
+func (x *RouteStep) End() scanner.Pos { return x.Names[len(x.Names)-1].End() }
+
+// End returns the position of the first character after the node.
+func (x *RouteLit) End() scanner.Pos { return x.Steps[len(x.Steps)-1].End() }
+
+func (*BadExpr) exprNode()        {}
+func (*Ident) exprNode()          {}
+func (*BasicLit) exprNode()       {}
+func (*Ellipsis) exprNode()       {}
+func (*FuncLit) exprNode()        {}
+func (*CompositeLit) exprNode()   {}
+func (*ParenExpr) exprNode()      {}
+func (*SelectorExpr) exprNode()   {}
+func (*IndexExpr) exprNode()      {}
+func (*SliceExpr) exprNode()      {}
+func (*TypeAssertExpr) exprNode() {}
+func (*CallExpr) exprNode()       {}
+func (*StarExpr) exprNode()       {}
+func (*UnaryExpr) exprNode()      {}
+func (*BinaryExpr) exprNode()     {}
+func (*KeyValueExpr) exprNode()   {}
+func (*TryExpr) exprNode()        {}
+func (*ContextExpr) exprNode()    {}
+func (*RouteLit) exprNode()       {}
+
+// ----------------------------------------------------------------------------
+// Types
+
+// ArrayType is [Len]Elt. Len is an *Ellipsis for [...]Elt.
+type ArrayType struct {
+	Lbrack scanner.Pos
+	Len    Expr
+	Elt    Expr
+}
+
+// SliceType is []Elt.
+type SliceType struct {
+	Lbrack scanner.Pos
+	Elt    Expr
+}
+
+// DynamicArrayType is [dynamic]Elt (SPEC §5).
+type DynamicArrayType struct {
+	Lbrack scanner.Pos
+	Elt    Expr
+}
+
+// MapType is map[Key]Value.
+type MapType struct {
+	Map   scanner.Pos
+	Key   Expr
+	Value Expr
+}
+
+// StructType is struct{...}.
+type StructType struct {
+	Struct scanner.Pos
+	Fields *FieldList
+}
+
+// CantClause is the "cant" of a signature with the tags it declares (SPEC
+// §6, §9). A bare "cant" has no tags and is still a clause.
+type CantClause struct {
+	Cant scanner.Pos
+	Tags []*Ident // or nil
+}
+
+// GrowsClause is the "grows" of a signature with the tags it declares (SPEC
+// §6, §10).
+type GrowsClause struct {
+	Grows scanner.Pos
+	Tags  []*Ident // len(Tags) > 0 unless the source is wrong
+}
+
+// FuncType is the signature of a function: its parameters, its results and
+// what it can't do and grows.
+type FuncType struct {
+	Func    scanner.Pos   // position of "func", or NoPos for a method of an interface
+	Params  *FieldList   // never nil
+	Results *FieldList   // or nil
+	Cant    *CantClause  // or nil
+	Grows   *GrowsClause // or nil
+}
+
+// InterfaceType is interface{...}. Methods holds its methods, its embedded
+// interfaces and its type lists (see Field).
+type InterfaceType struct {
+	Interface scanner.Pos
+	Methods   *FieldList
+}
+
+// Pos returns the position of the first character of the node.
+func (x *ArrayType) Pos() scanner.Pos { return x.Lbrack }
+
+// Pos returns the position of the first character of the node.
+func (x *SliceType) Pos() scanner.Pos { return x.Lbrack }
+
+// Pos returns the position of the first character of the node.
+func (x *DynamicArrayType) Pos() scanner.Pos { return x.Lbrack }
+
+// Pos returns the position of the first character of the node.
+func (x *MapType) Pos() scanner.Pos { return x.Map }
+
+// Pos returns the position of the first character of the node.
+func (x *StructType) Pos() scanner.Pos { return x.Struct }
+
+// Pos returns the position of the first character of the node.
+func (x *CantClause) Pos() scanner.Pos { return x.Cant }
+
+// Pos returns the position of the first character of the node.
+func (x *GrowsClause) Pos() scanner.Pos { return x.Grows }
+
+// Pos returns the position of the first character of the node.
+func (x *FuncType) Pos() scanner.Pos {
+	if x.Func.IsValid() || x.Params == nil {
+		return x.Func
+	}
+	return x.Params.Pos()
+}
+
+// Pos returns the position of the first character of the node.
+func (x *InterfaceType) Pos() scanner.Pos { return x.Interface }
+
+// End returns the position of the first character after the node.
+func (x *ArrayType) End() scanner.Pos { return x.Elt.End() }
+
+// End returns the position of the first character after the node.
+func (x *SliceType) End() scanner.Pos { return x.Elt.End() }
+
+// End returns the position of the first character after the node.
+func (x *DynamicArrayType) End() scanner.Pos { return x.Elt.End() }
+
+// End returns the position of the first character after the node.
+func (x *MapType) End() scanner.Pos { return x.Value.End() }
+
+// End returns the position of the first character after the node.
+func (x *StructType) End() scanner.Pos { return x.Fields.End() }
+
+// End returns the position of the first character after the node.
+func (x *CantClause) End() scanner.Pos {
+	if n := len(x.Tags); n > 0 {
+		return x.Tags[n-1].End()
+	}
+	return x.Cant + scanner.Pos(len("cant"))
+}
+
+// End returns the position of the first character after the node.
+func (x *GrowsClause) End() scanner.Pos {
+	if n := len(x.Tags); n > 0 {
+		return x.Tags[n-1].End()
+	}
+	return x.Grows + scanner.Pos(len("grows"))
+}
+
+// End returns the position of the first character after the node.
+func (x *FuncType) End() scanner.Pos {
+	switch {
+	case x.Grows != nil:
+		return x.Grows.End()
+	case x.Cant != nil:
+		return x.Cant.End()
+	case x.Results != nil:
+		return x.Results.End()
+	}
+	return x.Params.End()
+}
+
+// End returns the position of the first character after the node.
+func (x *InterfaceType) End() scanner.Pos { return x.Methods.End() }
+
+func (*ArrayType) exprNode()        {}
+func (*SliceType) exprNode()        {}
+func (*DynamicArrayType) exprNode() {}
+func (*MapType) exprNode()          {}
+func (*StructType) exprNode()       {}
+func (*FuncType) exprNode()         {}
+func (*InterfaceType) exprNode()    {}
+
+// ----------------------------------------------------------------------------
+// Tag calls
+
+// MetaPair is one "key: value" of a fail or grow statement.
+type MetaPair struct {
+	Key   *Ident
+	Colon scanner.Pos
+	Value Expr
+}
+
+// TagCall is Tag("message", key: value, ...) in a fail statement and
+// Tag(key: value, ...) in a grow statement (SPEC §9.2, §10.1).
+type TagCall struct {
+	Tag     *Ident
+	Lparen  scanner.Pos
+	Message Expr // the message of fail; nil in grow
+	Pairs   []*MetaPair
+	Rparen  scanner.Pos
+}
+
+// Pos returns the position of the first character of the node.
+func (x *MetaPair) Pos() scanner.Pos { return x.Key.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (x *TagCall) Pos() scanner.Pos { return x.Tag.Pos() }
+
+// End returns the position of the first character after the node.
+func (x *MetaPair) End() scanner.Pos { return x.Value.End() }
+
+// End returns the position of the first character after the node.
+func (x *TagCall) End() scanner.Pos { return x.Rparen + 1 }
+
+// ----------------------------------------------------------------------------
+// Statements
+
+// BadStmt stands for source text that could not be parsed as a statement.
+type BadStmt struct {
+	From, To scanner.Pos
+}
+
+// DeclStmt is a declaration in a statement list.
+type DeclStmt struct {
+	Decl Decl // a *GenDecl with token.Const, token.Type or token.Var
+}
+
+// EmptyStmt is an empty statement.
+type EmptyStmt struct {
+	Semicolon scanner.Pos // position of the ";" that follows
+	Implicit  bool       // the ";" is not in the source
+}
+
+// LabeledStmt is Label: Stmt.
+type LabeledStmt struct {
+	Label *Ident
+	Colon scanner.Pos
+	Stmt  Stmt
+}
+
+// ExprStmt is an expression used as a statement.
+type ExprStmt struct {
+	X Expr
+}
+
+// IncDecStmt is X++ or X--.
+type IncDecStmt struct {
+	X      Expr
+	TokPos scanner.Pos
+	Tok    token.Kind // token.Inc or token.Dec
+}
+
+// AssignStmt is an assignment or a short variable declaration.
+type AssignStmt struct {
+	Lhs    []Expr
+	TokPos scanner.Pos
+	Tok    token.Kind // token.Assign, token.Define or an assignment operator
+	Rhs    []Expr
+}
+
+// DeferStmt is "defer Call" (SPEC §7).
+type DeferStmt struct {
+	Defer scanner.Pos
+	Call  Expr // a *CallExpr unless the source is wrong
+}
+
+// ReturnStmt is a return statement.
+type ReturnStmt struct {
+	Return  scanner.Pos
+	Results []Expr // or nil
+}
+
+// BranchStmt is break, continue or fallthrough.
+type BranchStmt struct {
+	TokPos scanner.Pos
+	Tok    token.Kind // token.Break, token.Continue or token.Fallthrough
+	Label  *Ident     // or nil
+}
+
+// BlockStmt is a list of statements in braces.
+type BlockStmt struct {
+	Lbrace scanner.Pos
+	List   []Stmt
+	Rbrace scanner.Pos // position of "}", or NoPos when it is missing
+}
+
+// IfStmt is an if statement.
+type IfStmt struct {
+	If   scanner.Pos
+	Init Stmt // or nil
+	Cond Expr
+	Body *BlockStmt
+	Else Stmt // a *BlockStmt, an *IfStmt, or nil
+}
+
+// CaseClause is a case of a switch or of a type switch.
+type CaseClause struct {
+	Case  scanner.Pos
+	List  []Expr // the expressions or types; nil for default
+	Colon scanner.Pos
+	Body  []Stmt
+}
+
+// SwitchStmt is a switch on a value.
+type SwitchStmt struct {
+	Switch scanner.Pos
+	Init   Stmt       // or nil
+	Tag    Expr       // or nil
+	Body   *BlockStmt // *CaseClause only
+}
+
+// TypeSwitchStmt is a switch on a type.
+type TypeSwitchStmt struct {
+	Switch scanner.Pos
+	Init   Stmt       // or nil
+	Assign Stmt       // "x := y.(type)" as an *AssignStmt, or "y.(type)" as an *ExprStmt
+	Body   *BlockStmt // *CaseClause only
+}
+
+// ForStmt is a for statement without range.
+type ForStmt struct {
+	For  scanner.Pos
+	Init Stmt // or nil
+	Cond Expr // or nil
+	Post Stmt // or nil
+	Body *BlockStmt
+}
+
+// RangeStmt is a for statement with range.
+type RangeStmt struct {
+	For    scanner.Pos
+	Key    Expr       // or nil
+	Value  Expr       // or nil
+	TokPos scanner.Pos // position of Tok, or NoPos when Key is nil
+	Tok    token.Kind // token.Illegal when Key is nil, else token.Assign or token.Define
+	Range  scanner.Pos // position of "range"
+	X      Expr       // what is ranged over
+	Body   *BlockStmt
+}
+
+// FailStmt is "fail Tag(...)", which makes an error, or "fail X", which
+// passes one on (SPEC §9.2). Exactly one of Call and X is set.
+type FailStmt struct {
+	Fail scanner.Pos
+	Call *TagCall // or nil
+	X    Expr     // or nil
+}
+
+// GrowStmt is "grow Tag(...)" (SPEC §10.1).
+type GrowStmt struct {
+	Grow scanner.Pos
+	Call *TagCall
+}
+
+// ResumeStmt is "resume Place { ... }" (SPEC §8.4).
+type ResumeStmt struct {
+	Resume scanner.Pos
+	Place  Expr
+	Body   *BlockStmt
+}
+
+// Pos returns the position of the first character of the node.
+func (s *BadStmt) Pos() scanner.Pos { return s.From }
+
+// Pos returns the position of the first character of the node.
+func (s *DeclStmt) Pos() scanner.Pos { return s.Decl.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (s *EmptyStmt) Pos() scanner.Pos { return s.Semicolon }
+
+// Pos returns the position of the first character of the node.
+func (s *LabeledStmt) Pos() scanner.Pos { return s.Label.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (s *ExprStmt) Pos() scanner.Pos { return s.X.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (s *IncDecStmt) Pos() scanner.Pos { return s.X.Pos() }
+
+// Pos returns the position of the first character of the node.
+func (s *AssignStmt) Pos() scanner.Pos { return s.Lhs[0].Pos() }
+
+// Pos returns the position of the first character of the node.
+func (s *DeferStmt) Pos() scanner.Pos { return s.Defer }
+
+// Pos returns the position of the first character of the node.
+func (s *ReturnStmt) Pos() scanner.Pos { return s.Return }
+
+// Pos returns the position of the first character of the node.
+func (s *BranchStmt) Pos() scanner.Pos { return s.TokPos }
+
+// Pos returns the position of the first character of the node.
+func (s *BlockStmt) Pos() scanner.Pos { return s.Lbrace }
+
+// Pos returns the position of the first character of the node.
+func (s *IfStmt) Pos() scanner.Pos { return s.If }
+
+// Pos returns the position of the first character of the node.
+func (s *CaseClause) Pos() scanner.Pos { return s.Case }
+
+// Pos returns the position of the first character of the node.
+func (s *SwitchStmt) Pos() scanner.Pos { return s.Switch }
+
+// Pos returns the position of the first character of the node.
+func (s *TypeSwitchStmt) Pos() scanner.Pos { return s.Switch }
+
+// Pos returns the position of the first character of the node.
+func (s *ForStmt) Pos() scanner.Pos { return s.For }
+
+// Pos returns the position of the first character of the node.
+func (s *RangeStmt) Pos() scanner.Pos { return s.For }
+
+// Pos returns the position of the first character of the node.
+func (s *FailStmt) Pos() scanner.Pos { return s.Fail }
+
+// Pos returns the position of the first character of the node.
+func (s *GrowStmt) Pos() scanner.Pos { return s.Grow }
+
+// Pos returns the position of the first character of the node.
+func (s *ResumeStmt) Pos() scanner.Pos { return s.Resume }
+
+// End returns the position of the first character after the node.
+func (s *BadStmt) End() scanner.Pos { return s.To }
+
+// End returns the position of the first character after the node.
+func (s *DeclStmt) End() scanner.Pos { return s.Decl.End() }
+
+// End returns the position of the first character after the node.
+func (s *EmptyStmt) End() scanner.Pos {
+	if s.Implicit {
+		return s.Semicolon
+	}
+	return s.Semicolon + 1
+}
+
+// End returns the position of the first character after the node.
+func (s *LabeledStmt) End() scanner.Pos { return s.Stmt.End() }
+
+// End returns the position of the first character after the node.
+func (s *ExprStmt) End() scanner.Pos { return s.X.End() }
+
+// End returns the position of the first character after the node.
+func (s *IncDecStmt) End() scanner.Pos { return s.TokPos + 2 }
+
+// End returns the position of the first character after the node.
+func (s *AssignStmt) End() scanner.Pos { return s.Rhs[len(s.Rhs)-1].End() }
+
+// End returns the position of the first character after the node.
+func (s *DeferStmt) End() scanner.Pos { return s.Call.End() }
+
+// End returns the position of the first character after the node.
+func (s *ReturnStmt) End() scanner.Pos {
+	if n := len(s.Results); n > 0 {
+		return s.Results[n-1].End()
+	}
+	return s.Return + scanner.Pos(len("return"))
+}
+
+// End returns the position of the first character after the node.
+func (s *BranchStmt) End() scanner.Pos {
+	if s.Label != nil {
+		return s.Label.End()
+	}
+	return s.TokPos + scanner.Pos(len(s.Tok.String()))
+}
+
+// End returns the position of the first character after the node.
+func (s *BlockStmt) End() scanner.Pos {
+	if s.Rbrace.IsValid() {
+		return s.Rbrace + 1
+	}
+	if n := len(s.List); n > 0 {
+		return s.List[n-1].End()
+	}
+	return s.Lbrace + 1
+}
+
+// End returns the position of the first character after the node.
+func (s *IfStmt) End() scanner.Pos {
+	if s.Else != nil {
+		return s.Else.End()
+	}
+	return s.Body.End()
+}
+
+// End returns the position of the first character after the node.
+func (s *CaseClause) End() scanner.Pos {
+	if n := len(s.Body); n > 0 {
+		return s.Body[n-1].End()
+	}
+	return s.Colon + 1
+}
+
+// End returns the position of the first character after the node.
+func (s *SwitchStmt) End() scanner.Pos { return s.Body.End() }
+
+// End returns the position of the first character after the node.
+func (s *TypeSwitchStmt) End() scanner.Pos { return s.Body.End() }
+
+// End returns the position of the first character after the node.
+func (s *ForStmt) End() scanner.Pos { return s.Body.End() }
+
+// End returns the position of the first character after the node.
+func (s *RangeStmt) End() scanner.Pos { return s.Body.End() }
+
+// End returns the position of the first character after the node.
+func (s *FailStmt) End() scanner.Pos {
+	switch {
+	case s.Call != nil:
+		return s.Call.End()
+	case s.X != nil:
+		return s.X.End()
+	}
+	return s.Fail + scanner.Pos(len("fail"))
+}
+
+// End returns the position of the first character after the node.
+func (s *GrowStmt) End() scanner.Pos {
+	if s.Call != nil {
+		return s.Call.End()
+	}
+	return s.Grow + scanner.Pos(len("grow"))
+}
+
+// End returns the position of the first character after the node.
+func (s *ResumeStmt) End() scanner.Pos { return s.Body.End() }
+
+func (*BadStmt) stmtNode()        {}
+func (*DeclStmt) stmtNode()       {}
+func (*EmptyStmt) stmtNode()      {}
+func (*LabeledStmt) stmtNode()    {}
+func (*ExprStmt) stmtNode()       {}
+func (*IncDecStmt) stmtNode()     {}
+func (*AssignStmt) stmtNode()     {}
+func (*DeferStmt) stmtNode()      {}
+func (*ReturnStmt) stmtNode()     {}
+func (*BranchStmt) stmtNode()     {}
+func (*BlockStmt) stmtNode()      {}
+func (*IfStmt) stmtNode()         {}
+func (*CaseClause) stmtNode()     {}
+func (*SwitchStmt) stmtNode()     {}
+func (*TypeSwitchStmt) stmtNode() {}
+func (*ForStmt) stmtNode()        {}
+func (*RangeStmt) stmtNode()      {}
+func (*FailStmt) stmtNode()       {}
+func (*GrowStmt) stmtNode()       {}
+func (*ResumeStmt) stmtNode()     {}
+
+// ----------------------------------------------------------------------------
+// Declarations
+
+// ImportSpec is one import.
+type ImportSpec struct {
+	Doc  *CommentGroup // or nil
+	Name *Ident        // the local name, "." or "_"; or nil
+	Path *BasicLit     // the import path, a string literal
+}
+
+// ValueSpec is one entry of a const or var declaration.
+type ValueSpec struct {
+	Doc        *CommentGroup // or nil
+	Directives []*Directive  // "//vare:" comments directly above, or nil (SPEC §14.5)
+	Names      []*Ident      // len(Names) > 0
+	Type       Expr          // or nil
+	Values     []Expr        // or nil
+}
+
+// TypeSpec is one entry of a type declaration.
+type TypeSpec struct {
+	Doc        *CommentGroup // or nil
+	Directives []*Directive  // "//vare:" comments directly above, or nil
+	Name       *Ident
+	TypeParams *FieldList // type parameters, or nil
+	Assign     scanner.Pos // position of "=" of an alias declaration, or NoPos
+	Type       Expr
+}
+
+// Pos returns the position of the first character of the node.
+func (s *ImportSpec) Pos() scanner.Pos {
+	if s.Name != nil {
+		return s.Name.Pos()
+	}
+	return s.Path.Pos()
+}
+
+// Pos returns the position of the first character of the node.
+func (s *ValueSpec) Pos() scanner.Pos { return s.Names[0].Pos() }
+
+// Pos returns the position of the first character of the node.
+func (s *TypeSpec) Pos() scanner.Pos { return s.Name.Pos() }
+
+// End returns the position of the first character after the node.
+func (s *ImportSpec) End() scanner.Pos { return s.Path.End() }
+
+// End returns the position of the first character after the node.
+func (s *ValueSpec) End() scanner.Pos {
+	if n := len(s.Values); n > 0 {
+		return s.Values[n-1].End()
+	}
+	if s.Type != nil {
+		return s.Type.End()
+	}
+	return s.Names[len(s.Names)-1].End()
+}
+
+// End returns the position of the first character after the node.
+func (s *TypeSpec) End() scanner.Pos {
+	if s.Type != nil {
+		return s.Type.End()
+	}
+	return s.Name.End()
+}
+
+func (*ImportSpec) specNode() {}
+func (*ValueSpec) specNode()  {}
+func (*TypeSpec) specNode()   {}
+
+// BadDecl stands for source text that could not be parsed as a declaration.
+type BadDecl struct {
+	From, To scanner.Pos
+}
+
+// GenDecl is an import, const, type or var declaration, with one spec or a
+// parenthesized group of them.
+type GenDecl struct {
+	Doc        *CommentGroup // or nil
+	Directives []*Directive  // "//vare:" comments directly above, or nil
+	TokPos     scanner.Pos
+	Tok        token.Kind // token.Import, token.Const, token.Type or token.Var
+	Lparen     scanner.Pos // position of "(", or NoPos
+	Specs      []Spec
+	Rparen     scanner.Pos // position of ")", or NoPos
+}
+
+// FuncDecl is a function or method declaration.
+type FuncDecl struct {
+	Doc        *CommentGroup // or nil
+	Directives []*Directive  // "//vare:" comments directly above, or nil
+	Recv       *FieldList    // the receiver of a method, or nil
+	Name       *Ident
+	TypeParams *FieldList // type parameters, or nil
+	Type       *FuncType  // Type.Func is the position of "func"
+	Body       *BlockStmt // or nil for a function without a body (//vare:extern)
+}
+
+// Pos returns the position of the first character of the node.
+func (d *BadDecl) Pos() scanner.Pos { return d.From }
+
+// Pos returns the position of the first character of the node.
+func (d *GenDecl) Pos() scanner.Pos { return d.TokPos }
+
+// Pos returns the position of the first character of the node.
+func (d *FuncDecl) Pos() scanner.Pos { return d.Type.Func }
+
+// End returns the position of the first character after the node.
+func (d *BadDecl) End() scanner.Pos { return d.To }
+
+// End returns the position of the first character after the node.
+func (d *GenDecl) End() scanner.Pos {
+	if d.Rparen.IsValid() {
+		return d.Rparen + 1
+	}
+	if n := len(d.Specs); n > 0 {
+		return d.Specs[n-1].End()
+	}
+	return d.TokPos + scanner.Pos(len(d.Tok.String()))
+}
+
+// End returns the position of the first character after the node.
+func (d *FuncDecl) End() scanner.Pos {
+	if d.Body != nil {
+		return d.Body.End()
+	}
+	return d.Type.End()
+}
+
+func (*BadDecl) declNode()  {}
+func (*GenDecl) declNode()  {}
+func (*FuncDecl) declNode() {}
+
+// ----------------------------------------------------------------------------
+// Files
+
+// File is one source file.
+type File struct {
+	Doc        *CommentGroup   // comment above the package clause, or nil
+	Directives []*Directive    // "//vare:" comments above the package clause, or nil
+	Package    scanner.Pos      // position of "package"
+	Name       *Ident          // the package name
+	Decls      []Decl          // the declarations, imports included
+	Imports    []*ImportSpec   // the imports of the file, in order
+	Comments   []*CommentGroup // every comment of the file, in order
+	FileStart  scanner.Pos      // position of the first byte of the file
+	FileEnd    scanner.Pos      // position after the last byte of the file
+}
+
+// Pos returns the position of the package clause.
+func (f *File) Pos() scanner.Pos { return f.Package }
+
+// End returns the position after the last declaration, or after the package
+// name.
+func (f *File) End() scanner.Pos {
+	if n := len(f.Decls); n > 0 {
+		return f.Decls[n-1].End()
+	}
+	if f.Name != nil {
+		return f.Name.End()
+	}
+	return f.Package + scanner.Pos(len("package"))
+}

@@ -1,0 +1,271 @@
+// Tests of this port: what the tests of the compiler's package do not reach,
+// and what is different here: the memory of Dump, of Walk and of Clone, and the
+// copy of every kind of node.
+
+package ast
+
+import (
+	"io"
+	"mem"
+	"reflect"
+	"strings"
+	"testing"
+	"vare/scanner"
+)
+
+// clean checks what the tracking allocator ended with.
+func clean(t *testing.T, track *mem.Tracking, what string) {
+	if track.Live() != 0 || track.DoubleFrees() != 0 || len(track.BadFrees()) != 0 {
+		t.Errorf("%s: %d blocks live, %d double frees, %d bad frees", what, track.Live(), track.DoubleFrees(), len(track.BadFrees()))
+	}
+}
+
+// TestDumpGivesEverythingBack: Dump builds its text and the lists of children in
+// memory of the allocator that it is given and gives all of it back before it
+// returns, also when the writer fails; the allocator of the context is not asked.
+func TestDumpGivesEverythingBack(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	tree := f2()
+	set := scanner.NewSet()
+	set.Add(&scanner.File{Name: "f.vare", Content: strings.Bytes(strings.Repeat("x\n", 60, context.allocator), context.allocator)})
+
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	seen := mem.NewFailing(-1, arena.Allocator())
+	context.allocator = seen.Allocator()
+	out := strings.NewBuilder(arena.Allocator())
+	if err := Dump(&out, tree, track); err != nil {
+		t.Fatal(err.Route())
+	}
+	if out.String() != f2Dump {
+		t.Errorf("Dump wrote:\n%s", out.String())
+	}
+	clean(t, track, "after Dump")
+	if err := DumpPositions(io.Discard, tree, set, track); err != nil {
+		t.Fatal(err.Route())
+	}
+	clean(t, track, "after DumpPositions")
+	if seen.Allocations() != 0 {
+		t.Errorf("Dump asked the allocator of the context %d times", seen.Allocations())
+	}
+	// The error of a write that failed is memory of the context, as every error
+	// is (SPEC §9.4); the text and the lists are still given back.
+	if err := Dump(failingWriter{}, tree, track); err == nil {
+		t.Errorf("Dump of a failing writer succeeded")
+	}
+	clean(t, track, "after a write that failed")
+}
+
+// TestWalkGivesEverythingBack: Walk and Inspect take the lists of children from
+// the allocator of the context and give them back, also when the visitor ends
+// the walk of a branch.
+func TestWalkGivesEverythingBack(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	tree := f2()
+
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	context.allocator = track.Allocator()
+	count := 0
+	Inspect(tree, func(n Node) bool {
+		if n != nil {
+			count++
+		}
+		return true
+	})
+	if count != strings.Count(f2Dump, "\n") {
+		t.Errorf("%d nodes", count)
+	}
+	Inspect(tree, func(n Node) bool { _, isBlock := n.(*BlockStmt); return !isBlock })
+	clean(t, track, "after Inspect")
+}
+
+// TestCloneIsMemoryOfA: Clone makes the nodes and the lists of the copy in the
+// allocator that it is given, which is an arena that frees them at once, and
+// asks no other.
+func TestCloneIsMemoryOfA(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	tree := f2()
+	want := new(strings.Builder)
+	if err := Dump(want, tree); err != nil {
+		t.Fatal(err.Route())
+	}
+
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	seen := mem.NewFailing(-1, arena.Allocator())
+	context.allocator = seen.Allocator()
+	copyArena := mem.NewArena(4*mem.KB, track)
+	copied := Clone(tree, copyArena.Allocator())
+	if seen.Allocations() != 0 {
+		t.Errorf("Clone asked the allocator of the context %d times", seen.Allocations())
+	}
+	if track.Live() == 0 {
+		t.Errorf("the copy is not in the arena")
+	}
+	var got strings.Builder
+	if err := Dump(&got, copied, arena.Allocator()); err != nil {
+		t.Fatal(err.Route())
+	}
+	if got.String() != want.String() {
+		t.Errorf("the copy dumps as:\n%s\nthe original as:\n%s", got.String(), want.String())
+	}
+	copyArena.Destroy()
+	clean(t, track, "after the arena of the copy was destroyed")
+	// The original is where it was.
+	var again strings.Builder
+	if err := Dump(&again, tree, arena.Allocator()); err != nil || again.String() != want.String() {
+		t.Errorf("the original changed with the destruction of its copy")
+	}
+}
+
+// TestCloneOfEveryNodeType copies the sample of each node type and checks that
+// the copy dumps as the original, shares no node with it, and keeps the
+// difference between a nil list and an empty one, which Dump shows for a case
+// clause (default has no list).
+func TestCloneOfEveryNodeType(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	for name, n := range samples() {
+		t.Run(name, func(t *testing.T) {
+			var want strings.Builder
+			if err := Dump(&want, n); err != nil {
+				t.Fatal(err.Route())
+			}
+			copied := cloneNode(n, arena.Allocator())
+			if typeName(copied) != name {
+				t.Fatalf("the copy of a %s is a %s", name, typeName(copied))
+			}
+			var got strings.Builder
+			if err := Dump(&got, copied); err != nil {
+				t.Fatal(err.Route())
+			}
+			if got.String() != want.String() {
+				t.Errorf("the copy dumps as:\n%s\nthe original as:\n%s", got.String(), want.String())
+			}
+			original := make(map[Node]bool)
+			Inspect(n, func(x Node) bool {
+				if x != nil {
+					original[x] = true
+				}
+				return true
+			})
+			Inspect(copied, func(x Node) bool {
+				if x != nil && original[x] {
+					t.Errorf("a %s of the copy is a node of the original", typeName(x))
+				}
+				return true
+			})
+		})
+	}
+	// nil and empty lists.
+	def := mk(CaseClause{Case: 1, Colon: 8})
+	if c := Clone(def, arena.Allocator()); c.List != nil || c.Body != nil {
+		t.Errorf("a nil list became %v, %v", c.List, c.Body)
+	}
+	empty := mk(CaseClause{Case: 1, Colon: 8, List: make([]Expr, 0, arena.Allocator())})
+	if c := Clone(empty, arena.Allocator()); c.List == nil || len(c.List) != 0 {
+		t.Errorf("an empty list became %v", c.List)
+	}
+}
+
+// TestCloneOfNothing: a nil node of any type is copied as nil, and an interface
+// that holds a nil pointer as a nil pointer.
+func TestCloneOfNothing(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	if Clone((*Ident)(nil), a) != nil || Clone((*File)(nil), a) != nil || Clone[Node](nil, a) != nil {
+		t.Errorf("the copy of nil is not nil")
+	}
+	if cloneExpr(nil, a) != nil || cloneStmt(nil, a) != nil || cloneDecl(nil, a) != nil || cloneSpec(nil, a) != nil {
+		t.Errorf("the copy of a nil interface is not nil")
+	}
+}
+
+// TestIndentation: the indentation of a line is two spaces for each level, the
+// same with the vectors and without, for every depth up to the limit of the
+// parser and for the ones that cut the 64 bytes of the block short.
+func TestIndentation(t *testing.T) {
+	arena := mem.NewArena(1 * mem.MB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	if len(indentation) != 64 || strings.Count(indentation, " ") != 64 {
+		t.Fatalf("the block of indentation is %d bytes, %d of them spaces", len(indentation), strings.Count(indentation, " "))
+	}
+	for depth := range 2100 {
+		fast, slow := strings.NewBuilder(a), strings.NewBuilder(a)
+		writeIndent(&fast, depth)
+		writeIndentGeneric(&slow, depth)
+		if fast.Len() != 2*depth || fast.String() != slow.String() || strings.Count(fast.String(), " ") != 2*depth {
+			t.Fatalf("depth %d: %d bytes, and %d with the loop", depth, fast.Len(), slow.Len())
+		}
+	}
+}
+
+// TestChildrenAreEveryNodeField: for the sample of each node type, the nodes that
+// children gives are the nodes that its fields hold, no fewer and no more (Go's
+// tests check that Walk and Dump know every node type, not that they know every
+// field of it). The two fields of a file that are not children, its imports,
+// which are in its declarations, and its comments, are the exceptions the
+// documentation of Walk names.
+func TestChildrenAreEveryNodeField(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	for name, n := range samples() {
+		t.Run(name, func(t *testing.T) {
+			want := make(map[Node]bool)
+			v := reflect.ValueOf(n).Elem()
+			for i := range v.NumField() {
+				if _, isFile := n.(*File); isFile {
+					if field := v.Type().Field(i).Name; field == "Imports" || field == "Comments" {
+						continue
+					}
+				}
+				nodesOf(v.Field(i), want)
+			}
+			got := make(map[Node]bool)
+			list := children(n, context.allocator)
+			for _, c := range list {
+				got[c.node] = true
+			}
+			free(list)
+			for x := range want {
+				if !got[x] {
+					t.Errorf("a %s that a field of the %s holds is not a child", typeName(x), name)
+				}
+			}
+			for x := range got {
+				if !want[x] {
+					t.Errorf("a %s that is a child of the %s is in no field of it", typeName(x), name)
+				}
+			}
+		})
+	}
+}
+
+// nodesOf adds to into the nodes that the field f holds: itself, or the ones of
+// its elements.
+func nodesOf(f reflect.Value, into map[Node]bool) {
+	switch f.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if f.IsNil() {
+			return
+		}
+		if node, ok := f.Interface().(Node); ok {
+			into[node] = true
+		}
+	case reflect.Slice:
+		for i := range f.Len() {
+			nodesOf(f.Index(i), into)
+		}
+	}
+}

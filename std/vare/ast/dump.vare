@@ -1,0 +1,404 @@
+// Ported to Varemara from internal/ast/dump.go of the compiler (step 42.2).
+
+package ast
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"simd"
+	"strings"
+	"vare/scanner"
+	"vare/token"
+)
+
+// Dump writes the tree below node to w as indented text: one node a line,
+// with the name of the field it stands in, its kind and its important
+// values, and its children two spaces further in. It is the format of the
+// parser's golden files.
+//
+//	FuncDecl f2
+//	  Type: FuncType
+//	    Params: FieldList
+//	    Cant: CantClause
+//	  Body: BlockStmt
+//	    ExprStmt
+//	      X: TryExpr
+//	        X: CallExpr
+//	          Fun: Ident f1
+//
+// Dump fails with the tag DumpWriteFailed when w does.
+//
+// Allocates: the text is built in memory of a, which Dump gives back before it
+// returns (the lists of children are memory of a too).
+func Dump(w io.Writer, node Node, a mem.Allocator = context.allocator) cant DumpWriteFailed {
+	sb := strings.NewBuilder(a)
+	defer sb.Free()
+	dump(&sb, node, "", 0, nil, a)
+	if _, err := io.WriteString(w, sb.String()); err != nil {
+		fail DumpWriteFailed("tree cannot be written")
+	}
+}
+
+// DumpPositions is Dump with the position of every node after it, as
+// "@line:col".
+func DumpPositions(w io.Writer, node Node, set *scanner.Set, a mem.Allocator = context.allocator) cant DumpWriteFailed {
+	sb := strings.NewBuilder(a)
+	defer sb.Free()
+	dump(&sb, node, "", 0, set, a)
+	if _, err := io.WriteString(w, sb.String()); err != nil {
+		fail DumpWriteFailed("tree cannot be written")
+	}
+}
+
+func dump(sb *strings.Builder, n Node, label string, depth int, set *scanner.Set, a mem.Allocator) {
+	writeIndent(sb, depth)
+	if label != "" {
+		write(sb, label, ": ")
+	}
+	describe(sb, n)
+	if set != nil {
+		if p := set.Position(n.Pos()); p.IsValid() {
+			write(sb, " @")
+			writeInt(sb, p.Line)
+			write(sb, ":")
+			writeInt(sb, p.Col)
+		}
+	}
+	sb.WriteByte('\n')
+	if _, ok := n.(*RouteLit); ok {
+		return // its line holds the whole route
+	}
+	list := children(n, a)
+	defer free(list)
+	for _, c := range list {
+		dump(sb, c.node, c.label, depth+1, set, a)
+	}
+}
+
+// indentation is the text that the indentation of a line is cut from: 64 spaces,
+// 32 levels.
+const indentation = "                                                                "
+
+// writeIndent writes the indentation of a line at depth, two spaces for each
+// level. Go's code writes the two spaces depth times (strings.Repeat); from 64
+// bytes (32 levels) on this writes the bytes from indentation, 64 at a time, one
+// write of a block that the library copies with its vector moves for each 32
+// levels (step 42.2, docs/SIMD.md). A shallower line is the loop of the port.
+func writeIndent(sb *strings.Builder, depth int) {
+	if 2*depth >= len(indentation) && simd.Enabled() {
+		for n := 2 * depth; n > 0; {
+			c := min(n, len(indentation))
+			sb.WriteString(indentation[:c])
+			n -= c
+		}
+		return
+	}
+	for range depth {
+		sb.WriteString("  ")
+	}
+}
+
+// writeIndentGeneric is the loop of the port: two spaces for each level.
+func writeIndentGeneric(sb *strings.Builder, depth int) {
+	for range depth {
+		sb.WriteString("  ")
+	}
+}
+
+// write writes the parts to sb.
+func write(sb *strings.Builder, parts ...string) {
+	for _, s := range parts {
+		sb.WriteString(s)
+	}
+}
+
+// writeInt writes the decimal number n to sb.
+func writeInt(sb *strings.Builder, n int) {
+	if n >= 10 {
+		writeInt(sb, n/10)
+	}
+	sb.WriteByte(byte('0' + n%10))
+}
+
+// kindText returns the text of a kind. A kind without a name has new memory of
+// context.temp.
+func kindText(k token.Kind) string {
+	return k.String(context.temp)
+}
+
+// describe writes the kind of a node followed by the values that its
+// children do not show.
+func describe(sb *strings.Builder, n Node) {
+	switch n := n.(type) {
+	case *Comment:
+		write(sb, "Comment ")
+		writeFirstLine(sb, n.Text)
+		return
+	case *CommentGroup:
+		write(sb, "CommentGroup")
+		return
+	case *Directive:
+		write(sb, "Directive")
+		if n.Name != "" || n.Args != "" {
+			write(sb, " ", n.Name)
+		}
+		if n.Args != "" {
+			write(sb, " ", n.Args)
+		}
+		return
+	case *Field:
+		if n.Variadic {
+			write(sb, "Field variadic")
+			return
+		}
+		write(sb, "Field")
+		return
+	case *FieldList:
+		write(sb, "FieldList")
+		return
+
+	case *BadExpr:
+		write(sb, "BadExpr")
+		return
+	case *Ident:
+		write(sb, "Ident ", n.Name)
+		return
+	case *BasicLit:
+		write(sb, "BasicLit ", kindText(n.Kind), " ", n.Value)
+		return
+	case *Ellipsis:
+		write(sb, "Ellipsis")
+		return
+	case *FuncLit:
+		write(sb, "FuncLit")
+		return
+	case *CompositeLit:
+		write(sb, "CompositeLit")
+		return
+	case *ParenExpr:
+		write(sb, "ParenExpr")
+		return
+	case *SelectorExpr:
+		write(sb, "SelectorExpr")
+		return
+	case *IndexExpr:
+		write(sb, "IndexExpr")
+		return
+	case *SliceExpr:
+		if n.Slice3 {
+			write(sb, "SliceExpr 3-index")
+			return
+		}
+		write(sb, "SliceExpr")
+		return
+	case *TypeAssertExpr:
+		if n.Type == nil {
+			write(sb, "TypeAssertExpr type")
+			return
+		}
+		write(sb, "TypeAssertExpr")
+		return
+	case *CallExpr:
+		if n.Ellipsis.IsValid() {
+			write(sb, "CallExpr ...")
+			return
+		}
+		write(sb, "CallExpr")
+		return
+	case *StarExpr:
+		write(sb, "StarExpr")
+		return
+	case *UnaryExpr:
+		write(sb, "UnaryExpr ", kindText(n.Op))
+		return
+	case *BinaryExpr:
+		write(sb, "BinaryExpr ", kindText(n.Op))
+		return
+	case *KeyValueExpr:
+		write(sb, "KeyValueExpr")
+		return
+	case *TryExpr:
+		write(sb, "TryExpr")
+		return
+	case *ContextExpr:
+		write(sb, "ContextExpr")
+		return
+	case *RouteStep:
+		write(sb, "RouteStep ")
+		writeStep(sb, n)
+		return
+	case *RouteLit:
+		write(sb, "RouteLit ")
+		for i, s := range n.Steps {
+			if i > 0 {
+				write(sb, "->")
+			}
+			writeStep(sb, s)
+		}
+		return
+
+	case *ArrayType:
+		write(sb, "ArrayType")
+		return
+	case *SliceType:
+		write(sb, "SliceType")
+		return
+	case *DynamicArrayType:
+		write(sb, "DynamicArrayType")
+		return
+	case *MapType:
+		write(sb, "MapType")
+		return
+	case *StructType:
+		write(sb, "StructType")
+		return
+	case *CantClause:
+		write(sb, "CantClause")
+		return
+	case *GrowsClause:
+		write(sb, "GrowsClause")
+		return
+	case *FuncType:
+		write(sb, "FuncType")
+		return
+	case *InterfaceType:
+		write(sb, "InterfaceType")
+		return
+
+	case *MetaPair:
+		write(sb, "MetaPair")
+		return
+	case *TagCall:
+		write(sb, "TagCall")
+		return
+
+	case *BadStmt:
+		write(sb, "BadStmt")
+		return
+	case *DeclStmt:
+		write(sb, "DeclStmt")
+		return
+	case *EmptyStmt:
+		if n.Implicit {
+			write(sb, "EmptyStmt implicit")
+			return
+		}
+		write(sb, "EmptyStmt")
+		return
+	case *LabeledStmt:
+		write(sb, "LabeledStmt")
+		return
+	case *ExprStmt:
+		write(sb, "ExprStmt")
+		return
+	case *IncDecStmt:
+		write(sb, "IncDecStmt ", kindText(n.Tok))
+		return
+	case *AssignStmt:
+		write(sb, "AssignStmt ", kindText(n.Tok))
+		return
+	case *DeferStmt:
+		write(sb, "DeferStmt")
+		return
+	case *ReturnStmt:
+		write(sb, "ReturnStmt")
+		return
+	case *BranchStmt:
+		write(sb, "BranchStmt ", kindText(n.Tok))
+		return
+	case *BlockStmt:
+		write(sb, "BlockStmt")
+		return
+	case *IfStmt:
+		write(sb, "IfStmt")
+		return
+	case *CaseClause:
+		if n.List == nil {
+			write(sb, "CaseClause default")
+			return
+		}
+		write(sb, "CaseClause")
+		return
+	case *SwitchStmt:
+		write(sb, "SwitchStmt")
+		return
+	case *TypeSwitchStmt:
+		write(sb, "TypeSwitchStmt")
+		return
+	case *ForStmt:
+		write(sb, "ForStmt")
+		return
+	case *RangeStmt:
+		if n.Key == nil {
+			write(sb, "RangeStmt")
+			return
+		}
+		write(sb, "RangeStmt ", kindText(n.Tok))
+		return
+	case *FailStmt:
+		write(sb, "FailStmt")
+		return
+	case *GrowStmt:
+		write(sb, "GrowStmt")
+		return
+	case *ResumeStmt:
+		write(sb, "ResumeStmt")
+		return
+
+	case *ImportSpec:
+		write(sb, "ImportSpec")
+		return
+	case *ValueSpec:
+		write(sb, "ValueSpec")
+		return
+	case *TypeSpec:
+		if n.Assign.IsValid() {
+			write(sb, "TypeSpec alias")
+			return
+		}
+		write(sb, "TypeSpec")
+		return
+	case *BadDecl:
+		write(sb, "BadDecl")
+		return
+	case *GenDecl:
+		if n.Lparen.IsValid() {
+			write(sb, "GenDecl ", kindText(n.Tok), " group")
+			return
+		}
+		write(sb, "GenDecl ", kindText(n.Tok))
+		return
+	case *FuncDecl:
+		if n.Body == nil {
+			write(sb, "FuncDecl no body")
+			return
+		}
+		write(sb, "FuncDecl")
+		return
+	case *File:
+		write(sb, "File")
+		return
+	}
+	panic(fmt.Sprintf("ast: unknown node type %T", n))
+}
+
+// writeStep writes the names of a step of a route, with a period between them.
+func writeStep(sb *strings.Builder, s *RouteStep) {
+	for i, id := range s.Names {
+		if i > 0 {
+			write(sb, ".")
+		}
+		write(sb, id.Name)
+	}
+}
+
+// writeFirstLine writes the first line of a comment, followed by "..." when
+// there are more.
+func writeFirstLine(sb *strings.Builder, text string) {
+	if i := strings.IndexByte(text, '\n'); i >= 0 {
+		write(sb, text[:i], "...")
+		return
+	}
+	write(sb, text)
+}
