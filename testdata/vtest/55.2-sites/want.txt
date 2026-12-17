@@ -47,5 +47,8 @@
 --- PASS: TestThreads (0.00s)
     sites_test.vare:488: workerA: 2 blocks: 55.2-sites/sites_test.vare:436:11 55.2-sites/sites_test.vare:437:11
     sites_test.vare:489: workerB: 1 blocks: 55.2-sites/sites_test.vare:441:11
+=== RUN   TestFailInOperand
+--- PASS: TestFailInOperand (0.00s)
+    sites_test.vare:535: error: allocated at unavailable, freed at 55.2-sites/sites_test.vare:507:2
 PASS
 ok  	55.2-sites

@@ -89,7 +89,7 @@ func main() {
 	oneLine(a)
 	direct(a, &Bag{})
 	nested(a)
-	_ = exits(a, 1)
+	_ = exits(a, 1); _ = operand(a)
 	kept(true)
 	explicit()
 	literals()
@@ -109,4 +109,20 @@ func literals() {
 	d := [dynamic]int{1, 2}
 	free(m)
 	free(d)
+}
+
+// operand: the failing exit that a try in the operands of a builtin writes
+// frees the error that err holds with the position of err's statement, not
+// the position of the make that holds the try.
+func operand(a mem.Allocator) cant Broken {
+	err := fails(3)
+	if err == nil {
+		fail Broken("z")
+	}
+	p := make([]int, try size(), a)
+	free(p, a)
+}
+
+func size() int cant Broken {
+	fail Broken("size")
 }

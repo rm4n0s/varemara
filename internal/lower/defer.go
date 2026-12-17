@@ -179,9 +179,14 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 }
 
 // runPending writes the deferred calls of the block sc, the last one
-// first.
+// first. They are not the operands of a builtin even when the exit that they
+// belong to stands in them ("make([]int, try f())": the failing exit is
+// written while the operands of make are), so the site of that builtin is not
+// theirs: the implicit cleanup of a variable has the position of the
+// statement that made the holder (d.pos), and a deferred builtin sets its own.
 func (l *lowerer) runPending(sc *scope) {
-	saved := l.pos
+	saved, savedSite := l.pos, l.site
+	l.site = NoSite
 	for i := len(sc.pending) - 1; i >= 0; i-- {
 		d := sc.pending[i]
 		l.pos = d.pos
@@ -208,7 +213,7 @@ func (l *lowerer) runPending(sc *scope) {
 		l.builtin(d.builtin, d.name)
 		l.replay, l.replayAlloc, l.replayPlace = nil, nil, nil
 	}
-	l.pos = saved
+	l.pos, l.site = saved, savedSite
 }
 
 // leave writes the deferred calls of every block from the innermost one

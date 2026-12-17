@@ -495,3 +495,47 @@ func TestThreads(t *testing.T) {
 		free(p, a)
 	}
 }
+
+// refuses always fails: its error is made with the allocator of the context.
+func refuses() cant Bad {
+	fail Bad("refused")
+}
+
+// operand fails inside the operands of a builtin, after a variable of the
+// function took an error.
+func operand(a mem.Allocator) cant Bad {
+	err := refuses()
+	if err == nil {
+		fail Bad("z")
+	}
+	p := make([]int, try refuses2(), a)
+	free(p, a)
+}
+
+// refuses2 always fails.
+func refuses2() int cant Bad {
+	fail Bad("again")
+}
+
+// TestFailInOperand: a try in the operands of a builtin writes the failing
+// exit, which frees the error that a variable of the function holds. The
+// free is the one of the variable's declaration, not the builtin's (the
+// make that holds the try).
+func TestFailInOperand(t *testing.T) {
+	tr := newTracker(t)
+	defer tr.Destroy()
+	context.allocator = tr.Allocator()
+	if err := operand(tr.Allocator()); err == nil {
+		t.Fatal("operand did not fail")
+	}
+	rel := tr.Released()
+	for _, r := range rel {
+		if r.Reason == mem.ByFree && last(r.Freed) == "operand" {
+			born, gone := where(r.AllocSite), where(r.FreedSite)
+			t.Logf("error: allocated at %s, freed at %s", born, gone)
+			free(born)
+			free(gone)
+		}
+	}
+	free(rel)
+}

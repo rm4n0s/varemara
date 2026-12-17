@@ -102,11 +102,14 @@ func TestSitePositions(t *testing.T) {
 			"method main.vare:67:8", "dealloc main.vare:65:8",
 		},
 		"kept":     {"freeError main.vare:79:2", "freeError main.vare:79:2"},
-		"main":     {"freeError main.vare:92:2"},
+		"main":     {"freeError main.vare:92:2", "freeError main.vare:92:19"},
 		"explicit": {"freeError main.vare:102:2", "freeError main.vare:101:2"},
 		"literals": {"mapMake main.vare:108:7", "makeSlice main.vare:109:7", "mapFree main.vare:110:2", "freeDynamic main.vare:111:2"},
 		"fails":    nil,
 		"note":     nil,
+		"size":     nil,
+		// try size(): the failing exit frees err at 118:2, its statement, not at the make (122:7).
+		"operand": {"freeError main.vare:118:2", "freeError main.vare:118:2", "makeSlice main.vare:122:7", "dealloc main.vare:123:2", "freeError main.vare:118:2"},
 		"Bag_Free": nil,
 	}
 	for name, calls := range want {
@@ -444,7 +447,7 @@ func TestSiteStores(t *testing.T) {
 			t.Errorf("two stores of NoSite in a row: %s", got)
 		}
 	}
-	if !strings.Contains(got, "call 13 site=0") || !strings.Contains(got, "call 15 site=0") {
+	if !strings.Contains(got, "call 14 site=0") || !strings.Contains(got, "call 16 site=0") {
 		t.Errorf("the word is not NoSite after the last call of a run: %s", got)
 	}
 	// A function that has no operation starts its word as NoSite all the same:
