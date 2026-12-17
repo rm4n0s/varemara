@@ -104,6 +104,14 @@ func TestNoSIMDGolden(t *testing.T) {
 	compareProgram(t, "../../testdata/lower/vectors", "nosimd.lir", lower.Options{NoSIMD: true})
 }
 
+// TestSitesGolden lowers the program of testdata/lower/sites once more with
+// the option Sites (SPEC §27.2): the calls that are memory operations carry
+// the number of their position. The golden file sites.lir is that dump, and
+// main.lir, of the same program without the option, has no site (step 55.1).
+func TestSitesGolden(t *testing.T) {
+	compareProgram(t, "../../testdata/lower/sites", "sites.lir", lower.Options{Sites: true})
+}
+
 // compareProgram lowers the program in dir and compares the functions of
 // its package main with the golden file of that name in dir.
 func compareProgram(t *testing.T, dir, name string, opts lower.Options) {

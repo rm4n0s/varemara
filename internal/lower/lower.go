@@ -44,6 +44,13 @@ type Options struct {
 	// (SPEC §5.4, -no-simd), for a backend without vectors.
 	NoSIMD bool
 
+	// Sites gives every memory operation of the program its source position
+	// (SPEC §27.2): the program has the table Sites, and each call that
+	// is such an operation has the number of its entry (CallStmt.Site). It is
+	// set for the program of a test that keeps a history (-mem-history) and
+	// for no other.
+	Sites bool
+
 	// CPU is what the program may assume of the processor besides what all of
 	// its target have (SPEC §5.4, -cpu), with everything that comes with it.
 	CPU cpu.Features
@@ -102,6 +109,9 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		noStep:     map[string]bool{RuntimePath: true},
 	}
 	l.pkgs = pkgs
+	if opts.Sites {
+		l.prog.Sites = []SitePos{{}} // SiteUnavailable
+	}
 	l.iface.itabs = map[itabKey]*Global{}
 	l.iface.itabType = map[int]*Struct{}
 	l.iface.wrappers = map[wrapperKey]*Func{}
@@ -217,7 +227,9 @@ type lowerer struct {
 	resultPtrs []*Local // the parameters that results are written through, when there are several
 	cur        *[]Stmt  // the list that statements are added to
 	pos        source.Pos
-	targets    []*target // the loops and switches around the statement being lowered
+	site       int             // the site that the memory operations of the builtin being lowered carry, or NoSite (site.go)
+	siteIDs    map[SitePos]int // the number of each position of Program.Sites
+	targets    []*target       // the loops and switches around the statement being lowered
 	labels     int
 
 	// Maps (map.go).

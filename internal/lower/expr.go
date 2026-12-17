@@ -1068,6 +1068,11 @@ func (l *lowerer) conversion(e *ast.CallExpr) Expr {
 // builtin lowers a call of a predeclared function.
 func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 	switch name {
+	case "new", "make", "clone", "here", "free", "freeAll":
+		// The memory operations of the builtin have its position (site.go).
+		defer l.atSite(e)()
+	}
+	switch name {
 	case "len", "cap":
 		arg := e.Args[0]
 		t := l.typeOf(arg).Underlying()

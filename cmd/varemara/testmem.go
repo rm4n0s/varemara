@@ -46,6 +46,12 @@ func memHistoryArgs(fs *flag.FlagSet) ([]string, error) {
 	return []string{"-mem-history", strconv.FormatInt(n, 10)}, nil
 }
 
+// memSites reports whether the program of the tests is built with the source
+// position of each of its memory operations (SPEC §27.2): when the arguments
+// that -mem-history gives it (memHistoryArgs) are there, so for a count above
+// 0 and for nothing else. The count itself is read when the program runs.
+func memSites(history []string) bool { return len(history) > 0 }
+
 // allDigits reports whether text is made of the digits 0 to 9 and nothing
 // else.
 func allDigits(text string) bool {

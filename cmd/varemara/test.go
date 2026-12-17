@@ -71,6 +71,9 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 	programArgs = append(programArgs, history...)
+	// The program that keeps a history carries the source position of each
+	// memory operation (SPEC §27.2); the one of a test without it does not.
+	opts.MemSites = memSites(history)
 
 	// What is compared is the whole package, and a run of a part of its
 	// tests has not shown that the rest passes.

@@ -108,6 +108,13 @@ func (d *dumper) program(p *Program) {
 	if p.Thread != nil {
 		d.printf("thread %s", p.Thread.Symbol)
 	}
+	for i, s := range p.Sites {
+		if s.Line == 0 {
+			d.printf("site %d unavailable", i+1)
+			continue
+		}
+		d.printf("site %d %s:%d:%d", i+1, s.File, s.Line, s.Col)
+	}
 }
 
 func (d *dumper) function(f *Func) {
@@ -167,6 +174,9 @@ func (d *dumper) stmt(s Stmt) {
 		call := "call " + exprString(s.Fn) + "(" + strings.Join(args, ", ") + ")"
 		if s.Dst != nil {
 			call = placeString(s.Dst) + " = " + call
+		}
+		if s.Site != NoSite {
+			call += " site " + strconv.Itoa(s.Site)
 		}
 		d.printf("%s", call)
 	case *Atomic:

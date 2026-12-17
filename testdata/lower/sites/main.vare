@@ -1,0 +1,112 @@
+// The source position of the memory operations in the lowered form (step
+// 55.1, SPEC §27.2). Lowered as every program of this directory is, it has
+// no site anywhere; lowered with Options.Sites (sites.lir) each call that
+// is a memory operation carries the number of its position: new, make,
+// free and freeAll, a call of a method of an allocator, the cleanup of a
+// failing exit, with the position where the operation was written.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Bag has a method called Free that is no allocator's: no site.
+type Bag struct{ n int }
+
+func (b *Bag) Free(p unsafe.Pointer) { b.n++ }
+
+func note() {}
+
+// builtins: one operation each, on lines of their own.
+func builtins(a mem.Allocator, n int) {
+	p := new(int)
+	s := make([]int, n)
+	d := make([dynamic]int, 2, 4, a)
+	m := make(map[int]int, a)
+	free(p)
+	free(s)
+	free(d)
+	free(m)
+	freeAll(a)
+}
+
+// oneLine: two operations on one line, a column apart.
+func oneLine(a mem.Allocator) {
+	p, q := new(int), new(int, a)
+	free(p); free(q, a)
+}
+
+// direct: calls of the methods of an allocator, nested in one another and
+// on one line; Bag is none.
+func direct(a mem.Allocator, b *Bag) {
+	p := a.Alloc(8, 8)
+	p = a.Resize(p, 8, 64, 8)
+	a.Free(a.Alloc(16, 8)); a.Free(p)
+	b.Free(nil)
+	a.FreeAll()
+}
+
+// nested: the allocation is an operand of the free.
+func nested(a mem.Allocator) {
+	free(make([]byte, 4, a), a)
+}
+
+func fails(n int) cant Broken {
+	if n > 2 {
+		fail Broken("too many")
+	}
+}
+
+// exits: the deferred free is written at the return and at the failing
+// exit, with the position of its defer statement, not that of either exit.
+func exits(a mem.Allocator, n int) cant Broken {
+	p := new(int, a)
+	defer free(p, a)
+	q := a.Alloc(8, 8)
+	defer a.Free(q)
+	try fails(n)
+	note()
+	if n == 1 {
+		return
+	}
+	fail Broken("one")
+}
+
+// kept: the error that the variable holds is freed where its block ends and
+// at the return in it, with the position of the declaration.
+func kept(early bool) int {
+	err := fails(3)
+	if early {
+		return 1
+	}
+	return len(err.Message)
+}
+
+func main() {
+	a := mem.Heap()
+	builtins(a, 3)
+	oneLine(a)
+	direct(a, &Bag{})
+	nested(a)
+	_ = exits(a, 1)
+	kept(true)
+	explicit()
+	literals()
+}
+
+// explicit: free of an error that a variable holds, and then the cleanup of
+// the variable when the block ends: two operations, two positions.
+func explicit() {
+	err := fails(3)
+	free(err)
+}
+
+// literals: the memory of a literal of a map or of a dynamic array is the
+// literal's operation.
+func literals() {
+	m := map[int]int{1: 2}
+	d := [dynamic]int{1, 2}
+	free(m)
+	free(d)
+}
