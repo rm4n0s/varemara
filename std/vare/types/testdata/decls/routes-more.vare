@@ -1,0 +1,27 @@
+package main
+
+func outer() {
+	inner := func() cant Inner {
+		var r route = Inner
+		_ = r
+		fail Inner("in a literal")
+	}
+	_ = inner
+}
+
+type A = int
+type S = []int
+
+var r1 route = A.M
+var r2 route = S.M
+
+func both() cant Tag grows Done { fail Tag("t") }
+
+var r3 route = both.Bad
+var r4 route = both.Tag
+var r5 route = both.Done
+
+func main() {}
+
+var r6 route = main->both.Bad
+var r7 route = main->both.Tag

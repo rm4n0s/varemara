@@ -15,6 +15,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/routes"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/token"
+	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // cmdDev runs the commands for the people who work on the compiler. They
@@ -24,6 +25,9 @@ import (
 //	varemara dev ast <file>      the syntax tree of the parser
 //	varemara dev check <path>    what the checker says of the package that
 //	                             the file or the directory holds
+//	varemara dev check -types <path>
+//	                             the type of every expression of the packages of
+//	                             the program's own module, one a line (below)
 //	varemara dev lower <path>    the lowered form of that package
 //	varemara dev nofail <dir>    the functions of that package that have a
 //	                             bare cant and cannot fail, one a line
@@ -39,6 +43,9 @@ import (
 func cmdDev(args []string, stdout, stderr io.Writer) (int, error) {
 	if len(args) > 0 && args[0] == "gen-bench" {
 		return devGenBench(args[1:])
+	}
+	if len(args) == 3 && args[0] == "check" && args[1] == "-types" {
+		return devCheckTypes(args[2], stdout, stderr)
 	}
 	if len(args) != 2 {
 		return exitError, errors.New(tagDevUsage, devUsage)
@@ -172,6 +179,67 @@ func devCheck(path string, lowered, stderr io.Writer) (int, error) {
 	return exitDiagnostics, nil
 }
 
+// devCheckTypes loads and checks the program at path like devCheck, and when it has no
+// mistake writes the type of every expression that the checker recorded in the packages of
+// the module that path belongs to (the packages of the standard library and the package
+// unsafe are left out): for each package in the order in which they start, each file in the
+// order of its name, a line "<file>:<line>:<column>", a tab and the type as
+// types.TypeString writes it, the expressions by where they start and, where two start at
+// one place, the longer first (SPEC §25: the "dump types" of vare/types writes the same
+// text, step 42.7).
+func devCheckTypes(path string, stdout, stderr io.Writer) (int, error) {
+	set := source.NewSet()
+	var diags source.Diagnostics
+	pkgs, err := build.Load(path, set, &diags)
+	if err != nil {
+		return exitError, err
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			return exitError, err
+		}
+		return exitDiagnostics, nil
+	}
+	for _, p := range pkgs {
+		if p.Std || p.Result == nil || p.Result.Info == nil {
+			continue
+		}
+		for _, file := range p.Files {
+			type entry struct {
+				pos, end source.Pos
+				text     string
+			}
+			var list []entry
+			ast.Inspect(file, func(n ast.Node) bool {
+				if e, ok := n.(ast.Expr); ok {
+					if tv, recorded := p.Result.Info.Types[e]; recorded {
+						text := "-"
+						if tv.Type != nil {
+							text = types.TypeString(tv.Type, nil)
+						}
+						list = append(list, entry{e.Pos(), e.End(), text})
+					}
+				}
+				return true
+			})
+			sort.SliceStable(list, func(i, j int) bool {
+				if list[i].pos != list[j].pos {
+					return list[i].pos < list[j].pos
+				}
+				return list[i].end > list[j].end
+			})
+			for _, e := range list {
+				at := set.Position(e.pos)
+				if _, err := fmt.Fprintf(stdout, "%s:%d:%d\t%s\n", at.File, at.Line, at.Col, e.text); err != nil {
+					return exitError, errors.NewErr(tagOutputWriteFailed, err)
+				}
+			}
+		}
+	}
+	return exitOK, nil
+}
+
 // devNoFail loads and checks the package at path and writes a line for
 // each of its declared functions and methods that has a bare cant and
 // cannot fail (routes.Graph.NoFail), sorted by file and line:
@@ -210,6 +278,6 @@ func devNoFail(path string, stdout, stderr io.Writer) (int, error) {
 	return exitOK, nil
 }
 
-const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev nofail <directory>, varemara dev tool <name>, varemara dev cache clean, or varemara dev gen-bench -funcs N -o <directory>"
+const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev check -types <file or directory>, varemara dev nofail <directory>, varemara dev tool <name>, varemara dev cache clean, or varemara dev gen-bench -funcs N -o <directory>"
 
 const tagDevUsage = "DevUsage"

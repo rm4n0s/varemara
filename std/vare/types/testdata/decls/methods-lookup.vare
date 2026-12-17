@@ -1,0 +1,22 @@
+package main
+
+type I interface {
+	M()
+	M()
+}
+
+func f(i I) {
+	i.M()
+}
+
+type A struct{ x int }
+type B struct{ A }
+type C struct{ A }
+type D struct {
+	B
+	C
+}
+
+func g(d D) int { return d.x }
+
+func main() {}

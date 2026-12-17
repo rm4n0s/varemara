@@ -1,0 +1,204 @@
+package load
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"vare/scanner"
+	"vare/types"
+)
+
+// The text of what the checker recorded, as the tests of vare/types write it (the function is
+// the one of check_test.vare there, with the package of the types in front of their names; the
+// Go test of internal/frontcompat makes the same text from internal/types). TestPrograms
+// compares it for the programs of testdata/programs.txt.
+
+// writeRecorded writes what the checker recorded, one line for each entry, sorted: the type and
+// the value of every expression, the objects that every name declares and the declaration that
+// every use refers to (the same text as the Go test of tools/internal/dump and internal/frontcompat).
+func writeRecorded(out *strings.Builder, set *scanner.Set, pkg *types.Package, info *types.Info) {
+	at := func(p scanner.Pos) string {
+		q := set.Position(p)
+		return fmt.Sprintf("%05d:%04d", q.Line, q.Col)
+	}
+	typeText := func(t types.Type) string {
+		if t == nil {
+			return "-"
+		}
+		return types.TypeString(t, nil, context.temp)
+	}
+	var lines []string
+	for e, tv := range info.Types {
+		kind := "value"
+		switch {
+		case tv.IsVoid():
+			kind = "void"
+		case tv.IsType():
+			kind = "type"
+		case tv.IsBuiltin():
+			kind = "builtin"
+		case tv.IsNil():
+			kind = "nil"
+		case tv.IsConst():
+			kind = cat("const ", tv.Value.String(context.temp))
+		case tv.Addressable():
+			kind = "var"
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s\t%s", at(e.Pos()), types.ExprString(e, context.temp), kind, typeText(tv.Type)))
+	}
+	sort.Strings(lines)
+	out.WriteString("types\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for id, obj := range info.Defs {
+		text := "-"
+		if obj != nil {
+			text = cat(obj.String(context.temp), "\t", typeText(obj.Type()))
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s", at(id.Pos()), id.Name, text))
+	}
+	sort.Strings(lines)
+	out.WriteString("defs\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for id, obj := range info.Uses {
+		decl := "-"
+		if obj.Pos().IsValid() {
+			decl = at(obj.Pos())
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s\t%s", at(id.Pos()), id.Name, obj.String(context.temp), decl))
+	}
+	sort.Strings(lines)
+	out.WriteString("uses\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for e, sel := range info.Selections {
+		kind, name := "field", ""
+		switch {
+		case sel.Method() != nil && sel.MethodExpr():
+			kind, name = "method expression", sel.Method().Name()
+		case sel.Method() != nil:
+			kind, name = "method", sel.Method().Name()
+		default:
+			name = sel.Obj().Name()
+		}
+		holder := "-"
+		if sel.Holder() != nil {
+			holder = typeText(sel.Holder())
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%d\t%v\t%v\t%s", at(e.Pos()), types.ExprString(e, context.temp), kind, name, typeText(sel.Recv()), sel.Index(), sel.Path(), sel.Indirect(), holder))
+	}
+	sort.Strings(lines)
+	out.WriteString("selections\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for e, r := range info.Routes {
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s", at(e.Pos()), types.ExprString(e, context.temp), r.Text(context.temp)))
+	}
+	sort.Strings(lines)
+	out.WriteString("routes\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for e, arr := range info.SliceLits {
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s", at(e.Pos()), types.ExprString(e, context.temp), typeText(arr)))
+	}
+	sort.Strings(lines)
+	out.WriteString("slicelits\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for c, v := range info.Implicits {
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s", at(c.Pos()), v.Name(), typeText(v.Type())))
+	}
+	sort.Strings(lines)
+	out.WriteString("implicits\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for lit, vars := range info.Captures {
+		var names []string
+		for _, v := range vars {
+			names = appendTo(names, context.temp, v.Name())
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s", at(lit.Pos()), strings.Join(names, " ", context.temp)))
+	}
+	sort.Strings(lines)
+	out.WriteString("captures\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for id, inst := range info.Instances {
+		var targs []string
+		for _, t := range inst.Instance().TypeArgs {
+			targs = appendTo(targs, context.temp, typeText(t))
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s\t%s", at(id.Pos()), id.Name, typeText(inst.Signature()), strings.Join(targs, ", ", context.temp)))
+	}
+	sort.Strings(lines)
+	out.WriteString("instances\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	// The generic functions and types of the package with each instance, in the order of the
+	// first use.
+	out.WriteString("generics\n")
+	for _, name := range pkg.Scope().Names(context.temp) {
+		switch obj := pkg.Scope().Lookup(name).(type) {
+		case *types.Func:
+			if !obj.IsGeneric() {
+				continue
+			}
+			out.WriteString(fmt.Sprintf("%s\tfunc\t%s\n", name, strings.Join(obj.TypeParams(), ", ", context.temp)))
+			for _, inst := range obj.Instances() {
+				var targs []string
+				for _, t := range inst.Instance().TypeArgs {
+					targs = appendTo(targs, context.temp, typeText(t))
+				}
+				out.WriteString(fmt.Sprintf("%s\tinstance\t%s\t%s\n", name, strings.Join(targs, ", ", context.temp), typeText(inst.Signature())))
+			}
+		case *types.TypeName:
+			if !obj.IsGeneric() {
+				continue
+			}
+			out.WriteString(fmt.Sprintf("%s\ttype\n", name))
+			for _, named := range obj.Instances() {
+				out.WriteString(fmt.Sprintf("%s\tinstance\t%s\t%s\n", name, typeText(named), typeText(named.Underlying())))
+				for i := 0; i < named.NumMethods(); i++ {
+					m := named.Method(i)
+					out.WriteString(fmt.Sprintf("%s\tmethod\t%s\t%s\n", name, m.Name(), typeText(m.Signature())))
+				}
+			}
+		}
+	}
+	// The order in which the variables start is a result of the check: not sorted.
+	out.WriteString("initorder\n")
+	for _, in := range info.InitOrder {
+		var names []string
+		for _, v := range in.Lhs {
+			names = appendTo(names, context.temp, v.Name())
+		}
+		out.WriteString(fmt.Sprintf("%s\t%s\t%s\n", at(in.Rhs.Pos()), types.ExprString(in.Rhs, context.temp), strings.Join(names, " ", context.temp)))
+	}
+}

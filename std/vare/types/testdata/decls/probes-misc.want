@@ -1,0 +1,197 @@
+package main 11 names
+G	type G	generic type G
+H	type H	generic type H
+P	type P	generic type P
+Q	type Q	generic type Q
+S	type S	generic type S
+g1	variable g1	main.G[any]
+g2	variable g2	main.G[*int]
+h1	variable h1	main.H[*int]
+h2	variable h2	main.H[any]
+main	function main	func()
+switches	function switches	func()
+recorded: 36 defs, 35 uses, 77 types, 8 scopes, 0 initializers
+types
+00008:0008	[3]int	type	[3]int
+00008:0009	3	const 3	untyped int
+00008:0011	int	type	int
+00009:0006	a	var	[3]int
+00009:0006	a[100000000000000000000]	var	int
+00009:0008	100000000000000000000	const 100000000000000000000	untyped int
+00010:0006	a	var	[3]int
+00010:0006	a[-1]	var	int
+00010:0008	-1	const -1	int
+00010:0009	1	const 1	untyped int
+00011:0006	a	var	[3]int
+00011:0006	a[1.5]	var	int
+00011:0008	1.5	const 1.5	untyped float
+00012:0010	"k"	const "k"	untyped string
+00012:0017	1	const 1	untyped int
+00013:0019	"k"	const "k"	untyped string
+00014:0012	ok	var	bool
+00015:0010	"k"	const "k"	untyped string
+00016:0008	float64	type	float64
+00016:0018	1	const 1	float64
+00017:0006	f	var	float64
+00017:0011	2	const 2	untyped int
+00018:0006	1	const 1	untyped int
+00018:0011	f	var	float64
+00019:0006	1.5	const 1.5	untyped float
+00019:0013	2	const 2	untyped int
+00020:0007	2	const 2	int
+00021:0006	1.0 << x	value	float64
+00021:0013	x	var	int
+00025:0008	uint	type	uint
+00026:0008	int	type	int
+00027:0009	2	const 2	int
+00028:0007	1	const 1	int
+00028:0010	2	const 2	int
+00030:0009	'a'	const 97	rune
+00032:0009	i	var	int
+00033:0007	1	const 1	int
+00033:0007	1 << n	value	int
+00033:0012	n	var	uint
+00035:0009	int	type	int
+00036:0009	struct{r R}	type	struct{r main.R}
+00036:0019	R	type	main.R
+00037:0009	struct{q Q2}	type	struct{q invalid type}
+00037:0019	Q2	type	invalid type
+00038:0010	struct{q Q}	type	struct{q main.Q}
+00038:0020	Q	type	main.Q
+00039:0006	A	type	main.A
+00039:0006	A(i)	value	main.A
+00039:0008	i	var	int
+00042:0010	any	type	any
+00042:0010	any	type	any
+00042:0015	struct{*T}	type	struct{**int}
+00042:0015	struct{*T}	type	struct{*any}
+00042:0023	*T	type	**int
+00042:0023	*T	type	*any
+00042:0024	T	type	*int
+00042:0024	T	type	any
+00043:0010	any	type	any
+00043:0010	any	type	any
+00043:0015	struct{T}	type	struct{*int}
+00043:0015	struct{T}	type	struct{any}
+00043:0023	T	type	*int
+00043:0023	T	type	any
+00046:0005	G	type	generic type G
+00046:0005	G[any]	type	main.G[any]
+00046:0007	any	type	any
+00047:0005	G	type	generic type G
+00047:0005	G[*int]	type	main.G[*int]
+00047:0007	*int	type	*int
+00047:0008	int	type	int
+00048:0005	H	type	generic type H
+00048:0005	H[*int]	type	main.H[*int]
+00048:0007	*int	type	*int
+00048:0008	int	type	int
+00049:0005	H	type	generic type H
+00049:0005	H[any]	type	main.H[any]
+00049:0007	any	type	any
+defs
+00001:0009	main	-
+00003:0006	S	type S	generic type S
+00004:0006	P	type P	generic type P
+00005:0006	Q	type Q	generic type Q
+00007:0006	main	function main	func()
+00008:0006	a	variable a	[3]int
+00009:0002	_	-
+00010:0002	_	-
+00011:0002	_	-
+00013:0002	v	variable v	invalid type
+00013:0005	ok	variable ok	bool
+00014:0002	_	-
+00014:0005	_	-
+00016:0006	f	variable f	float64
+00017:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	x	variable x	int
+00021:0002	_	-
+00024:0006	switches	function switches	func()
+00025:0006	n	variable n	uint
+00026:0006	i	variable i	int
+00035:0007	A	type A	main.A
+00036:0007	R	type R	main.R
+00036:0017	r	field r	main.R
+00037:0007	Q	type Q	main.Q
+00037:0017	q	field q	invalid type
+00038:0007	Q2	type Q2	main.Q2
+00038:0018	q	field q	main.Q
+00039:0002	_	-
+00042:0006	G	type G	generic type G
+00043:0006	H	type H	generic type H
+00046:0002	g1	variable g1	main.G[any]
+00047:0002	g2	variable g2	main.G[*int]
+00048:0002	h1	variable h1	main.H[*int]
+00049:0002	h2	variable h2	main.H[any]
+uses
+00008:0011	int	type int	-
+00009:0006	a	variable a	00008:0006
+00010:0006	a	variable a	00008:0006
+00011:0006	a	variable a	00008:0006
+00014:0009	v	variable v	00013:0002
+00014:0012	ok	variable ok	00013:0005
+00016:0008	float64	type float64	-
+00017:0006	f	variable f	00016:0006
+00018:0011	f	variable f	00016:0006
+00021:0013	x	variable x	00020:0002
+00025:0008	uint	type uint	-
+00026:0008	int	type int	-
+00032:0009	i	variable i	00026:0006
+00033:0012	n	variable n	00025:0006
+00035:0009	int	type int	-
+00036:0019	R	type R	00036:0007
+00038:0020	Q	type Q	00037:0007
+00039:0006	A	type A	00035:0007
+00039:0008	i	variable i	00026:0006
+00042:0010	any	type any	-
+00042:0010	any	type any	-
+00042:0024	T	type T	00042:0008
+00042:0024	T	type T	00042:0008
+00043:0010	any	type any	-
+00043:0010	any	type any	-
+00043:0023	T	type T	00043:0008
+00043:0023	T	type T	00043:0008
+00046:0005	G	type G	00042:0006
+00046:0007	any	type any	-
+00047:0005	G	type G	00042:0006
+00047:0008	int	type int	-
+00048:0005	H	type H	00043:0006
+00048:0008	int	type int	-
+00049:0005	H	type H	00043:0006
+00049:0007	any	type any	-
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+G	type
+G	instance	main.G[any]	struct{*any}
+G	instance	main.G[*int]	struct{**int}
+H	type
+H	instance	main.H[*int]	struct{*int}
+H	instance	main.H[any]	struct{any}
+P	type
+Q	type
+S	type
+initorder
+---
+testdata/decls/probes-misc.vare:9:8: 100000000000000000000 (untyped int constant) overflows int
+testdata/decls/probes-misc.vare:10:8: invalid argument: index -1 (constant of type int) must not be negative
+testdata/decls/probes-misc.vare:11:8: 1.5 (untyped float constant) truncated to int
+testdata/decls/probes-misc.vare:12:2: undefined: nothing
+testdata/decls/probes-misc.vare:13:11: undefined: nothing
+testdata/decls/probes-misc.vare:15:2: undefined: nothing
+testdata/decls/probes-misc.vare:17:6: invalid operation: shifted operand f (variable of type float64) must be integer
+testdata/decls/probes-misc.vare:18:11: invalid operation: shift count f (variable of type float64) must be integer
+testdata/decls/probes-misc.vare:19:6: invalid operation: shifted operand 1.5 (untyped float constant) must be integer
+testdata/decls/probes-misc.vare:21:6: invalid operation: shifted operand 1.0 (type float64) must be integer
+testdata/decls/probes-misc.vare:36:7: invalid recursive type: R refers to itself
+testdata/decls/probes-misc.vare:37:19: undefined: Q2
+testdata/decls/probes-misc.vare:42:23: embedded field type cannot be a (pointer to a) type parameter (in G[any], used at testdata/decls/probes-misc.vare:46:5)
+testdata/decls/probes-misc.vare:43:23: embedded field type cannot be a (pointer to a) type parameter (in H[*int], used at testdata/decls/probes-misc.vare:48:5)
+exit 1

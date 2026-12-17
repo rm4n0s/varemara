@@ -2508,6 +2508,10 @@ What `PORT.md` of `vare/types` lists without one, and why: `addMethod`, `receive
 
 What `PORT.md` of `vare/types` lists without one, and why: `genericDecl`, `instanceName`, `typeArgsString`, `genericTypeDecl`, `genericReceiver`, `markImports`, `typeArgs`, `genericTypeOf`, `instanceType`, `typeInstance`, `instanceMethods`, `useMethod`, `useMethods`, `instantiate`, `instanceOf`, `genericBody`, `inInstance`, `tooDeep`, `inferRest` (the declarations and the uses of a generic function or type, one at a time: a list of the few type parameters and arguments), `genericCall`, `paramsOfDecl`, `infer`, `untypedRank`, `bind`, `unify`, `core`, `coreOf`, `allKnown` and `typeOf` of the inference (a type expression laid over a type: a walk over a few nodes), `union`, `unionParts`, `inUnion`, `notInUnion`, `constraintType`, `satisfies` and `unsatisfied` (the terms of a constraint: a few), `newVectors`, `vectorNamed`, `vectorOf`, `resized`, `methodOp`, `vectorMethod`, `convertsTo`, `conversionMethod`, `maskMethod`, `declareVectors` (the 20 vector types and the 8 masks of the package `simd`, once, and the name of a method), `needsFeature`, `choice`, `vectorSelector`, `vectorCall`, `permuteIndex`, `vectorPair`, `vectorLit`, `vectorUnary`, `vectorBinary` and `vectorMethodOf` (the check of an operation on a vector: a few operands; a vector of the program is a type of the checker, not data). Nothing of the checking of generics, constraints and vectors runs over a long run of bytes or numbers, so no row of a table is added, and nothing was deleted for being slower.
 
+### Step 42.7, part C: without a version
+
+What `PORT.md` of `vare/load` lists without one, and why: `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources` and `parseStd` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each). The scanner and the parser that read the files have their versions ("`vare/scanner` (step 42.1)" above).
+
 ## `vare/ast` and `vare/parser` (step 42.2)
 
 Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 5 runs of 200ms each. The load average was 24.54 26.06 25.13 at the start and 27.00 25.79 25.14 at the end (the machine was shared with other sessions; the least of five runs keeps most of it out, and the rows are 15 times as fast and more, so the load does not change what they say).
@@ -3072,6 +3076,10 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `vare/token`
 
 - None: `Lookup` compares a text with 28 constants (a `switch`), and `Keywords` and `Operators` make a list of 28 and 48 numbers once for each call.
+
+### `vare/load`
+
+- None (step 42.7, part C; "Step 42.7, part C: without a version" above): `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources` and `parseStd` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each).
 
 ### `vare/types`
 

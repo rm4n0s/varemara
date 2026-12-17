@@ -1,0 +1,187 @@
+examples/interfaces/main.vare:14:13	interface{Read(p []byte) int cant EOF}
+examples/interfaces/main.vare:15:6	func(p []byte) int cant EOF
+examples/interfaces/main.vare:15:9	[]byte
+examples/interfaces/main.vare:15:11	byte
+examples/interfaces/main.vare:15:17	int
+examples/interfaces/main.vare:19:11	struct{s string; at int}
+examples/interfaces/main.vare:20:5	string
+examples/interfaces/main.vare:21:5	int
+examples/interfaces/main.vare:24:9	*main.Text
+examples/interfaces/main.vare:24:10	main.Text
+examples/interfaces/main.vare:24:23	[]byte
+examples/interfaces/main.vare:24:25	byte
+examples/interfaces/main.vare:24:31	int
+examples/interfaces/main.vare:25:5	bool
+examples/interfaces/main.vare:25:5	int
+examples/interfaces/main.vare:25:5	*main.Text
+examples/interfaces/main.vare:25:13	int
+examples/interfaces/main.vare:25:13	invalid type
+examples/interfaces/main.vare:25:17	string
+examples/interfaces/main.vare:25:17	*main.Text
+examples/interfaces/main.vare:26:12	string
+examples/interfaces/main.vare:28:7	int
+examples/interfaces/main.vare:29:6	bool
+examples/interfaces/main.vare:29:6	bool
+examples/interfaces/main.vare:29:6	int
+examples/interfaces/main.vare:29:10	int
+examples/interfaces/main.vare:29:10	invalid type
+examples/interfaces/main.vare:29:14	[]byte
+examples/interfaces/main.vare:29:20	bool
+examples/interfaces/main.vare:29:20	int
+examples/interfaces/main.vare:29:20	*main.Text
+examples/interfaces/main.vare:29:27	int
+examples/interfaces/main.vare:29:27	invalid type
+examples/interfaces/main.vare:29:31	string
+examples/interfaces/main.vare:29:31	*main.Text
+examples/interfaces/main.vare:30:3	byte
+examples/interfaces/main.vare:30:3	[]byte
+examples/interfaces/main.vare:30:5	int
+examples/interfaces/main.vare:30:10	byte
+examples/interfaces/main.vare:30:10	string
+examples/interfaces/main.vare:30:10	*main.Text
+examples/interfaces/main.vare:30:14	int
+examples/interfaces/main.vare:30:14	*main.Text
+examples/interfaces/main.vare:31:3	int
+examples/interfaces/main.vare:32:3	int
+examples/interfaces/main.vare:32:3	*main.Text
+examples/interfaces/main.vare:34:9	int
+examples/interfaces/main.vare:38:13	struct{left int}
+examples/interfaces/main.vare:38:26	int
+examples/interfaces/main.vare:40:9	*main.Broken
+examples/interfaces/main.vare:40:10	main.Broken
+examples/interfaces/main.vare:40:25	[]byte
+examples/interfaces/main.vare:40:27	byte
+examples/interfaces/main.vare:40:33	int
+examples/interfaces/main.vare:41:5	bool
+examples/interfaces/main.vare:41:5	int
+examples/interfaces/main.vare:41:5	*main.Broken
+examples/interfaces/main.vare:41:15	int
+examples/interfaces/main.vare:42:19	string
+examples/interfaces/main.vare:42:41	int
+examples/interfaces/main.vare:44:2	int
+examples/interfaces/main.vare:44:2	*main.Broken
+examples/interfaces/main.vare:45:2	byte
+examples/interfaces/main.vare:45:2	[]byte
+examples/interfaces/main.vare:45:4	int
+examples/interfaces/main.vare:45:9	byte
+examples/interfaces/main.vare:46:9	int
+examples/interfaces/main.vare:50:14	main.Reader
+examples/interfaces/main.vare:50:22	int
+examples/interfaces/main.vare:51:10	[4]byte
+examples/interfaces/main.vare:51:11	untyped int
+examples/interfaces/main.vare:51:13	byte
+examples/interfaces/main.vare:52:11	int
+examples/interfaces/main.vare:54:13	(int, error)
+examples/interfaces/main.vare:54:13	func(p []byte) int cant EOF
+examples/interfaces/main.vare:54:13	main.Reader
+examples/interfaces/main.vare:54:20	[]byte
+examples/interfaces/main.vare:54:20	[4]byte
+examples/interfaces/main.vare:55:10	error
+examples/interfaces/main.vare:56:8	untyped nil
+examples/interfaces/main.vare:57:4	int
+examples/interfaces/main.vare:57:13	int
+examples/interfaces/main.vare:58:8	tag
+examples/interfaces/main.vare:59:11	int
+examples/interfaces/main.vare:61:9	error
+examples/interfaces/main.vare:66:14	float64
+examples/interfaces/main.vare:68:9	main.Celsius
+examples/interfaces/main.vare:68:27	string
+examples/interfaces/main.vare:68:43	string
+examples/interfaces/main.vare:68:43	func(format string, a ...any) string
+examples/interfaces/main.vare:68:55	string
+examples/interfaces/main.vare:68:71	float64
+examples/interfaces/main.vare:68:71	float64
+examples/interfaces/main.vare:68:79	main.Celsius
+examples/interfaces/main.vare:70:15	interface{String() string}
+examples/interfaces/main.vare:71:8	func() string
+examples/interfaces/main.vare:71:11	string
+examples/interfaces/main.vare:75:17	any
+examples/interfaces/main.vare:75:22	string
+examples/interfaces/main.vare:76:14	any
+examples/interfaces/main.vare:77:7	untyped nil
+examples/interfaces/main.vare:78:10	string
+examples/interfaces/main.vare:79:7	int
+examples/interfaces/main.vare:79:12	int64
+examples/interfaces/main.vare:80:10	string
+examples/interfaces/main.vare:80:10	func(format string, a ...any) string
+examples/interfaces/main.vare:80:22	string
+examples/interfaces/main.vare:80:44	any
+examples/interfaces/main.vare:81:7	string
+examples/interfaces/main.vare:82:10	string
+examples/interfaces/main.vare:82:10	func(format string, a ...any) string
+examples/interfaces/main.vare:82:22	string
+examples/interfaces/main.vare:82:44	int
+examples/interfaces/main.vare:82:44	invalid type
+examples/interfaces/main.vare:82:48	string
+examples/interfaces/main.vare:83:7	main.Stringer
+examples/interfaces/main.vare:84:10	string
+examples/interfaces/main.vare:84:10	func(format string, a ...any) string
+examples/interfaces/main.vare:84:22	string
+examples/interfaces/main.vare:84:58	string
+examples/interfaces/main.vare:84:58	func() string
+examples/interfaces/main.vare:84:58	main.Stringer
+examples/interfaces/main.vare:85:7	error
+examples/interfaces/main.vare:86:10	string
+examples/interfaces/main.vare:86:10	func(format string, a ...any) string
+examples/interfaces/main.vare:86:22	string
+examples/interfaces/main.vare:86:38	string
+examples/interfaces/main.vare:86:38	tag
+examples/interfaces/main.vare:86:38	error
+examples/interfaces/main.vare:88:9	string
+examples/interfaces/main.vare:88:9	func(format string, a ...any) string
+examples/interfaces/main.vare:88:21	string
+examples/interfaces/main.vare:88:29	any
+examples/interfaces/main.vare:92:10	main.Text
+examples/interfaces/main.vare:92:10	main.Text
+examples/interfaces/main.vare:92:18	string
+examples/interfaces/main.vare:93:12	main.Broken
+examples/interfaces/main.vare:93:12	main.Broken
+examples/interfaces/main.vare:93:25	int
+examples/interfaces/main.vare:94:20	[]main.Reader
+examples/interfaces/main.vare:94:20	[]main.Reader
+examples/interfaces/main.vare:94:22	main.Reader
+examples/interfaces/main.vare:94:29	*main.Text
+examples/interfaces/main.vare:94:30	main.Text
+examples/interfaces/main.vare:94:36	*main.Broken
+examples/interfaces/main.vare:94:37	main.Broken
+examples/interfaces/main.vare:95:13	(int, error)
+examples/interfaces/main.vare:95:13	func(r main.Reader) int cant
+examples/interfaces/main.vare:95:19	main.Reader
+examples/interfaces/main.vare:96:6	bool
+examples/interfaces/main.vare:96:6	error
+examples/interfaces/main.vare:96:13	untyped nil
+examples/interfaces/main.vare:97:16	(int64, bool)
+examples/interfaces/main.vare:97:16	error
+examples/interfaces/main.vare:97:16	error
+examples/interfaces/main.vare:97:24	string
+examples/interfaces/main.vare:98:4	int
+examples/interfaces/main.vare:98:4	func(a ...any) (n int)
+examples/interfaces/main.vare:98:16	route
+examples/interfaces/main.vare:98:16	error
+examples/interfaces/main.vare:98:16	error
+examples/interfaces/main.vare:98:29	int64
+examples/interfaces/main.vare:101:3	int
+examples/interfaces/main.vare:101:3	func(a ...any) (n int)
+examples/interfaces/main.vare:101:15	int
+examples/interfaces/main.vare:101:18	string
+examples/interfaces/main.vare:104:20	[]any
+examples/interfaces/main.vare:104:20	[]any
+examples/interfaces/main.vare:104:22	any
+examples/interfaces/main.vare:104:26	int
+examples/interfaces/main.vare:104:30	string
+examples/interfaces/main.vare:104:38	main.Celsius
+examples/interfaces/main.vare:104:38	main.Celsius
+examples/interfaces/main.vare:104:46	main.Celsius
+examples/interfaces/main.vare:104:53	untyped nil
+examples/interfaces/main.vare:104:58	[]int
+examples/interfaces/main.vare:104:58	[]int
+examples/interfaces/main.vare:104:60	int
+examples/interfaces/main.vare:104:64	int
+examples/interfaces/main.vare:104:67	int
+examples/interfaces/main.vare:104:71	*main.Text
+examples/interfaces/main.vare:104:72	main.Text
+examples/interfaces/main.vare:105:3	int
+examples/interfaces/main.vare:105:3	func(a ...any) (n int)
+examples/interfaces/main.vare:105:15	string
+examples/interfaces/main.vare:105:15	func(v any) string
+examples/interfaces/main.vare:105:24	any

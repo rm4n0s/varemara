@@ -1,0 +1,133 @@
+package main 14 names
+E	type E	main.E = struct{*main.T}
+F	type F	main.F = struct{main.T}
+T	type T	main.T = struct{n int}
+a	variable a	invalid type
+b	variable b	func(*main.T)
+c	variable c	func(main.T) int
+d	variable d	func(*main.T) int
+e	variable e	func(main.E)
+f	variable f	invalid type
+g	variable g	func(main.F) int
+h	variable h	func(main.E) int
+i	variable i	invalid type
+j	variable j	func(*main.F)
+main	function main	func()
+recorded: 20 defs, 27 uses, 36 types, 4 scopes, 10 initializers
+types
+00003:0008	struct{n int}	type	struct{n int}
+00003:0018	int	type	int
+00005:0009	*T	type	*main.T
+00005:0010	T	type	main.T
+00006:0009	T	type	main.T
+00006:0018	int	type	int
+00006:0031	t	var	main.T
+00006:0031	t.n	var	int
+00008:0008	struct{*T}	type	struct{*main.T}
+00008:0016	*T	type	*main.T
+00008:0017	T	type	main.T
+00009:0008	struct{T}	type	struct{main.T}
+00009:0016	T	type	main.T
+00011:0009	T	type	main.T
+00012:0009	(*T)	type	*main.T
+00012:0009	(*T).Ptr	value	func(*main.T)
+00012:0010	*T	type	*main.T
+00012:0011	T	type	main.T
+00013:0009	T	type	main.T
+00013:0009	T.Val	value	func(main.T) int
+00014:0009	(*T)	type	*main.T
+00014:0009	(*T).Val	value	func(*main.T) int
+00014:0010	*T	type	*main.T
+00014:0011	T	type	main.T
+00015:0009	E	type	main.E
+00015:0009	E.Ptr	value	func(main.E)
+00016:0009	F	type	main.F
+00017:0009	F	type	main.F
+00017:0009	F.Val	value	func(main.F) int
+00018:0009	E	type	main.E
+00018:0009	E.Val	value	func(main.E) int
+00019:0009	T	type	main.T
+00020:0009	(*F)	type	*main.F
+00020:0009	(*F).Ptr	value	func(*main.F)
+00020:0010	*F	type	*main.F
+00020:0011	F	type	main.F
+defs
+00001:0009	main	-
+00003:0006	T	type T	main.T
+00003:0016	n	field n	int
+00005:0007	t	variable t	*main.T
+00005:0013	Ptr	function Ptr	func()
+00006:0007	t	variable t	main.T
+00006:0012	Val	function Val	func() int
+00008:0006	E	type E	main.E
+00009:0006	F	type F	main.F
+00011:0005	a	variable a	invalid type
+00012:0005	b	variable b	func(*main.T)
+00013:0005	c	variable c	func(main.T) int
+00014:0005	d	variable d	func(*main.T) int
+00015:0005	e	variable e	func(main.E)
+00016:0005	f	variable f	invalid type
+00017:0005	g	variable g	func(main.F) int
+00018:0005	h	variable h	func(main.E) int
+00019:0005	i	variable i	invalid type
+00020:0005	j	variable j	func(*main.F)
+00022:0006	main	function main	func()
+uses
+00003:0018	int	type int	-
+00005:0010	T	type T	00003:0006
+00006:0009	T	type T	00003:0006
+00006:0018	int	type int	-
+00006:0031	t	variable t	00006:0007
+00006:0033	n	field n	00003:0016
+00008:0017	T	type T	00003:0006
+00009:0016	T	type T	00003:0006
+00011:0009	T	type T	00003:0006
+00011:0011	Ptr	function Ptr	00005:0013
+00012:0011	T	type T	00003:0006
+00012:0014	Ptr	function Ptr	00005:0013
+00013:0009	T	type T	00003:0006
+00013:0011	Val	function Val	00006:0012
+00014:0011	T	type T	00003:0006
+00014:0014	Val	function Val	00006:0012
+00015:0009	E	type E	00008:0006
+00015:0011	Ptr	function Ptr	00005:0013
+00016:0009	F	type F	00009:0006
+00016:0011	Ptr	function Ptr	00005:0013
+00017:0009	F	type F	00009:0006
+00017:0011	Val	function Val	00006:0012
+00018:0009	E	type E	00008:0006
+00018:0011	Val	function Val	00006:0012
+00019:0009	T	type T	00003:0006
+00020:0011	F	type F	00009:0006
+00020:0014	Ptr	function Ptr	00005:0013
+selections
+00006:0031	t.n	field	n	main.T	0	[0]	false	-
+00012:0009	(*T).Ptr	method expression	Ptr	*main.T	0	[]	true	*main.T
+00013:0009	T.Val	method expression	Val	main.T	0	[]	false	main.T
+00014:0009	(*T).Val	method expression	Val	*main.T	0	[]	true	*main.T
+00015:0009	E.Ptr	method expression	Ptr	main.E	0	[0]	true	*main.T
+00017:0009	F.Val	method expression	Val	main.F	0	[0]	false	main.T
+00018:0009	E.Val	method expression	Val	main.E	0	[0]	true	*main.T
+00020:0009	(*F).Ptr	method expression	Ptr	*main.F	0	[0]	true	main.T
+routes
+slicelits
+implicits
+captures
+instances
+generics
+initorder
+00011:0009	T.Ptr	a
+00012:0009	(*T).Ptr	b
+00013:0009	T.Val	c
+00014:0009	(*T).Val	d
+00015:0009	E.Ptr	e
+00016:0009	F.Ptr	f
+00017:0009	F.Val	g
+00018:0009	E.Val	h
+00019:0009	T.Nothing	i
+00020:0009	(*F).Ptr	j
+---
+testdata/decls/methods-exprs.vare:11:9: invalid method expression T.Ptr (the method Ptr has a pointer receiver: write (*T).Ptr)
+testdata/decls/methods-exprs.vare:16:9: invalid method expression F.Ptr (the method Ptr has a pointer receiver: write (*F).Ptr)
+testdata/decls/methods-exprs.vare:19:11: T.Nothing undefined (type T has no method Nothing)
+exit 1

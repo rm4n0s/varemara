@@ -1,0 +1,11 @@
+package b
+
+type A struct{}
+
+func (A) m()   {}
+func (A) Pub() {}
+
+type Thing struct{ A }
+
+func (Thing) hidden()    {}
+func (Thing) Shown() int { return 1 }

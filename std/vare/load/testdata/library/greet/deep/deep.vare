@@ -1,0 +1,4 @@
+package deep
+
+// Suffix ends every greeting.
+const Suffix = "!"

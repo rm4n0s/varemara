@@ -1,0 +1,10 @@
+package main
+
+import "unsafe"
+
+func main() {
+	unsafe.Load(nothing)
+	unsafe.Store(missing, 1)
+	var n int
+	unsafe.Load(&n)
+}

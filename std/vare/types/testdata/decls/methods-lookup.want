@@ -1,0 +1,70 @@
+package main 8 names
+A	type A	main.A = struct{x int}
+B	type B	main.B = struct{main.A}
+C	type C	main.C = struct{main.A}
+D	type D	main.D = struct{main.B; main.C}
+I	type I	main.I = interface{M()}
+f	function f	func(i main.I)
+g	function g	func(d main.D) int
+main	function main	func()
+recorded: 14 defs, 11 uses, 19 types, 6 scopes, 0 initializers
+types
+00003:0008	interface{M(); M()}	type	interface{M()}
+00004:0003	func()	type	func()
+00005:0003	func()	type	func()
+00008:0010	I	type	main.I
+00009:0002	i	var	main.I
+00009:0002	i.M	value	func()
+00009:0002	i.M()	void	()
+00012:0008	struct{x int}	type	struct{x int}
+00012:0018	int	type	int
+00013:0008	struct{A}	type	struct{main.A}
+00013:0016	A	type	main.A
+00014:0008	struct{A}	type	struct{main.A}
+00014:0016	A	type	main.A
+00015:0008	struct{B; C}	type	struct{main.B; main.C}
+00016:0002	B	type	main.B
+00017:0002	C	type	main.C
+00020:0010	D	type	main.D
+00020:0013	int	type	int
+00020:0026	d	var	main.D
+defs
+00001:0009	main	-
+00003:0006	I	type I	main.I
+00004:0002	M	function M	func()
+00005:0002	M	function M	func()
+00008:0006	f	function f	func(i main.I)
+00008:0008	i	variable i	main.I
+00012:0006	A	type A	main.A
+00012:0016	x	field x	int
+00013:0006	B	type B	main.B
+00014:0006	C	type C	main.C
+00015:0006	D	type D	main.D
+00020:0006	g	function g	func(d main.D) int
+00020:0008	d	variable d	main.D
+00022:0006	main	function main	func()
+uses
+00008:0010	I	type I	00003:0006
+00009:0002	i	variable i	00008:0008
+00009:0004	M	function M	00004:0002
+00012:0018	int	type int	-
+00013:0016	A	type A	00012:0006
+00014:0016	A	type A	00012:0006
+00016:0002	B	type B	00013:0006
+00017:0002	C	type C	00014:0006
+00020:0010	D	type D	00015:0006
+00020:0013	int	type int	-
+00020:0026	d	variable d	00020:0008
+selections
+00009:0002	i.M	method	M	main.I	0	[]	false	main.I
+routes
+slicelits
+implicits
+captures
+instances
+generics
+initorder
+---
+testdata/decls/methods-lookup.vare:5:2: duplicate method M
+testdata/decls/methods-lookup.vare:20:28: ambiguous selector d.x
+exit 1

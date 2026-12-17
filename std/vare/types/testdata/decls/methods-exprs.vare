@@ -1,0 +1,22 @@
+package main
+
+type T struct{ n int }
+
+func (t *T) Ptr()    {}
+func (t T) Val() int { return t.n }
+
+type E struct{ *T }
+type F struct{ T }
+
+var a = T.Ptr
+var b = (*T).Ptr
+var c = T.Val
+var d = (*T).Val
+var e = E.Ptr
+var f = F.Ptr
+var g = F.Val
+var h = E.Val
+var i = T.Nothing
+var j = (*F).Ptr
+
+func main() {}

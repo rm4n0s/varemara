@@ -15,6 +15,12 @@
 //	dump check <file>... the files as one package, checked by vare/types: the names of the
 //	                     package with what they are and their types, and how many things the
 //	                     checker recorded (step 42.5, part B)
+//	dump check -load <path>  the program at path (a file or a directory), loaded with
+//	                     vare/load with the packages that it imports and checked: the
+//	                     diagnostics, as "varemara dev check <path>" writes them (step 42.7)
+//	dump types <path>    the type of every expression of the packages of the program's own
+//	                     module, one a line, as "varemara dev check -types <path>" writes them
+//	                     (step 42.7)
 //
 // The diagnostics of the file go to the standard error output, sorted, and the
 // exit code is then 1, as for "varemara dev tokens" and "varemara dev ast" (for
@@ -45,7 +51,7 @@ const (
 	exitError       = 2 // the program could not do what it was asked
 )
 
-const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check <file>... | dump universe"
+const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump universe"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -63,6 +69,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) == 1 && args[0] == "universe" {
 		return universe(stdout, stderr)
+	}
+	if len(args) == 3 && args[0] == "check" && args[1] == "-load" {
+		return checkLoad(args[2], stdout, stderr)
+	}
+	if len(args) == 2 && args[0] == "types" {
+		return typesOf(args[1], stdout, stderr)
 	}
 	if len(args) >= 2 && args[0] == "check" {
 		return check(args[1:], stdout, stderr)
