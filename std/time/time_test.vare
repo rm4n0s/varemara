@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"thread"
 )
 
 // What Go's file takes from other packages and this one writes itself:
@@ -1318,36 +1317,6 @@ func ttFreeLocal() {
 		heap.Free(localLoc.block)
 		localLoc = Location{}
 	}
-}
-
-// golang.org/issue/4622
-//
-// The goroutine is a thread, which sends its text through a channel of
-// the package sync, and the two texts are freed. What the two Now().String()
-// race for is the Once of the local time zone, as in Go. The zone that
-// each reset forgets is freed first (ttFreeLocal).
-func TestLocationRace(t *testing.T) {
-	ttFreeLocal()
-	ResetLocalOnceForTest() // reset the Once to trigger the race
-
-	c := sync.NewChan[string](1)
-	th, err := thread.Start(func() cant {
-		c.Send(Now().String())
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := Now().String()
-	strings.Free(s)
-	s, _ = c.Recv()
-	strings.Free(s)
-	_ = th.Join()
-	c.Free()
-	Sleep(100 * Millisecond)
-
-	// Back to Los Angeles for subsequent tests:
-	ttFreeLocal()
-	ForceUSPacificForTesting()
 }
 
 var (

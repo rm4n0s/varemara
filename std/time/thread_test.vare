@@ -1,0 +1,107 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/sleep_test.go
+// (TestOverflowSleep) and src/time/time_test.go (TestLocationRace).
+
+package time_test
+
+import (
+	"mem"
+	"strings"
+	"sync"
+	"testing"
+	"thread"
+	"time"
+)
+
+// The two tests that start a thread are in the outer test package of the
+// directory (step 37.3), as they are in Go (package time_test): the package
+// thread imports cancel (step 41.11) and cancel imports time, so a test
+// file of the package time itself that imports thread is an import cycle.
+// What they need of the package that is not exported is in export_test.vare
+// (FreeLocalForTest), as in Go.
+
+// Test that sleeping (via Sleep or Timer) for an interval so large it
+// overflows does not result in a short sleep duration. Nor does it interfere
+// with execution of other timers. If it does, timers in this or subsequent
+// tests may not fire.
+//
+// The thread that sleeps for ever cannot be waited for: it is detached,
+// with the memory of the heap of the program, and is there until the
+// tests end. Where Go's test selects on two channels of After, this one
+// has a Timer for the one that must not fire: a channel of After cannot
+// be freed before its time has come, and this time never comes. The Timer
+// that guards the negative timeout waits ten seconds, where Go's waits
+// one.
+func TestOverflowSleep(t *testing.T) {
+	const big = time.Duration(int64(1<<63 - 1))
+
+	th, err := thread.Start(func() cant {
+		time.Sleep(big)
+		// On failure, this may return after the test has completed, so
+		// we need to panic instead.
+		panic("big sleep returned")
+	}, mem.Heap())
+	if err != nil {
+		t.Fatalf("thread.Start: %v", err)
+	}
+	th.Detach()
+
+	var tm time.Time
+	bigTimer := time.NewTimer(big)
+	short := time.After(25 * time.Millisecond)
+	fired := sync.Select(bigTimer.C.RecvCase(&tm), short.RecvCase(&tm))
+	if fired == 0 {
+		// The channel of After is not freed here: its time has not come.
+		t.Fatalf("big timeout fired")
+	}
+	// OK
+	short.Free()
+	bigTimer.Free()
+
+	const neg = time.Duration(-1 << 63)
+	time.Sleep(neg) // Returns immediately.
+	negative := time.After(neg)
+	guard := time.NewTimer(10 * time.Second)
+	fired = sync.Select(negative.RecvCase(&tm), guard.C.RecvCase(&tm))
+	guard.Free()
+	if fired != 0 {
+		t.Fatalf("negative timeout didn't fire")
+	}
+	// OK
+	negative.Free()
+}
+
+
+// golang.org/issue/4622
+//
+// The goroutine is a thread, which sends its text through a channel of
+// the package sync, and the two texts are freed. What the two Now().String()
+// race for is the Once of the local time zone, as in Go. The zone that
+// each reset forgets is freed first (FreeLocalForTest).
+func TestLocationRace(t *testing.T) {
+	time.FreeLocalForTest()
+	time.ResetLocalOnceForTest() // reset the Once to trigger the race
+
+	c := sync.NewChan[string](1)
+	th, err := thread.Start(func() cant {
+		c.Send(time.Now().String())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := time.Now().String()
+	strings.Free(s)
+	s, _ = c.Recv()
+	strings.Free(s)
+	_ = th.Join()
+	c.Free()
+	time.Sleep(100 * time.Millisecond)
+
+	// Back to Los Angeles for subsequent tests:
+	time.FreeLocalForTest()
+	time.ForceUSPacificForTesting()
+}
+

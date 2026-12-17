@@ -3,7 +3,6 @@ package cancel
 import (
 	"mem"
 	"testing"
-	"thread"
 	"time"
 )
 
@@ -283,95 +282,5 @@ func TestAllocs(t *testing.T) {
 	src.Free()
 	if n := count.Allocations(); n != 2 {
 		t.Errorf("%d allocations, want 2", n)
-	}
-}
-
-// work waits with the token of the context, as a function of the library does.
-func work() cant {
-	for {
-		try Sleep(hour)
-	}
-}
-
-// A thread sees the token that the context had when it started, and wakes up.
-func TestThread(t *testing.T) {
-	src := New()
-	defer src.Free()
-	start := func(limit time.Duration) *thread.Thread {
-		context.cancel = src.Token()
-		th, err := thread.Start(func() cant {
-			if limit == 0 {
-				try work()
-			}
-			own := WithTimeout(limit) // below the one that came with the thread
-			defer own.Free()
-			context.cancel = own.Token()
-			try work()
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return th
-	}
-	waits, below, gives := start(0), start(2*hour), start(time.Millisecond)
-	if err := gives.Join(); err == nil || err.Tag != Check.DeadlineExceeded {
-		t.Errorf("the thread with a deadline: %v", err)
-	}
-	if src.Token().Done() {
-		t.Error("the deadline of a child reached its parent")
-	}
-	src.Cancel()
-	if err := waits.Join(); err == nil || !err.HasRoute(work->Sleep->Check.Cancelled) {
-		t.Errorf("the thread that waits: %v", err)
-	}
-	if err := below.Join(); err == nil || err.Tag != Check.Cancelled {
-		t.Errorf("the thread with a token of its own: %v", err)
-	}
-}
-
-// Many threads make, cancel and free the children of one token while it is
-// cancelled itself.
-func TestSimultaneousCancels(t *testing.T) {
-	context.allocator = mem.Heap() // for several threads
-	root := New()
-	defer root.Free()
-	context.cancel = root.Token()
-	var threads [8]*thread.Thread
-	for i := range threads {
-		th, err := thread.Start(func() cant NotDone {
-			for n := range 200 {
-				child := New()
-				context.cancel = child.Token()
-				grandchild := WithTimeout(hour)
-				if (n+i)%2 == 0 {
-					child.Cancel()
-				} else {
-					grandchild.Cancel()
-				}
-				done := grandchild.Token().Wait(hour)
-				context.cancel = root.Token()
-				child.Free()
-				grandchild.Free()
-				if !done {
-					fail NotDone("a cancelled token is not done")
-				}
-			}
-			if i == 3 {
-				root.Cancel()
-			}
-			try work()
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		threads[i] = th
-	}
-	for _, th := range threads {
-		if err := th.Join(); err == nil || err.Tag != Check.Cancelled {
-			t.Errorf("a thread ended with %v", err)
-		}
-	}
-	if n := kids(root.Token()); n != 0 {
-		t.Errorf("%d children are left", n)
 	}
 }

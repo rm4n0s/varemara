@@ -1,6 +1,6 @@
 # `cancel`
 
-Varemara's own (SPEC §17.3), in the place of Go's `context`: it is no port of a package of Go, so it lacks nothing and changes nothing. Its tests are in `cancel_test.vare` and the program `testdata/run/20.1-cancel`.
+Varemara's own (SPEC §17.3), in the place of Go's `context`: it is no port of a package of Go, so it lacks nothing and changes nothing. Its tests are in `cancel_test.vare`, `thread_test.vare` (`TestThread` and `TestSimultaneousCancels`, in the outer test package `cancel_test`, because the package `thread` imports `cancel` since step 41.11 and a test file of `cancel` that imports it is an import cycle; `export_test.vare` has the one name they read) and the program `testdata/run/20.1-cancel`.
 
 ## Outcomes
 

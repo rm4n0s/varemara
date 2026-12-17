@@ -1,0 +1,10 @@
+package cancel
+
+// Kids returns how many tokens are below the one given. Go's tests of a
+// package that cannot be tested from inside it call such a name through
+// export_test.go; the tests of threads (thread_test.vare) are the outer
+// test package of this directory, because the package thread imports
+// this one, and they need what the tests of the package read.
+func Kids(t *Token) int {
+	return kids(t)
+}

@@ -365,3 +365,45 @@ func TestLoadBench(t *testing.T) {
 		})
 	}
 }
+
+// TestTestProgramsOfTheLibraryCheck checks, with the front end alone (nothing
+// is built, nothing runs), the program of the tests of every package of the
+// standard library and of every example that has a test file. A package that
+// a test file imports may import the package under test again, and then the
+// program is an import cycle that only "varemara test" of that one package
+// shows: step 41.11 made the package thread import cancel, and the in-package
+// tests of time and cancel, which import thread, stopped compiling, with
+// nothing but the full run of the end-to-end tests to say so. The fix for such
+// a cycle is a test file of the outer test package (SPEC §15, step 37.3).
+func TestTestProgramsOfTheLibraryCheck(t *testing.T) {
+	var dirs []string
+	for _, root := range []string{"../../std", "../../examples"} {
+		err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, TestSuffix) {
+				return err
+			}
+			if dir := filepath.Dir(path); len(dirs) == 0 || dirs[len(dirs)-1] != dir {
+				dirs = append(dirs, dir)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(dirs) < 100 {
+		t.Fatalf("%d directories with tests in the library and the examples, want many more", len(dirs))
+	}
+	for _, dir := range dirs {
+		t.Run(filepath.ToSlash(strings.TrimPrefix(dir, "../../")), func(t *testing.T) {
+			set := source.NewSet()
+			var diags source.Diagnostics
+			if _, err := (&Config{}).LoadTest(dir, set, &diags); err != nil {
+				t.Fatal(err)
+			}
+			if diags.Len() != 0 {
+				t.Fatalf("the program of the tests does not check:\n%s", diagnostics(t, set, &diags))
+			}
+		})
+	}
+}

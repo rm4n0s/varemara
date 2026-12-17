@@ -151,7 +151,7 @@ Nothing in this package is a loop over many bytes or numbers: a layout and a val
 
 ## Tests
 
-153 tests. Go's tests are in a package of their own, `time_test`, and reach into the package through `export_test.go`; here they are in the package and call its unexported functions. As in Go (`internal_test.go`), the tests run with America/Los_Angeles as the local time zone; it is loaded from the database of the system, which the tests need (`/usr/share/zoneinfo`), where Go loads it from the zip file of its own tree. The tests of permissions need a user that is not root.
+153 tests. Go's tests are in a package of their own, `time_test`, and reach into the package through `export_test.go`; here they are in the package and call its unexported functions. The two that start a thread, `TestOverflowSleep` and `TestLocationRace`, are in the outer test package, as in Go (`thread_test.vare`, `package time_test`; the names that they need of the package are in `export_test.vare`): the package `thread` imports `cancel` (step 41.11) and `cancel` imports `time`, so a test file of the package `time` that imports `thread` is an import cycle. As in Go (`internal_test.go`), the tests run with America/Los_Angeles as the local time zone; it is loaded from the database of the system, which the tests need (`/usr/share/zoneinfo`), where Go loads it from the zip file of its own tree. The tests of permissions need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|

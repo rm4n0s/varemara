@@ -103,3 +103,10 @@ func num(err error, key string) int64 {
 	n, _ := err.Int(key)
 	return n
 }
+
+// FreeLocalForTest gives back the block of the zones of Local, which
+// nothing else frees, and forgets them. The tests of the package time_test
+// (Go's external tests, thread_test.vare) cannot reach localLoc.
+func FreeLocalForTest() {
+	ttFreeLocal()
+}
