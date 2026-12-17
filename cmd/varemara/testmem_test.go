@@ -287,6 +287,37 @@ func TestMemHistoryProgramChecks(t *testing.T) {
 	})
 }
 
+// TestMemHistoryWithoutSites: a program that has the history but not the
+// positions (a caller that builds the program of the tests without
+// Options.MemSites, as the command does when it is not asked for a history)
+// writes the lines of step 54.3, with the routes only: the report asks the
+// program whether it carries the positions (runtime.HasSites) and does not
+// take the flag for a promise. With positions that are all "unavailable"
+// (the mistake that the test is for) the report would be the block of SPEC
+// §27.2 with a position behind every route.
+func TestMemHistoryWithoutSites(t *testing.T) {
+	opts, _, err := buildFlags("test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Test = true
+	opts.Dir = vtestData + "54.3-history-small"
+	var stdout, stderr bytes.Buffer
+	code, err := testPackage(opts, []string{"-mem-history", "4", "-run", "TestTruncated"}, false, &stdout, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "--- FAIL: TestTruncated (0.00s)\n" +
+		"    bad free: TestTruncated\n" +
+		"    bad free: TestTruncated\n" +
+		"    bad free: TestTruncated\n" +
+		"    bad free: TestTruncated\n" +
+		"FAIL\nFAIL\t54.3-history-small\n"
+	if code != 1 || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("exit code %d, stdout:\n%sstderr:\n%swant exit code 1 and stdout:\n%s", code, stdout.String(), stderr.String(), want)
+	}
+}
+
 // TestMemSites: only a test that keeps a history is built with the source
 // positions of its memory operations (SPEC §27.2): a count above 0 asks for
 // them, and no flag, 0, and a mistake of the count do not.
