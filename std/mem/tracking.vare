@@ -32,7 +32,7 @@ type Tracking struct {
 	ring      []released // the last releases, a block of histCap records
 	ringFirst int        // the place of the oldest
 	ringN     int        // how many are kept
-	evicted   int        // the releases that left the ring to make room
+	evicted   int        // two counts of the releases that left the ring, 32 bits each: to make room (low), and because their memory was given out again (high); see history.vare
 	incidents []incident // the invalid operations with details, len of them in a block of cap
 	omitted   int        // the invalid operations without details
 }
@@ -202,6 +202,9 @@ func (t *Tracking) Alloc(size, align uintptr) unsafe.Pointer {
 	p := t.backing.Alloc(size, align)
 	if p != nil {
 		t.note(p, size)
+		if t.histCap > 0 {
+			t.reuse(p, size)
+		}
 	}
 	t.unlock()
 	return p
@@ -231,13 +234,18 @@ func (t *Tracking) Free(p unsafe.Pointer) {
 
 // Resize is passed on for a block that is in use, and the note moves with
 // the block: its route stays the one that allocated it. Any other
-// address is counted as a double free, and the result is nil.
+// address is counted as a double free, and the result is nil. With a
+// history, a resize that moves the block retires the old address (ByResize)
+// and one that is refused changes nothing.
 func (t *Tracking) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
 	t.lock()
 	if p == nil {
 		q := t.backing.Alloc(newSize, align)
 		if q != nil {
 			t.note(q, newSize)
+			if t.histCap > 0 {
+				t.reuse(q, newSize)
+			}
 		}
 		t.unlock()
 		return q
@@ -253,6 +261,11 @@ func (t *Tracking) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) uns
 		t.unlock()
 		return nil
 	}
+	if t.histCap > 0 {
+		t.resized(p, q, b, newSize)
+		t.unlock()
+		return q
+	}
 	delete(t.blocks, p)
 	t.blocks[q] = tracked{size: newSize, steps: b.steps}
 	t.bytes = t.bytes - b.size + newSize
@@ -262,9 +275,15 @@ func (t *Tracking) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) uns
 
 // FreeAll frees every block that is in use, one by one. The FreeAll of
 // the other allocator is not called: the notes of the Tracking are
-// blocks of that allocator too, and would go with the rest.
+// blocks of that allocator too, and would go with the rest. With a
+// history every block is retired (ByFreeAll), in the order of the notes.
 func (t *Tracking) FreeAll() {
 	t.lock()
+	if t.histCap > 0 {
+		t.retireAll()
+		t.unlock()
+		return
+	}
 	for p, b := range t.blocks {
 		delete(t.blocks, p)
 		free(b.steps, t.backing)

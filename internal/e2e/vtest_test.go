@@ -31,6 +31,8 @@ var threadPackages = map[string]bool{
 	"std/log/slog":    true,
 	"std/math/rand":   true,
 	"std/math/big":    true,
+	// Threads that allocate, resize and free through one guarded tracker (step 54.2).
+	"std/mem": true,
 	// The tests of its streams have a writer and a reader at once.
 	"std/encoding/base32": true,
 	"std/regexp":          true,

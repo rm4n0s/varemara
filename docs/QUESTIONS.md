@@ -5258,3 +5258,43 @@ The cause: `Flush` of a handler that has set no header of its own does not wait 
 **What I chose.** The native binaries of all six are byte for byte those of the parent commit's compiler (`cmp`: 30,584; 335,816; 861,976; 932,088; 2,652,648; 6,044,856 bytes). For C, `println(42)` (no `mem`) is identical; the other five differ only in the type declarations of `mem_Tracking` (96 to 184 bytes), and in the declarations of `mem_tracked` and `mem_released` that come with it; no line of a function differs (`diff -r` of the `-keep` directories). I found no way to put state in a tracker that leaves its struct as it was; a single pointer to a separately allocated record would still change the struct (and add a declaration), and I took the fields in the struct itself (no extra block, no extra request).
 
 **If you choose otherwise.** Keep one field, `hist *history`, with the whole state in a record that `EnableHistory` allocates: the struct grows by 8 bytes only (96 to 104), the C still differs and the history costs a second block.
+
+## 484. A new block drops every record whose memory it overlaps, not only the one with its base (2026-12-17, step 54.2)
+
+**The question.** §27.1: "A successful allocation starts a new lifetime", "Reuse invalidates old evidence for the address", "Live storage takes precedence, including an interior address of a live block". The key of a record is the exact base. When an allocation lands at a different base but covers the memory of an old record (an arena that starts again and hands out blocks of other sizes, a block that grows in place over memory that was released), does the old record stay?
+
+**What I chose.** It goes. `Alloc`, `Resize(nil, ...)`, the new address of a `Resize` that moves, and a `Resize` that grows in place drop every record of the ring whose range overlaps the new block's range (`Tracking.reuse`; they are counted by `Reused()`, QUESTIONS 486). The old record claims "this address was released once", which is no longer something the history can say about memory that another block has had; the free of an address inside the new block is `InsideLive` while the block is in use, and `Unknown` (`bad free`, nothing inferred, §27.1) afterwards. The neighbours are kept: a block that only touches the memory of a record (its end is the record's start) leaves it, and `TestReuseInterior` has both sides. Ranges are compared by subtracting the lower address from the higher, so a range that ends above the largest address does not wrap (`TestReuseHighAddresses` with addresses that are no memory). The tail that a shrinking `Resize` in place gives back is not recorded: the block is still in use at its base.
+
+**If you choose otherwise.** Drop only the record with the same base: simpler, and the scan could stop at the first one found; a free of the base of an old block whose memory a later block covered would read "double free" after that block was freed too, which accuses a block that is no longer the one at that address (the case of the Goal). Or keep the records and let the readout say "overlapped": more detail, and a record that outlives its evidence.
+
+## 485. The order of the blocks that FreeAll retires, and a block that a resize moved (2026-12-17, step 54.2)
+
+**The question.** §27.1: "`FreeAll` retires live blocks in allocation order". The tracker keeps its blocks in the language's map, whose entries are in the order in which their keys were added (SPEC §5), and a `Resize` that moves a block deletes the old key and adds the new one. What is "allocation order" for a block that moved?
+
+**What I chose.** The order of the notes, as `Leaks` has it (its comment says "in the order in which they were allocated"): a block that moved has a new note at the end, so after the blocks noted before the move (`TestFreeAllOrder`); a `Resize` in place keeps the place of the note when a history is on (the entry is assigned, not deleted and added: `TestFreeAll`). With the history off the old code stays exactly as it was (delete and add, so the block moves to the end), which keeps every default report unchanged. So `Leaks` and the order of a `FreeAll` agree with each other, and differ between history on and off only for a block that was resized in place.
+
+**If you choose otherwise.** Add a sequence number to the note (`tracked`), so that a moved block keeps its place: one more word per block for every tracker, a change of the C declaration of `mem_tracked`, and a sort (a block of memory) or a second pass in `FreeAll`. It would also change the order of `Leaks` for a plain tracker, unless it is applied to the history only.
+
+## 486. `Reused()`, and what `Evicted()` counts now (2026-12-17, step 54.2)
+
+**The question.** The ring now loses records in two ways, to make room and because their memory was given out again, and `FreeAll` can retire more blocks than the ring holds. The step names no counter for this, and §27.1 says "Bound detailed incidents too, reporting how many lack detail" only for incidents.
+
+**What I chose.** A new method `Reused()`, so that `Retained() + Evicted() + Reused()` is the number of blocks that were retired (`TestHistoryThreads` asserts it with threads, `TestReuseDropsRecord` without). `Evicted()` counts the releases that left the ring to make room, and also the blocks of a `FreeAll` that are more than the ring has room for: they are retired in allocation order and the oldest leave at once, without a route being taken for them (`TestFreeAllPastCapacity` counts the requests: 4 for 8 blocks and a ring of 3). The one SPEC edit of the step is in the row of `*mem.Tracking` in §11.4: `Reused()` is named in the list of the counts, with a reference to §27.1; §27.1 itself is unchanged (it is the owner's document: it already says how a block is retired and that reuse invalidates old evidence).
+
+**If you choose otherwise.** No new counter: count reuse as eviction (`Evicted` = every record that left the ring); one number less, and a test cannot tell a ring that is too small from a program that reuses its memory.
+
+## 487. The two counts share the field `evicted`, to keep the generated C of 54.1 (2026-12-17, step 54.2)
+
+**The question.** The step asks that from here on the generated C of the six reference programs is identical to what step 54.1 gave. `Reused()` needs a count, and a new field of `mem.Tracking` changes the C declaration `struct mem_Tracking` that every program linking `mem` has (QUESTIONS 483).
+
+**What I chose.** No new field: the field `evicted` holds both counts, 32 bits each (evicted low, reused high), through `addEvicted`, `addReused` and the two readouts; each count stops at 4,294,967,295 instead of overflowing into the other. A test cannot reach that bound; the code is four lines. The generated C of the six programs was compared with `-keep` against the compiler of 54.1 (aaa64d0c): identical (see the entry of the step).
+
+**If you choose otherwise.** A field `reused int` of its own: clearer, no bound, and `struct mem_Tracking` grows by 8 bytes in the C of every program that links `mem` (the native binaries would not change). Recommended once the byte-for-byte rule is no longer needed for the C.
+
+## 488. The cost of the history on every allocation (2026-12-17, step 54.2)
+
+**The question.** To drop the records of reused memory, `Alloc` (and a `Resize` that grows or moves, and `Resize(nil, ...)`) walks the ring: one pass over at most `N` records, two comparisons each, under the mutex of `Guard`. With `-mem-history 16` that is nothing; with `N` of a million it is a million comparisons for each allocation, and the lookup of an invalid operation was always linear.
+
+**What I chose.** The linear scan, only with a history on (a tracker without one pays one comparison of `histCap`), documented in `history.vare` and `PORT.md`. The history is for tests and the bound is the caller's.
+
+**If you choose otherwise.** An index of the ring by base (a hash table or a sorted array in a second block of the allocator under the tracker): `Alloc` and the lookup would cost a probe, and the reuse by overlap (484) would need an ordered index; one more block and one more refusal path for every operation. Worth it only if `-mem-history` is used with large `N`.

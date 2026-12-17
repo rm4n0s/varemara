@@ -1,0 +1,14 @@
+the address was reused: true
+free after reuse: free, after release, by freeAll, size 24, allocated at born, released at wiped
+retained: 1 reused: 1 evicted: 0
+the block moved: true
+after the move: free, after release, by resize, size 32, allocated at born, released at grown
+after the move: resize, after release, by resize, size 32, allocated at born, released at grown
+in use: 1 block of 96 bytes allocated at born
+FreeAll of 7 blocks: retained 5 of 5 and retired 7
+after FreeAll: free, after release, by freeAll, size 88, allocated at born, released at wiped
+after FreeAll: free, unknown
+invalid operations: 5 live: 0 bytes: 0
+threads: rounds 100 live 0 bytes 0 invalid 28
+threads: retired 200 retained at most 8: true
+threads: explained 8 omitted 20
