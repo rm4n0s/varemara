@@ -1,0 +1,75 @@
+// Ported to Varemara from internal/types/typeset.go of the compiler (step 42.5, part A: the
+// functions that do not need the checker; the methods of the Checker are ported in step 42.7).
+
+package types
+
+import (
+	"mem"
+	"strings"
+	"vare/ast"
+	"vare/token"
+)
+
+// A term is one element of a list of types: T or ~T.
+type term struct {
+	tilde bool
+	typ   Type
+}
+
+// isUnion reports whether the expression is a list of types, T | U or ~T.
+func isUnion(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.BinaryExpr:
+		return x.Op == token.Or
+	case *ast.UnaryExpr:
+		return x.Op == token.Tilde
+	}
+	return false
+}
+
+// constraintOnly reports whether i can be used only as a constraint: it
+// has a list of types or needs comparable.
+func constraintOnly(i *Interface) bool {
+	return needsComparable(i, nil) || len(allUnions(i, nil, nil)) > 0
+}
+
+// allUnions returns the lists of types of i and of the interfaces that it embeds. The
+// lists are memory of the allocator of the context.
+func allUnions(i *Interface, seen []*Interface, list [][]*term) [][]*term {
+	for _, s := range seen {
+		if s == i {
+			return list
+		}
+	}
+	seen = appendTo(seen, context.temp, i)
+	for _, u := range i.unions {
+		list = appendTo(list, context.allocator, u)
+	}
+	for _, e := range i.embeddeds {
+		if inner, ok := e.Underlying().(*Interface); ok {
+			list = allUnions(inner, seen, list)
+		}
+	}
+	return list
+}
+
+// unionString writes a list of types, T | ~U.
+// Allocates: the text, in memory of a.
+func unionString(terms []*term, qf Qualifier, a mem.Allocator = context.allocator) string {
+	context.allocator = context.temp
+	var b typeWriter
+	writeUnion(&b, terms, qf, nil)
+	return strings.Clone(b.String(), a)
+}
+
+func writeUnion(b *typeWriter, terms []*term, qf Qualifier, visited []Type) {
+	for i, tm := range terms {
+		if i > 0 {
+			b.WriteString(" | ")
+		}
+		if tm.tilde {
+			b.WriteByte('~')
+		}
+		writeType(b, tm.typ, qf, visited)
+	}
+}

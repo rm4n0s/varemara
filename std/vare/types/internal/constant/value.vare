@@ -1,0 +1,1558 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Package constant implements Values representing untyped
+// constants and their corresponding operations.
+//
+// It is the port of Go's go/constant (Go 1.27.3, value.go) for the checker of
+// vare/types, with the tokens of vare/token in place of those of go/token. The
+// package is internal to vare/types: its names are Go's, and some of them (Kind,
+// Bool, String, Int) are names that vare/types has for other things.
+//
+// A special Unknown value may be used when a value
+// is unknown due to an error. Operations on unknown
+// values produce unknown values unless specified
+// otherwise.
+package constant
+
+import (
+	"math"
+	"math/big"
+	"mem"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+	"vare/token"
+)
+
+// Kind specifies the kind of value represented by a [Value].
+type Kind int
+
+const (
+	// unknown values
+	Unknown Kind = iota
+
+	// non-numeric values
+	Bool
+	String
+
+	// numeric values
+	Int
+	Float
+	Complex
+)
+
+// String returns the name of the kind.
+func (i Kind) String(a mem.Allocator = context.allocator) string {
+	switch i {
+	case Unknown:
+		return strings.Clone("Unknown", a)
+	case Bool:
+		return strings.Clone("Bool", a)
+	case String:
+		return strings.Clone("String", a)
+	case Int:
+		return strings.Clone("Int", a)
+	case Float:
+		return strings.Clone("Float", a)
+	case Complex:
+		return strings.Clone("Complex", a)
+	}
+	return strings.Concat(a, "Kind(", strconv.Itoa(int(i), context.temp), ")")
+}
+
+// A Value represents the value of a constant.
+type Value interface {
+	// Kind returns the value kind.
+	Kind() Kind
+
+	// String returns a short, quoted (human-readable) form of the value.
+	// For numeric values, the result may be an approximation;
+	// for String values the result may be a shortened string.
+	// Use ExactString for a string representing a value exactly.
+	String(a mem.Allocator) string
+
+	// ExactString returns an exact, quoted (human-readable) form of the value.
+	// If the Value is of Kind String, use StringVal to obtain the unquoted string.
+	ExactString(a mem.Allocator) string
+
+	// Prevent external implementations.
+	implementsValue()
+}
+
+// ----------------------------------------------------------------------------
+// Implementations
+
+// Representation of values:
+//
+// Values of Int and Float Kind have two different representations each: int64Val
+// and intVal, and ratVal and floatVal. When possible, the "smaller", respectively
+// more precise (for Floats) representation is chosen. However, once a Float value
+// is represented as a floatVal, any subsequent results remain floatVals (unless
+// explicitly converted); i.e., no attempt is made to convert a floatVal back into
+// a ratVal. The reasoning is that all representations but floatVal are mathematically
+// exact, but once that precision is lost (by moving to floatVal), moving back to
+// a different representation implies a precision that's not actually there.
+//
+// Every value is a block of the allocator that made it (context.allocator, or the
+// parameter a of the functions that take one); a value is never changed after it is
+// made, and the caller frees them all at once, with the arena they are in.
+
+type unknownVal struct{}
+
+type boolVal struct{ b bool }
+
+type stringVal struct {
+	// Lazy value: either a string (l,r==nil) or an addition (l,r!=nil).
+	s    string
+	l, r *stringVal
+}
+
+type int64Val struct{ v int64 }      // Int values representable as an int64
+type intVal struct{ val big.Int }    // Int values not representable as an int64
+type ratVal struct{ val big.Rat }    // Float values representable as a fraction
+type floatVal struct{ val bigFloat } // Float values not representable as a fraction
+type complexVal struct{ re, im Value }
+
+// The values that are always the same are variables of the package: Go's are
+// values of types without a field.
+var (
+	theUnknown unknownVal
+	theTrue    = boolVal{true}
+	theFalse   boolVal
+	emptyStr   stringVal
+	floatVal0  floatVal // zero, which makeFloat gives for -0
+)
+
+func (*unknownVal) Kind() Kind { return Unknown }
+func (*boolVal) Kind() Kind    { return Bool }
+func (*stringVal) Kind() Kind  { return String }
+func (*int64Val) Kind() Kind   { return Int }
+func (*intVal) Kind() Kind     { return Int }
+func (*ratVal) Kind() Kind     { return Float }
+func (*floatVal) Kind() Kind   { return Float }
+func (*complexVal) Kind() Kind { return Complex }
+
+func (*unknownVal) String(a mem.Allocator) string { return strings.Clone("unknown", a) }
+func (x *boolVal) String(a mem.Allocator) string  { return strings.Clone(strconv.FormatBool(x.b), a) }
+
+// String returns a possibly shortened quoted form of the String value.
+func (x *stringVal) String(a mem.Allocator) string {
+	const maxLen = 72 // a reasonable length
+	s := strconv.Quote(x.string(), context.temp)
+	if utf8.RuneCountInString(s) > maxLen {
+		// The string without the enclosing quotes is greater than maxLen-2 runes
+		// long. Remove the last 3 runes (including the closing '"') by keeping
+		// only the first maxLen-3 runes; then add "...".
+		i := 0
+		for n := 0; n < maxLen-3; n++ {
+			_, size := utf8.DecodeRuneInString(s[i:])
+			i += size
+		}
+		return strings.Concat(a, s[:i], "...")
+	}
+	return strings.Clone(s, a)
+}
+
+// string constructs and returns the actual string literal value.
+// If x represents an addition, then it rewrites x to be a single
+// string, to speed future calls. This lazy construction avoids
+// building different string values for all subpieces of a large
+// concatenation. See golang.org/issue/23348.
+func (x *stringVal) string() string {
+	if x.l != nil {
+		var list [dynamic]string
+		defer free(list)
+		list = x.appendReverse(list)
+		// reverse
+		n := len(list)
+		for i := 0; i+i < n; i++ {
+			list[i], list[n-1-i] = list[n-1-i], list[i]
+		}
+		x.s = strings.Join(list[:], "", context.allocator)
+		x.l = nil
+		x.r = nil
+	}
+	return x.s
+}
+
+// appendReverse appends to list all of x's subpieces, but in reverse,
+// and returns the result. Appending the reversal allows processing
+// the right side in a recursive call and the left side in a loop.
+// Because a chain like a + b + c + d + e is actually represented
+// as ((((a + b) + c) + d) + e), the left-side loop avoids deep recursion.
+func (x *stringVal) appendReverse(list [dynamic]string) [dynamic]string {
+	y := x
+	for y.r != nil {
+		list = y.r.appendReverse(list)
+		y = y.l
+	}
+	list = append(list, y.s)
+	return list
+}
+
+func (x *int64Val) String(a mem.Allocator) string { return strconv.FormatInt(x.v, 10, a) }
+func (x *intVal) String(a mem.Allocator) string   { return x.val.String(a) }
+func (x *ratVal) String(a mem.Allocator) string {
+	f := rtof(x)
+	return f.String(a)
+}
+
+// String returns a decimal approximation of the Float value.
+func (x *floatVal) String(a mem.Allocator) string {
+	f := &x.val
+
+	// Don't try to convert infinities (will not terminate).
+	if f.isInf() {
+		if f.neg {
+			return strings.Clone("-Inf", a)
+		}
+		return strings.Clone("+Inf", a)
+	}
+
+	// Use exact fmt formatting if in float64 range (common case):
+	// proceed if f doesn't underflow to 0 or overflow to inf.
+	if x, _ := f.float64(); (f.sign() == 0) == (x == 0) && !math.IsInf(x, 0) {
+		s := strconv.FormatFloat(x, 'g', 6, 64, context.temp)
+		if !f.isInt() && strings.IndexByte(s, '.') < 0 {
+			// f is not an integer, but its string representation
+			// doesn't reflect that. Use more digits. See issue 56220.
+			s = strconv.FormatFloat(x, 'g', -1, 64, context.temp)
+		}
+		return strings.Clone(s, a)
+	}
+
+	// Out of float64 range. Do approximate manual to decimal
+	// conversion to avoid precise but possibly slow Float
+	// formatting.
+	// f = mant * 2**exp
+	exp := f.mantExp() // 0.5 <= |mant| < 1.0
+
+	// approximate float64 mantissa m and decimal exponent d
+	// f ~ m * 10**d
+	m := f.mantissa()                          // 0.5 <= |m| < 1.0
+	d := float64(exp) * (math.Ln2 / math.Ln10) // log_10(2)
+
+	// adjust m for truncated (integer) decimal exponent e
+	e := int64(d)
+	m *= math.Pow(10, d-float64(e))
+
+	// ensure 1 <= |m| < 10
+	switch am := math.Abs(m); {
+	case am < 1-0.5e-6:
+		// The %.6g format below rounds m to 5 digits after the
+		// decimal point. Make sure that m*10 < 10 even after
+		// rounding up: m*10 + 0.5e-5 < 10 => m < 1 - 0.5e6.
+		m *= 10
+		e--
+	case am >= 10:
+		m /= 10
+		e++
+	}
+
+	es := strconv.FormatInt(e, 10, context.temp)
+	if e >= 0 {
+		es = strings.Concat(context.temp, "+", es)
+	}
+	return strings.Concat(a, strconv.FormatFloat(m, 'g', 6, 64, context.temp), "e", es)
+}
+
+func (x *complexVal) String(a mem.Allocator) string {
+	return strings.Concat(a, "(", x.re.String(context.temp), " + ", x.im.String(context.temp), "i)")
+}
+
+func (x *unknownVal) ExactString(a mem.Allocator) string { return x.String(a) }
+func (x *boolVal) ExactString(a mem.Allocator) string    { return x.String(a) }
+func (x *stringVal) ExactString(a mem.Allocator) string {
+	return strconv.Quote(x.string(), a)
+}
+func (x *int64Val) ExactString(a mem.Allocator) string { return x.String(a) }
+func (x *intVal) ExactString(a mem.Allocator) string   { return x.String(a) }
+
+func (x *ratVal) ExactString(a mem.Allocator) string {
+	r := &x.val
+	if r.IsInt() {
+		return r.Num().String(a)
+	}
+	return r.String(a)
+}
+
+func (x *floatVal) ExactString(a mem.Allocator) string { return x.val.textP(a) }
+
+func (x *complexVal) ExactString(a mem.Allocator) string {
+	return strings.Concat(a, "(", x.re.ExactString(context.temp), " + ", x.im.ExactString(context.temp), "i)")
+}
+
+func (*unknownVal) implementsValue() {}
+func (*boolVal) implementsValue()    {}
+func (*stringVal) implementsValue()  {}
+func (*int64Val) implementsValue()   {}
+func (*ratVal) implementsValue()     {}
+func (*intVal) implementsValue()     {}
+func (*floatVal) implementsValue()   {}
+func (*complexVal) implementsValue() {}
+
+func newInt() *big.Int      { return new(big.Int) }
+func newRat() *big.Rat      { return new(big.Rat) }
+func mkInt64(x int64) Value { return ptr(int64Val{x}) }
+
+// ptr returns a pointer to a new variable of the context's allocator that holds v:
+// what Go's &T{...} is.
+func ptr[T any](v T) *T {
+	p := new(T)
+	*p = v
+	return p
+}
+
+func i64toi(x *int64Val) *intVal {
+	z := new(intVal)
+	z.val.SetInt64(x.v)
+	return z
+}
+
+func i64tor(x *int64Val) *ratVal {
+	z := new(ratVal)
+	z.val.SetInt64(x.v)
+	return z
+}
+
+func i64tof(x *int64Val) *floatVal {
+	z := new(floatVal)
+	z.val.setInt64(x.v)
+	return z
+}
+
+func itor(x *intVal) *ratVal {
+	z := new(ratVal)
+	z.val.SetInt(&x.val)
+	return z
+}
+
+func itof(x *intVal) *floatVal {
+	z := new(floatVal)
+	z.val.setInt(&x.val)
+	return z
+}
+
+func rtof(x *ratVal) *floatVal {
+	z := new(floatVal)
+	z.val.setRat(&x.val)
+	return z
+}
+
+func vtoc(x Value) *complexVal { return ptr(complexVal{x, mkInt64(0)}) }
+
+// makeInt returns the Int value of x, which it keeps (the caller made it for this).
+func makeInt(x *big.Int) Value {
+	if x.IsInt64() {
+		return mkInt64(x.Int64())
+	}
+	z := new(intVal)
+	z.val.Set(x)
+	return z
+}
+
+func makeRat(x *big.Rat) Value {
+	a := x.Num()
+	b := x.Denom()
+	if smallInt(a) && smallInt(b) {
+		// ok to remain fraction
+		z := new(ratVal)
+		z.val.Set(x)
+		return z
+	}
+	// components too large => switch to float
+	z := new(floatVal)
+	z.val.setRat(x)
+	return z
+}
+
+func makeFloat(x *bigFloat) Value {
+	// convert -0
+	if x.sign() == 0 {
+		return &floatVal0
+	}
+	if x.isInf() {
+		return &theUnknown
+	}
+	// No attempt is made to "go back" to ratVal, even if possible,
+	// to avoid providing the illusion of a mathematically exact
+	// representation.
+	z := new(floatVal)
+	z.val.set(x)
+	return z
+}
+
+func makeComplex(re, im Value) Value {
+	if re.Kind() == Unknown || im.Kind() == Unknown {
+		return &theUnknown
+	}
+	return ptr(complexVal{re, im})
+}
+
+func makeFloatFromLiteral(lit string) Value {
+	f := newFloat()
+	if f.setString(lit) {
+		if smallFloat(f) {
+			// ok to use rationals
+			if f.sign() == 0 {
+				// Issue 20228: If the float underflowed to zero, parse just "0".
+				// Otherwise, lit might contain a value with a large negative exponent,
+				// such as -6e-1886451601. As a float, that will underflow to 0,
+				// but it'll take forever to parse as a Rat.
+				lit = "0"
+			}
+			if r := newRat(); parseRat(r, lit) {
+				z := new(ratVal)
+				z.val.Set(r)
+				return z
+			}
+		}
+		// otherwise use floats
+		return makeFloat(f)
+	}
+	return nil
+}
+
+// parseRat sets r to the number that the literal lit is, as Rat.SetString reads
+// it (which does not read the underscores or the hexadecimal digits that a
+// literal of Go has: the fraction is made from the float for them).
+func parseRat(r *big.Rat, lit string) bool {
+	s := strings.ReplaceAll(lit, "_", "", context.temp)
+	if len(s) > 1 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+		f := newFloat()
+		if !f.setString(s) {
+			return false
+		}
+		f.toRat(r)
+		return true
+	}
+	_, ok := r.SetString(s)
+	return ok
+}
+
+// Permit fractions with component sizes up to maxExp
+// before switching to using floating-point numbers.
+const maxExp = 4 << 10
+
+// smallInt reports whether x would lead to "reasonably"-sized fraction
+// if converted to a *big.Rat.
+func smallInt(x *big.Int) bool {
+	return x.BitLen() < maxExp
+}
+
+// smallFloat64 reports whether x would lead to "reasonably"-sized fraction
+// if converted to a *big.Rat.
+func smallFloat64(x float64) bool {
+	if math.IsInf(x, 0) {
+		return false
+	}
+	_, e := math.Frexp(x)
+	return -maxExp < e && e < maxExp
+}
+
+// smallFloat reports whether x would lead to "reasonably"-sized fraction
+// if converted to a *big.Rat.
+func smallFloat(x *bigFloat) bool {
+	if x.isInf() {
+		return false
+	}
+	e := x.mantExp()
+	return -maxExp < e && e < maxExp
+}
+
+// ----------------------------------------------------------------------------
+// Factories
+
+// MakeUnknown returns the [Unknown] value.
+func MakeUnknown() Value { return &theUnknown }
+
+// MakeBool returns the [Bool] value for b.
+func MakeBool(b bool) Value {
+	if b {
+		return &theTrue
+	}
+	return &theFalse
+}
+
+// MakeString returns the [String] value for s.
+// Allocates: the value, which holds s as it is (the caller keeps s).
+func MakeString(s string, a mem.Allocator = context.allocator) Value {
+	if s == "" {
+		return &emptyStr // common case
+	}
+	z := new(stringVal, a)
+	z.s = s
+	return z
+}
+
+// MakeInt64 returns the [Int] value for x.
+// Allocates: the value.
+func MakeInt64(x int64, a mem.Allocator = context.allocator) Value {
+	z := new(int64Val, a)
+	z.v = x
+	return z
+}
+
+// MakeUint64 returns the [Int] value for x.
+// Allocates: the value and the words of a number that is not an int64.
+func MakeUint64(x uint64, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	if x < 1<<63 {
+		return mkInt64(int64(x))
+	}
+	z := new(intVal)
+	z.val.SetUint64(x)
+	return z
+}
+
+// MakeFloat64 returns the [Float] value for x.
+// If x is -0.0, the result is 0.0.
+// If x is not finite, the result is an [Unknown].
+// Allocates: the value and its words.
+func MakeFloat64(x float64, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	if math.IsInf(x, 0) || math.IsNaN(x) {
+		return &theUnknown
+	}
+	if smallFloat64(x) {
+		z := new(ratVal)
+		z.val.SetFloat64(x + 0) // convert -0 to 0
+		return z
+	}
+	z := new(floatVal)
+	z.val.setFloat64(x + 0)
+	return z
+}
+
+// MakeFromLiteral returns the corresponding integer, floating-point,
+// imaginary, character, or string value for a literal string. The
+// tok value must be one of [token.Int], [token.Float], [token.Imag],
+// [token.Rune], or [token.String]. The final argument must be zero.
+// If the literal string syntax is invalid, the result is an [Unknown].
+// Allocates: the value, its words, and the text of a string (in a).
+func MakeFromLiteral(lit string, tok token.Kind, zero uint, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	if zero != 0 {
+		panic("MakeFromLiteral called with non-zero last argument")
+	}
+
+	switch tok {
+	case token.Int:
+		if x, err := strconv.ParseInt(lit, 0, 64); err == nil {
+			return mkInt64(x)
+		}
+		z := new(intVal)
+		if _, ok := z.val.SetString(lit, 0); ok {
+			return z
+		}
+
+	case token.Float:
+		if x := makeFloatFromLiteral(lit); x != nil {
+			return x
+		}
+
+	case token.Imag:
+		if n := len(lit); n > 0 && lit[n-1] == 'i' {
+			if im := makeFloatFromLiteral(lit[:n-1]); im != nil {
+				return makeComplex(mkInt64(0), im)
+			}
+		}
+
+	case token.Rune:
+		if n := len(lit); n >= 2 {
+			if code, _, _, err := strconv.UnquoteChar(lit[1:n-1], '\''); err == nil {
+				return mkInt64(int64(code))
+			}
+		}
+
+	case token.String:
+		if s, err := strconv.Unquote(lit, a); err == nil {
+			return MakeString(s, a)
+		}
+
+	default:
+		panic(strings.Concat(context.temp, tok.String(context.temp), " is not a valid token"))
+	}
+
+	return &theUnknown
+}
+
+// ----------------------------------------------------------------------------
+// Accessors
+//
+// For unknown arguments the result is the zero value for the respective
+// accessor type, except for Sign, where the result is 1.
+
+// notA says that the value x is not of the kind that a function takes.
+func notA(x Value, what string) {
+	panic(strings.Concat(context.temp, x.String(context.temp), " not ", what))
+}
+
+// BoolVal returns the Go boolean value of x, which must be a [Bool] or an [Unknown].
+// If x is [Unknown], the result is false.
+func BoolVal(x Value) bool {
+	switch x := x.(type) {
+	case *boolVal:
+		return x.b
+	case *unknownVal:
+		return false
+	default:
+		notA(x, "a Bool")
+		return false
+	}
+}
+
+// StringVal returns the Go string value of x, which must be a [String] or an [Unknown].
+// If x is [Unknown], the result is "".
+func StringVal(x Value) string {
+	switch x := x.(type) {
+	case *stringVal:
+		return x.string()
+	case *unknownVal:
+		return ""
+	default:
+		notA(x, "a String")
+		return ""
+	}
+}
+
+// Int64Val returns the Go int64 value of x and whether the result is exact;
+// x must be an [Int] or an [Unknown]. If the result is not exact, its value is undefined.
+// If x is [Unknown], the result is (0, false).
+func Int64Val(x Value) (int64, bool) {
+	switch x := x.(type) {
+	case *int64Val:
+		return x.v, true
+	case *intVal:
+		return x.val.Int64(), false // not an int64Val and thus not exact
+	case *unknownVal:
+		return 0, false
+	default:
+		notA(x, "an Int")
+		return 0, false
+	}
+}
+
+// Uint64Val returns the Go uint64 value of x and whether the result is exact;
+// x must be an [Int] or an [Unknown]. If the result is not exact, its value is undefined.
+// If x is [Unknown], the result is (0, false).
+func Uint64Val(x Value) (uint64, bool) {
+	switch x := x.(type) {
+	case *int64Val:
+		return uint64(x.v), x.v >= 0
+	case *intVal:
+		return x.val.Uint64(), x.val.IsUint64()
+	case *unknownVal:
+		return 0, false
+	default:
+		notA(x, "an Int")
+		return 0, false
+	}
+}
+
+// Float32Val is like [Float64Val] but for float32 instead of float64.
+func Float32Val(x Value) (float32, bool) {
+	switch x := x.(type) {
+	case *int64Val:
+		var t bigFloat
+		t.setInt64(x.v)
+		return t.float32()
+	case *intVal:
+		var t bigFloat
+		t.setInt(&x.val)
+		return t.float32()
+	case *ratVal:
+		return x.val.Float32()
+	case *floatVal:
+		return x.val.float32()
+	case *unknownVal:
+		return 0, false
+	default:
+		notA(x, "a Float")
+		return 0, false
+	}
+}
+
+// Float64Val returns the nearest Go float64 value of x and whether the result is exact;
+// x must be numeric or an [Unknown], but not [Complex]. For values too small (too close to 0)
+// to represent as float64, [Float64Val] silently underflows to 0. The result sign always
+// matches the sign of x, even for 0.
+// If x is [Unknown], the result is (0, false).
+func Float64Val(x Value) (float64, bool) {
+	switch x := x.(type) {
+	case *int64Val:
+		// Go compares int64(float64(x)) with x, which is what is not defined for
+		// 2**63 (an overflow of the conversion): the number is exact when the
+		// float is.
+		var t bigFloat
+		t.setInt64(x.v)
+		return t.float64()
+	case *intVal:
+		var t bigFloat
+		t.setInt(&x.val)
+		return t.float64()
+	case *ratVal:
+		return x.val.Float64()
+	case *floatVal:
+		return x.val.float64()
+	case *unknownVal:
+		return 0, false
+	default:
+		notA(x, "a Float")
+		return 0, false
+	}
+}
+
+// StringLen returns the length of the Go string value of x, which must be a [String] or an [Unknown].
+// If x is [Unknown], the result is 0.
+func StringLen(x Value) int64 {
+	switch x := x.(type) {
+	case *stringVal:
+		return x.len()
+	case *unknownVal:
+		return 0
+	default:
+		notA(x, "a String")
+		return 0
+	}
+}
+
+// len is the length of the string that x stands for, without making it.
+func (x *stringVal) len() int64 {
+	if x.l != nil {
+		return x.l.len() + x.r.len()
+	}
+	return int64(len(x.s))
+}
+
+// BitLen returns the number of bits required to represent
+// the absolute value x in binary representation; x must be an [Int] or an [Unknown].
+// If x is [Unknown], the result is 0.
+func BitLen(x Value) int {
+	switch x := x.(type) {
+	case *int64Val:
+		u := uint64(x.v)
+		if x.v < 0 {
+			u = uint64(-x.v)
+		}
+		return bitLen64(u)
+	case *intVal:
+		return x.val.BitLen()
+	case *unknownVal:
+		return 0
+	default:
+		notA(x, "an Int")
+		return 0
+	}
+}
+
+// Sign returns -1, 0, or 1 depending on whether x < 0, x == 0, or x > 0;
+// x must be numeric or [Unknown]. For complex values x, the sign is 0 if x == 0,
+// otherwise it is != 0. If x is [Unknown], the result is 1.
+func Sign(x Value) int {
+	switch x := x.(type) {
+	case *int64Val:
+		switch {
+		case x.v < 0:
+			return -1
+		case x.v > 0:
+			return 1
+		}
+		return 0
+	case *intVal:
+		return x.val.Sign()
+	case *ratVal:
+		return x.val.Sign()
+	case *floatVal:
+		return x.val.sign()
+	case *complexVal:
+		return Sign(x.re) | Sign(x.im)
+	case *unknownVal:
+		return 1 // avoid spurious division by zero errors
+	default:
+		notA(x, "numeric")
+		return 0
+	}
+}
+
+// ----------------------------------------------------------------------------
+// Support for assembling/disassembling numeric values
+
+const (
+	_m       = ^big.Word(0)
+	_log     = _m>>8&1 + _m>>16&1 + _m>>32&1
+	wordSize = 1 << _log
+)
+
+// Bytes returns the bytes for the absolute value of x in little-
+// endian binary representation; x must be an [Int].
+// Allocates: the bytes.
+func Bytes(x Value, a mem.Allocator = context.allocator) []byte {
+	var t *intVal
+	switch x := x.(type) {
+	case *int64Val:
+		t = i64toi(x)
+	case *intVal:
+		t = x
+	default:
+		notA(x, "an Int")
+	}
+
+	words := t.val.Bits()
+	bytes := make([]byte, len(words)*wordSize, a)
+
+	i := 0
+	for _, w := range words {
+		for j := 0; j < wordSize; j++ {
+			bytes[i] = byte(w)
+			w >>= 8
+			i++
+		}
+	}
+	// remove leading 0's
+	for i > 0 && bytes[i-1] == 0 {
+		i--
+	}
+
+	return bytes[:i]
+}
+
+// MakeFromBytes returns the [Int] value given the bytes of its little-endian
+// binary representation. An empty byte slice argument represents 0.
+// Allocates: the value.
+func MakeFromBytes(bytes []byte, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	words := make([]big.Word, (len(bytes)+(wordSize-1))/wordSize, context.temp)
+
+	i := 0
+	var w big.Word
+	var s uint
+	for _, b := range bytes {
+		w |= big.Word(b) << s
+		if s += 8; s == wordSize*8 {
+			words[i] = w
+			i++
+			w = 0
+			s = 0
+		}
+	}
+	// store last word
+	if i < len(words) {
+		words[i] = w
+		i++
+	}
+	// remove leading 0's
+	for i > 0 && words[i-1] == 0 {
+		i--
+	}
+
+	var z big.Int
+	z.SetBits(words[:i])
+	return makeInt(&z)
+}
+
+// Num returns the numerator of x; x must be [Int], [Float], or [Unknown].
+// If x is [Unknown], or if it is too large or small to represent as a
+// fraction, the result is [Unknown]. Otherwise the result is an [Int]
+// with the same sign as x.
+func Num(x Value, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	switch x := x.(type) {
+	case *int64Val, *intVal:
+		return x
+	case *ratVal:
+		return makeInt(x.val.Num())
+	case *floatVal:
+		if smallFloat(&x.val) {
+			var r big.Rat
+			x.val.toRat(&r)
+			return makeInt(r.Num())
+		}
+	case *unknownVal:
+		break
+	default:
+		notA(x, "Int or Float")
+	}
+	return &theUnknown
+}
+
+// Denom returns the denominator of x; x must be [Int], [Float], or [Unknown].
+// If x is [Unknown], or if it is too large or small to represent as a
+// fraction, the result is [Unknown]. Otherwise the result is an [Int] >= 1.
+func Denom(x Value, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	switch x := x.(type) {
+	case *int64Val, *intVal:
+		return mkInt64(1)
+	case *ratVal:
+		return makeInt(x.val.Denom())
+	case *floatVal:
+		if smallFloat(&x.val) {
+			var r big.Rat
+			x.val.toRat(&r)
+			return makeInt(r.Denom())
+		}
+	case *unknownVal:
+		break
+	default:
+		notA(x, "Int or Float")
+	}
+	return &theUnknown
+}
+
+// MakeImag returns the [Complex] value x*i;
+// x must be [Int], [Float], or [Unknown].
+// If x is [Unknown], the result is [Unknown].
+func MakeImag(x Value, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	switch x.(type) {
+	case *unknownVal:
+		return x
+	case *int64Val, *intVal, *ratVal, *floatVal:
+		return makeComplex(mkInt64(0), x)
+	default:
+		notA(x, "Int or Float")
+		return nil
+	}
+}
+
+// Real returns the real part of x, which must be a numeric or unknown value.
+// If x is [Unknown], the result is [Unknown].
+func Real(x Value) Value {
+	switch x := x.(type) {
+	case *unknownVal, *int64Val, *intVal, *ratVal, *floatVal:
+		return x
+	case *complexVal:
+		return x.re
+	default:
+		notA(x, "numeric")
+		return nil
+	}
+}
+
+// Imag returns the imaginary part of x, which must be a numeric or unknown value.
+// If x is [Unknown], the result is [Unknown].
+func Imag(x Value, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	switch x := x.(type) {
+	case *unknownVal:
+		return x
+	case *int64Val, *intVal, *ratVal, *floatVal:
+		return mkInt64(0)
+	case *complexVal:
+		return x.im
+	default:
+		notA(x, "numeric")
+		return nil
+	}
+}
+
+// ----------------------------------------------------------------------------
+// Numeric conversions
+
+// ToInt converts x to an [Int] value if x is representable as an [Int].
+// Otherwise it returns an [Unknown].
+func ToInt(x Value, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	switch x := x.(type) {
+	case *int64Val, *intVal:
+		return x
+
+	case *ratVal:
+		if x.val.IsInt() {
+			return makeInt(x.val.Num())
+		}
+
+	case *floatVal:
+		// avoid creation of huge integers
+		// (Existing tests require permitting exponents of at least 1024;
+		// allow any value that would also be permissible as a fraction.)
+		if smallFloat(&x.val) {
+			var i big.Int
+			if x.val.toInt(&i) {
+				return makeInt(&i)
+			}
+
+			// If we can get an integer by rounding up or down,
+			// assume x is not an integer because of rounding
+			// errors in prior computations.
+
+			const delta = 4 // a small number of bits > 0
+			var t bigFloat
+
+			// try rounding down a little
+			t.set(&x.val)
+			t.roundTo(prec-delta, toZero)
+			if t.toInt(&i) {
+				return makeInt(&i)
+			}
+
+			// try rounding up a little
+			t.set(&x.val)
+			t.roundTo(prec-delta, awayFromZero)
+			if t.toInt(&i) {
+				return makeInt(&i)
+			}
+		}
+
+	case *complexVal:
+		if re := ToFloat(x); re.Kind() == Float {
+			return ToInt(re)
+		}
+	}
+
+	return &theUnknown
+}
+
+// ToFloat converts x to a [Float] value if x is representable as a [Float].
+// Otherwise it returns an [Unknown].
+func ToFloat(x Value, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	switch x := x.(type) {
+	case *int64Val:
+		return i64tor(x) // x is always a small int
+	case *intVal:
+		if smallInt(&x.val) {
+			return itor(x)
+		}
+		return itof(x)
+	case *ratVal, *floatVal:
+		return x
+	case *complexVal:
+		if Sign(x.im) == 0 {
+			return ToFloat(x.re)
+		}
+	}
+	return &theUnknown
+}
+
+// ToComplex converts x to a [Complex] value if x is representable as a [Complex].
+// Otherwise it returns an [Unknown].
+func ToComplex(x Value, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	switch x := x.(type) {
+	case *int64Val, *intVal, *ratVal, *floatVal:
+		return vtoc(x)
+	case *complexVal:
+		return x
+	}
+	return &theUnknown
+}
+
+// ----------------------------------------------------------------------------
+// Operations
+
+// is32bit reports whether x can be represented using 32 bits.
+func is32bit(x int64) bool {
+	const s = 32
+	return -1<<(s-1) <= x && x <= 1<<(s-1)-1
+}
+
+// is63bit reports whether x can be represented using 63 bits.
+func is63bit(x int64) bool {
+	const s = 63
+	return -1<<(s-1) <= x && x <= 1<<(s-1)-1
+}
+
+// UnaryOp returns the result of the unary expression op y.
+// The operation must be defined for the operand.
+// If prec > 0 it specifies the ^ (xor) result size in bits.
+// If y is [Unknown], the result is [Unknown].
+func UnaryOp(op token.Kind, y Value, prec uint, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	switch op {
+	case token.Add:
+		switch y.(type) {
+		case *unknownVal, *int64Val, *intVal, *ratVal, *floatVal, *complexVal:
+			return y
+		}
+
+	case token.Sub:
+		switch y := y.(type) {
+		case *unknownVal:
+			return y
+		case *int64Val:
+			if z := -y.v; z != y.v {
+				return mkInt64(z) // no overflow
+			}
+			var t, n big.Int
+			t.Neg(n.SetInt64(y.v))
+			return makeInt(&t)
+		case *intVal:
+			var t big.Int
+			t.Neg(&y.val)
+			return makeInt(&t)
+		case *ratVal:
+			var t big.Rat
+			t.Neg(&y.val)
+			return makeRat(&t)
+		case *floatVal:
+			var t bigFloat
+			t.negate(&y.val)
+			return makeFloat(&t)
+		case *complexVal:
+			re := UnaryOp(token.Sub, y.re, 0)
+			im := UnaryOp(token.Sub, y.im, 0)
+			return makeComplex(re, im)
+		}
+
+	case token.Xor:
+		var z, n big.Int
+		switch y := y.(type) {
+		case *unknownVal:
+			return y
+		case *int64Val:
+			z.Not(n.SetInt64(y.v))
+		case *intVal:
+			z.Not(&y.val)
+		default:
+			invalidUnary(op, y)
+		}
+		// For unsigned types, the result will be negative and
+		// thus "too large": We must limit the result precision
+		// to the type's precision.
+		if prec > 0 {
+			var m, minusOne big.Int
+			m.Lsh(minusOne.SetInt64(-1), prec)
+			z.AndNot(&z, &m) // z &^= (-1)<<prec
+		}
+		return makeInt(&z)
+
+	case token.Not:
+		switch y := y.(type) {
+		case *unknownVal:
+			return y
+		case *boolVal:
+			return MakeBool(!y.b)
+		}
+	}
+
+	invalidUnary(op, y)
+	return nil
+}
+
+func invalidUnary(op token.Kind, y Value) {
+	panic(strings.Concat(context.temp, "invalid unary operation ", op.String(context.temp), y.String(context.temp)))
+}
+
+// ord returns the order of the representation of x: it is
+// used by match to bring two values to a common representation.
+func ord(x Value) int {
+	switch x.(type) {
+	default:
+		// force invalid value to be sorted after all valid values
+		return -1
+	case *unknownVal:
+		return 0
+	case *boolVal, *stringVal:
+		return 1
+	case *int64Val:
+		return 2
+	case *intVal:
+		return 3
+	case *ratVal:
+		return 4
+	case *floatVal:
+		return 5
+	case *complexVal:
+		return 6
+	}
+}
+
+// match returns the matching representation (same type) with the
+// smallest complexity for two values x and y. If one of them is
+// numeric, both of them must be numeric. If one of them is Unknown
+// or invalid (say, nil) both results are that value.
+func match(x, y Value) (Value, Value) {
+	ox, oy := ord(x), ord(y)
+	switch {
+	case ox < oy:
+		x, y = match0(x, y)
+	case ox > oy:
+		y, x = match0(y, x)
+	}
+	return x, y
+}
+
+// match0 must only be called by match.
+// Invariant: ord(x) < ord(y)
+func match0(x, y Value) (Value, Value) {
+	// Prefer to return the original x and y arguments when possible,
+	// to avoid unnecessary heap allocations.
+
+	switch y.(type) {
+	case *intVal:
+		switch x1 := x.(type) {
+		case *int64Val:
+			return i64toi(x1), y
+		}
+	case *ratVal:
+		switch x1 := x.(type) {
+		case *int64Val:
+			return i64tor(x1), y
+		case *intVal:
+			return itor(x1), y
+		}
+	case *floatVal:
+		switch x1 := x.(type) {
+		case *int64Val:
+			return i64tof(x1), y
+		case *intVal:
+			return itof(x1), y
+		case *ratVal:
+			return rtof(x1), y
+		}
+	case *complexVal:
+		switch x1 := x.(type) {
+		case *int64Val, *intVal, *ratVal, *floatVal:
+			return vtoc(x1), y
+		}
+	}
+
+	// force unknown and invalid values to compare as unknown
+	return x, x
+}
+
+// BinaryOp returns the result of the binary expression x op y.
+// The operation must be defined for the operands. If one of the
+// operands is [Unknown], the result is [Unknown].
+// BinaryOp doesn't handle comparisons or shifts; use [Compare]
+// or [Shift] instead.
+//
+// To force integer division of [Int] operands, use op == [token.QuoAssign]
+// instead of [token.Quo]; the result is guaranteed to be [Int] in this case.
+// Division by zero leads to a run-time panic.
+func BinaryOp(x_ Value, op token.Kind, y_ Value, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	x, y := match(x_, y_)
+
+	switch x := x.(type) {
+	case *unknownVal:
+		return x
+
+	case *boolVal:
+		y := y.(*boolVal)
+		switch op {
+		case token.LAnd:
+			return MakeBool(x.b && y.b)
+		case token.LOr:
+			return MakeBool(x.b || y.b)
+		}
+
+	case *int64Val:
+		a := x.v
+		b := y.(*int64Val).v
+		var c int64
+		switch op {
+		case token.Add:
+			if !is63bit(a) || !is63bit(b) {
+				var p, q, r big.Int
+				p.SetInt64(a)
+				q.SetInt64(b)
+				r.Add(&p, &q)
+				return makeInt(&r)
+			}
+			c = a + b
+		case token.Sub:
+			if !is63bit(a) || !is63bit(b) {
+				var p, q, r big.Int
+				p.SetInt64(a)
+				q.SetInt64(b)
+				r.Sub(&p, &q)
+				return makeInt(&r)
+			}
+			c = a - b
+		case token.Mul:
+			if !is32bit(a) || !is32bit(b) {
+				var p, q, r big.Int
+				p.SetInt64(a)
+				q.SetInt64(b)
+				r.Mul(&p, &q)
+				return makeInt(&r)
+			}
+			c = a * b
+		case token.Quo:
+			var r big.Rat
+			r.SetFrac64(a, b)
+			return makeRat(&r)
+		case token.QuoAssign: // force integer division
+			c = a / b
+		case token.Rem:
+			c = a % b
+		case token.And:
+			c = a & b
+		case token.Or:
+			c = a | b
+		case token.Xor:
+			c = a ^ b
+		case token.AndNot:
+			c = a &^ b
+		default:
+			invalidBinary(x_, op, y_)
+		}
+		return mkInt64(c)
+
+	case *intVal:
+		a := &x.val
+		b := &y.(*intVal).val
+		var c big.Int
+		switch op {
+		case token.Add:
+			c.Add(a, b)
+		case token.Sub:
+			c.Sub(a, b)
+		case token.Mul:
+			c.Mul(a, b)
+		case token.Quo:
+			var r big.Rat
+			r.SetFrac(a, b)
+			return makeRat(&r)
+		case token.QuoAssign: // force integer division
+			c.Quo(a, b)
+		case token.Rem:
+			c.Rem(a, b)
+		case token.And:
+			c.And(a, b)
+		case token.Or:
+			c.Or(a, b)
+		case token.Xor:
+			c.Xor(a, b)
+		case token.AndNot:
+			c.AndNot(a, b)
+		default:
+			invalidBinary(x_, op, y_)
+		}
+		return makeInt(&c)
+
+	case *ratVal:
+		a := &x.val
+		b := &y.(*ratVal).val
+		var c big.Rat
+		switch op {
+		case token.Add:
+			c.Add(a, b)
+		case token.Sub:
+			c.Sub(a, b)
+		case token.Mul:
+			c.Mul(a, b)
+		case token.Quo:
+			c.Quo(a, b)
+		default:
+			invalidBinary(x_, op, y_)
+		}
+		return makeRat(&c)
+
+	case *floatVal:
+		a := &x.val
+		b := &y.(*floatVal).val
+		var c bigFloat
+		switch op {
+		case token.Add:
+			c.add(a, b)
+		case token.Sub:
+			c.sub(a, b)
+		case token.Mul:
+			c.mul(a, b)
+		case token.Quo:
+			c.quo(a, b)
+		default:
+			invalidBinary(x_, op, y_)
+		}
+		return makeFloat(&c)
+
+	case *complexVal:
+		y := y.(*complexVal)
+		a, b := x.re, x.im
+		c, d := y.re, y.im
+		var re, im Value
+		switch op {
+		case token.Add:
+			// (a+c) + i(b+d)
+			re = add(a, c)
+			im = add(b, d)
+		case token.Sub:
+			// (a-c) + i(b-d)
+			re = sub(a, c)
+			im = sub(b, d)
+		case token.Mul:
+			// (ac-bd) + i(bc+ad)
+			ac := mul(a, c)
+			bd := mul(b, d)
+			bc := mul(b, c)
+			ad := mul(a, d)
+			re = sub(ac, bd)
+			im = add(bc, ad)
+		case token.Quo:
+			// (ac+bd)/s + i(bc-ad)/s, with s = cc + dd
+			ac := mul(a, c)
+			bd := mul(b, d)
+			bc := mul(b, c)
+			ad := mul(a, d)
+			cc := mul(c, c)
+			dd := mul(d, d)
+			s := add(cc, dd)
+			re = add(ac, bd)
+			re = quo(re, s)
+			im = sub(bc, ad)
+			im = quo(im, s)
+		default:
+			invalidBinary(x_, op, y_)
+		}
+		return makeComplex(re, im)
+
+	case *stringVal:
+		if op == token.Add {
+			return ptr(stringVal{l: x, r: y.(*stringVal)})
+		}
+	}
+
+	invalidBinary(x_, op, y_)
+	return nil
+}
+
+func invalidBinary(x_ Value, op token.Kind, y_ Value) {
+	panic(strings.Concat(context.temp, "invalid binary operation ", x_.String(context.temp), " ", op.String(context.temp), " ", y_.String(context.temp)))
+}
+
+// The functions add, sub, mul and quo are shorthands for BinaryOp.
+func add(x, y Value) Value { return BinaryOp(x, token.Add, y) }
+func sub(x, y Value) Value { return BinaryOp(x, token.Sub, y) }
+func mul(x, y Value) Value { return BinaryOp(x, token.Mul, y) }
+func quo(x, y Value) Value { return BinaryOp(x, token.Quo, y) }
+
+// Shift returns the result of the shift expression x op s
+// with op == [token.Shl] or [token.Shr] (<< or >>). x must be
+// an [Int] or an [Unknown]. If x is [Unknown], the result is x.
+func Shift(x Value, op token.Kind, s uint, a mem.Allocator = context.allocator) Value {
+	context.allocator = a
+	switch x := x.(type) {
+	case *unknownVal:
+		return x
+
+	case *int64Val:
+		if s == 0 {
+			return x
+		}
+		switch op {
+		case token.Shl:
+			z := i64toi(x)
+			z.val.Lsh(&z.val, s)
+			return makeInt(&z.val)
+		case token.Shr:
+			return mkInt64(x.v >> s)
+		}
+
+	case *intVal:
+		if s == 0 {
+			return x
+		}
+		var z big.Int
+		switch op {
+		case token.Shl:
+			return makeInt(z.Lsh(&x.val, s))
+		case token.Shr:
+			return makeInt(z.Rsh(&x.val, s))
+		}
+	}
+
+	panic(strings.Concat(context.temp, "invalid shift ", x.String(context.temp), " ", op.String(context.temp), " ", strconv.Itoa(int(s), context.temp)))
+}
+
+func cmpZero(x int, op token.Kind) bool {
+	switch op {
+	case token.Eql:
+		return x == 0
+	case token.Neq:
+		return x != 0
+	case token.Lss:
+		return x < 0
+	case token.Leq:
+		return x <= 0
+	case token.Gtr:
+		return x > 0
+	case token.Geq:
+		return x >= 0
+	}
+	panic(strings.Concat(context.temp, "invalid comparison ", strconv.Itoa(x, context.temp), " ", op.String(context.temp), " 0"))
+}
+
+// Compare returns the result of the comparison x op y.
+// The comparison must be defined for the operands.
+// If one of the operands is [Unknown], the result is
+// false.
+func Compare(x_ Value, op token.Kind, y_ Value) bool {
+	x, y := match(x_, y_)
+
+	switch x := x.(type) {
+	case *unknownVal:
+		return false
+
+	case *boolVal:
+		y := y.(*boolVal)
+		switch op {
+		case token.Eql:
+			return x.b == y.b
+		case token.Neq:
+			return x.b != y.b
+		}
+
+	case *int64Val:
+		y := y.(*int64Val)
+		switch op {
+		case token.Eql:
+			return x.v == y.v
+		case token.Neq:
+			return x.v != y.v
+		case token.Lss:
+			return x.v < y.v
+		case token.Leq:
+			return x.v <= y.v
+		case token.Gtr:
+			return x.v > y.v
+		case token.Geq:
+			return x.v >= y.v
+		}
+
+	case *intVal:
+		return cmpZero(x.val.Cmp(&y.(*intVal).val), op)
+
+	case *ratVal:
+		return cmpZero(x.val.Cmp(&y.(*ratVal).val), op)
+
+	case *floatVal:
+		return cmpZero(x.val.cmp(&y.(*floatVal).val), op)
+
+	case *complexVal:
+		y := y.(*complexVal)
+		re := Compare(x.re, token.Eql, y.re)
+		im := Compare(x.im, token.Eql, y.im)
+		switch op {
+		case token.Eql:
+			return re && im
+		case token.Neq:
+			return !re || !im
+		}
+
+	case *stringVal:
+		xs := x.string()
+		ys := y.(*stringVal).string()
+		switch op {
+		case token.Eql:
+			return xs == ys
+		case token.Neq:
+			return xs != ys
+		case token.Lss:
+			return xs < ys
+		case token.Leq:
+			return xs <= ys
+		case token.Gtr:
+			return xs > ys
+		case token.Geq:
+			return xs >= ys
+		}
+	}
+
+	panic(strings.Concat(context.temp, "invalid comparison ", x_.String(context.temp), " ", op.String(context.temp), " ", y_.String(context.temp)))
+}

@@ -1,0 +1,138 @@
+// Ported to Varemara from internal/types/scope.go of the compiler (step 42.5).
+
+package types
+
+import (
+	"mem"
+	"sort"
+	"strings"
+	"vare/scanner"
+)
+
+// A Scope holds the objects declared in a part of the source, and points to
+// the scope around it. The scopes are: the universe, a package, a file
+// (its imports), a function, a block.
+type Scope struct {
+	parent   *Scope
+	children []*Scope
+	elems    map[string]Object
+	pos, end scanner.Pos // the extent of the scope; NoPos for the universe and for a package
+	comment  string      // what the scope is, for debugging
+	isFunc   bool        // the scope of a function: its parameters and its body
+}
+
+// NewScope returns an empty scope inside parent, which may be nil.
+// Allocates: the scope, and the list of the scopes in parent that it joins.
+func NewScope(parent *Scope, pos, end scanner.Pos, comment string, a mem.Allocator = context.allocator) *Scope {
+	s := ptr(a, Scope{parent: parent, pos: pos, end: end, comment: comment})
+	if parent != nil && parent != Universe {
+		parent.children = appendTo(parent.children, a, s)
+	}
+	return s
+}
+
+// Parent returns the scope around s, or nil for the universe.
+func (s *Scope) Parent() *Scope { return s.parent }
+
+// Len returns the number of objects declared in s.
+func (s *Scope) Len() int { return len(s.elems) }
+
+// Names returns the names declared in s, sorted.
+// Allocates: the list, in memory of a.
+func (s *Scope) Names(a mem.Allocator = context.allocator) []string {
+	names := make([]string, len(s.elems), a)
+	i := 0
+	for name := range s.elems {
+		names[i] = name
+		i++
+	}
+	sort.Strings(names)
+	return names
+}
+
+// NumChildren returns the number of scopes directly inside s.
+func (s *Scope) NumChildren() int { return len(s.children) }
+
+// Child returns the i'th scope directly inside s.
+func (s *Scope) Child(i int) *Scope { return s.children[i] }
+
+// Pos and End give the extent of the scope in the source.
+func (s *Scope) Pos() scanner.Pos { return s.pos }
+
+// End returns the position after the scope.
+func (s *Scope) End() scanner.Pos { return s.end }
+
+// Lookup returns the object that name stands for in s itself, or nil.
+func (s *Scope) Lookup(name string) Object { return s.elems[name] }
+
+// LookupParent looks for name in s and then in the scopes around it, and
+// returns the scope it was found in with the object, or nil and nil. When
+// pos is valid, an object of a function that is declared after pos is not
+// seen: a name can be used only after its declaration there.
+func (s *Scope) LookupParent(name string, pos scanner.Pos) (*Scope, Object) {
+	for ; s != nil; s = s.parent {
+		if obj := s.elems[name]; obj != nil && (!pos.IsValid() || obj.scopePos() <= pos) {
+			return s, obj
+		}
+	}
+	return nil, nil
+}
+
+// Insert declares obj in s. When s already has an object with that name,
+// Insert returns it and changes nothing; otherwise it returns nil.
+// Allocates: the table of the scope, at the first object, in memory of the allocator
+// of the context.
+func (s *Scope) Insert(obj Object) Object {
+	name := obj.Name()
+	if alt := s.elems[name]; alt != nil {
+		return alt
+	}
+	if s.elems == nil {
+		s.elems = make(map[string]Object, context.allocator)
+	}
+	s.elems[name] = obj
+	if obj.Parent() == nil {
+		obj.setParent(s)
+	}
+	return nil
+}
+
+// String describes the scope for debugging.
+func (s *Scope) String(a mem.Allocator = context.allocator) string {
+	return strings.Concat(a, s.comment, " scope")
+}
+
+// A Package is a checked package.
+type Package struct {
+	path     string
+	name     string
+	std      bool // a package of the standard library (Config.Std)
+	scope    *Scope
+	imports  []*Package   // the packages that its files import, each once, in the order of the first import
+	noStep   bool         // a file of it has //vare:nostep (SPEC §4.5)
+	branches bool         // a function of it calls branch (SPEC §8.3)
+	links    []CDirective // //vare:link (SPEC §14.2)
+	includes []CDirective // //vare:include (SPEC §14.5)
+	inits    []*Func      // its functions init, in the order of the source (SPEC §6)
+}
+
+// NewPackage returns a package with an empty scope.
+// Allocates: the package and its scope. The strings are kept, not copied.
+func NewPackage(path, name string, a mem.Allocator = context.allocator) *Package {
+	scope := NewScope(Universe, scanner.NoPos, scanner.NoPos, strings.Concat(a, "package ", name), a)
+	return ptr(a, Package{path: path, name: name, scope: scope})
+}
+
+// Path returns the import path of the package.
+func (p *Package) Path() string { return p.path }
+
+// Name returns the name of the package.
+func (p *Package) Name() string { return p.name }
+
+// NoStep reports whether the functions of the package are no steps of a
+// route (SPEC P30): a package of the standard library with //vare:nostep
+// above its package clause.
+func (p *Package) NoStep() bool { return p.noStep }
+
+// Scope returns the scope of the package, with its package-level objects.
+func (p *Package) Scope() *Scope { return p.scope }

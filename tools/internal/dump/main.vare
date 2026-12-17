@@ -8,6 +8,10 @@
 //	dump ast <file>      the syntax tree, as "varemara dev ast" writes it
 //	dump fmt <file>      the text that vare/printer writes for the file (step 42.3)
 //	dump fmt -sort <file>  the same after vare/printer.SortImports
+//	dump exprs <file>    one line for each expression of the file, "line:column", a tab and
+//	                     what vare/types.ExprString writes (step 42.5)
+//	dump universe        the predeclared names of vare/types with what they are, and the size
+//	                     and the alignment of each basic type (step 42.5)
 //
 // The diagnostics of the file go to the standard error output, sorted, and the
 // exit code is then 1, as for "varemara dev tokens" and "varemara dev ast" (for
@@ -27,6 +31,7 @@ import (
 	"vare/printer"
 	"vare/scanner"
 	"vare/token"
+	"vare/types"
 )
 
 // The exit codes are those of the compiler (cmd/varemara).
@@ -36,7 +41,7 @@ const (
 	exitError       = 2 // the program could not do what it was asked
 )
 
-const usage = "usage: dump tokens|ast|fmt [-sort] <file>"
+const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump universe"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -52,10 +57,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 3 && args[0] == "fmt" && args[1] == "-sort" {
 		return format(args[2], true, stdout, stderr)
 	}
-	if len(args) != 2 || args[0] != "tokens" && args[0] != "ast" && args[0] != "fmt" {
+	if len(args) == 1 && args[0] == "universe" {
+		return universe(stdout, stderr)
+	}
+	if len(args) != 2 || args[0] != "tokens" && args[0] != "ast" && args[0] != "fmt" && args[0] != "exprs" {
 		return stop(stderr, usage)
 	}
 	switch args[0] {
+	case "exprs":
+		return exprs(args[1], stdout, stderr)
 	case "ast":
 		return syntax(args[1], stdout, stderr)
 	case "fmt":
@@ -167,6 +177,64 @@ func format(name string, sort bool, stdout, stderr io.Writer) int {
 		printer.SortImports(file, tree)
 	}
 	if err := printer.Fprint(stdout, file, tree); err != nil {
+		return stop(stderr, "the text cannot be written")
+	}
+	return exitOK
+}
+
+// exprs writes one line for each expression of the file name, in the order that
+// ast.Inspect visits them: the line and the column, a tab, and ExprString of it.
+func exprs(name string, stdout, stderr io.Writer) int {
+	file, err := scanner.ReadFile(name)
+	if err != nil {
+		text, _ := err.String("file")
+		return stop(stderr, fmt.Sprintf("%s: %s", err.Message, text))
+	}
+	set := scanner.NewSet()
+	set.Add(file)
+	diags := scanner.NewDiagnostics()
+	tree := parser.ParseFile(file, diags)
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			return stop(stderr, "the diagnostics cannot be written")
+		}
+		return exitDiagnostics
+	}
+	var out strings.Builder
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if e, ok := n.(ast.Expr); ok {
+			out.WriteString(fmt.Sprintf("%d:%d\t%s\n", file.Line(e.Pos()), file.Column(e.Pos()), types.ExprString(e)))
+		}
+		return true
+	})
+	if _, err := io.WriteString(stdout, out.String()); err != nil {
+		return stop(stderr, "the text cannot be written")
+	}
+	return exitOK
+}
+
+// universe writes the names of the universe of vare/types and of the package
+// unsafe, sorted, each with what it is and its type, and then the size and the
+// alignment of each basic type.
+func universe(stdout, stderr io.Writer) int {
+	var out strings.Builder
+	for _, scope := range []*types.Scope{types.Universe, types.Unsafe.Scope()} {
+		out.WriteString(fmt.Sprintf("scope %d names\n", scope.Len()))
+		for _, name := range scope.Names() {
+			obj := scope.Lookup(name)
+			typ := ""
+			if obj.Type() != nil {
+				typ = types.TypeString(obj.Type(), nil)
+			}
+			out.WriteString(fmt.Sprintf("%s\t%s\t%s\n", name, obj.String(context.temp), typ))
+		}
+	}
+	for kind := types.Invalid; kind <= types.UnsafePointer; kind++ {
+		t := types.Typ[kind]
+		out.WriteString(fmt.Sprintf("%d\t%s\t%d\t%d\t%d\n", int(t.Kind()), t.Name(), int(t.Info()), types.Sizeof(t), types.Alignof(t)))
+	}
+	if _, err := io.WriteString(stdout, out.String()); err != nil {
 		return stop(stderr, "the text cannot be written")
 	}
 	return exitOK

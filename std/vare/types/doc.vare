@@ -1,0 +1,12 @@
+// Ported to Varemara from internal/types/doc.go of the compiler (step 42.5).
+
+// Package types resolves the names of a Varemara program and checks its
+// types. It implements the rules of SPEC §5 to §12.
+//
+// It is the port of the compiler's package internal/types, the checker, in
+// three parts (steps 42.5, 42.6 and 42.7): PORT.md has a table with a row for
+// every file of the Go package. Everything that a check makes, the objects, the
+// types, the scopes and the constants, is memory of the one allocator that the
+// caller gives (context.allocator, or the parameter a of the functions that take
+// one), and the caller frees it all at once: the allocator is an arena.
+package types

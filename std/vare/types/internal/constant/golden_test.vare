@@ -1,0 +1,214 @@
+package constant
+
+import (
+	"math"
+	"mem"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"vare/token"
+)
+
+// TestGolden compares the port with go/constant of Go. testdata/ops.txt is what Go
+// computes for the cases of internal/frontcompat.TestConstantGolden (which also checks
+// that the file is what Go computes now): the values of 39 literals and of 13 floats, their
+// accessors and conversions, every binary operation of each pair of them that is defined,
+// the comparisons, the unary operations and the shifts. Each line is made again here and
+// has to be the same.
+
+func operand(s string) Value {
+	kind, lit, _ := strings.Cut(s, ":")
+	switch kind {
+	case "I":
+		return MakeFromLiteral(lit, token.Int, 0)
+	case "F":
+		return MakeFromLiteral(lit, token.Float, 0)
+	case "M":
+		return MakeFromLiteral(lit, token.Imag, 0)
+	case "R":
+		return MakeFromLiteral(lit, token.Rune, 0)
+	case "S":
+		return MakeFromLiteral(lit, token.String, 0)
+	case "B":
+		return MakeBool(lit == "true")
+	}
+	return MakeUnknown()
+}
+
+func itoa(n int) string { return strconv.Itoa(n, context.temp) }
+
+func b2s(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+func describe(v Value) string {
+	return strings.Concat(context.temp, itoa(int(v.Kind())), " ", v.String(context.temp), " ", v.ExactString(context.temp))
+}
+
+func num(v Value) bool {
+	k := v.Kind()
+	return k == Int || k == Float || k == Complex
+}
+
+func accessors(v Value) string {
+	var b strings.Builder
+	defer b.Free()
+	cat := func(parts ...string) { b.WriteString(strings.Concat(context.temp, parts...)) }
+	if num(v) || v.Kind() == Unknown {
+		cat("sign ", itoa(Sign(v)))
+	}
+	switch v.Kind() {
+	case Int, Float, Unknown:
+		if v.Kind() != Float {
+			i, ok := Int64Val(v)
+			u, uok := Uint64Val(v)
+			cat(" i64 ", strconv.FormatInt(i, 10, context.temp), " ", b2s(ok), " u64 ", strconv.FormatUint(u, 10, context.temp), " ", b2s(uok), " bitlen ", itoa(BitLen(v)))
+		}
+		f, ok := Float64Val(v)
+		cat(" f64 ", strconv.FormatFloat(f, 'g', -1, 64, context.temp), " ", b2s(ok))
+		g, ok := Float32Val(v)
+		cat(" f32 ", strconv.FormatFloat(float64(g), 'g', -1, 32, context.temp), " ", b2s(ok))
+		cat(" num ", describe(Num(v)), " denom ", describe(Denom(v)))
+	}
+	if v.Kind() == String || v.Kind() == Unknown {
+		cat(" strlen ", strconv.FormatInt(StringLen(v), 10, context.temp), " str ", strconv.Quote(StringVal(v), context.temp))
+	}
+	if v.Kind() == Bool || v.Kind() == Unknown {
+		cat(" bool ", b2s(BoolVal(v)))
+	}
+	if v.Kind() != Bool && v.Kind() != String {
+		cat(" real ", describe(Real(v)), " imag ", describe(Imag(v)))
+		cat(" toint ", describe(ToInt(v)), " tofloat ", describe(ToFloat(v)), " tocomplex ", describe(ToComplex(v)))
+	}
+	return strings.Clone(b.String(), context.temp)
+}
+
+func binaryOp(name string) token.Kind {
+	switch name {
+	case "Add":
+		return token.Add
+	case "Sub":
+		return token.Sub
+	case "Mul":
+		return token.Mul
+	case "Quo":
+		return token.Quo
+	case "QuoAssign":
+		return token.QuoAssign
+	case "Rem":
+		return token.Rem
+	case "And":
+		return token.And
+	case "Or":
+		return token.Or
+	case "Xor":
+		return token.Xor
+	case "AndNot":
+		return token.AndNot
+	case "LAnd":
+		return token.LAnd
+	case "LOr":
+		return token.LOr
+	case "Eql":
+		return token.Eql
+	case "Neq":
+		return token.Neq
+	case "Lss":
+		return token.Lss
+	case "Leq":
+		return token.Leq
+	case "Gtr":
+		return token.Gtr
+	case "Geq":
+		return token.Geq
+	case "Not":
+		return token.Not
+	case "Shl":
+		return token.Shl
+	case "Shr":
+		return token.Shr
+	}
+	panic(strings.Concat(context.temp, "no operator ", name))
+}
+
+func TestGolden(t *testing.T) {
+	data, err := os.ReadFile("testdata/ops.txt", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	lines := strings.Split(strings.FromBytes(data, context.temp), "\n", context.temp)
+	backing := context.allocator
+	checked, failed := 0, 0
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		// Each case in an arena of its own, so that one case cannot make the next one slow.
+		a := mem.NewArena(256*mem.KB, backing)
+		context.allocator = a.Allocator()
+		f := strings.Split(line, "\t", context.temp)
+		got := ""
+		want := ""
+		switch f[0] {
+		case "V":
+			got = strings.Concat(context.temp, describe(operand(f[1])), "\t", accessors(operand(f[1])))
+			want = strings.Concat(context.temp, f[2], "\t", f[3])
+		case "F64":
+			x, err := strconv.ParseFloat(f[1], 64)
+			if err != nil {
+				t.Fatalf("%s is no float", f[1])
+			}
+			v := MakeFloat64(x)
+			got = strings.Concat(context.temp, describe(v), "\t", accessors(v))
+			want = strings.Concat(context.temp, f[2], "\t", f[3])
+		case "B":
+			got = describe(BinaryOp(operand(f[2]), binaryOp(f[1]), operand(f[3])))
+			want = f[4]
+		case "C":
+			got = b2s(Compare(operand(f[2]), binaryOp(f[1]), operand(f[3])))
+			want = f[4]
+		case "U":
+			prec, _ := strconv.Atoi(f[2])
+			got = describe(UnaryOp(unaryOp(f[1]), operand(f[3]), uint(prec)))
+			want = f[4]
+		case "S":
+			s, _ := strconv.Atoi(f[2])
+			got = describe(Shift(operand(f[3]), binaryOp(f[1]), uint(s)))
+			want = f[4]
+		default:
+			t.Fatalf("a line of kind %q", f[0])
+		}
+		checked++
+		if got != want {
+			failed++
+			if failed <= 10 {
+				t.Errorf("%s:\n got %s\nwant %s", line[:min(len(line), 120)], got[:min(len(got), 300)], want[:min(len(want), 300)])
+			}
+		}
+		a.Destroy()
+		context.allocator = backing
+	}
+	if failed > 0 {
+		t.Errorf("%d of %d cases differ from go/constant", failed, checked)
+	}
+	if checked < 10000 {
+		t.Errorf("only %d cases", checked)
+	}
+	_ = math.Pi
+}
+
+func unaryOp(name string) token.Kind {
+	switch name {
+	case "Add":
+		return token.Add
+	case "Sub":
+		return token.Sub
+	case "Xor":
+		return token.Xor
+	}
+	return token.Not
+}

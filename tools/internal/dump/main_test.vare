@@ -49,6 +49,8 @@ const want = `File
 
 // formatted is what "dump fmt" writes for source: the raw string has lost its
 // carriage return in the tree, as the dump shows.
+const wantExprs = "1:9\tp\n3:8\t\"fmt\"\n6:6\tF\n6:1\tfunc(a int) cant Bad\n6:8\ta\n6:10\tint\n6:20\tBad\n7:2\tfmt.Println(`a\nb`, a)\n7:2\tfmt.Println\n7:2\tfmt\n7:6\tPrintln\n7:14\t`a\nb`\n8:5\ta\n9:7\tBad\n9:11\t\"no\"\n9:17\ta\n9:20\ta\n"
+
 const formatted = "package p\n\nimport \"fmt\"\n\n// F says it.\nfunc F(a int) cant Bad {\n\tfmt.Println(`a\nb`, a)\n\tfail Bad(\"no\", a: a)\n}\n"
 
 // write puts text into a file of a directory of its own and returns its name.
@@ -99,7 +101,10 @@ func cases(t *testing.T, name, broken string) {
 		{"the text with the imports sorted", []string{"fmt", "-sort", name}, 0, formatted, ""},
 		{"the text of a file with mistakes", []string{"fmt", broken}, 1, "", "a.vare:2:8: expected type, found '{'\na.vare:4:1: missing ',' in parameter list\n"},
 		{"the text of a file that is not there", []string{"fmt", strings.Concat(context.temp, name, ".none")}, 2, "", "dump: "},
-		{"no file", []string{"ast"}, 2, "", "dump: usage: dump tokens|ast|fmt [-sort] <file>\n"},
+		{"the expressions of a file", []string{"exprs", name}, 0, wantExprs, ""},
+		{"the expressions of a file with mistakes", []string{"exprs", broken}, 1, "", "a.vare:2:8: expected type, found '{'\n"},
+		{"the expressions of a file that is not there", []string{"exprs", strings.Concat(context.temp, name, ".none")}, 2, "", "dump: "},
+		{"no file", []string{"ast"}, 2, "", "dump: usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump universe\n"},
 	}
 	for _, tt := range tests {
 		// The builders hold the allocator that they are made with: run puts an
@@ -126,5 +131,30 @@ func cases(t *testing.T, name, broken string) {
 		if track.Live() != 0 || track.DoubleFrees() != 0 || len(track.BadFrees()) != 0 {
 			t.Errorf("%s: %d blocks live, %d double frees, %d bad frees", tt.name, track.Live(), track.DoubleFrees(), len(track.BadFrees()))
 		}
+	}
+}
+
+// TestUniverse: "dump universe" writes the two scopes, sorted, and a line for each
+// basic type: the kind, the name, the properties, the size and the alignment.
+func TestUniverse(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	out, errOut := strings.NewBuilder(context.temp), strings.NewBuilder(context.temp)
+	if code := run([]string{"universe"}, &out, &errOut); code != 0 || errOut.Len() != 0 {
+		t.Fatalf("exit code %d, stderr %q", code, errOut.String())
+	}
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n", context.temp)
+	// 2 headings, 50 names of the universe, 10 of unsafe, 30 basic types.
+	if len(lines) != 2+50+10+30 {
+		t.Fatalf("%d lines", len(lines))
+	}
+	for i, want := range map[int]string{0: "scope 50 names", 1: "any\ttype any\tany", 51: "scope 10 names", 52: "Add\tbuiltin Add\tinvalid type", 62: "0\tinvalid type\t0\t0\t1", 63: "1\tbool\t1\t1\t1", 91: "29\tunsafe.Pointer\t0\t8\t8"} {
+		if lines[i] != want {
+			t.Errorf("line %d is %q, want %q", i, lines[i], want)
+		}
+	}
+	if code := run([]string{"universe", "x"}, &out, &errOut); code != 2 {
+		t.Errorf("universe with an argument: exit code %d", code)
 	}
 }

@@ -1,0 +1,664 @@
+// The floating-point number of the constants of vare/types.
+//
+// Go's go/constant keeps a Float constant that is too large for a fraction in a
+// *big.Float of 512 bits of mantissa. The library's math/big has no Float (step
+// 19.13 of the plan), so this file is the part of it that go/constant uses: a
+// number mant * 2**exp with a mantissa of at most prec bits, rounded to nearest
+// even as big.Float rounds, with the operations and the conversions that value.go
+// asks of a *big.Float. It is written for this package and is not a port of
+// Go's float.go.
+
+package constant
+
+import (
+	"mem"
+	"math"
+	"math/big"
+	"strconv"
+	"strings"
+)
+
+// Maximum supported mantissa precision.
+// The spec requires at least 256 bits; typical implementations use 512 bits.
+const prec = 512
+
+// The exponent range of a big.Float.
+const (
+	floatMaxExp = math.MaxInt32
+	floatMinExp = math.MinInt32
+)
+
+// The rounding modes of big.Float that go/constant uses.
+type roundingMode int
+
+const (
+	toNearestEven roundingMode = iota
+	toZero
+	awayFromZero
+)
+
+// A bigFloat is the number (-1)**neg * mant * 2**exp, or an infinity. The mantissa
+// is odd, or zero (and then exp is 0 and neg is false: there is no -0).
+type bigFloat struct {
+	neg  bool
+	inf  bool
+	mant big.Int
+	exp  int
+}
+
+// newFloat returns a new zero.
+func newFloat() *bigFloat { return new(bigFloat) }
+
+func (z *bigFloat) sign() int {
+	if z.inf || z.mant.Sign() != 0 {
+		if z.neg {
+			return -1
+		}
+		return 1
+	}
+	return 0
+}
+
+func (z *bigFloat) isInf() bool { return z.inf }
+
+// isInt reports whether z is an integer (an infinity is not).
+func (z *bigFloat) isInt() bool {
+	if z.inf {
+		return false
+	}
+	return z.mant.Sign() == 0 || z.exp >= 0
+}
+
+// set makes z a copy of x.
+func (z *bigFloat) set(x *bigFloat) *bigFloat {
+	z.neg, z.inf, z.exp = x.neg, x.inf, x.exp
+	z.mant.Set(&x.mant)
+	return z
+}
+
+// setInf makes z an infinity with the sign.
+func (z *bigFloat) setInf(neg bool) *bigFloat {
+	z.neg, z.inf, z.exp = neg, true, 0
+	z.mant.SetInt64(0)
+	return z
+}
+
+// setZero makes z zero.
+func (z *bigFloat) setZero() *bigFloat {
+	z.neg, z.inf, z.exp = false, false, 0
+	z.mant.SetInt64(0)
+	return z
+}
+
+// norm takes the trailing zero bits of the mantissa off, and checks the exponent.
+func (z *bigFloat) norm() *bigFloat {
+	if z.mant.Sign() == 0 {
+		return z.setZero()
+	}
+	if tz := z.mant.TrailingZeroBits(); tz > 0 {
+		z.mant.Rsh(&z.mant, tz)
+		z.exp += int(tz)
+	}
+	e := z.exp + z.mant.BitLen() // the value is in [2**(e-1), 2**e)
+	if e > floatMaxExp {
+		return z.setInf(z.neg)
+	}
+	if e < floatMinExp {
+		return z.setZero()
+	}
+	return z
+}
+
+// setMant makes z the number with the sign, the mantissa m (not negative) and the
+// exponent e, rounded to prec bits.
+func (z *bigFloat) setMant(neg bool, m *big.Int, e int) *bigFloat {
+	z.neg, z.inf, z.exp = neg, false, e
+	z.mant.Set(m)
+	return z.norm().round(prec, toNearestEven)
+}
+
+// round rounds the mantissa of z to p bits.
+func (z *bigFloat) round(p int, mode roundingMode) *bigFloat {
+	if z.inf || z.mant.Sign() == 0 {
+		return z
+	}
+	l := z.mant.BitLen()
+	if l <= p {
+		return z
+	}
+	s := uint(l - p)
+	var q, r, half big.Int
+	q.Rsh(&z.mant, s)
+	r.Lsh(&q, s)
+	r.Sub(&z.mant, &r) // the bits that are cut off
+	up := false
+	switch mode {
+	case toNearestEven:
+		half.SetInt64(1)
+		half.Lsh(&half, s-1)
+		c := r.Cmp(&half)
+		up = c > 0 || c == 0 && q.Bit(0) == 1
+	case awayFromZero:
+		up = r.Sign() != 0
+	}
+	if up {
+		var one big.Int
+		one.SetInt64(1)
+		q.Add(&q, &one)
+	}
+	z.mant.Set(&q)
+	z.exp += int(s)
+	return z.norm()
+}
+
+// roundTo sets the precision of z to p bits, as big.Float's SetPrec and Set do.
+func (z *bigFloat) roundTo(p int, mode roundingMode) *bigFloat { return z.round(p, mode) }
+
+func (z *bigFloat) setInt64(x int64) *bigFloat {
+	var m big.Int
+	neg := x < 0
+	if neg {
+		m.Neg(m.SetInt64(x))
+	} else {
+		m.SetInt64(x)
+	}
+	return z.setMant(neg, &m, 0)
+}
+
+func (z *bigFloat) setInt(x *big.Int) *bigFloat {
+	var m big.Int
+	m.Abs(x)
+	return z.setMant(x.Sign() < 0, &m, 0)
+}
+
+// setFloat64 makes z the number x, which is not infinite and no NaN.
+func (z *bigFloat) setFloat64(x float64) *bigFloat {
+	b := math.Float64bits(x)
+	neg := b>>63 != 0
+	e := int(b >> 52 & 0x7ff)
+	m := b & (1<<52 - 1)
+	if e == 0 {
+		e = 1
+	} else {
+		m |= 1 << 52
+	}
+	var mm big.Int
+	mm.SetUint64(m)
+	return z.setMant(neg, &mm, e-1075)
+}
+
+// setRat makes z the quotient of the fraction x, rounded.
+func (z *bigFloat) setRat(x *big.Rat) *bigFloat {
+	var num, den big.Int
+	num.Abs(x.Num())
+	den.Set(x.Denom())
+	return z.setQuo(x.Sign() < 0, &num, 0, &den, 0)
+}
+
+// setQuo makes z the quotient (num * 2**ne) / (den * 2**de), with the sign,
+// rounded to nearest even.
+func (z *bigFloat) setQuo(neg bool, num *big.Int, ne int, den *big.Int, de int) *bigFloat {
+	if num.Sign() == 0 {
+		return z.setZero()
+	}
+	// The quotient has at least prec+2 bits, and a remainder that is not zero is
+	// kept as one more bit below them (a "sticky" bit), which is enough to round.
+	shift := prec + 2 + den.BitLen() - num.BitLen()
+	var n, q, r big.Int
+	n.Set(num)
+	e := ne - de
+	if shift > 0 {
+		n.Lsh(&n, uint(shift))
+		e -= shift
+	}
+	q.QuoRem(&n, den, &r)
+	if r.Sign() != 0 {
+		q.Lsh(&q, 1)
+		var one big.Int
+		one.SetInt64(1)
+		q.Or(&q, &one)
+		e--
+	}
+	return z.setMant(neg, &q, e)
+}
+
+func (z *bigFloat) negate(x *bigFloat) *bigFloat {
+	z.set(x)
+	if z.inf || z.mant.Sign() != 0 {
+		z.neg = !z.neg
+	}
+	return z
+}
+
+// signed returns the mantissa of x aligned to the exponent e (not above that of
+// x) and with the sign of x.
+func (x *bigFloat) signed(e int) big.Int {
+	var m big.Int
+	m.Lsh(&x.mant, uint(x.exp-e))
+	if x.neg {
+		m.Neg(&m)
+	}
+	return m
+}
+
+func (z *bigFloat) add(x, y *bigFloat) *bigFloat {
+	if x.inf || y.inf {
+		neg := x.neg
+		if !x.inf {
+			neg = y.neg
+		}
+		return z.setInf(neg)
+	}
+	if x.mant.Sign() == 0 {
+		return z.set(y)
+	}
+	if y.mant.Sign() == 0 {
+		return z.set(x)
+	}
+	e := x.exp
+	if y.exp < e {
+		e = y.exp
+	}
+	a, b := x.signed(e), y.signed(e)
+	var s, abs big.Int
+	s.Add(&a, &b)
+	abs.Abs(&s)
+	return z.setMant(s.Sign() < 0, &abs, e)
+}
+
+func (z *bigFloat) sub(x, y *bigFloat) *bigFloat {
+	var t bigFloat
+	t.negate(y)
+	return z.add(x, &t)
+}
+
+func (z *bigFloat) mul(x, y *bigFloat) *bigFloat {
+	neg := x.neg != y.neg
+	if x.inf || y.inf {
+		return z.setInf(neg)
+	}
+	if x.mant.Sign() == 0 || y.mant.Sign() == 0 {
+		return z.setZero()
+	}
+	var m big.Int
+	m.Mul(&x.mant, &y.mant)
+	return z.setMant(neg, &m, x.exp+y.exp)
+}
+
+func (z *bigFloat) quo(x, y *bigFloat) *bigFloat {
+	neg := x.neg != y.neg
+	if x.inf || y.mant.Sign() == 0 && !y.inf {
+		return z.setInf(neg)
+	}
+	if y.inf || x.mant.Sign() == 0 {
+		return z.setZero()
+	}
+	return z.setQuo(neg, &x.mant, x.exp, &y.mant, y.exp)
+}
+
+// cmp returns -1, 0 or +1 as x is below, equal to or above y.
+func (x *bigFloat) cmp(y *bigFloat) int {
+	sx, sy := x.sign(), y.sign()
+	switch {
+	case sx < sy:
+		return -1
+	case sx > sy:
+		return 1
+	case sx == 0:
+		return 0
+	}
+	// Same sign, not zero.
+	var c int
+	switch {
+	case x.inf && y.inf:
+		c = 0
+	case x.inf:
+		c = 1
+	case y.inf:
+		c = -1
+	default:
+		ex, ey := x.exp+x.mant.BitLen(), y.exp+y.mant.BitLen()
+		switch {
+		case ex < ey:
+			c = -1
+		case ex > ey:
+			c = 1
+		default:
+			e := x.exp
+			if y.exp < e {
+				e = y.exp
+			}
+			var a, b big.Int
+			a.Lsh(&x.mant, uint(x.exp-e))
+			b.Lsh(&y.mant, uint(y.exp-e))
+			c = a.Cmp(&b)
+		}
+	}
+	if sx < 0 {
+		return -c
+	}
+	return c
+}
+
+// mantExp returns the exponent e with 0.5 <= |x|/2**e < 1 (0 for zero).
+func (x *bigFloat) mantExp() int {
+	if x.inf || x.mant.Sign() == 0 {
+		return 0
+	}
+	return x.exp + x.mant.BitLen()
+}
+
+// mantissa returns x / 2**mantExp(), which is 0.5 <= |m| < 1 as a float64.
+func (x *bigFloat) mantissa() float64 {
+	if x.inf || x.mant.Sign() == 0 {
+		return 0
+	}
+	var t bigFloat
+	t.set(x)
+	t.exp = -t.mant.BitLen()
+	f, _ := t.float64()
+	return f
+}
+
+// rounded rounds the mantissa of x to p bits, to nearest even, and returns it
+// and the number of bits that were taken off, and whether it is exact.
+func (x *bigFloat) rounded(p int) (q big.Int, shift int, exact bool) {
+	l := x.mant.BitLen()
+	if l <= p {
+		q.Set(&x.mant)
+		return q, 0, true
+	}
+	var t bigFloat
+	t.set(x)
+	t.round(p, toNearestEven)
+	// t has a mantissa of at most p bits and may have lost its trailing zeros.
+	q.Set(&t.mant)
+	shift = t.exp - x.exp
+	return q, shift, false
+}
+
+// toFloat returns x as a float with a mantissa of p bits whose smallest exponent
+// is emin and largest is emax (float64: 53, -1022, 1023; float32: 24, -126, 127)
+// as the value q * 2**e, and whether it is exact. inf says that it is too large.
+func (x *bigFloat) toFloat(p, emin, emax int) (q uint64, e int, exact, inf bool) {
+	l := x.mant.BitLen()
+	e2 := x.exp + l // |x| is in [2**(e2-1), 2**e2)
+	if e2-1 > emax {
+		return 0, 0, false, true
+	}
+	bits := p
+	if e2-1 < emin {
+		bits = p - (emin - (e2 - 1)) // a number below the normal ones has fewer bits
+	}
+	switch {
+	case bits < 0:
+		return 0, 0, false, false
+	case bits == 0:
+		// |x| is in [2**(emin-p), 2**(emin-p+1)): half of the smallest number or more.
+		if x.mant.BitLen() == 1 && x.mant.Bit(0) == 1 {
+			return 0, 0, false, false // exactly half: to even, which is 0
+		}
+		return 1, emin - p + 1, false, false
+	}
+	r, shift, ex := x.rounded(bits)
+	q = r.Uint64()
+	e = x.exp + shift
+	// rounded may have taken trailing zeros of r off too, which is no matter.
+	if e+bitLen64(q) > emax+1 {
+		return 0, 0, false, true
+	}
+	return q, e, ex, false
+}
+
+func bitLen64(x uint64) int {
+	n := 0
+	for ; x != 0; x >>= 1 {
+		n++
+	}
+	return n
+}
+
+// float64 returns the number nearest to x, and whether it is x.
+func (x *bigFloat) float64() (float64, bool) {
+	if x.inf {
+		if x.neg {
+			return math.Inf(-1), false
+		}
+		return math.Inf(1), false
+	}
+	if x.mant.Sign() == 0 {
+		return 0, true
+	}
+	q, e, exact, inf := x.toFloat(53, -1022, 1023)
+	var f float64
+	if inf {
+		f = math.Inf(1)
+	} else {
+		f = math.Ldexp(float64(q), e)
+	}
+	if x.neg {
+		f = -f
+	}
+	return f, exact && !inf
+}
+
+// float32 returns the number nearest to x, and whether it is x.
+func (x *bigFloat) float32() (float32, bool) {
+	if x.inf {
+		if x.neg {
+			return float32(math.Inf(-1)), false
+		}
+		return float32(math.Inf(1)), false
+	}
+	if x.mant.Sign() == 0 {
+		return 0, true
+	}
+	q, e, exact, inf := x.toFloat(24, -126, 127)
+	var f float64
+	if inf {
+		f = math.Inf(1)
+	} else {
+		f = math.Ldexp(float64(q), e)
+	}
+	if x.neg {
+		f = -f
+	}
+	return float32(f), exact && !inf
+}
+
+// toInt sets z to x truncated to an integer and says whether that is x.
+func (x *bigFloat) toInt(z *big.Int) bool {
+	if x.inf {
+		return false
+	}
+	if x.mant.Sign() == 0 {
+		z.SetInt64(0)
+		return true
+	}
+	exact := true
+	if x.exp >= 0 {
+		z.Lsh(&x.mant, uint(x.exp))
+	} else {
+		z.Rsh(&x.mant, uint(-x.exp))
+		exact = false // the mantissa is odd: a bit that is 1 was cut off
+	}
+	if x.neg {
+		z.Neg(z)
+	}
+	return exact
+}
+
+// toRat returns x as the fraction that it is, which is x.isInf() == false.
+func (x *bigFloat) toRat(z *big.Rat) *big.Rat {
+	var n, d big.Int
+	n.Set(&x.mant)
+	d.SetInt64(1)
+	if x.exp >= 0 {
+		n.Lsh(&n, uint(x.exp))
+	} else {
+		d.Lsh(&d, uint(-x.exp))
+	}
+	if x.neg {
+		n.Neg(&n)
+	}
+	return z.SetFrac(&n, &d)
+}
+
+// setString parses a floating-point literal of Go: decimal, with an exponent of 10,
+// or hexadecimal with the exponent of 2 that "p" gives, digits that may be
+// separated by underscores. It reports whether the text is one.
+func (z *bigFloat) setString(lit string) bool {
+	s := strings.ReplaceAll(lit, "_", "", context.temp)
+	neg := false
+	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
+		neg = s[0] == '-'
+		s = s[1:]
+	}
+	if len(s) == 0 {
+		return false
+	}
+	hex := len(s) > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')
+	if hex {
+		s = s[2:]
+	}
+	var digits strings.Builder
+	defer digits.Free()
+	frac := 0
+	seenDot, seenDigit := false, false
+	i := 0
+	for ; i < len(s); i++ {
+		c := s[i]
+		if c == '.' {
+			if seenDot {
+				return false
+			}
+			seenDot = true
+			continue
+		}
+		d := digitValue(c)
+		if d < 0 || !hex && d > 9 {
+			break
+		}
+		seenDigit = true
+		digits.WriteByte(c)
+		if seenDot {
+			frac++
+		}
+	}
+	if !seenDigit {
+		return false
+	}
+	exp := 0
+	if i < len(s) {
+		c := s[i]
+		if hex && (c == 'p' || c == 'P') || !hex && (c == 'e' || c == 'E') {
+			i++
+			eneg := false
+			if i < len(s) && (s[i] == '+' || s[i] == '-') {
+				eneg = s[i] == '-'
+				i++
+			}
+			if i >= len(s) {
+				return false
+			}
+			for ; i < len(s); i++ {
+				d := int(s[i]) - '0'
+				if d < 0 || d > 9 {
+					return false
+				}
+				if exp < 1<<40 {
+					exp = exp*10 + d
+				}
+			}
+			if eneg {
+				exp = -exp
+			}
+		} else {
+			return false
+		}
+	}
+	var m big.Int
+	base := 10
+	if hex {
+		base = 16
+	}
+	if _, ok := m.SetString(digits.String(), base); !ok {
+		return false
+	}
+	if m.Sign() == 0 {
+		z.setZero()
+		return true
+	}
+	if hex {
+		return z.setMant(neg, &m, exp-4*frac) != nil
+	}
+	e10 := exp - frac
+	// Too large or too small for the exponent range: infinity, or zero.
+	if lim := 1000000 + digits.Len(); e10 > lim {
+		z.setInf(neg)
+		return true
+	} else if e10 < -lim {
+		z.setZero()
+		return true
+	}
+	var ten, n, pow big.Int
+	ten.SetInt64(10)
+	if e10 < 0 {
+		n.SetInt64(int64(-e10))
+	} else {
+		n.SetInt64(int64(e10))
+	}
+	pow.Exp(&ten, &n, nil)
+	if e10 >= 0 {
+		m.Mul(&m, &pow)
+		z.setMant(neg, &m, 0)
+	} else {
+		z.setQuo(neg, &m, 0, &pow, 0)
+	}
+	return true
+}
+
+func digitValue(c byte) int {
+	switch {
+	case '0' <= c && c <= '9':
+		return int(c - '0')
+	case 'a' <= c && c <= 'f':
+		return int(c-'a') + 10
+	case 'A' <= c && c <= 'F':
+		return int(c-'A') + 10
+	}
+	return -1
+}
+
+// textP returns x in the format 'p' of big.Float, "0x.8p+1" for 1: the binary
+// fraction as hexadecimal digits without the trailing zeros, and the exponent of 2.
+func (x *bigFloat) textP(a mem.Allocator) string {
+	if x.inf {
+		if x.neg {
+			return strings.Clone("-Inf", a)
+		}
+		return strings.Clone("+Inf", a)
+	}
+	if x.mant.Sign() == 0 {
+		return strings.Clone("0", a)
+	}
+	l := x.mant.BitLen()
+	// The fraction 0.b1 b2 ... bl, padded with zeros to a multiple of 4 bits.
+	pad := (4 - l%4) % 4
+	var m big.Int
+	m.Lsh(&x.mant, uint(pad))
+	h := m.Text(16, context.temp)
+	h = strings.TrimRight(h, "0")
+	// Text(16) has no leading zeros, but the fraction starts at the first bit: the
+	// first hex digit holds l%4 bits (or 4), so it is the same digits.
+	sign := ""
+	if x.neg {
+		sign = "-"
+	}
+	e := x.exp + l
+	es := strconv.Itoa(e, context.temp)
+	if e >= 0 {
+		es = strings.Concat(context.temp, "+", es)
+	}
+	return strings.Concat(a, sign, "0x.", h, "p", es)
+}
