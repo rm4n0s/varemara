@@ -1,0 +1,63 @@
+// Written for Varemara (step 42.3): the one loop over bytes of the printer that
+// has a version with vectors (SPEC §17.4, PORT.md, docs/SIMD.md).
+
+package printer
+
+import (
+	"bytes"
+	"simd"
+	"strings"
+)
+
+// breakVectors is the size of a string from which breaks counts its line
+// breaks with the library's functions, which have vectors: below it the loop of
+// the port is shorter than four calls.
+const breakVectors = 256
+
+// breaks returns the number of line breaks ('\n' and '\f') in s and the index of
+// the last one, or -1 when there is none. It is the loop that Go's writeString
+// runs over every token, comment and literal that it writes. From 256 bytes on, and
+// with the vectors enabled, the breaks are counted and found by strings.Count and
+// strings.LastIndexByte, which have versions; a text with no break, the usual
+// literal and line comment, costs two passes over s.
+func breaks(s string) (n, last int) {
+	if len(s) < breakVectors || !simd.Enabled() {
+		return breaksGeneric(s)
+	}
+	n = strings.Count(s, "\n") + strings.Count(s, "\f")
+	if n == 0 {
+		return 0, -1
+	}
+	return n, max(strings.LastIndexByte(s, '\n'), strings.LastIndexByte(s, '\f'))
+}
+
+// breaksGeneric is the loop of the port: one pass over s.
+func breaksGeneric(s string) (n, last int) {
+	last = -1
+	for i := 0; i < len(s); i++ {
+		if ch := s[i]; ch == '\n' || ch == '\f' {
+			n++
+			last = i
+		}
+	}
+	return
+}
+
+// hasBreak reports whether data has a line break; it is what the trimmer asks of
+// each piece of text that it passes on when it counts the size of a node.
+func hasBreak(data []byte) bool {
+	if len(data) < breakVectors || !simd.Enabled() {
+		return hasBreakGeneric(data)
+	}
+	return bytes.IndexByte(data, '\n') >= 0 || bytes.IndexByte(data, '\f') >= 0
+}
+
+// hasBreakGeneric is the loop of the port.
+func hasBreakGeneric(data []byte) bool {
+	for _, b := range data {
+		if b == '\n' || b == '\f' {
+			return true
+		}
+	}
+	return false
+}

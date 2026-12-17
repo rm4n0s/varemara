@@ -5641,3 +5641,83 @@ The difference is real: a file between 2,000 and 100,000 levels deep is a diagno
 **What I chose.** `internal/frontcompat.TestDumpProgramTests` runs `varemara test tools/internal/dump` with the compiler that `internal/testutil` builds (native) and demands exit code 0. `varemara test` finds the library from `VAREMARA_STD` as step 42.1 made it do. The program's `run` takes the two writers as parameters, which a test needs to read what the program wrote.
 
 **If you choose otherwise.** Make `internal/e2e` walk `tools/` as it walks `std/` and run each package that has a test file in the eight variants: the sanitized variants would then run the program's tests too; the cost is another 60 s for one package.
+
+## 600. The reflow of documentation comments is left out (2026-12-17, step 42.3)
+
+**The question.** `gofmt` since Go 1.19 rewrites the documentation comment above a declaration: it makes lists of `-` and numbered items uniform, puts a blank `//` line around code blocks and headings, removes a trailing empty `//` line, and so on (`formatDocComment`, `go/doc/comment`). SPEC §25.1 says "the rules of Go's `gofmt`", and the step lists `go/printer`'s `comment.go`.
+
+**What I chose.** Not to port it. The comment is written as it was, trimmed at the end of each line and with the indentation of the code that it is above. The port of `go/doc/comment` (a parser and a printer of its own, about 3,000 lines and their tests) is a step of its own, and a comment that is left alone cannot lose text, which is the rule that matters here ("no comment is lost"). The one difference with `gofmt` on a file in the syntax that the two share is the text of such a comment; the test files that `gofmt` would reflow had the lines taken out (`PORT.md`, "Tests"). Number normalization, the sorting of imports and the empty statements are `gofmt`'s and are here.
+
+**If you choose otherwise.** Port `go/doc/comment` (`parse.go`, `print.go`, `text.go`, `list.go`, `mark.go`, `std.go`, `old.go` and the code of `comment.go` that calls it: `formatDocComment` and `isDirective`) as `vare/doccomment`, and call it from `intersperseComments` as Go does, for the comments that stand directly above a declaration (a comment group whose last line is on the line before the token and that starts in column 1). Directives (`//vare:`) would be kept at the end of the group, as Go keeps `//go:`.
+
+## 601. The comment at the end of the line of a field or a spec (2026-12-17, step 42.3)
+
+**The question.** Go's tree has `Field.Comment`, `ValueSpec.Comment`, `ImportSpec.Comment` and `TypeSpec.Comment`: the comment group that follows the node on its line. The printer uses them in three places: a struct or an interface of one field is written on one line only if the field has no such comment (`isOneLineFieldList`), the fields of a struct and the specs of a group of constants have a column for it (`extraTabs`), and `SortImports` does not remove an import that has one. The step says nothing is added to the tree, and the tree of `vare/ast` does not have these fields.
+
+**What I chose.** The printer finds the comment by position (`lineComment`): the first group of `File.Comments` that starts at or after the end of the node, on the line where the node ends, and before the next field or spec (or the closing brace or parenthesis). That is what Go's parser puts in the field, so the results are the same, and the tests compare with `gofmt` over Go's `testdata` (`alignment`, `comments`, `declarations`). The search is a binary search in the list of comments of the file. The comments of the nodes that are printed alone, for their size (`nodeSize`), are found the same way.
+
+**If you choose otherwise.** Add `Comment *CommentGroup` to `Field`, `ValueSpec`, `ImportSpec` and `TypeSpec` in `vare/ast` and in the parser (as `Doc` is), and the printer reads them: `fieldComment` and the `lineComment` calls of `genDecl` are the only places. The golden files of `testdata/parser` and `internal/ast`'s dump would change by a line for each such comment.
+
+## 602. Directives are comments for the printer (2026-12-17, step 42.3)
+
+**The question.** A `//vare:` directive is not in `File.Comments`: the parser keeps it in the `Directives` of the node that it stands above. The printer must write it directly above the declaration, after the comment of the declaration (or before it, as it was in the source), with no blank after `//`.
+
+**What I chose.** `withDirectives` makes a comment group of each directive found in the tree (`File`, `GenDecl`, `FuncDecl`, `ValueSpec`, `TypeSpec`) and merges them with `File.Comments` by position. The printer then writes them at their place like any other comment, so that a directive keeps its line, its text (not a byte of it changes: `//vare:export  x` keeps its two blanks) and its order with the comments around it. A declaration that has a directive has an empty line before it, as one with a documentation comment has: the printer breaks the line before the keyword of the declaration, which is below the directive. No directive is dropped (`TestEveryCommentIsWritten`, `internal/frontcompat.TestPrinter` counts the comments and the directives of every file).
+
+**If you choose otherwise.** Keep the directive out of the merge and print it from the node in `funcDecl` and `genDecl`; the comment of the declaration would have to be written first by hand.
+
+## 603. `SortImports` is a function of its own, and changes the tree (2026-12-17, step 42.3)
+
+**The question.** `gofmt` sorts the imports in the tree (`ast.SortImports`) before it prints; Go's `printer.Fprint` does not, and its `testdata` files have imports in any order. The step says the imports are sorted as `gofmt` sorts them, and `varemara fmt` (step 42.4) "parses, prints and compares".
+
+**What I chose.** `printer.SortImports(file, tree, a)` is the port of Go's function: it changes the tree in place (the order of the specs, their positions, the positions of the comments beside them, `File.Imports`), and `Fprint` does not call it. The command of step 42.4 calls `SortImports` and then `Fprint`; a test that wants the text of `Fprint` alone has it. Go's golden files are for `Fprint` alone and the ones that `gofmt` writes for `declarations` and `slow` need the sort, so `TestFiles` calls both, in the order of the command. Two things that Go does with the line table (`MergeLine`) are done another way: a duplicate that is dropped leaves a gap of lines that the printer does not see (it limits a gap to one empty line), and the closing parenthesis of the block is moved to the line after the last import unless a comment stands between them. The sort is stable where Go's is not (equal imports, one of which stays: they are the same text).
+
+**If you choose otherwise.** Make `Fprint` call `SortImports` itself: one call for the command, and a tree that `Fprint` changes. Or make the sort a method of the tree.
+
+## 604. What the printer changes in the tree (2026-12-17, step 42.3)
+
+**The question.** The step says that `dump ast` of a file and of its printed text are the same. Three of `gofmt`'s rules change the tree: an empty statement is dropped, the parentheses around the condition of an `if`, `for`, `switch` (and here `resume`) are taken off, and numbers are written in their one form (`0X1F` as `0x1F`, `1E3` as `1e3`, `0123i` as `123i`). Six files of the repository have them (`testdata/check/2.3-statements`, `testdata/errors/53.7-view`, `testdata/parser/expr-imaginary`, `testdata/parser/stmt-simple`, `testdata/parser/stmt-varemara` and `testdata/run/25.2-enabled/main`).
+
+**What I chose.** To keep the three rules: they are what a file that `gofmt` wrote looks like, none changes what a program does (`0123i` is `123i` as in Go, where the literal is read in decimal), and a file in the syntax that Go has comes out as `gofmt` writes it, which the tests check against `gofmt` itself. `internal/frontcompat.TestPrinter` compares the dumps after taking those three out of both (`normalizeDump`, with its own test); every other node must be the same, in the 2,580 files that parse.
+
+**If you choose otherwise.** Leave the parentheses and the empty statements as they are in `stmt` and `controlClause` (a few lines), and `normalizedNumber` out of `expr1`: then the dumps are the same without the normalization, and `varemara fmt` would not write a file as `gofmt` writes it.
+
+## 605. A printer that runs out of memory (2026-12-17, step 42.3)
+
+**The question.** The sweep of the failing allocator (SPEC §27.6) over `Fprint` found that an allocator that refuses the first request made `mem.NewArena` return nil, and the printer dereferenced it (a null pointer, exit code 139 natively, a runtime error with the sanitizer), where every other refusal is the panic `out of memory` (QUESTIONS 582).
+
+**What I chose.** `newArena` (the one place that makes an arena) panics with `out of memory` when the arena is nil. The sweep (`internal/e2e.TestFprintOutOfMemory`, the program `testdata/run/42.3-oom`) asks each of the 28 requests of `SortImports` and `Fprint` to fail, one process for each, natively and with gcc under the sanitizers, and demands the panic and the exit code 2 every time. Memory of the printer is all of an arena over `a`, so a refusal inside it is the library's panic (an arena asks `a` for a chunk), and the nodeSize arenas are 4 KB chunks over `a`, which is why there are 28 requests and not three.
+
+**If you choose otherwise.** Give `Fprint` a `cant OutOfMemory`: every function that calls the allocator would need it (QUESTIONS 582 gives the cost).
+
+## 606. SIMD of the printer (2026-12-17, step 42.3)
+
+**The question.** SPEC §17.4 and the owner's rule: every function of a ported package whose work is a loop over bytes or numbers is listed in `PORT.md` under "SIMD", and has a version if the version is measured faster (1.5 times from 64 bytes).
+
+**What I chose.** One function has a version, the count and the position of the line breaks of a string (`breaks`: `writeString` runs this loop for every token, comment and literal that it writes) and its sibling `hasBreak` (the trimmer, when it measures a node). They use the library's `strings.Count`, `strings.LastIndexByte` and `bytes.IndexByte`, which have vectors, from 256 bytes: at 64 bytes the first form was 0.42, 0.77 and 0.79 times as fast (two or four calls cost more than 64 iterations of the loop), so the version starts at 256 (`docs/SIMD.md`, "Where a version starts") and the benchmark has the rows 8, 64 (the loop on both sides), 256, 1024 and 65536. The other loops of the package are without a version with their reasons in `PORT.md`: the trimmer is a state machine over text that is short (a token), the indentation is a few tabs, and the comment lines are a few bytes of white space.
+
+**If you choose otherwise.** A vector version of the trimmer's state machine (the bytes that need a decision are the blank, the tab, the line breaks and the escape; the runs between them are the text of tokens), which the output of every file goes through once; at the sizes of a token it would not pay.
+
+## 607. The signature of `Fprint` and the name of its tag (2026-12-17, step 42.3)
+
+**The question.** The step names `printer.Fprint(w io.Writer, file *scanner.File, tree *ast.File) cant`: with which tag, and where the allocator goes.
+
+**What I chose.** `Fprint(w, file, tree, a = context.allocator) cant PrintWriteFailed` (the allocator is the last parameter, SPEC §17.1; the tag is the name of the thing that the function cannot do, with a constant message, as `ast.Dump`'s `DumpWriteFailed`). It is the only tag: the cause that `w` fails with is not kept (SPEC P6). `SortImports` takes the allocator too and fails with nothing.
+
+**If you choose otherwise.** Keep the cause as the metadata `cause` (a string), or let the error of `w` through (`cant` without a tag, which `Fprint` would pass on with `try`).
+
+## 608. How the syntax that only Varemara has is laid out (2026-12-17, step 42.3)
+
+**The question.** The step asks for rules for `cant` and `grows` with their tags, `fail`, `try`, `grow` with metadata, `resume`, `context`, a route literal, a default value, a directive and `[dynamic]T`, and says nothing of how.
+
+**What I chose.** The list is in SPEC §25.1, with the principle that each is written as the Go construct that it looks like: the tags of `cant` and `grows` on the line of the signature after a blank (`cant A, B grows C`); `fail`, `grow` and `try` as a call and as a unary operator (`fail Tag("m", k: v)` with the elements of the call laid out by the same code as the arguments of a call and the value of a `key: value` written as the value of a key of a composite literal is (`discarded: n - remain`, where the author of `std/bufio` wrote `n-remain`: the code that prints `key: value` is Go's and has one depth for the value), so that a list that goes over several lines keeps its lines and aligns the values of `key: value` in a column as a composite literal does); `resume place {` as the header of an `if` (no parentheses); `context.x` as a name; no blanks around `->`; a default value as `name T = x`; `[dynamic]T` without blanks. A signature never breaks before `cant` or `grows`.
+
+**If you choose otherwise.** A different layout is a change of `signature`, `tagCall` and the `case`s of `expr1` and `stmt` that name the node (`nodes.vare`), and of the three `varemara-*` pairs of `testdata`.
+
+## 609. What of Go's printer is not in the port (2026-12-17, step 42.3)
+
+**The question.** `go/printer` has a configuration (`Config` with `Mode`, `Tabwidth` and `Indent`), `CommentedNode`, the printing of a list of statements or declarations or a spec alone, the printing of an incomplete tree (`filteredMsg`), `//line` directives, `//go:build` lines and a debug mode.
+
+**What I chose.** None of them: the printer has the configuration of `gofmt` and prints a file. The tree of the parser is never incomplete, and Varemara has no `//line` directive and no build constraint in a comment. A tree that has syntax errors is printed with `BadExpr`, `BadStmt` and `BadDecl` for the places that the parser could not read, as Go's printer does, and the command of step 42.4 does not print such a tree (SPEC §25.1: the diagnostics and the exit code 2).
+
+**If you choose otherwise.** The configuration is two constants in `printer.vare` and `Fprint` (`tabwidth`, the flags of the tabwriter); a `Config` would carry them. `Fprint` of a node that is not a file is `printNode`, which already handles an expression, a statement, a declaration and a spec.

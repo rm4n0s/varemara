@@ -1,0 +1,303 @@
+// Ported to Varemara from Go 1.27.3, src/go/printer/printer_test.go (step 42.3).
+
+package printer
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"vare/ast"
+	"vare/parser"
+	"vare/scanner"
+	"vare/token"
+)
+
+// testdata is the directory of the pairs of files: name.input is a source and
+// name.golden is what the printer makes of it (after SortImports, as the command
+// that formats files does).
+const testdata = "testdata"
+
+// parse parses src. It fails the test when the source has a syntax error.
+func parse(t *testing.T, src string) (*scanner.File, *ast.File) {
+	set := scanner.NewSet()
+	file := set.Add(newFile(src))
+	diags := scanner.NewDiagnostics()
+	tree := parser.ParseFile(file, diags)
+	if diags.Len() > 0 {
+		var sb strings.Builder
+		_ = diags.Print(&sb, set)
+		t.Fatalf("syntax errors in %q:\n%s", src, sb.String())
+	}
+	return file, tree
+}
+
+// format returns the text that Fprint writes for src. Everything is memory of
+// the allocator of the context, which is an arena in every test.
+func format(t *testing.T, src string, sort bool) string {
+	file, tree := parse(t, src)
+	if sort {
+		SortImports(file, tree)
+	}
+	var out strings.Builder
+	if err := Fprint(&out, file, tree); err != nil {
+		t.Fatal(err.Route())
+	}
+	return out.String()
+}
+
+// newFile returns the file that holds src, in memory of the allocator of the
+// context.
+func newFile(src string) *scanner.File {
+	f := new(scanner.File)
+	*f = scanner.File{Name: "t.vare", Content: strings.Bytes(src)}
+	return f
+}
+
+// countComments returns the number of comments and directives that src has,
+// counted by the scanner.
+func countComments(src string) int {
+	set := scanner.NewSet()
+	file := set.Add(newFile(src))
+	diags := scanner.NewDiagnostics()
+	lex := scanner.New(file, diags)
+	n := 0
+	for {
+		_, kind, _ := lex.Next()
+		switch kind {
+		case token.EOF:
+			return n
+		case token.Comment, token.Directive:
+			n++
+		}
+	}
+}
+
+// diffAt returns a few lines around the first line in which a and b differ.
+func diffAt(a, b string) string {
+	as, bs := strings.Split(a, "\n"), strings.Split(b, "\n")
+	for i := 0; i < len(as) || i < len(bs); i++ {
+		if i >= len(as) || i >= len(bs) || as[i] != bs[i] {
+			var x, y string
+			if i < len(as) {
+				x = as[i]
+			}
+			if i < len(bs) {
+				y = bs[i]
+			}
+			return strings.Concat(context.allocator, "line ", itoa(i+1), ":\n  got:  ", x, "\n  want: ", y)
+		}
+	}
+	return "no difference"
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return strings.FromBytes(b[i:])
+}
+
+// TestFiles prints every .input file of testdata and compares the text with its
+// .golden file: Go's own files, those of its testdata that the language shares
+// (the golden files are what gofmt makes of them), and the files of this
+// repository for the syntax that only Varemara has. What it prints is printed
+// again, and must not change; the comments are counted before and after.
+func TestFiles(t *testing.T) {
+	outer := mem.NewArena(64 * mem.KB)
+	defer outer.Destroy()
+	context.allocator = outer.Allocator()
+	files, err := filepath.Glob(filepath.Join(testdata, "*.input"))
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if len(files) == 0 {
+		t.Fatal("no .input file")
+	}
+	for _, path := range files {
+		name := strings.TrimSuffix(filepath.Base(path), ".input")
+		t.Run(name, func(t *testing.T) {
+			arena := mem.NewArena(64 * mem.KB)
+			defer arena.Destroy()
+			context.allocator = arena.Allocator()
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err.Route())
+			}
+			want, err := os.ReadFile(strings.Concat(context.allocator, strings.TrimSuffix(path, ".input"), ".golden"))
+			if err != nil {
+				t.Fatal(err.Route())
+			}
+			got := format(t, strings.FromBytes(src), true)
+			if got != strings.FromBytes(want) {
+				t.Errorf("%s: the text differs from the golden file at %s", name, diffAt(got, strings.FromBytes(want)))
+			}
+			if again := format(t, got, true); again != got {
+				t.Errorf("%s: printing the text again changes it, at %s", name, diffAt(again, got))
+			}
+			if before, after := countComments(strings.FromBytes(src)), countComments(got); before != after {
+				t.Errorf("%s: %d comments before, %d after", name, before, after)
+			}
+		})
+	}
+}
+
+// inline are the rules of the printer, one of each: the source as somebody may
+// write it, and the text that Fprint makes of it.
+var inline = []struct{ name, in, want string }{
+	{"function", "package main\nfunc  main( ) {\nx:=1+2\n_ = x}\n", "package main\n\nfunc main() {\n\tx := 1 + 2\n\t_ = x\n}\n"},
+	{"blanks of operators by depth", "package p\nvar x = a+b*c\nvar y = a*b + c*d\nvar z = f(a+b, c*d)\nvar w = (a+b)*c-d\n",
+		"package p\n\nvar x = a + b*c\nvar y = a*b + c*d\nvar z = f(a+b, c*d)\nvar w = (a+b)*c - d\n"},
+	{"one tab for each level", "package p\nfunc f() {\nif a {\nif b {\nc()\n}\n}\n}\n",
+		"package p\n\nfunc f() {\n\tif a {\n\t\tif b {\n\t\t\tc()\n\t\t}\n\t}\n}\n"},
+	{"fields and comments in columns", "package p\ntype T struct {\na int // one\nlonger string // two\nx, y float64\n}\n",
+		"package p\n\ntype T struct {\n\ta      int    // one\n\tlonger string // two\n\tx, y   float64\n}\n"},
+	{"a comment after the struct is not the comment of its field", "package p\ntype T struct{ a int } // c\nvar x struct{ a int } // d\n",
+		"package p\n\ntype T struct{ a int } // c\nvar x struct{ a int }  // d\n"},
+	{"a comment of a field of one line", "package p\ntype T struct{ a int // c\n}\n", "package p\n\ntype T struct {\n\ta int // c\n}\n"},
+	{"constants in columns", "package p\nconst (\na = 1 // one\nbbb = 22 // two\n)\n",
+		"package p\n\nconst (\n\ta   = 1  // one\n\tbbb = 22 // two\n)\n"},
+	{"at most one blank line", "package p\nfunc f() {\na()\n\n\n\nb()\n}\n\n\n\nfunc g() {}\n",
+		"package p\n\nfunc f() {\n\ta()\n\n\tb()\n}\n\nfunc g() {}\n"},
+	{"a comment stays on its line", "package p\nfunc f() {\na() // after a\n// own line\nb()\n/* block */ c()\n}\n",
+		"package p\n\nfunc f() {\n\ta() // after a\n\t// own line\n\tb()\n\t/* block */ c()\n}\n"},
+	{"short function on one line", "package p\nfunc f() int { return 1 }\nfunc g() int {\nreturn 1 }\n", "package p\n\nfunc f() int { return 1 }\nfunc g() int {\n\treturn 1\n}\n"},
+	{"parentheses of a header", "package p\nfunc f() {\nif (a) {\n}\nfor (i < 3) {\n}\n}\n", "package p\n\nfunc f() {\n\tif a {\n\t}\n\tfor i < 3 {\n\t}\n}\n"},
+	{"numbers", "package p\nvar a = 0X1F + 0B1 + 0O7 + 1E3 + 0x1P-2 + 0123i\n", "package p\n\nvar a = 0x1F + 0b1 + 0o7 + 1e3 + 0x1p-2 + 123i\n"},
+	{"empty statements", "package p\nfunc f() {\n;\na();\n;\n}\n", "package p\n\nfunc f() {\n\n\ta()\n\n}\n"},
+	{"cant and grows after the results", "package p\nfunc f(a int)(int,error)cant  A,B grows  C{\nreturn 0,nil}\n", "package p\n\nfunc f(a int) (int, error) cant A, B grows C {\n\treturn 0, nil\n}\n"},
+	{"tags of a function type", "package p\ntype F func(a int)  string cant T grows U\n", "package p\n\ntype F func(a int) string cant T grows U\n"},
+	{"default value and variadic", "package p\nfunc f(a int=1,rest ...string){}\n", "package p\n\nfunc f(a int = 1, rest ...string) {}\n"},
+	{"dynamic array", "package p\nvar a [ dynamic ]int\nvar b = [dynamic]string{\"x\"}\n", "package p\n\nvar a [dynamic]int\nvar b = [dynamic]string{\"x\"}\n"},
+	{"try and fail", "package p\nfunc f() cant A {\nx:=try   g()\nfail   A( \"m\",k:x )\n}\n", "package p\n\nfunc f() cant A {\n\tx := try g()\n\tfail A(\"m\", k: x)\n}\n"},
+	{"grow and resume", "package p\nfunc f() grows A {\ngrow   A( k:1 )\nresume   p   {\ng()\n}\n}\n", "package p\n\nfunc f() grows A {\n\tgrow A(k: 1)\n\tresume p {\n\t\tg()\n\t}\n}\n"},
+	{"context and routes", "package p\nfunc f() {\ncontext.allocator=a\nr:=f -> g.Tag\n}\n", "package p\n\nfunc f() {\n\tcontext.allocator = a\n\tr := f->g.Tag\n}\n"},
+	{"directive stays above", "package p\n//vare:export x\nfunc f() {}\n", "package p\n\n//vare:export x\nfunc f() {}\n"},
+	{"directive and comment above", "package p\nfunc g() {}\n// F is.\n//vare:export x\nfunc f() {}\n", "package p\n\nfunc g() {}\n\n// F is.\n//vare:export x\nfunc f() {}\n"},
+}
+
+func TestInline(t *testing.T) {
+	for _, tt := range inline {
+		t.Run(tt.name, func(t *testing.T) {
+			arena := mem.NewArena(64 * mem.KB)
+			defer arena.Destroy()
+			context.allocator = arena.Allocator()
+			got := format(t, tt.in, false)
+			if got != tt.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
+			}
+			if again := format(t, got, false); again != got {
+				t.Errorf("printing it again changes it:\n%s", again)
+			}
+		})
+	}
+}
+
+// sorted are blocks of imports as they are written, and as gofmt sorts them.
+var sorted = []struct{ name, in, want string }{
+	{"sorted already", "package p\nimport (\n\t\"a\"\n\t\"b\"\n)\n", "package p\n\nimport (\n\t\"a\"\n\t\"b\"\n)\n"},
+	{"unsorted", "package p\nimport (\n\t\"b\"\n\t\"a\"\n\t\"c\"\n)\n", "package p\n\nimport (\n\t\"a\"\n\t\"b\"\n\t\"c\"\n)\n"},
+	{"runs are sorted apart", "package p\nimport (\n\t\"d\"\n\t\"c\"\n\n\t\"b\"\n\t\"a\"\n)\n", "package p\n\nimport (\n\t\"c\"\n\t\"d\"\n\n\t\"a\"\n\t\"b\"\n)\n"},
+	{"names do not count", "package p\nimport (\n\tz \"a\"\n\t\"b\"\n\t_ \"c\"\n)\n", "package p\n\nimport (\n\tz \"a\"\n\t\"b\"\n\t_ \"c\"\n)\n"},
+	{"duplicates are one", "package p\nimport (\n\t\"a\"\n\t\"b\"\n\t\"a\"\n)\n", "package p\n\nimport (\n\t\"a\"\n\t\"b\"\n)\n"},
+	{"the same path with other names stays", "package p\nimport (\n\t\"a\"\n\tx \"a\"\n\t\"a\"\n)\n", "package p\n\nimport (\n\t\"a\"\n\tx \"a\"\n)\n"},
+	{"a comment goes with its import", "package p\nimport (\n\t\"b\" // for b\n\t// about a\n\t\"a\"\n)\n", "package p\n\nimport (\n\t\"b\" // for b\n\t// about a\n\t\"a\"\n)\n"},
+	{"a comment line ends a run", "package p\nimport (\n\t\"c\" // for c\n\t\"b\"\n\t// about a\n\t\"a\"\n)\n", "package p\n\nimport (\n\t\"b\"\n\t\"c\" // for c\n\t// about a\n\t\"a\"\n)\n"},
+	{"a duplicate without a comment is dropped", "package p\nimport (\n\t\"a\" // one\n\t\"a\"\n)\n", "package p\n\nimport (\n\t\"a\" // one\n)\n"},
+	{"one import is left", "package p\nimport \"b\"\nimport \"a\"\n", "package p\n\nimport \"b\"\nimport \"a\"\n"},
+	{"the quotes of a path", "package p\nimport `a`\n", "package p\n\nimport \"a\"\n"},
+}
+
+func TestSortImports(t *testing.T) {
+	for _, tt := range sorted {
+		t.Run(tt.name, func(t *testing.T) {
+			arena := mem.NewArena(64 * mem.KB)
+			defer arena.Destroy()
+			context.allocator = arena.Allocator()
+			got := format(t, tt.in, true)
+			if got != tt.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
+			}
+			if again := format(t, got, true); again != got {
+				t.Errorf("sorting it again changes it:\n%s", again)
+			}
+		})
+	}
+}
+
+// TestNoCommentIsMissingFromTheTree: every comment of a source is in the tree
+// (File.Comments), and every directive is a directive of the node that it
+// stands above, so that Fprint can write them all (SPEC §25.1).
+func TestNoCommentIsMissingFromTheTree(t *testing.T) {
+	outer := mem.NewArena(64 * mem.KB)
+	defer outer.Destroy()
+	context.allocator = outer.Allocator()
+	files, err := filepath.Glob(filepath.Join(testdata, "*.input"))
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	for _, path := range files {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		_, tree := parse(t, strings.FromBytes(src))
+		inTree := directivesOf(tree)
+		for _, g := range tree.Comments {
+			inTree += len(g.List)
+		}
+		if want := countComments(strings.FromBytes(src)); inTree != want {
+			t.Errorf("%s: %d comments and directives in the source, %d in the tree", path, want, inTree)
+		}
+	}
+}
+
+// directivesOf returns the number of directives in the nodes of tree.
+func directivesOf(tree *ast.File) int {
+	n := 0
+	ast.Inspect(tree, func(x ast.Node) bool {
+		switch x := x.(type) {
+		case *ast.File:
+			n += len(x.Directives)
+		case *ast.GenDecl:
+			n += len(x.Directives)
+		case *ast.FuncDecl:
+			n += len(x.Directives)
+		case *ast.ValueSpec:
+			n += len(x.Directives)
+		case *ast.TypeSpec:
+			n += len(x.Directives)
+		}
+		return true
+	})
+	return n
+}
+
+// failingWriter is a writer that cannot write.
+type failingWriter struct{}
+
+func (failingWriter) Write(p []byte) int cant WriteFailed {
+	fail WriteFailed("write failed")
+}
+
+func TestFprintWriteFailed(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	file, tree := parse(t, "package p\nfunc f() {}\n")
+	err := Fprint(failingWriter{}, file, tree)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if !err.HasRoute(Fprint.PrintWriteFailed) {
+		t.Errorf("route %s", err.Route())
+	}
+}

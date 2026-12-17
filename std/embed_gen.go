@@ -187,6 +187,7 @@ import "embed"
 //go:embed unsafe/unsafe.vare
 //go:embed vare/ast/ast.vare vare/ast/clone.vare vare/ast/doc.vare vare/ast/dump.vare vare/ast/walk.vare
 //go:embed vare/parser/decl.vare vare/parser/doc.vare vare/parser/expr.vare vare/parser/memory.vare vare/parser/parser.vare vare/parser/stmt.vare vare/parser/type.vare
+//go:embed vare/printer/comments.vare vare/printer/imports.vare vare/printer/nodes.vare vare/printer/printer.vare vare/printer/simd.vare
 //go:embed vare/scanner/diag.vare vare/scanner/doc.vare vare/scanner/file.vare vare/scanner/lexer.vare vare/scanner/pos.vare
 //go:embed vare/token/token.vare
 var FS embed.FS

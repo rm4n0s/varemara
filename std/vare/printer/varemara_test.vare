@@ -1,0 +1,198 @@
+// Tests of this port: what Go's tests do not reach, and what is different here:
+// the memory of the printer, and that the tree is read and not changed.
+
+package printer
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"vare/ast"
+	"vare/parser"
+	"vare/scanner"
+)
+
+// manyKinds is a file with most things that the printer writes: comments of
+// both kinds, directives, imports to sort, columns, a function that fits on a
+// line, one that does not, tags, metadata and routes.
+const manyKinds = "// Package doc.\n//vare:nostep\npackage p\n\nimport (\n\t\"os\"\n\t\"fmt\" // fmt\n\tm \"math\"\n)\n\n" +
+	"//vare:packed\ntype Pair[K comparable, V any] struct {\n\tk K // key\n\tvv V `tag`\n\tfmt.Stringer\n\titems [dynamic]int\n}\n\n" +
+	"const (\n\ta = iota // one\n\tbbb // two\n)\n\n" +
+	"var raw = `one\ntwo\n`\n\n" +
+	"type I interface {\n\tM(a int) int cant NotFound\n\tN()\n}\n\n" +
+	"// F does it.\nfunc F[T any](xs []T, n int=3, rest ...T) (T, error) cant NotFound, Broken grows Hurt {\n" +
+	"\tm := map[string][]int{\"a\": {1, 2}, \"b\": nil}\n" +
+	"\tfor i, x := range xs {\n\t\tswitch v := any(x).(type) {\n\t\tcase int, string:\n\t\t\tprintln(v)\n\t\tdefault:\n\t\t\tcontinue\n\t\t}\n" +
+	"\t\tif (i > n) && try ok(x) {\n\t\t\tfail NotFound(\"no such thing\", n: i)\n\t\t} else if i == 0 {\n\t\t\tgrow Hurt(by: 2)\n\t\t}\n\t}\n" +
+	"\tg := func(a ...int) int { return len(a) }\n\tdefer free(m)\n\tresume here { g(1) }\n\tx := f2->f1.Tag\n\tvar z [4]byte = [...]byte{1, 2, 3, 4}\n\t/* block\n\t   comment */\n\treturn xs[0], nil\n}\n"
+
+// freed checks what the counting allocator ended with.
+func freed(t *testing.T, track *mem.Tracking, what string) {
+	if track.Live() != 0 || track.DoubleFrees() != 0 || len(track.BadFrees()) != 0 {
+		t.Errorf("%s: %d blocks live, %d double frees, %d bad frees", what, track.Live(), track.DoubleFrees(), len(track.BadFrees()))
+	}
+}
+
+// load parses src in memory of a, which holds the source, the set, the
+// diagnostics and the tree until it is destroyed.
+func load(t *testing.T, src string, a mem.Allocator) (*scanner.File, *ast.File) {
+	set := scanner.NewSet(a)
+	f := new(scanner.File, a)
+	*f = scanner.File{Name: "p.vare", Content: strings.Bytes(src, a)}
+	file := set.Add(f)
+	diags := scanner.NewDiagnostics(a)
+	tree := parser.ParseFile(file, diags, a)
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics: %s", diags.Len(), diags.List()[0].Msg)
+	}
+	return file, tree
+}
+
+// sink is a writer that keeps what it is given, in memory of its own allocator.
+type sink struct {
+	buf [dynamic]byte
+}
+
+func (s *sink) Write(p []byte) int {
+	s.buf = append(s.buf, p...)
+	return len(p)
+}
+
+// TestFprintGivesEverythingBack: Fprint and SortImports take their memory from
+// the allocator that they are given, and give all of it back before they return:
+// with a tracking allocator as that allocator, no block lives afterwards, none
+// is freed twice and none is freed that was not allocated. The text is the same
+// as with the allocator of the context.
+func TestFprintGivesEverythingBack(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	file, tree := load(t, manyKinds, arena.Allocator())
+
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	counting := mem.NewFailing(-1, track)
+	var s sink
+	s.buf = make([dynamic]byte, 0, 4096, mem.Heap())
+	defer free(s.buf)
+	SortImports(file, tree, counting.Allocator())
+	freed(t, track, "after SortImports")
+	if err := Fprint(&s, file, tree, counting.Allocator()); err != nil {
+		t.Fatal(err.Route())
+	}
+	freed(t, track, "after Fprint")
+	if len(s.buf) == 0 || counting.Allocations() == 0 {
+		t.Errorf("%d bytes written, %d requests", len(s.buf), counting.Allocations())
+	}
+	text := strings.FromBytes(s.buf[:])
+	defer strings.Free(text)
+	for _, want := range []string{"//vare:packed\ntype Pair", "\"fmt\" // fmt\n", "cant NotFound, Broken grows Hurt {", "f2->f1.Tag", "[dynamic]int"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%q is not in the text:\n%s", want, text)
+		}
+	}
+}
+
+// TestEveryBlockIsOfTheAllocator: Fprint takes every block from the allocator
+// that it is given and from no other: the allocator of the context sees no
+// request.
+func TestEveryBlockIsOfTheAllocator(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	file, tree := load(t, manyKinds, arena.Allocator())
+
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	seen := mem.NewFailing(-1, track)
+	context.allocator = seen.Allocator()
+	var s sink
+	s.buf = make([dynamic]byte, 0, 4096, mem.Heap())
+	defer free(s.buf)
+	SortImports(file, tree, track)
+	if err := Fprint(&s, file, tree, track); err != nil {
+		t.Fatal(err.Route())
+	}
+	if seen.Allocations() != 0 {
+		t.Errorf("the allocator of the context was asked %d times", seen.Allocations())
+	}
+}
+
+// TestFprintLeavesTheTreeAlone: Fprint reads the tree and writes it as it is:
+// the dump of the tree is the same before and after, and the text is the same
+// when it is printed again.
+func TestFprintLeavesTheTreeAlone(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	file, tree := load(t, manyKinds, arena.Allocator())
+	var before, after, one, two strings.Builder
+	if err := ast.DumpPositions(&before, tree, nil); err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := Fprint(&one, file, tree); err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := ast.DumpPositions(&after, tree, nil); err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := Fprint(&two, file, tree); err != nil {
+		t.Fatal(err.Route())
+	}
+	if before.String() != after.String() {
+		t.Errorf("the tree changed:\n%s", diffAt(after.String(), before.String()))
+	}
+	if one.String() != two.String() {
+		t.Errorf("the text changed:\n%s", diffAt(two.String(), one.String()))
+	}
+}
+
+// TestEveryCommentIsWritten: the text has every comment and every directive of
+// the source, each once.
+func TestEveryCommentIsWritten(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	got := format(t, manyKinds, true)
+	if before, after := countComments(manyKinds), countComments(got); before != after || before != 9 {
+		t.Errorf("%d comments and directives before, %d after, want 9", before, after)
+	}
+	for _, want := range []string{"// Package doc.", "//vare:nostep", "//vare:packed", "// F does it.", "// key", "// one", "// two", "// fmt", "/* block"} {
+		if strings.Count(got, want) != 1 {
+			t.Errorf("%q is %d times in the text:\n%s", want, strings.Count(got, want), got)
+		}
+	}
+}
+
+// TestBreaksAreTheLoop: the version of breaks and of hasBreak with vectors gives
+// what the loop of the port gives, for strings of every length around the size
+// where it starts and longer, with a line break or a form feed at each
+// position and with none (SPEC §17.4).
+func TestBreaksAreTheLoop(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	for _, n := range [...]int{0, 1, 63, 64, 65, 255, 256, 257, 300, 1000, 4097} {
+		base := strings.Repeat("a", n)
+		check := func(s string, what string) {
+			gn, gl := breaks(s)
+			wn, wl := breaksGeneric(s)
+			if gn != wn || gl != wl {
+				t.Errorf("%d bytes, %s: breaks gives %d and %d, the loop %d and %d", n, what, gn, gl, wn, wl)
+			}
+			if got, want := hasBreak(strings.Bytes(s)), hasBreakGeneric(strings.Bytes(s)); got != want {
+				t.Errorf("%d bytes, %s: hasBreak gives %v, the loop %v", n, what, got, want)
+			}
+		}
+		check(base, "no break")
+		for _, at := range []int{0, n / 2, n - 1} {
+			if at < 0 || at >= n {
+				continue
+			}
+			for _, ch := range []string{"\n", "\f"} {
+				check(strings.Concat(context.allocator, base[:at], ch, base[at+1:]), "a break")
+			}
+			if at+1 < n-1 {
+				check(strings.Concat(context.allocator, base[:at], "\n", base[at+1:n-1], "\f"), "two breaks")
+			}
+		}
+	}
+}

@@ -2498,6 +2498,20 @@ The parser is a loop over tokens, which `vare/scanner` makes with the vectors of
 
 A first form of the function called `writeIndentGeneric` below 64 bytes instead of having the loop in its own body, and the row of 8 bytes was 0.84, 0.70 and 1.25 (the call, and the load at 25 to 29); the loop was put into the body and the row is the one above. Every other function of the two packages is without a version, with its reason in the `PORT.md` of the package and in the list below.
 
+## `vare/printer` (step 42.3)
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 5 runs of 200ms each. The load average was 4.32 3.91 6.57 at the start and 6.50 4.61 6.31 at the end. (The machine was shared with other sessions; the least of five runs keeps most of it out, and the rows from 256 bytes are 2.1 times as fast and more.)
+
+The printer is a loop over nodes, which it writes token by token through one function, and a state machine over the text that it made. It has one loop over bytes that runs for everything that it writes, and that has a version: `writeString` asks, for every token, comment and literal, how many line breaks the text has and where the last one is (`breaks`), and the trimmer asks the same of the text that it passes on when `nodeSize` measures a node (`hasBreak`). Go writes it as one loop; the port keeps it (`breaksGeneric`), which a build with `-no-simd` and a string of fewer than 256 bytes run, and `breaks` counts the breaks with `strings.Count` and finds the last with `strings.LastIndexByte` from 256 bytes on, and `hasBreak` asks `bytes.IndexByte` twice. The size is the bytes of the string, which is the text of a comment or a literal with a line break after each 100 bytes. A first form began at 64 bytes and was 0.42, 0.77 and 0.79 times as fast there (two or four calls cost more than 64 iterations of the loop), so it starts at 256 (the row of "Where a version starts"); the rows of 8 and 64 bytes are the loop on both sides and show the cost of the test that decides (0.72 to 0.98).
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `vare/printer.Breaks` | 8 | 6.764 | 8.913 | 0.76 | 5.537 | 7.682 | 0.72 | 32.72 | 37.93 | 0.86 |
+| `vare/printer.Breaks` | 64 | 41.21 | 43.35 | 0.95 | 35.66 | 37.80 | 0.94 | 221.6 | 227.1 | 0.98 |
+| `vare/printer.Breaks` | 256 | 165.2 | 38.89 | 4.25 | 144.5 | 31.12 | 4.64 | 892.9 | 415.9 | 2.15 |
+| `vare/printer.Breaks` | 1024 | 637.1 | 55.60 | 11.46 | 557.7 | 50.41 | 11.06 | 3528 | 837.7 | 4.21 |
+| `vare/printer.Breaks` | 65536 | 40321 | 1834 | 21.99 | 35265 | 1852 | 19.04 | 224361 | 36722 | 6.11 |
+
 ## Kept rows below 1.0 (milestone 41)
 
 The owner's rule (SPEC §17.4) is that a version that is not faster than the ported loop is deleted. `TestSIMDKeptRowsAreFaster` of `docs/simd_test.go` reads the tables of the steps of M41 above (not the ones of the versions that were deleted) and fails for a row of 64 bytes or more, or of a kind of data, that has a ratio below 1.0 with any of gcc, clang and the native backend, unless this section says why it stays. A line that names a row that is not below 1.0 any more fails too, so that the list cannot grow stale. The older steps (25 and before) are not read: their rows below 1.0 are the ones of `docs/QUESTIONS.md` 223.
@@ -2518,6 +2532,7 @@ A row below this size runs Go's loop on both sides and measures the call and the
 | `image/png.FilterAverage` | none |
 | `image/png.FilterAverage3` | none |
 | `vare/scanner.LineStarts` | 512 |
+| `vare/printer.Breaks` | 256 |
 
 ### Rows below 1.0 that stay
 
@@ -3014,6 +3029,11 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - Version (step 42.2, "`vare/ast` and `vare/parser` (step 42.2)"): `writeIndent`, from 64 bytes of indentation, against `writeIndentGeneric`, the loop of the port; `Dump` and `DumpPositions` write the indentation of each line with it.
 - None: `writeInt` (the digits of a line and a column, up to six), `writeFirstLine` (one `strings.IndexByte`, which has a version), `write` and `writeStep` (a few strings, a copy for each), `describe` (a `switch`), `children`, `addIdents`, `addExprs`, `addStmts` and `addDirectives` (a loop over a list of pointers that appends each: nothing to compute on the elements, and a list has a few), `Walk` and `Inspect` (a recursion), `Clone`, `cloneNode` and `cloneSlice` (the copy of a list of pointers is a call for each element, which allocates), `FieldList.NumFields` (a sum over the length of lists of names, behind pointers), `Pos`, `End` and `(*File).End` (single reads).
+
+### `vare/printer`
+
+- Versions (step 42.3, "`vare/printer` (step 42.3)"): `breaks` against `breaksGeneric`, from 256 bytes (`writeString` asks it for every token, comment and literal that it writes, and has no loop of its own now), and `hasBreak` against `hasBreakGeneric`, from 256 bytes, which asks `bytes.IndexByte` twice and has the same shape (it has no pair of its own: the question that it asks is the first half of the one that `breaks` answers).
+- None: `writeIndent` (the tabs of a line: a line has a few levels, and the loop appends one byte for each), `writeByte` (one byte repeated at most twice), `isBlank`, `commonPrefix`, `trimRight` and `stripCommonPrefix` (the lines of a `/*` comment, a few bytes of white space at the start of each), `identListSize` (the runes of the names of one field, 30 at most), `Write` (the state machine of the trimmer, which decides for each byte where it is and passes runs on; the runs are the text of tokens, which is short), `exprList`, `parameters`, `fieldList` and `stmtList` (loops over the nodes of a list, each printed by a call), `keepTypeColumn` and `walkBinary` (loops over specs and over the operands of an expression), `lineComment`, `withDirectives`, `appendAll` and `commentBetween` (a binary search or a loop over comment groups), `SortImports` and `lineStarts` (the imports of a file, a few dozen, and one pass over the bytes of the file for the table of its lines, once, for a file that has a block of imports to sort: the table of `scanner.File` has vectors but is not exported), `normalizedNumber` (the text of one literal), `log2ish` and `exp2ish` (one number).
 
 ### `vare/parser`
 

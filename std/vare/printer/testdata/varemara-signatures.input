@@ -1,0 +1,86 @@
+// Signatures: results, cant, grows, parameters with default values.
+package p
+
+func  f( a   int,b string )  (int,error)  cant    NotFound,Broken   grows   Seen {
+return 0, nil
+}
+
+func g() cant {
+}
+
+func h(x int) int cant
+func k() grows A,B
+func l()int cant X grows Y
+
+//vare:extern
+func ext(a int) int
+
+func opts(name string, size int = 10, flag bool=false, rest ...string) {}
+func variadic(...int) cant E
+func pair(a, b int, c ...float64) (x, y int) cant
+
+func gen[T any, U comparable](a T, b U = nil)  T cant Bad {
+	return a
+}
+
+func (r *Recv[T]) Method(a int) T cant Tag { return r.v }
+
+type Iface interface {
+	M(a int) int cant NotFound
+	N()    cant
+	O() (a int, b string) cant A, B grows C
+	Embedded
+}
+
+type F func(a int)  string cant  T grows U
+type G func() cant
+
+var fn = func(a int)  int cant T {
+	return a
+}
+
+type Dyn struct {
+	items [dynamic]int
+	names   [dynamic]string // a comment
+	grid [dynamic][dynamic]float64
+	m map[string][dynamic]int
+}
+
+var xs [dynamic]int = [dynamic]int{1,2}
+var ys [ dynamic ]string
+func dd(a [dynamic]int,b *[dynamic]string) [dynamic]int { return a }
+
+func wide(
+	first int,
+	second string = "default",
+	third ...float64, // the rest
+) (
+	result int,
+	err string,
+) cant First, Second,
+	Third {
+	return 0, ""
+}
+
+type Tagged struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"` // how many
+	Raw   [dynamic]byte
+	Emb
+	*Ptr
+}
+
+type Meth interface {
+	// Open does it.
+	Open(name string, flags int = 0) *File cant NotExist, Permission grows Opened // trailing
+	Close() cant
+}
+
+func lits() {
+	f := func(a ...int) (n int) cant X { return len(a) }
+	g := func() cant {}
+	var h func(int) string cant T grows U
+	_, _, _ = f, g, h
+	k := make(map[string]func() cant, 3)
+	_ = k
+}

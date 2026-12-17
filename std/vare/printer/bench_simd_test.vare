@@ -1,0 +1,40 @@
+// Benchmarks of the function of the package whose work is a loop over bytes and
+// has a version: the line breaks of a string that writeString writes (SPEC
+// §17.4, docs/SIMD.md). A pair is BenchmarkBreaks and BenchmarkBreaksGeneric, the
+// loop of the port; the sizes are the bytes of the string, which is the text of a
+// comment or of a literal, with a line break after each 100 bytes.
+
+package printer
+
+import (
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+var benchSink int
+
+func benchBreaks(b *testing.B, generic bool) {
+	for _, size := range [...]struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"256", 256}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			text := strings.Repeat("012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678\n", (size.n+99)/100+1, context.temp)[:size.n]
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				var n, last int
+				if generic {
+					n, last = breaksGeneric(text)
+				} else {
+					n, last = breaks(text)
+				}
+				unsafe.Store(&benchSink, n+last)
+			}
+		})
+	}
+}
+
+func BenchmarkBreaks(b *testing.B)        { benchBreaks(b, false) }
+func BenchmarkBreaksGeneric(b *testing.B) { benchBreaks(b, true) }
