@@ -1,0 +1,497 @@
+// Step 55.2 (SPEC §27.2): the tracker receives the source position of
+// each memory operation at the instant it happens, on every backend. The
+// flags of this package are -v and -mem-history 16 (the file "flags"), so
+// the program carries the positions, and every test reads them back from
+// the tracker of its own (mem.Tracking: Leaks, Released, Incidents,
+// BadSites) and prints them, file:line:column, which want.txt compares
+// byte for byte. The columns of the line of a test are those of the
+// operation, not of the statement.
+package sites
+
+import (
+	"fmt"
+	"mem"
+	"testing"
+	"thread"
+	"unsafe"
+)
+
+// where writes a position as a diagnostic has it, or says that it is
+// unavailable. Allocates: the caller frees the text.
+func where(p mem.Pos) string {
+	if p.Line == 0 {
+		return fmt.Sprintf("%s", "unavailable")
+	}
+	return fmt.Sprintf("%s:%d:%d", p.File, p.Line, p.Col)
+}
+
+// last returns the last step of a route.
+func last(r route) string {
+	s := string(r)
+	for i := len(s) - 1; i > 0; i-- {
+		if s[i] == '>' {
+			return s[i+1:]
+		}
+	}
+	return s
+}
+
+// newTracker returns a tracker with routes and a history of 16 over the
+// allocator of the test.
+func newTracker(t *testing.T) *mem.Tracking {
+	tr := mem.NewTracking(context.allocator, true)
+	if tr == nil || !tr.EnableHistory(16) {
+		t.Fatal("no tracker with a history")
+	}
+	return tr
+}
+
+// leaks prints the blocks that the tracker has in use, all of them when size
+// is 0, else those of that size.
+func leaks(t *testing.T, label string, tr *mem.Tracking, size uintptr) {
+	list := tr.Leaks()
+	for _, l := range list {
+		if size == 0 || l.Size == size {
+			at := where(l.Site)
+			t.Logf("%s: %d bytes, %s at %s", label, l.Size, last(l.Route), at)
+			free(at)
+		}
+	}
+	free(list)
+}
+
+// released prints the releases that the tracker keeps, but not those of a
+// resize that moved a block: whether a resize moves depends on the heap.
+func released(t *testing.T, label string, tr *mem.Tracking) {
+	list := tr.Released()
+	for _, r := range list {
+		if r.Reason == mem.ByResize {
+			continue
+		}
+		born, gone := where(r.AllocSite), where(r.FreedSite)
+		t.Logf("%s: by %s, allocated at %s, freed at %s", label, r.Reason, born, gone)
+		free(born)
+		free(gone)
+	}
+	free(list)
+}
+
+// incidents prints the invalid operations that the tracker explained.
+func incidents(t *testing.T, label string, tr *mem.Tracking) {
+	list := tr.Incidents()
+	for _, in := range list {
+		born, gone, asked := where(in.AllocSite), where(in.FreedSite), where(in.AskedSite)
+		t.Logf("%s: %s %s, allocated at %s, freed at %s, asked at %s", label, in.Op, in.Relation, born, gone, asked)
+		free(born)
+		free(gone)
+		free(asked)
+	}
+	free(list)
+}
+
+// TestTwoOnALine: two allocations on one line, and two frees on one line,
+// have two columns each.
+func TestTwoOnALine(t *testing.T) {
+	tr := newTracker(t)
+	defer tr.Destroy()
+	a := tr.Allocator()
+	p, q := new(int, a), new(int, a)
+	leaks(t, "alloc", tr, 0)
+	free(p, a); free(q, a)
+	released(t, "free", tr)
+}
+
+// A counter is an allocator over another one that counts the calls: the
+// operations that it passes on are its own, in its own methods.
+type counter struct {
+	inner mem.Allocator
+	calls int
+}
+
+// Alloc passes the request on.
+func (c *counter) Alloc(size, align uintptr) unsafe.Pointer {
+	c.calls++
+	return c.inner.Alloc(size, align)
+}
+
+// Free passes the request on.
+func (c *counter) Free(p unsafe.Pointer) {
+	c.calls++
+	c.inner.Free(p)
+}
+
+// Resize passes the request on.
+func (c *counter) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	c.calls++
+	return c.inner.Resize(p, oldSize, newSize, align)
+}
+
+// FreeAll passes the request on.
+func (c *counter) FreeAll() {
+	c.calls++
+	c.inner.FreeAll()
+}
+
+// TestNested: one allocation goes through a tracker, a counter and a second
+// tracker. Each tracker has the position of the operation that its own
+// caller asked: the program's line for the first, and the line in the
+// counter for the second, whose route ends in the counter.
+func TestNested(t *testing.T) {
+	inner := newTracker(t)
+	defer inner.Destroy()
+	c := counter{inner: inner}
+	outer2 := mem.NewTracking(&c, true)
+	defer outer2.Destroy()
+	outer2.EnableHistory(16)
+	p := new(int, outer2)
+	leaks(t, "outer", outer2, 0)
+	leaks(t, "inner", inner, 8)
+	free(p, outer2)
+	released(t, "outer", outer2)
+	released(t, "inner", inner)
+	t.Logf("calls of the counter: %d", c.calls)
+}
+
+// TestExplicitFree: a free, a second free of the same block from another
+// line, and a resize of it, are told apart by their lines.
+func TestExplicitFree(t *testing.T) {
+	tr := newTracker(t)
+	defer tr.Destroy()
+	a := tr.Allocator()
+	p := new([4]int, a)
+	free(p, a)
+	free(p, a)
+	a.Resize(unsafe.Pointer(p), 32, 64, 8)
+	incidents(t, "after free", tr)
+	bad := tr.BadSites()
+	for _, b := range bad {
+		at := where(b)
+		t.Logf("bad free at %s", at)
+		free(at)
+	}
+	free(bad)
+}
+
+// A Nope is the failure of the function below.
+func failing(a mem.Allocator) int cant Nope {
+	p := new(int, a)
+	defer free(p, a)
+	if *p == 0 {
+		fail Nope("it fails")
+	}
+	return *p
+}
+
+// deferred frees at its end.
+func deferred(a mem.Allocator) {
+	p := new(int, a)
+	defer free(p, a)
+	*p = 3
+}
+
+// deferredCall frees with a deferred call of a method of the allocator.
+func deferredCall(a mem.Allocator) {
+	p := a.Alloc(8, 8)
+	defer a.Free(p)
+}
+
+// TestDeferred: a deferred free has the position where the call was
+// written, on the way out of a function that returns, and of one that
+// fails; so has a deferred call of the method of an allocator.
+func TestDeferred(t *testing.T) {
+	// A tracker for each, so that an allocator that gives an address out
+	// again, or one that does not (the sanitizer's), makes no difference.
+	returns := newTracker(t)
+	defer returns.Destroy()
+	deferred(returns.Allocator())
+	released(t, "returns", returns)
+	fails := newTracker(t)
+	defer fails.Destroy()
+	_, err := failing(fails.Allocator())
+	if err == nil {
+		t.Fatal("failing did not fail")
+	}
+	released(t, "fails", fails)
+	calls := newTracker(t)
+	defer calls.Destroy()
+	deferredCall(calls.Allocator())
+	released(t, "method", calls)
+	t.Logf("live: %d %d %d", returns.Live(), fails.Live(), calls.Live())
+}
+
+// TestHelpers: the operations that a helper without a route frame does for
+// a call of the program carry the position of that call: the blocks of a
+// map are taken by the runtime when it is made and given back when it is
+// freed. What no operation of the source asked for, the growth of a
+// dynamic array, has none.
+func TestHelpers(t *testing.T) {
+	tr := newTracker(t)
+	defer tr.Destroy()
+	a := tr.Allocator()
+	m := make(map[int]int, a)
+	m[1] = 2
+	list := make([dynamic]int, a)
+	for i := 0; i < 20; i++ {
+		list = append(list, i)
+	}
+	leaks(t, "helpers", tr, 0)
+	free(m)
+	free(list)
+	released(t, "helpers", tr)
+}
+
+// A mover is an allocator whose Resize always moves the block, which the heap
+// does or does not, as it finds room.
+type mover struct {
+	inner mem.Allocator
+}
+
+// Alloc is passed on.
+func (m *mover) Alloc(size, align uintptr) unsafe.Pointer { return m.inner.Alloc(size, align) }
+
+// Free is passed on.
+func (m *mover) Free(p unsafe.Pointer) { m.inner.Free(p) }
+
+// Resize takes a new block and gives the old one back.
+func (m *mover) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := m.inner.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	keep := oldSize
+	if newSize < keep {
+		keep = newSize
+	}
+	mem.Copy(q, p, keep)
+	m.inner.Free(p)
+	return q
+}
+
+// FreeAll is passed on.
+func (m *mover) FreeAll() { m.inner.FreeAll() }
+
+// TestResize: a resize that moves a block retires the old address with the
+// line of the resize, and the block in use keeps the line that allocated
+// it. FreeAll retires what is left with the line of the FreeAll.
+func TestResize(t *testing.T) {
+	under := mover{inner: context.allocator}
+	tr := mem.NewTracking(&under, true)
+	defer tr.Destroy()
+	tr.EnableHistory(16)
+	a := tr.Allocator()
+	p := a.Alloc(32, 8)
+	q := a.Resize(p, 32, 96, 8)
+	leaks(t, "moved", tr, 0)
+	released(t, "moved", tr)
+	a.FreeAll()
+	list := tr.Released()
+	for _, r := range list {
+		born, gone := where(r.AllocSite), where(r.FreedSite)
+		t.Logf("freeAll: by %s, allocated at %s, freed at %s", r.Reason, born, gone)
+		free(born)
+		free(gone)
+	}
+	free(list)
+	if q == nil {
+		t.Error("the resize failed")
+	}
+}
+
+// branched has a step that branch made: the route ends in the name, and the
+// position is still that of the operation of the function.
+func branched(a mem.Allocator) *int {
+	branch("late")
+	return new(int, a)
+}
+
+// TestBranch: the name of a step that branch made is the last step of the
+// route, and the position is the one of the function that holds the
+// operation.
+func TestBranch(t *testing.T) {
+	tr := newTracker(t)
+	defer tr.Destroy()
+	a := tr.Allocator()
+	p := branched(a)
+	leaks(t, "branch", tr, 0)
+	free(p, a)
+}
+
+// warm makes the map of the tracker take its first memory, which a request
+// that is refused would end the program for (SPEC §11.2).
+func warm(a mem.Allocator) {
+	if p, ok := new(int, a); ok {
+		free(p, a)
+	}
+}
+
+// sweepRun does what the sweep asks the tracker to do: an allocation, a
+// free, a second free, an allocation that is resized, and what is freed.
+func sweepRun(a mem.Allocator) {
+	if p, ok := new(int, a); ok {
+		free(p, a)
+		free(p, a)
+	}
+	if q, ok := make([]int, 4, a); ok {
+		if r := a.Resize(unsafe.Pointer(&q[0]), 32, 64, 8); r != nil {
+			a.Free(r)
+		} else {
+			free(q, a)
+		}
+	}
+}
+
+// known writes the positions that the tracker has, as texts, in a list.
+func known(tr *mem.Tracking) [dynamic]string {
+	out := make([dynamic]string)
+	rel := tr.Released()
+	for _, r := range rel {
+		out = append(out, where(r.AllocSite), where(r.FreedSite))
+	}
+	free(rel)
+	inc := tr.Incidents()
+	for _, in := range inc {
+		out = append(out, where(in.AllocSite), where(in.FreedSite), where(in.AskedSite))
+	}
+	free(inc)
+	return out
+}
+
+// TestSweep refuses each request of the tracker for memory in turn, as the
+// sweeps of the library do. Whatever the tracker still has of the history
+// is a position of the run or unavailable, never another; the counts are
+// those of the run; and the allocator under the tracker holds nothing when
+// the tracker is destroyed.
+func TestSweep(t *testing.T) {
+	counter := mem.NewFailing(-1, context.allocator)
+	under := mover{inner: counter.Allocator()}
+	probe := mem.NewTracking(&under, true)
+	reserved := counter.Allocations()
+	probe.EnableHistory(4)
+	warm(probe)
+	first := counter.Allocations()
+	valid := known(probe) // the positions of warm, whose records the run may drop
+	sweepRun(probe)
+	total := counter.Allocations()
+	more := known(probe)
+	for _, text := range more {
+		valid = append(valid, text)
+	}
+	free(more)
+	probe.Destroy()
+	if total-first < 8 || len(valid) < 8 {
+		t.Fatalf("the run asked %d times and has %d positions", total-first, len(valid))
+	}
+	for n := reserved; n < total; n++ {
+		if n > reserved && n < first {
+			continue // the first memory of the map: no memory ends the program
+		}
+		outer := mem.NewTracking(context.allocator, false)
+		failing := mem.NewFailing(n, outer)
+		moving := mover{inner: &failing}
+		a := mem.NewTracking(&moving, true)
+		a.EnableHistory(4)
+		warm(a)
+		sweepRun(a)
+		if a.Live() != 0 || a.DoubleFrees() > 2 {
+			t.Errorf("request %d: %d blocks in use and %d invalid operations, want 0 and at most 2", n, a.Live(), a.DoubleFrees())
+		}
+		seen := known(a)
+		for _, text := range seen {
+			ok := text == "unavailable"
+			for _, v := range valid {
+				if text == v {
+					ok = true
+				}
+			}
+			if !ok {
+				t.Errorf("request %d: the position %s is none of the run's", n, text)
+			}
+		}
+		for _, text := range seen {
+			free(text)
+		}
+		free(seen)
+		a.Destroy()
+		if outer.Live() != 0 {
+			t.Errorf("request %d: the allocator under the tracker holds %d blocks", n, outer.Live())
+		}
+		outer.Destroy()
+	}
+	for _, text := range valid {
+		free(text)
+	}
+	free(valid)
+}
+
+// TestUnavailable: the zero position is unavailable.
+func TestUnavailable(t *testing.T) {
+	var p mem.Pos
+	if p.Line > 0 {
+		t.Error("the zero position is valid")
+	}
+}
+
+// worker allocates in its own function, which the route names.
+func workerA(a mem.Allocator, out *[3]*int) {
+	out[0] = new(int, a)
+	out[1] = new(int, a)
+}
+
+func workerB(a mem.Allocator, out *[3]*int) {
+	out[2] = new(int, a)
+}
+
+// TestThreads: two threads allocate through one guarded tracker. Each
+// block has the position of its own thread's call, whatever the order.
+func TestThreads(t *testing.T) {
+	tr := newTracker(t)
+	defer tr.Destroy()
+	if !tr.Guard() {
+		t.Fatal("no guard")
+	}
+	a := tr.Allocator()
+	var held [3]*int
+	out := &held
+	one, err := thread.Start(func() cant { workerA(a, out) })
+	if err != nil {
+		t.Fatalf("thread: %v", err)
+	}
+	two, err := thread.Start(func() cant { workerB(a, out) })
+	if err != nil {
+		t.Fatalf("thread: %v", err)
+	}
+	if err := one.Join(); err != nil {
+		t.Errorf("join: %v", err)
+	}
+	if err := two.Join(); err != nil {
+		t.Errorf("join: %v", err)
+	}
+	// The order of the blocks depends on the threads: look at them by
+	// the function that the route ends in.
+	list := tr.Leaks()
+	var wa, wb [4]string
+	na, nb := 0, 0
+	for _, l := range list {
+		switch last(l.Route) {
+		case "workerA":
+			wa[na] = where(l.Site)
+			na++
+		case "workerB":
+			wb[nb] = where(l.Site)
+			nb++
+		}
+	}
+	free(list)
+	if wa[0] > wa[1] {
+		wa[0], wa[1] = wa[1], wa[0]
+	}
+	t.Logf("workerA: %d blocks: %s %s", na, wa[0], wa[1])
+	t.Logf("workerB: %d blocks: %s", nb, wb[0])
+	for i := range wa {
+		free(wa[i])
+		free(wb[i])
+	}
+	for _, p := range held {
+		free(p, a)
+	}
+}

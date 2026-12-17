@@ -106,12 +106,31 @@ func (l *lowerer) pushFrame() {
 		return
 	}
 	desc := l.step()
-	frame := l.newLocal("frame", FrameType)
+	var frame *Local
+	if l.opts.Sites {
+		frame = l.newLocal("frame", l.siteFrameType())
+	} else {
+		frame = l.newLocal("frame", FrameType)
+	}
 	l.frame = frame
 	route := &FieldOf{X: &Deref{Ptr: &Load{X: &LocalRef{Local: l.ctx}}}, Index: contextRoute}
-	l.assign(&FieldOf{X: &LocalRef{Local: frame}, Index: frameParent}, &Load{X: route})
-	l.assign(&FieldOf{X: &LocalRef{Local: frame}, Index: frameFn}, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: desc}}})
-	l.assign(route, &AddrOf{X: &LocalRef{Local: frame}})
+	l.assign(&FieldOf{X: l.framePlace(), Index: frameParent}, &Load{X: route})
+	l.assign(&FieldOf{X: l.framePlace(), Index: frameFn}, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: desc}}})
+	l.assign(route, &AddrOf{X: l.framePlace()})
+	if l.opts.Sites {
+		l.noSite = &Assign{At: l.pos, Dst: l.siteWord(), Src: intConst(int64(NoSite))}
+		l.emit(l.noSite)
+	}
+}
+
+// framePlace returns the Frame of the function being lowered, which is its
+// frame variable, or the first field of it when the variable has the word of
+// a site after the Frame (site.go). The function must be a step.
+func (l *lowerer) framePlace() Place {
+	if l.opts.Sites {
+		return &FieldOf{X: &LocalRef{Local: l.frame}, Index: 0}
+	}
+	return &LocalRef{Local: l.frame}
 }
 
 // popFrame takes the step of the function being lowered off the route,
@@ -126,7 +145,7 @@ func (l *lowerer) popFrame() {
 		ctx = l.given
 	}
 	route := &FieldOf{X: &Deref{Ptr: &Load{X: &LocalRef{Local: ctx}}}, Index: contextRoute}
-	l.assign(route, &Load{X: &FieldOf{X: &LocalRef{Local: l.frame}, Index: frameParent}})
+	l.assign(route, &Load{X: &FieldOf{X: l.framePlace(), Index: frameParent}})
 }
 
 // ret ends the function being lowered, with value when it has a result:

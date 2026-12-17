@@ -229,6 +229,8 @@ type lowerer struct {
 	pos        source.Pos
 	site       int             // the site that the memory operations of the builtin being lowered carry, or NoSite (site.go)
 	siteIDs    map[SitePos]int // the number of each position of Program.Sites
+	siteFrame  *Struct         // the type of the frame variable of a step, with Options.Sites (site.go)
+	noSite     *Assign         // the last store of NoSite into the word of a frame, which a store of a number replaces when it comes right behind it
 	targets    []*target       // the loops and switches around the statement being lowered
 	labels     int
 
@@ -1062,6 +1064,10 @@ func (l *lowerer) temp(x Expr) Expr {
 
 // emit adds a statement to the current list.
 func (l *lowerer) emit(s Stmt) {
+	if call, ok := s.(*CallStmt); ok && call.Site != NoSite && l.opts.Sites {
+		l.emitSited(call) // the number of its site goes to the frame (site.go)
+		return
+	}
 	*l.cur = append(*l.cur, s)
 }
 
@@ -1396,6 +1402,7 @@ func (l *lowerer) start() {
 		return
 	}
 	l.writeCurrentContext()
+	l.writeSites()
 	l.writeCallEqual()
 	l.writeCallHash()
 	l.writeOutcomes()

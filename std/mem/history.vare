@@ -118,25 +118,30 @@ func (r Relation) String() string {
 // is empty is unavailable: the Tracking has no memory for it, or there
 // was no step to take it from.
 type Release struct {
-	Base   uintptr // the address of the block: an identity for tests, never to print
-	Size   uintptr
-	Reason Reason
-	Alloc  route // where it was allocated
-	Freed  route // where it was freed
+	Base      uintptr // the address of the block: an identity for tests, never to print
+	Size      uintptr
+	Reason    Reason
+	Alloc     route // where it was allocated
+	Freed     route // where it was freed
+	AllocSite Pos   // the operation of the source that allocated it (the last step of Alloc); unavailable outside a test that keeps a history
+	FreedSite Pos   // the operation of the source that retired it: a free, a resize or a freeAll
 }
 
 // An Incident is the explanation of one invalid free or resize: what was
 // known when it was asked, whatever happened to the history afterwards.
 // A route that is empty is unavailable.
 type Incident struct {
-	Op       Op
-	Relation Relation
-	Reason   Reason  // AfterRelease: why the block was retired
-	Size     uintptr // AfterRelease: the size of the block that was released; InsideLive: that of the block in use; else 0
-	Offset   uintptr // InsideLive: how far the address lies from the block's base; else 0
-	Alloc    route   // where that block was allocated
-	Freed    route   // AfterRelease: where it was released
-	Asked    route   // where the invalid operation was asked
+	Op        Op
+	Relation  Relation
+	Reason    Reason  // AfterRelease: why the block was retired
+	Size      uintptr // AfterRelease: the size of the block that was released; InsideLive: that of the block in use; else 0
+	Offset    uintptr // InsideLive: how far the address lies from the block's base; else 0
+	Alloc     route   // where that block was allocated
+	Freed     route   // AfterRelease: where it was released
+	Asked     route   // where the invalid operation was asked
+	AllocSite Pos     // the operation of the source that allocated that block (the last step of Alloc)
+	FreedSite Pos     // AfterRelease: the operation that released it
+	AskedSite Pos     // the operation of the source that asked for the invalid one (the last step of Asked)
 }
 
 // A released is a release as the ring has it: the two routes are blocks
@@ -287,7 +292,7 @@ func (t *Tracking) Omitted() int {
 // handed over, not copied. The route of the release is taken now; with no
 // memory for it the record has none.
 func (t *Tracking) retire(p unsafe.Pointer, b tracked) {
-	freed := runtime.OwnRoute(t.backing, runtime.CaptureRoute(t.backing, 2)) // without retire and the method that called it
+	freed := runtime.CaptureSited(t.backing, 2) // without retire and the method that called it
 	delete(t.blocks, p)
 	t.bytes -= b.size
 	t.keep(released{base: uintptr(p), size: b.size, alloc: b.steps, freed: freed, reason: ByFree})
@@ -312,8 +317,8 @@ func (t *Tracking) resized(p, q unsafe.Pointer, b tracked, newSize uintptr) {
 		t.bytes = t.bytes - b.size + newSize
 		return
 	}
-	freed := runtime.OwnRoute(t.backing, runtime.CaptureRoute(t.backing, 2)) // without resized and Resize
-	alloc := runtime.CopyRoute(t.backing, b.steps)
+	freed := runtime.CaptureSited(t.backing, 2) // without resized and Resize
+	alloc := runtime.CopySited(t.backing, b.steps)
 	delete(t.blocks, p)
 	t.reuse(q, newSize)
 	t.blocks[q] = tracked{size: newSize, steps: b.steps}
@@ -337,7 +342,7 @@ func (t *Tracking) retireAll() {
 	skip := count - t.histCap
 	var freed []runtime.Step
 	if count > 0 {
-		freed = runtime.OwnRoute(t.backing, runtime.CaptureRoute(t.backing, 2)) // without retireAll and FreeAll
+		freed = runtime.CaptureSited(t.backing, 2) // without retireAll and FreeAll
 	}
 	i := 0
 	for p, b := range t.blocks {
@@ -349,7 +354,7 @@ func (t *Tracking) retireAll() {
 			t.addEvicted()
 			i++
 		} else {
-			t.keep(released{base: uintptr(p), size: b.size, alloc: b.steps, freed: runtime.CopyRoute(t.backing, freed), reason: ByFreeAll})
+			t.keep(released{base: uintptr(p), size: b.size, alloc: b.steps, freed: runtime.CopySited(t.backing, freed), reason: ByFreeAll})
 			i++
 		}
 		t.backing.Free(p)
@@ -466,8 +471,8 @@ func (t *Tracking) explain(p unsafe.Pointer, resize bool, asked int) {
 		t.omitted++
 		return
 	}
-	in.alloc = runtime.CopyRoute(t.backing, alloc)
-	in.freed = runtime.CopyRoute(t.backing, freed)
+	in.alloc = runtime.CopySited(t.backing, alloc)
+	in.freed = runtime.CopySited(t.backing, freed)
 	t.incidents = t.incidents[:len(t.incidents)+1]
 	t.incidents[len(t.incidents)-1] = in
 }
@@ -565,6 +570,8 @@ func (t *Tracking) Released(a Allocator = context.allocator) []Release {
 		out[i].Reason = r.reason
 		out[i].Alloc, at = writeRoute(at, r.alloc)
 		out[i].Freed, at = writeRoute(at, r.freed)
+		out[i].AllocSite.File, out[i].AllocSite.Line, out[i].AllocSite.Col = siteOf(r.alloc)
+		out[i].FreedSite.File, out[i].FreedSite.Line, out[i].FreedSite.Col = siteOf(r.freed)
 	}
 	return out
 }
@@ -606,8 +613,11 @@ func (t *Tracking) Incidents(a Allocator = context.allocator) []Incident {
 		out[i].Offset = in.offset
 		out[i].Alloc, at = writeRoute(at, in.alloc)
 		out[i].Freed, at = writeRoute(at, in.freed)
+		out[i].AllocSite.File, out[i].AllocSite.Line, out[i].AllocSite.Col = siteOf(in.alloc)
+		out[i].FreedSite.File, out[i].FreedSite.Line, out[i].FreedSite.Col = siteOf(in.freed)
 		if in.asked >= 0 {
 			out[i].Asked, at = writeRoute(at, t.bad[in.asked])
+			out[i].AskedSite.File, out[i].AskedSite.Line, out[i].AskedSite.Col = siteOf(t.bad[in.asked])
 		}
 	}
 	return out

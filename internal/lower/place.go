@@ -78,7 +78,7 @@ func (l *lowerer) branch(e *ast.CallExpr) {
 	bf := l.newLocal("branch", l.branchFrameType())
 	own := zero(RawPtr)
 	if l.frame != nil {
-		own = &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: l.frame}}}
+		own = &Convert{To: RawPtr, X: &AddrOf{X: l.framePlace()}}
 	}
 	l.pos = e.Pos()
 	l.callRuntime(l.runtimeFunc("pushBranch", nil, RawPtr, StringType, RawPtr), &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: bf}}}, name, own)

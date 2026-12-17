@@ -188,7 +188,10 @@ type Assign struct {
 // error that nothing holds any more. The position is that of the operation
 // where it was written, also for a deferred call and for the cleanup that
 // a failing exit runs. It changes neither the call, nor what it is given,
-// nor the order in which anything runs.
+// nor the order in which anything runs. The lowering delivers it (step
+// 55.2, site.go): it writes the number into the word of the frame of the
+// function before the call and NoSite after it, so a backend writes those
+// statements as it writes any other and does nothing with this field.
 type CallStmt struct {
 	At   source.Pos
 	Dst  Place

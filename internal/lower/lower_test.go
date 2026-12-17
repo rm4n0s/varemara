@@ -709,6 +709,7 @@ func TestRuntimeMismatch(t *testing.T) {
 	const decl, typeDesc, funcDesc, current, other = "lowerer.runtimeDecl", "lowerer.typeDescType", "lowerer.funcDescType", "lowerer.writeCurrentContext", "lowerer.runtimeStruct"
 	const outcomes = "lowerer.writeOutcomes"
 	const outside = "lowerer.writeOutsideTags"
+	const sites = "lowerer.writeSites" // asked for with Options.Sites
 	// A program that fails, and what a runtime needs for it.
 	const failing = "package main\n\nfunc f() cant Bad { fail Bad(\"bad\", n: 1) }\n\nfunc main() { _ = f() }\n"
 	const errors73 = "\ntype Tag struct{ Name, Func, Pkg string }\n\ntype Site struct {\n\tTag *Tag\n\tMessage, File string\n\tLine int\n\tFn *FuncDesc\n}\n\ntype Meta struct {\n\tKey string\n\tKind uint8\n\tBits uint64\n}\n\nfunc newError(site *Site, metas *Meta, n int) error { return nil }\n\nfunc freeError(e error) {}\n"
@@ -815,6 +816,20 @@ func TestRuntimeMismatch(t *testing.T) {
 			"func(*Context) bool", "func(*Context) int64",
 		},
 		{
+			"the function that counts the sites returns no number",
+			"",
+			strings.Replace(smallRuntime, "func runMain() { started = false }", "func runMain() { started = siteCount() && sitePositions() == nil }\n\nfunc siteCount() bool { return false }\n\nfunc sitePositions() unsafe.Pointer { return nil }", 1), sites,
+			"runtime.siteCount", "", "a function of the package runtime does not have the signature that the compiler writes it with",
+			"func(*Context) bool", "func(*Context) int64",
+		},
+		{
+			"the function that gives the table of the sites returns no address",
+			"",
+			strings.Replace(smallRuntime, "func runMain() { started = false }", "func runMain() { started = siteCount() == sitePositions() }\n\nfunc siteCount() int { return 0 }\n\nfunc sitePositions() int { return 0 }", 1), sites,
+			"runtime.sitePositions", "", "a function of the package runtime does not have the signature that the compiler writes it with",
+			"func(*Context) int64", "func(*Context) ptr",
+		},
+		{
 			"a program that fails, and a runtime with what it needs",
 			failing,
 			smallRuntime + strings.Replace(errors73, "func newError(site *Site, metas *Meta, n int) error { return nil }", "", 1), decl,
@@ -865,7 +880,7 @@ func TestRuntimeMismatch(t *testing.T) {
 				pkgs[1].Result = checkPackage(t, set, "fails.vare", tt.main)
 			}
 			var diags source.Diagnostics
-			_, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+			_, err := lower.Lower(pkgs, set, &diags, lower.Options{Sites: tt.wantRoute == sites})
 			appErr, ok := errors.FromError(err)
 			if !ok {
 				t.Fatalf("expected *errors.Error, got %T: %v", err, err)

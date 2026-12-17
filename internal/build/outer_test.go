@@ -318,6 +318,7 @@ func TestArena(t *testing.T) {
 		"mem/tracking_test.vare":  "package mem_test\n",
 		"mem/history_test.vare":   "package mem_test\n",
 		"mem/reuse_test.vare":     "package mem_test\n", // step 54.2
+		"mem/sites_test.vare":     "package mem_test\n", // step 55.2
 		"runtime/outer_test.vare": "package runtime_test\n\nimport \"testing\"\n\nfunc TestRuntime(t *testing.T) {}\n",
 		// The tree has the files of the real library for what it does not
 		// have: this one takes the place of the real tests of the runtime

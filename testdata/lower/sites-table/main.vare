@@ -1,0 +1,15 @@
+// The table of the positions in the lowered form (step 55.2, SPEC §27.2): a
+// program that asks the runtime where an operation stands reaches
+// runtime.siteCount and runtime.sitePositions. Without Options.Sites their
+// bodies are those of the source, no table; with it the compiler writes both
+// (TestSiteTableWritten).
+package main
+
+import "runtime"
+
+func main() {
+	p := new(int)
+	file, line, col := runtime.SiteAt(2)
+	println(runtime.HasSites(), file, line, col)
+	free(p)
+}

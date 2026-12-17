@@ -214,10 +214,27 @@ func TestSitesOnlyWhenAsked(t *testing.T) {
 // table at its end.
 var siteMark = regexp.MustCompile(`(?m)( site \d+$)|(^site \d+ .*\n)`)
 
+// siteStores are what Sites adds to a function that is a step: the word of
+// the site that is written before a call and after it, and the frame that
+// has the word (step 55.2).
+var siteStores = regexp.MustCompile(`(?m)^\s*frame\.site = \d+\n`)
+
+// withoutSites takes out of the dump of a program lowered with Sites what the
+// option adds, and nothing else.
+func withoutSites(dump string) string {
+	dump = siteMark.ReplaceAllString(dump, "")
+	dump = siteStores.ReplaceAllString(dump, "")
+	dump = regexp.MustCompile(`var frame runtime_siteFrame(_\d+)?\b`).ReplaceAllString(dump, "var frame Frame")
+	dump = regexp.MustCompile(`(?m)^type runtime_siteFrame(_\d+)? struct \{\n(\t.*\n)*\}\n\n`).ReplaceAllString(dump, "")
+	dump = strings.ReplaceAll(dump, "frame.frame", "frame")
+	return dump
+}
+
 // TestSitesChangeNothingElse lowers every program of testdata/lower with and
-// without Sites, and takes the sites out of the dump of the first: what is
-// left is the dump of the second to the byte. A site is a mark on a call; no
-// statement is added, no operand changes and nothing moves.
+// without Sites, and takes what Sites adds out of the dump of the first: the
+// marks of the calls, the stores of the numbers in the frames, and the frame
+// that has the word. What is left is the dump of the second to the byte: no
+// other statement is added, no operand changes and nothing moves.
 func TestSitesChangeNothingElse(t *testing.T) {
 	entries, err := os.ReadDir("../../testdata/lower")
 	if err != nil {
@@ -242,15 +259,203 @@ func TestSitesChangeNothingElse(t *testing.T) {
 			if siteMark.MatchString(dumps[0]) {
 				t.Fatal("the dump without Sites has a site")
 			}
+			if strings.Contains(dumps[1], "runtime_site_positions") {
+				// It has the table, with the data of its texts and the
+				// bodies of the two functions that the compiler writes:
+				// TestSiteTableWritten looks at them.
+				return
+			}
 			if siteMark.MatchString(dumps[1]) {
 				marked++
 			}
-			if stripped := siteMark.ReplaceAllString(dumps[1], ""); stripped != dumps[0] {
-				t.Error("with the sites taken out the dump is not the one without them")
+			if stripped := withoutSites(dumps[1]); stripped != dumps[0] {
+				t.Errorf("with the sites taken out the dump is not the one without them:\n%s", firstDifference(stripped, dumps[0]))
 			}
 		})
 	}
 	if marked < 3 {
 		t.Errorf("only %d programs have a site: the test does not look at enough", marked)
+	}
+}
+
+// firstDifference returns the first line in which two dumps differ, with the
+// one before it.
+func firstDifference(a, b string) string {
+	x, y := strings.Split(a, "\n"), strings.Split(b, "\n")
+	for i := 0; i < len(x) && i < len(y); i++ {
+		if x[i] != y[i] {
+			from := max(i-1, 0)
+			return fmt.Sprintf("line %d:\n  with: %s\n  without: %s", i+1, strings.Join(x[from:i+1], " | "), strings.Join(y[from:i+1], " | "))
+		}
+	}
+	return fmt.Sprintf("one dump is longer: %d and %d lines", len(x), len(y))
+}
+
+// funcByName returns the function of the program with the symbol.
+func funcByName(prog *lower.Program, symbol string) *lower.Func {
+	for _, fn := range prog.Funcs {
+		if fn.Symbol == symbol {
+			return fn
+		}
+	}
+	return nil
+}
+
+// constBody returns the value that a function returns when its body is one
+// return of a constant, and false for any other body.
+func constBody(fn *lower.Func) (uint64, bool) {
+	if fn == nil || len(fn.Body) != 1 {
+		return 0, false
+	}
+	ret, ok := fn.Body[0].(*lower.Return)
+	if !ok {
+		return 0, false
+	}
+	c, ok := ret.Value.(*lower.Const)
+	if !ok {
+		return 0, false
+	}
+	return c.Bits, true
+}
+
+// TestSiteTableWritten checks the two functions of the runtime whose bodies
+// the compiler writes in the program of a test that keeps a history
+// (runtime.siteCount and runtime.sitePositions): the count of the entries of
+// Program.Sites, and a constant array with one entry for each, the first of
+// them the position that is unavailable. A program that is lowered without
+// the option keeps the bodies of the source and has no array.
+func TestSiteTableWritten(t *testing.T) {
+	const dir = "../../testdata/lower/sites-table"
+	plain, _ := loadProgramWith(t, dir, lower.Options{})
+	if bits, ok := constBody(funcByName(plain, "runtime_siteCount")); !ok || bits != 0 {
+		t.Errorf("without Sites runtime.siteCount returns %d, %v: want the 0 of the source", bits, ok)
+	}
+	for _, g := range plain.Globals {
+		if g.Symbol == "runtime_site_positions" {
+			t.Error("a program without Sites has the table of the positions")
+		}
+	}
+
+	prog, _ := loadProgramWith(t, dir, lower.Options{Sites: true})
+	if len(prog.Sites) != 3 {
+		t.Fatalf("the table has %d entries: want the unavailable one, the new and the free of the program: %v", len(prog.Sites), prog.Sites)
+	}
+	bits, ok := constBody(funcByName(prog, "runtime_siteCount"))
+	if !ok || int(bits) != len(prog.Sites) {
+		t.Errorf("runtime.siteCount returns %d, %v: want %d", bits, ok, len(prog.Sites))
+	}
+	var table *lower.Global
+	for _, g := range prog.Globals {
+		if g.Symbol == "runtime_site_positions" {
+			table = g
+		}
+	}
+	if table == nil {
+		t.Fatal("no table of the positions")
+	}
+	array, ok := table.Type.(*lower.Array)
+	if !ok || int(array.Len) != len(prog.Sites) || !table.ReadOnly {
+		t.Fatalf("the table is %v, read only %v: want an array of %d entries", table.Type, table.ReadOnly, len(prog.Sites))
+	}
+	list, ok := table.Init.(*lower.StaticList)
+	if !ok || len(list.Elems) != len(prog.Sites) {
+		t.Fatalf("the table has the value %v", table.Init)
+	}
+	for i, elem := range list.Elems {
+		entry := elem.(*lower.StaticList)
+		line, col := entry.Elems[1].(*lower.Const), entry.Elems[2].(*lower.Const)
+		want := prog.Sites[i]
+		if int(line.Bits) != want.Line || int(col.Bits) != want.Col || (want.File == "") != (entry.Elems[0] == nil) {
+			t.Errorf("entry %d of the table is %v, want %v", i, entry.Elems, want)
+		}
+	}
+	if list.Elems[0].(*lower.StaticList).Elems[1].(*lower.Const).Bits != 0 {
+		t.Error("the first entry of the table is not the position that is unavailable")
+	}
+}
+
+// siteStoreOf returns, for the function with the symbol, the list of its
+// statements as one word each: "site=N" for a store of N into the word of
+// the frame, "call" for a call that has a site, "other" for any other
+// statement.
+func siteStoreOf(t *testing.T, prog *lower.Program, symbol string) []string {
+	t.Helper()
+	fn := funcByName(prog, symbol)
+	if fn == nil {
+		t.Fatalf("no function %s", symbol)
+	}
+	var out []string
+	for _, s := range fn.Body {
+		switch s := s.(type) {
+		case *lower.CallStmt:
+			if s.Site != lower.NoSite {
+				out = append(out, fmt.Sprintf("call %d", s.Site))
+			} else {
+				out = append(out, "other")
+			}
+		case *lower.Assign:
+			if f, ok := s.Dst.(*lower.FieldOf); ok && f.Index == 1 {
+				if l, ok := f.X.(*lower.LocalRef); ok && l.Local.Name == "frame" {
+					if c, ok := s.Src.(*lower.Const); ok {
+						out = append(out, fmt.Sprintf("site=%d", c.Bits))
+						continue
+					}
+				}
+			}
+			out = append(out, "other")
+		default:
+			out = append(out, "other")
+		}
+	}
+	return out
+}
+
+// TestSiteStores checks what delivers a site: the number of the call is
+// stored into the word of the frame of the function right before the call, and
+// the store of NoSite after it. Two calls in a row share one store of NoSite
+// between them; the word starts as NoSite; and a program without Sites has
+// no such store, and its frame is the Frame of the runtime.
+func TestSiteStores(t *testing.T) {
+	prog, _ := loadProgramWith(t, "../../testdata/lower/sites", lower.Options{Sites: true})
+	words := siteStoreOf(t, prog, "main_oneLine")
+	got := strings.Join(words, " ")
+	// Every call that has a site comes right after the store of its number,
+	// and the next statement stores NoSite or the number of the next call.
+	calls := 0
+	for i, w := range words {
+		id, ok := strings.CutPrefix(w, "call ")
+		if !ok {
+			continue
+		}
+		calls++
+		if i == 0 || i+1 >= len(words) || words[i-1] != "site="+id || !strings.HasPrefix(words[i+1], "site=") {
+			t.Errorf("the call %s is not between the stores of its number and of the next: %s", id, got)
+		}
+	}
+	if calls != 4 {
+		t.Errorf("main_oneLine has %d calls with a site, want 4: %s", calls, got)
+	}
+	// The last call of a run of them is followed by the store of NoSite.
+	for i := 0; i+1 < len(words); i++ {
+		if strings.HasPrefix(words[i], "call ") && !strings.HasPrefix(words[i+1], "site=") {
+			t.Errorf("a call is not followed by a store: %s", got)
+		}
+		if words[i] == "site=0" && words[i+1] == "site=0" {
+			t.Errorf("two stores of NoSite in a row: %s", got)
+		}
+	}
+	if !strings.Contains(got, "call 13 site=0") || !strings.Contains(got, "call 15 site=0") {
+		t.Errorf("the word is not NoSite after the last call of a run: %s", got)
+	}
+	// A function that has no operation starts its word as NoSite all the same:
+	// the frame is a variable of the stack, whose bytes are whatever was there.
+	if note := strings.Join(siteStoreOf(t, prog, "main_note"), " "); !strings.Contains(note, "site=0") {
+		t.Errorf("main_note does not start the word of its frame as NoSite: %s", note)
+	}
+	plain, _ := loadProgramWith(t, "../../testdata/lower/sites", lower.Options{})
+	for _, w := range siteStoreOf(t, plain, "main_oneLine") {
+		if strings.HasPrefix(w, "site=") || strings.HasPrefix(w, "call ") {
+			t.Errorf("a program without Sites has the statement %q", w)
+		}
 	}
 }
