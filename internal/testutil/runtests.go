@@ -22,26 +22,32 @@ const wantFailFile = "want-fail"
 
 // TestPackage runs "varemara test" with the compiler at the path given,
 // the flags of the variant and the flags of the file "flags" of dir, on
-// the package in dir, for at most the time that timeLimit gives it, and
-// returns what it did.
+// the package in dir, with the time limits that buildLimit and timeLimit give
+// it for the build and for the run of the program of its tests, and returns
+// what it did.
 // print and println of the tests go to the standard error output, as in
 // any program. With the flag -v the compiler says there first which backend it
 // uses; that line is left out, since it is not the same in every variant.
 func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
-	limit, err := strconv.Atoi(timeLimit(dir))
-	if err != nil {
-		t.Fatalf("timeLimit(%s) is no number: %v", dir, err)
+	var limits [2]time.Duration
+	for i, text := range []string{buildLimit(dir), timeLimit(dir)} {
+		seconds, err := strconv.Atoi(text)
+		if err != nil {
+			t.Fatalf("the time limit of %s is no number: %v", dir, err)
+		}
+		limits[i] = time.Duration(seconds) * time.Second
 	}
-	return testPackageWithin(t, compiler, dir, v, time.Duration(limit)*time.Second)
+	return testPackageWithin(t, compiler, dir, v, limits[0], limits[1])
 }
 
-// testPackageWithin is TestPackage with the limit given. A run that is still going
-// at the limit is stopped, and its exit code is 124, as that of timeout(1) was;
-// what its processes were doing, with the stack of every thread of the test program,
-// is at the end of its standard error output (watchdog.go): a hang and a slow run
-// look alike from outside, and the report says which one it was.
-func testPackageWithin(t testing.TB, compiler, dir string, v Variant, limit time.Duration) Outcome {
+// testPackageWithin is TestPackage with the limits given. A build that is still
+// going at buildLimit, or a program of tests that has run for runLimit, is
+// stopped, and the exit code is 124, as that of timeout(1) was; what its
+// processes were doing, with the stack of every thread of the test program, is at
+// the end of its standard error output (watchdog.go): a hang and a slow run look
+// alike from outside, and the report says which one it was and which part.
+func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit, runLimit time.Duration) Outcome {
 	t.Helper()
 	args := []string{"test"}
 	args = append(args, v.Flags...)
@@ -53,7 +59,7 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, limit time
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	exit, report, err := runWithin(cmd, limit)
+	exit, report, err := runWithin(cmd, buildLimit, runLimit)
 	if err != nil {
 		t.Fatalf("varemara test %s cannot be started: %v", dir, err)
 	}
@@ -70,33 +76,64 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, limit time
 	return Outcome{Output: stdout.Bytes(), Exit: exit, Stderr: said}
 }
 
-// timeLimit returns how many seconds "varemara test" may take on the package in
-// dir. A package takes seconds by itself; the suite runs many at the same time,
-// and five minutes are there against a test that hangs. The packages with
-// net/http below them have ten: with the TLS below it their tests are half a
-// million lines of C, which takes a compiler about five minutes with -release or
-// a sanitizer. So have the packages whose slowest variant took more than half
-// of the five minutes in the runs of the suite under load (load average 14 to
-// 16, M41 review): internal/http2 (300 s, killed, with gcc and the sanitizers;
-// 156 s alone), net/http/cookiejar (224 s), net/http/internal/httpcommon
-// (197 s) and encoding/xml (213 s, clang with the thread sanitizer). The second
-// full run of the M41 review killed four variants of html/template at 300 s (load
-// average about 25 on 16 processors). Alone, with a load average of 4 to 10, its
-// variants take 30 to 146 s (clang with the thread sanitizer 146 s, gcc with the
-// sanitizers 133 and 139 s, 115 and 119 s with clang): about half of the limit,
-// which a load of twice the processors doubles.
+// timeLimit returns how many seconds the program of the tests of the package in
+// dir may run, counted from the moment that it starts, not from the one of the
+// start of "varemara test" (QUESTIONS 680): it is the limit that detects a hang.
+// A package takes seconds by itself; the suite runs many at the same time, and
+// five minutes are there against a test that hangs. The packages that have a
+// large build below them (largePackage) have ten. The program of std/net/http
+// is the only one that runs for minutes: measured with gcc, the sanitizers and
+// -no-simd (the slowest variant) it uses 280 s of user and 20 s of system time,
+// and takes 330 s of wall time at a load average of 18 to 22 on 16 processors
+// and 461 s at 25 to 29 (its tests are mostly one after the other, so a loaded
+// machine slows it by the load); at the 50 of the fifth full run, by that
+// proportion (not measured), about 900 s. Its limit is 1200.
 func timeLimit(dir string) string {
 	dir = filepath.ToSlash(filepath.Clean(dir))
+	if strings.HasSuffix(dir, "/std/net/http") {
+		return "1200"
+	}
+	if largePackage(dir) {
+		return "600"
+	}
+	return "300"
+}
+
+// buildLimit returns how many seconds "varemara test" may take to build the program
+// of the tests of the package in dir, against a compiler that hangs. A package
+// takes seconds to a minute by itself. The large ones (largePackage): with the TLS
+// below net/http their tests are half a million lines of C, which takes a compiler
+// about five minutes with -release or a sanitizer, and so have the packages whose
+// slowest variant took more than half of the five minutes in the runs of the suite
+// under load (load average 14 to 16, M41 review): internal/http2 (300 s, killed,
+// with gcc and the sanitizers; 156 s alone), net/http/cookiejar (224 s),
+// net/http/internal/httpcommon (197 s), encoding/xml (213 s, clang with the thread
+// sanitizer) and html/template (30 to 146 s alone, clang with the thread sanitizer
+// 146 s). std/net/http with gcc, the sanitizers and -no-simd, with an empty cache as
+// in the suite: 191 s at a load average of 13 to 21, and more than 560 s in the
+// fifth full run at a load of 50 (the test program had lived 33.6 s when the 600 s
+// of the whole run were over), which is three times as much. The limit of the large
+// packages is 1800 s: three times the worst build that was seen.
+func buildLimit(dir string) string {
+	if largePackage(filepath.ToSlash(filepath.Clean(dir))) {
+		return "1800"
+	}
+	return "600"
+}
+
+// largePackage reports whether the package in dir (a slash-separated path) has a
+// large build below it, as buildLimit says.
+func largePackage(dir string) bool {
 	for _, large := range []string{
 		"std/net/http", "std/net/http/httptest", "std/net/http/httputil", "examples/http",
 		"std/net/http/internal/http2", "std/net/http/internal/httpcommon", "std/net/http/cookiejar",
 		"std/encoding/xml", "std/html/template",
 	} {
 		if strings.HasSuffix(dir, "/"+large) {
-			return "600"
+			return true
 		}
 	}
-	return "300"
+	return false
 }
 
 // RunTests is the harness for one package with tests in Varemara: it

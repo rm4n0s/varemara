@@ -27,15 +27,25 @@ const maxStuckReport = 24 << 10
 // gdbTime is how long the stacks of a hung program may take to be read.
 const gdbTime = 120 * time.Second
 
-// runWithin runs cmd, which must be started with Setpgid, and waits for it for
-// at most limit. A run that is still going then is a hang, or a build or a run
-// that is slower than its limit; the harness cannot tell which from the exit
-// code of timeout(1), so the report says what the processes below cmd were doing
-// at that moment: for a program of tests the state, the system call and the
-// stack of each thread (gdb or eu-stack, whichever is installed), which names
-// the test and the wait. The group of the processes is then killed. It returns
-// the exit code, and "" or the report; the error is that cmd cannot be started.
-func runWithin(cmd *exec.Cmd, limit time.Duration) (exit int, report string, err error) {
+// pollEvery is how often runWithin looks whether the test program has started.
+const pollEvery = time.Second
+
+// runWithin runs cmd, which must be started with Setpgid, and waits for it. A
+// "varemara test" has two parts that take very different times: the compiler
+// builds the program of the tests (a package of half a million lines of C takes
+// 190 s alone with gcc and a sanitizer, and three times that under a load of 50),
+// then the program runs. The limit that detects a hang is that of the run, so
+// the clock of runLimit starts when the test program exists as a process below
+// cmd (at most pollEvery late), and not when cmd starts; the build has the limit
+// buildLimit, which is there against a compiler that hangs. A run that is still
+// going at either limit is a hang, or slower than its limit; the harness cannot
+// tell which from the exit code of timeout(1), so the report says which part it
+// was in and what the processes below cmd were doing at that moment: for a
+// program of tests the state, the system call and the stack of each thread (gdb
+// or eu-stack, whichever is installed), which names the test and the wait. The
+// group of the processes is then killed. It returns the exit code, and "" or the
+// report; the error is that cmd cannot be started.
+func runWithin(cmd *exec.Cmd, buildLimit, runLimit time.Duration) (exit int, report string, err error) {
 	if err := cmd.Start(); err != nil {
 		return -1, "", err
 	}
@@ -44,18 +54,37 @@ func runWithin(cmd *exec.Cmd, limit time.Duration) (exit int, report string, err
 		_ = cmd.Wait() // the state of the process is what is looked at
 		close(done)
 	}()
-	timer := time.NewTimer(limit)
-	defer timer.Stop()
-	select {
-	case <-done:
-		return cmd.ProcessState.ExitCode(), "", nil
-	case <-timer.C:
-	}
 	pid := cmd.Process.Pid
-	report = stuckReport(pid, limit)
+	building := time.NewTimer(buildLimit)
+	defer building.Stop()
+	poll := time.NewTicker(pollEvery)
+	defer poll.Stop()
+	var running <-chan time.Time // the end of the run, once the program is there
+	limit, what := buildLimit, "building the program"
+	for stop := false; !stop; {
+		select {
+		case <-done:
+			return cmd.ProcessState.ExitCode(), "", nil
+		case <-poll.C:
+			if running == nil && len(programDirs(pid)) > 0 {
+				building.Stop()
+				timer := time.NewTimer(runLimit)
+				defer timer.Stop()
+				running, limit, what = timer.C, runLimit, "running the program"
+			}
+		case <-building.C:
+			if running == nil {
+				stop = true
+			}
+		case <-running:
+			stop = true
+		}
+	}
+	report = stuckReport(pid, limit, what)
+	dirs := programDirs(pid) // the processes are gone after the kill
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
 	<-done
-	for _, dir := range programDirs(pid) {
+	for _, dir := range dirs {
 		_ = os.RemoveAll(dir)
 	}
 	return timedOutExit, report, nil
@@ -146,9 +175,9 @@ func programDirs(root int) []string {
 }
 
 // stuckReport says what the processes below root are doing.
-func stuckReport(root int, limit time.Duration) string {
+func stuckReport(root int, limit time.Duration, what string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "varemara test did not end within %v; the harness stopped it (QUESTIONS 570).\n", limit)
+	fmt.Fprintf(&b, "varemara test was still %s after %v; the harness stopped it (QUESTIONS 570, 680).\n", what, limit)
 	if load, err := os.ReadFile("/proc/loadavg"); err == nil {
 		fmt.Fprintf(&b, "Load of the machine (1, 5, 15 minutes, running/all, last pid): %s", load)
 	}
@@ -169,7 +198,7 @@ func stuckReport(root int, limit time.Duration) string {
 		fmt.Fprintf(&b, "  %d (%s) %s\n", p.pid, p.state, args)
 	}
 	if !found {
-		b.WriteString("  no test program: the build had not ended, so this is a slow build and not a hang\n")
+		b.WriteString("  no test program: the build had not ended, so this is a slow build or a hang of the compiler, not of a test\n")
 	}
 	s := b.String()
 	if len(s) > maxStuckReport {

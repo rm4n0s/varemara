@@ -43,12 +43,32 @@ func TestNonEmptyLines(t *testing.T) {
 	}
 }
 
+func TestBuildLimit(t *testing.T) {
+	tests := []struct {
+		dir  string
+		want string
+	}{
+		{"../../std/net/http", "1800"},
+		{"../../std/net/http/internal/http2", "1800"},
+		{"../../std/html/template", "1800"},
+		{"../../examples/http", "1800"},
+		{"../../std/text/template", "600"},
+		{"../../std/net/http/internal", "600"},
+		{"../../testdata/vtest/http", "600"},
+	}
+	for _, tt := range tests {
+		if got := buildLimit(tt.dir); got != tt.want {
+			t.Errorf("buildLimit(%q) = %s, want %s", tt.dir, got, tt.want)
+		}
+	}
+}
+
 func TestTimeLimit(t *testing.T) {
 	tests := []struct {
 		dir  string
 		want string
 	}{
-		{"../../std/net/http", "600"},
+		{"../../std/net/http", "1200"},
 		{"../../std/net/http/httptest", "600"},
 		{"../../std/net/http/httputil", "600"},
 		{"../../examples/http", "600"},
@@ -84,11 +104,13 @@ func fakeCompiler(t *testing.T, body string) string {
 	return path
 }
 
-// TestHungRunIsReported: a run that is still going at its limit is killed, with the
-// exit code 124, and what it says tells which test program was running and what
-// each of its threads waited for, or that there was no test program yet; a run that
-// ends keeps its exit code and has no report. It is the harness's answer to the
-// runs of 2026-12-17 that were killed at 600 s with no output (QUESTIONS 570).
+// TestHungRunIsReported: a run whose program of tests is still going at the limit
+// of the run is killed, with the exit code 124, and what it says tells which test
+// program was running and what each of its threads waited for; a build that is
+// still going at its limit is killed with the report that there was no test
+// program yet; a run that ends keeps its exit code and has no report. It is the
+// harness's answer to the runs of 2026-12-17 that were killed at 600 s with no
+// output (QUESTIONS 570).
 func TestHungRunIsReported(t *testing.T) {
 	sleeper, err := exec.LookPath("sleep")
 	if err != nil {
@@ -96,30 +118,41 @@ func TestHungRunIsReported(t *testing.T) {
 	}
 	work := t.TempDir()
 	// The program of tests: a copy of sleep as <varemara-test-*>/tests, as the
-	// compiler makes it, which the compiler waits for.
-	program := fakeCompiler(t, `for a; do last="$a"; done; d="$last"/varemara-test-x; mkdir -p "$d"; cp `+sleeper+` "$d/tests"; "$d/tests" 1000 & wait`)
-	built := fakeCompiler(t, `sleep 1000 & wait`)
-	// The script takes the directory for the program from its last argument, the package.
+	// compiler makes it, which the compiler waits for. The script takes the
+	// directory for the program from its last argument, the package.
+	program := func(build, run string) string {
+		return fakeCompiler(t, `for a; do last="$a"; done; sleep `+build+`; d="$last"/varemara-test-x; mkdir -p "$d"; cp `+sleeper+` "$d/tests"; "$d/tests" `+run+` & wait`)
+	}
 	tests := []struct {
 		name     string
 		compiler string
-		limit    time.Duration
+		build    time.Duration // the limit of the build
+		run      time.Duration // the limit of the run
 		exit     int
+		took     [2]time.Duration // the least and the most that the call may take
 		want     []string
+		not      []string
 	}{
-		{"hung test program", program, 2 * time.Second, 124, []string{"did not end within 2s", "test program", "threads", "state and wait", "s of user time", "Load of the machine"}},
-		{"no program yet", built, time.Second, 124, []string{"did not end within 1s", "no test program"}},
-		{"ends", fakeCompiler(t, "exit 3"), 10 * time.Second, 3, nil},
+		{"hung test program", program("0", "1000"), time.Minute, 2 * time.Second, 124, [2]time.Duration{2 * time.Second, 120 * time.Second},
+			[]string{"still running the program after 2s", "test program", "threads", "state and wait", "s of user time", "Load of the machine"}, nil},
+		// The build takes longer than the limit of the run, as one under load
+		// does: the program is then killed after the time of the run, not before.
+		{"slow build, then a hung program", program("5", "1000"), time.Minute, 2 * time.Second, 124, [2]time.Duration{7 * time.Second, 120 * time.Second},
+			[]string{"still running the program after 2s", "test program"}, []string{"building"}},
+		{"slow build, then a program that ends", program("5", "1"), time.Minute, 2 * time.Second, 0, [2]time.Duration{6 * time.Second, 120 * time.Second}, nil, nil},
+		{"hung build", fakeCompiler(t, `sleep 1000 & wait`), time.Second, time.Minute, 124, [2]time.Duration{time.Second, 120 * time.Second},
+			[]string{"still building the program after 1s", "no test program"}, []string{"test program 1", "threads"}},
+		{"ends", fakeCompiler(t, "exit 3"), 10 * time.Second, 10 * time.Second, 3, [2]time.Duration{0, 10 * time.Second}, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			start := time.Now()
-			got := testPackageWithin(t, tt.compiler, work, Variant{Name: "fake"}, tt.limit)
+			got := testPackageWithin(t, tt.compiler, work, Variant{Name: "fake"}, tt.build, tt.run)
 			if got.Exit != tt.exit {
 				t.Errorf("exit code %d, want %d; standard error output:\n%s", got.Exit, tt.exit, got.Stderr)
 			}
-			if time.Since(start) > tt.limit+90*time.Second {
-				t.Errorf("took %v", time.Since(start))
+			if took := time.Since(start); took < tt.took[0] || took > tt.took[1] {
+				t.Errorf("took %v, want between %v and %v", took, tt.took[0], tt.took[1])
 			}
 			if tt.want == nil && len(got.Stderr) != 0 {
 				t.Errorf("a run that ends has a report:\n%s", got.Stderr)
@@ -129,13 +162,24 @@ func TestHungRunIsReported(t *testing.T) {
 					t.Errorf("the report has no %q:\n%s", w, got.Stderr)
 				}
 			}
-			if tt.name == "hung test program" && have("gdb") && !strings.Contains(string(got.Stderr), "thread(s) with this stack") {
+			for _, w := range tt.not {
+				if strings.Contains(string(got.Stderr), w) {
+					t.Errorf("the report has %q:\n%s", w, got.Stderr)
+				}
+			}
+			if strings.HasPrefix(tt.name, "hung test") && have("gdb") && !strings.Contains(string(got.Stderr), "thread(s) with this stack") {
 				t.Errorf("gdb is installed and the report has no stack:\n%s", got.Stderr)
 			}
 			// Nothing of the run is left.
 			for _, p := range processes() {
 				if strings.Contains(p.exe, "varemara-test-x") {
 					t.Errorf("process %d is still there: %s", p.pid, p.exe)
+				}
+			}
+			// Nor its directory, which the harness removes when it kills the run.
+			if tt.exit == 124 {
+				if _, err := os.Stat(filepath.Join(work, "varemara-test-x")); tt.name != "hung build" && err == nil {
+					t.Errorf("the directory of the program is still there")
 				}
 			}
 		})
