@@ -15,7 +15,9 @@ import (
 // and the route of every free of an address that is no block in use.
 // Each of them is one more block of the other allocator. A Tracking with
 // routes can also keep a history that tells a second free from a free of
-// something else (EnableHistory, history.vare).
+// something else (EnableHistory, history.vare). With a history, in the
+// program of a test that keeps one, each route also has the source
+// position of the operation that asked (Pos, SPEC §27.2).
 //
 // A Tracking is not safe for several threads until Guard is called.
 type Tracking struct {
@@ -48,6 +50,32 @@ type tracked struct {
 type Leak struct {
 	Size  uintptr
 	Route route // where it was allocated: the function that asked for the memory is its last step; empty for a Tracking without routes
+	Site  Pos   // the operation of the source that allocated it, in the last step of Route; unavailable without a history, outside a test that keeps one, and for an operation that has no position
+}
+
+// A Pos is the position of a memory operation in the source, as a
+// diagnostic has it (SPEC §27.2): the file as the program names it in a
+// trace, the line and the column from 1, a column in bytes. The text of
+// the file is constant data of the program. The zero Pos, whose Line is 0,
+// is unavailable: the position is not known, or the program does not carry
+// positions (the tracker has a history, and the test runs with -mem-history
+// N above 0). Every known position has a Line above 0. Two operations of one
+// line have two columns.
+type Pos struct {
+	File string
+	Line int
+	Col  int
+}
+
+// siteOf returns the position that the route steps carries: the operation of
+// its last step (runtime.CaptureSited), the unavailable position for a route
+// that has none. It returns the three fields and not a Pos: a struct that
+// the signature of a function of a package names is a part of every program
+// that links the package, and a Pos would change the program of a test that
+// keeps no history. For the same reason Pos has no method; its Line is 0
+// when the position is unavailable, and above 0 when it is known.
+func siteOf(steps []runtime.Step) (file string, line, col int) {
+	return runtime.SiteAt(runtime.SiteOf(steps))
 }
 
 // what a slice is made of (SPEC §21).
@@ -132,9 +160,10 @@ func (t *Tracking) Allocator() Allocator { return t }
 func (t *Tracking) note(p unsafe.Pointer, size uintptr) {
 	var steps []runtime.Step
 	if t.routes {
-		steps = runtime.CaptureRoute(t.backing, 2)
 		if t.histCap > 0 {
-			steps = runtime.OwnRoute(t.backing, steps) // the route outlives the names that branch gave
+			steps = runtime.CaptureSited(t.backing, 2) // the route outlives the names that branch gave, and has the site of the call
+		} else {
+			steps = runtime.CaptureRoute(t.backing, 2)
 		}
 	}
 	t.blocks[p] = tracked{size: size, steps: steps}
@@ -161,9 +190,11 @@ func (t *Tracking) wrong(p unsafe.Pointer, resize bool) {
 	t.doubleFrees++
 	asked := -1
 	if t.routes {
-		steps := runtime.CaptureRoute(t.backing, 2)
+		var steps []runtime.Step
 		if t.histCap > 0 {
-			steps = runtime.OwnRoute(t.backing, steps)
+			steps = runtime.CaptureSited(t.backing, 2)
+		} else {
+			steps = runtime.CaptureRoute(t.backing, 2)
 		}
 		if steps != nil {
 			d := (*dynamicHeader)(unsafe.Pointer(&t.bad))
@@ -420,6 +451,9 @@ func (t *Tracking) Leaks(a Allocator = context.allocator) []Leak {
 		}
 		leaks[i].Size = b.size
 		leaks[i].Route, at = writeRoute(at, b.steps)
+		if t.histCap > 0 {
+			leaks[i].Site.File, leaks[i].Site.Line, leaks[i].Site.Col = siteOf(b.steps)
+		}
 		i++
 	}
 	return leaks
@@ -451,6 +485,32 @@ func (t *Tracking) BadFrees(a Allocator = context.allocator) []route {
 		routes[i], at = writeRoute(at, t.bad[i])
 	}
 	return routes
+}
+
+// BadSites returns the positions of the frees and resizes of an address that
+// was no block in use, in the order of BadFrees: for each, the operation
+// that asked, in the last step of its route (SPEC §27.2). A Tracking
+// without a history, or in a program that does not carry positions, has
+// the unavailable position for each. Allocates: the slice is one block of a,
+// which the caller frees. It returns nil when there is none, and when a has
+// no memory.
+func (t *Tracking) BadSites(a Allocator = context.allocator) []Pos {
+	n := len(t.bad)
+	if n == 0 {
+		return nil
+	}
+	p := t.readoutAlloc(a, uintptr(n)*unsafe.Sizeof(Pos{}), unsafe.Alignof(Pos{}))
+	if p == nil {
+		return nil
+	}
+	view := sliceHeader{data: p, len: n, cap: n}
+	sites := *(*[]Pos)(unsafe.Pointer(&view))
+	if t.histCap > 0 {
+		for i := 0; i < n; i++ {
+			sites[i].File, sites[i].Line, sites[i].Col = siteOf(t.bad[i])
+		}
+	}
+	return sites
 }
 
 // Destroy gives the memory of the Tracking itself back. The blocks that

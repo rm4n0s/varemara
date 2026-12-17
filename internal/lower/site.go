@@ -3,6 +3,8 @@ package lower
 import (
 	"strings"
 
+	"github.com/rm4n0s/errors"
+
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -14,11 +16,21 @@ import (
 // Program.Sites (CallStmt.Site): the calls of the runtime that new, make,
 // clone, here, free and freeAll come to, the free of an error that nothing
 // holds any more, and a call of Alloc, Free, Resize or FreeAll of an
-// allocator. The number is only a mark on the call. It adds no statement,
-// changes no operand, and the order in which anything runs is the one of a
-// program without it; the backends read it from 55.2 on.
+// allocator. The number is a mark on the call, and the lowering delivers it
+// (step 55.2) in shared code, so that both backends do the same: each step
+// has a word after its Frame, and a call with a number writes it there
+// before the call and writes NoSite after it. The allocator that the call
+// reaches finds the word in the frame of the innermost step of its route
+// (runtime.CaptureSited), which is the function that holds the operation
+// that it was asked for: a nested operation of another function writes the
+// word of that function, so nothing is saved or restored by hand, the word
+// belongs to the thread that runs the function, and what the tracker does
+// for itself writes the frames of the tracker. A helper without a number
+// (the runtime, a package without steps) leaves the word of its caller as
+// the operation of that caller set it, so it works for that operation.
 //
-// Without Options.Sites nothing here does anything: no number, no table.
+// Without Options.Sites nothing here does anything: no number, no table, no
+// word, no store.
 
 // memoryOps are the functions of the runtime whose calls are memory
 // operations: the ones that get memory from an allocator, give it back, or
@@ -117,4 +129,94 @@ func (l *lowerer) allocatorIface() (*types.Interface, bool) {
 	}
 	iface, ok := t.Underlying().(*types.Interface)
 	return iface, ok
+}
+
+// siteFrameType is the type of the frame variable of a step in a program with
+// sites: the Frame (SPEC §21), which is what the context points to, and one
+// word behind it, the number of the memory operation that the function is
+// asking for now, NoSite between two of them. The runtime reads the word at the
+// offset of the end of a Frame (runtime.frameSite).
+func (l *lowerer) siteFrameType() *Struct {
+	if l.siteFrame == nil {
+		l.siteFrame = &Struct{Name: l.unique(RuntimePath+"_siteFrame", "the frame of a step, with the site of its memory operation"), Fields: []Field{{"frame", FrameType}, {"site", IntType}}}
+		l.prog.Types = append(l.prog.Types, l.siteFrame)
+	}
+	return l.siteFrame
+}
+
+// siteWord returns the word of the site in the frame of the function being
+// lowered, which has a frame and Options.Sites.
+func (l *lowerer) siteWord() Place {
+	return &FieldOf{X: &LocalRef{Local: l.frame}, Index: 1}
+}
+
+// emitSited adds the call to the statements with the number of its site in
+// the frame of the function before it, and NoSite after it. A function
+// that is no step (a package without steps, the runtime) has no word: its
+// operations carry no number (siteOf). A program with no frames at all (a piece
+// of a program, in a test) has none either.
+func (l *lowerer) emitSited(call *CallStmt) {
+	if l.frame == nil {
+		*l.cur = append(*l.cur, call)
+		return
+	}
+	// The store of NoSite that the call before it left is the one that this
+	// store takes the place of: nothing runs between them.
+	if n := len(*l.cur); n > 0 && l.noSite != nil && (*l.cur)[n-1] == Stmt(l.noSite) {
+		*l.cur = (*l.cur)[:n-1]
+	}
+	l.noSite = &Assign{At: call.At, Dst: l.siteWord(), Src: intConst(int64(NoSite))}
+	*l.cur = append(*l.cur, &Assign{At: call.At, Dst: l.siteWord(), Src: intConst(int64(call.Site))}, call, l.noSite)
+}
+
+// sitePosType is the struct of one entry of the table that the program holds
+// (runtime.sitePositions): the file, the line and the column, which are the
+// fields of a SitePos.
+func (l *lowerer) sitePosType() *Struct {
+	st := &Struct{Name: l.unique(RuntimePath+"_sitePos", "the position of a memory operation"), Fields: []Field{{"File", StringType}, {"Line", IntType}, {"Col", IntType}}}
+	l.prog.Types = append(l.prog.Types, st)
+	return st
+}
+
+// writeSites writes the bodies of runtime.siteCount and
+// runtime.sitePositions in the program of a test that keeps a history: the
+// number of entries of the table of the positions, and the address of a
+// constant array with them, the entry of the number n at the place n-1. The
+// source of the runtime says that there are none (a program without
+// Options.Sites keeps those bodies), and what is not reached is not
+// written.
+func (l *lowerer) writeSites() {
+	count := l.bySymbol[RuntimePath+"_siteCount"]
+	table := l.bySymbol[RuntimePath+"_sitePositions"]
+	if !l.opts.Sites || count == nil || table == nil || !l.reached(count) && !l.reached(table) {
+		return
+	}
+	for _, f := range []struct {
+		fn   *Func
+		want Type
+	}{{count, IntType}, {table, RawPtr}} {
+		if !Same(f.fn.Result, f.want) || len(f.fn.Params) != 1 {
+			if l.err == nil {
+				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
+					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{ContextPtr}))
+			}
+			return
+		}
+	}
+	st := l.sitePosType()
+	arr := &Array{Len: int64(len(l.prog.Sites)), Elem: st}
+	elems := make([]Static, len(l.prog.Sites))
+	for i, p := range l.prog.Sites {
+		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), intConst(int64(p.Line)), intConst(int64(p.Col))}}
+	}
+	g := &Global{
+		Symbol:   l.symbol(RuntimePath+"_site_positions", "the positions of the memory operations"),
+		Type:     arr,
+		ReadOnly: true,
+		Init:     &StaticList{Typ: arr, Elems: elems},
+	}
+	l.prog.Globals = append(l.prog.Globals, g)
+	count.Locals, table.Locals = nil, nil
+	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(l.prog.Sites)))}}
+	table.Body = []Stmt{&Return{At: table.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
 }

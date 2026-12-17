@@ -134,7 +134,7 @@ func (l *lowerer) fateRoot() {
 	ctx := &Deref{Ptr: &Load{X: &LocalRef{Local: l.ctx}}}
 	var root Expr = &Load{X: &FieldOf{X: ctx, Index: contextRoute}}
 	if l.frame != nil {
-		root = &AddrOf{X: &LocalRef{Local: l.frame}}
+		root = &AddrOf{X: l.framePlace()}
 	}
 	l.assign(&FieldOf{X: ctx, Index: contextFateRoot}, root)
 }

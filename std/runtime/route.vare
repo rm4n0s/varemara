@@ -289,3 +289,169 @@ func OwnRoute(a Allocator, steps []Step) []Step {
 	}
 	return steps
 }
+
+// Sites (SPEC §27.2). The program of a test that keeps a history
+// (varemara test -mem-history N above 0) knows where each of its memory
+// operations stands in the source. The compiler gives each such operation,
+// a new, make, free, freeAll or a call of Alloc, Free, Resize or FreeAll of
+// an allocator, a number, and writes the number into the word that every
+// step has behind its Frame (the compiler's siteFrame: the Frame, and one
+// int) before the call, and 0 after it. An allocator that runs for the
+// operation reads the word in the frame of the innermost step of its route:
+// that is the function that holds the operation, on the stack of the thread
+// that runs it, so nested operations, other threads and the allocator's own
+// requests for memory cannot change what the allocator finds. A helper
+// that is no step (this package, a package with //vare:nostep) has no word
+// and its operations carry no number: they work for the operation that
+// called them, whose number is in the frame of its caller. Any other
+// program has no table, no word and no stores, and every function below
+// answers 0 or "unavailable".
+
+// siteCount returns how many entries the table of positions has, and
+// sitePositions the address of the first. The compiler writes both bodies
+// (internal/lower, site.go) in the program of a test that keeps a history,
+// the entry of the number n at the place n-1: a File string, a Line int and a
+// Col int. The bodies here are those of every other program: no table.
+func siteCount() int { return 0 }
+
+// sitePositions returns the address of the table of siteCount.
+func sitePositions() unsafe.Pointer { return nil }
+
+// HasSites reports whether the program carries the source positions of its
+// memory operations: it was built for a test with -mem-history N above 0.
+func HasSites() bool { return siteCount() > 0 }
+
+// SiteAt returns the position that the number site stands for: the file as
+// the program names it in a trace, and the line and the column, from 1. The
+// text of the file is constant data of the program. It returns "", 0 and 0
+// for the number 0, which is no operation of the source, for 1, an operation
+// whose position is not known, and for a number that the program has no
+// entry for, and in a program that has no table.
+func SiteAt(site int) (file string, line, col int) {
+	if site < 1 || site > siteCount() {
+		return "", 0, 0
+	}
+	p := unsafe.Add(sitePositions(), uintptr(site-1)*(unsafe.Sizeof(file)+2*unsafe.Sizeof(line)))
+	file = *(*string)(p)
+	line = *(*int)(unsafe.Add(p, unsafe.Sizeof(file)))
+	col = *(*int)(unsafe.Add(p, unsafe.Sizeof(file)+unsafe.Sizeof(line)))
+	return file, line, col
+}
+
+// siteWord returns how many bytes a route of CaptureSited has behind its
+// steps: the word of the site in a program that has the table, none in any
+// other.
+func siteWord() uintptr {
+	if siteCount() > 0 {
+		return unsafe.Sizeof(int(0))
+	}
+	return 0
+}
+
+// frameSite returns the number of the memory operation that the function of
+// the frame fr is asking for now: the word behind its Frame. The frame of a
+// branch has none of its own, and the function that called branch has the
+// word. It returns 0 when there is no frame of a function before the
+// route ends or goes on in a place. Only a program with a table has the
+// word: the caller asks siteWord first.
+func frameSite(fr *Frame) int {
+	for fr != nil && fr.Fn != &placeDesc {
+		if fr.Fn != &branchDesc {
+			return *(*int)(unsafe.Add(unsafe.Pointer(fr), unsafe.Sizeof(*fr)))
+		}
+		fr = fr.Parent
+	}
+	return 0
+}
+
+// CaptureSited is CaptureRoute for a holder that keeps the route for long: the
+// steps, which own the texts of their names (OwnRoute), and in a program
+// with a table the word of the site of the operation that the innermost
+// of the steps is asking for, behind them (SiteOf reads it). Allocates:
+// everything is one block of a, which the caller frees with the slice. It
+// returns nil when no step is left, and when a is nil or has no memory.
+// CopySited copies such a route.
+func CaptureSited(a Allocator, skip int) []Step {
+	fr := currentContext().Route
+	for ; skip > 0 && fr != nil && fr.Fn != &placeDesc; skip-- {
+		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First && isFuncFrame(fr.Parent) {
+			fr = fr.Parent // the name stands for the step of that frame
+		}
+		fr = fr.Parent
+	}
+	n := routeLen(fr)
+	if n == 0 || a == nil {
+		return nil
+	}
+	word := siteWord()
+	head := uintptr(n) * unsafe.Sizeof(Step{})
+	p := a.Alloc(head+word, unsafe.Alignof(Step{}))
+	if p == nil {
+		return nil
+	}
+	view := sliceHeader{data: p, len: n, cap: n}
+	steps := *(*[]Step)(unsafe.Pointer(&view))
+	routeSteps(fr, steps)
+	if word != 0 {
+		*(*int)(unsafe.Add(p, head)) = frameSite(fr)
+	}
+	for i := range steps {
+		if steps[i].Name != "" {
+			own := CopySited(a, steps)
+			a.Free(p)
+			return own
+		}
+	}
+	return steps
+}
+
+// CopySited returns a copy of a route that CaptureSited or CopySited gave,
+// with the texts of the names and the word of the site. Allocates: one block
+// of a, which the caller frees with the slice. It returns nil when steps is
+// empty, and when a is nil or has no memory.
+func CopySited(a Allocator, steps []Step) []Step {
+	n := len(steps)
+	if n == 0 || a == nil {
+		return nil
+	}
+	text := uintptr(0)
+	for i := range steps {
+		text += uintptr(len(steps[i].Name))
+	}
+	word := siteWord()
+	head := uintptr(n) * unsafe.Sizeof(Step{})
+	p := a.Alloc(head+word+text, unsafe.Alignof(Step{}))
+	if p == nil {
+		return nil
+	}
+	view := sliceHeader{data: p, len: n, cap: n}
+	own := *(*[]Step)(unsafe.Pointer(&view))
+	at := unsafe.Add(p, head+word)
+	for i := range steps {
+		own[i] = steps[i]
+		name := steps[i].Name
+		if name == "" {
+			continue
+		}
+		for j := 0; j < len(name); j++ {
+			*(*byte)(unsafe.Add(at, j)) = name[j]
+		}
+		own[i].Name = unsafe.String((*byte)(at), len(name))
+		at = unsafe.Add(at, len(name))
+	}
+	if word != 0 {
+		*(*int)(unsafe.Add(p, head)) = SiteOf(steps)
+	}
+	return own
+}
+
+// SiteOf returns the number of the site that a route of CaptureSited or
+// CopySited has: of the operation that its innermost step was asking for
+// (SiteAt gives the position). It is 0 for an empty route, in a program
+// without a table, and when the step was no operation of the source.
+func SiteOf(steps []Step) int {
+	if len(steps) == 0 || siteWord() == 0 {
+		return 0
+	}
+	return *(*int)(unsafe.Add(unsafe.Pointer(&steps[0]), uintptr(len(steps))*unsafe.Sizeof(Step{})))
+}

@@ -1,0 +1,34 @@
+func main_main(ctx *Context) {
+	var frame Frame
+	var p *int64
+	var t ptr
+	var file String
+	var line int64
+	var col int64
+	var t_1 String
+	var t_2 int64
+	var t_3 int64
+	var t_4 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	t = call runtime_alloc(ctx, (*ctx).allocator, 8:uint64, 8:uint64)
+	p = convert(*int64, t)
+	call runtime_SiteAt(ctx, 2, &t_1, &t_2, &t_3)
+	file = t_1
+	line = t_2
+	col = t_3
+	t_4 = call runtime_HasSites(ctx)
+	call runtime_printBool(ctx, t_4)
+	call runtime_printSpace(ctx)
+	call runtime_printString(ctx, file)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, line)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, col)
+	call runtime_printNewline(ctx)
+	call runtime_dealloc(ctx, (*ctx).allocator, convert(ptr, p))
+	(*ctx).route = frame.parent
+	return
+}
+

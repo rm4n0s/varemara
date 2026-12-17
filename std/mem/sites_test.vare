@@ -1,0 +1,190 @@
+// Tests of the source positions of the tracker (step 55.2, SPEC §27.2) in a
+// program that does not carry them, which is every program but the test
+// that keeps a history (-mem-history N above 0, testdata/vtest/55.2-sites):
+// the readouts have the unavailable position, the routes are the ones that
+// they were, and the functions of the runtime that the tracker asks answer
+// as without a table. When the package is run with -mem-history, where the
+// positions exist, the tests look at what they must then have.
+package mem_test
+
+import (
+	"mem"
+	"runtime"
+	"testing"
+	"thread"
+	"unsafe"
+)
+
+// asked is a function of its own, whose name ends the routes of the tests.
+func asked(a mem.Allocator) *int { return new(int, a) }
+
+// TestSitesAbsent: without positions the readouts have the unavailable
+// position and the routes are the same as always.
+func TestSitesAbsent(t *testing.T) {
+	a := newHistory(t, 4, context.allocator)
+	defer a.Destroy()
+	p := asked(a)
+	live := a.Leaks()
+	if len(live) != 1 {
+		t.Fatalf("Leaks has %d, want 1", len(live))
+	}
+	routeIs(t, "Leak.Route", live[0].Route, "TestSitesAbsent->asked")
+	free(live)
+	release(p, a)
+	releaseAgain(p, a)
+	rel := a.Released()
+	list := a.Incidents()
+	bad := a.BadSites()
+	if len(rel) != 1 || len(list) != 1 || len(bad) != 1 {
+		t.Fatalf("%d releases, %d incidents, %d bad sites, want one each", len(rel), len(list), len(bad))
+	}
+	routeIs(t, "Release.Alloc", rel[0].Alloc, "TestSitesAbsent->asked")
+	routeIs(t, "Incident.Asked", list[0].Asked, "TestSitesAbsent->releaseAgain")
+	if runtime.HasSites() {
+		if rel[0].FreedSite.Line == 0 || list[0].AskedSite.Line == 0 || bad[0].Line != list[0].AskedSite.Line {
+			t.Errorf("a program with positions has none: %v %v %v", rel[0].FreedSite, list[0].AskedSite, bad[0])
+		}
+	} else if rel[0].AllocSite != (mem.Pos{}) || rel[0].FreedSite != (mem.Pos{}) ||
+		list[0].AllocSite != (mem.Pos{}) || list[0].FreedSite != (mem.Pos{}) || list[0].AskedSite != (mem.Pos{}) || bad[0] != (mem.Pos{}) {
+		t.Errorf("a program without positions has one: %v %v %v %v %v %v", rel[0].AllocSite, rel[0].FreedSite, list[0].AllocSite, list[0].FreedSite, list[0].AskedSite, bad[0])
+	}
+	free(rel)
+	free(list)
+	free(bad)
+}
+
+// TestSitesOff: a tracker without a history has no positions, in any
+// program: its routes are blocks of steps with nothing behind them.
+func TestSitesOff(t *testing.T) {
+	a := mem.NewTracking(context.allocator, true)
+	defer a.Destroy()
+	p := asked(a)
+	free(p, a)
+	free(p, a)
+	bad := a.BadSites()
+	if len(bad) != 1 || bad[0] != (mem.Pos{}) {
+		t.Errorf("BadSites of a tracker without a history is %v", bad)
+	}
+	free(bad)
+	q := asked(a)
+	live := a.Leaks()
+	if len(live) != 1 || live[0].Site != (mem.Pos{}) {
+		t.Errorf("Leaks of a tracker without a history is %v", live)
+	}
+	free(live)
+	free(q, a)
+	plain := mem.NewTracking(context.allocator, false)
+	defer plain.Destroy()
+	if got := plain.BadSites(); got != nil {
+		t.Errorf("BadSites of a tracker without routes is %v, want nil", got)
+	}
+}
+
+// sameRoute reports whether two routes have the same steps by name.
+func sameRoute(a, b []runtime.Step) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if runtime.StepName(&a[i]) != runtime.StepName(&b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// TestSitedRoute: the routes that the tracker keeps are the routes of the
+// runtime, with the names that branch gave owned, and the position at the
+// end of them (SiteOf) is 0 in a program without positions.
+func TestSitedRoute(t *testing.T) {
+	text := make([]byte, 5)
+	defer free(text)
+	for i := range text {
+		text[i] = "Named"[i]
+	}
+	branch(unsafe.String(&text[0], len(text)))
+	plain := runtime.CaptureRoute(context.allocator, 0)
+	sited := runtime.CaptureSited(context.allocator, 0)
+	copied := runtime.CopySited(context.allocator, sited)
+	same := len(plain) > 0 && sameRoute(plain, sited) && sameRoute(plain, copied)
+	for i := range text {
+		text[i] = 'x'
+	}
+	// The names of the two copies are their own, and the one that was not
+	// copied still has the text of the program, which has changed.
+	if !same || runtime.StepName(&sited[len(sited)-1]) != "Named" || runtime.StepName(&copied[len(copied)-1]) != "Named" || runtime.StepName(&plain[len(plain)-1]) != "xxxxx" {
+		t.Errorf("the routes are not the same, or the names are not owned: %d, %d and %d steps", len(plain), len(sited), len(copied))
+	}
+	free(plain)
+	if !runtime.HasSites() && (runtime.SiteOf(sited) != 0 || runtime.SiteOf(copied) != 0) {
+		t.Errorf("SiteOf = %d and %d without positions", runtime.SiteOf(sited), runtime.SiteOf(copied))
+	}
+	// No operation is in progress here, so the function has the number 0
+	// in a program with positions too, and a copy has what the original has.
+	if runtime.SiteOf(sited) != runtime.SiteOf(copied) || runtime.SiteOf(sited) != 0 {
+		t.Errorf("SiteOf = %d and %d where no operation is in progress", runtime.SiteOf(sited), runtime.SiteOf(copied))
+	}
+	free(sited)
+	free(copied)
+	if runtime.CaptureSited(nil, 0) != nil || runtime.CopySited(nil, nil) != nil {
+		t.Error("a route without an allocator or without steps is not nil")
+	}
+	if file, line, col := runtime.SiteAt(0); file != "" || line != 0 || col != 0 {
+		t.Errorf("SiteAt(0) = %q %d %d", file, line, col)
+	}
+	if file, line, col := runtime.SiteAt(1 << 40); file != "" || line != 0 || col != 0 {
+		t.Errorf("SiteAt of a number that is none = %q %d %d", file, line, col)
+	}
+	refusing := mem.NewFailing(0)
+	if runtime.CaptureSited(refusing.Allocator(), 0) != nil {
+		t.Error("CaptureSited with no memory is not nil")
+	}
+}
+
+// siteWorker allocates and frees from a function of its own.
+func siteWorker(a mem.Allocator, rounds int) {
+	for i := 0; i < rounds; i++ {
+		p := asked(a)
+		free(p, a)
+		free(p, a)
+	}
+}
+
+// TestSitesThreads: two threads work on one guarded tracker with a
+// history, and the readouts after them have the positions that the program
+// has: none, or the ones of the two loops.
+func TestSitesThreads(t *testing.T) {
+	a := newHistory(t, 8, context.allocator)
+	defer a.Destroy()
+	if !a.Guard() {
+		t.Fatal("no guard")
+	}
+	const rounds = 50
+	one, err := thread.Start(func() cant { siteWorker(a, rounds) })
+	if err != nil {
+		t.Fatalf("thread: %v", err)
+	}
+	two, err := thread.Start(func() cant { siteWorker(a, rounds) })
+	if err != nil {
+		t.Fatalf("thread: %v", err)
+	}
+	if err := one.Join(); err != nil {
+		t.Errorf("join: %v", err)
+	}
+	if err := two.Join(); err != nil {
+		t.Errorf("join: %v", err)
+	}
+	counts(t, "after the threads", a, 0, 0, 2*rounds)
+	bad := a.BadSites()
+	if len(bad) != 2*rounds {
+		t.Fatalf("BadSites has %d, want %d", len(bad), 2*rounds)
+	}
+	for i := range bad {
+		// Either of the two frees of a round can be the invalid one, when
+		// the other thread was given the address in between.
+		if runtime.HasSites() != (bad[i].Line > 0) || bad[i].File != bad[0].File || bad[i].Col != bad[0].Col {
+			t.Errorf("the position of bad free %d is %v, the first has %v", i, bad[i], bad[0])
+		}
+	}
+	free(bad)
+}
