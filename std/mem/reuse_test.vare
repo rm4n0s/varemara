@@ -918,6 +918,39 @@ func TestResizeMoveDropsRecord(t *testing.T) {
 	b.destroy()
 }
 
+// TestReuseZeroSize: a block of no bytes still has an address, and when the
+// address is given out again the old record of it goes, as for any block
+// (a zero size counts as one byte in the comparison of two ranges). The
+// legal neighbour: a block somewhere else leaves the record.
+func TestReuseZeroSize(t *testing.T) {
+	r := recycler{inner: context.allocator, mode: moves}
+	a := newHistory(t, 4, &r)
+	p := born(a, 0)
+	gone(a, p)
+	other := born(a, 100) // another room: another address
+	if other == p {
+		t.Fatal("the neighbour is at the address of the zero-size block")
+	}
+	if a.Retained() != 1 || a.Reused() != 0 {
+		t.Errorf("a block elsewhere: Retained %d, Reused %d; want 1 and 0", a.Retained(), a.Reused())
+	}
+	gone(a, other)
+	q := born(a, 0)
+	if q != p {
+		t.Fatal("the address of the zero-size block was not given out again")
+	}
+	if a.Retained() != 1 || a.Reused() != 1 || retired(a) != 2 {
+		t.Errorf("the address again: Retained %d, Reused %d, %d retired; want 1, 1 and 2 (the record of the first life went)", a.Retained(), a.Reused(), retired(a))
+	}
+	gone(a, q)
+	counts(t, "freed", a, 0, 0, 0)
+	if a.Retained() != 2 {
+		t.Errorf("Retained %d after the second life was freed, want 2", a.Retained())
+	}
+	a.Destroy()
+	r.drain()
+}
+
 // A phantom is an allocator that gives out addresses that are no memory,
 // as a test wants them, for the requests that ask for an alignment of 32;
 // the others go to the allocator under it. The blocks are only noted by
