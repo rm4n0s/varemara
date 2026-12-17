@@ -1,0 +1,13 @@
+// Ported to Varemara from internal/parser/doc.go of the compiler (step 42.2).
+
+// Package parser builds the syntax tree of a Varemara file from its tokens
+// and reports syntax errors as diagnostics. It implements the grammar of
+// SPEC §4 to §10, and is the port of the compiler's package internal/parser:
+// the same functions, in the same order, with the same diagnostics.
+//
+// ParseFile takes every node of the tree from the allocator that it is given,
+// which is an arena in every use that frees them: the caller frees the whole
+// tree at once, by freeing the arena. A mistake in the file that is parsed is
+// a diagnostic in the list that the caller gives, never an error of the
+// package.
+package parser

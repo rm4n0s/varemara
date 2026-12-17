@@ -1,0 +1,454 @@
+// Ported to Varemara from internal/parser/expr.go of the compiler (step 42.2).
+
+package parser
+
+import (
+	"strings"
+	"vare/ast"
+	"vare/scanner"
+	"vare/token"
+)
+
+// parseExpr parses an expression. Where a builtin takes a type
+// ("make([]int, n)") or a conversion names one ("[4]byte(x)"), the type is
+// an operand of the expression.
+func (p *parser) parseExpr() ast.Expr {
+	return p.parseBinaryExpr(nil, token.LowestPrec+1)
+}
+
+// parseExprList parses expressions separated by commas.
+func (p *parser) parseExprList() []ast.Expr {
+	var list []ast.Expr
+	list = appendTo(list, p.alloc, p.parseExpr())
+	for p.tok == token.Comma {
+		p.next()
+		list = appendTo(list, p.alloc, p.parseExpr())
+	}
+	return list
+}
+
+// parseBinaryExpr parses a binary expression whose operators bind at least
+// as tightly as prec1. When x is not nil it is the first operand, already
+// read.
+func (p *parser) parseBinaryExpr(x ast.Expr, prec1 int) ast.Expr {
+	if x == nil {
+		x = p.parseUnaryExpr()
+	}
+	// "a + b + c + ..." makes a tree as deep as it is long: every operator
+	// counts as a level, so that no walk of the tree is too deep.
+	n := 0
+	for {
+		op, prec := p.tok, p.tok.Precedence()
+		if prec < prec1 {
+			p.nestLev -= n
+			return x
+		}
+		p.enter()
+		n++
+		pos := p.pos
+		p.next()
+		y := p.parseBinaryExpr(nil, prec+1)
+		x = ptr(p.alloc, ast.BinaryExpr{X: x, OpPos: pos, Op: op, Y: y})
+	}
+}
+
+// parseUnaryExpr parses an operand with the unary operators before it.
+// "try" is one of them and binds as "!" does (SPEC §9.1).
+func (p *parser) parseUnaryExpr() ast.Expr {
+	p.enter()
+	defer p.leave()
+
+	switch p.tok {
+	case token.Add, token.Sub, token.Not, token.Xor, token.And:
+		pos, op := p.pos, p.tok
+		p.next()
+		return ptr(p.alloc, ast.UnaryExpr{OpPos: pos, Op: op, X: p.parseUnaryExpr()})
+
+	case token.Mul:
+		// A pointer type or the value a pointer points to.
+		pos := p.pos
+		p.next()
+		return ptr(p.alloc, ast.StarExpr{Star: pos, X: p.parseUnaryExpr()})
+
+	case token.Try:
+		pos := p.pos
+		p.next()
+		x := p.parseUnaryExpr()
+		switch x.(type) {
+		case *ast.CallExpr, *ast.BadExpr:
+		default:
+			p.error(x.Pos(), "the operand of try must be a call, as in try f(x)")
+		}
+		return ptr(p.alloc, ast.TryExpr{Try: pos, X: x})
+	}
+	return p.parsePrimaryExpr(nil)
+}
+
+// parsePrimaryExpr parses an operand with what follows it: selectors,
+// indexes, slices, type assertions, calls, the braces of a composite
+// literal and the steps of a route literal. When x is not nil it is the
+// operand, already read.
+func (p *parser) parsePrimaryExpr(x ast.Expr) ast.Expr {
+	if x == nil {
+		x = p.parseOperand()
+	}
+	n := 0
+	for {
+		p.enter()
+		n++
+		switch p.tok {
+		case token.Period:
+			p.next()
+			switch p.tok {
+			case token.Ident:
+				x = ptr(p.alloc, ast.SelectorExpr{X: x, Sel: p.parseIdent()})
+			case token.LParen:
+				x = p.parseTypeAssertion(x)
+			default:
+				pos := p.pos
+				p.errorExpected(pos, "selector or type assertion")
+				x = ptr(p.alloc, ast.SelectorExpr{X: x, Sel: ptr(p.alloc, ast.Ident{NamePos: pos, Name: "_"})})
+			}
+
+		case token.LBrack:
+			x = p.parseIndexOrSlice(x)
+
+		case token.LParen:
+			x = p.parseCall(x)
+
+		case token.LBrace:
+			// A composite literal or the start of a block. The operand may
+			// be a type in parentheses, which is accepted and reported.
+			t := unparen(x)
+			switch t.(type) {
+			case *ast.BadExpr, *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr:
+				if p.exprLev < 0 {
+					p.nestLev -= n
+					return x // the header of an if, for, switch or resume
+				}
+			case *ast.ArrayType, *ast.SliceType, *ast.DynamicArrayType, *ast.StructType, *ast.MapType:
+				// Always the type of a literal.
+			default:
+				p.nestLev -= n
+				return x
+			}
+			if t != x {
+				p.error(t.Pos(), "cannot parenthesize type in composite literal")
+			}
+			x = p.parseLiteralValue(x)
+
+		case token.Route:
+			p.nestLev -= n
+			return p.parseRouteLit(x)
+
+		default:
+			p.nestLev -= n
+			return x
+		}
+	}
+}
+
+// unparen returns x without the parentheses around it.
+func unparen(x ast.Expr) ast.Expr {
+	for {
+		paren, ok := x.(*ast.ParenExpr)
+		if !ok {
+			return x
+		}
+		x = paren.X
+	}
+}
+
+// parseOperand parses a name, a literal, "context", an expression in
+// parentheses, a function literal or a type.
+func (p *parser) parseOperand() ast.Expr {
+	switch p.tok {
+	case token.Ident:
+		return p.parseIdent()
+
+	case token.Int, token.Float, token.Imag, token.Rune, token.String:
+		x := ptr(p.alloc, ast.BasicLit{ValuePos: p.pos, Kind: p.tok, Value: p.lit})
+		p.next()
+		return x
+
+	case token.Context:
+		x := ptr(p.alloc, ast.ContextExpr{Context: p.pos})
+		p.next()
+		return x
+
+	case token.LParen:
+		lparen := p.pos
+		p.next()
+		p.exprLev++
+		x := p.parseExpr() // a type may stand in parentheses too
+		p.exprLev--
+		rparen := p.expect(token.RParen)
+		return ptr(p.alloc, ast.ParenExpr{Lparen: lparen, X: x, Rparen: rparen})
+
+	case token.Func:
+		return p.parseFuncTypeOrLit()
+
+	case token.LBrack, token.Struct, token.Map, token.Interface:
+		return p.tryType()
+	}
+
+	pos := p.pos
+	p.errorExpected(pos, "operand")
+	p.advance(operandSync)
+	return ptr(p.alloc, ast.BadExpr{From: pos, To: p.pos})
+}
+
+// parseFuncTypeOrLit parses a function type, and a function literal when a
+// body follows it.
+func (p *parser) parseFuncTypeOrLit() ast.Expr {
+	pos := p.expect(token.Func)
+	typ := p.parseSignature()
+	typ.Func = pos
+	if p.tok != token.LBrace {
+		return typ
+	}
+	p.exprLev++
+	body := p.parseBody()
+	p.exprLev--
+	return ptr(p.alloc, ast.FuncLit{Type: typ, Body: body})
+}
+
+// parseTypeAssertion parses "(T)" or "(type)" after "x.".
+func (p *parser) parseTypeAssertion(x ast.Expr) ast.Expr {
+	lparen := p.expect(token.LParen)
+	var typ ast.Expr
+	guard := p.tok == token.Type
+	if guard {
+		p.next() // the header of a type switch: no type
+	} else {
+		typ = p.parseType()
+	}
+	rparen := p.expect(token.RParen)
+	a := ptr(p.alloc, ast.TypeAssertExpr{X: x, Lparen: lparen, Type: typ, Rparen: rparen})
+	if guard {
+		p.typeGuards = appendTo(p.typeGuards, p.alloc, a)
+	}
+	return a
+}
+
+// parseIndexOrSlice parses "[i]", "[A, B]", "[lo:hi]" or "[lo:hi:max]"
+// after x. Whether "x[A]" indexes x or gives type arguments to it is known
+// to the checker only.
+func (p *parser) parseIndexOrSlice(x ast.Expr) ast.Expr {
+	lbrack := p.expect(token.LBrack)
+	if p.tok == token.RBrack {
+		p.errorExpected(p.pos, "operand")
+		rbrack := p.pos
+		p.next()
+		return ptr(p.alloc, ast.IndexExpr{X: x, Lbrack: lbrack, Indices: one[ast.Expr](p.alloc, ptr(p.alloc, ast.BadExpr{From: rbrack, To: rbrack})), Rbrack: rbrack})
+	}
+
+	p.exprLev++
+	var args []ast.Expr
+	var index [3]ast.Expr
+	var colon [2]scanner.Pos
+	if p.tok != token.Colon {
+		index[0] = p.parseExpr()
+	}
+	ncolons := 0
+	switch p.tok {
+	case token.Colon:
+		// A slice expression.
+		for p.tok == token.Colon && ncolons < len(colon) {
+			colon[ncolons] = p.pos
+			ncolons++
+			p.next()
+			if p.tok != token.Colon && p.tok != token.RBrack && p.tok != token.EOF {
+				index[ncolons] = p.parseExpr()
+			}
+		}
+	case token.Comma:
+		// Several type arguments.
+		args = appendTo(args, p.alloc, index[0])
+		for p.tok == token.Comma {
+			p.next()
+			if p.tok != token.RBrack && p.tok != token.EOF {
+				args = appendTo(args, p.alloc, p.parseExpr())
+			}
+		}
+	}
+	p.exprLev--
+	rbrack := p.expect(token.RBrack)
+
+	if ncolons > 0 {
+		slice3 := ncolons == 2
+		if slice3 {
+			if index[1] == nil {
+				p.error(colon[0], "middle index required in 3-index slice")
+				index[1] = ptr(p.alloc, ast.BadExpr{From: colon[0] + 1, To: colon[1]})
+			}
+			if index[2] == nil {
+				p.error(colon[1], "final index required in 3-index slice")
+				index[2] = ptr(p.alloc, ast.BadExpr{From: colon[1] + 1, To: rbrack})
+			}
+		}
+		return ptr(p.alloc, ast.SliceExpr{X: x, Lbrack: lbrack, Low: index[0], High: index[1], Max: index[2], Slice3: slice3, Rbrack: rbrack})
+	}
+	if args == nil {
+		args = one(p.alloc, index[0])
+	}
+	return ptr(p.alloc, ast.IndexExpr{X: x, Lbrack: lbrack, Indices: args, Rbrack: rbrack})
+}
+
+// parseCall parses the arguments of a call or of a conversion. An argument
+// may be a type: "make([]int, n)", "new(Orc, arena)".
+func (p *parser) parseCall(fun ast.Expr) *ast.CallExpr {
+	lparen := p.expect(token.LParen)
+	p.exprLev++
+	var list []ast.Expr
+	var ellipsis scanner.Pos
+	spread := 0 // the number of arguments up to the one with "..."
+	for p.tok != token.RParen && p.tok != token.EOF {
+		start := p.pos
+		list = appendTo(list, p.alloc, p.parseExpr())
+		if p.tok == token.Ellipsis {
+			if !ellipsis.IsValid() {
+				ellipsis = p.pos
+				spread = len(list)
+			}
+			p.next()
+		}
+		if !p.listGoesOn("argument list", token.RParen, start) {
+			break
+		}
+	}
+	if ellipsis.IsValid() && spread != len(list) {
+		p.error(ellipsis, "... can only follow the last argument of a call")
+	}
+	p.exprLev--
+	rparen := p.expectClosing(token.RParen, "argument list")
+	return ptr(p.alloc, ast.CallExpr{Fun: fun, Lparen: lparen, Args: list, Ellipsis: ellipsis, Rparen: rparen})
+}
+
+// parseLiteralValue parses the braces of a composite literal and what is
+// in them. typ is nil for an element whose type is left out.
+func (p *parser) parseLiteralValue(typ ast.Expr) ast.Expr {
+	p.enter()
+	defer p.leave()
+
+	lbrace := p.expect(token.LBrace)
+	var elts []ast.Expr
+	p.exprLev++
+	for p.tok != token.RBrace && p.tok != token.EOF {
+		start := p.pos
+		elts = appendTo(elts, p.alloc, p.parseElement())
+		if !p.listGoesOn("composite literal", token.RBrace, start) {
+			break
+		}
+	}
+	p.exprLev--
+	rbrace := p.expectClosing(token.RBrace, "composite literal")
+	return ptr(p.alloc, ast.CompositeLit{Type: typ, Lbrace: lbrace, Elts: elts, Rbrace: rbrace})
+}
+
+// parseElement parses one element of a composite literal: a value, or a
+// key and a value.
+func (p *parser) parseElement() ast.Expr {
+	x := p.parseValue()
+	if p.tok == token.Colon {
+		colon := p.pos
+		p.next()
+		x = ptr(p.alloc, ast.KeyValueExpr{Key: x, Colon: colon, Value: p.parseValue()})
+	}
+	return x
+}
+
+// parseValue parses an expression, or a composite literal without its type.
+func (p *parser) parseValue() ast.Expr {
+	if p.tok == token.LBrace {
+		return p.parseLiteralValue(nil)
+	}
+	return p.parseExpr()
+}
+
+// routeNames returns the identifiers of x when x is a step of a route as
+// the parser sees it before the first "->": a name, two names with a
+// period between them, or the function literal of a method, which is
+// three.
+func (p *parser) routeNames(x ast.Expr) []*ast.Ident {
+	var names []*ast.Ident
+	switch x := x.(type) {
+	case *ast.Ident:
+		return one(p.alloc, x)
+	case *ast.SelectorExpr:
+		if id, ok := x.X.(*ast.Ident); ok {
+			names = appendTo(names, p.alloc, id)
+			return appendTo(names, p.alloc, x.Sel)
+		}
+		// The function literal of a method: Type.Method.func1.
+		if inner, ok := x.X.(*ast.SelectorExpr); ok && isLitName(x.Sel.Name) {
+			if id, ok := inner.X.(*ast.Ident); ok {
+				names = appendTo(names, p.alloc, id)
+				names = appendTo(names, p.alloc, inner.Sel)
+				return appendTo(names, p.alloc, x.Sel)
+			}
+		}
+	}
+	return nil
+}
+
+// isLitName reports whether name is the name that a function literal
+// has in a route: func1, func2 (SPEC §8.1).
+func isLitName(name string) bool {
+	digits := strings.TrimPrefix(name, "func")
+	if digits == name || digits == "" || digits[0] == '0' {
+		return false
+	}
+	for _, c := range digits {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// parseRouteLit parses the rest of a route literal (SPEC §8.6): x is its
+// first step and the current token is "->". The parser cannot tell
+// "Type.Method" from "Func.Tag", so the last step keeps its names as they
+// are written, up to three, and the checker decides. A function literal
+// is told by its name: "Type.Method.func1" is a step anywhere, and the
+// last step may have a tag after it.
+func (p *parser) parseRouteLit(x ast.Expr) ast.Expr {
+	first := p.routeNames(x)
+	ok := first != nil
+	if !ok {
+		p.error(x.Pos(), "a step of a route is a name or Type.Name")
+	}
+	steps := one(p.alloc, ptr(p.alloc, ast.RouteStep{Names: first}))
+	end := p.pos
+	for p.tok == token.Route {
+		p.next()
+		names := one(p.alloc, p.parseIdent())
+		for p.tok == token.Period {
+			p.next()
+			names = appendTo(names, p.alloc, p.parseIdent())
+		}
+		steps = appendTo(steps, p.alloc, ptr(p.alloc, ast.RouteStep{Names: names}))
+		end = names[len(names)-1].End()
+	}
+	for i, step := range steps {
+		// A function literal of a method is three names, Type.Method.func1,
+		// and may have a tag after them.
+		most := 2
+		if len(step.Names) > 2 && isLitName(step.Names[2].Name) {
+			most = 3
+		}
+		switch {
+		case i < len(steps)-1 && len(step.Names) > most:
+			p.error(step.Names[most].Pos(), "only the last step of a route ends with a tag; the others are a name or Type.Name")
+			ok = false
+		case len(step.Names) > most+1:
+			p.error(step.Names[most+1].Pos(), "the last step of a route is at most Type.Name.Tag")
+			ok = false
+		}
+	}
+	if !ok {
+		return ptr(p.alloc, ast.BadExpr{From: x.Pos(), To: end})
+	}
+	return ptr(p.alloc, ast.RouteLit{Steps: steps})
+}

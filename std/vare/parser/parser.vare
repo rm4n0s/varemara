@@ -1,0 +1,523 @@
+// Ported to Varemara from internal/parser/parser.go of the compiler (step 42.2).
+
+package parser
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+	"vare/ast"
+	"vare/scanner"
+	"vare/token"
+)
+
+// parser is a recursive-descent parser with one token of look-ahead, after
+// Go's go/parser.
+type parser struct {
+	alloc mem.Allocator // every node, list and map of the tree is memory of it
+	head  bool          // stop behind the imports (ParseImports)
+	file  *scanner.File
+	lex   *scanner.Lexer
+	diags *scanner.Diagnostics
+
+	// The current token.
+	pos scanner.Pos
+	tok token.Kind
+	lit string
+
+	comments    []*ast.CommentGroup // every comment of the file
+	leadComment *ast.CommentGroup   // the comment directly above the current token, or nil
+	directives  []*ast.Directive    // directives seen and not yet attached to a declaration
+
+	// exprLev is below 0 while the header of an if, for, switch or resume
+	// is parsed: there "T {" does not start a composite literal.
+	exprLev int
+
+	// lastLine is the line of the token before the current one.
+	lastLine int
+
+	// tokBad says that the lexer reported a mistake in the current token.
+	tokBad bool
+
+	// lexed holds the positions that have a diagnostic of the scanner. The
+	// parser adds none there, so that a position never has two.
+	lexed map[scanner.Pos]bool
+
+	// reported holds the lines that already have a syntax error: the
+	// parser reports one for a line, as Go's compiler does, because what
+	// follows a mistake on its line is mostly a consequence of it.
+	reported map[int]bool
+
+	// To guarantee progress while skipping after an error.
+	syncPos scanner.Pos
+	syncCnt int
+
+	// steps counts tokens read; it catches a parser that would never end.
+	steps int
+
+	// nestLev is how deep the parser is in nested expressions, types and
+	// statements.
+	nestLev int
+
+	tree *ast.File // the file being parsed, for ParseFile after a bailout
+
+	// typeGuards holds every "x.(type)" that was parsed and is not yet
+	// known to be the header of a type switch. (Go's has a map; the one that
+	// is taken out is nearly always the last one put in, so a list is as fast.)
+	typeGuards []*ast.TypeAssertExpr
+
+	// bailed says that the file is nested too deeply and the parser is on its
+	// way out: Go's parser panics there and recovers at the top, which the
+	// language has no way to do. The current token is then the end of the file,
+	// no more mistakes are reported, and what is half made is left out of the
+	// tree.
+	bailed bool
+}
+
+// maxNestLev is the deepest nesting the parser accepts. Beyond it the parser
+// gives up on the file: a deeper tree would overflow the stack of the program
+// somewhere. The compiler's parser has 100000, as Go's has; a program of
+// Varemara has the stack of its thread (8 MB for the main thread) and no way to
+// recover from the overflow, and this parser, and the walks of the tree after
+// it, call themselves once for every level of an expression, a type or a
+// statement. Measured with the native backend and with gcc and clang, plain and
+// sanitized (QUESTIONS 580): the parser ran out of stack at about 4,000 levels
+// when what is nested is parentheses or function literals, and at 16,000 when it
+// is unary operators, so 2000 is half of the lowest.
+const maxNestLev = 2000
+
+// enter goes one level deeper; the caller takes the level back (leave).
+func (p *parser) enter() {
+	p.nestLev++
+	if p.nestLev > maxNestLev && !p.bailed {
+		p.reported = make(map[int]bool, p.alloc) // this one is always said
+		p.error(p.pos, "exceeded max nesting depth")
+		p.bailed = true
+		p.tok, p.lit = token.EOF, ""
+	}
+}
+
+// leave takes back the level that enter went to.
+func (p *parser) leave() { p.nestLev-- }
+
+// ParseFile parses file, which must have been added to a scanner.Set, and
+// returns its syntax tree. Syntax errors are added to diags; the tree of a
+// file with errors is as complete as the parser could make it, with
+// BadDecl, BadStmt and BadExpr nodes where it could not go on.
+//
+// Allocates: every node of the tree, every list in it, the text of a raw
+// string with carriage returns and everything that the lexer and the parser
+// need are memory of a. The caller frees all of it at once, by freeing the
+// arena that a is; no node is freed alone. The text of an identifier or of a
+// literal is a part of the bytes of file, which must live as long as the tree.
+func ParseFile(file *scanner.File, diags *scanner.Diagnostics, a mem.Allocator = context.allocator) *ast.File {
+	return parseTree(file, diags, false, a)
+}
+
+// ParseImports returns the import paths of file in the order of the source,
+// and reads no further than the last import declaration at the head of the
+// file. What is wrong in the file is left out: ParseFile reports it.
+//
+// Allocates: the list and every path are memory of a, which the caller frees
+// (the paths with strings.Free(s, a), the list with free(list, a)). What the
+// parse itself needs is memory of an arena that ParseImports destroys.
+func ParseImports(file *scanner.File, a mem.Allocator = context.allocator) []string {
+	scratch := mem.NewArena(64*mem.KB, a)
+	defer scratch.Destroy()
+	diags := scanner.NewDiagnostics(scratch.Allocator())
+	var paths []string
+	for _, spec := range parseTree(file, diags, true, scratch.Allocator()).Imports {
+		if path, err := strconv.Unquote(spec.Path.Value, a); err == nil && path != "" {
+			paths = appendTo(paths, a, path)
+		}
+	}
+	return paths
+}
+
+// parseTree is ParseFile; with head it stops at the first declaration that is
+// no import.
+func parseTree(file *scanner.File, diags *scanner.Diagnostics, head bool, a mem.Allocator) *ast.File {
+	p := ptr(a, parser{
+		alloc:    a,
+		head:     head,
+		file:     file,
+		lex:      scanner.New(file, diags, a),
+		diags:    diags,
+		reported: make(map[int]bool, a),
+	})
+	p.tree = ptr(a, ast.File{
+		Package:   file.Pos(0),
+		Name:      ptr(a, ast.Ident{NamePos: file.Pos(0), Name: "_"}),
+		FileStart: file.Pos(0),
+		FileEnd:   file.Pos(file.Size()),
+	})
+	p.next()
+	p.parseFile()
+	if p.bailed {
+		// The file is nested too deeply: what was parsed before is kept.
+		p.tree.Comments = p.comments
+	}
+	return p.tree
+}
+
+// ----------------------------------------------------------------------------
+// Tokens, comments and directives
+
+// next0 reads the next token, comments and directives included.
+func (p *parser) next0() {
+	if p.bailed {
+		p.tok, p.lit, p.tokBad = token.EOF, "", false
+		return
+	}
+	p.steps++
+	if p.steps > 20*(p.file.Size()+100) {
+		// The lexer returns EOF for ever, so a parser that loops without
+		// reading a token is not caught here; one that reads too many is.
+		panic("parser: no progress (a bug of the compiler)")
+	}
+	before := p.diags.Len()
+	p.pos, p.tok, p.lit = p.lex.Next()
+	p.tokBad = p.diags.Len() > before
+	if p.tokBad {
+		if p.lexed == nil {
+			p.lexed = make(map[scanner.Pos]bool, p.alloc)
+		}
+		for _, d := range p.diags.List()[before:] {
+			p.lexed[d.Pos] = true
+		}
+	}
+}
+
+func (p *parser) line(pos scanner.Pos) int { return p.file.Line(pos) }
+
+// consumeComment takes the current comment and returns it with the line it
+// ends on.
+func (p *parser) consumeComment() (comment *ast.Comment, endline int) {
+	endline = p.line(p.pos)
+	if strings.HasPrefix(p.lit, "/*") {
+		endline += strings.Count(p.lit, "\n")
+	}
+	comment = ptr(p.alloc, ast.Comment{Slash: p.pos, Text: p.lit})
+	p.next0()
+	return comment, endline
+}
+
+// consumeCommentGroup takes a run of comments in which each starts at most n
+// lines after the one before ends, and returns it with the line it ends on.
+func (p *parser) consumeCommentGroup(n int) (group *ast.CommentGroup, endline int) {
+	var list []*ast.Comment
+	endline = p.line(p.pos)
+	for p.tok == token.Comment && p.line(p.pos) <= endline+n {
+		var comment *ast.Comment
+		comment, endline = p.consumeComment()
+		list = appendTo(list, p.alloc, comment)
+	}
+	group = ptr(p.alloc, ast.CommentGroup{List: list})
+	p.comments = appendTo(p.comments, p.alloc, group)
+	return group, endline
+}
+
+// directive turns the current token, a "//vare:" comment, into a node.
+func (p *parser) directive() *ast.Directive {
+	text := strings.TrimPrefix(p.lit, scanner.DirectivePrefix)
+	name, args, _ := strings.Cut(text, " ")
+	return ptr(p.alloc, ast.Directive{Slash: p.pos, Name: name, Args: strings.TrimSpace(args), Text: p.lit})
+}
+
+// next reads the next token that is not a comment. Comments are collected;
+// the group that ends on the line just above the new token (directives may
+// stand between them) becomes p.leadComment. Directives are collected in
+// p.directives until a declaration takes them.
+func (p *parser) next() {
+	p.leadComment = nil
+	prev := p.pos
+	if prev.IsValid() {
+		p.lastLine = p.line(prev)
+	}
+	p.next0()
+
+	if p.tok != token.Comment && p.tok != token.Directive {
+		return
+	}
+	if p.tok == token.Comment && prev.IsValid() && p.line(p.pos) == p.line(prev) {
+		// A comment behind a token on its line belongs to that line.
+		p.consumeCommentGroup(0)
+	}
+	var comment *ast.CommentGroup
+	endline := -1
+	for p.tok == token.Comment || p.tok == token.Directive {
+		if p.tok == token.Directive {
+			line := p.line(p.pos)
+			if line != endline+1 {
+				comment = nil
+			}
+			p.directives = appendTo(p.directives, p.alloc, p.directive())
+			endline = line
+			p.next0()
+			continue
+		}
+		comment, endline = p.consumeCommentGroup(1)
+	}
+	if comment != nil && endline+1 == p.line(p.pos) {
+		p.leadComment = comment
+	}
+}
+
+// takeDirectives returns the directives that stand directly above the
+// declaration that starts at the current token. A directive that does not
+// is a mistake.
+func (p *parser) takeDirectives() []*ast.Directive {
+	if len(p.directives) == 0 {
+		return nil
+	}
+	list := p.directives
+	p.directives = nil
+	// Each directive must be followed, on the next line, by another one or
+	// by the declaration.
+	want := p.line(p.pos)
+	for i := len(list) - 1; i >= 0; i-- {
+		if p.line(list[i].Slash)+1 != want {
+			for _, d := range list[:i+1] {
+				p.error(d.Slash, "directive is not directly above a declaration")
+			}
+			return list[i+1:]
+		}
+		want = p.line(list[i].Slash)
+	}
+	return list
+}
+
+// dropDirectives reports the directives that no declaration can take.
+func (p *parser) dropDirectives() {
+	for _, d := range p.directives {
+		p.error(d.Slash, "directive is not directly above a declaration")
+	}
+	p.directives = nil
+}
+
+// ----------------------------------------------------------------------------
+// Diagnostics
+
+// error reports a syntax error, at most one for a line. A token in which
+// the lexer found a mistake was reported by the scanner.
+func (p *parser) error(pos scanner.Pos, msg string) {
+	line := p.line(pos)
+	if p.reported[line] {
+		return
+	}
+	p.reported[line] = true
+	if pos == p.pos && (p.tokBad || p.tok == token.Illegal) || p.lexed[pos] {
+		return
+	}
+	if pos == p.pos && p.tok == token.EOF && p.reported[p.lastLine] && line != p.lastLine {
+		// The file ends in a line with a mistake: that something is
+		// missing at the end is its consequence.
+		return
+	}
+	p.diags.Add(pos, "%s", msg)
+}
+
+// errorExpected reports that something else was expected at pos.
+func (p *parser) errorExpected(pos scanner.Pos, what string) {
+	msg := cat("expected ", what)
+	if pos == p.pos {
+		msg = cat(msg, ", found ", p.found())
+	}
+	p.error(pos, msg)
+}
+
+// found describes the current token for a diagnostic.
+func (p *parser) found() string {
+	switch {
+	case p.tok == token.Semicolon && p.lit == "\n":
+		return "newline"
+	case p.tok == token.EOF:
+		return "end of file"
+	case p.tok.IsLiteral() || p.tok == token.Illegal:
+		return p.lit
+	}
+	return cat("'", p.tok.String(context.temp), "'")
+}
+
+// expect reports an error when the current token is not tok. It reads the
+// next token, except when the wrong token is a semicolon or the end of the
+// file: those end the statement or the declaration around, whose parser
+// goes on from there. It returns the position of the token it looked at.
+func (p *parser) expect(tok token.Kind) scanner.Pos {
+	pos := p.pos
+	if p.tok != tok {
+		p.errorExpected(pos, cat("'", tok.String(context.temp), "'"))
+		if p.tok == token.Semicolon || p.tok == token.EOF {
+			return pos
+		}
+	}
+	p.next()
+	return pos
+}
+
+// expectClosing is expect for a closing bracket of a list. When a newline
+// stands where the bracket should, the message says what is usually wrong.
+func (p *parser) expectClosing(tok token.Kind, where string) scanner.Pos {
+	if p.tok != tok && p.tok == token.Semicolon && p.lit == "\n" {
+		p.error(p.pos, cat("missing ',' before newline in ", where))
+		p.next()
+		if p.tok != tok {
+			return p.pos // the list has no end: its statement is over
+		}
+	}
+	return p.expect(tok)
+}
+
+// got reads the next token when the current one is tok, and reports
+// whether it was.
+func (p *parser) got(tok token.Kind) bool {
+	if p.tok == tok {
+		p.next()
+		return true
+	}
+	return false
+}
+
+// expectSemi expects the semicolon that ends a declaration or a statement.
+// It is not needed before a closing parenthesis or brace, nor at the end
+// of the file.
+func (p *parser) expectSemi() {
+	if p.tok == token.RParen || p.tok == token.RBrace || p.tok == token.EOF {
+		return
+	}
+	switch p.tok {
+	case token.Comma:
+		// A common mistake; go on as if it were a semicolon.
+		p.errorExpected(p.pos, "';'")
+		p.next()
+	case token.Semicolon:
+		p.next()
+	default:
+		p.errorExpected(p.pos, "';'")
+		p.skipStmt()
+	}
+}
+
+// atComma reports whether a list goes on: at a comma, or at something that
+// is neither the closing token nor the end of the file, in which case a
+// comma is missing and is reported.
+func (p *parser) atComma(where string, follow token.Kind) bool {
+	if p.tok == token.Comma {
+		return true
+	}
+	if p.tok != follow {
+		msg := "missing ','"
+		if p.tok == token.Semicolon && p.lit == "\n" {
+			msg = cat(msg, " before newline")
+		}
+		p.error(p.pos, cat(msg, " in ", where))
+		return true // "insert" the comma and go on
+	}
+	return false
+}
+
+// listGoesOn is called after an entry of a list that started at start. It
+// reports whether another entry follows, after reading the comma. A
+// missing comma is reported and taken as written: the newline that stands
+// where it should be is read, and so is a token that the entry did not get
+// past, so that the list always moves on.
+func (p *parser) listGoesOn(where string, follow token.Kind, start scanner.Pos) bool {
+	if !p.atComma(where, follow) {
+		return false
+	}
+	if p.tok == token.Comma || p.tok == token.Semicolon && p.lit == "\n" || p.pos == start {
+		p.next()
+	}
+	return true
+}
+
+// advance skips tokens until one of the set to, or the end of the file. It
+// makes sure that the parser cannot stay at one position for ever.
+func (p *parser) advance(to syncSet) {
+	for ; p.tok != token.EOF; p.next() {
+		if to.has(p.tok) {
+			// Return only when progress was made since the last time, or
+			// at most 10 times at one position. Otherwise read on.
+			if p.pos == p.syncPos && p.syncCnt < 10 {
+				p.syncCnt++
+				return
+			}
+			if p.pos > p.syncPos {
+				p.syncPos = p.pos
+				p.syncCnt = 0
+				return
+			}
+		}
+	}
+}
+
+// A syncSet is a set of kinds of tokens that advance stops at. Go's parser has
+// maps for them; a package of the library has no table that is built when a
+// program starts (std/README.md, rule 10), so each set is a number and has
+// answers sets what it holds.
+type syncSet int
+
+const (
+	declStart   syncSet = iota // import, const, type, var and func
+	exprEnd                    // , : ; ) ] }
+	operandSync                // exprEnd and the keywords that start a statement or a declaration
+	rbrackSemi                 // ] and ;
+	semiRbrace                 // ; and }
+)
+
+// has reports whether the kind tok is in the set.
+func (s syncSet) has(tok token.Kind) bool {
+	switch s {
+	case declStart:
+		switch tok {
+		case token.Import, token.Const, token.Type, token.Var, token.Func:
+			return true
+		}
+	case exprEnd:
+		switch tok {
+		case token.Comma, token.Colon, token.Semicolon, token.RParen, token.RBrack, token.RBrace:
+			return true
+		}
+	case operandSync:
+		switch tok {
+		case token.Comma, token.Colon, token.Semicolon, token.RParen, token.RBrack, token.RBrace,
+			token.Break, token.Const, token.Continue, token.Defer, token.Fallthrough, token.For, token.If,
+			token.Return, token.Switch, token.Type, token.Var, token.Fail, token.Grow, token.Resume, token.Import:
+			return true
+		}
+	case rbrackSemi:
+		return tok == token.RBrack || tok == token.Semicolon
+	case semiRbrace:
+		return tok == token.Semicolon || tok == token.RBrace
+	}
+	return false
+}
+
+// ----------------------------------------------------------------------------
+// Identifiers
+
+// parseIdent parses an identifier. When there is none it reports the error
+// and returns the identifier "_", so that the tree stays whole; it does not
+// read the token, which is most often the one that should follow the
+// missing name. A caller in a loop makes sure that the loop goes on.
+func (p *parser) parseIdent() *ast.Ident {
+	pos := p.pos
+	name := "_"
+	if p.tok == token.Ident {
+		name = p.lit
+		p.next()
+	} else {
+		p.errorExpected(pos, cat("'", token.Ident.String(context.temp), "'"))
+	}
+	return ptr(p.alloc, ast.Ident{NamePos: pos, Name: name})
+}
+
+func (p *parser) parseIdentList() []*ast.Ident {
+	var list []*ast.Ident
+	list = appendTo(list, p.alloc, p.parseIdent())
+	for p.tok == token.Comma {
+		p.next()
+		list = appendTo(list, p.alloc, p.parseIdent())
+	}
+	return list
+}

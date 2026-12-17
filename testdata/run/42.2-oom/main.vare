@@ -1,0 +1,132 @@
+// Memory that runs out while a file is parsed (step 42.2, SPEC §27.6): the parser
+// takes every block from the allocator that it is given, and an allocator that
+// has no memory is a panic ("out of memory", SPEC §11), as everywhere in the
+// library: the parser does not go on with a tree that has a hole in it. The Go
+// test internal/e2e.TestParseFileOutOfMemory runs this program once for each
+// request that the parse makes, with the number of the one that is refused in
+// the environment variable PARSE_OOM, and expects the panic every time (with
+// PARSE_OOM=count it prints how many requests there are). Without the variable
+// the parse succeeds and the program prints what it parsed.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"os"
+	"strconv"
+	"strings"
+	"unsafe"
+	"vare/ast"
+	"vare/parser"
+	"vare/scanner"
+)
+
+const text = "// Package p.\r\n//vare:nostep\r\npackage p\r\n\r\nimport (\r\n\t\"fmt\"\r\n\tm \"math\"\r\n)\r\n\r\n" +
+	"type Pair[K comparable, V any] struct {\r\n\tk K\r\n\tv V `tag`\r\n\tfmt.Stringer\r\n}\r\n\r\n" +
+	"var raw = `one\r\ntwo\r\n`\r\n\r\n" +
+	"func F[T any](xs []T, n int = 3, rest ...T) (T, error) cant NotFound grows Hurt {\r\n" +
+	"\tm := map[string][]int{\"a\": {1, 2}}\r\n" +
+	"\tfor i, x := range xs {\r\n\t\tswitch v := any(x).(type) {\r\n\t\tcase int:\r\n\t\t\tprintln(v)\r\n\t\t}\r\n" +
+	"\t\tif i > n && try ok(x) {\r\n\t\t\tfail NotFound(\"no such thing\", n: i)\r\n\t\t}\r\n\t}\r\n" +
+	"\tx := f2->f1.Tag\r\n\tvar bad = (1 +\r\n\treturn xs[0], nil\r\n}\r\n"
+
+// A book is an allocator that passes every request on to another and remembers
+// the blocks that are in use, so that the program can give them all back at the
+// end: the parse takes each node from it one by one (an arena would turn
+// the requests into a few), and a program that leaks is no program for the
+// sanitizers.
+type book struct {
+	under mem.Allocator
+	live  [1024]unsafe.Pointer
+	n     int
+}
+
+func (b *book) Alloc(size, align uintptr) unsafe.Pointer {
+	p := b.under.Alloc(size, align)
+	if p != nil {
+		b.live[b.n] = p
+		b.n++
+	}
+	return p
+}
+
+func (b *book) Free(p unsafe.Pointer) {
+	for i := 0; i < b.n; i++ {
+		if b.live[i] == p {
+			b.n--
+			b.live[i] = b.live[b.n]
+			break
+		}
+	}
+	b.under.Free(p)
+}
+
+func (b *book) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := b.under.Resize(p, oldSize, newSize, align)
+	if q != nil && q != p {
+		for i := 0; i < b.n; i++ {
+			if b.live[i] == p {
+				b.live[i] = q
+				return q
+			}
+		}
+		b.live[b.n] = q
+		b.n++
+	}
+	return q
+}
+
+func (b *book) FreeAll() {
+	for b.n > 0 {
+		b.n--
+		b.under.Free(b.live[b.n])
+	}
+}
+
+func main() {
+	after := -1 // no request is refused
+	counting := false
+	if s := os.Getenv("PARSE_OOM"); s == "count" {
+		counting = true
+	} else if s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			println("PARSE_OOM is no number")
+			os.Exit(3)
+		}
+		after = n
+	}
+	failing := mem.NewFailing(after, mem.Heap())
+	ledger := book{under: failing.Allocator()}
+	defer ledger.FreeAll()
+	a := mem.Allocator(&ledger)
+	set := scanner.NewSet(a)
+	content := strings.Bytes(text, mem.Heap())
+	defer free(content, mem.Heap())
+	file := set.Add(&scanner.File{Name: "p.vare", Content: content})
+	diags := scanner.NewDiagnostics(a)
+	tree := parser.ParseFile(file, diags, a)
+	count := 0
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if n != nil {
+			count++
+		}
+		return true
+	})
+	if after >= 0 {
+		// The request that was to be refused was never made: the parse did not
+		// need it.
+		fmt.Println("no request was refused")
+		return
+	}
+	if counting {
+		fmt.Println(failing.Allocations())
+		return
+	}
+	fmt.Println("declarations:", len(tree.Decls), "nodes:", count, "diagnostics:", diags.Len())
+	if failing.Allocations() < 100 {
+		fmt.Println("too few requests:", failing.Allocations())
+	} else {
+		fmt.Println("requests: at least 100")
+	}
+}

@@ -1,0 +1,378 @@
+// Tests of this port: what the tests of the compiler's package do not reach,
+// and what is different here: the memory of the tree, the parse that is cut off
+// by the depth of nesting, and the properties that Go's fuzz test checks.
+
+package parser
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"vare/ast"
+	"vare/scanner"
+)
+
+// manyKinds is a file with a node of most kinds: a raw string with carriage
+// returns (the lexer makes a block of its own for its text), comments,
+// directives, generics, a type switch, routes and errors.
+const manyKinds = "// Package doc.\r\n//vare:nostep\r\npackage p\r\n\r\nimport (\r\n\t\"fmt\"\r\n\tm \"math\"\r\n)\r\n\r\n" +
+	"//vare:packed\r\ntype Pair[K comparable, V any] struct {\r\n\tk K\r\n\tv V `tag`\r\n\tfmt.Stringer\r\n}\r\n\r\n" +
+	"const (\r\n\ta = iota\r\n\tb\r\n)\r\n\r\n" +
+	"var raw = `one\r\ntwo\r\n`\r\n\r\n" +
+	"// F does it.\r\nfunc F[T any](xs []T, n int = 3, rest ...T) (T, error) cant NotFound, Broken grows Hurt {\r\n" +
+	"\tm := map[string][]int{\"a\": {1, 2}, \"b\": nil}\r\n" +
+	"\tfor i, x := range xs {\r\n\t\tswitch v := any(x).(type) {\r\n\t\tcase int, string:\r\n\t\t\tprintln(v)\r\n\t\tdefault:\r\n\t\t\tcontinue\r\n\t\t}\r\n" +
+	"\t\tif i > n && try ok(x) {\r\n\t\t\tfail NotFound(\"no such thing\", n: i)\r\n\t\t} else if i == 0 {\r\n\t\t\tgrow Hurt(by: 2)\r\n\t\t}\r\n\t}\r\n" +
+	"\tg := func(a ...int) int { return len(a) }\r\n\tdefer free(m)\r\n\tresume here { g(1) }\r\n\tx := f2->f1.Tag\r\n\tvar z [4]byte = [...]byte{1, 2, 3, 4}\r\n\treturn xs[0], nil\r\n}\r\n"
+
+// freed checks what the counting allocator ended with.
+func freed(t *testing.T, track *mem.Tracking, what string) {
+	if track.Live() != 0 || track.DoubleFrees() != 0 || len(track.BadFrees()) != 0 {
+		t.Errorf("%s: %d blocks live, %d double frees, %d bad frees", what, track.Live(), track.DoubleFrees(), len(track.BadFrees()))
+	}
+}
+
+// TestEverythingIsGivenBack: a file, its set, its diagnostics and the tree of
+// ParseFile, all from an arena over a tracking allocator, are gone when the
+// arena is destroyed: no block lives, none is freed twice or freed that was not
+// allocated. The tree is walked before, so that the test shows that it is
+// there.
+func TestEverythingIsGivenBack(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	arena := mem.NewArena(4*mem.KB, track)
+	a := arena.Allocator()
+	set := scanner.NewSet(a)
+	file := set.Add(&scanner.File{Name: "p.vare", Content: strings.Bytes(manyKinds, a)})
+	diags := scanner.NewDiagnostics(a)
+	tree := ParseFile(file, diags, a)
+	if diags.Len() != 0 {
+		t.Errorf("%d diagnostics: %s", diags.Len(), diags.List()[0].Msg)
+	}
+	count := 0
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if n != nil {
+			count++
+		}
+		return true
+	})
+	if count < 150 || len(tree.Decls) != 5 || len(tree.Imports) != 2 {
+		t.Errorf("%d nodes, %d declarations, %d imports", count, len(tree.Decls), len(tree.Imports))
+	}
+	if track.Live() == 0 {
+		t.Errorf("the arena holds nothing")
+	}
+	arena.Destroy()
+	freed(t, track, "after the arena was destroyed")
+}
+
+// TestEveryBlockIsOfTheAllocator: ParseFile takes its memory from the allocator
+// that it is given and from no other: the allocator of the context sees no
+// request while a file with most kinds of nodes is parsed, and the file with
+// mistakes too (the message of a mistake is built in context.temp).
+func TestEveryBlockIsOfTheAllocator(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	seen := mem.NewFailing(-1, track)
+	context.allocator = seen.Allocator()
+	arena := mem.NewArena(4*mem.KB, track)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	set := scanner.NewSet(a)
+	broken := strings.Concat(a, manyKinds, "func ( {\n var x = (1 +\n if { } else\n")
+	for _, text := range []string{manyKinds, broken} {
+		file := set.Add(&scanner.File{Name: "p.vare", Content: strings.Bytes(text, a)})
+		diags := scanner.NewDiagnostics(a)
+		tree := ParseFile(file, diags, a)
+		if tree == nil || tree.Name == nil {
+			t.Fatal("no tree")
+		}
+		if (text == manyKinds) != (diags.Len() == 0) {
+			t.Errorf("%d diagnostics", diags.Len())
+		}
+	}
+	// The set, the file's line table and the diagnostics are of a too; the
+	// Failing that stands for the context saw only what the test itself asked.
+	if seen.Allocations() != 0 {
+		t.Errorf("the allocator of the context was asked %d times", seen.Allocations())
+	}
+}
+
+// TestParseImportsOwnMemory: ParseImports gives back what it needs for the parse
+// (an arena of its own) and hands over only the list and the paths, which the
+// caller frees.
+func TestParseImportsOwnMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	seen := mem.NewFailing(-1, track)
+	context.allocator = seen.Allocator()
+	file := &scanner.File{Name: "p.vare", Content: strings.Bytes(manyKinds, context.temp)}
+	set := scanner.NewSet(track)
+	file = set.Add(file)
+	paths := ParseImports(file, track)
+	if len(paths) != 2 || paths[0] != "fmt" || paths[1] != "math" {
+		t.Fatalf("paths %q", paths)
+	}
+	// What is live is the list and the two paths, and the line table of the file.
+	for _, p := range paths {
+		strings.Free(p, track)
+	}
+	free(paths, track)
+	set.Free()
+	freed(t, track, "after the paths and the set were freed")
+	if seen.Allocations() != 0 {
+		t.Errorf("the allocator of the context was asked %d times", seen.Allocations())
+	}
+}
+
+// TestBailoutGivesBackAll: a file that is nested too deeply is cut off, and
+// what had been made when the parser gave up is all of the arena's.
+func TestBailoutGivesBackAll(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	arena := mem.NewArena(4*mem.KB, track)
+	a := arena.Allocator()
+	set := scanner.NewSet(a)
+	text := strings.Concat(a, "package p\nvar a, b = 1, 2\nvar x = ", strings.Repeat("(", 3*maxNestLev, a), "1", strings.Repeat(")", 3*maxNestLev, a), "\nvar after int\n")
+	file := set.Add(&scanner.File{Name: "p.vare", Content: strings.Bytes(text, a)})
+	diags := scanner.NewDiagnostics(a)
+	tree := ParseFile(file, diags, a)
+	if diags.Len() != 1 || !strings.HasSuffix(diags.List()[0].Msg, "exceeded max nesting depth") {
+		t.Errorf("%d diagnostics", diags.Len())
+	}
+	if len(tree.Decls) != 1 || len(tree.Imports) != 0 {
+		t.Errorf("%d declarations after the bailout, want the one before it", len(tree.Decls))
+	}
+	arena.Destroy()
+	freed(t, track, "after the arena was destroyed")
+}
+
+// TestNestingOfEveryConstruct: each construct that nests, to a depth that the
+// limit allows, parses without a mistake and without running out of stack, and a
+// file nested more deeply than the limit has the one diagnostic and the
+// declarations before it. The constructs of TestNesting are the first seven;
+// these are the ones that cost the most stack for each level (a function
+// literal, a block, an if, a call).
+func TestNestingOfEveryConstruct(t *testing.T) {
+	tests := []struct {
+		name   string
+		open   string
+		inner  string
+		close  string
+		levels int
+	}{
+		{"function literals", "var x = ", "func() { return ", "1", 2},
+		{"blocks", "func f() {\n", "{\n", "x\n", 1},
+		{"ifs", "func f() {\n", "if x {\n", "x\n", 2},
+		{"calls", "var x = ", "f(", "1", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			arena := mem.NewArena(1 * mem.MB)
+			defer arena.Destroy()
+			context.allocator = arena.Allocator()
+			closer := func(n int) string {
+				switch tt.name {
+				case "function literals":
+					return strings.Concat(context.allocator, tt.close, strings.Repeat("}", n))
+				case "calls":
+					return strings.Concat(context.allocator, tt.close, strings.Repeat(")", n))
+				}
+				return strings.Concat(context.allocator, tt.close, strings.Repeat("}\n", n), "}\n")
+			}
+			build := func(n int) []byte {
+				text := strings.Concat(context.allocator, "package p\nvar before int\n", tt.open, strings.Repeat(tt.inner, n), closer(n), "\n")
+				return strings.Bytes(text, context.allocator)
+			}
+			under := maxNestLev/tt.levels - 20
+			tree, diags := parse(t, "t.vare", build(under))
+			if len(diags) != 0 || len(tree.Decls) != 2 {
+				t.Errorf("%d repetitions: diagnostics %q, %d declarations", under, diags, len(tree.Decls))
+			}
+			over := maxNestLev/tt.levels + 20
+			tree, diags = parse(t, "t.vare", build(over))
+			if len(diags) != 1 || !strings.HasSuffix(diags[0], ": exceeded max nesting depth") || len(tree.Decls) != 1 {
+				t.Errorf("%d repetitions: diagnostics %q, %d declarations", over, diags, len(tree.Decls))
+			}
+		})
+	}
+}
+
+// TestParserNeverFails is what Go's FuzzParseFile checks, for the seeds of that
+// test and for each of them with bad bytes put in at every 13th place: the
+// parser ends, and the tree has a package name and can be walked. Its third
+// property, that no two diagnostics have one position, is not checked: it does
+// not hold for the compiler's parser either (TestTwoMistakesAtOnePosition,
+// QUESTIONS 581).
+func TestParserNeverFails(t *testing.T) {
+	outer := mem.NewArena(64 * mem.KB)
+	defer outer.Destroy()
+	context.allocator = outer.Allocator()
+	files, err := filepathGlobs()
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if len(files) < 30 {
+		t.Fatalf("%d seed files, want at least 30", len(files))
+	}
+	bad := []string{"\xff", "\x00", "(", ")", "{", "}", "\"", "`", "/*", "x.(type)", ":=", "->", "//vare:export\n"}
+	work := mem.NewArena(256 * mem.KB)
+	defer work.Destroy()
+	for _, src := range files {
+		for at := 0; at <= len(src); at += 13 {
+			for _, b := range bad {
+				work.Reset()
+				context.allocator = work.Allocator()
+				text := strings.Concat(context.allocator, src[:at], b, src[at:])
+				set := scanner.NewSet()
+				file := set.Add(&scanner.File{Name: "fuzz.vare", Content: strings.Bytes(text, context.allocator)})
+				diags := scanner.NewDiagnostics()
+				tree := ParseFile(file, diags)
+				if tree == nil || tree.Name == nil {
+					t.Fatalf("no tree (%q at %d)", b, at)
+				}
+				ast.Inspect(tree, func(ast.Node) bool { return true })
+				diags.Sort(set)
+				if diags.Len() > len(text)+1 {
+					t.Fatalf("%d diagnostics for %d bytes", diags.Len(), len(text))
+				}
+			}
+		}
+	}
+}
+
+// filepathGlobs returns the text of the seed files of the test above: the test
+// files of the parser and of the lexer.
+func filepathGlobs() []string cant {
+	var texts [dynamic]string
+	for _, pattern := range []string{"parser", "lexer"} {
+		files := try filepath.Glob(filepath.Join("../../../testdata", pattern, "*.vare"))
+		for _, path := range files {
+			data := try os.ReadFile(path)
+			texts = append(texts, strings.FromBytes(data))
+		}
+	}
+	return texts[:]
+}
+
+// TestTwoMistakesAtOnePosition: the property that Go's fuzz test states, one
+// diagnostic for a position, is false for the compiler's parser too: a comment
+// that is not terminated inside a type declaration is a mistake of the lexer, and
+// the parser then finds the type missing at the same place. The two programs say
+// both, and so does this one (found by TestParserNeverFails and compared with
+// "varemara dev ast"; QUESTIONS 581).
+func TestTwoMistakesAtOnePosition(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	_, diags := parse(t, "t.vare", strings.Bytes("package p\ntype Siz/*ed [len(table)]byte\n", context.allocator))
+	want := []string{"t.vare:2:9: expected type, found newline", "t.vare:2:9: comment not terminated"}
+	if strings.Join(diags, "\n") != strings.Join(want, "\n") {
+		t.Errorf("diagnostics:\n%s\nwant:\n%s", strings.Join(diags, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestLexerMistakesAreNotRepeated: where the lexer has reported a mistake at a
+// position the parser adds none at the same place, also when the parser looks at
+// the token after it has been read (the operand of try, which is a literal that
+// the lexer did not like).
+func TestLexerMistakesAreNotRepeated(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{"try of a rune that is no rune", "package p\nvar x = try 'ab'\n", []string{"t.vare:2:13: illegal rune literal"}},
+		{"try of a string that does not end", "package p\nvar y = try \"abc\n", []string{"t.vare:2:13: string literal not terminated"}},
+		{"try of a number that is no number: the lexer's mistake is at the end of it", "package p\nvar z = try 0x\n", []string{
+			"t.vare:2:14: hexadecimal literal has no digits",
+			"t.vare:2:13: the operand of try must be a call, as in try f(x)",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			arena := mem.NewArena(64 * mem.KB)
+			defer arena.Destroy()
+			context.allocator = arena.Allocator()
+			_, diags := parse(t, "t.vare", strings.Bytes(tt.src, context.allocator))
+			if strings.Join(diags, "\n") != strings.Join(tt.want, "\n") {
+				t.Errorf("diagnostics:\n%s\nwant:\n%s", strings.Join(diags, "\n"), strings.Join(tt.want, "\n"))
+			}
+		})
+	}
+}
+
+// TestNodeText: the range [Pos, End) of an identifier and of a literal is its
+// text in the source (a raw string with carriage returns excepted, whose Value
+// is without them), for every file of testdata/parser.
+func TestNodeText(t *testing.T) {
+	outer := mem.NewArena(64 * mem.KB)
+	defer outer.Destroy()
+	context.allocator = outer.Allocator()
+	files, err := filepath.Glob(filepath.Join(testdata, "*.vare"))
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	for _, path := range files {
+		name := filepath.Base(path)
+		t.Run(name, func(t *testing.T) {
+			arena := mem.NewArena(64 * mem.KB)
+			defer arena.Destroy()
+			context.allocator = arena.Allocator()
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err.Route())
+			}
+			set := scanner.NewSet()
+			file := set.Add(&scanner.File{Name: name, Content: src})
+			tree := ParseFile(file, scanner.NewDiagnostics())
+			count := 0
+			text := func(n ast.Node) string { return strings.FromBytes(src[set.Offset(n.Pos()):set.Offset(n.End())]) }
+			ast.Inspect(tree, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.Ident:
+					count++
+					if got := text(n); got != n.Name {
+						t.Errorf("identifier %q at %s has the text %q", n.Name, set.Position(n.Pos()).String(context.temp), got)
+					}
+				case *ast.BasicLit:
+					count++
+					if got := text(n); got != n.Value && !strings.Contains(got, "\r") {
+						t.Errorf("literal %q at %s has the text %q", n.Value, set.Position(n.Pos()).String(context.temp), got)
+					}
+				}
+				return true
+			})
+			if count < 5 {
+				t.Errorf("only %d identifiers and literals", count)
+			}
+		})
+	}
+}
+
+// TestSemicolons: a comma where a semicolon ends a statement is a mistake that the
+// parser goes on after as if it were the semicolon, and an empty statement is
+// implicit where the source has no semicolon (a label before the end of a block) and is not where it has one.
+func TestSemicolons(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	_, diags := parse(t, "t.vare", strings.Bytes("package p\nfunc f() {\n\tif x {\n\t},\n}\n", context.allocator))
+	if len(diags) != 1 || diags[0] != "t.vare:4:3: expected ';', found ','" {
+		t.Errorf("diagnostics %q", diags)
+	}
+	tree, diags := parse(t, "t.vare", strings.Bytes("package p\nfunc f() {\n\t;\n\tL:\n}\n", context.allocator))
+	if len(diags) != 0 {
+		t.Fatalf("diagnostics %q", diags)
+	}
+	var out strings.Builder
+	if err := ast.Dump(&out, tree); err != nil {
+		t.Fatal(err.Route())
+	}
+	text := out.String()
+	if !strings.Contains(text, "      EmptyStmt\n") || strings.Count(text, "        Stmt: EmptyStmt implicit\n") != 1 {
+		t.Errorf("tree:\n%s", text)
+	}
+}

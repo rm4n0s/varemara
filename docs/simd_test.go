@@ -232,9 +232,9 @@ const (
 )
 
 var (
-	// A step of M41, and step 42.1 (the lexer), has its tables under a heading of
-	// this form.
-	m41Heading = regexp.MustCompile(`^## .*\(step 41\.|^## HTTP/2 \(step 41\.|^## .*\(step 42\.1\)`)
+	// A step of M41, and steps 42.1 (the lexer) and 42.2 (the parser and the
+	// tree), has its tables under a heading of this form.
+	m41Heading = regexp.MustCompile(`^## .*\(step 41\.|^## HTTP/2 \(step 41\.|^## .*\(step 42\.[12]\)`)
 	// A row of a table of numbers: name, size, and three times ported, SIMD,
 	// ratio, for gcc, clang and the native backend.
 	ratioRow  = regexp.MustCompile("^\\| `([^`]+)` \\| ([^|]*?) \\|((?: *[0-9.]+ *\\|){9})$")
@@ -252,7 +252,7 @@ type keptRow struct {
 	ratios [3]float64 // gcc, clang, native
 }
 
-// keptRows returns the rows of the tables of the steps of M41 and of step 42.1, not those of
+// keptRows returns the rows of the tables of the steps of M41 and of steps 42.1 and 42.2, not those of
 // the versions that were deleted (the subsections "tried and not kept" and the
 // like, which keep their numbers as a record).
 func keptRows(doc string) []keptRow {
@@ -389,7 +389,8 @@ func TestSlowKeptRows(t *testing.T) {
 		{"not kept", head + "\n### Step 41.9: tried and not kept\n\n" + row("x.G", "64", "0.5", "0.5", "0.5") + ledger("", ""), 0},
 		{"another step", "## `y` (step 25.1)\n\n" + row("y.F", "64", "0.5", "0.5", "0.5") + ledger("", ""), 0},
 		{"step 42.1 is read too", "## `z` (step 42.1)\n\n" + row("z.F", "64", "0.5", "2.0", "2.0") + ledger("", ""), 1},
-		{"a later step is not", "## `z` (step 42.2)\n\n" + row("z.F", "64", "0.5", "0.5", "0.5") + ledger("", ""), 0},
+		{"step 42.2 is read too", "## `z` (step 42.2)\n\n" + row("z.F", "64", "0.5", "2.0", "2.0") + ledger("", ""), 1},
+		{"a later step is not", "## `z` (step 42.3)\n\n" + row("z.F", "64", "0.5", "0.5", "0.5") + ledger("", ""), 0},
 		{"no ledger", head + row("x.F", "64", "2.0", "2.0", "2.0"), 1},
 	}
 	for _, tt := range tests {
