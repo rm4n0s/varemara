@@ -744,25 +744,53 @@ func sitedDouble(t *T) {
 	free(p)
 }
 
+// samePositions reports whether got is want with each "unavailable" in it
+// replaced by a position that is known: a file, a line and a column, which
+// are three words with two colons, up to the next blank.
+func samePositions(got, want string) bool {
+	for {
+		i := indexOf(want, "unavailable")
+		if i < 0 {
+			return got == want
+		}
+		if len(got) < i || got[:i] != want[:i] {
+			return false
+		}
+		got, want = got[i:], want[i+len("unavailable"):]
+		j, colons := 0, 0
+		for j < len(got) && got[j] != '\n' && got[j] != ' ' {
+			if got[j] == ':' {
+				colons++
+			}
+			j++
+		}
+		if colons != 2 {
+			return false
+		}
+		got = got[j:]
+	}
+}
+
 // TestGuardedSited: a test that has the positions in its report (the field
-// sited, which Main sets for a program that carries them; this program does
-// not, so every position is unavailable; with -mem-history it does, and the
-// test returns) has them in the lines: the leaks of
-// one route stay one line when the position is the same, and an incident is
-// the block of lines of SPEC §27.2.
+// sited, which Main sets for a program that carries them) has them in the
+// lines: the leaks of one route stay one line when the position is the same,
+// and an incident is the block of lines of SPEC §27.2. A program that does
+// not carry them (this one, unless it is run with -mem-history) has every
+// position unavailable, so the two allocations of sitedLeaks, which are one
+// position there, are one line with two blocks; where the positions exist
+// they are two operations of the source, two lines, and each position is a
+// real one (testdata/vtest/55.3-reports has their values).
 func TestGuardedSited(t *T) {
+	leaks := "--- FAIL: TestLeaks (0.00s)\n    leak: 16 bytes in 2 blocks, sitedLeaks at unavailable\n"
 	if runtime.HasSites() {
-		// This run has the positions itself (the package is tested with
-		// -mem-history): they are real, and testdata/vtest/55.3-reports is
-		// the test of the lines that have them.
-		return
+		leaks = "--- FAIL: TestLeaks (0.00s)\n    leak: 8 bytes, sitedLeaks at unavailable\n    leak: 8 bytes, sitedLeaks at unavailable\n"
 	}
 	tests := [...]struct {
 		name string
 		f    func(t *T)
 		want string
 	}{
-		{"TestLeaks", sitedLeaks, "--- FAIL: TestLeaks (0.00s)\n    leak: 16 bytes in 2 blocks, sitedLeaks at unavailable\n"},
+		{"TestLeaks", sitedLeaks, leaks},
 		{"TestDouble", sitedDouble, "--- FAIL: TestDouble (0.00s)\n    double free\n" +
 			"        allocated    sitedDouble    unavailable\n" +
 			"        first freed  sitedDouble    unavailable\n" +
@@ -773,7 +801,11 @@ func TestGuardedSited(t *T) {
 		inner.out.init()
 		inner.guarded(tt.f)
 		look(&inner, func(got string) {
-			if got != tt.want || !inner.failed {
+			same := got == tt.want
+			if runtime.HasSites() {
+				same = samePositions(got, tt.want)
+			}
+			if !same || !inner.failed {
 				t.Errorf("%s: failed %t, the report is\n%s\nwant\n%s", tt.name, inner.failed, got, tt.want)
 			}
 		})
