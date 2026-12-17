@@ -5354,3 +5354,11 @@ The cause: `Flush` of a handler that has set no header of its own does not wait 
 **What I chose.** The flag is passed on with `-bench`; it governs the tests that run before the benchmarks, and benchmarks do not change. No error for the pair.
 
 **If you choose otherwise.** An error `MemHistoryWithBench` at `cmdTest`, one condition.
+
+## 496. `Tracking.evicted` holds two counts in 64 bits: the 32-bit port splits it (2026-12-17, M54 review)
+
+**The question.** `std/mem/history.vare` packs two counts into the one field `evicted` of `mem.Tracking`: the releases that left the ring in the low 32 bits and the records dropped by reuse in the high 32 bits (`int(uint(t.evicted) + 1<<32)`, `>> 32`; QUESTIONS 487). That is right where an `int` has 64 bits, and wrong where it has 32 (M46, WebAssembly): `1<<32` does not fit, and `Reused()` would always read 0 while `Evicted()` would be the whole count.
+
+**What I chose.** Nothing is changed in the code: QUESTIONS 487 keeps the generated C of 54.1, and there is no 32-bit target before M46. The owner of the 32-bit port is step 46.1, which already has to look for the places that took 64 bits for granted (task 5 names `mapMaxSlots`; the line now names this one too). That step splits the field in two (`reused int` beside `evicted int`, the C of every program that links `mem` grows by one word, which is allowed by then) or packs 16 bits each, whichever it finds simpler, and the tests of `std/mem` that count `Evicted()` and `Reused()` separately show it when they first run there.
+
+**If you choose otherwise.** Split the field now (one field, `addReused`, `Reused`, `Evicted`: about ten lines) and let the C of the programs that link `mem` change once more, as it did for QUESTIONS 483; or give `Reused` a count of its own in a `uint32` pair.

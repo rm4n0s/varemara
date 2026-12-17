@@ -302,19 +302,26 @@ func (t *T) routeText(at route) {
 // memHistory reads the count of "-mem-history": decimal digits and nothing
 // else, from 0 to 2147483647 (the command checks the same). It reports
 // false for anything else.
-func memHistory(s string) (int, bool) {
+func memHistory(s string) (int, bool) { return memCount[int](s) }
+
+// memCount is memHistory for an integer of any width that holds
+// 2147483647: the 32 bits of an int on a target of 32 bits, where the
+// number must not be multiplied by ten before it is known to fit.
+func memCount[T int | int32](s string) (T, bool) {
+	const limit = 1<<31 - 1
 	if len(s) == 0 {
 		return 0, false
 	}
-	n := 0
+	var n T
 	for i := 0; i < len(s); i++ {
 		if s[i] < '0' || s[i] > '9' {
 			return 0, false
 		}
-		n = n*10 + int(s[i]-'0')
-		if n > 1<<31-1 {
+		d := T(s[i] - '0')
+		if n > (limit-d)/10 { // n*10+d would pass the limit, and on 32 bits wrap round before it were compared
 			return 0, false
 		}
+		n = n*10 + d
 	}
 	return n, true
 }

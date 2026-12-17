@@ -578,6 +578,7 @@ func TestMemHistory(t *T) {
 		{"016", 16, true},
 		{"2147483647", 2147483647, true},
 		{"2147483648", 0, false},
+		{"21474836470", 0, false},
 		{"99999999999999999999999", 0, false},
 		{"", 0, false},
 		{"-1", 0, false},
@@ -591,6 +592,38 @@ func TestMemHistory(t *T) {
 	for _, tt := range tests {
 		if n, ok := memHistory(tt.text); n != tt.want || ok != tt.ok {
 			t.Errorf("memHistory(%q) = %d, %t, want %d, %t", tt.text, n, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// TestMemHistory32: the same count on an integer of 32 bits, as an int is on
+// a target of 32 bits: the number is compared with the limit before it is
+// multiplied by ten, so that a longer one cannot wrap round to a small or
+// a negative one and pass.
+func TestMemHistory32(t *T) {
+	tests := [...]struct {
+		text string
+		want int32
+		ok   bool
+	}{
+		{"0", 0, true},
+		{"214748364", 214748364, true},
+		{"2147483646", 2147483646, true},
+		{"2147483647", 2147483647, true},
+		{"2147483648", 0, false},
+		{"2147483650", 0, false},
+		{"3000000000", 0, false},
+		{"21474836470", 0, false}, // 10 times the limit: -10 in 32 bits
+		{"4294967296", 0, false},  // 2 to the 32: 0 in 32 bits
+		{"4294967297", 0, false},  // 1 in 32 bits
+		{"42949672960", 0, false},
+		{"99999999999999999999999", 0, false},
+		{"00000000000000000000000000000000000002147483647", 2147483647, true},
+		{"2147483647x", 0, false},
+	}
+	for _, tt := range tests {
+		if n, ok := memCount[int32](tt.text); n != tt.want || ok != tt.ok {
+			t.Errorf("memCount[int32](%q) = %d, %t, want %d, %t", tt.text, n, ok, tt.want, tt.ok)
 		}
 	}
 }
