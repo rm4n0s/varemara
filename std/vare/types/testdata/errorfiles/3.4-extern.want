@@ -1,0 +1,219 @@
+package p 30 names
+abort	function abort	func()
+abs	function abs	func(x int32) int32
+array	function array	func(a [4]int)
+badName	function badName	func()
+body	function body	func()
+byValue	function byValue	func(p p.point)
+canFail	function canFail	func() cant Broken
+code	type code	p.code = int32
+cstrlen	function cstrlen	func(s *byte) uintptr
+dash	function dash	func()
+flag	function flag	func(b bool)
+grower	function grower	func() grows Done
+handle	type handle	p.handle = unsafe.Pointer
+isSet	function isSet	func() bool
+ldexp	function ldexp	func(x float64, exp int32) float64
+memset	function memset	func(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
+missing	function missing	func()
+open	function open	func(h p.handle) p.code
+point	type point	p.point = struct{x int; y int}
+preset	function preset	func(x int32)
+printf	function printf	func(format *byte, args ...int) int32
+returnsStruct	function returnsStruct	func() p.point
+scale	function scale	func(p *p.point, by float32)
+slice	function slice	func(s []byte)
+text	function text	func(s string)
+two	function two	func() (int, int)
+twoNames	function twoNames	func()
+use	function use	func()
+μέτρο	function μέτρο	func()
+μήκος	function μήκος	func() int32
+recorded: 57 defs, 41 uses, 56 types, 28 scopes, 0 initializers
+types
+00007:0012	struct{x, y int}	type	struct{x int; y int}
+00007:0025	int	type	int
+00009:0013	unsafe.Pointer	type	unsafe.Pointer
+00011:0011	int32	type	int32
+00016:0012	int32	type	int32
+00016:0019	int32	type	int32
+00019:0016	*byte	type	*byte
+00019:0017	byte	type	byte
+00019:0023	uintptr	type	uintptr
+00022:0015	unsafe.Pointer	type	unsafe.Pointer
+00022:0033	int32	type	int32
+00022:0042	uintptr	type	uintptr
+00022:0051	unsafe.Pointer	type	unsafe.Pointer
+00025:0014	float64	type	float64
+00025:0027	int32	type	int32
+00025:0034	float64	type	float64
+00028:0014	*point	type	*p.point
+00028:0015	point	type	p.point
+00028:0025	float32	type	float32
+00031:0013	handle	type	p.handle
+00031:0021	code	type	p.code
+00053:0016	point	type	p.point
+00056:0022	point	type	p.point
+00059:0013	string	type	string
+00062:0013	bool	type	bool
+00065:0014	[]byte	type	[]byte
+00065:0016	byte	type	byte
+00068:0014	[4]int	type	[4]int
+00068:0015	4	const 4	untyped int
+00068:0017	int	type	int
+00071:0014	bool	type	bool
+00074:0013	int	type	int
+00074:0018	int	type	int
+00080:0020	*byte	type	*byte
+00080:0021	byte	type	byte
+00080:0035	int	type	int
+00080:0040	int32	type	int32
+00086:0015	int32	type	int32
+00086:0023	1	const 1	int32
+00092:0019	int32	type	int32
+00096:0006	abs	value	func(x int32) int32
+00096:0006	abs(1, 2)	value	int32
+00096:0010	1	const 1	untyped int
+00096:0013	2	const 2	untyped int
+00097:0006	abs	value	func(x int32) int32
+00097:0006	abs("one")	value	int32
+00097:0010	"one"	const "one"	untyped string
+00098:0008	int	type	int
+00098:0014	abs	value	func(x int32) int32
+00098:0014	abs(-1)	value	int32
+00098:0018	-1	const -1	int32
+00098:0019	1	const 1	untyped int
+00099:0006	n	var	int
+00100:0002	abort	value	func()
+00100:0002	abort(1)	void	()
+00100:0008	1	const 1	untyped int
+defs
+00003:0009	p	-
+00007:0006	point	type point	p.point
+00007:0020	x	field x	int
+00007:0023	y	field y	int
+00009:0006	handle	type handle	p.handle
+00011:0006	code	type code	p.code
+00016:0006	abs	function abs	func(x int32) int32
+00016:0010	x	variable x	int32
+00019:0006	cstrlen	function cstrlen	func(s *byte) uintptr
+00019:0014	s	variable s	*byte
+00022:0006	memset	function memset	func(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
+00022:0013	p	variable p	unsafe.Pointer
+00022:0031	c	variable c	int32
+00022:0040	n	variable n	uintptr
+00025:0006	ldexp	function ldexp	func(x float64, exp int32) float64
+00025:0012	x	variable x	float64
+00025:0023	exp	variable exp	int32
+00028:0006	scale	function scale	func(p *p.point, by float32)
+00028:0012	p	variable p	*p.point
+00028:0022	by	variable by	float32
+00031:0006	open	function open	func(h p.handle) p.code
+00031:0011	h	variable h	p.handle
+00034:0006	abort	function abort	func()
+00038:0006	missing	function missing	func()
+00041:0006	body	function body	func()
+00044:0006	twoNames	function twoNames	func()
+00047:0006	badName	function badName	func()
+00050:0006	dash	function dash	func()
+00053:0006	byValue	function byValue	func(p p.point)
+00053:0014	p	variable p	p.point
+00056:0006	returnsStruct	function returnsStruct	func() p.point
+00059:0006	text	function text	func(s string)
+00059:0011	s	variable s	string
+00062:0006	flag	function flag	func(b bool)
+00062:0011	b	variable b	bool
+00065:0006	slice	function slice	func(s []byte)
+00065:0012	s	variable s	[]byte
+00068:0006	array	function array	func(a [4]int)
+00068:0012	a	variable a	[4]int
+00071:0006	isSet	function isSet	func() bool
+00074:0006	two	function two	func() (int, int)
+00077:0006	canFail	function canFail	func() cant Broken
+00077:0021	Broken	tag Broken	tag
+00080:0006	printf	function printf	func(format *byte, args ...int) int32
+00080:0013	format	variable format	*byte
+00080:0027	args	variable args	[]int
+00083:0006	grower	function grower	func() grows Done
+00083:0021	Done	tag Done	tag
+00086:0006	preset	function preset	func(x int32)
+00086:0013	x	variable x	int32
+00089:0006	μέτρο	function μέτρο	func()
+00092:0006	μήκος	function μήκος	func() int32
+00095:0006	use	function use	func()
+00096:0002	_	-
+00097:0002	_	-
+00098:0006	n	variable n	int
+00099:0002	_	-
+uses
+00007:0025	int	type int	-
+00009:0013	unsafe	package unsafe	00005:0008
+00009:0020	Pointer	type Pointer	-
+00011:0011	int32	type int32	-
+00016:0012	int32	type int32	-
+00016:0019	int32	type int32	-
+00019:0017	byte	type byte	-
+00019:0023	uintptr	type uintptr	-
+00022:0015	unsafe	package unsafe	00005:0008
+00022:0022	Pointer	type Pointer	-
+00022:0033	int32	type int32	-
+00022:0042	uintptr	type uintptr	-
+00022:0051	unsafe	package unsafe	00005:0008
+00022:0058	Pointer	type Pointer	-
+00025:0014	float64	type float64	-
+00025:0027	int32	type int32	-
+00025:0034	float64	type float64	-
+00028:0015	point	type point	00007:0006
+00028:0025	float32	type float32	-
+00031:0013	handle	type handle	00009:0006
+00031:0021	code	type code	00011:0006
+00053:0016	point	type point	00007:0006
+00056:0022	point	type point	00007:0006
+00059:0013	string	type string	-
+00062:0013	bool	type bool	-
+00065:0016	byte	type byte	-
+00068:0017	int	type int	-
+00071:0014	bool	type bool	-
+00074:0013	int	type int	-
+00074:0018	int	type int	-
+00080:0021	byte	type byte	-
+00080:0035	int	type int	-
+00080:0040	int32	type int32	-
+00086:0015	int32	type int32	-
+00092:0019	int32	type int32	-
+00096:0006	abs	function abs	00016:0006
+00097:0006	abs	function abs	00016:0006
+00098:0008	int	type int	-
+00098:0014	abs	function abs	00016:0006
+00099:0006	n	variable n	00098:0006
+00100:0002	abort	function abort	00034:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+../../../testdata/errors/3.4-extern.vare:38:6: missing function body (a function without a body needs //vare:extern)
+../../../testdata/errors/3.4-extern.vare:41:6: the function body has //vare:extern and a body: a function of C or of assembly is written there, not here
+../../../testdata/errors/3.4-extern.vare:44:6: //vare:extern takes one name, the name of the function in C; found 2
+../../../testdata/errors/3.4-extern.vare:47:6: //vare:extern 9lives: 9lives is not a name of C
+../../../testdata/errors/3.4-extern.vare:50:6: //vare:extern a-b: a-b is not a name of C
+../../../testdata/errors/3.4-extern.vare:53:14: a parameter of the //vare:extern function byValue has the struct type point: a struct is given to C by a pointer to it (SPEC P23)
+../../../testdata/errors/3.4-extern.vare:56:22: a result of the //vare:extern function returnsStruct has the struct type point: a struct is given to C by a pointer to it (SPEC P23)
+../../../testdata/errors/3.4-extern.vare:59:11: a parameter of the //vare:extern function text has the type string: a function of C takes and returns only numbers and pointers (SPEC P23)
+../../../testdata/errors/3.4-extern.vare:62:11: a parameter of the //vare:extern function flag has the type bool: a function of C takes and returns only numbers and pointers (SPEC P23)
+../../../testdata/errors/3.4-extern.vare:65:12: a parameter of the //vare:extern function slice has the type []byte: a function of C takes and returns only numbers and pointers (SPEC P23)
+../../../testdata/errors/3.4-extern.vare:68:12: a parameter of the //vare:extern function array has the type [4]int: a function of C takes and returns only numbers and pointers (SPEC P23)
+../../../testdata/errors/3.4-extern.vare:71:14: a result of the //vare:extern function isSet has the type bool: a function of C takes and returns only numbers and pointers (SPEC P23)
+../../../testdata/errors/3.4-extern.vare:74:18: the //vare:extern function two has 2 results: a function of C returns one value
+../../../testdata/errors/3.4-extern.vare:77:6: the //vare:extern function canFail cannot fail: the function that calls it turns what C reports into fail (SPEC §14.1)
+../../../testdata/errors/3.4-extern.vare:80:6: the //vare:extern function printf has a ... parameter: a C function with a variable number of arguments cannot be called (SPEC §14.1)
+../../../testdata/errors/3.4-extern.vare:83:6: the //vare:extern function grower cannot grow an outcome
+../../../testdata/errors/3.4-extern.vare:86:6: the //vare:extern function preset has a parameter with a default value
+../../../testdata/errors/3.4-extern.vare:89:6: //vare:extern needs the name of the function in C: μέτρο is not a name of C
+../../../testdata/errors/3.4-extern.vare:96:13: too many arguments in call to abs: have (number, number), want (int32)
+../../../testdata/errors/3.4-extern.vare:97:10: cannot use "one" (untyped string constant) as int32 value in argument
+../../../testdata/errors/3.4-extern.vare:98:14: cannot use abs(-1) (value of type int32) as int value in variable declaration
+../../../testdata/errors/3.4-extern.vare:100:8: too many arguments in call to abort: have (number), want ()
+exit 1

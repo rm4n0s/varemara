@@ -37,6 +37,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-5.2-free.vare:13:14: undefined: mem
 exit 1

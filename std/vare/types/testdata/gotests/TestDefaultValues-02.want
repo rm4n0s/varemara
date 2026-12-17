@@ -1,0 +1,110 @@
+package p 9 names
+Stepper	type Stepper	p.Stepper = interface{Step(by uint8); Plain(by int)}
+T	type T	p.T = struct{}
+calls	function calls	func(n int, m int, x any, s []int)
+last	function last	func(a int, b int8, c string)
+limit	variable limit	int
+plain	function plain	func(a int, b string)
+shared	function shared	func(a float64, b float64)
+twice	function twice	func(n int) int
+value	variable value	func(a int, b int8, c string)
+recorded: 28 defs, 21 uses, 37 types, 9 scopes, 2 initializers
+types
+00003:0013	10	const 10	int
+00005:0014	int	type	int
+00005:0021	string	type	string
+00007:0013	int	type	int
+00007:0020	int8	type	int8
+00007:0027	3	const 3	int8
+00007:0032	string	type	string
+00007:0041	"c"	const "c"	string
+00009:0018	float64	type	float64
+00009:0028	1	const 1	float64
+00011:0014	int	type	int
+00011:0020	twice	value	func(n int) int
+00011:0020	twice(2)	value	int
+00011:0026	2	const 2	int
+00011:0032	int	type	int
+00011:0038	limit	var	int
+00011:0047	any	type	any
+00011:0053	5	const 5	int
+00011:0058	[]int	type	[]int
+00011:0060	int	type	int
+00011:0066	nil	nil	untyped nil
+00013:0008	struct{}	type	struct{}
+00015:0007	T	type	p.T
+00015:0020	int	type	int
+00015:0026	2	const 2	int
+00017:0014	interface{Step(by uint8 = 7); Plain(by int)}	type	interface{Step(by uint8); Plain(by int)}
+00018:0006	func(by uint8 = 7)	type	func(by uint8)
+00018:0010	uint8	type	uint8
+00018:0018	7	const 7	uint8
+00019:0007	func(by int)	type	func(by int)
+00019:0011	int	type	int
+00022:0013	last	value	func(a int, b int8, c string)
+00024:0014	int	type	int
+00024:0019	int	type	int
+00024:0032	2	const 2	int
+00024:0032	2 * n	value	int
+00024:0036	n	var	int
+defs
+00001:0009	p	-
+00003:0005	limit	variable limit	int
+00005:0006	plain	function plain	func(a int, b string)
+00005:0012	a	variable a	int
+00005:0019	b	variable b	string
+00007:0006	last	function last	func(a int, b int8, c string)
+00007:0011	a	variable a	int
+00007:0018	b	variable b	int8
+00007:0030	c	variable c	string
+00009:0006	shared	function shared	func(a float64, b float64)
+00009:0013	a	variable a	float64
+00009:0016	b	variable b	float64
+00011:0006	calls	function calls	func(n int, m int, x any, s []int)
+00011:0012	n	variable n	int
+00011:0030	m	variable m	int
+00011:0045	x	variable x	any
+00011:0056	s	variable s	[]int
+00013:0006	T	type T	p.T
+00015:0010	method	function method	func(by int)
+00015:0017	by	variable by	int
+00017:0006	Stepper	type Stepper	p.Stepper
+00018:0002	Step	function Step	func(by uint8)
+00018:0007	by	variable by	uint8
+00019:0002	Plain	function Plain	func(by int)
+00019:0008	by	variable by	int
+00022:0005	value	variable value	func(a int, b int8, c string)
+00024:0006	twice	function twice	func(n int) int
+00024:0012	n	variable n	int
+uses
+00005:0014	int	type int	-
+00005:0021	string	type string	-
+00007:0013	int	type int	-
+00007:0020	int8	type int8	-
+00007:0032	string	type string	-
+00009:0018	float64	type float64	-
+00011:0014	int	type int	-
+00011:0020	twice	function twice	00024:0006
+00011:0032	int	type int	-
+00011:0038	limit	variable limit	00003:0005
+00011:0047	any	type any	-
+00011:0060	int	type int	-
+00011:0066	nil	nil	-
+00015:0007	T	type T	00013:0006
+00015:0020	int	type int	-
+00018:0010	uint8	type uint8	-
+00019:0011	int	type int	-
+00022:0013	last	function last	00007:0006
+00024:0014	int	type int	-
+00024:0019	int	type int	-
+00024:0036	n	variable n	00024:0012
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+00003:0013	10	limit
+00022:0013	last	value
+---
+exit 0

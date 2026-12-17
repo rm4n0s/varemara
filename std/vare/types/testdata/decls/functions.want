@@ -33,6 +33,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/decls/functions.vare:4:6: missing function body (a function without a body needs //vare:extern)
 testdata/decls/functions.vare:5:6: func init must have no arguments and no return values

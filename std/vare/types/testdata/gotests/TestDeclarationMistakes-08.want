@@ -19,6 +19,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-08.vare:4:27: cannot pass on v.(error): the interface still holds the error (use v.(error).Clone())
 exit 1

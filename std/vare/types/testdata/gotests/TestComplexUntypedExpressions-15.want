@@ -1,0 +1,52 @@
+package p 4 names
+Cx	type Cx	p.Cx = complex128
+S	type S	p.S = struct{a int8; z complex128; b int8}
+T	type T	p.T = struct{a int8; z complex64}
+c	constant c	complex128
+recorded: 11 defs, 10 uses, 13 types, 1 scopes, 1 initializers
+types
+00005:0009	complex128	type	complex128
+00006:0008	struct{a int8; z complex128; b int8}	type	struct{a int8; z complex128; b int8}
+00007:0004	int8	type	int8
+00008:0004	complex128	type	complex128
+00009:0004	int8	type	int8
+00011:0008	struct{a int8; z complex64}	type	struct{a int8; z complex64}
+00012:0004	int8	type	int8
+00013:0004	complex64	type	complex64
+00016:0009	unsafe.Pointer	type	unsafe.Pointer
+00016:0009	unsafe.Pointer(nil)	value	unsafe.Pointer
+00016:0024	nil	nil	unsafe.Pointer
+00018:0009	complex128	type	complex128
+00018:0022	2.5	const (2.5 + 0i)	complex128
+defs
+00001:0009	p	-
+00005:0006	Cx	type Cx	p.Cx
+00006:0006	S	type S	p.S
+00007:0002	a	field a	int8
+00008:0002	z	field z	complex128
+00009:0002	b	field b	int8
+00011:0006	T	type T	p.T
+00012:0002	a	field a	int8
+00013:0002	z	field z	complex64
+00016:0005	_	variable _	unsafe.Pointer
+00018:0007	c	constant c	complex128
+uses
+00005:0009	complex128	type complex128	-
+00007:0004	int8	type int8	-
+00008:0004	complex128	type complex128	-
+00009:0004	int8	type int8	-
+00012:0004	int8	type int8	-
+00013:0004	complex64	type complex64	-
+00016:0009	unsafe	package unsafe	00003:0008
+00016:0016	Pointer	type Pointer	-
+00016:0024	nil	nil	-
+00018:0009	complex128	type complex128	-
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+00016:0009	unsafe.Pointer(nil)	_
+---
+exit 0

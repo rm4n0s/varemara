@@ -1,0 +1,650 @@
+package p 31 names
+A	type A	p.A = interface{M() int}
+B	type B	p.B = interface{M() string}
+Blank	type Blank	p.Blank = any
+Both	type Both	p.Both = interface{p.A; p.B}
+File	type File	p.File = struct{}
+Line	type Line	p.Line = struct{}
+Loop1	type Loop1	p.Loop1 = any
+Loop2	type Loop2	p.Loop2 = any
+Loud	type Loud	p.Loud = struct{}
+Namer	type Namer	p.Namer = interface{Name() string}
+Node	type Node	p.Node = interface{Next() p.Node}
+NotAMethod	type NotAMethod	p.NotAMethod = interface{p.Rect}
+Odd	type Odd	p.Odd = struct{}
+Quiet	type Quiet	p.Quiet = interface{Read(n int) int}
+Reader	type Reader	p.Reader = interface{Read(n int) int cant}
+Rect	type Rect	p.Rect = struct{w int; h int}
+Same	type Same	p.Same = interface{p.A; M() int}
+Shape	type Shape	p.Shape = interface{Area() int; Name() string}
+Sizer	type Sizer	p.Sizer = interface{p.Shape; Size() (int, int)}
+Square	type Square	p.Square = struct{side int}
+Twice	type Twice	p.Twice = interface{M()}
+arguments	function arguments	func(r p.Rect, l p.Line)
+calls	function calls	func(s p.Shape, z p.Sizer, n p.Namer)
+returnsCall	function returnsCall	func() (p.Shape, any)
+returnsLiteral	function returnsLiteral	func() p.Namer
+returnsNumber	function returnsNumber	func() any
+returnsPointer	function returnsPointer	func(r *p.Rect, s p.Shape, p *int) (p.Shape, p.Shape, any, p.Shape)
+returnsValue	function returnsValue	func(r p.Rect) p.Shape
+takes	function takes	func(s p.Shape)
+two	function two	func() (p.Rect, int)
+values	function values	func(r p.Rect, sq p.Square, l p.Line, o p.Odd, f p.File, loud p.Loud)
+recorded: 119 defs, 183 uses, 262 types, 32 scopes, 0 initializers
+types
+00004:0012	interface{Area() int; Name() string}	type	interface{Area() int; Name() string}
+00005:0006	func() int	type	func() int
+00005:0009	int	type	int
+00006:0006	func() string	type	func() string
+00006:0009	string	type	string
+00009:0012	interface{Name() string}	type	interface{Name() string}
+00010:0006	func() string	type	func() string
+00010:0009	string	type	string
+00013:0012	interface{Shape; Size() (int, int)}	type	interface{p.Shape; Size() (int, int)}
+00014:0002	Shape	type	p.Shape
+00015:0006	func() (int, int)	type	func() (int, int)
+00015:0010	int	type	int
+00015:0015	int	type	int
+00018:0013	interface{Read(n int) int cant}	type	interface{Read(n int) int cant}
+00019:0006	func(n int) int cant	type	func(n int) int cant
+00019:0009	int	type	int
+00019:0014	int	type	int
+00022:0011	struct{w, h int}	type	struct{w int; h int}
+00022:0024	int	type	int
+00024:0009	Rect	type	p.Rect
+00024:0022	int	type	int
+00024:0038	r	var	p.Rect
+00024:0038	r.w	var	int
+00024:0038	r.w * r.h	value	int
+00024:0044	r	var	p.Rect
+00024:0044	r.h	var	int
+00025:0009	Rect	type	p.Rect
+00025:0022	string	type	string
+00025:0038	"rect"	const "rect"	string
+00027:0013	struct{side int}	type	struct{side int}
+00027:0026	int	type	int
+00029:0009	*Square	type	*p.Square
+00029:0010	Square	type	p.Square
+00029:0025	int	type	int
+00029:0041	s	var	*p.Square
+00029:0041	s.side	var	int
+00029:0041	s.side * s.side	value	int
+00029:0050	s	var	*p.Square
+00029:0050	s.side	var	int
+00030:0009	*Square	type	*p.Square
+00030:0010	Square	type	p.Square
+00030:0025	string	type	string
+00030:0041	"square"	const "square"	string
+00032:0011	struct{}	type	struct{}
+00034:0007	Line	type	p.Line
+00034:0020	int	type	int
+00034:0033	0	const 0	int
+00036:0010	struct{}	type	struct{}
+00038:0007	Odd	type	p.Odd
+00038:0019	string	type	string
+00038:0043	""	const ""	string
+00039:0007	Odd	type	p.Odd
+00039:0023	bool	type	bool
+00039:0029	string	type	string
+00039:0045	""	const ""	string
+00041:0011	struct{}	type	struct{}
+00043:0007	File	type	p.File
+00043:0020	int	type	int
+00043:0025	int	type	int
+00043:0038	n	var	int
+00045:0012	interface{Read(n int) int}	type	interface{Read(n int) int}
+00046:0006	func(n int) int	type	func(n int) int
+00046:0009	int	type	int
+00046:0014	int	type	int
+00049:0011	struct{}	type	struct{}
+00051:0007	Loud	type	p.Loud
+00051:0020	int	type	int
+00051:0025	int	type	int
+00051:0043	n	var	int
+00055:0012	interface{M(); M()}	type	interface{M()}
+00056:0003	func()	type	func()
+00057:0003	func()	type	func()
+00060:0017	interface{Rect}	type	interface{p.Rect}
+00061:0002	Rect	type	p.Rect
+00064:0012	interface{_()}	type	any
+00068:0008	interface{M() int}	type	interface{M() int}
+00069:0003	func() int	type	func() int
+00069:0006	int	type	int
+00072:0008	interface{M() string}	type	interface{M() string}
+00073:0003	func() string	type	func() string
+00073:0006	string	type	string
+00076:0011	interface{A; B}	type	interface{p.A; p.B}
+00077:0002	A	type	p.A
+00078:0002	B	type	p.B
+00081:0011	interface{A; M() int}	type	interface{p.A; M() int}
+00082:0002	A	type	p.A
+00083:0003	func() int	type	func() int
+00083:0006	int	type	int
+00086:0012	interface{Loop2}	type	any
+00087:0002	Loop2	type	p.Loop2
+00090:0012	interface{Loop1}	type	any
+00091:0002	Loop1	type	p.Loop1
+00095:0011	interface{Next() Node}	type	interface{Next() p.Node}
+00096:0006	func() Node	type	func() p.Node
+00096:0009	Node	type	p.Node
+00099:0015	Rect	type	p.Rect
+00099:0024	Square	type	p.Square
+00099:0034	Line	type	p.Line
+00099:0042	Odd	type	p.Odd
+00099:0049	File	type	p.File
+00099:0060	Loud	type	p.Loud
+00100:0008	Shape	type	p.Shape
+00101:0002	s	var	p.Shape
+00101:0006	r	var	p.Rect
+00102:0002	s	var	p.Shape
+00102:0006	&r	value	*p.Rect
+00102:0007	r	var	p.Rect
+00103:0002	s	var	p.Shape
+00103:0006	&sq	value	*p.Square
+00103:0007	sq	var	p.Square
+00104:0002	s	var	p.Shape
+00104:0006	nil	nil	untyped nil
+00105:0008	Namer	type	p.Namer
+00105:0016	s	var	p.Shape
+00106:0002	n	var	p.Namer
+00106:0006	r	var	p.Rect
+00107:0006	n	var	p.Namer
+00109:0002	s	var	p.Shape
+00109:0006	sq	var	p.Square
+00110:0002	s	var	p.Shape
+00110:0006	l	var	p.Line
+00111:0002	s	var	p.Shape
+00111:0006	o	var	p.Odd
+00112:0002	s	var	p.Shape
+00112:0006	5	const 5	int
+00113:0002	s	var	p.Shape
+00113:0006	"text"	const "text"	string
+00114:0002	s	var	p.Shape
+00114:0006	n	var	p.Namer
+00115:0008	Sizer	type	p.Sizer
+00115:0016	s	var	p.Shape
+00116:0006	z	var	p.Sizer
+00117:0009	*Namer	type	*p.Namer
+00117:0010	Namer	type	p.Namer
+00117:0018	&n	value	*p.Namer
+00117:0019	n	var	p.Namer
+00118:0006	pn	var	*p.Namer
+00122:0009	Reader	type	p.Reader
+00122:0018	f	var	p.File
+00123:0008	Quiet	type	p.Quiet
+00123:0016	loud	var	p.Loud
+00124:0010	Reader	type	p.Reader
+00124:0019	loud	var	p.Loud
+00125:0009	Quiet	type	p.Quiet
+00125:0017	f	var	p.File
+00126:0015	rd	var	p.Reader
+00126:0019	q	var	p.Quiet
+00126:0022	rd2	var	p.Reader
+00126:0027	q2	var	p.Quiet
+00129:0002	r	var	p.Rect
+00129:0006	s	var	p.Shape
+00132:0014	Shape	type	p.Shape
+00132:0023	Sizer	type	p.Sizer
+00132:0032	Namer	type	p.Namer
+00133:0006	s	var	p.Shape
+00133:0006	s.Area	value	func() int
+00133:0006	s.Area()	value	int
+00133:0006	s.Area() + z.Area()	value	int
+00133:0017	z	var	p.Sizer
+00133:0017	z.Area	value	func() int
+00133:0017	z.Area()	value	int
+00134:0010	z	var	p.Sizer
+00134:0010	z.Size	value	func() (int, int)
+00134:0010	z.Size()	value	(int, int)
+00135:0009	w	var	int
+00135:0012	h	var	int
+00136:0006	z	var	p.Sizer
+00136:0006	z.Name	value	func() string
+00136:0006	z.Name()	value	string
+00138:0006	s	var	p.Shape
+00139:0006	n	var	p.Namer
+00140:0006	s	var	p.Shape
+00140:0006	s.Area	value	func() int
+00140:0006	s.Area(1)	value	int
+00140:0013	1	const 1	untyped int
+00141:0011	string	type	string
+00141:0020	s	var	p.Shape
+00141:0020	s.Area	value	func() int
+00141:0020	s.Area()	value	int
+00142:0006	text	var	string
+00143:0002	s	var	p.Shape
+00143:0002	s.Area	value	func() int
+00144:0006	s	var	p.Shape
+00145:0006	s	var	p.Shape
+00145:0010	s	var	p.Shape
+00146:0006	s	var	p.Shape
+00146:0011	5	const 5	untyped int
+00147:0006	s	var	p.Shape
+00147:0006	s == nil	value	bool
+00147:0011	nil	nil	untyped nil
+00148:0006	s	var	p.Shape
+00148:0006	s == n	value	bool
+00148:0011	n	var	p.Namer
+00149:0006	n	var	p.Namer
+00149:0006	n == s	value	bool
+00149:0011	s	var	p.Shape
+00150:0009	Sizer	type	p.Sizer
+00151:0006	z2	var	p.Sizer
+00151:0006	z2 == s	value	bool
+00151:0012	s	var	p.Shape
+00154:0014	Shape	type	p.Shape
+00156:0018	Rect	type	p.Rect
+00156:0026	Line	type	p.Line
+00157:0002	takes	value	func(s p.Shape)
+00157:0002	takes(r)	void	()
+00157:0008	r	var	p.Rect
+00158:0002	takes	value	func(s p.Shape)
+00158:0002	takes(&r)	void	()
+00158:0008	&r	value	*p.Rect
+00158:0009	r	var	p.Rect
+00159:0002	takes	value	func(s p.Shape)
+00159:0002	takes(nil)	void	()
+00159:0008	nil	nil	untyped nil
+00160:0002	takes	value	func(s p.Shape)
+00160:0002	takes(l)	void	()
+00160:0008	l	var	p.Line
+00161:0006	[2]Shape	type	[2]p.Shape
+00161:0006	[2]Shape{…}	value	[2]p.Shape
+00161:0007	2	const 2	untyped int
+00161:0009	Shape	type	p.Shape
+00161:0015	r	var	p.Rect
+00161:0018	l	var	p.Line
+00162:0006	Shape	type	p.Shape
+00162:0012	l	var	p.Line
+00163:0006	Shape	type	p.Shape
+00163:0006	Shape(r)	value	p.Shape
+00163:0012	r	var	p.Rect
+00164:0006	Namer	type	p.Namer
+00164:0006	Namer(Shape(r))	value	p.Namer
+00164:0012	Shape	type	p.Shape
+00164:0012	Shape(r)	value	p.Shape
+00164:0018	r	var	p.Rect
+00170:0021	Rect	type	p.Rect
+00170:0027	Shape	type	p.Shape
+00171:0009	r	var	p.Rect
+00174:0023	Namer	type	p.Namer
+00175:0009	Rect	type	p.Rect
+00175:0009	Rect{…}	value	p.Rect
+00178:0022	any	type	any
+00179:0009	5	const 5	int
+00182:0013	Rect	type	p.Rect
+00182:0019	int	type	int
+00182:0033	Rect	type	p.Rect
+00182:0033	Rect{…}	value	p.Rect
+00182:0041	0	const 0	int
+00184:0021	Shape	type	p.Shape
+00184:0028	any	type	any
+00185:0009	two	value	func() (p.Rect, int)
+00185:0009	two()	value	(p.Rect, int)
+00188:0023	*Rect	type	*p.Rect
+00188:0024	Rect	type	p.Rect
+00188:0032	Shape	type	p.Shape
+00188:0041	*int	type	*int
+00188:0042	int	type	int
+00188:0048	Shape	type	p.Shape
+00188:0055	Shape	type	p.Shape
+00188:0062	any	type	any
+00188:0067	Shape	type	p.Shape
+00189:0009	r	var	*p.Rect
+00189:0012	s	var	p.Shape
+00189:0015	p	var	*int
+00189:0018	nil	nil	untyped nil
+defs
+00002:0009	p	-
+00004:0006	Shape	type Shape	p.Shape
+00005:0002	Area	function Area	func() int
+00006:0002	Name	function Name	func() string
+00009:0006	Namer	type Namer	p.Namer
+00010:0002	Name	function Name	func() string
+00013:0006	Sizer	type Sizer	p.Sizer
+00015:0002	Size	function Size	func() (int, int)
+00018:0006	Reader	type Reader	p.Reader
+00019:0002	Read	function Read	func(n int) int cant
+00019:0007	n	variable n	int
+00022:0006	Rect	type Rect	p.Rect
+00022:0019	w	field w	int
+00022:0022	h	field h	int
+00024:0007	r	variable r	p.Rect
+00024:0015	Area	function Area	func() int
+00025:0007	r	variable r	p.Rect
+00025:0015	Name	function Name	func() string
+00027:0006	Square	type Square	p.Square
+00027:0021	side	field side	int
+00029:0007	s	variable s	*p.Square
+00029:0018	Area	function Area	func() int
+00030:0007	s	variable s	*p.Square
+00030:0018	Name	function Name	func() string
+00032:0006	Line	type Line	p.Line
+00034:0013	Area	function Area	func() int
+00036:0006	Odd	type Odd	p.Odd
+00038:0012	Area	function Area	func() string
+00039:0012	Name	function Name	func(short bool) string
+00039:0017	short	variable short	bool
+00041:0006	File	type File	p.File
+00043:0013	Read	function Read	func(n int) int
+00043:0018	n	variable n	int
+00045:0006	Quiet	type Quiet	p.Quiet
+00046:0002	Read	function Read	func(n int) int
+00046:0007	n	variable n	int
+00049:0006	Loud	type Loud	p.Loud
+00051:0013	Read	function Read	func(n int) int cant
+00051:0018	n	variable n	int
+00055:0006	Twice	type Twice	p.Twice
+00056:0002	M	function M	func()
+00057:0002	M	function M	func()
+00060:0006	NotAMethod	type NotAMethod	p.NotAMethod
+00064:0006	Blank	type Blank	p.Blank
+00068:0006	A	type A	p.A
+00069:0002	M	function M	func() int
+00072:0006	B	type B	p.B
+00073:0002	M	function M	func() string
+00076:0006	Both	type Both	p.Both
+00081:0006	Same	type Same	p.Same
+00083:0002	M	function M	func() int
+00086:0006	Loop1	type Loop1	p.Loop1
+00090:0006	Loop2	type Loop2	p.Loop2
+00095:0006	Node	type Node	p.Node
+00096:0002	Next	function Next	func() p.Node
+00099:0006	values	function values	func(r p.Rect, sq p.Square, l p.Line, o p.Odd, f p.File, loud p.Loud)
+00099:0013	r	variable r	p.Rect
+00099:0021	sq	variable sq	p.Square
+00099:0032	l	variable l	p.Line
+00099:0040	o	variable o	p.Odd
+00099:0047	f	variable f	p.File
+00099:0055	loud	variable loud	p.Loud
+00100:0006	s	variable s	p.Shape
+00105:0006	n	variable n	p.Namer
+00107:0002	_	-
+00115:0006	z	variable z	p.Sizer
+00116:0002	_	-
+00117:0006	pn	variable pn	*p.Namer
+00118:0002	_	-
+00122:0006	rd	variable rd	p.Reader
+00123:0006	q	variable q	p.Quiet
+00124:0006	rd2	variable rd2	p.Reader
+00125:0006	q2	variable q2	p.Quiet
+00126:0002	_	-
+00126:0005	_	-
+00126:0008	_	-
+00126:0011	_	-
+00132:0006	calls	function calls	func(s p.Shape, z p.Sizer, n p.Namer)
+00132:0012	s	variable s	p.Shape
+00132:0021	z	variable z	p.Sizer
+00132:0030	n	variable n	p.Namer
+00133:0002	_	-
+00134:0002	w	variable w	int
+00134:0005	h	variable h	int
+00135:0002	_	-
+00135:0005	_	-
+00136:0002	_	-
+00138:0002	_	-
+00139:0002	_	-
+00140:0002	_	-
+00141:0006	text	variable text	string
+00142:0002	_	-
+00144:0002	_	-
+00145:0002	_	-
+00146:0002	_	-
+00147:0002	_	-
+00148:0002	_	-
+00149:0002	_	-
+00150:0006	z2	variable z2	p.Sizer
+00151:0002	_	-
+00154:0006	takes	function takes	func(s p.Shape)
+00154:0012	s	variable s	p.Shape
+00156:0006	arguments	function arguments	func(r p.Rect, l p.Line)
+00156:0016	r	variable r	p.Rect
+00156:0024	l	variable l	p.Line
+00161:0002	_	-
+00162:0002	_	-
+00163:0002	_	-
+00164:0002	_	-
+00170:0006	returnsValue	function returnsValue	func(r p.Rect) p.Shape
+00170:0019	r	variable r	p.Rect
+00174:0006	returnsLiteral	function returnsLiteral	func() p.Namer
+00178:0006	returnsNumber	function returnsNumber	func() any
+00182:0006	two	function two	func() (p.Rect, int)
+00184:0006	returnsCall	function returnsCall	func() (p.Shape, any)
+00188:0006	returnsPointer	function returnsPointer	func(r *p.Rect, s p.Shape, p *int) (p.Shape, p.Shape, any, p.Shape)
+00188:0021	r	variable r	*p.Rect
+00188:0030	s	variable s	p.Shape
+00188:0039	p	variable p	*int
+uses
+00005:0009	int	type int	-
+00006:0009	string	type string	-
+00010:0009	string	type string	-
+00014:0002	Shape	type Shape	00004:0006
+00015:0010	int	type int	-
+00015:0015	int	type int	-
+00019:0009	int	type int	-
+00019:0014	int	type int	-
+00022:0024	int	type int	-
+00024:0009	Rect	type Rect	00022:0006
+00024:0022	int	type int	-
+00024:0038	r	variable r	00024:0007
+00024:0040	w	field w	00022:0019
+00024:0044	r	variable r	00024:0007
+00024:0046	h	field h	00022:0022
+00025:0009	Rect	type Rect	00022:0006
+00025:0022	string	type string	-
+00027:0026	int	type int	-
+00029:0010	Square	type Square	00027:0006
+00029:0025	int	type int	-
+00029:0041	s	variable s	00029:0007
+00029:0043	side	field side	00027:0021
+00029:0050	s	variable s	00029:0007
+00029:0052	side	field side	00027:0021
+00030:0010	Square	type Square	00027:0006
+00030:0025	string	type string	-
+00034:0007	Line	type Line	00032:0006
+00034:0020	int	type int	-
+00038:0007	Odd	type Odd	00036:0006
+00038:0019	string	type string	-
+00039:0007	Odd	type Odd	00036:0006
+00039:0023	bool	type bool	-
+00039:0029	string	type string	-
+00043:0007	File	type File	00041:0006
+00043:0020	int	type int	-
+00043:0025	int	type int	-
+00043:0038	n	variable n	00043:0018
+00046:0009	int	type int	-
+00046:0014	int	type int	-
+00051:0007	Loud	type Loud	00049:0006
+00051:0020	int	type int	-
+00051:0025	int	type int	-
+00051:0043	n	variable n	00051:0018
+00061:0002	Rect	type Rect	00022:0006
+00069:0006	int	type int	-
+00073:0006	string	type string	-
+00077:0002	A	type A	00068:0006
+00078:0002	B	type B	00072:0006
+00082:0002	A	type A	00068:0006
+00083:0006	int	type int	-
+00087:0002	Loop2	type Loop2	00090:0006
+00091:0002	Loop1	type Loop1	00086:0006
+00096:0009	Node	type Node	00095:0006
+00099:0015	Rect	type Rect	00022:0006
+00099:0024	Square	type Square	00027:0006
+00099:0034	Line	type Line	00032:0006
+00099:0042	Odd	type Odd	00036:0006
+00099:0049	File	type File	00041:0006
+00099:0060	Loud	type Loud	00049:0006
+00100:0008	Shape	type Shape	00004:0006
+00101:0002	s	variable s	00100:0006
+00101:0006	r	variable r	00099:0013
+00102:0002	s	variable s	00100:0006
+00102:0007	r	variable r	00099:0013
+00103:0002	s	variable s	00100:0006
+00103:0007	sq	variable sq	00099:0021
+00104:0002	s	variable s	00100:0006
+00104:0006	nil	nil	-
+00105:0008	Namer	type Namer	00009:0006
+00105:0016	s	variable s	00100:0006
+00106:0002	n	variable n	00105:0006
+00106:0006	r	variable r	00099:0013
+00107:0006	n	variable n	00105:0006
+00109:0002	s	variable s	00100:0006
+00109:0006	sq	variable sq	00099:0021
+00110:0002	s	variable s	00100:0006
+00110:0006	l	variable l	00099:0032
+00111:0002	s	variable s	00100:0006
+00111:0006	o	variable o	00099:0040
+00112:0002	s	variable s	00100:0006
+00113:0002	s	variable s	00100:0006
+00114:0002	s	variable s	00100:0006
+00114:0006	n	variable n	00105:0006
+00115:0008	Sizer	type Sizer	00013:0006
+00115:0016	s	variable s	00100:0006
+00116:0006	z	variable z	00115:0006
+00117:0010	Namer	type Namer	00009:0006
+00117:0019	n	variable n	00105:0006
+00118:0006	pn	variable pn	00117:0006
+00122:0009	Reader	type Reader	00018:0006
+00122:0018	f	variable f	00099:0047
+00123:0008	Quiet	type Quiet	00045:0006
+00123:0016	loud	variable loud	00099:0055
+00124:0010	Reader	type Reader	00018:0006
+00124:0019	loud	variable loud	00099:0055
+00125:0009	Quiet	type Quiet	00045:0006
+00125:0017	f	variable f	00099:0047
+00126:0015	rd	variable rd	00122:0006
+00126:0019	q	variable q	00123:0006
+00126:0022	rd2	variable rd2	00124:0006
+00126:0027	q2	variable q2	00125:0006
+00129:0002	r	variable r	00099:0013
+00129:0006	s	variable s	00100:0006
+00132:0014	Shape	type Shape	00004:0006
+00132:0023	Sizer	type Sizer	00013:0006
+00132:0032	Namer	type Namer	00009:0006
+00133:0006	s	variable s	00132:0012
+00133:0008	Area	function Area	00005:0002
+00133:0017	z	variable z	00132:0021
+00133:0019	Area	function Area	00005:0002
+00134:0010	z	variable z	00132:0021
+00134:0012	Size	function Size	00015:0002
+00135:0009	w	variable w	00134:0002
+00135:0012	h	variable h	00134:0005
+00136:0006	z	variable z	00132:0021
+00136:0008	Name	function Name	00006:0002
+00138:0006	s	variable s	00132:0012
+00139:0006	n	variable n	00132:0030
+00140:0006	s	variable s	00132:0012
+00140:0008	Area	function Area	00005:0002
+00141:0011	string	type string	-
+00141:0020	s	variable s	00132:0012
+00141:0022	Area	function Area	00005:0002
+00142:0006	text	variable text	00141:0006
+00143:0002	s	variable s	00132:0012
+00143:0004	Area	function Area	00005:0002
+00144:0006	s	variable s	00132:0012
+00145:0006	s	variable s	00132:0012
+00145:0010	s	variable s	00132:0012
+00146:0006	s	variable s	00132:0012
+00147:0006	s	variable s	00132:0012
+00147:0011	nil	nil	-
+00148:0006	s	variable s	00132:0012
+00148:0011	n	variable n	00132:0030
+00149:0006	n	variable n	00132:0030
+00149:0011	s	variable s	00132:0012
+00150:0009	Sizer	type Sizer	00013:0006
+00151:0006	z2	variable z2	00150:0006
+00151:0012	s	variable s	00132:0012
+00154:0014	Shape	type Shape	00004:0006
+00156:0018	Rect	type Rect	00022:0006
+00156:0026	Line	type Line	00032:0006
+00157:0002	takes	function takes	00154:0006
+00157:0008	r	variable r	00156:0016
+00158:0002	takes	function takes	00154:0006
+00158:0009	r	variable r	00156:0016
+00159:0002	takes	function takes	00154:0006
+00159:0008	nil	nil	-
+00160:0002	takes	function takes	00154:0006
+00160:0008	l	variable l	00156:0024
+00161:0009	Shape	type Shape	00004:0006
+00161:0015	r	variable r	00156:0016
+00161:0018	l	variable l	00156:0024
+00162:0006	Shape	type Shape	00004:0006
+00162:0012	l	variable l	00156:0024
+00163:0006	Shape	type Shape	00004:0006
+00163:0012	r	variable r	00156:0016
+00164:0006	Namer	type Namer	00009:0006
+00164:0012	Shape	type Shape	00004:0006
+00164:0018	r	variable r	00156:0016
+00170:0021	Rect	type Rect	00022:0006
+00170:0027	Shape	type Shape	00004:0006
+00171:0009	r	variable r	00170:0019
+00174:0023	Namer	type Namer	00009:0006
+00175:0009	Rect	type Rect	00022:0006
+00178:0022	any	type any	-
+00182:0013	Rect	type Rect	00022:0006
+00182:0019	int	type int	-
+00182:0033	Rect	type Rect	00022:0006
+00184:0021	Shape	type Shape	00004:0006
+00184:0028	any	type any	-
+00185:0009	two	function two	00182:0006
+00188:0024	Rect	type Rect	00022:0006
+00188:0032	Shape	type Shape	00004:0006
+00188:0042	int	type int	-
+00188:0048	Shape	type Shape	00004:0006
+00188:0055	Shape	type Shape	00004:0006
+00188:0062	any	type any	-
+00188:0067	Shape	type Shape	00004:0006
+00189:0009	r	variable r	00188:0021
+00189:0012	s	variable s	00188:0030
+00189:0015	p	variable p	00188:0039
+00189:0018	nil	nil	-
+selections
+00024:0038	r.w	field	w	p.Rect	0	[0]	false	-
+00024:0044	r.h	field	h	p.Rect	1	[1]	false	-
+00029:0041	s.side	field	side	*p.Square	0	[0]	true	-
+00029:0050	s.side	field	side	*p.Square	0	[0]	true	-
+00133:0006	s.Area	method	Area	p.Shape	0	[]	false	p.Shape
+00133:0017	z.Area	method	Area	p.Sizer	0	[]	false	p.Sizer
+00134:0010	z.Size	method	Size	p.Sizer	0	[]	false	p.Sizer
+00136:0006	z.Name	method	Name	p.Sizer	0	[]	false	p.Sizer
+00140:0006	s.Area	method	Area	p.Shape	0	[]	false	p.Shape
+00141:0020	s.Area	method	Area	p.Shape	0	[]	false	p.Shape
+00143:0002	s.Area	method	Area	p.Shape	0	[]	false	p.Shape
+routes
+slicelits
+implicits
+captures
+initorder
+---
+../../../testdata/errors/4.2-interfaces.vare:57:2: duplicate method M
+../../../testdata/errors/4.2-interfaces.vare:65:2: methods must have a unique non-blank name
+../../../testdata/errors/4.2-interfaces.vare:76:11: duplicate method M: the interface has it with two types through the interfaces it embeds (at ../../../testdata/errors/4.2-interfaces.vare:69:2 and at ../../../testdata/errors/4.2-interfaces.vare:73:2)
+../../../testdata/errors/4.2-interfaces.vare:86:12: invalid recursive type: the interface embeds itself
+../../../testdata/errors/4.2-interfaces.vare:90:12: invalid recursive type: the interface embeds itself
+../../../testdata/errors/4.2-interfaces.vare:109:6: cannot use sq (variable of type Square) as Shape value in assignment: Square does not implement Shape (method Area has pointer receiver)
+../../../testdata/errors/4.2-interfaces.vare:110:6: cannot use l (variable of type Line) as Shape value in assignment: Line does not implement Shape (missing method Name)
+../../../testdata/errors/4.2-interfaces.vare:111:6: cannot use o (variable of type Odd) as Shape value in assignment: Odd does not implement Shape (wrong type for method Area: have func() string, want func() int)
+../../../testdata/errors/4.2-interfaces.vare:112:6: cannot use 5 (constant of type int) as Shape value in assignment: int does not implement Shape (missing method Area)
+../../../testdata/errors/4.2-interfaces.vare:113:6: cannot use "text" (constant of type string) as Shape value in assignment: string does not implement Shape (missing method Area)
+../../../testdata/errors/4.2-interfaces.vare:114:6: cannot use n (variable of type Namer) as Shape value in assignment: Namer does not implement Shape (missing method Area)
+../../../testdata/errors/4.2-interfaces.vare:115:16: cannot use s (variable of type Shape) as Sizer value in variable declaration: Shape does not implement Sizer (missing method Size)
+../../../testdata/errors/4.2-interfaces.vare:118:9: pn.Name undefined (type *Namer has no field or method Name: a pointer to an interface is not followed)
+../../../testdata/errors/4.2-interfaces.vare:123:16: cannot use loud (variable of type Loud) as Quiet value in variable declaration: Loud does not implement Quiet (method Read can fail (cant) and the method of the interface cannot)
+../../../testdata/errors/4.2-interfaces.vare:129:6: cannot use s (variable of type Shape) as Rect value in assignment: need type assertion
+../../../testdata/errors/4.2-interfaces.vare:138:8: s.Size undefined (type Shape has no method Size)
+../../../testdata/errors/4.2-interfaces.vare:139:8: n.Area undefined (type Namer has no method Area)
+../../../testdata/errors/4.2-interfaces.vare:140:13: too many arguments in call to s.Area: have (number), want ()
+../../../testdata/errors/4.2-interfaces.vare:141:20: cannot use s.Area() (value of type int) as string value in variable declaration
+../../../testdata/errors/4.2-interfaces.vare:143:2: s.Area (value of type func() int) is not used
+../../../testdata/errors/4.2-interfaces.vare:144:8: s.w undefined (type Shape has no method w)
+../../../testdata/errors/4.2-interfaces.vare:145:6: invalid operation: s < s (operator < not defined on interface)
+../../../testdata/errors/4.2-interfaces.vare:146:6: invalid operation: s == 5 (mismatched types Shape and untyped int)
+../../../testdata/errors/4.2-interfaces.vare:160:8: cannot use l (variable of type Line) as Shape value in argument: Line does not implement Shape (missing method Name)
+../../../testdata/errors/4.2-interfaces.vare:161:18: cannot use l (variable of type Line) as Shape value in array or slice literal: Line does not implement Shape (missing method Name)
+../../../testdata/errors/4.2-interfaces.vare:162:12: cannot convert l (variable of type Line) to type Shape: Line does not implement Shape (missing method Name)
+../../../testdata/errors/4.2-interfaces.vare:171:9: cannot return r as Shape: an interface holds a copy of such a value in a variable of this function, which is gone after the return (SPEC §5.1); return a pointer, or a value that is an interface already
+../../../testdata/errors/4.2-interfaces.vare:175:9: cannot return Rect{…} as Namer: an interface holds a copy of such a value in a variable of this function, which is gone after the return (SPEC §5.1); return a pointer, or a value that is an interface already
+../../../testdata/errors/4.2-interfaces.vare:179:9: cannot return 5 as any: an interface holds a copy of such a value in a variable of this function, which is gone after the return (SPEC §5.1); return a pointer, or a value that is an interface already
+../../../testdata/errors/4.2-interfaces.vare:185:9: cannot return two() as Shape: an interface holds a copy of such a value in a variable of this function, which is gone after the return (SPEC §5.1); return a pointer, or a value that is an interface already
+../../../testdata/errors/4.2-interfaces.vare:185:9: cannot return two() as any: an interface holds a copy of such a value in a variable of this function, which is gone after the return (SPEC §5.1); return a pointer, or a value that is an interface already
+exit 1

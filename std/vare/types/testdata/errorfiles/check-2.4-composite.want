@@ -1364,5 +1364,30 @@ slicelits
 00229:0043	[]int{…}	[2]int
 implicits
 captures
+initorder
+00027:0012	Point{…}	unit
+00028:0012	Point{…}	keyed
+00029:0012	Point{…}	partial
+00030:0012	&unit	ptr
+00031:0012	&Point{…}	lit
+00032:0012	Line{…}	line
+00033:0012	Line{…}	nested
+00034:0012	[3]int{…}	arr
+00035:0012	[...]string{…}	counted
+00036:0012	[8]int{…}	sparse
+00037:0012	[...]int{…}	open
+00039:0012	[]int{…}	primes
+00040:0012	[]Point{…}	points
+00041:0012	[]*Point{…}	ptrs
+00042:0012	[][]int{…}	matrix
+00043:0012	[2][2]int{…}	arrays
+00044:0012	[]string{…}	indexed
+00045:0012	[]int{…}	empty
+00047:0016	IDs{…}	ids
+00048:0012	struct{a, b int}{…}	anon
+00049:0012	len(arr)	n1
+00050:0012	len(primes)	n2
+00051:0012	cap(primes)	n3
+00060:0012	struct{pair [2]int}{…}	lit2
 ---
 exit 0

@@ -1,0 +1,22 @@
+package p
+
+type T struct{}
+
+func (T) value(n int) string { return "" }
+
+func (*T) pointer(a, b int) (int, bool) { return 0, false }
+
+type I interface {
+	value(n int) string
+}
+
+func f(t T, p *T, i I) {
+	_ = t.value
+	_ = p.value
+	_ = p.pointer
+	_ = i.value
+	_ = T.value
+	_ = (*T).value
+	_ = (*T).pointer
+	_ = I.value
+}

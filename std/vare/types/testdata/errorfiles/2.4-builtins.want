@@ -452,6 +452,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 ../../../testdata/errors/2.4-builtins.vare:13:8: len(arr()) (value of type int) is not constant
 ../../../testdata/errors/2.4-builtins.vare:19:10: invalid argument: i (variable of type int) for built-in len

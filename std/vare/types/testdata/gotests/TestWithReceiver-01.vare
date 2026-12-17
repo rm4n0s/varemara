@@ -1,0 +1,7 @@
+package p
+
+type T struct{}
+
+func (T) Plain(a int, b string) bool { return false }
+func (*T) Many(xs ...int)            {}
+func (T) Fails(a int) string cant    { return "" }

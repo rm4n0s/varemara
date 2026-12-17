@@ -1,0 +1,50 @@
+package p
+
+type Leaf struct{ v int }
+
+func (l *Leaf) Set(v int) { l.v = v }
+func (l Leaf) Get() int   { return l.v }
+
+type Mid struct {
+	Leaf
+	m int
+}
+
+type Top struct {
+	Mid
+	t int
+}
+
+type PtrMid struct{ *Mid }
+
+type Outer struct {
+	PtrMid
+	o int
+}
+
+type I interface{ Get() int }
+
+type Holder struct {
+	pad int
+	I
+}
+
+type Upper struct{ Holder }
+
+func (t Top) Own() {}
+
+func f(t Top, pt *Top, o Outer, h Holder, u Upper, l Leaf) {
+	t.Set(1)
+	t.Get()
+	pt.Get()
+	o.Get()
+	o.Set(2)
+	h.Get()
+	u.Get()
+	t.Own()
+	l.Get()
+	t.Mid.Leaf.Get()
+	_ = t.Get
+	_ = Top.Get
+	_ = (*Top).Set
+}

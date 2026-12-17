@@ -103,6 +103,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-10.2-routes.vare:20:8: g.enter undefined (type *Guard has no field or method enter)
 testdata/reduced/errors-10.2-routes.vare:27:31: Guard is a type: a step of a route is a function, or Type.Method

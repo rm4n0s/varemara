@@ -1,0 +1,49 @@
+// The mistakes of methods (step 42.7): the receiver, the name, what a type may have, and
+// the calls that cannot be made.
+package p
+
+type T struct{ a int }
+
+func (t T) Get() int      { return t.a }
+func (t T) Get() int      { return 0 } // declared twice
+func (t T) a() int        { return 1 } // a field of the same name
+func (t T) _()            {}           // no name to call
+func (t *T) Set(a int)    { t.a = a }
+func (i int) Double() int { return i } // a type that is not of this package
+func (p *p2) M()          {}           // a pointer to a pointer
+func (x undefined) M()    {}
+func (T, T) Two()         {}
+func () None()            {}
+func (t T) init()         {}
+
+type p2 *T
+type I interface{ M() }
+
+func (i I) Bad()   {} // an interface has no methods of its own
+func (p p2) Bad2() {} // a pointer type has none either
+func (T) Anon()    {}
+
+type L struct{}
+
+func local() {
+	type Inner struct{}
+}
+
+func (Inner) Missing() {} // not a type of the package
+
+func calls(v T, p *T) {
+	T{}.Set(1) // no address
+	(&v).Set(1)
+	v.Missing()
+	_ = T.Get
+	_ = T.Set // the method set of T has no Set
+	_ = (*T).Set
+	_ = v.Get(1) // too many arguments
+	_ = v.Set(1) // no value
+	var f func()
+	f = v.Get // wrong type
+	_ = f
+	_ = p.Get
+	_ = (**T)(nil).Get
+	v.Get = nil
+}

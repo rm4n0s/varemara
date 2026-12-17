@@ -18,6 +18,8 @@ routes
 slicelits
 implicits
 captures
+initorder
+00004:0009	f	a
 ---
 testdata/gotests/TestInitCyclesThroughFunctions-03.vare:4:5: initialization cycle for a: a refers to f, f refers to a
 exit 1

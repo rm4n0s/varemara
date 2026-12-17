@@ -436,6 +436,7 @@ slicelits
 00102:0009	[]byte{…}	[1]byte
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-37.1-go-builtins.vare:17:10: not enough arguments for max (expected 1, found 0)
 testdata/reduced/errors-37.1-go-builtins.vare:18:10: invalid argument: b (variable of type bool) cannot be ordered

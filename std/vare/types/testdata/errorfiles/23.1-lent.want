@@ -383,6 +383,8 @@ slicelits
 00061:0010	[]error{…}	[1]error
 implicits
 captures
+initorder
+00013:0019	v.(error)	fromPackage
 ---
 ../../../testdata/errors/23.1-lent.vare:13:19: cannot store v.(error): the interface still holds the error (use v.(error).Clone())
 ../../../testdata/errors/23.1-lent.vare:21:9: cannot store v.(error): the interface still holds the error (use v.(error).Clone())

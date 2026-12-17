@@ -16,6 +16,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-22.vare:5:9: resume needs a place, what here() returns; found p (variable of type int)
 exit 1

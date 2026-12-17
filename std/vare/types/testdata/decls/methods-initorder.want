@@ -1,0 +1,115 @@
+package p 11 names
+I	type I	p.I = interface{get() int}
+T	type T	p.T = struct{n int}
+first	variable first	int
+ifaceCall	variable ifaceCall	func() int
+second	variable second	int
+third	variable third	int
+viaCall	variable viaCall	int
+viaExpr	variable viaExpr	func(p.T) int
+viaIface	variable viaIface	p.I
+viaPtr	variable viaPtr	func(*p.T)
+viaValue	variable viaValue	func() int
+recorded: 18 defs, 22 uses, 36 types, 4 scopes, 9 initializers
+types
+00006:0008	struct{n int}	type	struct{n int}
+00006:0018	int	type	int
+00008:0009	T	type	p.T
+00008:0018	int	type	int
+00008:0031	first	var	int
+00008:0031	first + t.n	value	int
+00008:0039	t	var	p.T
+00008:0039	t.n	var	int
+00010:0009	*T	type	*p.T
+00010:0010	T	type	p.T
+00010:0021	second	var	int
+00010:0030	1	const 1	int
+00012:0015	T	type	p.T
+00012:0015	T{…}	value	p.T
+00012:0015	T{…}.get	value	func() int
+00012:0015	T{…}.get()	value	int
+00013:0016	T	type	p.T
+00013:0016	T{…}	value	p.T
+00013:0016	T{…}.get	value	func() int
+00014:0015	T	type	p.T
+00014:0015	T.get	value	func(p.T) int
+00015:0014	(*T)	type	*p.T
+00015:0014	(*T).set	value	func(*p.T)
+00015:0015	*T	type	*p.T
+00015:0016	T	type	p.T
+00016:0013	3	const 3	int
+00017:0014	third	var	int
+00018:0013	4	const 4	int
+00020:0008	interface{get() int}	type	interface{get() int}
+00020:0022	func() int	type	func() int
+00020:0025	int	type	int
+00022:0014	I	type	p.I
+00022:0018	T	type	p.T
+00022:0018	T{…}	value	p.T
+00023:0017	viaIface	var	p.I
+00023:0017	viaIface.get	value	func() int
+defs
+00004:0009	p	-
+00006:0006	T	type T	p.T
+00006:0016	n	field n	int
+00008:0007	t	variable t	p.T
+00008:0012	get	function get	func() int
+00010:0007	t	variable t	*p.T
+00010:0013	set	function set	func()
+00012:0005	viaCall	variable viaCall	int
+00013:0005	viaValue	variable viaValue	func() int
+00014:0005	viaExpr	variable viaExpr	func(p.T) int
+00015:0005	viaPtr	variable viaPtr	func(*p.T)
+00016:0005	first	variable first	int
+00017:0005	second	variable second	int
+00018:0005	third	variable third	int
+00020:0006	I	type I	p.I
+00020:0019	get	function get	func() int
+00022:0005	viaIface	variable viaIface	p.I
+00023:0005	ifaceCall	variable ifaceCall	func() int
+uses
+00006:0018	int	type int	-
+00008:0009	T	type T	00006:0006
+00008:0018	int	type int	-
+00008:0031	first	variable first	00016:0005
+00008:0039	t	variable t	00008:0007
+00008:0041	n	field n	00006:0016
+00010:0010	T	type T	00006:0006
+00010:0021	second	variable second	00017:0005
+00012:0015	T	type T	00006:0006
+00012:0019	get	function get	00008:0012
+00013:0016	T	type T	00006:0006
+00013:0020	get	function get	00008:0012
+00014:0015	T	type T	00006:0006
+00014:0017	get	function get	00008:0012
+00015:0016	T	type T	00006:0006
+00015:0019	set	function set	00010:0013
+00017:0014	third	variable third	00018:0005
+00020:0025	int	type int	-
+00022:0014	I	type I	00020:0006
+00022:0018	T	type T	00006:0006
+00023:0017	viaIface	variable viaIface	00022:0005
+00023:0026	get	function get	00020:0019
+selections
+00008:0039	t.n	field	n	p.T	0	[0]	false	-
+00012:0015	T{…}.get	method	get	p.T	0	[]	false	p.T
+00013:0016	T{…}.get	method	get	p.T	0	[]	false	p.T
+00014:0015	T.get	method expression	get	p.T	0	[]	false	p.T
+00015:0014	(*T).set	method expression	set	*p.T	0	[]	true	*p.T
+00023:0017	viaIface.get	method	get	p.I	0	[]	false	p.I
+routes
+slicelits
+implicits
+captures
+initorder
+00016:0013	3	first
+00012:0015	T{…}.get()	viaCall
+00013:0016	T{…}.get	viaValue
+00014:0015	T.get	viaExpr
+00018:0013	4	third
+00017:0014	third	second
+00015:0014	(*T).set	viaPtr
+00022:0018	T{…}	viaIface
+00023:0017	viaIface.get	ifaceCall
+---
+exit 0

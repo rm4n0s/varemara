@@ -1,0 +1,117 @@
+// Ported to Varemara from internal/cpu/cpu.go of the compiler, in what the checker
+// needs of it: the set of features, the names that //vare:cpu writes and their
+// parsing. What the compiler needs of the processor it runs on (Host, parseInfo,
+// On, All) is for the lowering and the backends, not for a type check, and is
+// not here. The bits are those of the constants of std/cpu and of the Go
+// package.
+
+package types
+
+import "strings"
+
+// CPUSet is a set of features of processors, one bit for each.
+type CPUSet uint32
+
+// The features of x86-64, then those of arm64. AES is one of both.
+const (
+	cpuSSSE3 CPUSet = 1 << iota
+	cpuSSE41
+	cpuSSE42
+	cpuAVX
+	cpuAVX2
+	cpuBMI2
+	cpuAES
+	cpuPCLMUL
+	cpuSHA
+	cpuNEON
+	cpuPMULL
+	cpuSHA2
+)
+
+// cpuCount is the number of features.
+const cpuCount = 12
+
+// cpuName returns how //vare:cpu writes the feature with the bit i; "" for the one
+// that every processor of its target has (neon).
+func cpuName(i int) string {
+	switch i {
+	case 0:
+		return "ssse3"
+	case 1:
+		return "sse4.1"
+	case 2:
+		return "sse4.2"
+	case 3:
+		return "avx"
+	case 4:
+		return "avx2"
+	case 5:
+		return "bmi2"
+	case 6:
+		return "aes"
+	case 7:
+		return "pclmul"
+	case 8:
+		return "sha"
+	case 10:
+		return "pmull"
+	case 11:
+		return "sha2"
+	}
+	return ""
+}
+
+// parseCPU returns the features of a list with commas between the names, and the
+// names in it that are none. The list of names is in context.temp.
+func parseCPU(list string) (CPUSet, []string) {
+	var f CPUSet
+	var unknown []string
+	for _, name := range strings.Split(list, ",", context.temp) {
+		name = strings.TrimSpace(name)
+		found := false
+		for i := 0; i < cpuCount; i++ {
+			if name != "" && cpuName(i) == name {
+				f |= 1 << CPUSet(i)
+				found = true
+			}
+		}
+		if !found {
+			unknown = appendTo(unknown, context.temp, name)
+		}
+	}
+	return f, unknown
+}
+
+// knownCPU returns the names of every feature, for a message. The text is in
+// context.temp.
+func knownCPU() string {
+	var names []string
+	for i := 0; i < cpuCount; i++ {
+		if cpuName(i) != "" {
+			names = appendTo(names, context.temp, cpuName(i))
+		}
+	}
+	return strings.Join(names, ", ", context.temp)
+}
+
+// All returns f with everything that a processor with f has too: the instructions
+// of AVX2 come with those of AVX and of SSE 4.
+func (f CPUSet) All() CPUSet {
+	all := f
+	if f&cpuSSE41 != 0 {
+		all |= cpuSSSE3
+	}
+	if f&cpuSSE42 != 0 {
+		all |= cpuSSE41 | cpuSSSE3
+	}
+	if f&cpuAVX != 0 {
+		all |= cpuSSE42 | cpuSSE41 | cpuSSSE3
+	}
+	if f&cpuAVX2 != 0 {
+		all |= cpuAVX | cpuSSE42 | cpuSSE41 | cpuSSSE3
+	}
+	return all
+}
+
+// Has reports whether f has all of g.
+func (f CPUSet) Has(g CPUSet) bool { return f&g == g }

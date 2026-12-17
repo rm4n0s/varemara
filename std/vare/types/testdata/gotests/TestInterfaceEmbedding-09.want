@@ -1,0 +1,113 @@
+package p 8 names
+Closer	type Closer	p.Closer = interface{Close()}
+File	type File	p.File = struct{}
+Late	type Late	p.Late = interface{p.ReadWriter; Close(); Seek(n int) int}
+Part	type Part	p.Part = struct{}
+ReadWriteCloser	type ReadWriteCloser	p.ReadWriteCloser = interface{p.ReadWriter; p.Closer; p.Reader}
+ReadWriter	type ReadWriter	p.ReadWriter = interface{p.Reader; p.Writer}
+Reader	type Reader	p.Reader = interface{Read() int}
+Writer	type Writer	p.Writer = interface{Write(s string) int}
+recorded: 24 defs, 24 uses, 42 types, 11 scopes, 1 initializers
+types
+00003:0013	interface{Read() int}	type	interface{Read() int}
+00003:0028	func() int	type	func() int
+00003:0031	int	type	int
+00004:0013	interface{Write(s string) int}	type	interface{Write(s string) int}
+00004:0029	func(s string) int	type	func(s string) int
+00004:0032	string	type	string
+00004:0040	int	type	int
+00005:0013	interface{Close()}	type	interface{Close()}
+00005:0029	func()	type	func()
+00007:0017	interface{Reader; Writer}	type	interface{p.Reader; p.Writer}
+00008:0002	Reader	type	p.Reader
+00009:0002	Writer	type	p.Writer
+00012:0022	interface{ReadWriter; Closer; Reader}	type	interface{p.ReadWriter; p.Closer; p.Reader}
+00013:0002	ReadWriter	type	p.ReadWriter
+00014:0002	Closer	type	p.Closer
+00015:0002	Reader	type	p.Reader
+00018:0011	interface{Close(); ReadWriter; Seek(n int) int}	type	interface{p.ReadWriter; Close(); Seek(n int) int}
+00019:0007	func()	type	func()
+00020:0002	ReadWriter	type	p.ReadWriter
+00021:0006	func(n int) int	type	func(n int) int
+00021:0009	int	type	int
+00021:0014	int	type	int
+00024:0011	struct{}	type	struct{}
+00026:0007	File	type	p.File
+00026:0020	int	type	int
+00026:0042	0	const 0	int
+00027:0007	File	type	p.File
+00027:0021	string	type	string
+00027:0029	int	type	int
+00027:0042	0	const 0	int
+00028:0007	File	type	p.File
+00030:0011	struct{}	type	struct{}
+00032:0007	Part	type	p.Part
+00032:0020	int	type	int
+00032:0042	0	const 0	int
+00033:0007	Part	type	p.Part
+00033:0021	string	type	string
+00033:0029	int	type	int
+00033:0042	0	const 0	int
+00035:0007	ReadWriteCloser	type	p.ReadWriteCloser
+00035:0025	Part	type	p.Part
+00035:0025	Part{…}	value	p.Part
+defs
+00001:0009	p	-
+00003:0006	Reader	type Reader	p.Reader
+00003:0024	Read	function Read	func() int
+00004:0006	Writer	type Writer	p.Writer
+00004:0024	Write	function Write	func(s string) int
+00004:0030	s	variable s	string
+00005:0006	Closer	type Closer	p.Closer
+00005:0024	Close	function Close	func()
+00007:0006	ReadWriter	type ReadWriter	p.ReadWriter
+00012:0006	ReadWriteCloser	type ReadWriteCloser	p.ReadWriteCloser
+00018:0006	Late	type Late	p.Late
+00019:0002	Close	function Close	func()
+00021:0002	Seek	function Seek	func(n int) int
+00021:0007	n	variable n	int
+00024:0006	File	type File	p.File
+00026:0013	Read	function Read	func() int
+00027:0013	Write	function Write	func(s string) int
+00027:0019	s	variable s	string
+00028:0013	Close	function Close	func()
+00030:0006	Part	type Part	p.Part
+00032:0013	Read	function Read	func() int
+00033:0013	Write	function Write	func(s string) int
+00033:0019	s	variable s	string
+00035:0005	_	variable _	p.ReadWriteCloser
+uses
+00003:0031	int	type int	-
+00004:0032	string	type string	-
+00004:0040	int	type int	-
+00008:0002	Reader	type Reader	00003:0006
+00009:0002	Writer	type Writer	00004:0006
+00013:0002	ReadWriter	type ReadWriter	00007:0006
+00014:0002	Closer	type Closer	00005:0006
+00015:0002	Reader	type Reader	00003:0006
+00020:0002	ReadWriter	type ReadWriter	00007:0006
+00021:0009	int	type int	-
+00021:0014	int	type int	-
+00026:0007	File	type File	00024:0006
+00026:0020	int	type int	-
+00027:0007	File	type File	00024:0006
+00027:0021	string	type string	-
+00027:0029	int	type int	-
+00028:0007	File	type File	00024:0006
+00032:0007	Part	type Part	00030:0006
+00032:0020	int	type int	-
+00033:0007	Part	type Part	00030:0006
+00033:0021	string	type string	-
+00033:0029	int	type int	-
+00035:0007	ReadWriteCloser	type ReadWriteCloser	00012:0006
+00035:0025	Part	type Part	00030:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+00035:0025	Part{…}	_
+---
+testdata/gotests/TestInterfaceEmbedding-09.vare:35:25: cannot use Part{…} (value of type Part) as ReadWriteCloser value in variable declaration: Part does not implement ReadWriteCloser (missing method Close)
+exit 1

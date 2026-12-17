@@ -159,6 +159,7 @@ slicelits
 implicits
 captures
 00047:0011	name
+initorder
 ---
 ../../../testdata/errors/10.2-branch.vare:23:9: not enough arguments for branch (expected 1, found 0)
 ../../../testdata/errors/10.2-branch.vare:24:15: too many arguments for branch (expected 1, found 2)

@@ -656,6 +656,7 @@ implicits
 captures
 00076:0009	
 00149:0007	a
+initorder
 ---
 testdata/reduced/errors-53.7-view.vare:20:9: cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make
 testdata/reduced/errors-53.7-view.vare:24:9: cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make

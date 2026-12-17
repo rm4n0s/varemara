@@ -489,6 +489,11 @@ routes
 slicelits
 implicits
 captures
+initorder
+00049:0031	sum	spread
+00051:0033	sum	notSpread
+00083:0013	10	limit
+00123:0014	readsCircle()	circle
 ---
 testdata/reduced/errors-4.4-calls.vare:28:6: cannot use "a" (untyped string constant) as int value in argument
 testdata/reduced/errors-4.4-calls.vare:29:9: cannot use "a" (untyped string constant) as int value in argument

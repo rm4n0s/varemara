@@ -11,6 +11,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-14.vare:4:17: grow: Done is not in a grows list: the function that grows an outcome declares it, func f() grows Done (SPEC §10.1)
 exit 1

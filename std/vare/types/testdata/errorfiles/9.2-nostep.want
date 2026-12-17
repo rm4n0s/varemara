@@ -11,6 +11,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 ../../../testdata/errors/9.2-nostep.vare:4:1: //vare:nostep is for the packages of the standard library: every function of a program is a step of its routes (SPEC §4.5)
 exit 1

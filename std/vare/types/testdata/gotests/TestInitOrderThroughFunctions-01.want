@@ -86,5 +86,11 @@ routes
 slicelits
 implicits
 captures
+initorder
+00005:0009	2	b
+00008:0009	0	z
+00006:0009	g(b)	c
+00004:0009	f() + 1	a
+00007:0012	pair()	d e
 ---
 exit 0

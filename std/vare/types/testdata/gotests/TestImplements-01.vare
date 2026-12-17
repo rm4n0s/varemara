@@ -1,0 +1,74 @@
+package p
+
+type Shape interface {
+	Name() string
+	Area() int
+}
+
+type Namer interface {
+	Name() string
+}
+
+type Sizer interface {
+	Size() int
+	Shape
+	Namer
+	extra()
+}
+
+type Empty interface{}
+
+type AlsoEmpty interface {
+	Empty
+}
+
+type Failing interface {
+	Area() int cant
+}
+
+type Rect struct{}
+
+func (Rect) Area() int    { return 0 }
+func (Rect) Name() string { return "" }
+
+type Square struct{}
+
+func (*Square) Area() int    { return 0 }
+func (*Square) Name() string { return "" }
+
+type Line struct{}
+
+func (Line) Name() string { return "" }
+
+type Odd int
+
+func (Odd) Area() string { return "" }
+func (Odd) Name() string { return "" }
+
+type Loud struct{}
+
+func (Loud) Area() int cant { return 0 }
+
+type Full struct{}
+
+func (Full) Area() int    { return 0 }
+func (Full) Name() string { return "" }
+func (Full) Size() int    { return 0 }
+func (Full) extra()       {}
+
+var (
+	rect    Rect
+	rectP   *Rect
+	square  Square
+	sqP     *Square
+	line    Line
+	odd     Odd
+	loud    Loud
+	full    Full
+	number  int
+	shape   Shape
+	namer   Namer
+	sizer   Sizer
+	failing Failing
+	list    []Rect
+)

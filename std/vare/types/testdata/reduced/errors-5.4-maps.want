@@ -579,6 +579,7 @@ slicelits
 00102:0006	[dynamic]int{…}	[2]int
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-5.4-maps.vare:16:14: invalid map key type []int
 testdata/reduced/errors-5.4-maps.vare:17:14: invalid map key type Bag

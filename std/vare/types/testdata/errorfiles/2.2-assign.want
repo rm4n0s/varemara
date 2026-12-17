@@ -352,6 +352,54 @@ routes
 slicelits
 implicits
 captures
+initorder
+00027:0015	i	a1
+00028:0015	1	a2
+00029:0015	36.6	a3
+00030:0015	7	a4
+00031:0015	true	a5
+00032:0015	i < 1	a6
+00033:0015	"n"	a7
+00034:0015	fn	a8
+00035:0015	p	a9
+00036:0015	nil	b1
+00037:0015	i	b2
+00038:0015	1.5	b3
+00039:0015	nil	b4
+00040:0015	'a'	b5
+00041:0015	97	b6
+00042:0015	b5	b7
+00043:0015	b6	b8
+00044:0015	1 << 20	b9
+00045:0015	nil	c1
+00050:0015	f	d1
+00051:0015	i	d2
+00052:0015	i	d3
+00053:0015	i	d4
+00054:0015	f	d5
+00055:0015	c	d6
+00056:0015	i	d7
+00057:0015	id	d8
+00058:0015	i	d9
+00059:0015	i	e1
+00060:0015	i	e2
+00061:0015	p	e3
+00062:0015	p	e4
+00063:0015	nil	e5
+00064:0015	nil	e6
+00065:0015	nil	e7
+00066:0015	"a"	e8
+00067:0015	1	e9
+00068:0015	0	f1
+00069:0015	true	f2
+00070:0015	128	f3
+00071:0015	-1	f4
+00072:0015	1.5	f5
+00073:0015	1e40	f6
+00074:0015	'ā'	f7
+00075:0015	1.5	f8
+00076:0015	int	f9
+00077:0015	len	g1
 ---
 ../../../testdata/errors/2.2-assign.vare:50:15: cannot use f (variable of type float64) as int value in variable declaration
 ../../../testdata/errors/2.2-assign.vare:51:15: cannot use i (variable of type int) as float64 value in variable declaration

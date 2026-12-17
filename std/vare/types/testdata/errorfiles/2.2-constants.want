@@ -261,6 +261,8 @@ routes
 slicelits
 implicits
 captures
+initorder
+00050:0009	iota	w
 ---
 ../../../testdata/errors/2.2-constants.vare:17:7: constant 200 overflows int8
 ../../../testdata/errors/2.2-constants.vare:18:7: constant 10000 overflows int8

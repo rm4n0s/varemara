@@ -389,6 +389,47 @@ slicelits
 00040:0012	[]undefinedT{…}	[2]invalid type
 implicits
 captures
+initorder
+00022:0017	len(arr)	s1
+00023:0017	cap(list)	s2
+00024:0017	new(int)	s3
+00025:0011	1.5 << 2	sh1
+00026:0011	x << 2	sh2
+00027:0011	x << cnt	sh3
+00028:0011	1.5 << cnt	sh4
+00029:0011	arr[1 << 70]	big
+00030:0011	arr[-1]	neg
+00031:0011	append(append(list, 1), 2)	app
+00032:0018	append(list, "s")	app2
+00033:0012	any1 == 1	cmp1
+00034:0012	any1 == nil	cmp2
+00035:0012	any1 == "s"	cmp3
+00036:0012	1 == any1	cmp4
+00037:0012	'a' == any1	cmp5
+00038:0012	1.5 == any1	cmp6
+00039:0012	undefinedT{…}	lit1
+00040:0012	[]undefinedT{…}	lit2
+00041:0012	Pair{…}	lit3
+00042:0012	[...]int{…}	lit4
+00043:0012	[2]int{…}	lit5
+00044:0012	map[string]int{…}	lit6
+00045:0012	&Pair{…}	ptr1
+00046:0012	*ptr1	ptr2
+00047:0012	*x	ptr3
+00048:0013	string(65)	conv1
+00049:0013	float64("s")	conv2
+00050:0013	int(1.5)	conv3
+00051:0018	200	conv4
+00052:0014	print	print1
+00053:0013	cap	cant1
+00054:0012	-"s"	neg2
+00055:0012	!1	not1
+00056:0012	!true	not2
+00057:0012	list < list	ord1
+00058:0012	"a" < 1	ord2
+00059:0012	1 < 2.5	ord3
+00060:0012	arr == arr	ord4
+00061:0012	&arr == &arr	ord5
 ---
 testdata/decls/exprs-misc.vare:16:12: len(fa()) (value of type int) is not constant
 testdata/decls/exprs-misc.vare:17:16: invalid argument: arr[len(list)] (variable of type int) for built-in len

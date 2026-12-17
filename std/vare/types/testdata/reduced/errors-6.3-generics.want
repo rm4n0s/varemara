@@ -245,6 +245,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-6.3-generics.vare:19:8: undefined: Stack
 testdata/reduced/errors-6.3-generics.vare:20:8: undefined: Stack

@@ -21,6 +21,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/decls/cdirectives-bad.vare:1:1: //vare:link needs flags for the linker, such as -lm
 testdata/decls/cdirectives-bad.vare:2:1: //vare:include needs one header, <name.h> or "name.h" (found "nothing")

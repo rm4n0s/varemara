@@ -1,0 +1,81 @@
+package a 4 names
+File	type File	a.File = struct{}
+ReadCloser	type ReadCloser	a.ReadCloser = interface{a.Reader; Close() cant AlreadyClosed}
+Reader	type Reader	a.Reader = interface{Read() int cant EOF}
+use	function use	func(err error) bool
+recorded: 13 defs, 19 uses, 32 types, 5 scopes, 0 initializers
+types
+00003:0013	interface{Read() int cant EOF}	type	interface{Read() int cant EOF}
+00004:0006	func() int cant EOF	type	func() int cant EOF
+00004:0009	int	type	int
+00007:0017	interface{Reader; Close() cant AlreadyClosed}	type	interface{a.Reader; Close() cant AlreadyClosed}
+00008:0002	Reader	type	a.Reader
+00009:0007	func() cant AlreadyClosed	type	func() cant AlreadyClosed
+00012:0011	struct{}	type	struct{}
+00014:0009	*File	type	*a.File
+00014:0010	File	type	a.File
+00014:0023	int	type	int
+00014:0047	"end"	const "end"	string
+00016:0014	error	type	error
+00016:0021	bool	type	bool
+00017:0009	err	var	error
+00017:0009	err.Tag	value	tag
+00017:0009	err.Tag == Reader.Read.EOF	value	bool
+00017:0009	err.Tag == Reader.Read.EOF || err.Tag == ReadCloser.Read.EOF	value	bool
+00017:0009	err.Tag == Reader.Read.EOF || err.Tag == ReadCloser.Read.EOF || err.Tag == ReadCloser.Close.AlreadyClosed	value	bool
+00017:0009	err.Tag == Reader.Read.EOF || err.Tag == ReadCloser.Read.EOF || err.Tag == ReadCloser.Close.AlreadyClosed || err.Tag == File.Read.EOF	value	bool
+00017:0020	Reader.Read.EOF	value	tag
+00017:0039	err	var	error
+00017:0039	err.Tag	value	tag
+00017:0039	err.Tag == ReadCloser.Read.EOF	value	bool
+00017:0050	ReadCloser.Read.EOF	value	tag
+00018:0003	err	var	error
+00018:0003	err.Tag	value	tag
+00018:0003	err.Tag == ReadCloser.Close.AlreadyClosed	value	bool
+00018:0014	ReadCloser.Close.AlreadyClosed	value	tag
+00018:0048	err	var	error
+00018:0048	err.Tag	value	tag
+00018:0048	err.Tag == File.Read.EOF	value	bool
+00018:0059	File.Read.EOF	value	tag
+defs
+00001:0009	a	-
+00003:0006	Reader	type Reader	a.Reader
+00004:0002	Read	function Read	func() int cant EOF
+00004:0018	EOF	tag EOF	tag
+00007:0006	ReadCloser	type ReadCloser	a.ReadCloser
+00009:0002	Close	function Close	func() cant AlreadyClosed
+00009:0015	AlreadyClosed	tag AlreadyClosed	tag
+00012:0006	File	type File	a.File
+00014:0007	f	variable f	*a.File
+00014:0016	Read	function Read	func() int cant EOF
+00014:0032	EOF	tag EOF	tag
+00016:0006	use	function use	func(err error) bool
+00016:0010	err	variable err	error
+uses
+00004:0009	int	type int	-
+00008:0002	Reader	type Reader	00003:0006
+00014:0010	File	type File	00012:0006
+00014:0023	int	type int	-
+00014:0043	EOF	tag EOF	00014:0032
+00016:0014	error	type error	-
+00016:0021	bool	type bool	-
+00017:0009	err	variable err	00016:0010
+00017:0020	Reader	type Reader	00003:0006
+00017:0032	EOF	tag EOF	00004:0018
+00017:0039	err	variable err	00016:0010
+00017:0050	ReadCloser	type ReadCloser	00007:0006
+00017:0066	EOF	tag EOF	00004:0018
+00018:0003	err	variable err	00016:0010
+00018:0014	ReadCloser	type ReadCloser	00007:0006
+00018:0031	AlreadyClosed	tag AlreadyClosed	00009:0015
+00018:0048	err	variable err	00016:0010
+00018:0059	File	type File	00012:0006
+00018:0069	EOF	tag EOF	00014:0032
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

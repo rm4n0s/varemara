@@ -12,6 +12,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-18.vare:5:15: undefined: init
 exit 1

@@ -1,0 +1,226 @@
+package p 22 names
+Base	type Base	p.Base = struct{id int32; name string; ok bool}
+Deep	type Deep	p.Deep = struct{flag bool; p.Wide}
+Packed	type Packed	p.Packed = struct{tag uint8; p.Base; z uint8}
+PackedNamed	type PackedNamed	p.PackedNamed = struct{tag uint8; Base p.Base; z uint8}
+Ptrs	type Ptrs	p.Ptrs = struct{flag bool; *p.Base; n int16}
+PtrsNamed	type PtrsNamed	p.PtrsNamed = struct{flag bool; Base *p.Base; n int16}
+Tiny	type Tiny	p.Tiny = struct{flag bool; p.Base}
+TinyNamed	type TinyNamed	p.TinyNamed = struct{flag bool; Base p.Base}
+Wide	type Wide	p.Wide = struct{p.Base; extra int8; more int64}
+WideNamed	type WideNamed	p.WideNamed = struct{Base p.Base; extra int8; more int64}
+d	variable d	p.Deep
+offBase	constant offBase	uintptr
+offDeep	constant offDeep	uintptr
+offID	constant offID	uintptr
+offMore	constant offMore	uintptr
+offName	constant offName	uintptr
+offOK	constant offOK	uintptr
+offPack	constant offPack	uintptr
+offPtr	constant offPtr	uintptr
+p	variable p	p.Ptrs
+pk	variable pk	p.Packed
+w	variable w	p.Wide
+recorded: 45 defs, 63 uses, 75 types, 1 scopes, 0 initializers
+types
+00005:0011	struct{id int32; name string; ok bool}	type	struct{id int32; name string; ok bool}
+00006:0007	int32	type	int32
+00007:0007	string	type	string
+00008:0007	bool	type	bool
+00011:0011	struct{Base; extra int8; more int64}	type	struct{p.Base; extra int8; more int64}
+00012:0002	Base	type	p.Base
+00013:0008	int8	type	int8
+00014:0008	int64	type	int64
+00017:0016	struct{Base Base; extra int8; more int64}	type	struct{Base p.Base; extra int8; more int64}
+00018:0008	Base	type	p.Base
+00019:0008	int8	type	int8
+00020:0008	int64	type	int64
+00023:0011	struct{flag bool; Base}	type	struct{flag bool; p.Base}
+00024:0007	bool	type	bool
+00025:0002	Base	type	p.Base
+00028:0016	struct{flag bool; Base Base}	type	struct{flag bool; Base p.Base}
+00029:0007	bool	type	bool
+00030:0007	Base	type	p.Base
+00033:0011	struct{flag bool; *Base; n int16}	type	struct{flag bool; *p.Base; n int16}
+00034:0007	bool	type	bool
+00035:0002	*Base	type	*p.Base
+00035:0003	Base	type	p.Base
+00036:0004	int16	type	int16
+00039:0016	struct{flag bool; Base *Base; n int16}	type	struct{flag bool; Base *p.Base; n int16}
+00040:0007	bool	type	bool
+00041:0007	*Base	type	*p.Base
+00041:0008	Base	type	p.Base
+00042:0007	int16	type	int16
+00046:0013	struct{tag uint8; Base; z uint8}	type	struct{tag uint8; p.Base; z uint8}
+00047:0006	uint8	type	uint8
+00048:0002	Base	type	p.Base
+00049:0004	uint8	type	uint8
+00053:0018	struct{tag uint8; Base Base; z uint8}	type	struct{tag uint8; Base p.Base; z uint8}
+00054:0007	uint8	type	uint8
+00055:0007	Base	type	p.Base
+00056:0007	uint8	type	uint8
+00059:0011	struct{flag bool; Wide}	type	struct{flag bool; p.Wide}
+00060:0007	bool	type	bool
+00061:0002	Wide	type	p.Wide
+00064:0007	Wide	type	p.Wide
+00065:0007	Deep	type	p.Deep
+00066:0007	Ptrs	type	p.Ptrs
+00067:0008	Packed	type	p.Packed
+00070:0012	unsafe.Offsetof	builtin	invalid type
+00070:0012	unsafe.Offsetof(w.Base)	const 0	uintptr
+00070:0028	w	var	p.Wide
+00070:0028	w.Base	var	p.Base
+00071:0012	unsafe.Offsetof	builtin	invalid type
+00071:0012	unsafe.Offsetof(w.id)	const 0	uintptr
+00071:0028	w	var	p.Wide
+00071:0028	w.id	var	int32
+00072:0012	unsafe.Offsetof	builtin	invalid type
+00072:0012	unsafe.Offsetof(w.name)	const 8	uintptr
+00072:0028	w	var	p.Wide
+00072:0028	w.name	var	string
+00073:0012	unsafe.Offsetof	builtin	invalid type
+00073:0012	unsafe.Offsetof(w.ok)	const 24	uintptr
+00073:0028	w	var	p.Wide
+00073:0028	w.ok	var	bool
+00074:0012	unsafe.Offsetof	builtin	invalid type
+00074:0012	unsafe.Offsetof(w.more)	const 40	uintptr
+00074:0028	w	var	p.Wide
+00074:0028	w.more	var	int64
+00075:0012	unsafe.Offsetof	builtin	invalid type
+00075:0012	unsafe.Offsetof(d.name)	const 16	uintptr
+00075:0028	d	var	p.Deep
+00075:0028	d.name	var	string
+00076:0012	unsafe.Offsetof	builtin	invalid type
+00076:0012	unsafe.Offsetof(p.Base)	const 8	uintptr
+00076:0028	p	var	p.Ptrs
+00076:0028	p.Base	var	*p.Base
+00077:0012	unsafe.Offsetof	builtin	invalid type
+00077:0012	unsafe.Offsetof(pk.name)	const 9	uintptr
+00077:0028	pk	var	p.Packed
+00077:0028	pk.name	var	string
+defs
+00001:0009	p	-
+00005:0006	Base	type Base	p.Base
+00006:0002	id	field id	int32
+00007:0002	name	field name	string
+00008:0002	ok	field ok	bool
+00011:0006	Wide	type Wide	p.Wide
+00013:0002	extra	field extra	int8
+00014:0002	more	field more	int64
+00017:0006	WideNamed	type WideNamed	p.WideNamed
+00018:0002	Base	field Base	p.Base
+00019:0002	extra	field extra	int8
+00020:0002	more	field more	int64
+00023:0006	Tiny	type Tiny	p.Tiny
+00024:0002	flag	field flag	bool
+00028:0006	TinyNamed	type TinyNamed	p.TinyNamed
+00029:0002	flag	field flag	bool
+00030:0002	Base	field Base	p.Base
+00033:0006	Ptrs	type Ptrs	p.Ptrs
+00034:0002	flag	field flag	bool
+00036:0002	n	field n	int16
+00039:0006	PtrsNamed	type PtrsNamed	p.PtrsNamed
+00040:0002	flag	field flag	bool
+00041:0002	Base	field Base	*p.Base
+00042:0002	n	field n	int16
+00046:0006	Packed	type Packed	p.Packed
+00047:0002	tag	field tag	uint8
+00049:0002	z	field z	uint8
+00053:0006	PackedNamed	type PackedNamed	p.PackedNamed
+00054:0002	tag	field tag	uint8
+00055:0002	Base	field Base	p.Base
+00056:0002	z	field z	uint8
+00059:0006	Deep	type Deep	p.Deep
+00060:0002	flag	field flag	bool
+00064:0005	w	variable w	p.Wide
+00065:0005	d	variable d	p.Deep
+00066:0005	p	variable p	p.Ptrs
+00067:0005	pk	variable pk	p.Packed
+00070:0002	offBase	constant offBase	uintptr
+00071:0002	offID	constant offID	uintptr
+00072:0002	offName	constant offName	uintptr
+00073:0002	offOK	constant offOK	uintptr
+00074:0002	offMore	constant offMore	uintptr
+00075:0002	offDeep	constant offDeep	uintptr
+00076:0002	offPtr	constant offPtr	uintptr
+00077:0002	offPack	constant offPack	uintptr
+uses
+00006:0007	int32	type int32	-
+00007:0007	string	type string	-
+00008:0007	bool	type bool	-
+00012:0002	Base	type Base	00005:0006
+00013:0008	int8	type int8	-
+00014:0008	int64	type int64	-
+00018:0008	Base	type Base	00005:0006
+00019:0008	int8	type int8	-
+00020:0008	int64	type int64	-
+00024:0007	bool	type bool	-
+00025:0002	Base	type Base	00005:0006
+00029:0007	bool	type bool	-
+00030:0007	Base	type Base	00005:0006
+00034:0007	bool	type bool	-
+00035:0003	Base	type Base	00005:0006
+00036:0004	int16	type int16	-
+00040:0007	bool	type bool	-
+00041:0008	Base	type Base	00005:0006
+00042:0007	int16	type int16	-
+00047:0006	uint8	type uint8	-
+00048:0002	Base	type Base	00005:0006
+00049:0004	uint8	type uint8	-
+00054:0007	uint8	type uint8	-
+00055:0007	Base	type Base	00005:0006
+00056:0007	uint8	type uint8	-
+00060:0007	bool	type bool	-
+00061:0002	Wide	type Wide	00011:0006
+00064:0007	Wide	type Wide	00011:0006
+00065:0007	Deep	type Deep	00059:0006
+00066:0007	Ptrs	type Ptrs	00033:0006
+00067:0008	Packed	type Packed	00046:0006
+00070:0012	unsafe	package unsafe	00003:0008
+00070:0019	Offsetof	builtin Offsetof	-
+00070:0028	w	variable w	00064:0005
+00070:0030	Base	field Base	00012:0002
+00071:0012	unsafe	package unsafe	00003:0008
+00071:0019	Offsetof	builtin Offsetof	-
+00071:0028	w	variable w	00064:0005
+00071:0030	id	field id	00006:0002
+00072:0012	unsafe	package unsafe	00003:0008
+00072:0019	Offsetof	builtin Offsetof	-
+00072:0028	w	variable w	00064:0005
+00072:0030	name	field name	00007:0002
+00073:0012	unsafe	package unsafe	00003:0008
+00073:0019	Offsetof	builtin Offsetof	-
+00073:0028	w	variable w	00064:0005
+00073:0030	ok	field ok	00008:0002
+00074:0012	unsafe	package unsafe	00003:0008
+00074:0019	Offsetof	builtin Offsetof	-
+00074:0028	w	variable w	00064:0005
+00074:0030	more	field more	00014:0002
+00075:0012	unsafe	package unsafe	00003:0008
+00075:0019	Offsetof	builtin Offsetof	-
+00075:0028	d	variable d	00065:0005
+00075:0030	name	field name	00007:0002
+00076:0012	unsafe	package unsafe	00003:0008
+00076:0019	Offsetof	builtin Offsetof	-
+00076:0028	p	variable p	00066:0005
+00076:0030	Base	field Base	00035:0003
+00077:0012	unsafe	package unsafe	00003:0008
+00077:0019	Offsetof	builtin Offsetof	-
+00077:0028	pk	variable pk	00067:0005
+00077:0031	name	field name	00007:0002
+selections
+00070:0028	w.Base	field	Base	p.Wide	0	[0]	false	-
+00071:0028	w.id	field	id	p.Wide	0	[0 0]	false	-
+00072:0028	w.name	field	name	p.Wide	1	[0 1]	false	-
+00073:0028	w.ok	field	ok	p.Wide	2	[0 2]	false	-
+00074:0028	w.more	field	more	p.Wide	2	[2]	false	-
+00075:0028	d.name	field	name	p.Deep	1	[1 0 1]	false	-
+00076:0028	p.Base	field	Base	p.Ptrs	1	[1]	false	-
+00077:0028	pk.name	field	name	p.Packed	1	[1 1]	false	-
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

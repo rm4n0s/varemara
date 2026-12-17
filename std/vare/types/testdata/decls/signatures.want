@@ -104,6 +104,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/decls/signatures.vare:4:15: x redeclared in the parameters of this function
 testdata/decls/signatures.vare:5:16: x redeclared in the results of this function

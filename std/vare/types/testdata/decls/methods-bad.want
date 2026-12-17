@@ -1,0 +1,231 @@
+package p 6 names
+I	type I	p.I = interface{M()}
+L	type L	p.L = struct{}
+T	type T	p.T = struct{a int}
+calls	function calls	func(v p.T, p *p.T)
+local	function local	func()
+p2	type p2	p.p2 = *p.T
+recorded: 48 defs, 53 uses, 81 types, 20 scopes, 0 initializers
+types
+00005:0008	struct{a int}	type	struct{a int}
+00005:0018	int	type	int
+00007:0009	T	type	p.T
+00007:0018	int	type	int
+00007:0036	t	var	p.T
+00007:0036	t.a	value	func() int
+00008:0009	T	type	p.T
+00008:0018	int	type	int
+00008:0036	0	const 0	int
+00009:0009	T	type	p.T
+00009:0016	int	type	int
+00009:0036	1	const 1	int
+00010:0009	T	type	p.T
+00011:0009	*T	type	*p.T
+00011:0010	T	type	p.T
+00011:0019	int	type	int
+00011:0029	t	var	*p.T
+00011:0029	t.a	value	func() int
+00011:0035	a	var	int
+00012:0009	int	type	int
+00012:0023	int	type	int
+00012:0036	i	var	int
+00013:0009	*p2	type	*p.p2
+00013:0010	p2	type	p.p2
+00014:0009	undefined	type	invalid type
+00015:0007	T	type	p.T
+00017:0009	T	type	p.T
+00019:0009	*T	type	*p.T
+00019:0010	T	type	p.T
+00020:0008	interface{M()}	type	interface{M()}
+00020:0020	func()	type	func()
+00022:0009	I	type	p.I
+00023:0009	p2	type	p.p2
+00024:0007	T	type	p.T
+00026:0008	struct{}	type	struct{}
+00029:0013	struct{}	type	struct{}
+00032:0007	Inner	type	invalid type
+00034:0014	T	type	p.T
+00034:0019	*T	type	*p.T
+00034:0020	T	type	p.T
+00035:0002	T	type	p.T
+00035:0002	T{…}	value	p.T
+00035:0010	1	const 1	untyped int
+00036:0002	(&v)	value	*p.T
+00036:0002	(&v).Set	value	func(a int)
+00036:0002	(&v).Set(1)	void	()
+00036:0003	&v	value	*p.T
+00036:0004	v	var	p.T
+00036:0011	1	const 1	int
+00037:0002	v	var	p.T
+00038:0006	T	type	p.T
+00038:0006	T.Get	value	func(p.T) int
+00039:0006	T	type	p.T
+00040:0006	(*T)	type	*p.T
+00040:0006	(*T).Set	value	func(*p.T, a int)
+00040:0007	*T	type	*p.T
+00040:0008	T	type	p.T
+00041:0006	v	var	p.T
+00041:0006	v.Get	value	func() int
+00041:0006	v.Get(1)	value	int
+00041:0012	1	const 1	untyped int
+00042:0006	v	var	p.T
+00042:0006	v.Set	value	func(a int)
+00042:0006	v.Set(1)	void	()
+00042:0012	1	const 1	int
+00043:0008	func()	type	func()
+00044:0002	f	var	func()
+00044:0006	v	var	p.T
+00044:0006	v.Get	value	func() int
+00045:0006	f	var	func()
+00046:0006	p	var	*p.T
+00046:0006	p.Get	value	func() int
+00047:0006	(**T)	type	**p.T
+00047:0006	(**T)(nil)	value	**p.T
+00047:0007	**T	type	**p.T
+00047:0008	*T	type	*p.T
+00047:0009	T	type	p.T
+00047:0012	nil	nil	**p.T
+00048:0002	v	var	p.T
+00048:0002	v.Get	value	func() int
+00048:0010	nil	nil	untyped nil
+defs
+00003:0009	p	-
+00005:0006	T	type T	p.T
+00005:0016	a	field a	int
+00007:0007	t	variable t	p.T
+00007:0012	Get	function Get	func() int
+00008:0007	t	variable t	p.T
+00008:0012	Get	function Get	func() int
+00009:0007	t	variable t	p.T
+00009:0012	a	function a	func() int
+00010:0007	t	variable t	p.T
+00010:0012	_	function _	func()
+00011:0007	t	variable t	*p.T
+00011:0013	Set	function Set	func(a int)
+00011:0017	a	variable a	int
+00012:0007	i	variable i	int
+00012:0014	Double	function Double	func() int
+00013:0007	p	variable p	*p.p2
+00013:0014	M	function M	func()
+00014:0007	x	variable x	invalid type
+00014:0020	M	function M	func()
+00015:0013	Two	function Two	func()
+00016:0009	None	function None	func()
+00017:0007	t	variable t	p.T
+00017:0012	init	function init	func()
+00019:0006	p2	type p2	p.p2
+00020:0006	I	type I	p.I
+00020:0019	M	function M	func()
+00022:0007	i	variable i	p.I
+00022:0012	Bad	function Bad	func()
+00023:0007	p	variable p	p.p2
+00023:0013	Bad2	function Bad2	func()
+00024:0010	Anon	function Anon	func()
+00026:0006	L	type L	p.L
+00028:0006	local	function local	func()
+00029:0007	Inner	type Inner	p.Inner
+00032:0014	Missing	function Missing	func()
+00034:0006	calls	function calls	func(v p.T, p *p.T)
+00034:0012	v	variable v	p.T
+00034:0017	p	variable p	*p.T
+00038:0002	_	-
+00039:0002	_	-
+00040:0002	_	-
+00041:0002	_	-
+00042:0002	_	-
+00043:0006	f	variable f	func()
+00045:0002	_	-
+00046:0002	_	-
+00047:0002	_	-
+uses
+00005:0018	int	type int	-
+00007:0009	T	type T	00005:0006
+00007:0018	int	type int	-
+00007:0036	t	variable t	00007:0007
+00007:0038	a	function a	00009:0012
+00008:0009	T	type T	00005:0006
+00008:0018	int	type int	-
+00009:0009	T	type T	00005:0006
+00009:0016	int	type int	-
+00010:0009	T	type T	00005:0006
+00011:0010	T	type T	00005:0006
+00011:0019	int	type int	-
+00011:0029	t	variable t	00011:0007
+00011:0031	a	function a	00009:0012
+00011:0035	a	variable a	00011:0017
+00012:0009	int	type int	-
+00012:0023	int	type int	-
+00012:0036	i	variable i	00012:0007
+00013:0010	p2	type p2	00019:0006
+00015:0007	T	type T	00005:0006
+00017:0009	T	type T	00005:0006
+00019:0010	T	type T	00005:0006
+00022:0009	I	type I	00020:0006
+00023:0009	p2	type p2	00019:0006
+00024:0007	T	type T	00005:0006
+00034:0014	T	type T	00005:0006
+00034:0020	T	type T	00005:0006
+00035:0002	T	type T	00005:0006
+00035:0006	Set	function Set	00011:0013
+00036:0004	v	variable v	00034:0012
+00036:0007	Set	function Set	00011:0013
+00037:0002	v	variable v	00034:0012
+00038:0006	T	type T	00005:0006
+00038:0008	Get	function Get	00007:0012
+00039:0006	T	type T	00005:0006
+00039:0008	Set	function Set	00011:0013
+00040:0008	T	type T	00005:0006
+00040:0011	Set	function Set	00011:0013
+00041:0006	v	variable v	00034:0012
+00041:0008	Get	function Get	00007:0012
+00042:0006	v	variable v	00034:0012
+00042:0008	Set	function Set	00011:0013
+00044:0002	f	variable f	00043:0006
+00044:0006	v	variable v	00034:0012
+00044:0008	Get	function Get	00007:0012
+00045:0006	f	variable f	00043:0006
+00046:0006	p	variable p	00034:0017
+00046:0008	Get	function Get	00007:0012
+00047:0009	T	type T	00005:0006
+00047:0012	nil	nil	-
+00048:0002	v	variable v	00034:0012
+00048:0004	Get	function Get	00007:0012
+00048:0010	nil	nil	-
+selections
+00007:0036	t.a	method	a	p.T	0	[]	false	p.T
+00011:0029	t.a	method	a	*p.T	0	[]	true	*p.T
+00036:0002	(&v).Set	method	Set	*p.T	0	[]	true	*p.T
+00038:0006	T.Get	method expression	Get	p.T	0	[]	false	p.T
+00040:0006	(*T).Set	method expression	Set	*p.T	0	[]	true	*p.T
+00041:0006	v.Get	method	Get	p.T	0	[]	false	p.T
+00042:0006	v.Set	method	Set	p.T	0	[]	false	p.T
+00044:0006	v.Get	method	Get	p.T	0	[]	false	p.T
+00046:0006	p.Get	method	Get	*p.T	0	[]	true	*p.T
+00048:0002	v.Get	method	Get	p.T	0	[]	false	p.T
+routes
+slicelits
+implicits
+captures
+initorder
+---
+testdata/decls/methods-bad.vare:7:36: cannot use t.a (value of type func() int) as int value in return statement
+testdata/decls/methods-bad.vare:8:12: method T.Get already declared at testdata/decls/methods-bad.vare:7:12
+testdata/decls/methods-bad.vare:9:12: field and method with the same name a (the field is declared at testdata/decls/methods-bad.vare:5:16)
+testdata/decls/methods-bad.vare:11:29: cannot assign to t.a (neither addressable nor a map index expression)
+testdata/decls/methods-bad.vare:12:7: cannot define new methods on non-local type int
+testdata/decls/methods-bad.vare:13:7: invalid receiver type p2 (pointer or interface type)
+testdata/decls/methods-bad.vare:14:9: undefined: undefined
+testdata/decls/methods-bad.vare:15:6: method has multiple receivers
+testdata/decls/methods-bad.vare:16:6: method has no receiver
+testdata/decls/methods-bad.vare:22:7: invalid receiver type I (pointer or interface type)
+testdata/decls/methods-bad.vare:23:7: invalid receiver type p2 (pointer or interface type)
+testdata/decls/methods-bad.vare:32:7: undefined: Inner
+testdata/decls/methods-bad.vare:35:2: cannot call pointer method Set on T: the value has no address
+testdata/decls/methods-bad.vare:37:4: v.Missing undefined (type T has no field or method Missing)
+testdata/decls/methods-bad.vare:39:6: invalid method expression T.Set (the method Set has a pointer receiver: write (*T).Set)
+testdata/decls/methods-bad.vare:41:12: too many arguments in call to v.Get: have (number), want ()
+testdata/decls/methods-bad.vare:42:6: v.Set(1) (no value) used as value
+testdata/decls/methods-bad.vare:44:6: cannot use v.Get (value of type func() int) as func() value in assignment
+testdata/decls/methods-bad.vare:47:17: (**T)(nil).Get undefined (type **T has no field or method Get: a pointer to a pointer is not followed)
+testdata/decls/methods-bad.vare:48:2: cannot assign to v.Get (neither addressable nor a map index expression)
+exit 1

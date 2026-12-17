@@ -51,6 +51,14 @@ routes
 slicelits
 implicits
 captures
+initorder
+00016:0010	"x"	_
+00017:0010	1	_
+00018:0010	none()	_
+00019:0010	nil	_
+00020:0010	l	_
+00021:0010	a	_
+00022:0010	o	_
 ---
 testdata/decls/assign-declare.vare:16:10: cannot use "x" (untyped string constant) as int value in variable declaration
 testdata/decls/assign-declare.vare:17:13: extra init expr 2

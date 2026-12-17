@@ -635,6 +635,7 @@ implicits
 00205:0002	w	p.B
 00207:0002	w	p.A
 captures
+initorder
 ---
 testdata/decls/stmts-assert.vare:13:6: invalid operation: n (variable of type int) is not an interface
 testdata/decls/stmts-assert.vare:14:19: invalid operation: n (variable of type int) is not an interface

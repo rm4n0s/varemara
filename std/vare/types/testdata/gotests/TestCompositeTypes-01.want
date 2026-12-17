@@ -138,5 +138,7 @@ routes
 slicelits
 implicits
 captures
+initorder
+00030:0014	[3]int{…}[1]	result
 ---
 exit 0

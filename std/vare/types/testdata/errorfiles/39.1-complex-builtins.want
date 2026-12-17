@@ -811,6 +811,7 @@ captures
 00134:0008	
 00182:0008	
 00183:0008	
+initorder
 ---
 ../../../testdata/errors/39.1-complex-builtins.vare:16:14: not enough arguments for complex (expected 2, found 0)
 ../../../testdata/errors/39.1-complex-builtins.vare:17:15: not enough arguments for complex (expected 2, found 1)

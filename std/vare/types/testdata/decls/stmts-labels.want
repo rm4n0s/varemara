@@ -191,6 +191,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/decls/stmts-labels.vare:8:1: label unused defined and not used
 testdata/decls/stmts-labels.vare:12:1: label onIf is not on a for or switch statement (a label is for break and continue)

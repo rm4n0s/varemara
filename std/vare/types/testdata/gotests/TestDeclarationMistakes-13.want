@@ -17,6 +17,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-13.vare:4:37: grow: Bad is in the cant list of g: grow adds an outcome, a tag of the grows list
 exit 1

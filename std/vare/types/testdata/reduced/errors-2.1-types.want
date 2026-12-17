@@ -201,6 +201,9 @@ routes
 slicelits
 implicits
 captures
+initorder
+00006:0009	3	n
+00073:0009	n + length()	_
 ---
 testdata/reduced/errors-2.1-types.vare:17:10: invalid array length n
 testdata/reduced/errors-2.1-types.vare:18:10: undefined array length missing or missing type constraint

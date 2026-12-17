@@ -527,6 +527,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-4.6-strings.vare:13:8: cannot add strings at run time (use strings.Concat)
 testdata/reduced/errors-4.6-strings.vare:14:8: cannot add strings at run time (use strings.Concat)

@@ -137,5 +137,7 @@ routes
 slicelits
 implicits
 captures
+initorder
+00030:0014	grid[1][2].X	result
 ---
 exit 0

@@ -31,6 +31,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-8.1-caller.vare:12:4: l.Note undefined (type Log has no field or method Note)
 testdata/reduced/errors-8.1-caller.vare:13:10: undefined: where

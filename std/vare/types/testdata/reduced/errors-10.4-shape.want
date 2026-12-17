@@ -158,6 +158,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-10.4-shape.vare:11:7: undefined: runtime
 testdata/reduced/errors-10.4-shape.vare:15:12: undefined: runtime

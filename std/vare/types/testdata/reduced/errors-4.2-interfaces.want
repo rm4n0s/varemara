@@ -123,6 +123,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-4.2-interfaces.vare:39:2: duplicate method M
 testdata/reduced/errors-4.2-interfaces.vare:43:2: methods must have a unique non-blank name

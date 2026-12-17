@@ -1,0 +1,98 @@
+package p 9 names
+A	type A	p.A = struct{}
+B	type B	p.B = struct{}
+Both	type Both	p.Both = struct{p.A; p.B}
+Holder	type Holder	p.Holder = struct{p.I}
+I	type I	p.I = interface{Name() string; hidden()}
+Ifc	type Ifc	p.Ifc = interface{hidden()}
+Leaf	type Leaf	p.Leaf = struct{}
+Mid	type Mid	p.Mid = struct{p.Leaf}
+Num	type Num	p.Num = int
+recorded: 22 defs, 19 uses, 35 types, 13 scopes, 0 initializers
+types
+00003:0011	struct{}	type	struct{}
+00005:0007	Leaf	type	p.Leaf
+00005:0019	int	type	int
+00005:0032	0	const 0	int
+00006:0007	*Leaf	type	*p.Leaf
+00006:0008	Leaf	type	p.Leaf
+00006:0018	int	type	int
+00007:0007	Leaf	type	p.Leaf
+00008:0007	*Leaf	type	*p.Leaf
+00008:0008	Leaf	type	p.Leaf
+00010:0010	struct{Leaf}	type	struct{p.Leaf}
+00010:0018	Leaf	type	p.Leaf
+00012:0007	Mid	type	p.Mid
+00014:0008	interface{Name() string; hidden()}	type	interface{Name() string; hidden()}
+00015:0006	func() string	type	func() string
+00015:0009	string	type	string
+00016:0008	func()	type	func()
+00019:0013	struct{I}	type	struct{p.I}
+00019:0021	I	type	p.I
+00021:0008	struct{}	type	struct{}
+00023:0007	A	type	p.A
+00025:0008	struct{}	type	struct{}
+00027:0007	B	type	p.B
+00029:0011	struct{A; B}	type	struct{p.A; p.B}
+00030:0002	A	type	p.A
+00031:0002	B	type	p.B
+00034:0010	int	type	int
+00036:0007	Num	type	p.Num
+00036:0018	Num	type	p.Num
+00036:0031	0	const 0	p.Num
+00037:0007	Num	type	p.Num
+00037:0018	Num	type	p.Num
+00037:0031	0	const 0	p.Num
+00039:0010	interface{hidden()}	type	interface{hidden()}
+00039:0027	func()	type	func()
+defs
+00001:0009	p	-
+00003:0006	Leaf	type Leaf	p.Leaf
+00005:0013	Get	function Get	func() int
+00006:0014	Set	function Set	func(int)
+00007:0013	hidden	function hidden	func()
+00008:0014	zap	function zap	func()
+00010:0006	Mid	type Mid	p.Mid
+00012:0012	alpha	function alpha	func()
+00014:0006	I	type I	p.I
+00015:0002	Name	function Name	func() string
+00016:0002	hidden	function hidden	func()
+00019:0006	Holder	type Holder	p.Holder
+00021:0006	A	type A	p.A
+00023:0010	secret	function secret	func()
+00025:0006	B	type B	p.B
+00027:0010	secret	function secret	func()
+00029:0006	Both	type Both	p.Both
+00034:0006	Num	type Num	p.Num
+00036:0012	abs	function abs	func() p.Num
+00037:0012	Abs	function Abs	func() p.Num
+00039:0006	Ifc	type Ifc	p.Ifc
+00039:0021	hidden	function hidden	func()
+uses
+00005:0007	Leaf	type Leaf	00003:0006
+00005:0019	int	type int	-
+00006:0008	Leaf	type Leaf	00003:0006
+00006:0018	int	type int	-
+00007:0007	Leaf	type Leaf	00003:0006
+00008:0008	Leaf	type Leaf	00003:0006
+00010:0018	Leaf	type Leaf	00003:0006
+00012:0007	Mid	type Mid	00010:0006
+00015:0009	string	type string	-
+00019:0021	I	type I	00014:0006
+00023:0007	A	type A	00021:0006
+00027:0007	B	type B	00025:0006
+00030:0002	A	type A	00021:0006
+00031:0002	B	type B	00025:0006
+00034:0010	int	type int	-
+00036:0007	Num	type Num	00034:0006
+00036:0018	Num	type Num	00034:0006
+00037:0007	Num	type Num	00034:0006
+00037:0018	Num	type Num	00034:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+exit 0

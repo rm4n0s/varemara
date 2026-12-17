@@ -134,5 +134,7 @@ slicelits
 00030:0014	IDs{…}	[2]int
 implicits
 captures
+initorder
+00030:0014	IDs{…}	result
 ---
 exit 0

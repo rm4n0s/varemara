@@ -1,0 +1,51 @@
+// The package unsafe (step 42.7): the pointer type, its conversions, the sizes of types and
+// the offsets of fields.
+package p
+
+import "unsafe"
+
+type point struct {
+	x, y int32
+	name string
+}
+
+type handle unsafe.Pointer
+
+var (
+	size  = unsafe.Sizeof(point{})
+	align = unsafe.Alignof(point{}.y)
+	off   = unsafe.Offsetof(point{}.name)
+)
+
+func conversions(p *point, n *int, up uintptr, h handle) {
+	u := unsafe.Pointer(p)
+	q := (*int)(u)
+	_ = q
+	_ = uintptr(u)
+	_ = unsafe.Pointer(up)
+	_ = unsafe.Pointer(n)
+	_ = (*point)(unsafe.Pointer(n))
+	_ = unsafe.Pointer(h)
+	_ = handle(u)
+	_ = unsafe.Pointer(1) // a number is no pointer
+	_ = unsafe.Pointer("a")
+	_ = (*int)(p) // another pointer type
+	_ = unsafe.Pointer(nil)
+	var z unsafe.Pointer
+	_ = z == nil
+	_ = z == u
+	_ = z < u
+	_ = unsafe.String
+	_ = unsafe.Sizeof(1, 2)
+	_ = unsafe.Sizeof()
+	_ = unsafe.Offsetof(p.x)
+	_ = unsafe.Offsetof(point{})
+	_ = unsafe.Offsetof(p)
+	_ = unsafe.Alignof(h)
+	_ = unsafe.Sizeof(undefined)
+	var arr [unsafe.Sizeof(int64(0))]byte
+	_ = arr
+	_ = unsafe.Pointer.x
+	_ = unsafe.Missing
+	_ = unsafe.add
+}

@@ -1,0 +1,154 @@
+package p 13 names
+Reader	type Reader	p.Reader = interface{Read(p []byte) int cant EOF}
+add	function add	func(a int, b int) int
+both	function both	func(p []byte) (int, bool) cant Bad grows Counted
+defaults	function defaults	func(s string, sep string, n int) []string
+divmod	function divmod	func(a int, b int) (q int, r int)
+fails	function fails	func(path string) p.Reader cant OpenFailed, ParseFailed
+growing	function growing	func(n int) grows Moved, Stopped
+missing	function missing	func(x int) int
+passes	function passes	func() cant
+plain	function plain	func()
+step	function step	func(stmt uintptr) int32
+takes	function takes	func(f func(int) bool, r p.Reader, m map[string][]*p.Reader)
+variadic	function variadic	func(format string, args ...any)
+recorded: 42 defs, 37 uses, 48 types, 17 scopes, 0 initializers
+types
+00003:0013	interface{Read(p []byte) int cant EOF}	type	interface{Read(p []byte) int cant EOF}
+00003:0028	func(p []byte) int cant EOF	type	func(p []byte) int cant EOF
+00003:0031	[]byte	type	[]byte
+00003:0033	byte	type	byte
+00003:0039	int	type	int
+00006:0015	int	type	int
+00006:0020	int	type	int
+00006:0073	a	var	int
+00006:0073	a + b	value	int
+00006:0077	b	var	int
+00007:0018	int	type	int
+00007:0029	int	type	int
+00008:0022	string	type	string
+00008:0038	any	type	any
+00009:0017	string	type	string
+00009:0029	string	type	string
+00009:0038	","	const ","	string
+00009:0045	int	type	int
+00009:0051	10	const 10	int
+00009:0055	[]string	type	[]string
+00009:0057	string	type	string
+00009:0073	nil	nil	untyped nil
+00010:0017	string	type	string
+00010:0025	Reader	type	p.Reader
+00011:0005	path	var	string
+00011:0005	path == ""	value	bool
+00011:0013	""	const ""	string
+00012:0019	"o"	const "o"	string
+00014:0019	"p"	const "p"	string
+00017:0016	int	type	int
+00018:0013	[]byte	type	[]byte
+00018:0015	byte	type	byte
+00018:0022	int	type	int
+00018:0027	bool	type	bool
+00018:0091	"b"	const "b"	string
+00019:0014	func(int) bool	type	func(int) bool
+00019:0019	int	type	int
+00019:0024	bool	type	bool
+00019:0032	Reader	type	p.Reader
+00019:0042	map[string][]*Reader	type	map[string][]*p.Reader
+00019:0046	string	type	string
+00019:0053	[]*Reader	type	[]*p.Reader
+00019:0055	*Reader	type	*p.Reader
+00019:0056	Reader	type	p.Reader
+00022:0016	uintptr	type	uintptr
+00022:0025	int32	type	int32
+00024:0016	int	type	int
+00024:0021	int	type	int
+defs
+00001:0009	p	-
+00003:0006	Reader	type Reader	p.Reader
+00003:0024	Read	function Read	func(p []byte) int cant EOF
+00003:0029	p	variable p	[]byte
+00003:0048	EOF	tag EOF	tag
+00005:0006	plain	function plain	func()
+00006:0006	add	function add	func(a int, b int) int
+00006:0010	a	variable a	int
+00006:0013	b	variable b	int
+00007:0006	divmod	function divmod	func(a int, b int) (q int, r int)
+00007:0013	a	variable a	int
+00007:0016	b	variable b	int
+00007:0024	q	variable q	int
+00007:0027	r	variable r	int
+00008:0006	variadic	function variadic	func(format string, args ...any)
+00008:0015	format	variable format	string
+00008:0030	args	variable args	[]any
+00009:0006	defaults	function defaults	func(s string, sep string, n int) []string
+00009:0015	s	variable s	string
+00009:0025	sep	variable sep	string
+00009:0043	n	variable n	int
+00010:0006	fails	function fails	func(path string) p.Reader cant OpenFailed, ParseFailed
+00010:0012	path	variable path	string
+00010:0037	OpenFailed	tag OpenFailed	tag
+00010:0049	ParseFailed	tag ParseFailed	tag
+00016:0006	passes	function passes	func() cant
+00017:0006	growing	function growing	func(n int) grows Moved, Stopped
+00017:0014	n	variable n	int
+00017:0027	Moved	tag Moved	tag
+00017:0034	Stopped	tag Stopped	tag
+00018:0006	both	function both	func(p []byte) (int, bool) cant Bad grows Counted
+00018:0011	p	variable p	[]byte
+00018:0038	Bad	tag Bad	tag
+00018:0048	Counted	tag Counted	tag
+00019:0006	takes	function takes	func(f func(int) bool, r p.Reader, m map[string][]*p.Reader)
+00019:0012	f	variable f	func(int) bool
+00019:0030	r	variable r	p.Reader
+00019:0040	m	variable m	map[string][]*p.Reader
+00022:0006	step	function step	func(stmt uintptr) int32
+00022:0011	stmt	variable stmt	uintptr
+00024:0006	missing	function missing	func(x int) int
+00024:0014	x	variable x	int
+uses
+00003:0033	byte	type byte	-
+00003:0039	int	type int	-
+00006:0015	int	type int	-
+00006:0020	int	type int	-
+00006:0073	a	variable a	00006:0010
+00006:0077	b	variable b	00006:0013
+00007:0018	int	type int	-
+00007:0029	int	type int	-
+00008:0022	string	type string	-
+00008:0038	any	type any	-
+00009:0017	string	type string	-
+00009:0029	string	type string	-
+00009:0045	int	type int	-
+00009:0057	string	type string	-
+00009:0073	nil	nil	-
+00010:0017	string	type string	-
+00010:0025	Reader	type Reader	00003:0006
+00011:0005	path	variable path	00010:0012
+00012:0008	OpenFailed	tag OpenFailed	00010:0037
+00014:0007	ParseFailed	tag ParseFailed	00010:0049
+00017:0016	int	type int	-
+00017:0071	Moved	tag Moved	00017:0027
+00017:0085	Stopped	tag Stopped	00017:0034
+00018:0015	byte	type byte	-
+00018:0022	int	type int	-
+00018:0027	bool	type bool	-
+00018:0071	Counted	tag Counted	00018:0048
+00018:0087	Bad	tag Bad	00018:0038
+00019:0019	int	type int	-
+00019:0024	bool	type bool	-
+00019:0032	Reader	type Reader	00003:0006
+00019:0046	string	type string	-
+00019:0056	Reader	type Reader	00003:0006
+00022:0016	uintptr	type uintptr	-
+00022:0025	int32	type int32	-
+00024:0016	int	type int	-
+00024:0021	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+testdata/gotests/TestFuncSignatures-01.vare:24:6: missing function body (a function without a body needs //vare:extern)
+exit 1

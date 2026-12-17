@@ -1,0 +1,76 @@
+package cdecls 7 names
+Pi	variable Pi	float64
+digits	variable digits	int32
+e	variable e	float64
+name	variable name	string
+sort	function sort	func(base *int32, n uintptr, size uintptr, compare func(a *int32, b *int32) int32)
+two	variable two	int32
+use	function use	func()
+recorded: 17 defs, 13 uses, 18 types, 4 scopes, 1 initializers
+types
+00007:0008	float64	type	float64
+00010:0009	2.7	const 2.7	float64
+00013:0009	int32	type	int32
+00016:0012	int32	type	int32
+00019:0010	string	type	string
+00022:0016	*int32	type	*int32
+00022:0017	int32	type	int32
+00022:0032	uintptr	type	uintptr
+00022:0049	func(a, b *int32) int32	type	func(a *int32, b *int32) int32
+00022:0059	*int32	type	*int32
+00022:0060	int32	type	int32
+00022:0067	int32	type	int32
+00025:0002	Pi	value	float64
+00025:0007	3	const 3	untyped int
+00026:0008	Pi	value	float64
+00028:0007	Pi	value	float64
+00029:0002	1	const 1	float64
+00029:0002	x	var	float64
+defs
+00004:0009	cdecls	-
+00007:0005	Pi	variable Pi	float64
+00010:0005	e	variable e	float64
+00013:0005	two	variable two	int32
+00016:0005	digits	variable digits	int32
+00019:0005	name	variable name	string
+00022:0006	sort	function sort	func(base *int32, n uintptr, size uintptr, compare func(a *int32, b *int32) int32)
+00022:0011	base	variable base	*int32
+00022:0024	n	variable n	uintptr
+00022:0027	size	variable size	uintptr
+00022:0041	compare	variable compare	func(a *int32, b *int32) int32
+00022:0054	a	variable a	*int32
+00022:0057	b	variable b	*int32
+00024:0006	use	function use	func()
+00026:0002	p	variable p	invalid type
+00027:0002	_	-
+00028:0002	x	variable x	float64
+uses
+00007:0008	float64	type float64	-
+00013:0009	int32	type int32	-
+00016:0012	int32	type int32	-
+00019:0010	string	type string	-
+00022:0017	int32	type int32	-
+00022:0032	uintptr	type uintptr	-
+00022:0060	int32	type int32	-
+00022:0067	int32	type int32	-
+00025:0002	Pi	variable Pi	00007:0005
+00026:0008	Pi	variable Pi	00007:0005
+00027:0006	p	variable p	00026:0002
+00028:0007	Pi	variable Pi	00007:0005
+00029:0002	x	variable x	00028:0002
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+00010:0009	2.7	e
+---
+../../../testdata/errors/12.1-include.vare:10:5: the //vare:extern variable e has a value: the C header gives it
+../../../testdata/errors/12.1-include.vare:13:5: //vare:extern takes one name, the name of the constant in C; found 2
+../../../testdata/errors/12.1-include.vare:16:5: //vare:extern 2x: 2x is not a name of C
+../../../testdata/errors/12.1-include.vare:19:5: the //vare:extern variable name has the type string: a constant of C is a number or a pointer
+../../../testdata/errors/12.1-include.vare:22:41: a parameter of the //vare:extern function sort has the type func(a *int32, b *int32) int32: C has no closures; a function with //vare:export is given to it as an unsafe.Pointer, unsafe.FuncAddr(f)
+../../../testdata/errors/12.1-include.vare:25:2: cannot assign to Pi (neither addressable nor a map index expression)
+../../../testdata/errors/12.1-include.vare:26:8: invalid operation: cannot take address of Pi (value of type float64)
+exit 1

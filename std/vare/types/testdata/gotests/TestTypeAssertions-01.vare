@@ -1,0 +1,17 @@
+package p
+
+type Shape interface{ Area() int }
+
+type Rect struct{}
+
+func (*Rect) Area() int { return 0 }
+
+func f(a any, s Shape) {
+	one := a.(int)
+	two, ok := a.(string)
+	var three, ok3 = (s.(*Rect))
+	four := s.(any)
+	var five Shape
+	five, ok = a.(*Rect)
+	_, _, _, _, _, _, _ = one, two, ok, three, ok3, four, five
+}

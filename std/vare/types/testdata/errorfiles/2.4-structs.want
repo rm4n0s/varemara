@@ -432,6 +432,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 ../../../testdata/errors/2.4-structs.vare:21:8: p.Z undefined (type Point has no field or method Z)
 ../../../testdata/errors/2.4-structs.vare:22:9: pp.Z undefined (type *Point has no field or method Z)

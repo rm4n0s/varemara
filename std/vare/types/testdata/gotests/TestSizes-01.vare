@@ -1,0 +1,59 @@
+package p
+
+import "unsafe"
+
+type pair struct {
+	a int8
+	b int64
+	c int16
+}
+
+//vare:packed
+type tight struct {
+	a int8
+	b int64
+	c int16
+}
+
+type outer struct {
+	flag bool
+	in   pair
+	t    tight
+	last uint8
+}
+
+type empty struct{}
+
+type named int16
+
+type alias = pair
+
+var (
+	b    bool
+	i8   int8
+	u16  uint16
+	i32  int32
+	r    rune
+	i    int
+	up   uintptr
+	f32  float32
+	f64  float64
+	s    string
+	sl   []pair
+	ptr  *pair
+	raw  unsafe.Pointer
+	arr  [3]int16
+	none [0]int64
+	grid [2][3]tight
+	p    pair
+	q    tight
+	o    outer
+	e    empty
+	n    named
+	al   alias
+	a    any
+	fn   func()
+	m    map[string]int
+	d    [dynamic]int
+	err  error
+)

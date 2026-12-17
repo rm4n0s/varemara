@@ -34,5 +34,7 @@ routes
 slicelits
 implicits
 captures
+initorder
+00004:0009	f(3)	a
 ---
 exit 0

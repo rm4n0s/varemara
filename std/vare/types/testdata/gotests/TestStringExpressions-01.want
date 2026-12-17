@@ -1,0 +1,157 @@
+package p 20 names
+Name	type Name	p.Name = string
+buf	variable buf	[4]byte
+e01	variable e01	int
+e02	variable e02	int
+e03	variable e03	int
+e04	variable e04	byte
+e05	variable e05	byte
+e06	variable e06	byte
+e07	variable e07	string
+e08	variable e08	string
+e09	variable e09	p.Name
+e10	variable e10	string
+e11	variable e11	string
+e12	variable e12	*byte
+e13	variable e13	int
+e14	variable e14	int
+e15	variable e15	string
+name	variable name	p.Name
+s	variable s	string
+word	constant word	untyped string
+recorded: 21 defs, 26 uses, 62 types, 1 scopes, 15 initializers
+types
+00005:0011	string	type	string
+00007:0014	"hello"	const "hello"	untyped string
+00009:0007	string	type	string
+00010:0010	Name	type	p.Name
+00011:0009	[4]byte	type	[4]byte
+00011:0010	4	const 4	untyped int
+00011:0012	byte	type	byte
+00014:0008	len	builtin	invalid type
+00014:0008	len(s)	value	int
+00014:0012	s	var	string
+00015:0008	len	builtin	invalid type
+00015:0008	len(word)	const 5	int
+00015:0012	word	const "hello"	untyped string
+00016:0008	len	builtin	invalid type
+00016:0008	len(name)	value	int
+00016:0012	name	var	p.Name
+00017:0008	s	var	string
+00017:0008	s[0]	value	byte
+00017:0010	0	const 0	int
+00018:0008	word	const "hello"	untyped string
+00018:0008	word[1]	value	byte
+00018:0013	1	const 1	int
+00019:0008	name	var	p.Name
+00019:0008	name[2]	value	byte
+00019:0013	2	const 2	int
+00020:0008	s	var	string
+00020:0008	s[1:3]	value	string
+00020:0010	1	const 1	int
+00020:0012	3	const 3	int
+00021:0008	word	const "hello"	untyped string
+00021:0008	word[1:]	value	string
+00021:0013	1	const 1	int
+00022:0008	name	var	p.Name
+00022:0008	name[:2]	value	p.Name
+00022:0014	2	const 2	int
+00023:0008	"literal"	const "literal"	untyped string
+00023:0008	"literal"[2:4]	value	string
+00023:0018	2	const 2	int
+00023:0020	4	const 4	int
+00024:0008	unsafe.String	builtin	invalid type
+00024:0008	unsafe.String(&buf[0], 4)	value	string
+00024:0022	&buf[0]	value	*byte
+00024:0023	buf	var	[4]byte
+00024:0023	buf[0]	var	byte
+00024:0027	0	const 0	int
+00024:0031	4	const 4	int
+00025:0008	unsafe.StringData	builtin	invalid type
+00025:0008	unsafe.StringData(s)	value	*byte
+00025:0026	s	var	string
+00026:0008	len	builtin	invalid type
+00026:0008	len(word[1:])	value	int
+00026:0012	word	const "hello"	untyped string
+00026:0012	word[1:]	value	string
+00026:0017	1	const 1	int
+00027:0008	len	builtin	invalid type
+00027:0008	len("ab" + "cd")	const 4	int
+00027:0012	"ab"	const "ab"	untyped string
+00027:0012	"ab" + "cd"	const "abcd"	untyped string
+00027:0019	"cd"	const "cd"	untyped string
+00028:0008	string	type	string
+00028:0008	string('x')	const "x"	string
+00028:0015	'x'	const 120	untyped rune
+defs
+00001:0009	p	-
+00005:0006	Name	type Name	p.Name
+00007:0007	word	constant word	untyped string
+00009:0005	s	variable s	string
+00010:0005	name	variable name	p.Name
+00011:0005	buf	variable buf	[4]byte
+00014:0002	e01	variable e01	int
+00015:0002	e02	variable e02	int
+00016:0002	e03	variable e03	int
+00017:0002	e04	variable e04	byte
+00018:0002	e05	variable e05	byte
+00019:0002	e06	variable e06	byte
+00020:0002	e07	variable e07	string
+00021:0002	e08	variable e08	string
+00022:0002	e09	variable e09	p.Name
+00023:0002	e10	variable e10	string
+00024:0002	e11	variable e11	string
+00025:0002	e12	variable e12	*byte
+00026:0002	e13	variable e13	int
+00027:0002	e14	variable e14	int
+00028:0002	e15	variable e15	string
+uses
+00005:0011	string	type string	-
+00009:0007	string	type string	-
+00010:0010	Name	type Name	00005:0006
+00011:0012	byte	type byte	-
+00014:0008	len	builtin len	-
+00014:0012	s	variable s	00009:0005
+00015:0008	len	builtin len	-
+00015:0012	word	constant word	00007:0007
+00016:0008	len	builtin len	-
+00016:0012	name	variable name	00010:0005
+00017:0008	s	variable s	00009:0005
+00018:0008	word	constant word	00007:0007
+00019:0008	name	variable name	00010:0005
+00020:0008	s	variable s	00009:0005
+00021:0008	word	constant word	00007:0007
+00022:0008	name	variable name	00010:0005
+00024:0008	unsafe	package unsafe	00003:0008
+00024:0015	String	builtin String	-
+00024:0023	buf	variable buf	00011:0005
+00025:0008	unsafe	package unsafe	00003:0008
+00025:0015	StringData	builtin StringData	-
+00025:0026	s	variable s	00009:0005
+00026:0008	len	builtin len	-
+00026:0012	word	constant word	00007:0007
+00027:0008	len	builtin len	-
+00028:0008	string	type string	-
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+00014:0008	len(s)	e01
+00015:0008	len(word)	e02
+00016:0008	len(name)	e03
+00017:0008	s[0]	e04
+00018:0008	word[1]	e05
+00019:0008	name[2]	e06
+00020:0008	s[1:3]	e07
+00021:0008	word[1:]	e08
+00022:0008	name[:2]	e09
+00023:0008	"literal"[2:4]	e10
+00024:0008	unsafe.String(&buf[0], 4)	e11
+00025:0008	unsafe.StringData(s)	e12
+00026:0008	len(word[1:])	e13
+00027:0008	len("ab" + "cd")	e14
+00028:0008	string('x')	e15
+---
+exit 0

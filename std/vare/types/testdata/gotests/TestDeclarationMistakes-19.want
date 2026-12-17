@@ -13,6 +13,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-19.vare:4:19: A is listed twice after grows
 exit 1

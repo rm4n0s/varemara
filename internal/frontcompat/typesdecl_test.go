@@ -189,6 +189,15 @@ func writeRecorded(out *strings.Builder, set *source.Set, info *types.Info) {
 	for _, l := range lines {
 		out.WriteString(l + "\n")
 	}
+	// The order in which the variables start is a result of the check: not sorted.
+	out.WriteString("initorder\n")
+	for _, in := range info.InitOrder {
+		var names []string
+		for _, v := range in.Lhs {
+			names = append(names, v.Name())
+		}
+		fmt.Fprintf(out, "%s\t%s\t%s\n", at(in.Rhs.Pos()), types.ExprString(in.Rhs), strings.Join(names, " "))
+	}
 }
 
 // declsGolden is the text that the file name of std/vare/types has as its golden file: what

@@ -23,6 +23,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-26.vare:4:48: cannot pass on err: the variable of a type assertion is lent: the interface still holds the error (use err.Clone())
 exit 1

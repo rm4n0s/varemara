@@ -1,0 +1,24 @@
+package p
+
+type Reader interface{ Read(p []byte) int cant EOF }
+
+func plain()                                                   {}
+func add(a, b int) int                                         { return a + b }
+func divmod(a, b int) (q, r int)                               { return }
+func variadic(format string, args ...any)                      {}
+func defaults(s string, sep string = ",", n int = 10) []string { return nil }
+func fails(path string) Reader cant OpenFailed, ParseFailed {
+	if path == "" {
+		fail OpenFailed("o")
+	}
+	fail ParseFailed("p")
+}
+func passes() cant                                             {}
+func growing(n int) grows Moved, Stopped                       { grow Moved(); grow Stopped() }
+func both(p []byte) (int, bool) cant Bad grows Counted         { grow Counted(); fail Bad("b") }
+func takes(f func(int) bool, r Reader, m map[string][]*Reader) {}
+
+//vare:extern sqlite3_step
+func step(stmt uintptr) int32
+
+func missing(x int) int

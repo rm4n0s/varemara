@@ -1,0 +1,15 @@
+package p
+
+const N = 3
+
+type Celsius float64
+type Alias = Celsius
+type Node struct {
+	next  *Node
+	value int
+}
+type Closer interface{ Close() }
+type T = interface {
+	Closer
+	Flush() cant
+}

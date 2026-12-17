@@ -105,6 +105,8 @@ routes
 slicelits
 implicits
 captures
+initorder
+00027:0009	complex(h1())	_
 ---
 testdata/gotests/TestComplexMistakes-04.vare:27:21: not enough arguments for complex (expected 2, found 1)
 exit 1

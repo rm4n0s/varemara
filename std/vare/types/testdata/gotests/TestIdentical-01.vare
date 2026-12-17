@@ -1,0 +1,16 @@
+package p
+
+type Celsius float64
+type Kelvin float64
+type Alias = Celsius
+type Pair struct{ a, b int }
+type Closer interface{ Close() }
+type CloserAlias = interface{ Close() }
+type A = interface {
+	Closer
+	Flush()
+}
+type B = interface {
+	Flush()
+	Close()
+}

@@ -1,0 +1,8 @@
+package p
+
+type Leaf struct{}
+
+func (Leaf) Get() int { return 0 }
+
+type Mid struct{ Leaf }
+type Top struct{ *Mid }

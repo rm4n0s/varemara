@@ -54,5 +54,8 @@ routes
 slicelits
 implicits
 captures
+initorder
+00016:0018	register.Registered	r
+00016:0039	init.Started	s
 ---
 exit 0

@@ -1,0 +1,59 @@
+package p
+
+type Leaf struct{}
+
+func (Leaf) Get() int { return 0 }
+func (*Leaf) Set(int) {}
+func (Leaf) hidden()  {}
+
+type Mid struct{ Leaf }
+type Top struct {
+	pad int
+	*Mid
+}
+
+type I interface {
+	Name() string
+	hidden()
+}
+
+type Holder struct{ I }
+
+type A struct{}
+
+func (A) Get() int { return 1 }
+
+type B struct{}
+
+func (B) Get() int { return 2 }
+
+type Both struct {
+	A
+	B
+}
+
+type Fld struct{ Get int }
+type Mixed struct {
+	A
+	Fld
+}
+
+type Num int
+
+func (Num) Abs() Num { return 0 }
+func (*Num) Inc()    {}
+
+type Names []string
+
+func (Names) Len() int { return 0 }
+
+type Ptr *Leaf
+
+type Own struct{ Leaf }
+
+func (Own) Get() int { return 7 }
+
+func (Own) Zed()   {}
+func (Own) Alpha() {}
+
+type Ifc interface{ Name() string }

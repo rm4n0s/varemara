@@ -22,6 +22,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestDeclarationMistakes-06.vare:6:3: branch in a loop: move the loop body into a function
 exit 1

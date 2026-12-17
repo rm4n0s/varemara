@@ -141,6 +141,22 @@ routes
 slicelits
 implicits
 captures
+initorder
+00023:0006	a == c	_
+00024:0006	s == t	_
+00025:0006	a == s	_
+00026:0006	a < b	_
+00027:0006	a == nil	_
+00028:0006	fs == fs	_
+00029:0006	ss == ss	_
+00030:0006	a + b	_
+00031:0006	s + t	_
+00032:0006	a == b	_
+00033:0006	s == nil	_
+00034:0006	c	_
+00035:0006	a	_
+00036:0006	nil	_
+00037:0006	nil	_
 ---
 testdata/decls/arrays-comparisons.vare:23:11: invalid operation: a == c (mismatched types [3]int and [4]int)
 testdata/decls/arrays-comparisons.vare:24:6: invalid operation: s == t (slice can only be compared to nil)

@@ -110,6 +110,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-2.1-funcs.vare:6:11: can only use ... with the last parameter of a function
 testdata/reduced/errors-2.1-funcs.vare:8:20: a parameter without a default value follows one with a default value

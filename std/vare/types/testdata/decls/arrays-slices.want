@@ -173,6 +173,28 @@ routes
 slicelits
 implicits
 captures
+initorder
+00022:0006	a[1:6]	_
+00023:0006	a[3:2]	_
+00024:0006	s[3:2]	_
+00025:0006	a[1:3:2]	_
+00026:0006	a[4:2:5]	_
+00027:0006	a[-1:]	_
+00028:0006	a[:f]	_
+00029:0006	a[:"x"]	_
+00030:0006	pa[2:9]	_
+00031:0006	i[1:]	_
+00032:0006	p[:]	_
+00033:0006	nil[:]	_
+00034:0006	arr()[:]	_
+00035:0006	[3]int{…}[:]	_
+00036:0006	a[:]	_
+00037:0006	out	_
+00038:0006	sl()[1:]	_
+00039:0006	a[i:]	_
+00040:0006	a[:5:5]	_
+00041:0006	s[5:10:20]	_
+00042:0006	pa[0:0]	_
 ---
 testdata/decls/arrays-slices.vare:22:10: invalid argument: index 6 out of bounds [0:6]
 testdata/decls/arrays-slices.vare:23:10: invalid slice indices: 2 < 3

@@ -1,0 +1,626 @@
+package main 7 names
+Name	type Name	main.Name = string
+building	function building	func(s string, t string, b []byte, r []rune, n int, c rune)
+bytes	function bytes	func(s string, f float64, name main.Name)
+lengths	function lengths	func(s string)
+parts	function parts	func(s string, f float64)
+ranges	function ranges	func(s string, n int, small uint8, f float64, p *string)
+viaUnsafe	function viaUnsafe	func(s string, b []byte, f float64, p *int)
+recorded: 114 defs, 170 uses, 274 types, 29 scopes, 0 initializers
+types
+00007:0011	string	type	string
+00011:0020	string	type	string
+00011:0030	[]byte	type	[]byte
+00011:0032	byte	type	byte
+00011:0040	[]rune	type	[]rune
+00011:0042	rune	type	rune
+00011:0050	int	type	int
+00011:0057	rune	type	rune
+00012:0006	"a"	const "a"	untyped string
+00012:0006	"a" + "b"	const "ab"	string
+00012:0012	"b"	const "b"	untyped string
+00013:0006	s	var	string
+00013:0010	t	var	string
+00014:0006	s	var	string
+00014:0010	"x"	const "x"	string
+00015:0002	s	var	string
+00015:0007	t	var	string
+00016:0006	[]byte	type	[]byte
+00016:0008	byte	type	byte
+00016:0013	s	var	string
+00017:0006	string	type	string
+00017:0013	b	var	[]byte
+00018:0006	[]rune	type	[]rune
+00018:0008	rune	type	rune
+00018:0013	s	var	string
+00019:0006	string	type	string
+00019:0013	r	var	[]rune
+00020:0006	string	type	string
+00020:0013	n	var	int
+00021:0006	string	type	string
+00021:0013	c	var	rune
+00022:0006	string	type	string
+00022:0006	string('c')	const "c"	string
+00022:0013	'c'	const 99	untyped rune
+00023:0006	string	type	string
+00023:0006	string(rune(65))	const "A"	string
+00023:0013	rune	type	rune
+00023:0013	rune(65)	const 65	rune
+00023:0018	65	const 65	rune
+00024:0006	Name	type	main.Name
+00024:0006	Name(s)	value	main.Name
+00024:0011	s	var	string
+00025:0006	string	type	string
+00025:0006	string(Name("n"))	const "n"	string
+00025:0013	Name	type	main.Name
+00025:0013	Name("n")	const "n"	main.Name
+00025:0018	"n"	const "n"	main.Name
+00029:0014	string	type	string
+00029:0024	float64	type	float64
+00029:0038	Name	type	main.Name
+00030:0008	byte	type	byte
+00030:0015	s	var	string
+00030:0015	s[0]	value	byte
+00030:0017	0	const 0	int
+00031:0008	uint8	type	uint8
+00031:0016	s	var	string
+00031:0016	s[1]	value	byte
+00031:0018	1	const 1	int
+00032:0008	rune	type	rune
+00032:0015	s	var	string
+00032:0015	s[0]	value	byte
+00032:0017	0	const 0	int
+00033:0008	string	type	string
+00033:0017	s	var	string
+00033:0017	s[0]	value	byte
+00033:0019	0	const 0	int
+00034:0015	b	var	byte
+00034:0018	u	var	uint8
+00034:0021	r	var	rune
+00034:0024	t	var	string
+00035:0002	s	var	string
+00035:0002	s[0]	value	byte
+00035:0004	0	const 0	int
+00035:0009	'x'	const 120	untyped rune
+00036:0007	s	var	string
+00036:0007	s[0]	value	byte
+00036:0009	0	const 0	int
+00037:0006	s	var	string
+00037:0006	s[f]	value	byte
+00037:0008	f	var	float64
+00038:0006	s	var	string
+00038:0006	s["0"]	value	byte
+00038:0008	"0"	const "0"	untyped string
+00039:0006	s	var	string
+00039:0006	s[-1]	value	byte
+00039:0008	-1	const -1	int
+00039:0009	1	const 1	untyped int
+00040:0006	"abc"	const "abc"	untyped string
+00040:0006	"abc"[3]	value	byte
+00040:0012	3	const 3	int
+00041:0006	"abc"	const "abc"	untyped string
+00041:0006	"abc"[2]	value	byte
+00041:0012	2	const 2	int
+00042:0006	name	var	main.Name
+00042:0006	name[0]	value	byte
+00042:0011	0	const 0	int
+00043:0006	s	var	string
+00043:0006	s[0]	value	byte
+00043:0008	0	const 0	int
+00043:0011	0	const 0	untyped int
+00044:0016	"abc"	const "abc"	untyped string
+00044:0016	"abc"[0]	value	byte
+00044:0022	0	const 0	int
+00047:0014	string	type	string
+00047:0024	float64	type	float64
+00048:0008	string	type	string
+00048:0017	s	var	string
+00048:0017	s[1:3]	value	string
+00048:0019	1	const 1	int
+00048:0021	3	const 3	int
+00049:0008	Name	type	main.Name
+00049:0015	Name	type	main.Name
+00049:0015	Name(s)	value	main.Name
+00049:0015	Name(s)[1:]	value	main.Name
+00049:0020	s	var	string
+00049:0023	1	const 1	int
+00050:0008	Name	type	main.Name
+00050:0015	s	var	string
+00050:0015	s[1:]	value	string
+00050:0017	1	const 1	int
+00051:0012	t	var	string
+00051:0015	n	var	main.Name
+00051:0018	m	var	main.Name
+00052:0006	s	var	string
+00052:0008	1	const 1	untyped int
+00052:0010	2	const 2	untyped int
+00052:0012	3	const 3	untyped int
+00053:0006	s	var	string
+00053:0006	s[f:]	value	string
+00053:0008	f	var	float64
+00054:0006	s	var	string
+00054:0006	s[2:1]	value	string
+00054:0008	2	const 2	int
+00054:0010	1	const 1	int
+00055:0006	"abc"	const "abc"	untyped string
+00055:0006	"abc"[:4]	value	string
+00055:0013	4	const 4	int
+00056:0006	"abc"	const "abc"	untyped string
+00056:0006	"abc"[3:]	value	string
+00056:0012	3	const 3	int
+00057:0006	"abc"	const "abc"	untyped string
+00057:0006	"abc"[1:]	value	string
+00057:0006	"abc"[1:][0]	value	byte
+00057:0012	1	const 1	int
+00057:0016	0	const 0	int
+00058:0002	s	var	string
+00058:0002	s[1:]	value	string
+00058:0004	1	const 1	int
+00058:0010	"x"	const "x"	untyped string
+00061:0016	string	type	string
+00062:0016	len	builtin	invalid type
+00062:0016	len("four")	const 4	int
+00062:0020	"four"	const "four"	untyped string
+00063:0010	[len("four")]int	type	[4]int
+00063:0011	len	builtin	invalid type
+00063:0011	len("four")	const 4	int
+00063:0015	"four"	const "four"	untyped string
+00063:0023	int	type	int
+00064:0006	arr	var	[4]int
+00065:0019	len	builtin	invalid type
+00065:0019	len(s)	value	int
+00065:0023	s	var	string
+00066:0006	cap	builtin	invalid type
+00066:0010	s	var	string
+00067:0006	len	builtin	invalid type
+00067:0010	s	var	string
+00067:0013	s	var	string
+00068:0006	s	var	string
+00068:0011	nil	nil	untyped nil
+00069:0006	s	var	string
+00069:0010	1	const 1	untyped int
+00072:0015	string	type	string
+00072:0025	int	type	int
+00072:0036	uint8	type	uint8
+00072:0045	float64	type	float64
+00072:0056	*string	type	*string
+00072:0057	string	type	string
+00073:0020	s	var	string
+00074:0009	int	type	int
+00074:0015	i	var	int
+00075:0009	rune	type	rune
+00075:0016	r	var	rune
+00076:0009	byte	type	byte
+00076:0016	r	var	rune
+00077:0009	string	type	string
+00077:0018	r	var	rune
+00079:0008	byte	type	byte
+00080:0006	b	var	byte
+00081:0009	b	var	byte
+00081:0019	s	var	string
+00083:0017	n	var	int
+00084:0009	int	type	int
+00084:0015	i	var	int
+00085:0009	string	type	string
+00085:0018	i	var	int
+00087:0017	small	var	uint8
+00088:0009	uint8	type	uint8
+00088:0017	i	var	uint8
+00089:0009	int	type	int
+00089:0015	i	var	uint8
+00091:0017	10	const 10	int
+00092:0009	int	type	int
+00092:0015	i	var	int
+00094:0012	n	var	int
+00096:0020	n	var	int
+00097:0010	i	var	int
+00099:0012	f	var	float64
+00101:0012	3.5	const 3.5	untyped float
+00103:0012	p	var	*string
+00105:0017	s	var	string
+00109:0018	string	type	string
+00109:0028	[]byte	type	[]byte
+00109:0030	byte	type	byte
+00109:0038	float64	type	float64
+00109:0049	*int	type	*int
+00109:0050	int	type	int
+00110:0006	unsafe.String	builtin	invalid type
+00110:0006	unsafe.String(&b[0], len(b))	value	string
+00110:0020	&b[0]	value	*byte
+00110:0021	b	var	[]byte
+00110:0021	b[0]	var	byte
+00110:0023	0	const 0	int
+00110:0027	len	builtin	invalid type
+00110:0027	len(b)	value	int
+00110:0031	b	var	[]byte
+00111:0006	unsafe.String	builtin	invalid type
+00111:0006	unsafe.String(nil, 0)	value	string
+00111:0020	nil	nil	untyped nil
+00111:0025	0	const 0	int
+00112:0006	unsafe.StringData	builtin	invalid type
+00112:0006	unsafe.StringData(s)	value	*byte
+00112:0024	s	var	string
+00113:0006	unsafe.StringData	builtin	invalid type
+00113:0006	unsafe.StringData("constant")	value	*byte
+00113:0024	"constant"	const "constant"	string
+00114:0006	unsafe.String	builtin	invalid type
+00114:0020	s	var	string
+00114:0023	1	const 1	int
+00115:0006	unsafe.String	builtin	invalid type
+00115:0020	p	var	*int
+00115:0023	1	const 1	int
+00116:0006	unsafe.String	builtin	invalid type
+00116:0020	&b[0]	value	*byte
+00116:0021	b	var	[]byte
+00116:0021	b[0]	var	byte
+00116:0023	0	const 0	int
+00116:0027	f	var	float64
+00117:0006	unsafe.String	builtin	invalid type
+00117:0020	&b[0]	value	*byte
+00117:0021	b	var	[]byte
+00117:0021	b[0]	var	byte
+00117:0023	0	const 0	int
+00117:0027	1.5	const 1.5	untyped float
+00118:0006	unsafe.String	builtin	invalid type
+00118:0020	&b[0]	value	*byte
+00118:0021	b	var	[]byte
+00118:0021	b[0]	var	byte
+00118:0023	0	const 0	int
+00119:0006	unsafe.StringData	builtin	invalid type
+00119:0024	b	var	[]byte
+00120:0006	unsafe.StringData	builtin	invalid type
+00120:0024	s	var	string
+00120:0027	s	var	string
+00121:0002	*unsafe.StringData(s)	var	byte
+00121:0003	unsafe.StringData	builtin	invalid type
+00121:0003	unsafe.StringData(s)	value	*byte
+00121:0021	s	var	string
+00121:0026	'x'	const 120	byte
+00122:0008	*int	type	*int
+00122:0009	int	type	int
+00122:0015	unsafe.StringData	builtin	invalid type
+00122:0015	unsafe.StringData(s)	value	*byte
+00122:0033	s	var	string
+00123:0006	q	var	*int
+defs
+00003:0009	main	-
+00007:0006	Name	type Name	main.Name
+00011:0006	building	function building	func(s string, t string, b []byte, r []rune, n int, c rune)
+00011:0015	s	variable s	string
+00011:0018	t	variable t	string
+00011:0028	b	variable b	[]byte
+00011:0038	r	variable r	[]rune
+00011:0048	n	variable n	int
+00011:0055	c	variable c	rune
+00012:0002	_	-
+00013:0002	_	-
+00014:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00021:0002	_	-
+00022:0002	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00029:0006	bytes	function bytes	func(s string, f float64, name main.Name)
+00029:0012	s	variable s	string
+00029:0022	f	variable f	float64
+00029:0033	name	variable name	main.Name
+00030:0006	b	variable b	byte
+00031:0006	u	variable u	uint8
+00032:0006	r	variable r	rune
+00033:0006	t	variable t	string
+00034:0002	_	-
+00034:0005	_	-
+00034:0008	_	-
+00034:0011	_	-
+00036:0002	_	-
+00037:0002	_	-
+00038:0002	_	-
+00039:0002	_	-
+00040:0002	_	-
+00041:0002	_	-
+00042:0002	_	-
+00043:0002	_	-
+00044:0008	first	constant first	invalid type
+00047:0006	parts	function parts	func(s string, f float64)
+00047:0012	s	variable s	string
+00047:0022	f	variable f	float64
+00048:0006	t	variable t	string
+00049:0006	n	variable n	main.Name
+00050:0006	m	variable m	main.Name
+00051:0002	_	-
+00051:0005	_	-
+00051:0008	_	-
+00052:0002	_	-
+00053:0002	_	-
+00054:0002	_	-
+00055:0002	_	-
+00056:0002	_	-
+00057:0002	_	-
+00061:0006	lengths	function lengths	func(s string)
+00061:0014	s	variable s	string
+00062:0008	fixed	constant fixed	int
+00063:0006	arr	variable arr	[4]int
+00064:0002	_	-
+00065:0008	notFixed	constant notFixed	invalid type
+00066:0002	_	-
+00067:0002	_	-
+00068:0002	_	-
+00069:0002	_	-
+00072:0006	ranges	function ranges	func(s string, n int, small uint8, f float64, p *string)
+00072:0013	s	variable s	string
+00072:0023	n	variable n	int
+00072:0030	small	variable small	uint8
+00072:0043	f	variable f	float64
+00072:0054	p	variable p	*string
+00073:0006	i	variable i	int
+00073:0009	r	variable r	rune
+00074:0007	_	variable _	int
+00075:0007	_	variable _	rune
+00076:0007	_	variable _	byte
+00077:0007	_	variable _	string
+00079:0006	b	variable b	byte
+00080:0002	_	-
+00081:0006	_	-
+00083:0006	i	variable i	int
+00084:0007	_	variable _	int
+00085:0007	_	variable _	string
+00087:0006	i	variable i	uint8
+00088:0007	_	variable _	uint8
+00089:0007	_	variable _	int
+00091:0006	i	variable i	int
+00092:0007	_	variable _	int
+00096:0006	i	variable i	int
+00096:0009	v	variable v	invalid type
+00097:0003	_	-
+00097:0006	_	-
+00105:0006	i	variable i	int
+00109:0006	viaUnsafe	function viaUnsafe	func(s string, b []byte, f float64, p *int)
+00109:0016	s	variable s	string
+00109:0026	b	variable b	[]byte
+00109:0036	f	variable f	float64
+00109:0047	p	variable p	*int
+00110:0002	_	-
+00111:0002	_	-
+00112:0002	_	-
+00113:0002	_	-
+00114:0002	_	-
+00115:0002	_	-
+00116:0002	_	-
+00117:0002	_	-
+00118:0002	_	-
+00119:0002	_	-
+00120:0002	_	-
+00122:0006	q	variable q	*int
+00123:0002	_	-
+uses
+00007:0011	string	type string	-
+00011:0020	string	type string	-
+00011:0032	byte	type byte	-
+00011:0042	rune	type rune	-
+00011:0050	int	type int	-
+00011:0057	rune	type rune	-
+00013:0006	s	variable s	00011:0015
+00013:0010	t	variable t	00011:0018
+00014:0006	s	variable s	00011:0015
+00015:0002	s	variable s	00011:0015
+00015:0007	t	variable t	00011:0018
+00016:0008	byte	type byte	-
+00016:0013	s	variable s	00011:0015
+00017:0006	string	type string	-
+00017:0013	b	variable b	00011:0028
+00018:0008	rune	type rune	-
+00018:0013	s	variable s	00011:0015
+00019:0006	string	type string	-
+00019:0013	r	variable r	00011:0038
+00020:0006	string	type string	-
+00020:0013	n	variable n	00011:0048
+00021:0006	string	type string	-
+00021:0013	c	variable c	00011:0055
+00022:0006	string	type string	-
+00023:0006	string	type string	-
+00023:0013	rune	type rune	-
+00024:0006	Name	type Name	00007:0006
+00024:0011	s	variable s	00011:0015
+00025:0006	string	type string	-
+00025:0013	Name	type Name	00007:0006
+00029:0014	string	type string	-
+00029:0024	float64	type float64	-
+00029:0038	Name	type Name	00007:0006
+00030:0008	byte	type byte	-
+00030:0015	s	variable s	00029:0012
+00031:0008	uint8	type uint8	-
+00031:0016	s	variable s	00029:0012
+00032:0008	rune	type rune	-
+00032:0015	s	variable s	00029:0012
+00033:0008	string	type string	-
+00033:0017	s	variable s	00029:0012
+00034:0015	b	variable b	00030:0006
+00034:0018	u	variable u	00031:0006
+00034:0021	r	variable r	00032:0006
+00034:0024	t	variable t	00033:0006
+00035:0002	s	variable s	00029:0012
+00036:0007	s	variable s	00029:0012
+00037:0006	s	variable s	00029:0012
+00037:0008	f	variable f	00029:0022
+00038:0006	s	variable s	00029:0012
+00039:0006	s	variable s	00029:0012
+00042:0006	name	variable name	00029:0033
+00043:0006	s	variable s	00029:0012
+00047:0014	string	type string	-
+00047:0024	float64	type float64	-
+00048:0008	string	type string	-
+00048:0017	s	variable s	00047:0012
+00049:0008	Name	type Name	00007:0006
+00049:0015	Name	type Name	00007:0006
+00049:0020	s	variable s	00047:0012
+00050:0008	Name	type Name	00007:0006
+00050:0015	s	variable s	00047:0012
+00051:0012	t	variable t	00048:0006
+00051:0015	n	variable n	00049:0006
+00051:0018	m	variable m	00050:0006
+00052:0006	s	variable s	00047:0012
+00053:0006	s	variable s	00047:0012
+00053:0008	f	variable f	00047:0022
+00054:0006	s	variable s	00047:0012
+00058:0002	s	variable s	00047:0012
+00061:0016	string	type string	-
+00062:0016	len	builtin len	-
+00063:0011	len	builtin len	-
+00063:0023	int	type int	-
+00064:0006	arr	variable arr	00063:0006
+00065:0019	len	builtin len	-
+00065:0023	s	variable s	00061:0014
+00066:0006	cap	builtin cap	-
+00066:0010	s	variable s	00061:0014
+00067:0006	len	builtin len	-
+00067:0010	s	variable s	00061:0014
+00067:0013	s	variable s	00061:0014
+00068:0006	s	variable s	00061:0014
+00068:0011	nil	nil	-
+00069:0006	s	variable s	00061:0014
+00072:0015	string	type string	-
+00072:0025	int	type int	-
+00072:0036	uint8	type uint8	-
+00072:0045	float64	type float64	-
+00072:0057	string	type string	-
+00073:0020	s	variable s	00072:0013
+00074:0009	int	type int	-
+00074:0015	i	variable i	00073:0006
+00075:0009	rune	type rune	-
+00075:0016	r	variable r	00073:0009
+00076:0009	byte	type byte	-
+00076:0016	r	variable r	00073:0009
+00077:0009	string	type string	-
+00077:0018	r	variable r	00073:0009
+00079:0008	byte	type byte	-
+00080:0006	b	variable b	00079:0006
+00081:0009	b	variable b	00079:0006
+00081:0019	s	variable s	00072:0013
+00083:0017	n	variable n	00072:0023
+00084:0009	int	type int	-
+00084:0015	i	variable i	00083:0006
+00085:0009	string	type string	-
+00085:0018	i	variable i	00083:0006
+00087:0017	small	variable small	00072:0030
+00088:0009	uint8	type uint8	-
+00088:0017	i	variable i	00087:0006
+00089:0009	int	type int	-
+00089:0015	i	variable i	00087:0006
+00092:0009	int	type int	-
+00092:0015	i	variable i	00091:0006
+00094:0012	n	variable n	00072:0023
+00096:0020	n	variable n	00072:0023
+00097:0010	i	variable i	00096:0006
+00097:0013	v	variable v	00096:0009
+00099:0012	f	variable f	00072:0043
+00103:0012	p	variable p	00072:0054
+00105:0017	s	variable s	00072:0013
+00109:0018	string	type string	-
+00109:0030	byte	type byte	-
+00109:0038	float64	type float64	-
+00109:0050	int	type int	-
+00110:0006	unsafe	package unsafe	00005:0008
+00110:0013	String	builtin String	-
+00110:0021	b	variable b	00109:0026
+00110:0027	len	builtin len	-
+00110:0031	b	variable b	00109:0026
+00111:0006	unsafe	package unsafe	00005:0008
+00111:0013	String	builtin String	-
+00111:0020	nil	nil	-
+00112:0006	unsafe	package unsafe	00005:0008
+00112:0013	StringData	builtin StringData	-
+00112:0024	s	variable s	00109:0016
+00113:0006	unsafe	package unsafe	00005:0008
+00113:0013	StringData	builtin StringData	-
+00114:0006	unsafe	package unsafe	00005:0008
+00114:0013	String	builtin String	-
+00114:0020	s	variable s	00109:0016
+00115:0006	unsafe	package unsafe	00005:0008
+00115:0013	String	builtin String	-
+00115:0020	p	variable p	00109:0047
+00116:0006	unsafe	package unsafe	00005:0008
+00116:0013	String	builtin String	-
+00116:0021	b	variable b	00109:0026
+00116:0027	f	variable f	00109:0036
+00117:0006	unsafe	package unsafe	00005:0008
+00117:0013	String	builtin String	-
+00117:0021	b	variable b	00109:0026
+00118:0006	unsafe	package unsafe	00005:0008
+00118:0013	String	builtin String	-
+00118:0021	b	variable b	00109:0026
+00119:0006	unsafe	package unsafe	00005:0008
+00119:0013	StringData	builtin StringData	-
+00119:0024	b	variable b	00109:0026
+00120:0006	unsafe	package unsafe	00005:0008
+00120:0013	StringData	builtin StringData	-
+00120:0024	s	variable s	00109:0016
+00120:0027	s	variable s	00109:0016
+00121:0003	unsafe	package unsafe	00005:0008
+00121:0010	StringData	builtin StringData	-
+00121:0021	s	variable s	00109:0016
+00122:0009	int	type int	-
+00122:0015	unsafe	package unsafe	00005:0008
+00122:0022	StringData	builtin StringData	-
+00122:0033	s	variable s	00109:0016
+00123:0006	q	variable q	00122:0006
+selections
+routes
+slicelits
+implicits
+captures
+initorder
+---
+../../../testdata/errors/4.6-strings.vare:13:8: cannot add strings at run time (use strings.Concat)
+../../../testdata/errors/4.6-strings.vare:14:8: cannot add strings at run time (use strings.Concat)
+../../../testdata/errors/4.6-strings.vare:15:4: cannot add strings at run time (use strings.Concat)
+../../../testdata/errors/4.6-strings.vare:16:13: cannot convert s (variable of type string) to type []byte: use strings.Bytes
+../../../testdata/errors/4.6-strings.vare:17:13: cannot convert b (variable of type []byte) to type string: use strings.FromBytes
+../../../testdata/errors/4.6-strings.vare:18:13: cannot convert s (variable of type string) to type []rune: use strings.Runes
+../../../testdata/errors/4.6-strings.vare:19:13: cannot convert r (variable of type []rune) to type string: use strings.FromRunes
+../../../testdata/errors/4.6-strings.vare:20:13: cannot convert n (variable of type int) to type string: only a constant number converts to a string; use strings.FromRune for a character, or the package strconv for the digits of a number
+../../../testdata/errors/4.6-strings.vare:21:13: cannot convert c (variable of type rune) to type string: only a constant number converts to a string; use strings.FromRune for a character, or the package strconv for the digits of a number
+../../../testdata/errors/4.6-strings.vare:32:15: cannot use s[0] (value of type byte) as rune value in variable declaration
+../../../testdata/errors/4.6-strings.vare:33:17: cannot use s[0] (value of type byte) as string value in variable declaration
+../../../testdata/errors/4.6-strings.vare:35:2: cannot assign to s[0] (neither addressable nor a map index expression)
+../../../testdata/errors/4.6-strings.vare:36:7: invalid operation: cannot take address of s[0] (value of type byte)
+../../../testdata/errors/4.6-strings.vare:37:8: invalid argument: index f (variable of type float64) must be integer
+../../../testdata/errors/4.6-strings.vare:38:8: cannot convert "0" (untyped string constant) to type int
+../../../testdata/errors/4.6-strings.vare:39:8: invalid argument: index -1 (constant of type int) must not be negative
+../../../testdata/errors/4.6-strings.vare:40:12: invalid argument: index 3 out of bounds [0:3]
+../../../testdata/errors/4.6-strings.vare:43:6: invalid operation: cannot index s[0] (value of type byte)
+../../../testdata/errors/4.6-strings.vare:44:16: "abc"[0] (value of type byte) is not constant
+../../../testdata/errors/4.6-strings.vare:50:15: cannot use s[1:] (value of type string) as Name value in variable declaration
+../../../testdata/errors/4.6-strings.vare:52:12: invalid operation: 3-index slice of string
+../../../testdata/errors/4.6-strings.vare:53:8: invalid argument: index f (variable of type float64) must be integer
+../../../testdata/errors/4.6-strings.vare:54:10: invalid slice indices: 1 < 2
+../../../testdata/errors/4.6-strings.vare:55:13: invalid argument: index 4 out of bounds [0:4]
+../../../testdata/errors/4.6-strings.vare:58:2: cannot assign to s[1:] (neither addressable nor a map index expression)
+../../../testdata/errors/4.6-strings.vare:65:19: len(s) (value of type int) is not constant
+../../../testdata/errors/4.6-strings.vare:66:10: invalid argument: s (variable of type string) for built-in cap
+../../../testdata/errors/4.6-strings.vare:67:13: too many arguments for len (expected 1, found 2)
+../../../testdata/errors/4.6-strings.vare:68:11: invalid operation: s == nil (mismatched types string and untyped nil)
+../../../testdata/errors/4.6-strings.vare:69:10: invalid operation: s < 1 (mismatched types string and untyped int)
+../../../testdata/errors/4.6-strings.vare:76:16: cannot use r (variable of type rune) as byte value in variable declaration
+../../../testdata/errors/4.6-strings.vare:77:18: cannot use r (variable of type rune) as string value in variable declaration
+../../../testdata/errors/4.6-strings.vare:81:9: cannot use b (value of type rune) as byte value in range clause
+../../../testdata/errors/4.6-strings.vare:85:18: cannot use i (variable of type int) as string value in variable declaration
+../../../testdata/errors/4.6-strings.vare:89:15: cannot use i (variable of type uint8) as int value in variable declaration
+../../../testdata/errors/4.6-strings.vare:96:9: range over n (variable of type int) permits only one iteration variable
+../../../testdata/errors/4.6-strings.vare:99:12: cannot range over f (variable of type float64)
+../../../testdata/errors/4.6-strings.vare:101:12: cannot range over 3.5 (untyped float constant)
+../../../testdata/errors/4.6-strings.vare:103:12: cannot range over p (variable of type *string)
+../../../testdata/errors/4.6-strings.vare:105:6: declared and not used: i
+../../../testdata/errors/4.6-strings.vare:114:20: cannot use s (variable of type string) as *byte value in argument to unsafe.String
+../../../testdata/errors/4.6-strings.vare:115:20: cannot use p (variable of type *int) as *byte value in argument to unsafe.String
+../../../testdata/errors/4.6-strings.vare:116:27: invalid argument: f (variable of type float64) for unsafe.String: the number of bytes is an integer
+../../../testdata/errors/4.6-strings.vare:117:27: cannot use 1.5 (untyped float constant) as int value in argument to unsafe.String (truncated)
+../../../testdata/errors/4.6-strings.vare:118:25: not enough arguments for String (expected 2, found 1)
+../../../testdata/errors/4.6-strings.vare:119:24: cannot use b (variable of type []byte) as string value in argument to unsafe.StringData
+../../../testdata/errors/4.6-strings.vare:120:27: too many arguments for StringData (expected 1, found 2)
+../../../testdata/errors/4.6-strings.vare:122:15: cannot use unsafe.StringData(s) (value of type *byte) as *int value in variable declaration
+exit 1

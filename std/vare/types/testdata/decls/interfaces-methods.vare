@@ -1,0 +1,99 @@
+// Interfaces with methods (step 42.7): which types implement them, assertions and type
+// switches, embedding, and the interfaces that cannot be satisfied.
+package p
+
+type Reader interface{ Read() int }
+type Writer interface{ Write(int) }
+type ReadWriter interface {
+	Reader
+	Writer
+}
+type Closer interface{ Close() }
+type All interface {
+	ReadWriter
+	Closer
+	Reader
+}
+
+type File struct{}
+
+func (File) Read() int    { return 0 }
+func (*File) Write(x int) {}
+func (File) Close()       {}
+
+type Half struct{}
+
+func (Half) Read() int { return 1 }
+
+type Wrong struct{}
+
+func (Wrong) Read() string { return "" }
+
+type Risky struct{}
+
+func (Risky) Read() int cant { return 0 }
+
+func implements(f File, pf *File, h Half, w Wrong, r Risky) {
+	var rd Reader = f
+	rd = pf
+	rd = h
+	rd = w            // wrong type
+	rd = r            // can fail
+	var wr Writer = f // pointer receiver
+	wr = pf
+	var rw ReadWriter = pf
+	rw = f // pointer receiver
+	rw = h // missing Write
+	var all All = pf
+	_, _, _, _ = rd, wr, rw, all
+}
+
+func assertions(r Reader, e error, a any) {
+	if f, ok := r.(File); ok {
+		_ = f
+	}
+	_ = r.(*File)
+	_ = r.(Writer)
+	_ = r.(Half)
+	_ = r.(int)   // an int has no Read
+	_ = r.(Wrong) // impossible
+	_ = a.(Reader)
+	_ = e.(Reader)
+	_ = e.(File)
+	switch v := r.(type) {
+	case File:
+		_ = v.Close
+	case *File, Half:
+		_ = v
+	case Writer:
+		v.Write(1)
+	case nil:
+	case int:
+		_ = v
+	}
+	switch r.(type) {
+	case Reader, Reader:
+	}
+}
+
+func uses(rw ReadWriter) {
+	_ = rw.Read()
+	rw.Write(1)
+	rw.Close()
+	m := rw.Read
+	_ = m()
+	_ = Reader.Read
+	_ = ReadWriter.Write
+	_ = (*Reader).Read
+}
+
+type Loop interface{ Loop }
+type A interface{ B }
+type B interface{ A }
+type Twice interface {
+	Read() int
+	Reader
+	Read() string
+}
+type NotAnInterface interface{ int }
+type WithStruct interface{ File }

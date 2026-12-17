@@ -133,5 +133,7 @@ routes
 slicelits
 implicits
 captures
+initorder
+00030:0014	arr[i]	result
 ---
 exit 0

@@ -143,6 +143,7 @@ captures
 00019:0031	
 00027:0027	
 00039:0030	
+initorder
 ---
 testdata/reduced/errors-53.6-fail-lent.vare:10:27: undefined: fs
 testdata/reduced/errors-53.6-fail-lent.vare:12:10: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())

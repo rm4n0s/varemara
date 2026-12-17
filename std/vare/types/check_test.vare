@@ -239,6 +239,15 @@ func writeRecorded(out *strings.Builder, set *scanner.Set, info *Info) {
 		out.WriteString(l)
 		out.WriteString("\n")
 	}
+	// The order in which the variables start is a result of the check: not sorted.
+	out.WriteString("initorder\n")
+	for _, in := range info.InitOrder {
+		var names []string
+		for _, v := range in.Lhs {
+			names = appendTo(names, context.temp, v.Name())
+		}
+		out.WriteString(fmt.Sprintf("%s\t%s\t%s\n", at(in.Rhs.Pos()), ExprString(in.Rhs, context.temp), strings.Join(names, " ", context.temp)))
+	}
 }
 
 // messages writes the diagnostics as the compiler prints them.
@@ -2110,6 +2119,12 @@ func checkWork(t *testing.T) {
 		{"testdata/reduced/errors-7.3-fail.vare", -1, 10},
 		{"testdata/reduced/errors-10.1-grow.vare", -1, 10},
 		{"testdata/reduced/errors-5.2-defer.vare", -1, 5},
+		// Methods, interfaces, directives and the package unsafe (step 42.7 part A).
+		{"testdata/decls/methods-values.vare", 0, 0},
+		{"testdata/decls/methods-bad.vare", -1, 10},
+		{"testdata/decls/interfaces-methods.vare", -1, 10},
+		{"testdata/decls/directives-more.vare", -1, 8},
+		{"testdata/decls/unsafe-more.vare", -1, 8},
 	} {
 		src, err := os.ReadFile(p.name)
 		if err != nil {

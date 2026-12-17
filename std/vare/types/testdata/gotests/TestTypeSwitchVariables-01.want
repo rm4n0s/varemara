@@ -1,0 +1,72 @@
+package p 3 names
+Rect	type Rect	p.Rect = struct{}
+Shape	type Shape	p.Shape = interface{Area() int}
+f	function f	func(s p.Shape)
+recorded: 11 defs, 14 uses, 25 types, 14 scopes, 0 initializers
+types
+00003:0012	interface{Area() int}	type	interface{Area() int}
+00003:0027	func() int	type	func() int
+00003:0030	int	type	int
+00005:0011	struct{}	type	struct{}
+00007:0007	*Rect	type	*p.Rect
+00007:0008	Rect	type	p.Rect
+00007:0021	int	type	int
+00007:0034	0	const 0	int
+00009:0010	Shape	type	p.Shape
+00010:0014	s	var	p.Shape
+00011:0007	*Rect	type	*p.Rect
+00011:0008	Rect	type	p.Rect
+00012:0007	v	var	*p.Rect
+00013:0007	Shape	type	p.Shape
+00014:0007	nil	nil	untyped nil
+00015:0007	interface{Area() int; Name() string}	type	interface{Area() int; Name() string}
+00016:0007	func() int	type	func() int
+00016:0010	int	type	int
+00017:0007	func() string	type	func() string
+00017:0010	string	type	string
+00018:0005	*Rect	type	*p.Rect
+00018:0006	Rect	type	p.Rect
+00021:0009	s	var	p.Shape
+00022:0007	*Rect	type	*p.Rect
+00022:0008	Rect	type	p.Rect
+defs
+00001:0009	p	-
+00003:0006	Shape	type Shape	p.Shape
+00003:0023	Area	function Area	func() int
+00005:0006	Rect	type Rect	p.Rect
+00007:0014	Area	function Area	func() int
+00009:0006	f	function f	func(s p.Shape)
+00009:0008	s	variable s	p.Shape
+00010:0009	v	-
+00012:0003	_	-
+00016:0003	Area	function Area	func() int
+00017:0003	Name	function Name	func() string
+uses
+00003:0030	int	type int	-
+00007:0008	Rect	type Rect	00005:0006
+00007:0021	int	type int	-
+00009:0010	Shape	type Shape	00003:0006
+00010:0014	s	variable s	00009:0008
+00011:0008	Rect	type Rect	00005:0006
+00012:0007	v	variable v	00010:0009
+00013:0007	Shape	type Shape	00003:0006
+00014:0007	nil	nil	-
+00016:0010	int	type int	-
+00017:0010	string	type string	-
+00018:0006	Rect	type Rect	00005:0006
+00021:0009	s	variable s	00009:0008
+00022:0008	Rect	type Rect	00005:0006
+selections
+routes
+slicelits
+implicits
+00011:0002	v	*p.Rect
+00013:0002	v	p.Shape
+00014:0002	v	p.Shape
+00015:0002	v	p.Shape
+00019:0002	v	p.Shape
+captures
+initorder
+---
+testdata/gotests/TestTypeSwitchVariables-01.vare:18:5: duplicate case *Rect in type switch (previous case at testdata/gotests/TestTypeSwitchVariables-01.vare:11:7)
+exit 1

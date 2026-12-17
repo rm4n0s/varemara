@@ -21,6 +21,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/gotests/TestClearOf-03.vare:4:27: invalid argument: cannot clear a (variable of type *[4]int): argument must be a map, a slice or a dynamic array
 exit 1

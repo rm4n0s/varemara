@@ -44,6 +44,8 @@ routes
 slicelits
 implicits
 captures
+initorder
+00012:0009	2.7	e
 ---
 testdata/reduced/errors-12.1-include.vare:12:5: the //vare:extern variable e has a value: the C header gives it
 testdata/reduced/errors-12.1-include.vare:15:5: //vare:extern takes one name, the name of the constant in C; found 2

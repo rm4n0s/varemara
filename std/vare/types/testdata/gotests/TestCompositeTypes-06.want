@@ -136,5 +136,7 @@ routes
 slicelits
 implicits
 captures
+initorder
+00030:0014	arr == [3]int{…}	result
 ---
 exit 0

@@ -1,0 +1,93 @@
+// Methods (step 42.7): the receivers, the calls, the method values and expressions, and
+// what an embedded type gives.
+package p
+
+type Counter struct{ n int }
+
+func (c *Counter) Inc()      { c.n++ }
+func (c Counter) Get() int   { return c.n }
+func (c Counter) twice() int { return c.n * 2 }
+
+type Celsius float64
+
+func (t Celsius) Fahrenheit() float64 { return float64(t)*9/5 + 32 }
+
+type Names []string
+
+func (n Names) Len() int { return len(n) }
+
+type Op func(int, int) int
+
+func (o Op) Apply(a, b int) int { return o(a, b) }
+
+type Named struct {
+	Counter
+	name string
+}
+
+type Deep struct {
+	*Named
+	tag string
+}
+
+func (d Deep) Get() int { return d.Counter.Get() + 1 }
+
+// A method above its type, and in the order of the source.
+func (b *Box) Put(v int) { b.v = v }
+
+type Box struct{ v int }
+
+func (b Box) Value() int { return b.v }
+
+func calls() {
+	var c Counter
+	c.Inc()
+	p := &c
+	p.Inc()
+	_ = c.Get() + p.Get() + c.twice()
+	f := c.Get
+	g := (*Counter).Inc
+	h := Counter.Get
+	i := (*Counter).Get
+	g(p)
+	_ = f() + h(c) + i(p)
+
+	t := Celsius(36.6)
+	_ = t.Fahrenheit()
+	var n Names
+	_ = n.Len()
+	_ = Names.Len(n)
+	add := Op(func(a, b int) int { return a + b })
+	_ = add.Apply(1, 2)
+
+	var nm Named
+	nm.Inc()
+	_ = nm.Get()
+	d := Deep{Named: &nm}
+	d.Inc()
+	_ = d.Get() + d.Named.Get() + d.Counter.Get()
+	var b Box
+	b.Put(1)
+	_ = b.Value()
+	_ = Box.Value
+	_ = (*Box).Put
+}
+
+type Shape interface{ Area() int }
+
+type Square struct{ side int }
+
+func (s Square) Area() int { return s.side * s.side }
+
+func asShape() Shape {
+	var s Shape = Square{3}
+	_ = s.Area()
+	m := s.Area
+	_ = m()
+	return s
+}
+
+func order() int {
+	var v = Box{}.Value()
+	return v
+}

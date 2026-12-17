@@ -135,5 +135,7 @@ routes
 slicelits
 implicits
 captures
+initorder
+00030:0014	sl[:i:i]	result
 ---
 exit 0

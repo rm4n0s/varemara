@@ -231,6 +231,10 @@ routes
 slicelits
 implicits
 captures
+initorder
+00032:0015	try one()	atStart
+00035:0022	one()	fine startErr
+00036:0012	one()	lost
 ---
 testdata/reduced/errors-7.2-cant.vare:23:26: missing return
 testdata/reduced/errors-7.2-cant.vare:28:7: try in a function without cant: the error of one has nowhere to go (SPEC §9.1)

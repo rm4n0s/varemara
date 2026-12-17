@@ -1,0 +1,40 @@
+package p
+
+type Leaf struct{}
+
+func (*Leaf) Set()    {}
+func (Leaf) Get() int { return 0 }
+
+type Mid struct{ Leaf }
+
+type Top struct {
+	pad int
+	*Mid
+}
+
+type I interface {
+	Get() int
+	Set()
+}
+
+type Holder struct{ I }
+
+type A struct{}
+
+func (A) Get() int { return 1 }
+
+type B struct{}
+
+func (B) Get() int { return 2 }
+
+type Both struct {
+	A
+	B
+}
+
+type Fld struct{ Get int }
+
+type Mixed struct {
+	A
+	Fld
+}

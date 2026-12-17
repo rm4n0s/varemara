@@ -55,6 +55,7 @@ slicelits
 00013:0021	[]string{…}	[1]string
 implicits
 captures
+initorder
 ---
 testdata/reduced/errors-40.4-explicit-type-argument.vare:11:10: undefined: same
 testdata/reduced/errors-40.4-explicit-type-argument.vare:12:10: undefined: first

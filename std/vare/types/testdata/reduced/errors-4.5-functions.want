@@ -467,6 +467,7 @@ captures
 00130:0011	base
 00131:0010	base n
 00139:0007	count
+initorder
 ---
 testdata/reduced/errors-4.5-functions.vare:27:20: cannot use double (value of type func(n int) int) as func(int) value in variable declaration
 testdata/reduced/errors-4.5-functions.vare:28:27: cannot use f (variable of type func(int) int) as func(string) int value in variable declaration

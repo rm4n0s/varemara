@@ -166,6 +166,16 @@ routes
 slicelits
 implicits
 captures
+initorder
+00010:0016	load	r1
+00011:0016	plain	r2
+00012:0016	load.NoFile	r3
+00013:0016	save->load	r4
+00014:0016	nothing	r5
+00015:0016	5	r6
+00016:0016	load.Missing	r7
+00017:0016	grower.Done	r8
+00018:0016	plain.Tag	r9
 ---
 testdata/decls/routes-steps.vare:5:26: tag Bad is declared and never used
 testdata/decls/routes-steps.vare:14:16: undefined: nothing

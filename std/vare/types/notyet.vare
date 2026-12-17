@@ -21,39 +21,7 @@ func notPorted(what string) {
 	panic(cat("not ported yet: ", what))
 }
 
-// addMethod gives the method obj, declared by fdecl with the signature sig, to
-// the type of its receiver (method.go, step 42.7).
-func (check *Checker) addMethod(obj *Func, fdecl *ast.FuncDecl, sig *Signature) {
-	notPorted("Checker.addMethod (method.go, step 42.7)")
-}
-
-// receiver checks the receiver of a method (method.go, step 42.7).
-func (check *Checker) receiver(scope *Scope, recv *ast.FieldList) *Var {
-	notPorted("Checker.receiver (method.go, step 42.7)")
-	return nil
-}
-
 // fateType and the like are in context.vare; the tags are in tag.vare.
-
-// cpuDecl checks //vare:cpu above a function (directive.go, step 42.7).
-func (check *Checker) cpuDecl(fdecl *ast.FuncDecl, dir *ast.Directive) {
-	notPorted("Checker.cpuDecl (directive.go, step 42.7)")
-}
-
-// externDecl checks //vare:extern above a function (directive.go, step 42.7).
-func (check *Checker) externDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature, dir *ast.Directive) {
-	notPorted("Checker.externDecl (directive.go, step 42.7)")
-}
-
-// exportDecl checks //vare:export above a function (directive.go, step 42.7).
-func (check *Checker) exportDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature, dir *ast.Directive) {
-	notPorted("Checker.exportDecl (directive.go, step 42.7)")
-}
-
-// callerDecl checks //vare:caller above a function (directive.go, step 42.7).
-func (check *Checker) callerDecl(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) {
-	notPorted("Checker.callerDecl (directive.go, step 42.7)")
-}
 
 // genericDecl checks the declaration of a generic function (typeparam.go, step
 // 42.7).
@@ -62,13 +30,22 @@ func (check *Checker) genericDecl(obj *Func, d *declInfo) {
 }
 
 // genericReceiver looks at the receiver of a method declaration for a generic
-// type (generictype.go, step 42.7). This one answers no for a function, which
-// has none, and panics for a method.
+// type (generictype.go, step 42.7). No generic type exists before that step
+// (genericTypeDecl panics), so a receiver without type arguments, (c *T) or
+// (c pkg.T), is of a type that is no generic one, which is what the real one
+// says; one with them, (c *T[A]), panics.
 func (check *Checker) genericReceiver(obj *Func, d *declInfo) bool {
-	if d.fdecl.Recv == nil {
+	fdecl := d.fdecl
+	if fdecl.Recv == nil || len(fdecl.Recv.List) != 1 || fdecl.Recv.List[0].Type == nil {
 		return false
 	}
-	notPorted("Checker.genericReceiver (generictype.go, step 42.7): a method")
+	base := unparenExpr(fdecl.Recv.List[0].Type)
+	if star, ok := base.(*ast.StarExpr); ok {
+		base = unparenExpr(star.X)
+	}
+	if _, ok := base.(*ast.IndexExpr); ok {
+		notPorted("Checker.genericReceiver (generictype.go, step 42.7): a method of a generic type")
+	}
 	return false
 }
 
@@ -117,40 +94,10 @@ func (check *Checker) instanceNote() string {
 	return ""
 }
 
-// interfaceMethods works out the methods of an interface that embeds others
-// (interface.go, step 42.7).
-func (check *Checker) interfaceMethods(ityp *Interface, pos scanner.Pos) {
-	notPorted("Checker.interfaceMethods (interface.go, step 42.7)")
-}
-
 // union checks a list of types, T | ~U (typeset.go, step 42.7).
 func (check *Checker) union(e ast.Expr) []*term {
 	notPorted("Checker.union (typeset.go, step 42.7)")
 	return nil
-}
-
-// importDecl declares the name by which a file calls a package that it
-// imports (import.go, step 42.7).
-func (check *Checker) importDecl(fileScope *Scope, s *ast.ImportSpec) {
-	notPorted("Checker.importDecl (import.go, step 42.7)")
-}
-
-// importConflicts reports the imports whose names clash (import.go, step 42.7).
-// No import reaches the checker before importDecl is ported, so there is none to
-// look at.
-func (check *Checker) importConflicts() {
-	if len(check.imports) != 0 {
-		notPorted("Checker.importConflicts (import.go, step 42.7)")
-	}
-}
-
-// unusedImports reports the imports that no name uses (import.go, step 42.7).
-// No import reaches the checker before importDecl is ported, so there is none to
-// look at.
-func (check *Checker) unusedImports() {
-	if len(check.imports) != 0 {
-		notPorted("Checker.unusedImports (import.go, step 42.7)")
-	}
 }
 
 // declareVectors puts the vector types and functions into the scope of the
@@ -161,11 +108,6 @@ func declareVectors(pkg *Package) {
 
 // ----------------------------------------------------------------------------
 // Functions of step 42.6 that other files of step 42.6 call, and of step 42.7.
-
-// Checker.funcAddr (directive.go, step 42.7).
-func (check *Checker) funcAddr(x *operand, e *ast.CallExpr) {
-	notPorted("Checker.funcAddr (directive.go, step 42.7)")
-}
 
 // Checker.vectorUnary (vector.go, step 42.7).
 func (check *Checker) vectorUnary(x *operand, op token.Kind) {
@@ -183,27 +125,14 @@ func (check *Checker) vectorCall(x *operand, e *ast.CallExpr, f *VectorFunc) exp
 	return statement
 }
 
-// implements reports whether the type v has the methods of the interface t, and
-// says why not (interface.go, step 42.7). This one does the work for an interface
-// that has no method and no list of types, which every type implements, and panics
-// for any other.
-func (check *Checker) implements(v Type, t Type) (bool, string) {
-	ti, _ := t.Underlying().(*Interface)
-	if ti == nil {
-		return false, ""
-	}
-	if ti.Empty() {
-		return true, ""
-	}
-	notPorted("Checker.implements (interface.go, step 42.7): an interface with methods")
-	return true, ""
-}
-
 // useMethods notes that a value of the type t goes into an interface at pos, which
 // makes the methods of an instance of a generic type used (generictype.go, step
 // 42.7). No instance of a generic type exists before that step (genericTypeDecl
 // panics), so this one has nothing to do.
 func (check *Checker) useMethods(t Type, pos scanner.Pos) {}
+
+// useMethod is the same for the one method m (generictype.go, step 42.7).
+func (check *Checker) useMethod(m *Func, pos scanner.Pos) {}
 
 // Checker.genericCall (infer.go, step 42.7).
 func (check *Checker) genericCall(x *operand, e *ast.CallExpr, fn *Func, name ast.Expr, written []ast.Expr) exprKind {
@@ -233,28 +162,9 @@ func (check *Checker) vectorLit(e *ast.CompositeLit, base Type, v *Vector) {
 	notPorted("Checker.vectorLit (vector.go, step 42.7)")
 }
 
-// Checker.qualified (import.go, step 42.7).
-func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
-	notPorted("Checker.qualified (import.go, step 42.7)")
-}
-
-// Checker.methodSelector (method.go, step 42.7).
-func (check *Checker) methodSelector(x *operand, e *ast.SelectorExpr, hit memberHit) {
-	notPorted("Checker.methodSelector (method.go, step 42.7)")
-}
-
 // Checker.vectorSelector (vector.go, step 42.7).
 func (check *Checker) vectorSelector(x *operand, e *ast.SelectorExpr, t Type) {
 	notPorted("Checker.vectorSelector (vector.go, step 42.7)")
-}
-
-// resolveMethods makes the signatures of the methods of the package (method.go, step
-// 42.7). A package that has no method has nothing for it to do, and this one does that;
-// a package that has one stops with the panic.
-func (check *Checker) resolveMethods() {
-	if len(check.methodList) != 0 {
-		notPorted("Checker.resolveMethods (method.go, step 42.7): a method")
-	}
 }
 
 // vectorMethod returns the method of the vector or mask type t with the name given,

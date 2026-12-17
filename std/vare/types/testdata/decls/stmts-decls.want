@@ -376,6 +376,7 @@ routes
 slicelits
 implicits
 captures
+initorder
 ---
 testdata/decls/stmts-decls.vare:9:11: missing init expr for b
 testdata/decls/stmts-decls.vare:13:19: undefined: undefinedT

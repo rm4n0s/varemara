@@ -163,5 +163,16 @@ routes
 slicelits
 implicits
 captures
+initorder
+00020:0009	fn(1)	ok
+00021:0009	two()	a b
+00022:0009	add(one(), 2)	c
+00023:0009	warm(1.5)	d
+00024:0009	more("x")	e
+00025:0009	more("x", 1, 2, 3)	g
+00026:0009	more("x", ints...)	h
+00027:0009	two()	j k
+00028:0009	len(ints) + add(i, i)	l
+00029:0009	two()	_ _
 ---
 exit 0

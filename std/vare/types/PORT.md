@@ -23,7 +23,7 @@ The checker of Varemara: the names of a program and the types of its expressions
 | `constraint.go` | 97 | `constraint.vare` | partly: `needsComparable` is done; the methods of the Checker are 42.7 |
 | `context.go` | 120 | `context.vare` | part B (done) |
 | `decl.go` | 694 | `decl.vare` | part B (done) |
-| `directive.go` | 278 | `directive.vare` | partly (part B): `directive`, `notExported`, `isCValue`, `isCName`, `packageDirectives`; the rest is 42.7 |
+| `directive.go` | 278 | `directive.vare` | 42.7 part A (done: `directive`, `notExported`, `isCValue`, `isCName`, `packageDirectives` in 42.5 part B; `cpuDecl`, `externDecl`, `exportDecl`, `callerDecl`, `funcAddr` and `CPUFeatures` in 42.7) |
 | `doc.go` | 3 | `doc.vare` | done |
 | `dynamic.go` | 200 | `dynamic.vare` | 42.6 part A (done) |
 | `embed.go` | 140 | `embed.vare` | 42.6 part A (done; the rest of the file, with `embeddedField` and `promotedName`, was 42.7's in the table of part B) |
@@ -36,20 +36,20 @@ The checker of Varemara: the names of a program and the types of its expressions
 | `generictype.go` | 588 | `generictype.vare` | 42.7 |
 | `grow.go` | 63 | `grow.vare` | 42.6 (done: `DestinyPath` and `fateType` in 42.5 part B, `growStmt` in part B) |
 | `ifacetag.go` | 52 | `ifacetag.vare` | part B (done: all of it; it was 42.7's in the table of part A, 52 lines that the check of a declaration calls) |
-| `import.go` | 217 | `import.vare` | partly (42.6 part A): `hidden`; the rest is 42.7 |
+| `import.go` | 217 | `import.vare` | 42.7 part A (done: `hidden` in 42.6 part A; `Config`, `importUse`, `importDecl`, `importConflicts`, `unusedImports`, `qualified` in 42.7) |
 | `index.go` | 273 | `index.vare` | 42.6 part A (done) |
 | `infer.go` | 521 | `infer.vare` | partly (42.6 part A): `genericCallee`; the rest is 42.7 |
 | `initorder.go` | 211 | `initorder.vare` | part B (done) |
 | `instantiate.go` | 284 | `instantiate.vare` | partly (part B): `instanceIdent`; the rest is 42.7 |
-| `interface.go` | 218 | `interface.vare` | partly (42.6 part B): `methodSet`, `wrongMethod`, `signatureString`, `returnedInterface`, `pointerShaped`; the rest (`implements`, `interfaceMethods`, `NumMethods`...) is 42.7 |
+| `interface.go` | 218 | `interface.vare` | 42.7 part A (done: `methodSet`, `wrongMethod`, `signatureString`, `returnedInterface`, `pointerShaped` in 42.6 part B; `implements`, `interfaceMethods`, `NumMethods`, `MethodIndex`, `Implements`, `missingMethod` in 42.7) |
 | `lit.go` | 270 | `lit.vare` | 42.6 part A (done) |
 | `map.go` | 145 | `map.vare` | 42.6 part A (done) |
-| `method.go` | 216 | `method.vare` | 42.7 |
+| `method.go` | 216 | `method.vare` | 42.7 part A (done) |
 | `methodset.go` | 271 | `methodset.vare` | 42.6 part A (done; it was 42.7's: the search of a field needs it) |
 | `object.go` | 303 | `object.vare` | done |
 | `operand.go` | 135 | `operand.vare` | part B (done) |
 | `place.go` | 53 | `place.vare` | 42.6 part A (done; its `resumeStmt` calls `stmtList` of part B) |
-| `reflect.go` | 154 | `reflect.vare` | 42.7 |
+| `reflect.go` | 154 | `reflect.vare` | 42.7 part A (done) |
 | `return.go` | 141 | `return.vare` | 42.6 (done: `unparenExpr` in 42.5 part B, the rest in part B) |
 | `route.go` | 627 | `route.vare` | 42.6 part A (done) |
 | `scope.go` | 125 | `scope.vare` | done |
@@ -79,7 +79,6 @@ Totals in lines of Go (without the tests): step 42.5 part A 2407 and part B 2851
 | `Vector`, `Mask`, `VectorFunc`, `SimdPath` | `vector.go` | 42.7 |
 | `Generic`, `generic`, `Instance`, `instCtx`, `instDiag`, `Func.IsGeneric` | `typeparam.go` | 42.7 |
 | `GenericType`, `genericType`, `genericMethod`, `TypeInstance`, `TypeName.IsGeneric` | `generictype.go` | 42.7 |
-| `Config`, `importUse` | `import.go` | 42.7 |
 
 (`lentKind`, `SourceRoute`, `invalidArg` and `memberHit` went to their own files with part A of step 42.6.)
 
@@ -87,20 +86,13 @@ Totals in lines of Go (without the tests): step 42.5 part A 2407 and part B 2851
 
 | Function | Go's file | Step | Panics when |
 |---|---|---|---|
-| `addMethod`, `receiver` | `method.go` | 42.7 | always: a method |
-| `resolveMethods` | `method.go` | 42.7 | a package that has a method; for a package without one it does what the real one does (nothing) |
-| `implements` | `interface.go` | 42.7 | the interface has a method or a list of types; for an empty interface it says yes, as the real one does (QUESTIONS 656: so a type assertion or a type switch on an interface with a method stops here) |
-| `useMethods` | `generictype.go` | 42.7 | never: it notes the instance of a generic type, and no instance exists before 42.7 (so it does nothing) |
+| `useMethods`, `useMethod` | `generictype.go` | 42.7 | never: they note the instance of a generic type, and no instance exists before part B (so they do nothing) |
 | `genericDecl` | `typeparam.go` | 42.7 | always: a function with type parameters |
-| `genericReceiver` | `generictype.go` | 42.7 | for a method; answers no for a function |
+| `genericReceiver` | `generictype.go` | 42.7 | for a method of a type with type arguments, `(s *Stack[T])`; answers no for a function and for a receiver without them (no generic type exists yet, so the answer is the real one) |
 | `genericTypeDecl`, `instanceType`, `typeArgs`, `typeInstance` | `generictype.go` | 42.7 | always: a generic type, `T[int]` as a type, the type arguments of a call |
+| `union` | `typeset.go` | 42.7 | always: a list of types, `T | ~U` |
 | `genericCall`, `instantiate` | `infer.go`, `instantiate.go` | 42.7 | always: the call of a generic function, `f[int]` |
 | `instanceNote` | `instantiate.go` | 42.7 | always, and unreachable: `check.inst` is nil until 42.7 |
-| `interfaceMethods`, `union` | `interface.go`, `typeset.go` | 42.7 | always: an interface that embeds another, and a list of types |
-| `importDecl`, `qualified` | `import.go` | 42.7 | always: an import, `pkg.Name` |
-| `importConflicts`, `unusedImports` | `import.go` | 42.7 | never, while no import gets by `importDecl` |
-| `methodSelector` | `method.go` | 42.7 | always: `x.m` that names a method |
-| `cpuDecl`, `externDecl`, `exportDecl`, `callerDecl`, `funcAddr` | `directive.go` | 42.7 | always: a function with that directive, `unsafe.FuncAddr` |
 | `declareVectors`, `vectorUnary`, `vectorBinary`, `vectorCall`, `vectorLit`, `vectorSelector`, `vectorMethod` | `vector.go` | 42.7 | always: the package `simd` and every use of a vector or a mask |
 
 `Package.NoStep` is set by `packageDirectives`, and `Func.Tags`, `Func.Outcomes`, `Var.Lent` and the like are fields that part B fills in.
@@ -235,14 +227,29 @@ Part B of step 42.6:
 | `Interface.methodSet()` sorts the list of `allMethods` | the same; `allMethods` makes its list in the allocator of the context | |
 | the test files: `mustCheck`, `lineOf(t, src, node)` | `mustCheckOne` and `(c checked) lineOf(node)` in `stmt_test.vare` | `mustCheck` of `gotests_test.vare` has the other meaning (a list of sources and a package) |
 
-New, unexported (not in Go): `memory.vare` (`sliceHeader`, `grown`, `appendTo`, `appendAll`, `joined`, `ptr`, `cat`, `one`), `notyet.vare` (the functions that panic, `notPorted`), `later.vare` (above), `sizes.free` (it does nothing: the list is memory of `context.temp`).
+New, unexported (not in Go): `cpu.vare` (the set of features of processors that `//vare:cpu` names, `parseCPU` and `knownCPU`: the part of `internal/cpu` that a type check needs; the features of the processor that runs the compiler are for the lowering), `memory.vare` (`sliceHeader`, `grown`, `appendTo`, `appendAll`, `joined`, `ptr`, `cat`, `one`), `notyet.vare` (the functions that panic, `notPorted`), `later.vare` (above), `sizes.free` (it does nothing: the list is memory of `context.temp`).
+
+Part A of step 42.7:
+
+| Go | Here | Why |
+|---|---|---|
+| `check.later(func() {...})` of `addMethod` (a pointer or an interface has no methods; a field and a method with one name) | the `delayedCheck` type `receiverCheck`, made with `ptr(context.allocator, ...)` | a closure is valid while its function runs (QUESTIONS 643); the literal `&receiverCheck{...}` would be a variable of `addMethod` (QUESTIONS 652: found by the address sanitizer on the first program with a method) |
+| `&Selection{...}` of `methodSelector` | `ptr(context.allocator, Selection{...})` | `Info` keeps it |
+| `var stdOnly = map[string]bool{...}`, `var errorParts = map[string]bool{...}` of `import.go` | `isStdOnly(name)` and `isErrorPart(name)`, each a `switch` | a package of the library builds no table when a program starts |
+| `"missing method " + m.name`, `"ambiguous selector " + ...` and the like in `interface.go` and `method.go` | `cat(...)` | `+` of strings is not in the language |
+| `NewTuple(vars...)`, `return &out` in `WithReceiver` and `WithoutReceiver` | `NewTuple(context.allocator, vars...)`, `ptr(context.allocator, out)` | |
+| `internal/cpu`: `Features`, `Parse`, `Known`, `All`, `Has` | `cpu.vare`: `CPUSet`, `parseCPU`, `knownCPU`, `All`, `Has` (QUESTIONS 660); the table is a `switch`; `Host`, `On`, `String`, `Names` are not ported | the checker needs the names and what a feature implies, not the processor |
+| `CPUFeatures(d)` returns `cpu.Features` | returns `CPUSet` | |
+| the type of `Config.Imports`, `importUse` | the same, in `import.vare` (they were in `later.vare`) | |
+| `genericReceiver` of `generictype.go` | in `notyet.vare`: answers no for a receiver without type arguments, panics for one with (QUESTIONS 661) | part B |
+| the test files: `checkSource(t, src)`, `res.Info`, `ast.Inspect` | `checkFiles`/`mustCheckOne` of the tests of parts A and B and `ast.Inspect` of `vare/ast`, in `method_test.vare` | |
 
 ## Left out
 
 | What | Why |
 |---|---|
 | The tests of `internal/types` of `decl_test.go`, `const_test.go`, `complex_test.go`, `context_test.go`, `sizes_test.go`, `print_test.go`, `types_test.go` and the others that check a program, as tests of Go: each program that `checkSource` is given and that the checker can check is a golden program (`testdata/exprs`, `testdata/decls`, `testdata/gotests`; QUESTIONS 654 and 657), and what the test asserts about it is compared only in the six tests of `stmt_test.vare` and in the ones of part A (`TestExpressions`, `TestOperandTypes`): the diagnostics, the names of the package with their types and how many things were recorded are what the golden file compares for the others | the assertions of a Go test on `Info` (the type of every expression, the selections, the scopes) are not all ported; the golden programs compare the diagnostics and the totals of what is recorded, and the mutation runs show what that leaves untested |
-| The tests of `internal/types` whose program has a method, an import, a generic, an interface with methods or a vector (`TestTypeAssertions`, `TestTypeSwitchVariables`, `TestMethodsAsValues`, `TestInfer*`, `TestMethodSets`, `TestEmbeddedFieldDiagnostics`, `TestPromotedMethodDiagnostics`, `TestInterfaceEmbedding`, `TestStringExpressions` with `unsafe`, `TestAllocWithoutRuntime` and the like: 234 of the 1,207 programs that `checkSource` is given) | they stop with `not ported yet` until step 42.7, which takes them with the same patch of `checkSource` (QUESTIONS 657) |
+| The tests of `internal/types` whose program has a generic or a vector (`TestInfer*`, `TestInstances`, `TestTypeInstances`, `TestVectorTypes`, `TestSimdScope` and the like): 128 of the 1,207 programs that `checkSource` is given, and the 4 that import a package of the library (`fmt`, `destiny`, `cancel`, `runtime`) | they stop with `not ported yet` until part B of step 42.7 (generics, vectors) or need the loader of part C. Part A took the 105 that have a method, `unsafe` or an interface with methods: `testdata/gotests` has 266 programs now (QUESTIONS 657) |
 | `TestPackageClause` | its program has `var a = 1`; the test `TestPackageNames` has the same cases with declarations of types |
 | In the tests that are ported (`gotests_test.vare`): the cases with an array length (`[4]byte`, `[2 * N]int`, `[N][2]bool`, `[4]int` and the like), with a default value (`Split(s string, sep string = ",")`) and with an embedded interface (`interface{ Closer; Flush() }`): 5 of the 42 of `TestTypeString`, 7 of the 62 of `TestIdentical`, 1 of the 13 of `TestIdentityKey` | an array length is a constant expression, a default value an expression, and an embedded interface needs `interfaceMethods` (step 42.7) |
 | The programs of `testdata/errors` that have an import, a method, a generic, an interface with methods, a vector, or print what only the routes or the package `runtime` of the compiler can say (`route: ...`, `needs the package runtime`) | `testdata/files.txt` lists the 30 that the checker can check as they are, `testdata/reduced` has 59 cut to the declarations that it can check, and step 42.8 checks every one |
@@ -274,6 +281,8 @@ Part A of step 42.6: `binary`, `comparison`, `shift`, `matchTypes`, `implicitTyp
 
 Part B of step 42.6: `stmtList`, `stmt`, `switchStmt`, `caseValues`, `typeSwitchStmt`, `caseTypes`, `isTerminatingList`, `hasBreakList`, `usage` and `collectUnused` (the statements of a body, one at a time, and the variables of a scope: a pointer or a lookup in a table at each), `branchStmt`, `labeledStmt` (the labels of a function: a few names), `returnStmt`, `failStmt`, `growStmt`, `metaPairs` (the pairs of metadata of one statement), `funcLit`, `returnedClosures` and `returnedInterface` (one literal or one value). A body is a walk over a tree; the lists that it walks are the statements of a block and the cases of a switch, and each element has its own check and its own message. None has a version; `docs/SIMD.md` has the paragraph.
 
+Part A of step 42.7: `addMethod`, `receiver`, `resolveMethods`, `methodSelector` (the methods of a package and one selector), `implements`, `missingMethod`, `interfaceMethods`, `Implements`, `LookupMethod` (the methods of an interface or of a type: a name against a name), `importDecl`, `importConflicts`, `unusedImports` and `qualified` (the imports of a package and one name of one), `cpuDecl`, `externDecl`, `exportDecl`, `callerDecl`, `funcAddr`, `parseCPU` and `knownCPU` (the words of one directive: at most a dozen names), `ExportedMethods`, `MethodSet` and `WithReceiver` (the methods of one type, sorted: the lists are a few elements). Methods, interfaces, imports and directives are lookups of a name in a list of a few elements, one declaration at a time. None has a version; `docs/SIMD.md` has the paragraph.
+
 ## Tests
 
 The Go package has no unit test of its leaves: its 30 test files check whole packages with `Check`. The ones that can run with the checker of part B (declarations of types only) are in `gotests_test.vare` with Go's names (`TestTypeString`, `TestNamedTypes`, `TestIdentical`, `TestIdentityKey`, `TestStructIdentity`, `TestNoStepDirective`; `Declared` is added to the names of those that part A's own tests have), the others come with the steps that port what they need (see "Left out").
@@ -285,6 +294,8 @@ Written for part B, in `check_test.vare` (33 tests): `TestDecls` (the 10 program
 Part A of step 42.6, in `expr_test.vare` (3 tests) and `check_test.vare` (`checkWork`, which the sweeps run, has the calls, maps, routes and `min` and `max` now): `TestExpressions` (the 92 constant expressions of `expr_test.go` with their types and values), `TestOperandTypes` (19 expressions with the type of their operands) and `TestExprTables` (the 14 programs of `testdata/exprs`, about 6,800 declarations, each against its golden file: the kind, the type and the value that the checker recorded, and the diagnostics). `TestDecls` has 38 programs now (28 are new in part A: indexes, slices, literals, calls, assignments, arrays, builtins, maps, pointers, structs, tags, selectors, allocation, routes and defaults). `internal/constant`'s `value_test.vare` has 19 imaginary literals more (the prefixes `0b` and `0o`, exponents `p` and `e`; QUESTIONS 651). The expected values of `testdata/exprs` were written by a throw-away Go test in `internal/types` (the checker of the compiler is the oracle), and those of `testdata/decls` by `go test ./internal/frontcompat -run TestTypesDecls -update-decls`.
 
 Part B of step 42.6, in `stmt_test.vare` (7 tests: `TestInitOrderThroughFunctions`, `TestInitCyclesThroughFunctions`, `TestLocalInfo`, `TestCaptures`, `TestRangeVariables`, `TestSelectionsAndSliceLits` of Go's tests, and `TestInfoFlags` for the first print of a float) and in the golden programs (QUESTIONS 657): `testdata/gotests` (161 programs of the Go tests that the checker of part A stopped at), `testdata/reduced` (59 programs of `testdata/errors` and `testdata/check` cut to what the checker checks), `testdata/errorfiles` (the golden files of the 30 programs of `files.txt`) and 7 new programs in `testdata/decls`: `stmts-assert`, `stmts-labels`, `stmts-returns`, `stmts-decls`, `stmts-fail`, `exprs-misc` and `routes-steps` (the statements and expressions that the mutation runs showed to be unchecked). **A golden file now has what the checker recorded entry by entry** and not only how many things: the type and the value of every expression, what every name declares and every use refers to, the selections, the routes, the hidden arrays of slice literals, the variables of the cases of type switches and what each function literal captures. The text is written by `writeRecorded` (`check_test.vare`, `tools/internal/dump`, `internal/frontcompat`) and `internal/types` writes the same bytes for every one of the 295 programs of `testdata/decls`, `gotests`, `reduced` and `errorfiles`: nothing that the checker records differs from the internal/types one, in any of them.
+
+Part A of step 42.7, in `method_test.vare` (9 tests, the Go tests of `method_test.go`, `interface_test.go`, `reflect_test.go` and `TestPortedSearchHasNotice` of `methodset_test.go`: `TestMethods`, `TestMethodInitOrder`, `TestImplements` (25 pairs of a value and an interface, with the cause that `missingMethod` gives), `TestExportedMethods` (15 types), `TestExportedMethodsHow`, `TestWithReceiver` (which also checks `WithoutReceiver`), `TestMethodSet` (9 types), `TestReflectStringUnexported` and `TestPortedSearchHasNotice`) and in the golden programs: 105 programs of the Go tests that stopped at a method, `unsafe` or an interface with methods (`testdata/gotests`), seven new programs in `testdata/decls` (`methods-values`, `methods-bad`, `methods-initorder`, `methods-invalid`, `interfaces-methods`, `directives-more`, `unsafe-more`) and 15 programs of `testdata/errors` more in `files.txt` (45). **The golden file has the order of initialization now** (the section `initorder`, written by the same three writers: the mutation run found that `check.addDeclDep(m)` of `methodExpr` could be deleted without a test noticing, since the file only said how many initializers there were); every golden file was written again. `TestCheckOutOfMemory` has five of the new programs of `decls` (22,228 requests; 15,695 before).
 
 ## Mutation runs of step 42.6
 
