@@ -209,6 +209,8 @@ type serverTester struct {
 	wrotePreface bool
 
 	fr  *Framer // the client's, reads what the server writes
+	// idleR is what fr reads from: the connection, with the idle time of readFrameIdle.
+	idleR idleReader
 	dec *hpack.Decoder
 
 	callsMu sync.Mutex
@@ -341,7 +343,8 @@ func startServerTesterConn(t *testing.T, handler func(w *responseWriter, r *Serv
 	st.th = th
 	st.sc, _ = st.scc.Recv()
 	st.cw = newAsyncWriter(st.cc)
-	st.fr = NewFramer(st.cw, st.cc)
+	st.idleR.c = st.cc
+	st.fr = NewFramer(st.cw, &st.idleR)
 	st.dec = hpack.NewDecoder(initialHeaderTableSize, nil)
 	return st
 }
@@ -739,11 +742,44 @@ func (st *serverTester) readFrame() Frame {
 	return fr
 }
 
-// readFrameIdle reads the next frame, like readFrame, but a frame that does not come
+// idleReader is what the framer of a tester reads from, so that the idle time of
+// readFrameIdle is the time that a frame may take to begin, never the time that it
+// may take to arrive. The server writes a frame in one Write, but a pipe has no
+// buffer: the Read that takes the 9 bytes of the header leaves the rest to the next
+// Read, which waits for the thread of the writer to offer it again. A deadline of
+// 5 ms that ran out between the two (the writer waiting for a processor, which a
+// loaded machine makes common) ended the read in the middle of a frame, and the next
+// ReadFrame took the rest of the payload for a header (a ConnectionError of the
+// priority frame in the full run of 2026-12-17). Go's tests wait for a quiet bubble of
+// synctest and have no such time.
+type idleReader struct {
+	c    net.Conn
+	idle time.Duration // for the first byte of the frame that is being read; 0 when none is
+}
+
+func (r *idleReader) Read(p []byte) (n int) cant {
+	if r.idle > 0 {
+		_ = r.c.SetReadDeadline(time.Now().Add(r.idle))
+	}
+	n, err := r.c.Read(p)
+	if n > 0 && r.idle > 0 {
+		// The frame has begun: the rest of it has the time of readFrame.
+		r.idle = 0
+		_ = r.c.SetReadDeadline(time.Now().Add(readTimeout))
+	}
+	if err != nil {
+		fail err
+	}
+	return n
+}
+
+// readFrameIdle reads the next frame, like readFrame, but a frame that does not begin
 // within idle is not an error: it gives nil (the stand-in of Go's tests for a quiet
-// bubble). A connection that has no data waiting stops cleanly at a frame boundary.
+// bubble). A frame that has begun is read whole, with the time of readFrame; a
+// connection that has no data waiting stops at a frame boundary.
 func (st *serverTester) readFrameIdle(idle time.Duration) Frame {
-	_ = st.cc.SetReadDeadline(time.Now().Add(idle))
+	st.idleR.idle = idle
+	defer func() { st.idleR.idle = 0 }()
 	fr, err := st.fr.ReadFrame()
 	if err != nil {
 		switch err.Tag.Name {

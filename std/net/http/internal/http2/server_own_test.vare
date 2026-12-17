@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"thread"
 	"time"
 )
 
@@ -996,5 +997,68 @@ func TestOwnRoutesOfBlankConn(t *testing.T) {
 	d.Length = 100
 	if err := sc.processFrame(d); err == nil || !err.HasRoute(serverConn.processFrame.StreamError) {
 		t.Errorf("processFrame: %v", err.Route())
+	}
+}
+
+// --- the idle read of the tester ---
+
+// TestReadFrameIdleKeepsAFrameWhole: the idle time of readFrameIdle is the time that a
+// frame may take to begin. A pipe has no buffer, so a frame that the writer offers in
+// two pieces (here with a pause of 400 ms, eight times the idle time, which is what a
+// writer that waits for a processor does, in less time) is read in two
+// Reads. With the deadline of the idle time on the second one the read ended in the
+// middle of the frame, readFrameIdle gave nil, and the next ReadFrame took the
+// payload for a header: the "ReadFrame: parsePriorityFrame.ConnectionError" of the
+// full run of 2026-12-17 in TestServer_Push_SuccessNoRace.
+func TestReadFrameIdleKeepsAFrameWhole(t *testing.T) {
+	st := new(serverTester)
+	st.t = t
+	cc, srv := net.Pipe()
+	st.cc = cc
+	st.idleR.c = cc
+	st.fr = NewFramer(io.Discard, &st.idleR)
+	defer func() {
+		st.fr.Free()
+		cc.Free()
+		srv.Free()
+		free(st)
+	}()
+
+	// Nothing comes: the read stops at the idle time, at a frame boundary.
+	start := time.Now()
+	if f := st.readFrameIdle(5 * time.Millisecond); f != nil {
+		t.Fatalf("a frame came from nothing: %v", f.Header().Type.String(context.temp))
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("the idle read took %v", d)
+	}
+
+	// A PING frame in two pieces: the header, a pause, the 8 bytes of the payload.
+	header := []byte{0, 0, 8, byte(FramePing), 0, 0, 0, 0, 0}
+	payload := []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	writer, err := thread.Start(func() cant {
+		_, _ = srv.Write(header)
+		time.Sleep(400 * time.Millisecond)
+		_, _ = srv.Write(payload)
+	})
+	if err != nil {
+		t.Fatalf("thread: %v", err.Route())
+	}
+	f := st.readFrameIdle(50 * time.Millisecond)
+	if f == nil {
+		// The thread of the writer began later than the idle time (the header
+		// was not taken): look again, with time for it. With the old reader the
+		// read has ended in the middle of the frame, and this is garbage.
+		f = st.readFrameIdle(5 * time.Second)
+	}
+	if err := writer.Join(); err != nil {
+		t.Error(err)
+	}
+	pf, ok := f.(*PingFrame)
+	if !ok {
+		t.Fatalf("got %v, want the PING frame", f)
+	}
+	if pf.Data != [8]byte{1, 2, 3, 4, 5, 6, 7, 8} {
+		t.Errorf("the payload is %v", pf.Data)
 	}
 }
