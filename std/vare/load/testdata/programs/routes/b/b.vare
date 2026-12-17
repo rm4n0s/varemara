@@ -1,0 +1,12 @@
+package b
+
+import "example.org/r/d"
+
+type Thing struct{ n int }
+
+func (t *Thing) Run() cant BadB { fail BadB("b") }
+
+func F() cant TagB {
+	try d.G()
+	fail TagB("b")
+}

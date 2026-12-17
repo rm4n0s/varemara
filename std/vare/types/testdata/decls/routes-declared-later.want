@@ -1,0 +1,106 @@
+package main 14 names
+Alias	type Alias	main.Later = struct{}
+Gen	type Gen	generic type Gen
+Later	type Later	main.Later = struct{}
+later	function later	func() cant Tag
+main	function main	func()
+r1	variable r1	route
+r2	variable r2	route
+r3	variable r3	route
+r4	variable r4	route
+r5	variable r5	route
+r6	variable r6	route
+r7	variable r7	route
+r8	variable r8	route
+r9	variable r9	route
+recorded: 21 defs, 16 uses, 21 types, 4 scopes, 9 initializers
+types
+00003:0008	route	type	route
+00003:0016	Later.Method	const "Later.Method"	route
+00004:0008	route	type	route
+00004:0016	main->Later.Method.Tag	const "main->Later.Method.Tag"	route
+00005:0008	route	type	route
+00005:0016	Alias.Method	const "Later.Method"	route
+00006:0008	route	type	route
+00006:0016	Gen.Method	const "Gen.Method"	route
+00007:0008	route	type	route
+00008:0008	route	type	route
+00009:0008	route	type	route
+00009:0016	Later	type	main.Later
+00010:0008	route	type	route
+00010:0016	later.Tag	const "later.Tag"	route
+00011:0008	route	type	route
+00011:0016	Later.Method.func1	const "Later.Method.func1"	route
+00015:0034	"t"	const "t"	string
+00017:0012	struct{}	type	struct{}
+00019:0007	Later	type	main.Later
+00019:0043	"t"	const "t"	string
+00021:0014	Later	type	main.Later
+defs
+00001:0009	main	-
+00003:0005	r1	variable r1	route
+00004:0005	r2	variable r2	route
+00005:0005	r3	variable r3	route
+00006:0005	r4	variable r4	route
+00007:0005	r5	variable r5	route
+00008:0005	r6	variable r6	route
+00009:0005	r7	variable r7	route
+00010:0005	r8	variable r8	route
+00011:0005	r9	variable r9	route
+00013:0006	main	function main	func()
+00015:0006	later	function later	func() cant Tag
+00015:0019	Tag	tag Tag	tag
+00017:0006	Later	type Later	main.Later
+00019:0014	Method	function Method	func() cant Tag
+00019:0028	Tag	tag Tag	tag
+00021:0006	Alias	type Alias	main.Later
+00023:0006	Gen	type Gen	generic type Gen
+00025:0017	Method	function Method	invalid type
+00025:0031	Tag	tag Tag	tag
+00025:0036	Other	tag Other	tag
+uses
+00003:0008	route	type route	-
+00004:0008	route	type route	-
+00005:0008	route	type route	-
+00006:0008	route	type route	-
+00007:0008	route	type route	-
+00007:0016	Gen	type Gen	00023:0006
+00008:0008	route	type route	-
+00008:0016	Later	type Later	00017:0006
+00009:0008	route	type route	-
+00009:0016	Later	type Later	00017:0006
+00010:0008	route	type route	-
+00011:0008	route	type route	-
+00015:0030	Tag	tag Tag	00015:0019
+00019:0007	Later	type Later	00017:0006
+00019:0039	Tag	tag Tag	00019:0028
+00021:0014	Later	type Later	00017:0006
+selections
+routes
+00003:0016	Later.Method	Later.Method
+00004:0016	main->Later.Method.Tag	main->Later.Method.Tag
+00005:0016	Alias.Method	Later.Method
+00006:0016	Gen.Method	Gen.Method
+00010:0016	later.Tag	later.Tag
+00011:0016	Later.Method.func1	Later.Method.func1
+slicelits
+implicits
+captures
+instances
+generics
+Gen	type
+initorder
+00003:0016	Later.Method	r1
+00004:0016	main->Later.Method.Tag	r2
+00005:0016	Alias.Method	r3
+00006:0016	Gen.Method	r4
+00007:0016	Gen.Method.Bad	r5
+00008:0016	Later.Method.Bad	r6
+00009:0016	Later.Nothing	r7
+00010:0016	later.Tag	r8
+00011:0016	Later.Method.func1	r9
+---
+testdata/decls/routes-declared-later.vare:7:27: Gen.Method has no tag Bad: its cant list has Tag, Other
+testdata/decls/routes-declared-later.vare:8:29: Later.Method has no tag Bad: its cant list has Tag
+testdata/decls/routes-declared-later.vare:9:22: Later.Nothing undefined (type Later has no method Nothing)
+exit 1

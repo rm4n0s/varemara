@@ -11,6 +11,6 @@ import "embed"
 //
 //go:embed vare.mod
 //go:embed fmt/diff.vare fmt/main.vare
-//go:embed internal/dump/main.vare
+//go:embed internal/dump/load.vare internal/dump/main.vare
 //go:embed internal/record/record.vare
 var FS embed.FS

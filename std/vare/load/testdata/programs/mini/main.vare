@@ -1,0 +1,11 @@
+package main
+
+import (
+	"example.org/mini/sub"
+	"greet"
+)
+
+func main() {
+	_ = greet.Hello(sub.Name())
+	_ = sub.Count
+}

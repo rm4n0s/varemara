@@ -104,7 +104,13 @@ func cases(t *testing.T, name, broken string) {
 		{"the expressions of a file", []string{"exprs", name}, 0, wantExprs, ""},
 		{"the expressions of a file with mistakes", []string{"exprs", broken}, 1, "", "a.vare:2:8: expected type, found '{'\n"},
 		{"the expressions of a file that is not there", []string{"exprs", strings.Concat(context.temp, name, ".none")}, 2, "", "dump: "},
-		{"no file", []string{"ast"}, 2, "", "dump: usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check <file>... | dump universe\n"},
+		{"the types of a program", []string{"types", name}, 0, "", ""},
+		{"the types of a program with mistakes", []string{"types", broken}, 1, "", "a.vare:2:8: expected type, found '{'\n"},
+		{"the types of a path that is not there", []string{"types", strings.Concat(context.temp, name, ".none")}, 2, "", "dump: "},
+		{"the check of a program", []string{"check", "-load", name}, 0, "", ""},
+		{"the check of a program with mistakes", []string{"check", "-load", broken}, 1, "", "a.vare:2:8: expected type, found '{'\n"},
+		{"the check of a path that is not there", []string{"check", "-load", strings.Concat(context.temp, name, ".none")}, 2, "", "dump: "},
+		{"no file", []string{"ast"}, 2, "", "dump: usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump universe\n"},
 	}
 	for _, tt := range tests {
 		// The builders hold the allocator that they are made with: run puts an

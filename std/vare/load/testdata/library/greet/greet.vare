@@ -1,0 +1,6 @@
+package greet
+
+import "greet/deep"
+
+// Hello returns the greeting for name.
+func Hello(name string) string { return deep.Suffix }

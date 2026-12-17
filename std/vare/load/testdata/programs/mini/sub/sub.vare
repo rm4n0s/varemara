@@ -1,0 +1,7 @@
+package sub
+
+// Count is the number of names.
+const Count = 2
+
+// Name returns a name.
+func Name() string { return "world" }

@@ -1,0 +1,118 @@
+examples/generics/generics.vare:31:13	interface{~int | ~int64 | ~float32 | ~float64}
+examples/generics/generics.vare:32:3	int
+examples/generics/generics.vare:32:10	int64
+examples/generics/generics.vare:32:19	float32
+examples/generics/generics.vare:32:30	float64
+examples/generics/main.vare:15:11	[]string
+examples/generics/main.vare:15:11	[]string
+examples/generics/main.vare:15:13	string
+examples/generics/main.vare:15:20	string
+examples/generics/main.vare:15:25	string
+examples/generics/main.vare:15:34	string
+examples/generics/main.vare:15:41	string
+examples/generics/main.vare:15:50	string
+examples/generics/main.vare:17:13	[]int
+examples/generics/main.vare:17:13	func(s []string, f func(string) int, a mem.Allocator) []int
+examples/generics/main.vare:17:17	[]string
+examples/generics/main.vare:17:24	func(s string) int
+examples/generics/main.vare:17:24	func(s string) int
+examples/generics/main.vare:17:31	string
+examples/generics/main.vare:17:39	int
+examples/generics/main.vare:17:52	int
+examples/generics/main.vare:17:52	invalid type
+examples/generics/main.vare:17:56	string
+examples/generics/main.vare:18:8	()
+examples/generics/main.vare:18:8	invalid type
+examples/generics/main.vare:18:13	[]int
+examples/generics/main.vare:19:2	int
+examples/generics/main.vare:19:2	func(a ...any) (n int)
+examples/generics/main.vare:19:14	[]int
+examples/generics/main.vare:19:23	int
+examples/generics/main.vare:19:23	func(s []int) int
+examples/generics/main.vare:19:27	[]int
+examples/generics/main.vare:19:37	int
+examples/generics/main.vare:19:37	func(first int, rest ...int) int
+examples/generics/main.vare:19:41	int
+examples/generics/main.vare:19:41	[]int
+examples/generics/main.vare:19:49	int
+examples/generics/main.vare:19:53	[]int
+examples/generics/main.vare:19:53	[]int
+examples/generics/main.vare:19:61	int
+examples/generics/main.vare:21:10	[dynamic]string
+examples/generics/main.vare:21:10	func(s []string, keep func(string) bool, a mem.Allocator) [dynamic]string
+examples/generics/main.vare:21:17	[]string
+examples/generics/main.vare:21:24	func(s string) bool
+examples/generics/main.vare:21:24	func(s string) bool
+examples/generics/main.vare:21:31	string
+examples/generics/main.vare:21:39	bool
+examples/generics/main.vare:21:53	bool
+examples/generics/main.vare:21:53	int
+examples/generics/main.vare:21:53	invalid type
+examples/generics/main.vare:21:57	string
+examples/generics/main.vare:21:62	int
+examples/generics/main.vare:22:8	()
+examples/generics/main.vare:22:8	invalid type
+examples/generics/main.vare:22:13	[dynamic]string
+examples/generics/main.vare:23:2	int
+examples/generics/main.vare:23:2	func(a ...any) (n int)
+examples/generics/main.vare:23:14	[dynamic]string
+examples/generics/main.vare:25:8	main.Stack[string]
+examples/generics/main.vare:25:8	generic type Stack
+examples/generics/main.vare:25:14	string
+examples/generics/main.vare:26:8	()
+examples/generics/main.vare:26:8	func()
+examples/generics/main.vare:26:8	main.Stack[string]
+examples/generics/main.vare:27:20	[]string
+examples/generics/main.vare:28:3	()
+examples/generics/main.vare:28:3	func(v string)
+examples/generics/main.vare:28:3	main.Stack[string]
+examples/generics/main.vare:28:10	string
+examples/generics/main.vare:30:6	bool
+examples/generics/main.vare:30:6	int
+examples/generics/main.vare:30:6	func() int
+examples/generics/main.vare:30:6	main.Stack[string]
+examples/generics/main.vare:30:16	int
+examples/generics/main.vare:31:13	(string, bool)
+examples/generics/main.vare:31:13	func() (string, bool)
+examples/generics/main.vare:31:13	main.Stack[string]
+examples/generics/main.vare:32:3	int
+examples/generics/main.vare:32:3	func(a ...any) (n int)
+examples/generics/main.vare:32:13	string
+examples/generics/main.vare:32:18	string
+examples/generics/main.vare:34:2	int
+examples/generics/main.vare:34:2	func(a ...any) (n int)
+examples/generics/main.vare:35:15	(string, error)
+examples/generics/main.vare:35:15	func(i int) string cant NoSuchItem
+examples/generics/main.vare:35:15	main.Stack[string]
+examples/generics/main.vare:35:20	int
+examples/generics/main.vare:35:24	bool
+examples/generics/main.vare:35:24	error
+examples/generics/main.vare:35:31	untyped nil
+examples/generics/main.vare:36:15	(int64, bool)
+examples/generics/main.vare:36:15	error
+examples/generics/main.vare:36:15	error
+examples/generics/main.vare:36:23	string
+examples/generics/main.vare:37:3	int
+examples/generics/main.vare:37:3	func(a ...any) (n int)
+examples/generics/main.vare:37:15	error
+examples/generics/main.vare:37:20	int64
+examples/generics/main.vare:37:27	route
+examples/generics/main.vare:37:27	error
+examples/generics/main.vare:37:27	error
+examples/generics/main.vare:39:2	int
+examples/generics/main.vare:39:2	func(a ...any) (n int)
+examples/generics/main.vare:39:14	float64
+examples/generics/main.vare:39:14	func(first float64, rest ...float64) float64
+examples/generics/main.vare:39:18	float64
+examples/generics/main.vare:39:23	float64
+examples/generics/main.vare:39:27	string
+examples/generics/main.vare:39:27	func(first string, rest ...string) string
+examples/generics/main.vare:39:31	string
+examples/generics/main.vare:39:36	string
+examples/generics/main.vare:39:44	float32
+examples/generics/main.vare:39:44	func(s []float32) float32
+examples/generics/main.vare:39:48	[]float32
+examples/generics/main.vare:39:48	[]float32
+examples/generics/main.vare:39:50	float32
+examples/generics/main.vare:39:58	float32
+examples/generics/main.vare:39:63	float32

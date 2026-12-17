@@ -1,0 +1,9 @@
+package main
+
+func G[T any](x T) cant Unused {}
+
+func main() {
+	G(1)
+	G("a")
+	G(2.5)
+}

@@ -161,6 +161,9 @@ func TestDevErrors(t *testing.T) {
 		{"check of a directory without source files", []string{"dev", "check", t.TempDir()}, ok, ok, build.TagNoSourceFiles, "dispatch->cmdDev->devCheck->Load->Config.Load->Config.load->loader.parse->loader.sources.NoSourceFiles"},
 		{"check of a file that is not UTF-8", []string{"dev", "check", notUTF8}, ok, ok, source.TagSourceNotUTF8, "dispatch->cmdDev->devCheck->Load->Config.Load->Config.load->loader.parse->loader.parseFile->loader.read->ReadFile.SourceNotUTF8"},
 		{"diagnostics of check cannot be written", []string{"dev", "check", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devCheck->Diagnostics.Print.DiagnosticsWriteFailed"},
+		{"check -types of a path that does not exist", []string{"dev", "check", "-types", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagModuleNotFound, "dispatch->cmdDev->devCheckTypes->Load->Config.Load->Config.load->Config.findModule->FindModule.ModuleNotFound"},
+		{"diagnostics of check -types cannot be written", []string{"dev", "check", "-types", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devCheckTypes->Diagnostics.Print.DiagnosticsWriteFailed"},
+		{"types of check -types cannot be written", []string{"dev", "check", "-types", lowerable}, fails, ok, tagOutputWriteFailed, "dispatch->cmdDev->devCheckTypes.OutputWriteFailed"},
 		{"lowered form cannot be written", []string{"dev", "lower", lowerable}, fails, ok, lower.TagDumpWriteFailed, "dispatch->cmdDev->devCheck->Dump.DumpWriteFailed"},
 		{"lower of a path that does not exist", []string{"dev", "lower", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagModuleNotFound, "dispatch->cmdDev->devCheck->Load->Config.Load->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"nofail of a path that does not exist", []string{"dev", "nofail", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagModuleNotFound, "dispatch->cmdDev->devNoFail->Config.LoadPackage->Config.findModule->FindModule.ModuleNotFound"},
@@ -271,6 +274,100 @@ func TestDevCheck(t *testing.T) {
 			}
 			if stdout.Len() != 0 {
 				t.Errorf("stdout = %q, want nothing", stdout.String())
+			}
+			if got := strings.ReplaceAll(stderr.String(), dir, "DIR"); got != tt.wantStderr {
+				t.Errorf("stderr:\n%swant:\n%s", got, tt.wantStderr)
+			}
+		})
+	}
+}
+
+// TestDevCheckTypes runs dev check -types (step 42.7): the type of every expression of the
+// packages of the program's own module, one a line, "<file>:<line>:<column>", a tab and the
+// type; packages in the order in which they start, files in the order of their names,
+// expressions by where they start and, at one place, the longer first. The packages of the
+// standard library are left out, and a program with a mistake gets its diagnostics and no type.
+func TestDevCheckTypes(t *testing.T) {
+	tests := []struct {
+		name       string
+		files      map[string]string
+		arg        string // the file to name, or "" for the directory
+		wantCode   int
+		wantStdout string
+		wantStderr string
+	}{
+		{
+			"one file: the longer expression first at one place",
+			map[string]string{"a.vare": "package p\n\nvar x = 1 + 2\n\nfunc f(s []int) int { return s[0] }\n"},
+			"a.vare", exitOK,
+			"DIR/a.vare:3:9\tint\n" +
+				"DIR/a.vare:3:9\tuntyped int\n" +
+				"DIR/a.vare:3:13\tuntyped int\n" +
+				"DIR/a.vare:5:10\t[]int\n" +
+				"DIR/a.vare:5:12\tint\n" +
+				"DIR/a.vare:5:17\tint\n" +
+				"DIR/a.vare:5:30\tint\n" +
+				"DIR/a.vare:5:30\t[]int\n" +
+				"DIR/a.vare:5:32\tint\n",
+			"",
+		},
+		{
+			"a module: the imported package first, files by name, no package of the library",
+			map[string]string{
+				"vare.mod":     "module example.org/m\n",
+				"main.vare":    "package main\n\nimport (\n\t\"example.org/m/sub\"\n\t\"fmt\"\n)\n\nfunc main() { fmt.Println(sub.Double(21)) }\n",
+				"b.vare":       "package main\n\nvar later = 2.5\n",
+				"sub/sub.vare": "package sub\n\nfunc Double(n int) int { return n * 2 }\n",
+			},
+			"", exitOK,
+			"DIR/sub/sub.vare:3:15\tint\n" +
+				"DIR/sub/sub.vare:3:20\tint\n" +
+				"DIR/sub/sub.vare:3:33\tint\n" +
+				"DIR/sub/sub.vare:3:33\tint\n" +
+				"DIR/sub/sub.vare:3:37\tint\n" +
+				"DIR/b.vare:3:13\tfloat64\n" +
+				"DIR/main.vare:8:15\tint\n" +
+				"DIR/main.vare:8:15\tfunc(a ...any) (n int)\n" +
+				"DIR/main.vare:8:27\tint\n" +
+				"DIR/main.vare:8:27\tfunc(n int) int\n" +
+				"DIR/main.vare:8:38\tint\n",
+			"",
+		},
+		{
+			"a mistake of types: the diagnostics and no type",
+			map[string]string{"a.vare": "package p\n\nvar s string = 1\n"},
+			"a.vare", exitDiagnostics, "",
+			"DIR/a.vare:3:16: cannot use 1 (untyped int constant) as string value in variable declaration\n",
+		},
+		{
+			"a mistake of syntax",
+			map[string]string{"a.vare": "package p\n\nvar = 2\n"},
+			"a.vare", exitDiagnostics, "",
+			"DIR/a.vare:3:5: expected 'IDENT', found '='\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, src := range tt.files {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := dir
+			if tt.arg != "" {
+				path = filepath.Join(dir, tt.arg)
+			}
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"dev", "check", "-types", path}, &stdout, &stderr)
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			if got := strings.ReplaceAll(stdout.String(), dir, "DIR"); got != tt.wantStdout {
+				t.Errorf("stdout:\n%swant:\n%s", got, tt.wantStdout)
 			}
 			if got := strings.ReplaceAll(stderr.String(), dir, "DIR"); got != tt.wantStderr {
 				t.Errorf("stderr:\n%swant:\n%s", got, tt.wantStderr)

@@ -1,0 +1,105 @@
+package main 12 names
+A	type A	int
+S	type S	[]int
+both	function both	func() cant Tag grows Done
+main	function main	func()
+outer	function outer	func()
+r1	variable r1	route
+r2	variable r2	route
+r3	variable r3	route
+r4	variable r4	route
+r5	variable r5	route
+r6	variable r6	route
+r7	variable r7	route
+recorded: 20 defs, 18 uses, 23 types, 5 scopes, 7 initializers
+types
+00004:0011	(func() cant Inner literal)	value	func() cant Inner
+00004:0011	func() cant Inner	type	func() cant Inner
+00005:0009	route	type	route
+00005:0017	Inner	value	tag
+00006:0007	r	var	route
+00007:0014	"in a literal"	const "in a literal"	string
+00009:0006	inner	var	func() cant Inner
+00012:0010	int	type	int
+00013:0010	[]int	type	[]int
+00013:0012	int	type	int
+00015:0008	route	type	route
+00015:0016	A	type	int
+00016:0008	route	type	route
+00016:0016	S	type	[]int
+00018:0044	"t"	const "t"	string
+00020:0008	route	type	route
+00021:0008	route	type	route
+00021:0016	both.Tag	const "both.Tag"	route
+00022:0008	route	type	route
+00022:0016	both.Done	const "both.Done"	route
+00026:0008	route	type	route
+00027:0008	route	type	route
+00027:0016	main->both.Tag	const "main->both.Tag"	route
+defs
+00001:0009	main	-
+00003:0006	outer	function outer	func()
+00004:0002	inner	variable inner	func() cant Inner
+00004:0023	Inner	tag Inner	tag
+00005:0007	r	variable r	route
+00006:0003	_	-
+00009:0002	_	-
+00012:0006	A	type A	int
+00013:0006	S	type S	[]int
+00015:0005	r1	variable r1	route
+00016:0005	r2	variable r2	route
+00018:0006	both	function both	func() cant Tag grows Done
+00018:0018	Tag	tag Tag	tag
+00018:0028	Done	tag Done	tag
+00020:0005	r3	variable r3	route
+00021:0005	r4	variable r4	route
+00022:0005	r5	variable r5	route
+00024:0006	main	function main	func()
+00026:0005	r6	variable r6	route
+00027:0005	r7	variable r7	route
+uses
+00005:0009	route	type route	-
+00005:0017	Inner	tag Inner	00004:0023
+00006:0007	r	variable r	00005:0007
+00007:0008	Inner	tag Inner	00004:0023
+00009:0006	inner	variable inner	00004:0002
+00012:0010	int	type int	-
+00013:0012	int	type int	-
+00015:0008	route	type route	-
+00015:0016	A	type A	00012:0006
+00016:0008	route	type route	-
+00016:0016	S	type S	00013:0006
+00018:0040	Tag	tag Tag	00018:0018
+00020:0008	route	type route	-
+00020:0016	both	function both	00018:0006
+00021:0008	route	type route	-
+00022:0008	route	type route	-
+00026:0008	route	type route	-
+00027:0008	route	type route	-
+selections
+routes
+00021:0016	both.Tag	both.Tag
+00022:0016	both.Done	both.Done
+00027:0016	main->both.Tag	main->both.Tag
+slicelits
+implicits
+captures
+00004:0011	
+instances
+generics
+initorder
+00015:0016	A.M	r1
+00016:0016	S.M	r2
+00020:0016	both.Bad	r3
+00021:0016	both.Tag	r4
+00022:0016	both.Done	r5
+00026:0016	main->both.Bad	r6
+00027:0016	main->both.Tag	r7
+---
+testdata/decls/routes-more.vare:5:17: cannot use Inner (value of type tag) as route value in variable declaration
+testdata/decls/routes-more.vare:15:18: A.M undefined (type int has no method M)
+testdata/decls/routes-more.vare:16:18: S.M undefined (type []int has no method M)
+testdata/decls/routes-more.vare:18:28: tag Done is declared and never used
+testdata/decls/routes-more.vare:20:21: both has no tag Bad: its cant list has Tag, and its grows list has Done
+testdata/decls/routes-more.vare:26:27: both has no tag Bad: its cant list has Tag, and its grows list has Done
+exit 1

@@ -1,0 +1,23 @@
+package main
+
+import "example.org/p/b"
+
+type L struct{}
+
+func (L) m() {}
+
+type T struct {
+	b.A
+	L
+}
+
+var (
+	f1 = T.m // L.m: the m of b.A is not visible here, so the two are not ambiguous
+	f2 = b.Thing.hidden
+	f3 = b.Thing.Shown
+	f4 = b.Thing.Pub
+	f5 = (*b.Thing).Pub
+	f6 = b.Thing.Nothing
+)
+
+func main() {}

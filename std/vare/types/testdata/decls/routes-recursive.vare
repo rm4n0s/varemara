@@ -1,0 +1,23 @@
+package main
+
+type A [len(main->A.M)]int
+
+func (A) M() {}
+
+type B [len(route(B.M))]int
+
+func (B) M() {}
+
+type C struct {
+	f [len(main->C.M)]int
+}
+
+func (C) M() {}
+
+type D [len(main->D2.M)]int
+
+type D2 struct{ d D }
+
+func (D2) M() {}
+
+func main() {}

@@ -1,0 +1,76 @@
+package main 6 names
+A	type A	main.A = [9]int
+B	type B	main.B = [?]int
+C	type C	main.C = struct{f [?]int}
+D	type D	main.D = [?]int
+D2	type D2	main.D2 = struct{d main.D}
+main	function main	func()
+recorded: 13 defs, 15 uses, 23 types, 6 scopes, 0 initializers
+types
+00003:0008	[len(main->A.M)]int	type	[9]int
+00003:0009	len	builtin	invalid type
+00003:0009	len(main->A.M)	const 9	int
+00003:0013	main->A.M	const "main->A.M"	route
+00003:0024	int	type	int
+00005:0007	A	type	main.A
+00007:0008	[len(route(B.M))]int	type	[?]int
+00007:0009	len	builtin	invalid type
+00007:0013	route	type	route
+00007:0019	B	type	main.B
+00007:0025	int	type	int
+00009:0007	B	type	main.B
+00011:0008	struct{f [len(main->C.M)]int}	type	struct{f [?]int}
+00012:0004	[len(main->C.M)]int	type	[?]int
+00012:0005	len	builtin	invalid type
+00012:0020	int	type	int
+00015:0007	C	type	main.C
+00017:0008	[len(main->D2.M)]int	type	[?]int
+00017:0009	len	builtin	invalid type
+00017:0025	int	type	int
+00019:0009	struct{d D}	type	struct{d main.D}
+00019:0019	D	type	main.D
+00021:0007	D2	type	main.D2
+defs
+00001:0009	main	-
+00003:0006	A	type A	main.A
+00005:0010	M	function M	func()
+00007:0006	B	type B	main.B
+00009:0010	M	function M	func()
+00011:0006	C	type C	main.C
+00012:0002	f	field f	[?]int
+00015:0010	M	function M	func()
+00017:0006	D	type D	main.D
+00019:0006	D2	type D2	main.D2
+00019:0017	d	field d	main.D
+00021:0011	M	function M	func()
+00023:0006	main	function main	func()
+uses
+00003:0009	len	builtin len	-
+00003:0024	int	type int	-
+00005:0007	A	type A	00003:0006
+00007:0009	len	builtin len	-
+00007:0013	route	type route	-
+00007:0019	B	type B	00007:0006
+00007:0025	int	type int	-
+00009:0007	B	type B	00007:0006
+00012:0005	len	builtin len	-
+00012:0020	int	type int	-
+00015:0007	C	type C	00011:0006
+00017:0009	len	builtin len	-
+00017:0025	int	type int	-
+00019:0019	D	type D	00017:0006
+00021:0007	D2	type D2	00019:0006
+selections
+routes
+00003:0013	main->A.M	main->A.M
+slicelits
+implicits
+captures
+instances
+generics
+initorder
+---
+testdata/decls/routes-recursive.vare:7:21: B.M undefined (type B has no method M)
+testdata/decls/routes-recursive.vare:12:17: type C has no method M
+testdata/decls/routes-recursive.vare:17:22: type D2 has no method M
+exit 1

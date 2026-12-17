@@ -1,0 +1,25 @@
+package main
+
+var r1 route = Later.Method
+var r2 route = main->Later.Method.Tag
+var r3 route = Alias.Method
+var r4 route = Gen.Method
+var r5 route = Gen.Method.Bad
+var r6 route = Later.Method.Bad
+var r7 route = Later.Nothing
+var r8 route = later.Tag
+var r9 route = Later.Method.func1
+
+func main() {}
+
+func later() cant Tag { fail Tag("t") }
+
+type Later struct{}
+
+func (Later) Method() cant Tag { fail Tag("t") }
+
+type Alias = Later
+
+type Gen[T any] struct{ v T }
+
+func (g Gen[T]) Method() cant Tag, Other { fail Tag("t") }

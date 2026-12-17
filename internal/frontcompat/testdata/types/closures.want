@@ -1,0 +1,233 @@
+examples/closures/main.vare:18:11	struct{x int; y int}
+examples/closures/main.vare:18:24	int
+examples/closures/main.vare:20:16	main.Vec2
+examples/closures/main.vare:20:22	int
+examples/closures/main.vare:20:35	int
+examples/closures/main.vare:20:35	int
+examples/closures/main.vare:20:35	int
+examples/closures/main.vare:20:36	int
+examples/closures/main.vare:20:36	int
+examples/closures/main.vare:20:36	main.Vec2
+examples/closures/main.vare:20:40	int
+examples/closures/main.vare:20:40	main.Vec2
+examples/closures/main.vare:20:45	int
+examples/closures/main.vare:20:46	int
+examples/closures/main.vare:20:46	int
+examples/closures/main.vare:20:46	main.Vec2
+examples/closures/main.vare:20:50	int
+examples/closures/main.vare:20:50	main.Vec2
+examples/closures/main.vare:20:57	int
+examples/closures/main.vare:20:57	int
+examples/closures/main.vare:20:58	int
+examples/closures/main.vare:20:58	int
+examples/closures/main.vare:20:58	main.Vec2
+examples/closures/main.vare:20:62	int
+examples/closures/main.vare:20:62	main.Vec2
+examples/closures/main.vare:20:67	int
+examples/closures/main.vare:20:68	int
+examples/closures/main.vare:20:68	int
+examples/closures/main.vare:20:68	main.Vec2
+examples/closures/main.vare:20:72	int
+examples/closures/main.vare:20:72	main.Vec2
+examples/closures/main.vare:22:10	struct{name string; pos main.Vec2}
+examples/closures/main.vare:23:7	string
+examples/closures/main.vare:24:7	main.Vec2
+examples/closures/main.vare:27:12	struct{orcs [dynamic]main.Orc; later [dynamic]func(tick int)}
+examples/closures/main.vare:28:8	[dynamic]main.Orc
+examples/closures/main.vare:28:17	main.Orc
+examples/closures/main.vare:29:8	[dynamic]func(tick int)
+examples/closures/main.vare:29:17	func(tick int)
+examples/closures/main.vare:29:27	int
+examples/closures/main.vare:33:9	*main.World
+examples/closures/main.vare:33:10	main.World
+examples/closures/main.vare:33:36	main.Vec2
+examples/closures/main.vare:34:2	()
+examples/closures/main.vare:34:2	func(x []main.Orc, less func(i int, j int) bool)
+examples/closures/main.vare:34:13	[]main.Orc
+examples/closures/main.vare:34:13	[dynamic]main.Orc
+examples/closures/main.vare:34:13	*main.World
+examples/closures/main.vare:34:24	func(i int, j int) bool
+examples/closures/main.vare:34:24	func(i int, j int) bool
+examples/closures/main.vare:34:34	int
+examples/closures/main.vare:34:39	bool
+examples/closures/main.vare:35:10	bool
+examples/closures/main.vare:35:10	int
+examples/closures/main.vare:35:10	func(a main.Vec2, b main.Vec2) int
+examples/closures/main.vare:35:15	main.Vec2
+examples/closures/main.vare:35:15	main.Orc
+examples/closures/main.vare:35:15	[dynamic]main.Orc
+examples/closures/main.vare:35:15	*main.World
+examples/closures/main.vare:35:22	int
+examples/closures/main.vare:35:30	main.Vec2
+examples/closures/main.vare:35:37	int
+examples/closures/main.vare:35:37	func(a main.Vec2, b main.Vec2) int
+examples/closures/main.vare:35:42	main.Vec2
+examples/closures/main.vare:35:42	main.Orc
+examples/closures/main.vare:35:42	[dynamic]main.Orc
+examples/closures/main.vare:35:42	*main.World
+examples/closures/main.vare:35:49	int
+examples/closures/main.vare:35:57	main.Vec2
+examples/closures/main.vare:40:9	*main.World
+examples/closures/main.vare:40:10	main.World
+examples/closures/main.vare:40:24	func(o *main.Orc) bool
+examples/closures/main.vare:40:31	*main.Orc
+examples/closures/main.vare:40:32	main.Orc
+examples/closures/main.vare:40:37	bool
+examples/closures/main.vare:41:17	[dynamic]main.Orc
+examples/closures/main.vare:41:17	*main.World
+examples/closures/main.vare:42:6	bool
+examples/closures/main.vare:42:7	bool
+examples/closures/main.vare:42:7	func(o *main.Orc) bool
+examples/closures/main.vare:42:9	*main.Orc
+examples/closures/main.vare:42:10	main.Orc
+examples/closures/main.vare:42:10	[dynamic]main.Orc
+examples/closures/main.vare:42:10	*main.World
+examples/closures/main.vare:42:17	int
+examples/closures/main.vare:50:9	*main.World
+examples/closures/main.vare:50:10	main.World
+examples/closures/main.vare:50:28	func(tick int)
+examples/closures/main.vare:50:38	int
+examples/closures/main.vare:51:2	[dynamic]func(tick int)
+examples/closures/main.vare:51:2	*main.World
+examples/closures/main.vare:51:12	[dynamic]func(tick int)
+examples/closures/main.vare:51:12	invalid type
+examples/closures/main.vare:51:19	[dynamic]func(tick int)
+examples/closures/main.vare:51:19	*main.World
+examples/closures/main.vare:51:28	func(tick int)
+examples/closures/main.vare:51:28	invalid type
+examples/closures/main.vare:51:34	func(tick int)
+examples/closures/main.vare:54:9	*main.World
+examples/closures/main.vare:54:10	main.World
+examples/closures/main.vare:55:20	[dynamic]func(tick int)
+examples/closures/main.vare:55:20	*main.World
+examples/closures/main.vare:56:3	()
+examples/closures/main.vare:56:3	invalid type
+examples/closures/main.vare:56:8	func(tick int)
+examples/closures/main.vare:58:2	()
+examples/closures/main.vare:58:2	invalid type
+examples/closures/main.vare:58:7	[dynamic]func(tick int)
+examples/closures/main.vare:58:7	*main.World
+examples/closures/main.vare:59:2	()
+examples/closures/main.vare:59:2	invalid type
+examples/closures/main.vare:59:7	[dynamic]main.Orc
+examples/closures/main.vare:59:7	*main.World
+examples/closures/main.vare:63:18	*main.World
+examples/closures/main.vare:63:19	main.World
+examples/closures/main.vare:64:23	[]string
+examples/closures/main.vare:64:23	[]string
+examples/closures/main.vare:64:25	string
+examples/closures/main.vare:64:32	string
+examples/closures/main.vare:64:40	string
+examples/closures/main.vare:65:12	int
+examples/closures/main.vare:65:12	int
+examples/closures/main.vare:65:17	int
+examples/closures/main.vare:66:3	()
+examples/closures/main.vare:66:3	func(f func(tick int))
+examples/closures/main.vare:66:3	*main.World
+examples/closures/main.vare:66:14	func(tick int)
+examples/closures/main.vare:66:14	func(tick int)
+examples/closures/main.vare:66:24	int
+examples/closures/main.vare:67:4	int
+examples/closures/main.vare:67:13	int
+examples/closures/main.vare:68:4	int
+examples/closures/main.vare:68:4	func(format string, a ...any) (n int)
+examples/closures/main.vare:68:15	string
+examples/closures/main.vare:68:55	string
+examples/closures/main.vare:68:61	int
+examples/closures/main.vare:68:67	int
+examples/closures/main.vare:74:8	main.World
+examples/closures/main.vare:75:8	()
+examples/closures/main.vare:75:8	func()
+examples/closures/main.vare:75:8	main.World
+examples/closures/main.vare:76:2	[dynamic]main.Orc
+examples/closures/main.vare:76:2	main.World
+examples/closures/main.vare:76:11	[dynamic]main.Orc
+examples/closures/main.vare:76:11	invalid type
+examples/closures/main.vare:76:18	[dynamic]main.Orc
+examples/closures/main.vare:76:18	main.World
+examples/closures/main.vare:76:26	main.Orc
+examples/closures/main.vare:76:26	main.Orc
+examples/closures/main.vare:76:30	string
+examples/closures/main.vare:76:37	main.Vec2
+examples/closures/main.vare:76:37	main.Vec2
+examples/closures/main.vare:76:42	int
+examples/closures/main.vare:76:45	int
+examples/closures/main.vare:76:50	main.Orc
+examples/closures/main.vare:76:50	main.Orc
+examples/closures/main.vare:76:54	string
+examples/closures/main.vare:76:62	main.Vec2
+examples/closures/main.vare:76:62	main.Vec2
+examples/closures/main.vare:76:67	int
+examples/closures/main.vare:76:70	int
+examples/closures/main.vare:76:75	main.Orc
+examples/closures/main.vare:76:75	main.Orc
+examples/closures/main.vare:76:79	string
+examples/closures/main.vare:76:89	main.Vec2
+examples/closures/main.vare:76:89	main.Vec2
+examples/closures/main.vare:76:94	int
+examples/closures/main.vare:76:97	int
+examples/closures/main.vare:78:2	()
+examples/closures/main.vare:78:2	func(pos main.Vec2)
+examples/closures/main.vare:78:2	main.World
+examples/closures/main.vare:78:19	main.Vec2
+examples/closures/main.vare:78:19	main.Vec2
+examples/closures/main.vare:78:24	int
+examples/closures/main.vare:78:27	int
+examples/closures/main.vare:79:10	int
+examples/closures/main.vare:80:2	()
+examples/closures/main.vare:80:2	func(f func(o *main.Orc) bool)
+examples/closures/main.vare:80:2	main.World
+examples/closures/main.vare:80:9	func(o *main.Orc) bool
+examples/closures/main.vare:80:9	func(o *main.Orc) bool
+examples/closures/main.vare:80:16	*main.Orc
+examples/closures/main.vare:80:17	main.Orc
+examples/closures/main.vare:80:22	bool
+examples/closures/main.vare:81:3	int
+examples/closures/main.vare:82:3	int
+examples/closures/main.vare:82:3	func(a ...any) (n int)
+examples/closures/main.vare:82:15	string
+examples/closures/main.vare:82:15	*main.Orc
+examples/closures/main.vare:82:23	int
+examples/closures/main.vare:82:23	func(a main.Vec2, b main.Vec2) int
+examples/closures/main.vare:82:28	main.Vec2
+examples/closures/main.vare:82:28	*main.Orc
+examples/closures/main.vare:82:35	main.Vec2
+examples/closures/main.vare:82:35	main.Vec2
+examples/closures/main.vare:83:10	bool
+examples/closures/main.vare:83:10	string
+examples/closures/main.vare:83:10	*main.Orc
+examples/closures/main.vare:83:20	string
+examples/closures/main.vare:85:2	int
+examples/closures/main.vare:85:2	func(a ...any) (n int)
+examples/closures/main.vare:85:14	string
+examples/closures/main.vare:85:23	int
+examples/closures/main.vare:87:2	()
+examples/closures/main.vare:87:2	func(w *main.World)
+examples/closures/main.vare:87:12	*main.World
+examples/closures/main.vare:87:13	main.World
+examples/closures/main.vare:88:14	int
+examples/closures/main.vare:88:17	bool
+examples/closures/main.vare:88:17	int
+examples/closures/main.vare:88:25	int
+examples/closures/main.vare:88:28	int
+examples/closures/main.vare:89:21	[dynamic]func(tick int)
+examples/closures/main.vare:89:21	main.World
+examples/closures/main.vare:90:4	()
+examples/closures/main.vare:90:4	func(tick int)
+examples/closures/main.vare:90:6	int
+examples/closures/main.vare:95:14	func(pos main.Vec2)
+examples/closures/main.vare:95:14	main.World
+examples/closures/main.vare:96:2	()
+examples/closures/main.vare:96:2	func(pos main.Vec2)
+examples/closures/main.vare:96:11	main.Vec2
+examples/closures/main.vare:96:11	main.Vec2
+examples/closures/main.vare:96:16	int
+examples/closures/main.vare:96:20	int
+examples/closures/main.vare:97:2	int
+examples/closures/main.vare:97:2	func(a ...any) (n int)
+examples/closures/main.vare:97:14	string
+examples/closures/main.vare:97:37	string
+examples/closures/main.vare:97:37	main.Orc
+examples/closures/main.vare:97:37	[dynamic]main.Orc
+examples/closures/main.vare:97:37	main.World
+examples/closures/main.vare:97:44	int

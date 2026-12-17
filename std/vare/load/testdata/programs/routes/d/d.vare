@@ -1,0 +1,5 @@
+package d
+
+func F() cant TagD { fail TagD("d") }
+
+func G() cant {}

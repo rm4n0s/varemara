@@ -1,0 +1,810 @@
+package load
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"mem"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"vare/scanner"
+)
+
+// The tests of the loader. Go's internal/build has tests of its own that need the compiler
+// as a whole (the assembler, the C compiler, the cache); the ones that are about finding the
+// module, the files and the imports of a program are written here for Varemara, over trees
+// of directories that each test makes and removes.
+
+// arena puts an arena of the test in the context.
+func arena(t *testing.T) *mem.Arena {
+	a := mem.NewArena(64 * mem.KB)
+	if a == nil {
+		t.Fatal("no memory")
+	}
+	return a
+}
+
+// A tree is a directory in the system's temporary directory with the files of one test.
+type tree struct {
+	t   *testing.T
+	dir string
+}
+
+// newTree makes a directory with the files given: pairs of a path inside it and the content
+// of the file there. The tree and its path are blocks of the allocator of the test.
+func newTree(t *testing.T, files ...string) *tree {
+	dir, err := os.MkdirTemp("", "varemara-load-*", context.temp)
+	if err != nil {
+		t.Fatalf("MkdirTemp: %s", err.Message)
+	}
+	tr := ptr(context.allocator, tree{t: t, dir: strings.Clone(dir, context.allocator)})
+	for i := 0; i+1 < len(files); i += 2 {
+		tr.add(files[i], files[i+1])
+	}
+	return tr
+}
+
+// add writes the file at path inside the tree.
+func (tr *tree) add(path, content string) {
+	name := tr.in(path)
+	if err := os.MkdirAll(filepath.Dir(name, context.temp), 0o755); err != nil {
+		tr.t.Fatalf("MkdirAll %s: %s", name, err.Message)
+	}
+	if err := os.WriteFile(name, strings.Bytes(content, context.temp), 0o644); err != nil {
+		tr.t.Fatalf("WriteFile %s: %s", name, err.Message)
+	}
+}
+
+// in returns the path of name inside the tree.
+func (tr *tree) in(name string) string {
+	return filepath.Join(tr.dir, name)
+}
+
+// remove removes the tree.
+func (tr *tree) remove() {
+	if err := os.RemoveAll(tr.dir); err != nil {
+		tr.t.Errorf("RemoveAll %s: %s", tr.dir, err.Message)
+	}
+}
+
+// loaded is what one Load made.
+type loaded struct {
+	set  *scanner.Set
+	pkgs []*Package
+	msgs []string // the diagnostics, in the order they were found, with the tree written as $DIR
+	err  error
+}
+
+// load loads the package at path inside the tree, with the standard library in the
+// directory std of the tree when std is not empty, and the layer given.
+func (tr *tree) load(path, std, layer string) loaded {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	conf := Config{Layer: layer}
+	if std != "" {
+		conf.Std = tr.in(std)
+	} else {
+		conf.Std = tr.in("no-library")
+	}
+	pkgs, err := conf.Load(tr.in(path), set, diags)
+	var out loaded
+	out.set = set
+	out.pkgs = pkgs
+	out.err = err
+	for _, d := range diags.List() {
+		out.msgs = appendTo(out.msgs, context.temp, strings.ReplaceAll(d.Msg, tr.dir, "$DIR", context.temp))
+	}
+	return out
+}
+
+// paths returns the import paths of the packages, in order, joined by a space.
+func (l loaded) paths() string {
+	var list []string
+	for _, p := range l.pkgs {
+		list = appendTo(list, context.temp, p.Path)
+	}
+	return strings.Join(list, " ", context.temp)
+}
+
+// files returns the names of the files of the package with the import path given, without
+// the directory, in order, joined by a space.
+func (l loaded) files(path string) string {
+	for _, p := range l.pkgs {
+		if p.Path != path {
+			continue
+		}
+		var list []string
+		for _, f := range p.Files {
+			list = appendTo(list, context.temp, filepath.Base(l.set.Position(f.Pos()).File))
+		}
+		return strings.Join(list, " ", context.temp)
+	}
+	return "(no such package)"
+}
+
+// text returns the messages, one in each line.
+func (l loaded) text() string {
+	return strings.Join(l.msgs, "\n", context.temp)
+}
+
+func TestFindModule(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"one/vare.mod", "// a comment\n\nmodule example.org/one // the name\n",
+		"one/sub/deep/x.vare", "package deep\n",
+		"two/inner/vare.mod", "module two/inner\n",
+		"two/inner/pkg/x.vare", "package pkg\n",
+		"bare/x.vare", "package bare\n",
+		"badmod/vare.mod", "module\n",
+		"empty/vare.mod", "// nothing\n",
+		"second/vare.mod", "module a\nmodule b\n",
+		"spaces/vare.mod", "module bad path\n",
+		"plain-file", "x\n",
+	)
+	defer tr.remove()
+	tests := []struct {
+		dir  string
+		path string // the module path
+		root string // its directory inside the tree
+		diag string // the diagnostics
+	}{
+		{"one", "example.org/one", "one", ""},
+		{"one/sub/deep", "example.org/one", "one", ""},
+		{"two/inner/pkg", "two/inner", "two/inner", ""},
+		{"bare", "bare", "bare", ""},
+		{"badmod", "badmod", "badmod", "expected the line: module <path>"},
+		{"empty", "empty", "empty", "no module line: expected the line: module <path>"},
+		{"second", "second", "second", "a second module line: a vare.mod has one"},
+		{"spaces", "spaces", "spaces", "expected the line: module <path>"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.dir, func(t *testing.T) {
+			set := scanner.NewSet()
+			diags := scanner.NewDiagnostics()
+			mod, err := FindModule(tr.in(tt.dir), set, diags)
+			if err != nil {
+				t.Fatalf("FindModule: %s", err.Message)
+			}
+			if mod.Path != tt.path {
+				t.Errorf("module path = %q, want %q", mod.Path, tt.path)
+			}
+			if want := tr.in(tt.root); mod.Dir != want {
+				t.Errorf("module directory = %q, want %q", mod.Dir, want)
+			}
+			var got []string
+			for _, d := range diags.List() {
+				got = appendTo(got, context.temp, d.Msg)
+			}
+			if text := strings.Join(got, "\n", context.temp); text != tt.diag {
+				t.Errorf("diagnostics = %q, want %q", text, tt.diag)
+			}
+		})
+	}
+}
+
+func TestFindModuleInvalidPath(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t, "m/vare.mod", "module a:b\n", "m/x.vare", "package m\n")
+	defer tr.remove()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	mod, err := FindModule(tr.in("m"), set, diags)
+	if err != nil {
+		t.Fatalf("FindModule: %s", err.Message)
+	}
+	if mod.Path != "m" {
+		t.Errorf("module path = %q, want m (the directory's name after a mistake)", mod.Path)
+	}
+	if diags.Len() != 1 || diags.List()[0].Msg != "invalid module path a:b" {
+		t.Errorf("diagnostics = %v", diags.List())
+	}
+}
+
+func TestFindModuleFails(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t, "plain-file", "x\n")
+	defer tr.remove()
+	for _, name := range []string{"missing", "plain-file"} {
+		t.Run(name, func(t *testing.T) {
+			set := scanner.NewSet()
+			diags := scanner.NewDiagnostics()
+			_, err := FindModule(tr.in(name), set, diags)
+			if !err.HasRoute(FindModule.ModuleNotFound) {
+				t.Errorf("unexpected failure path: %s", err.Route())
+			}
+		})
+	}
+}
+
+// TestLoadFiles checks which files of a directory are the package: those that end in .vare,
+// not the tests, and the ones of the layer of the build, in the order of their names; and
+// that the packages come in the order in which they start (SPEC §4.1, §16.6).
+func TestLoadFiles(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"main.vare", "package main\n\nimport \"example.org/m/util\"\n\nfunc main() { util.F() }\n",
+		"main_test.vare", "package main\n\nfunc broken( {\n",
+		"util/b.vare", "package util\n\nfunc G() {}\n",
+		"util/a.vare", "package util\n\nfunc F() { G() }\n",
+		"util/c_libc.vare", "package util\n\nfunc H() {}\n",
+		"util/d_linux.vare", "package util\n\nfunc H() {}\n",
+		"util/e_freestanding.vare", "package util\n\nfunc H() {}\n",
+		"util/notes.txt", "not a source\n",
+		"util/util_test.vare", "package util\n\nfunc broken( {\n",
+	)
+	defer tr.remove()
+	got := tr.load("", "", "")
+	if got.err != nil {
+		t.Fatalf("Load: %s", got.err.Message)
+	}
+	if text := got.text(); text != "" {
+		t.Fatalf("diagnostics:\n%s", text)
+	}
+	if want := "example.org/m/util main"; got.paths() != want {
+		t.Errorf("packages = %q, want %q", got.paths(), want)
+	}
+	if want := "a.vare b.vare c_libc.vare"; got.files("example.org/m/util") != want {
+		t.Errorf("libc files = %q, want %q", got.files("example.org/m/util"), want)
+	}
+	if want := "main.vare"; got.files("main") != want {
+		t.Errorf("files of main = %q, want %q", got.files("main"), want)
+	}
+	for _, p := range got.pkgs {
+		if p.Result == nil {
+			t.Errorf("package %s was not checked", p.Path)
+		}
+	}
+	if got.pkgs[0].Name != "util" || got.pkgs[1].Name != "main" {
+		t.Errorf("names = %q %q", got.pkgs[0].Name, got.pkgs[1].Name)
+	}
+	if got.pkgs[1].Imports["example.org/m/util"] != got.pkgs[0] {
+		t.Errorf("main does not import the package that was loaded")
+	}
+
+	linux := tr.load("", "", LayerLinux)
+	if want := "a.vare b.vare d_linux.vare"; linux.files("example.org/m/util") != want {
+		t.Errorf("linux files = %q, want %q", linux.files("example.org/m/util"), want)
+	}
+	free := tr.load("", "", LayerFreestanding)
+	if want := "a.vare b.vare e_freestanding.vare"; free.files("example.org/m/util") != want {
+		t.Errorf("freestanding files = %q, want %q", free.files("example.org/m/util"), want)
+	}
+}
+
+// TestLoadPath checks that the package to load is the directory, a directory inside the
+// module, or one file, and what its import path is (SPEC §4.1).
+func TestLoadPath(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"cmd/tool/main.vare", "package main\n\nfunc main() {}\n",
+		"lib/lib.vare", "package lib\n\nfunc F() {}\n",
+		"lib/other.vare", "package lib\n\nfunc G() {}\n",
+	)
+	defer tr.remove()
+	tests := []struct {
+		path  string
+		paths string
+		files string
+	}{
+		{"cmd/tool", "main", "main.vare"},
+		{"cmd/tool/main.vare", "main", "main.vare"},
+		{"lib", "example.org/m/lib", "lib.vare other.vare"},
+		{"lib/other.vare", "example.org/m/lib", "other.vare"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			got := tr.load(tt.path, "", "")
+			if got.err != nil {
+				t.Fatalf("Load: %s", got.err.Message)
+			}
+			if got.text() != "" {
+				t.Fatalf("diagnostics:\n%s", got.text())
+			}
+			if got.paths() != tt.paths {
+				t.Errorf("packages = %q, want %q", got.paths(), tt.paths)
+			}
+			if f := got.files(got.pkgs[len(got.pkgs)-1].Path); f != tt.files {
+				t.Errorf("files = %q, want %q", f, tt.files)
+			}
+		})
+	}
+}
+
+func TestLoadFails(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"empty/readme.txt", "no source\n",
+		"onlytest/x_test.vare", "package x\n",
+		"std/ok/ok.vare", "package ok\n",
+	)
+	defer tr.remove()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+
+	conf := Config{Std: tr.in("std")}
+	if _, err := conf.Load(tr.in("missing"), set, diags); !err.HasRoute(Config.Load->FindModule.ModuleNotFound) {
+		t.Errorf("a directory that is not there: unexpected failure path: %s", err.Route())
+	}
+	for _, name := range []string{"empty", "onlytest"} {
+		if _, err := conf.Load(tr.in(name), set, diags); err == nil {
+			t.Errorf("%s: no failure", name)
+		} else if !err.HasRoute(Config.Load->loader.parse->needFiles.NoSourceFiles) {
+			t.Errorf("%s: unexpected failure path: %s", name, err.Route())
+		}
+	}
+}
+
+// TestLoadUnreadable checks that a directory or a file that the system does not let the
+// loader read makes the package unreadable (the tag PackageReadFailed), not a diagnostic of
+// the program. A user that can read everything (root) cannot make one.
+func TestLoadUnreadable(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Log("skipped: the user can read every file")
+		return
+	}
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"dir/d.vare", "package dir\n",
+		"file/f.vare", "package file\n",
+	)
+	defer tr.remove()
+	if err := os.Chmod(tr.in("file/f.vare"), 0o000); err != nil {
+		t.Fatalf("Chmod: %s", err.Message)
+	}
+	if err := os.Chmod(tr.in("dir"), 0o000); err != nil {
+		t.Fatalf("Chmod: %s", err.Message)
+	}
+	defer func() {
+		// The directory goes back to what RemoveAll needs.
+		if err := os.Chmod(tr.in("dir"), 0o755); err != nil {
+			t.Errorf("Chmod: %s", err.Message)
+		}
+	}()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var conf Config
+	conf.Std = tr.in("no-library")
+	if _, err := conf.Load(tr.in("dir"), set, diags); !err.HasRoute(Config.Load->loader.parse->loader.sources.PackageReadFailed) {
+		t.Errorf("a directory that cannot be read: unexpected failure path: %s", err.Route())
+	}
+	if _, err := conf.Load(tr.in("file"), set, diags); !err.HasRoute(Config.Load->loader.parse->loader.parseNames->readSource.PackageReadFailed) {
+		t.Errorf("a file that cannot be read: unexpected failure path: %s", err.Route())
+	}
+}
+
+// TestLoadStd checks that a package whose path is not in the module is the library's, in
+// the directory that Config names, and that the diagnostics name its files "std/<path>/<file>".
+func TestLoadStd(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"main.vare", "package main\n\nimport (\n\t\"greet\"\n\t\"greet/deep\"\n)\n\nfunc main() { greet.Hello(deep.Name) }\n",
+		"std/greet/greet.vare", "package greet\n\nimport \"greet/deep\"\n\nfunc Hello(s string) string { return deep.Name }\n",
+		"std/greet/deep/deep.vare", "package deep\n\nconst Name = \"x\"\n",
+		"std/greet/deep/deep_test.vare", "package deep\n\nfunc broken( {\n",
+	)
+	defer tr.remove()
+	got := tr.load("", "std", "")
+	if got.err != nil {
+		t.Fatalf("Load: %s", got.err.Message)
+	}
+	if got.text() != "" {
+		t.Fatalf("diagnostics:\n%s", got.text())
+	}
+	if want := "greet/deep greet main"; got.paths() != want {
+		t.Errorf("packages = %q, want %q", got.paths(), want)
+	}
+	for _, p := range got.pkgs {
+		if p.Std != (p.Path != "main") {
+			t.Errorf("package %s: Std = %v", p.Path, p.Std)
+		}
+		if p.Path != "main" && p.Dir != p.Path {
+			t.Errorf("package %s: Dir = %q, want the import path", p.Path, p.Dir)
+		}
+	}
+	for _, file := range got.pkgs[1].Files {
+		if want := "std/greet/greet.vare"; got.set.Position(file.Pos()).File != want {
+			t.Errorf("name of the file = %q, want %q", got.set.Position(file.Pos()).File, want)
+		}
+	}
+}
+
+// TestLoadDiagnostics checks the mistakes that the loader finds, each as a diagnostic at the
+// import (SPEC §4.1, §4.2).
+func TestLoadDiagnostics(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"std/ok/ok.vare", "package ok\n",
+		"std/ok/internal/hidden/h.vare", "package hidden\n",
+		"std/internal/lib/l.vare", "package lib\n",
+		"std/hosted/h.vare", "//vare:hosted\npackage hosted\n",
+		"std/other/internal/x/x.vare", "package x\n",
+		"std/other/user/u.vare", "package user\n\nimport _ \"other/internal/x\"\n",
+		"usestd/u.vare", "package usestd\n\nimport _ \"other/user\"\n",
+		"usestdbad/u.vare", "package usestdbad\n\nimport _ \"other/internal/x\"\n",
+		"a/a.vare", "package a\n\nimport _ \"example.org/m/b\"\n",
+		"b/b.vare", "package b\n\nimport _ \"example.org/m/c\"\n",
+		"c/c.vare", "package c\n\nimport _ \"example.org/m/a\"\n",
+		"prog/p.vare", "package main\n\nfunc main() {}\n",
+		"empty/e.txt", "x\n",
+		"area/internal/in/in.vare", "package in\n",
+		"area/ok/ok.vare", "package ok\n\nimport _ \"example.org/m/area/internal/in\"\n",
+		"elsewhere/e.vare", "package elsewhere\n\nimport _ \"example.org/m/area/internal/in\"\n",
+		"twice/t.vare", "package twice\n\nimport (\n\t_ \"nowhere\"\n\t_ \"nowhere\"\n)\n",
+		"badsyntax/s.vare", "package badsyntax\n\nimport _ \"example.org/m/b\"\n\nfunc broken( {\n",
+		"bad/path.vare", "package bad\n\nimport _ \"a//b\"\n",
+	)
+	defer tr.remove()
+	// The messages of the loader and of the parser are compared as text, with the position
+	// of each, by the tests of internal/frontcompat over the programs of testdata/errors;
+	// here the tests look at what each message says.
+	checkMsgs := func(t *testing.T, got loaded, wants ...string) {
+		if got.err != nil {
+			t.Fatalf("Load: %s", got.err.Message)
+		}
+		if len(got.msgs) != len(wants) {
+			t.Fatalf("diagnostics:\n%s\nwant %d of them", got.text(), len(wants))
+		}
+		for i, w := range wants {
+			if !strings.Contains(got.msgs[i], w) {
+				t.Errorf("diagnostic %d = %q, want it to hold %q", i, got.msgs[i], w)
+			}
+		}
+	}
+	t.Run("not found", func(t *testing.T) {
+		got := tr.load("twice", "std", "")
+		checkMsgs(t, got, "package nowhere not found: it is not in the module example.org/m and not in the standard library")
+	})
+	t.Run("cycle", func(t *testing.T) {
+		got := tr.load("a", "std", "")
+		checkMsgs(t, got, "import cycle: example.org/m/a imports example.org/m/b, example.org/m/b imports example.org/m/c, example.org/m/c imports example.org/m/a")
+	})
+	t.Run("invalid path", func(t *testing.T) {
+		checkMsgs(t, tr.load("bad", "std", ""), "invalid import path \"a//b\"")
+	})
+	t.Run("internal in the same tree", func(t *testing.T) {
+		checkMsgs(t, tr.load("area/ok", "std", ""))
+	})
+	t.Run("internal from outside", func(t *testing.T) {
+		checkMsgs(t, tr.load("elsewhere", "std", ""),
+			"use of internal package example.org/m/area/internal/in not allowed: only packages under example.org/m/area can import it")
+	})
+	t.Run("internal of the library", func(t *testing.T) {
+		checkMsgs(t, tr.load("usestd", "std", ""))
+		checkMsgs(t, tr.load("usestdbad", "std", ""),
+			"use of internal package other/internal/x not allowed: only packages under other can import it")
+	})
+	t.Run("syntax errors stop the checker", func(t *testing.T) {
+		got := tr.load("badsyntax", "std", "")
+		if got.err != nil {
+			t.Fatalf("Load: %s", got.err.Message)
+		}
+		if len(got.msgs) == 0 {
+			t.Fatal("no diagnostic for the syntax error")
+		}
+		for _, p := range got.pkgs {
+			if p.Result != nil {
+				t.Errorf("package %s was checked after a syntax error", p.Path)
+			}
+		}
+	})
+	t.Run("no variable for the library", func(t *testing.T) {
+		old, had := os.LookupEnv(EnvStd)
+		os.Unsetenv(EnvStd)
+		defer func() {
+			if had {
+				if err := os.Setenv(EnvStd, old); err != nil {
+					t.Errorf("Setenv: %s", err.Message)
+				}
+			}
+		}()
+		set := scanner.NewSet()
+		diags := scanner.NewDiagnostics()
+		var conf Config
+		_, err := conf.Load(tr.in("twice"), set, diags)
+		if !err.HasRoute(Config.Load->loader.imports->loader.load->loader.parseStd->loader.needStd.StdNotFound) {
+			t.Errorf("unexpected failure path: %s", err.Route())
+		}
+	})
+}
+
+// TestLoadLentTags checks that a function of a package of the library marked //vare:nostep is
+// no step of a route: the tag that it makes ends the route after the name of any function
+// that calls it (SPEC §12.3). The tags of a function, of a method of a type and of a method of
+// a generic type are each accepted at the end of the route of a caller; a name that no
+// function of such a package has is not.
+func TestLoadLentTags(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"std/lend/lend.vare", "//vare:nostep\npackage lend\n\nfunc Lend() cant LentFunc { fail LentFunc(\"x\") }\n\ntype Plain struct{}\n\nfunc (Plain) Do() cant LentMethod { fail LentMethod(\"x\") }\n\ntype Alias = Plain\n\ntype Number = int\n\ntype Wide[T any] struct{ v T }\n\nfunc (w Wide[T]) Pick() cant LentGeneric { fail LentGeneric(\"x\") }\n",
+		"main.vare", "package main\n\nimport \"lend\"\n\nfunc f() cant {\n\ttry lend.Lend()\n}\n\nvar (\n\tr1 route = main->f.LentFunc\n\tr2 route = main->f.LentMethod\n\tr3 route = main->f.LentGeneric\n\tr4 route = main->f.NotLent\n)\n\nfunc main() {\n\t_ = lend.Wide[int]{}\n\t_ = lend.Alias{}\n\tvar n lend.Number\n\t_ = n\n}\n",
+	)
+	defer tr.remove()
+	got := tr.load("", "std", "")
+	if got.err != nil {
+		t.Fatalf("Load: %s", got.err.Message)
+	}
+	if len(got.msgs) != 1 || !strings.Contains(got.msgs[0], "f has no tag NotLent: it has no tags of its own") {
+		t.Errorf("diagnostics:\n%s\nwant the one of NotLent", got.text())
+	}
+}
+
+// TestLoadSimdScope checks that the package of the library with the path simd has the vectors
+// and their functions in its own scope, which its files name without a package (the
+// compiler knows them: SPEC §5.4), and that a program that imports it names them with the package.
+func TestLoadSimdScope(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"std/simd/simd.vare", "package simd\n\nfunc one() F32x4 { return SplatF32x4(1) }\n\nfunc load(xs []float32) F32x4 { return LoadF32x4(xs) }\n\nfunc part(xs []float32) F32x4 { return LoadPartF32x4(xs) }\n",
+		"main.vare", "package main\n\nimport \"simd\"\n\nfunc main() {\n\tv := simd.SplatF32x4(2)\n\t_ = v.Sum()\n}\n",
+	)
+	defer tr.remove()
+	got := tr.load("", "std", "")
+	if got.err != nil {
+		t.Fatalf("Load: %s", got.err.Message)
+	}
+	if got.text() != "" {
+		t.Errorf("diagnostics:\n%s", got.text())
+	}
+}
+
+// TestLoadMainIsNotImported checks that the package of a program cannot be imported
+// (SPEC §4.2), and the package that needs an operating system cannot be in a freestanding
+// program (SPEC §13.1).
+func TestLoadMainIsNotImported(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"prog/p.vare", "package main\n\nfunc main() {}\n",
+		"user/u.vare", "package user\n\nimport _ \"example.org/m/prog\"\n",
+		"std/hosted/h.vare", "//vare:hosted\npackage hosted\n",
+		"os/o.vare", "package o\n\nimport _ \"hosted\"\n",
+	)
+	defer tr.remove()
+	got := tr.load("user", "std", "")
+	if got.err != nil || len(got.msgs) != 1 || !strings.Contains(got.msgs[0], "is a program, not a package that can be imported") {
+		t.Errorf("a program imported: %v, %v", got.err, got.msgs)
+	}
+	hosted := tr.load("os", "std", LayerLibc)
+	if hosted.err != nil || len(hosted.msgs) != 0 {
+		t.Errorf("hosted package in a libc build: %v, %v", hosted.err, hosted.msgs)
+	}
+	free := tr.load("os", "std", LayerFreestanding)
+	if free.err != nil || len(free.msgs) != 1 || !strings.Contains(free.msgs[0], "package hosted is not available for freestanding") {
+		t.Errorf("hosted package in a freestanding build: %v, %v", free.err, free.msgs)
+	}
+}
+
+// TestLoadChecks checks that the checker runs over every package with the imports of the
+// package, and that what it finds is in the diagnostics.
+func TestLoadChecks(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"main.vare", "package main\n\nimport \"example.org/m/lib\"\n\nfunc main() {\n\tvar s string = lib.N\n\t_ = s\n}\n",
+		"lib/lib.vare", "package lib\n\nconst N = 1\n",
+	)
+	defer tr.remove()
+	got := tr.load("", "", "")
+	if got.err != nil {
+		t.Fatalf("Load: %s", got.err.Message)
+	}
+	if len(got.msgs) != 1 || !strings.Contains(got.msgs[0], "lib.N") {
+		t.Errorf("diagnostics = %v, want the mismatch of lib.N", got.msgs)
+	}
+	main := got.pkgs[len(got.pkgs)-1]
+	if main.Result == nil || main.Result.Pkg == nil || main.Result.Pkg.Name() != "main" {
+		t.Errorf("no result for main")
+	}
+	if lib := got.pkgs[0]; lib.Result == nil || lib.Result.Pkg.Scope().Lookup("N") == nil {
+		t.Errorf("the result of lib does not have N")
+	}
+}
+
+func TestInternalRule(t *testing.T) {
+	tests := []struct {
+		importPath, from string
+		std              bool
+		want             string
+	}{
+		{"fmt", "main", false, ""},
+		{"a/b", "a/c", false, ""},
+		{"a/internal/b", "a", false, ""},
+		{"a/internal/b", "a/c", false, ""},
+		{"a/internal/b", "z", false, "use of internal package a/internal/b not allowed: only packages under a can import it"},
+		{"a/internal/b", "ab", false, "use of internal package a/internal/b not allowed: only packages under a can import it"},
+		{"internal/x", "main", false, "use of internal package internal/x not allowed: only packages of the standard library can import it"},
+		{"internal/x", "fmt", true, ""},
+		{"a/internal/b/internal/c", "a/internal/b/d", false, ""},
+		{"a/internal/b/internal/c", "a/z", false, ""},
+		{"a/internal/b/internal/c", "z", false, "use of internal package a/internal/b/internal/c not allowed: only packages under a can import it"},
+	}
+	for _, tt := range tests {
+		if got := internalRule(tt.importPath, tt.from, tt.std); got != tt.want {
+			t.Errorf("internalRule(%q, %q, %v) = %q, want %q", tt.importPath, tt.from, tt.std, got, tt.want)
+		}
+	}
+}
+
+func TestValidImportPath(t *testing.T) {
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{"fmt", true},
+		{"example.org/a-b/c_d~e", true},
+		{"a1/B2", true},
+		{"naïve/pkg", true},
+		{"", false},
+		{"a//b", false},
+		{"/a", false},
+		{"a/", false},
+		{".", false},
+		{"a/./b", false},
+		{"a/../b", false},
+		{"a b", false},
+		{"a:b", false},
+		{"a\\b", false},
+		{"a\"b", false},
+		{"a*b", false},
+	}
+	for _, tt := range tests {
+		if got := validImportPath(tt.path); got != tt.want {
+			t.Errorf("validImportPath(%q) = %v, want %v", tt.path, got, tt.want)
+		}
+	}
+}
+
+// programText is what the check of the program at path gives, as the compiler's "varemara
+// dev check -types" gives it: the diagnostics (sorted, one in each line), a line "---", a
+// line "exit N" and, for a program with no diagnostic, the type of every expression of the
+// packages of its module (Package.TypeLines) and what the checker recorded in them (writeRecorded, a section "== <path>" for each). The library is the directory std of the
+// repository, which is the directory above the one of the tests.
+func programText(t *testing.T, path string) string {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	conf := Config{Std: "../.."}
+	pkgs, err := conf.Load(path, set, diags)
+	if err != nil {
+		t.Fatalf("%s: Load: %s", path, err.Message)
+	}
+	var out strings.Builder
+	defer out.Free()
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if perr := diags.Print(&out, set); perr != nil {
+			t.Fatalf("%s: Print: %s", path, perr.Message)
+		}
+		out.WriteString("---\nexit 1\n")
+		return strings.Clone(out.String(), context.temp)
+	}
+	out.WriteString("---\nexit 0\n")
+	for _, p := range pkgs {
+		if !p.Std {
+			out.WriteString(p.TypeLines(set, context.temp))
+		}
+	}
+	// And what the checker recorded in each of them (recorded_test.vare), which the types of the
+	// expressions do not tell: the objects that a name declares and the one that it uses.
+	for _, p := range pkgs {
+		if !p.Std {
+			out.WriteString(cat("== ", p.Path, "\n"))
+			writeRecorded(&out, set, p.Result.Pkg, p.Result.Info)
+		}
+	}
+	return strings.Clone(out.String(), context.temp)
+}
+
+// TestPrograms checks the programs of the repository that testdata/programs.txt lists (one in
+// each line: the path, the number of lines of its text and the SHA-256 of it, which the test
+// of the compiler in internal/frontcompat writes, from what "varemara dev check -types"
+// writes for the program): Load and TypeLines make the same text (step 42.7). They are
+// programs with several packages, with the package unsafe and with the package simd, with
+// methods of types of other packages and with routes that go through them: what a program
+// of one file does not reach.
+func TestPrograms(t *testing.T) {
+	list, err := os.ReadFile("testdata/programs.txt", context.temp)
+	if err != nil {
+		t.Fatalf("ReadFile: %s", err.Message)
+	}
+	count := 0
+	for _, line := range strings.Split(strings.FromBytes(list, context.temp), "\n", context.temp) {
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		fields := strings.Fields(line, context.temp)
+		if len(fields) != 3 {
+			t.Fatalf("testdata/programs.txt: %q is not <path> <lines> <sha256>", line)
+		}
+		count++
+		t.Run(filepath.Base(fields[0]), func(t *testing.T) {
+			a := arena(t)
+			defer a.Destroy()
+			context.allocator = a.Allocator()
+			text := programText(t, fields[0])
+			sum := sha256.Sum256(strings.Bytes(text, context.temp))
+			lines := strconv.Itoa(strings.Count(text, "\n"))
+			if got := hex.EncodeToString(sum[:], context.temp); got != fields[2] || lines != fields[1] {
+				t.Errorf("%s: %s lines, SHA-256 %s; the golden file has %s lines, %s (\"dump types\" writes the text, and \"varemara dev check -types\" the compiler's)", fields[0], lines, got, fields[1], fields[2])
+			}
+		})
+	}
+	if count < 10 {
+		t.Errorf("testdata/programs.txt lists %d programs, want at least 10", count)
+	}
+}
+
+// TestLoadOutOfMemory is the test of the failing allocator (SPEC §27.6) for loading: it
+// does nothing, but for a Go test (internal/e2e.TestTypesOutOfMemory) that starts the tests of
+// this package once for each request that Load makes for the program testdata/programs/mini (a module of two packages that imports two of the fake library in testdata/library), with the number of
+// the one that is refused in the variable LOAD_OOM. With LOAD_OOM=count the test says how many
+// requests there are ("LOAD_OOM_COUNT=n"). The files are in the repository (and the real library has too many
+// packages for a sweep), so that a run that stops at a refusal leaves nothing behind.
+func TestLoadOutOfMemory(t *testing.T) {
+	value := os.Getenv("LOAD_OOM")
+	if value == "" {
+		return // run by internal/e2e.TestTypesOutOfMemory, which sets LOAD_OOM
+	}
+	after := -1
+	if value != "count" {
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			t.Fatalf("LOAD_OOM is no number: %q", value)
+		}
+		after = n
+	}
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	failing := mem.NewFailing(after, arena.Allocator())
+	context.allocator = failing.Allocator()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	conf := Config{Std: "testdata/library"}
+	pkgs, err := conf.Load("testdata/programs/mini", set, diags)
+	if err != nil {
+		t.Fatalf("Load: %s", err.Message)
+	}
+	if diags.Len() != 0 || len(pkgs) != 4 {
+		t.Fatalf("%d packages and %d diagnostics, want 4 and none", len(pkgs), diags.Len())
+	}
+	if value == "count" {
+		t.Logf("LOAD_OOM_COUNT=%d", failing.Allocations())
+	} else {
+		t.Logf("LOAD_OOM_DONE: no request was refused")
+	}
+}

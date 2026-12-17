@@ -1,0 +1,38 @@
+package main 1 names
+main	function main	func()
+recorded: 3 defs, 8 uses, 9 types, 2 scopes, 0 initializers
+types
+00006:0002	unsafe.Load	builtin	invalid type
+00007:0002	unsafe.Store	builtin	invalid type
+00007:0002	unsafe.Store(missing, 1)	void	()
+00007:0024	1	const 1	untyped int
+00008:0008	int	type	int
+00009:0002	unsafe.Load	builtin	invalid type
+00009:0002	unsafe.Load(&n)	value	int
+00009:0014	&n	value	*int
+00009:0015	n	var	int
+defs
+00001:0009	main	-
+00005:0006	main	function main	func()
+00008:0006	n	variable n	int
+uses
+00006:0002	unsafe	package unsafe	00003:0008
+00006:0009	Load	builtin Load	-
+00007:0002	unsafe	package unsafe	00003:0008
+00007:0009	Store	builtin Store	-
+00008:0008	int	type int	-
+00009:0002	unsafe	package unsafe	00003:0008
+00009:0009	Load	builtin Load	-
+00009:0015	n	variable n	00008:0006
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+initorder
+---
+testdata/decls/unsafe-invalid.vare:6:14: undefined: nothing
+testdata/decls/unsafe-invalid.vare:7:15: undefined: missing
+exit 1

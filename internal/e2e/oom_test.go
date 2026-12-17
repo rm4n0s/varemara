@@ -117,7 +117,8 @@ func TestFmtOutOfMemory(t *testing.T) {
 // with constants (CONST_OOM): the panic "out of memory", exit code 2 and nothing else,
 // for each request. Part B adds the check of two packages of declarations,
 // TestCheckOutOfMemory (CHECK_OOM, 1,328 requests, every one natively), and step 42.6 part A
-// four programs of expressions to it (6,631 requests).
+// four programs of expressions to it (6,631 requests); step 42.7 part C adds TestLoadOutOfMemory of
+// std/vare/load (LOAD_OOM).
 func TestTypesOutOfMemory(t *testing.T) {
 	t.Run("types", func(t *testing.T) {
 		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "TYPES_OOM", "TestOutOfMemory", 50)
@@ -127,6 +128,11 @@ func TestTypesOutOfMemory(t *testing.T) {
 	})
 	t.Run("check", func(t *testing.T) {
 		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "CHECK_OOM", "TestCheckOutOfMemory", 5000)
+	})
+	// Step 42.7 part C: loading three programs (two modules with several packages, and a program
+	// of the repository that imports a package of the library).
+	t.Run("load", func(t *testing.T) {
+		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "load"), "LOAD_OOM", "TestLoadOutOfMemory", 500)
 	})
 }
 

@@ -1,0 +1,73 @@
+package main
+
+import (
+	"io"
+	"strings"
+	"vare/load"
+	"vare/scanner"
+)
+
+// loadProgram loads and checks the program at path (a file or a directory) with vare/load,
+// the packages that it imports included. It returns what Load returned, the set of the
+// files and the diagnostics; the code is not 0 when the program cannot be loaded at all
+// (the message is written to stderr).
+func loadProgram(path string, stderr io.Writer) (pkgs []*load.Package, set *scanner.Set, diags *scanner.Diagnostics, code int) {
+	set = scanner.NewSet()
+	diags = scanner.NewDiagnostics()
+	var conf load.Config
+	pkgs, err := conf.Load(path, set, diags)
+	if err != nil {
+		return nil, nil, nil, stop(stderr, err.Message)
+	}
+	return pkgs, set, diags, exitOK
+}
+
+// checkLoad is "dump check -load <path>": the diagnostics of the program as "varemara dev
+// check <path>" writes them to the standard error output, sorted, and the exit code; nothing
+// goes to the standard output.
+func checkLoad(path string, stdout, stderr io.Writer) int {
+	_, set, diags, code := loadProgram(path, stderr)
+	if code != exitOK {
+		return code
+	}
+	if diags.Len() == 0 {
+		return exitOK
+	}
+	diags.Sort(set)
+	if err := diags.Print(stderr, set); err != nil {
+		return stop(stderr, "the diagnostics cannot be written")
+	}
+	return exitDiagnostics
+}
+
+// typesOf is "dump types <path>" (step 42.7): the program is loaded and checked as "dump check
+// -load" does it, and when it has no mistake the standard output has the type of every
+// expression that the checker recorded in the packages of the module that path belongs to
+// (those of the standard library are left out): for each package in the order in which they
+// start, each file in the order of its name, a line "<file>:<line>:<column>", a tab and the
+// type as vare/types.TypeString writes it, the expressions by where they start and, where
+// two start at one place, the longer first. "varemara dev check -types <path>" writes the
+// same text.
+func typesOf(path string, stdout, stderr io.Writer) int {
+	pkgs, set, diags, code := loadProgram(path, stderr)
+	if code != exitOK {
+		return code
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			return stop(stderr, "the diagnostics cannot be written")
+		}
+		return exitDiagnostics
+	}
+	var out strings.Builder
+	for _, p := range pkgs {
+		if !p.Std {
+			out.WriteString(p.TypeLines(set, context.temp))
+		}
+	}
+	if _, err := io.WriteString(stdout, out.String()); err != nil {
+		return stop(stderr, "the text cannot be written")
+	}
+	return exitOK
+}

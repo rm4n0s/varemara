@@ -1,0 +1,10 @@
+package c
+
+import "example.org/r/d"
+
+const Total = 3
+
+func F() cant TagC {
+	try d.G()
+	fail TagC("c")
+}

@@ -5971,3 +5971,27 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** Part B ports `vector_test.go` (`TestVectorTypes` with its 20 vector types and 8 masks, each with its size, its alignment and its methods; `TestSimdScope`) and the checks run on the programs that import `simd` in part C, where `testdata/check/24.1-vectors.vare`, `testdata/errors/24.1-vectors.vare` and `24.5-cpu.vare` become golden programs (the compiler's own tests of the instructions of vectors). The mutants of those functions are run again then. The entry of part C says how many are left.
 
 **If you choose otherwise.** A flag `-std-path` for `dump check` and a line in the program would have let a program say that it is the package `simd`; the compiler could not check it (a program outside the library has no such path), so the golden file would have been the output of `internal/types` alone.
+
+## 665. The loader reads the library from a directory and leaves out what only a build needs (2026-12-17, step 42.7 part C)
+
+**The question.** `internal/build/load.go` and `module.go` load a program for the compiler: its packages and the library (embedded in the compiler as `std.FS`), the assembly and C files of a package, the test files, the cache and the check of routes. A program of Varemara has no embedded files of its own, and the step names `VAREMARA_STD` for the library. What does `std/vare/load` take over?
+
+**What I chose.** What a check needs: the module (`FindModule`), the files of a package by the endings of their names and the layer, the packages that it imports (the module's and the library's, which is the directory that `Config.Std` or `VAREMARA_STD` names; no directory is the tag `StdNotFound`), the order, the cycles, the `internal` rule, the package `runtime` on the side, and the check of every package. Left out and listed in `PORT.md`: assembly and C files, test files, the cache, the floats and the check of routes. Six programs of `testdata/errors` whose diagnostics are the compiler's check of routes (`10.2-route-names`, `10.2-routes`, `10.3-routes`, `37.2-init-route`, `7.7-routes`, `9.1-routes`) are not compared by `TestTypesLoad`; step 42.9 ports `vare/routes`.
+
+**If you choose otherwise.** The library could be embedded in the tool that links `vare/load`, as in the compiler; the tools are built by the compiler, which has the files, but a `varemara dev tool` program would then carry 2 MB of text. A directory is also what the tests need to give a fake library to a test of the loader.
+
+## 666. 53 of the 105 mutants of 42.6 stay, each with the reason (2026-12-17, step 42.7 part C)
+
+**The question.** The coordinator asked that each of the 105 survivors of 42.6 be killed by a test or shown to be equivalent, with a program or an argument for each group, and the entry to say how many remain and why.
+
+**What I chose.** 49 of the 105 are killed (25 in part A, 4 in part B, 20 in part C; part C had 73 distinct ones to start with), by 33 programs with the loader, eight programs of `testdata/decls`, `TestLoadLentTags` and `TestLoadSimdScope`. **53 remain**, in four groups, in the table "Mutation runs" of `std/vare/types/PORT.md`: 6 are stopped by the parser (the checker's message is never reached: tried with `varemara dev check`), 6 are code that a guard before it makes unreachable, 6 set a value that is set again or never read, and 35 give the same result either way. The last group is argued by reading each line and by trying programs (`probes-misc`, `routes-recursive`, `generics-unused-tag`); a mutant of it is no proof that a test is missing, but it is also not shown by a program to be equivalent, so the group is named as an argument and not as a proof.
+
+**If you choose otherwise.** The unreachable lines could be deleted from the checker, but they are the compiler's own lines (the same two lines at the end of `builtinCall`, for example), and `internal/frontcompat` holds the port to them line for line.
+
+## 667. `dump types` has three golden files and 33 hashes (2026-12-17, step 42.7 part C)
+
+**The question.** "`dump types` of three programs as golden files": the type of every expression of a program is 100 to 1,600 lines. The loader needs to be held to the compiler by more programs than three (the packages, the methods of other packages, `unsafe`, `simd`), each with the objects that the checker recorded in them.
+
+**What I chose.** Three programs have a text file each, `internal/frontcompat/testdata/types/{generics,interfaces,closures}.want`, which the Go test writes (`-update-types`) and checks against `varemara dev check -types` and `dump types`. 33 programs have a line in `std/vare/load/testdata/programs.txt`: the path, the number of lines and the SHA-256 of what the compiler gives (the diagnostics, `exit N`, the types of the expressions, and what `internal/types` recorded: uses, definitions, selections, routes, instances); `TestPrograms` of `vare/load` computes the same text with `Load` and compares the hash, and the Go test `TestTypesPrograms` writes and checks the file. A difference says the number of lines and the hash; `dump types <path>` and `varemara dev check -types <path>` show the text.
+
+**If you choose otherwise.** 33 golden files of 30,000 lines in all would say at once where a difference is; the repository would have them for programs that are already in `testdata/run`.

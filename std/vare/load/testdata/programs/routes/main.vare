@@ -1,0 +1,45 @@
+package main
+
+import (
+	"example.org/r/b"
+	"example.org/r/c"
+)
+
+// Alias names a type of another package: its methods are those of b.Thing.
+type Alias = b.Thing
+
+type Local struct{}
+
+func (Local) Run() cant LocalTag { fail LocalTag("local") }
+
+var (
+	// F is a function of four packages (b and c import d): a route sees the functions of them all.
+	r1  route = main->F.Nope
+	r2  route = main->F.TagB
+	r3  route = main->F.TagC
+	r4  route = main->F.TagD
+	r5  route = main->F.TagMain
+	r6  route = main->Thing.Run.BadB
+	r7  route = main->Thing.Run.Nope
+	r8  route = main->Local.Run.LocalTag
+	r9  route = main->Local.Run.func1
+	r10 route = main->Alias.Run
+	r11 route = main->Thing.Nothing
+	r12 route = main->Missing.Run
+	r13 route = main->Local.Run->Thing.Run.BadB
+	r14 route = Alias.Run
+	r15 route = Alias.Run.BadB
+	r16 route = Alias.Run.Nope
+	r17 route = Thing.Run.BadB
+	r18 route = Local.Run.LocalTag
+)
+
+func F() cant TagMain { fail TagMain("main") }
+
+func use() {
+	var t Alias
+	_ = t
+	_ = c.Total
+}
+
+func main() {}

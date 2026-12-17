@@ -1,0 +1,56 @@
+package main 2 names
+G	function G	generic function G
+main	function main	func()
+recorded: 7 defs, 9 uses, 12 types, 5 scopes, 0 initializers
+types
+00003:0010	any	type	any
+00003:0010	any	type	any
+00003:0010	any	type	any
+00003:0017	T	type	float64
+00003:0017	T	type	int
+00003:0017	T	type	string
+00006:0002	G	value	func(x int) cant Unused
+00006:0004	1	const 1	int
+00007:0002	G	value	func(x string) cant Unused
+00007:0004	"a"	const "a"	string
+00008:0002	G	value	func(x float64) cant Unused
+00008:0004	2.5	const 2.5	float64
+defs
+00001:0009	main	-
+00003:0006	G	function G	generic function G
+00003:0015	x	variable x	float64
+00003:0015	x	variable x	int
+00003:0015	x	variable x	string
+00003:0025	Unused	tag Unused	tag
+00005:0006	main	function main	func()
+uses
+00003:0010	any	type any	-
+00003:0010	any	type any	-
+00003:0010	any	type any	-
+00003:0017	T	type T	00003:0008
+00003:0017	T	type T	00003:0008
+00003:0017	T	type T	00003:0008
+00006:0002	G	function G	00003:0006
+00007:0002	G	function G	00003:0006
+00008:0002	G	function G	00003:0006
+selections
+routes
+slicelits
+implicits
+captures
+instances
+00006:0002	G	func(x int) cant Unused	int
+00007:0002	G	func(x string) cant Unused	string
+00008:0002	G	func(x float64) cant Unused	float64
+generics
+G	func	T
+G	instance	int	func(x int) cant Unused
+G	instance	string	func(x string) cant Unused
+G	instance	float64	func(x float64) cant Unused
+initorder
+---
+testdata/decls/generics-unused-tag.vare:3:25: tag Unused is declared and never used (in G[int], used at testdata/decls/generics-unused-tag.vare:6:2)
+testdata/decls/generics-unused-tag.vare:6:2: the error of G is not used (use try, or assign it)
+testdata/decls/generics-unused-tag.vare:7:2: the error of G is not used (use try, or assign it)
+testdata/decls/generics-unused-tag.vare:8:2: the error of G is not used (use try, or assign it)
+exit 1
