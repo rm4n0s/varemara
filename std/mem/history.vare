@@ -296,7 +296,8 @@ func (t *Tracking) retire(p unsafe.Pointer, b tracked) {
 // resized is the end of a Resize that the allocator under the Tracking
 // made, for the block at p that is in use and has the note b: the block is
 // at q now and has newSize bytes. In place the note is that of the block,
-// with its new size; the history keeps what it had. A move keeps the route
+// with its new size, and it is put after the others as it is without a
+// history; the ring keeps what it had. A move keeps the route
 // of the allocation with the block, which stays the one that allocated it,
 // and retires the old address with the reason ByResize: the record has a
 // copy of that route, and the route of the Resize as the place of the
@@ -306,6 +307,7 @@ func (t *Tracking) retire(p unsafe.Pointer, b tracked) {
 func (t *Tracking) resized(p, q unsafe.Pointer, b tracked, newSize uintptr) {
 	if q == p {
 		t.reuse(q, newSize) // a block that grows covers what lay after it
+		delete(t.blocks, p) // the note goes to the end, as without a history: the order of Leaks and of FreeAll is the same
 		t.blocks[q] = tracked{size: newSize, steps: b.steps}
 		t.bytes = t.bytes - b.size + newSize
 		return
