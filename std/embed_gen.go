@@ -190,4 +190,6 @@ import "embed"
 //go:embed vare/printer/comments.vare vare/printer/imports.vare vare/printer/nodes.vare vare/printer/printer.vare vare/printer/simd.vare
 //go:embed vare/scanner/diag.vare vare/scanner/doc.vare vare/scanner/file.vare vare/scanner/lexer.vare vare/scanner/pos.vare
 //go:embed vare/token/token.vare
+//go:embed vare/types/constraint.vare vare/types/doc.vare vare/types/exprstring.vare vare/types/later.vare vare/types/memory.vare vare/types/object.vare vare/types/scope.vare vare/types/sizes.vare vare/types/types.vare vare/types/typeset.vare vare/types/universe.vare
+//go:embed vare/types/internal/constant/float.vare vare/types/internal/constant/value.vare
 var FS embed.FS

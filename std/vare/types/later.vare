@@ -1,0 +1,146 @@
+// This file is not in the compiler's package. It holds what the files of this part
+// name of files that a later part ports (PORT.md, "Not ported yet"): the types
+// that the objects and the type writer point at, with the fields that the ported
+// files read, and the constants. Each is replaced by its own file in step 42.5
+// part B, 42.6 or 42.7; the table says which. None of them has a function that
+// panics: a function of a later file that a ported file calls is in the file of the
+// later part, and this part has no such call.
+
+package types
+
+import (
+	"mem"
+	"strings"
+	"vare/ast"
+	"vare/scanner"
+)
+
+// RuntimePath is the import path of the package runtime, which has the
+// allocator and the context (context.go, part B).
+const RuntimePath = "runtime"
+
+// A Vector is a vector type of the package simd (vector.go, step 42.7): the
+// part that sizes.vare and types.vare read.
+type Vector struct {
+	elem *Basic
+	n    int
+	name string // "F32x4"
+	mask *Mask  // what a comparison of two gives
+}
+
+// Underlying returns v.
+func (v *Vector) Underlying() Type { return v }
+
+// String returns the name of v with its package.
+func (v *Vector) String(a mem.Allocator) string { return strings.Concat(a, "simd.", v.name) }
+
+// size returns the size of v in bytes.
+func (v *Vector) size() int { return v.mask.bits / 8 * v.n }
+
+// A Mask says yes or no for each element of a vector (vector.go, step 42.7).
+type Mask struct {
+	bits, n int
+	name    string // "Mask32x4"
+}
+
+// Underlying returns m.
+func (m *Mask) Underlying() Type { return m }
+
+// String returns the name of m with its package.
+func (m *Mask) String(a mem.Allocator) string { return strings.Concat(a, "simd.", m.name) }
+
+// A VectorFunc is a function of the package simd or a method of a vector
+// (vector.go, step 42.7).
+type VectorFunc struct {
+	name string
+}
+
+// A TagName is a tag that a signature declares after cant, or after
+// grows (SPEC §10.1): an outcome (tag.go, step 42.6).
+type TagName struct {
+	object
+	owner   string       // the function it belongs to, as a route names it: "Save", "UserRepo.Save"; "" for a tag of a function literal
+	lit     *ast.FuncLit // the function literal it belongs to, or nil
+	outcome bool         // it stands after grows: a grow statement uses it, and no fail statement does
+	failed  bool         // a fail statement makes an error with it, or a grow statement grows a leaf with it
+	told    bool         // "declared and never used" was said
+
+	// For a tag of a method of an interface (ifacetag.go): the interface
+	// and the name of the method.
+	iface  *Interface
+	method string
+}
+
+// A lentKind says why a variable only looks at an error (errlife.go, step 42.6).
+type lentKind uint8
+
+const (
+	lentParam      lentKind = iota + 1 // a parameter: the caller holds the error
+	lentRange                          // the variable of a range: the element holds it
+	lentTypeSwitch                     // the variable of a type switch: the interface holds it
+	lentAssertion                      // the variable of "err, ok := v.(error)": the interface holds it
+)
+
+// A Generic is the type of a generic function (typeparam.go, step 42.7).
+type Generic struct {
+	fn *Func
+}
+
+// Underlying returns the type itself.
+func (g *Generic) Underlying() Type { return g }
+
+// String writes the type as a message shows it.
+func (g *Generic) String(a mem.Allocator) string { return TypeString(g, nil, a) }
+
+// Func returns the function that the type is the type of.
+func (g *Generic) Func() *Func { return g.fn }
+
+// generic is the declaration of a generic function (typeparam.go, step 42.7).
+type generic struct {
+	decl      *ast.FuncDecl // the declaration, as parsed
+	names     []*ast.Ident  // the type parameters, in order
+	instances []*Func       // the instances so far, in the order of their first use
+}
+
+// An Instance is an instance of a generic function or of a method of an instance of
+// a generic type (typeparam.go, step 42.7).
+type Instance struct {
+	Origin   *Func         // the generic function; nil for a method
+	Recv     *Named        // for a method: the instance of the generic type that it is a method of
+	TypeArgs []Type        // one for each type parameter, of the function or of the type
+	Decl     *ast.FuncDecl // the copy of the declaration
+}
+
+// A GenericType is the type of the name of a generic type (generictype.go, step 42.7).
+type GenericType struct {
+	obj *TypeName
+}
+
+// Underlying returns the type itself.
+func (g *GenericType) Underlying() Type { return g }
+
+// String writes the type as a message shows it.
+func (g *GenericType) String(a mem.Allocator) string { return TypeString(g, nil, a) }
+
+// Obj returns the name of the generic type.
+func (g *GenericType) Obj() *TypeName { return g.obj }
+
+// genericType is the declaration of a generic type (generictype.go, step 42.7).
+type genericType struct {
+	decl      *ast.TypeSpec
+	names     []*ast.Ident
+	instances []*Named
+}
+
+// A TypeInstance is what makes a named type an instance of a generic
+// type (generictype.go, step 42.7).
+type TypeInstance struct {
+	Origin   *TypeName // the generic type
+	TypeArgs []Type    // one for each type parameter
+}
+
+// A CDirective is a //vare:link or //vare:include directive (cdecl.go, part B).
+type CDirective struct {
+	Pos  scanner.Pos
+	Args string // a header with its brackets or quotes, or the flags
+}

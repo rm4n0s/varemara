@@ -107,8 +107,28 @@ func sweepOutOfMemory(t *testing.T, name, env string, least int) {
 // test again each time, the first and the last request, the middle one and the
 // run that refuses none.
 func TestFmtOutOfMemory(t *testing.T) {
+	sweepPackageOutOfMemory(t, filepath.Join("..", "..", "tools", "fmt"), "FMT_OOM", 100)
+}
+
+// TestTypesOutOfMemory is the same sweep over the leaves of the checker in Varemara
+// (step 42.5, part A): the test TestOutOfMemory of std/vare/types makes types, scopes,
+// strings of types and of expressions and sizes with an allocator that refuses the request
+// that TYPES_OOM names, and the one of std/vare/types/internal/constant does the same
+// with constants (CONST_OOM): the panic "out of memory", exit code 2 and nothing else,
+// for each request.
+func TestTypesOutOfMemory(t *testing.T) {
+	t.Run("types", func(t *testing.T) {
+		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "TYPES_OOM", 50)
+	})
+	t.Run("constant", func(t *testing.T) {
+		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types", "internal", "constant"), "CONST_OOM", 50)
+	})
+}
+
+// sweepPackageOutOfMemory is the sweep of the test TestOutOfMemory of the package in dir
+// (see TestFmtOutOfMemory); least is the fewest requests that the count may be.
+func sweepPackageOutOfMemory(t *testing.T, dir, env string, least int) {
 	compiler := testutil.BuildCompiler(t)
-	dir := filepath.Join("..", "..", "tools", "fmt")
 	cache := t.TempDir()
 	type variant struct {
 		name  string
@@ -135,7 +155,7 @@ func TestFmtOutOfMemory(t *testing.T) {
 				args := append([]string{"test"}, v.flags...)
 				args = append(args, "-run", "TestOutOfMemory", "-v", dir)
 				cmd := exec.CommandContext(ctx, compiler, args...)
-				cmd.Env = append(os.Environ(), "FMT_OOM="+oom, "XDG_CACHE_HOME="+cache, "ASAN_OPTIONS=detect_leaks=0")
+				cmd.Env = append(os.Environ(), env+"="+oom, "XDG_CACHE_HOME="+cache, "ASAN_OPTIONS=detect_leaks=0")
 				var out, errOut bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errOut
 				err := cmd.Run()
@@ -148,10 +168,10 @@ func TestFmtOutOfMemory(t *testing.T) {
 			}
 
 			counted, stderr, exit := run("count")
-			_, after, found := strings.Cut(counted, "FMT_OOM_COUNT=")
+			_, after, found := strings.Cut(counted, env+"_COUNT=")
 			requests, err := strconv.Atoi(strings.TrimSpace(strings.SplitN(after, "\n", 2)[0]))
-			if !found || err != nil || exit != 0 || requests < 100 || strings.Contains(counted, "leak:") {
-				t.Fatalf("FMT_OOM=count: exit code %d, stdout %q, stderr %q", exit, counted, stderr)
+			if !found || err != nil || exit != 0 || requests < least || strings.Contains(counted, "leak:") {
+				t.Fatalf("%s=count: exit code %d, stdout %q, stderr %q", env, exit, counted, stderr)
 			}
 			t.Logf("%d requests", requests)
 			for _, n := range v.pick(requests) {
@@ -162,7 +182,7 @@ func TestFmtOutOfMemory(t *testing.T) {
 				}
 			}
 			stdout, stderr, exit := run(strconv.Itoa(requests))
-			if exit != 0 || !strings.Contains(stdout, "FMT_OOM_DONE: no request was refused") || stderr != "backend: "+backend(stderr)+"\n" {
+			if exit != 0 || !strings.Contains(stdout, env+"_DONE: no request was refused") || stderr != "backend: "+backend(stderr)+"\n" {
 				t.Errorf("no request refused: exit code %d, stdout %q, stderr %q", exit, stdout, stderr)
 			}
 		})

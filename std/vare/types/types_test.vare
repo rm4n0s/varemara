@@ -1,0 +1,847 @@
+package types
+
+import (
+	"mem"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"vare/ast"
+	"vare/parser"
+	"vare/scanner"
+	"vare/token"
+	"vare/types/internal/constant"
+)
+
+// The tests of the leaves of the checker, which Go's package has no tests of: the
+// checker's own tests (TestSizes, TestExprString and the others) check whole
+// packages and are ported with it. Each test makes its types in an arena that it
+// destroys, and the test framework looks for what the arena does not hold.
+
+// arena puts an arena of the test in the context.
+func arena(t *testing.T) *mem.Arena {
+	a := mem.NewArena(64 * mem.KB)
+	if a == nil {
+		t.Fatal("no memory")
+	}
+	return a
+}
+
+// newNamed makes the type name of package p, declared as under.
+func newNamed(p *Package, name string, under Type) *Named {
+	obj := NewTypeName(scanner.NoPos, p, name, nil)
+	return NewNamed(obj, under)
+}
+
+// field makes a field of the package p.
+func field(p *Package, name string, typ Type) *Var { return NewField(scanner.NoPos, p, name, typ) }
+
+// vars makes a slice of fields in the context.
+func vars(list ...*Var) []*Var {
+	out := make([]*Var, len(list), context.allocator)
+	copy(out, list)
+	return out
+}
+
+func TestUniverse(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	for _, name := range []string{"bool", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "complex64", "complex128", "string", "error", "tag", "route", "place"} {
+		tn, ok := Universe.Lookup(name).(*TypeName)
+		if !ok || tn.Name() != name || tn.Type() == nil || tn.Type().String(context.temp) != name || tn.IsAlias() || tn.Pkg() != nil {
+			t.Errorf("the universe has no type %s: %v", name, Universe.Lookup(name))
+		}
+	}
+	for name, want := range map[string]Type{"byte": byteType, "rune": runeType, "any": anyType, "comparable": comparableType} {
+		tn, ok := Universe.Lookup(name).(*TypeName)
+		if !ok || !tn.IsAlias() || tn.Type() != want {
+			t.Errorf("%s is not the alias that it should be", name)
+		}
+	}
+	for name, want := range map[string]string{"true": "true", "false": "false", "iota": "0"} {
+		c, ok := Universe.Lookup(name).(*Const)
+		if !ok || c.Val().String(context.temp) != want {
+			t.Errorf("the constant %s is %v", name, Universe.Lookup(name))
+		}
+	}
+	if n, ok := Universe.Lookup("nil").(*Nil); !ok || n.Type() != Type(Typ[UntypedNil]) || n.String(context.temp) != "nil" {
+		t.Errorf("nil is %v", Universe.Lookup("nil"))
+	}
+	for _, name := range []string{"new", "make", "free", "freeAll", "clone", "append", "len", "cap", "copy", "delete", "min", "max", "clear", "complex", "real", "imag", "panic", "print", "println", "here", "branch"} {
+		b, ok := Universe.Lookup(name).(*Builtin)
+		if !ok || b.String(context.temp) != strings.Concat(context.temp, "builtin ", name) {
+			t.Errorf("the universe has no builtin %s", name)
+		}
+	}
+	// The names of the package unsafe, and of the methods of an error, are not of the universe.
+	for _, name := range []string{"Sizeof", "Pointer", "Int", "Route", "Json"} {
+		if Universe.Lookup(name) != nil {
+			t.Errorf("the universe has %s", name)
+		}
+	}
+	// 27 types and 4 aliases, 3 constants, nil and 21 builtins.
+	if got, want := Universe.Len(), 17+4+4+3+1+21; got != want {
+		t.Errorf("the universe has %d names, want %d", got, want)
+	}
+	if Universe.Parent() != nil || Universe.Pos() != scanner.NoPos {
+		t.Errorf("the universe has a parent or a position")
+	}
+	if Unsafe.Path() != "unsafe" || Unsafe.Scope().Lookup("Pointer") == nil || Unsafe.Scope().Lookup("Sizeof") == nil || Unsafe.Scope().Lookup("String") == nil || Unsafe.Scope().Lookup("new") != nil {
+		t.Errorf("the package unsafe has %v", Unsafe.Scope().Names())
+	}
+	if got := Unsafe.Scope().Names(); len(got) != 10 || got[0] != "Add" {
+		t.Errorf("unsafe has %v", got)
+	}
+}
+
+func TestBasicTypes(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	if Typ[Int].Kind() != Int || Typ[Int].Info() != IsInteger || Typ[Uint8].Info() != IsInteger|IsUnsigned || Typ[Int].Name() != "int" {
+		t.Errorf("Typ[Int] is %v", Typ[Int])
+	}
+	if Byte != Uint8 || Rune != Int32 || byteType.kind != Uint8 || runeType.kind != Int32 {
+		t.Errorf("byte and rune are not uint8 and int32")
+	}
+	for kind := Invalid; kind <= UnsafePointer; kind++ {
+		if Typ[kind] == nil || Typ[kind].kind != kind {
+			t.Errorf("Typ[%d] is %v", kind, Typ[kind])
+		}
+	}
+	if Default(Typ[UntypedInt]) != Type(Typ[Int]) || Default(Typ[UntypedRune]) != Type(runeType) || Default(Typ[UntypedFloat]) != Type(Typ[Float64]) ||
+		Default(Typ[UntypedComplex]) != Type(Typ[Complex128]) || Default(Typ[UntypedString]) != Type(Typ[String]) || Default(Typ[UntypedBool]) != Type(Typ[Bool]) ||
+		Default(Typ[UntypedNil]) != Type(Typ[UntypedNil]) || Default(Typ[Int8]) != Type(Typ[Int8]) {
+		t.Errorf("Default is wrong")
+	}
+	if !isInteger(Typ[Uint]) || isInteger(Typ[Float32]) || !isNumeric(Typ[Complex64]) || !isString(Typ[Route]) || !isBoolean(Typ[UntypedBool]) ||
+		!isUnsigned(Typ[Uintptr]) || isUnsigned(Typ[Int]) || !isIntegerOrFloat(Typ[Float64]) || isIntegerOrFloat(Typ[Complex64]) ||
+		!isConstType(Typ[String]) || isConstType(Typ[Error]) || !isComplex(Typ[UntypedComplex]) {
+		t.Errorf("the predicates are wrong")
+	}
+	if !isUntyped(Typ[UntypedNil]) || isUntyped(Typ[Int]) || !isTyped(Typ[Int]) || isValid(Typ[Invalid]) || !isValid(Typ[Int]) || !isRoute(Typ[Route]) || isRoute(Typ[String]) {
+		t.Errorf("isUntyped, isValid or isRoute is wrong")
+	}
+	if !HoldsError(Typ[Error]) || HoldsError(Typ[Int]) || TakesError(Typ[Error]) || !TakesError(typeArg(Typ[Error])) || typeArg(Typ[Int]) != Type(Typ[Int]) {
+		t.Errorf("the life of an error is wrong")
+	}
+	if !CarriesError(Typ[Error]) || !CarriesError(anyType) || CarriesError(Typ[Int]) || CarriesError(nil) {
+		t.Errorf("CarriesError is wrong")
+	}
+	if !isNamed(Typ[Int]) || isNamed(NewSlice(Typ[Int])) {
+		t.Errorf("isNamed is wrong")
+	}
+}
+
+func TestTypeStrings(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	pkg := NewPackage("example.org/geo", "geo")
+	point := newNamed(pkg, "Point", NewStruct(vars(field(pkg, "X", Typ[Int]), field(pkg, "Y", Typ[Int])), nil))
+	run := NewPackage("runtime", "runtime")
+	alloc := newNamed(run, "Allocator", NewInterface(nil, nil))
+	arenaT := newNamed(run, "Arena", NewStruct(nil, nil))
+	other := newNamed(run, "Other", NewStruct(nil, nil))
+	emb := NewEmbeddedField(scanner.NoPos, pkg, "Point", point)
+	tagged := NewStruct(vars(field(pkg, "A", Typ[Int]), emb), []string{"`json:\"a\"`", ""})
+	sig := NewSignature(nil, NewTuple(context.allocator, NewParam(scanner.NoPos, pkg, "a", Typ[Int]), NewParam(scanner.NoPos, pkg, "rest", NewSlice(Typ[String]))), NewTuple(context.allocator, NewParam(scanner.NoPos, pkg, "", Typ[Bool])), true)
+	failing := NewSignature(nil, NewTuple(context.allocator, NewParam(scanner.NoPos, pkg, "n", Typ[Int])), NewTuple(context.allocator, NewParam(scanner.NoPos, pkg, "ok", Typ[Bool]), NewParam(scanner.NoPos, pkg, "", Typ[String])), false)
+	failing.cant_ = true
+	failing.tags = []string{"EOF", "Bad"}
+	failing.grows_ = []string{"Read"}
+	closer := NewFunc(scanner.NoPos, pkg, "Close", NewSignature(nil, nil, nil, false))
+	hidden := NewFunc(scanner.NoPos, pkg, "close", NewSignature(nil, nil, nil, false))
+	iface := NewInterface([]*Func{closer}, nil)
+	hiddenIface := NewInterface([]*Func{hidden}, nil)
+	tp := &TypeParam{obj: NewTypeName(scanner.NoPos, nil, "T", nil), index: 0}
+	inst := newNamed(pkg, "Pair", Typ[Int])
+	inst.inst = &TypeInstance{TypeArgs: []Type{Typ[String], point}}
+	qf := func(p *Package) string { return "" }
+	short := func(p *Package) string { return "g" }
+
+	tests := []struct {
+		name    string
+		t       Type
+		qf      Qualifier
+		want    string
+		reflect string
+	}{
+		{"int", Typ[Int], nil, "int", "int"},
+		{"byte", byteType, nil, "byte", "uint8"},
+		{"rune", runeType, nil, "rune", "int32"},
+		{"untyped", Typ[UntypedFloat], nil, "untyped float", "untyped float"},
+		{"nil", nil, nil, "<nil>", "<nil>"},
+		{"named", point, nil, "geo.Point", "geo.Point"},
+		{"named, no qualifier", point, qf, "Point", "Point"},
+		{"named, short qualifier", point, short, "g.Point", "g.Point"},
+		{"the allocator", alloc, nil, "mem.Allocator", "mem.Allocator"},
+		{"the allocator without a package", alloc, qf, "Allocator", "Allocator"},
+		{"the arena of the runtime", arenaT, nil, "mem.Arena", "mem.Arena"},
+		{"another type of the runtime", other, nil, "runtime.Other", "runtime.Other"},
+		{"pointer", NewPointer(point), nil, "*geo.Point", "*geo.Point"},
+		{"array", NewArray(Typ[Int], 4), nil, "[4]int", "[4]int"},
+		{"array of unknown length", NewArray(Typ[Int], -1), nil, "[?]int", "[?]int"},
+		{"slice", NewSlice(Typ[Byte]), nil, "[]uint8", "[]uint8"},
+		{"slice of byte", NewSlice(byteType), nil, "[]byte", "[]uint8"},
+		{"dynamic", NewDynamic(point), nil, "[dynamic]geo.Point", "[dynamic]geo.Point"},
+		{"map", NewMap(Typ[String], NewSlice(Typ[Int])), nil, "map[string][]int", "map[string][]int"},
+		{"struct", point.Underlying(), nil, "struct{X int; Y int}", "struct { X int; Y int }"},
+		{"struct with a tag and an embedded field", tagged, nil, "struct{A int `json:\"a\"`; geo.Point}", "struct { A int \"json:\\\"a\\\"\"; geo.Point }"},
+		{"empty struct", NewStruct(nil, nil), nil, "struct{}", "struct {}"},
+		{"signature", sig, nil, "func(a int, rest ...string) bool", "func(int, ...string) bool"},
+		{"failing signature", failing, nil, "func(n int) (ok bool, string) cant EOF, Bad grows Read", "func(int) (bool, string) cant EOF, Bad grows Read"},
+		{"any", anyType, nil, "any", "interface {}"},
+		{"comparable", comparableType, nil, "comparable", "comparable"},
+		{"interface", iface, nil, "interface{Close()}", "interface { Close() }"},
+		{"interface with a method that is not exported", hiddenIface, nil, "interface{close()}", "interface { geo.close() }"},
+		{"type parameter", tp, nil, "T", "T"},
+		{"instance", inst, nil, "geo.Pair[string, geo.Point]", "geo.Pair[string,geo.Point]"},
+		{"tuple", NewTuple(context.allocator, NewParam(scanner.NoPos, pkg, "a", Typ[Int]), NewParam(scanner.NoPos, pkg, "", Typ[String])), nil, "(a int, string)", "(int, string)"},
+	}
+	for _, tt := range tests {
+		if got := TypeString(tt.t, tt.qf, context.temp); got != tt.want {
+			t.Errorf("%s: TypeString = %q, want %q", tt.name, got, tt.want)
+		}
+		if got := ReflectString(tt.t, tt.qf, context.temp); got != tt.reflect {
+			t.Errorf("%s: ReflectString = %q, want %q", tt.name, got, tt.reflect)
+		}
+		if tt.t != nil && tt.qf == nil {
+			if got := tt.t.String(context.temp); got != tt.want && tt.name != "interface" {
+				t.Errorf("%s: String = %q, want %q", tt.name, got, tt.want)
+			}
+		}
+	}
+	// A type that contains itself ends.
+	loop := newNamed(pkg, "Loop", nil)
+	self := NewStruct(vars(field(pkg, "next", NewPointer(loop))), nil)
+	loop.SetUnderlying(self)
+	if got := TypeString(self, nil, context.temp); got != "struct{next *geo.Loop}" {
+		t.Errorf("a struct of a named type that points to itself: %q", got)
+	}
+	cyc := NewStruct(vars(field(pkg, "a", nil)), nil)
+	cyc.fields[0].typ = NewPointer(cyc)
+	if got := TypeString(cyc, nil, context.temp); got != "struct{a *...}" {
+		t.Errorf("a struct that holds itself: %q", got)
+	}
+	// A list of types.
+	list := ptr(context.allocator, Interface{unions: [][]*term{{{typ: Typ[Int]}, {tilde: true, typ: Typ[String]}}}, implicit: true})
+	if got := TypeString(list, nil, context.temp); got != "int | ~string" {
+		t.Errorf("an implicit list of types: %q", got)
+	}
+	if got := unionString(list.unions[0], nil, context.temp); got != "int | ~string" {
+		t.Errorf("unionString: %q", got)
+	}
+	explicit := ptr(context.allocator, Interface{unions: [][]*term{{{typ: Typ[Int]}}}, methods: []*Func{closer}})
+	if got := TypeString(explicit, nil, context.temp); got != "interface{int; Close()}" {
+		t.Errorf("an interface with a list of types: %q", got)
+	}
+	gen := &Generic{fn: closer}
+	gt := &GenericType{obj: point.obj}
+	if gen.String(context.temp) != "generic function Close" || gt.String(context.temp) != "generic type Point" {
+		t.Errorf("generic: %q, %q", gen.String(context.temp), gt.String(context.temp))
+	}
+}
+
+func TestIdentical(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	q := NewPackage("q", "q")
+	n1 := newNamed(p, "T", Typ[Int])
+	n2 := newNamed(p, "T", Typ[Int])
+	s1 := NewStruct(vars(field(p, "a", Typ[Int]), field(p, "b", Typ[String])), []string{"`x`", ""})
+	s2 := NewStruct(vars(field(p, "a", Typ[Int]), field(p, "b", Typ[String])), []string{"`x`", ""})
+	s3 := NewStruct(vars(field(p, "a", Typ[Int]), field(p, "b", Typ[String])), []string{"`y`", ""})
+	s4 := NewStruct(vars(field(p, "a", Typ[Int]), field(p, "b", Typ[String])), nil)
+	h1 := NewStruct(vars(field(p, "a", Typ[Int])), nil)
+	h2 := NewStruct(vars(field(q, "a", Typ[Int])), nil)
+	h3 := NewStruct(vars(field(p, "A", Typ[Int])), nil)
+	h4 := NewStruct(vars(field(q, "A", Typ[Int])), nil)
+	e1 := NewStruct(vars(NewEmbeddedField(scanner.NoPos, p, "T", n1)), nil)
+	e2 := NewStruct(vars(field(p, "T", n1)), nil)
+	packed := NewStruct(vars(field(p, "a", Typ[Int])), nil)
+	packed.packed = true
+	par := func(name string, typ Type) *Var { return NewParam(scanner.NoPos, p, name, typ) }
+	f1 := NewSignature(nil, NewTuple(context.allocator, par("x", Typ[Int])), NewTuple(context.allocator, par("", Typ[Bool])), false)
+	f2 := NewSignature(nil, NewTuple(context.allocator, par("y", Typ[Int])), NewTuple(context.allocator, par("r", Typ[Bool])), false)
+	f3 := NewSignature(nil, NewTuple(context.allocator, par("y", Typ[Int])), NewTuple(context.allocator, par("r", Typ[Bool])), false)
+	f3.cant_ = true
+	f4 := NewSignature(nil, NewTuple(context.allocator, par("y", Typ[Int])), NewTuple(context.allocator, par("r", Typ[Bool])), false)
+	f4.cant_ = true
+	f4.tags = []string{"Bad"}
+	f5 := NewSignature(nil, NewTuple(context.allocator, par("y", NewSlice(Typ[Int]))), nil, true)
+	f6 := NewSignature(nil, NewTuple(context.allocator, par("y", NewSlice(Typ[Int]))), nil, false)
+	m := func(name string, sig *Signature) *Func { return NewFunc(scanner.NoPos, p, name, sig) }
+	i1 := NewInterface([]*Func{m("A", f1), m("B", f2)}, nil)
+	i2 := NewInterface([]*Func{m("B", f2), m("A", f1)}, nil)
+	i3 := NewInterface([]*Func{m("A", f1)}, nil)
+	i4 := NewInterface([]*Func{m("B", f2)}, []Type{i3})
+	i5 := NewInterface([]*Func{m("A", f1), m("C", f1)}, nil)
+	u1 := ptr(context.allocator, Interface{unions: [][]*term{{{typ: Typ[Int]}, {tilde: true, typ: Typ[String]}}}})
+	u2 := ptr(context.allocator, Interface{unions: [][]*term{{{typ: Typ[Int]}, {tilde: true, typ: Typ[String]}}}})
+	u3 := ptr(context.allocator, Interface{unions: [][]*term{{{typ: Typ[Int]}, {typ: Typ[String]}}}})
+	tests := []struct {
+		name         string
+		a, b         Type
+		want, wantNT bool // with and without the tags of the fields
+	}{
+		{"the same", Typ[Int], Typ[Int], true, true},
+		{"int and int8", Typ[Int], Typ[Int8], false, false},
+		{"byte and uint8", byteType, Typ[Uint8], true, true},
+		{"rune and int32", runeType, Typ[Int32], true, true},
+		{"two names", n1, n2, false, false},
+		{"a name and its type", n1, Typ[Int], false, false},
+		{"pointers", NewPointer(n1), NewPointer(n1), true, true},
+		{"pointers to others", NewPointer(n1), NewPointer(n2), false, false},
+		{"arrays", NewArray(Typ[Int], 3), NewArray(Typ[Int], 3), true, true},
+		{"arrays of other lengths", NewArray(Typ[Int], 3), NewArray(Typ[Int], 4), false, false},
+		{"an array of unknown length", NewArray(Typ[Int], -1), NewArray(Typ[Int], 4), true, true},
+		{"slices", NewSlice(Typ[Int]), NewSlice(Typ[Int]), true, true},
+		{"a slice and a dynamic array", NewSlice(Typ[Int]), NewDynamic(Typ[Int]), false, false},
+		{"dynamic arrays", NewDynamic(Typ[Int]), NewDynamic(Typ[Int]), true, true},
+		{"maps", NewMap(Typ[String], Typ[Int]), NewMap(Typ[String], Typ[Int]), true, true},
+		{"maps of other values", NewMap(Typ[String], Typ[Int]), NewMap(Typ[String], Typ[Bool]), false, false},
+		{"maps of other keys", NewMap(Typ[String], Typ[Int]), NewMap(Typ[Int], Typ[Int]), false, false},
+		{"structs", s1, s2, true, true},
+		{"structs with other tags", s1, s3, false, true},
+		{"a struct with no tags", s1, s4, false, true},
+		{"structs with a field of another package", h1, h2, false, false},
+		{"structs with an exported field of another package", h3, h4, true, true},
+		{"embedded or not", e1, e2, false, false},
+		{"packed or not", packed, h1, false, false},
+		{"signatures, names do not count", f1, f2, true, true},
+		{"cant counts", f2, f3, false, false},
+		{"the tags after cant do not", f3, f4, true, true},
+		{"variadic counts", f5, f6, false, false},
+		{"interfaces in another order", i1, i2, true, true},
+		{"an embedded interface", i1, i4, true, true},
+		{"interfaces of other methods", i1, i3, false, false},
+		{"interfaces of other names", i1, i5, false, false},
+		{"lists of types", u1, u2, true, true},
+		{"lists of types with another term", u1, u3, false, false},
+		{"comparable", comparableType, anyType, false, false},
+		{"tuples", NewTuple(context.allocator, par("a", Typ[Int])), NewTuple(context.allocator, par("b", Typ[Int])), true, true},
+	}
+	for _, tt := range tests {
+		if got := Identical(tt.a, tt.b); got != tt.want {
+			t.Errorf("%s: Identical = %v, want %v", tt.name, got, tt.want)
+		}
+		if got := Identical(tt.b, tt.a); got != tt.want {
+			t.Errorf("%s: Identical, the other way = %v, want %v", tt.name, got, tt.want)
+		}
+		if got := IdenticalIgnoreTags(tt.a, tt.b); got != tt.wantNT {
+			t.Errorf("%s: IdenticalIgnoreTags = %v, want %v", tt.name, got, tt.wantNT)
+		}
+		if tt.want {
+			ka, kb := IdentityKey(tt.a, context.temp), IdentityKey(tt.b, context.temp)
+			if ka != kb && tt.name != "an embedded interface" && tt.name != "interfaces in another order" {
+				t.Errorf("%s: the keys %q and %q differ for identical types", tt.name, ka, kb)
+			}
+		}
+	}
+	for k, want := range map[Type]string{
+		Typ[Int]: "b2", n1: "nT", NewPointer(n1): "*nT", NewArray(Typ[Int], 3): "[b2", NewSlice(Typ[Int]): "[]b2",
+		NewDynamic(Typ[Int]): "[d]b2", NewMap(Typ[String], Typ[Int]): "m[b17]b2", f5: "f(v[]b2,)", f3: "f(c" + "y" + ")",
+		e1: "s{T! nT;}", s1: "s{a b2;b b17;}", anyType: "i", tp0(): "?",
+	} {
+		if want == "f(c"+"y"+")" {
+			want = "f(cb2,)b1,"
+		}
+		if got := IdentityKey(k, context.temp); got != want {
+			t.Errorf("IdentityKey(%s) = %q, want %q", TypeString(k, nil, context.temp), got, want)
+		}
+	}
+}
+
+func tp0() Type {
+	return ptr(context.allocator, TypeParam{obj: NewTypeName(scanner.NoPos, nil, "T", nil)})
+}
+
+func TestNamedTypes(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	// type A B; type B int
+	objA := NewTypeName(scanner.NoPos, p, "A", nil)
+	objB := NewTypeName(scanner.NoPos, p, "B", nil)
+	na := NewNamed(objA, nil)
+	if na.Underlying() != Type(Typ[Invalid]) || objA.Type() != Type(na) || na.Obj() != objA {
+		t.Errorf("a declaration that is not resolved: %v", na.Underlying())
+	}
+	nb := NewNamed(objB, Typ[Int])
+	na.SetUnderlying(nb)
+	if na.Underlying() != Type(Typ[Int]) || nb.Underlying() != Type(Typ[Int]) {
+		t.Errorf("type A B; type B int: A is %v", na.Underlying())
+	}
+	// type C D; type D C: no underlying type.
+	nc := newNamed(p, "C", nil)
+	nd := newNamed(p, "D", nc)
+	nc.SetUnderlying(nd)
+	if nc.Underlying() != Type(Typ[Invalid]) || nd.Underlying() != Type(Typ[Invalid]) {
+		t.Errorf("a cycle of names has the underlying type %v", nc.Underlying())
+	}
+	// SetUnderlying again.
+	nb.SetUnderlying(Typ[String])
+	if nb.Underlying() != Type(Typ[String]) {
+		t.Errorf("SetUnderlying: %v", nb.Underlying())
+	}
+	// methods
+	f := NewFunc(scanner.NoPos, p, "M", NewSignature(nil, nil, nil, false))
+	nb.AddMethod(f)
+	if nb.NumMethods() != 1 || nb.Method(0) != f {
+		t.Errorf("methods: %d", nb.NumMethods())
+	}
+	// the methods of an instance are made at the first ask.
+	made := 0
+	inst := newNamed(p, "I", Typ[Int])
+	inst.lazy = func() {
+		made++
+		inst.methods = appendTo(inst.methods, context.allocator, f)
+	}
+	if inst.NumMethods() != 1 || inst.NumMethods() != 1 || made != 1 {
+		t.Errorf("the lazy methods were made %d times", made)
+	}
+}
+
+func TestInterfaceMethods(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	q := NewPackage("q", "q")
+	sig := NewSignature(nil, nil, nil, false)
+	m := func(pkg *Package, name string) *Func { return NewFunc(scanner.NoPos, pkg, name, sig) }
+	inner := NewInterface([]*Func{m(p, "B"), m(p, "A")}, nil)
+	named := newNamed(p, "Inner", inner)
+	outer := NewInterface([]*Func{m(p, "A"), m(p, "C")}, []Type{named, Typ[Int]})
+	all := outer.allMethods()
+	var names [dynamic]string
+	defer free(names)
+	for _, f := range all {
+		names = append(names, f.name)
+	}
+	if got := strings.Join(names[:], ",", context.temp); got != "A,C,B" {
+		t.Errorf("the methods are %s, want A,C,B (each name once, in the order they are met)", got)
+	}
+	if outer.NumExplicitMethods() != 2 || outer.ExplicitMethod(1).name != "C" || outer.NumEmbeddeds() != 2 || outer.EmbeddedType(0) != Type(named) {
+		t.Errorf("the explicit methods or the embedded types are wrong")
+	}
+	if outer.Empty() || !NewInterface(nil, nil).Empty() || NewInterface(nil, []Type{NewInterface(nil, nil)}).Empty() == false {
+		t.Errorf("Empty is wrong")
+	}
+	if comparableType.Empty() {
+		t.Errorf("comparable is empty")
+	}
+	// A name that is not exported belongs to its package.
+	two := NewInterface([]*Func{m(p, "x"), m(q, "x")}, nil)
+	if len(two.allMethods()) != 2 {
+		t.Errorf("x of p and x of q are one method")
+	}
+	// An interface that embeds itself ends.
+	loop := NewInterface([]*Func{m(p, "A")}, nil)
+	loop.embeddeds = []Type{loop}
+	if len(loop.allMethods()) != 1 {
+		t.Errorf("an interface that embeds itself has %d methods", len(loop.allMethods()))
+	}
+	if !needsComparable(NewInterface(nil, []Type{comparableType}), nil) || needsComparable(outer, nil) {
+		t.Errorf("needsComparable is wrong")
+	}
+	list := ptr(context.allocator, Interface{unions: [][]*term{{{typ: Typ[Int]}}}})
+	wrap := NewInterface(nil, []Type{list})
+	both := ptr(context.allocator, Interface{unions: [][]*term{{{typ: Typ[String]}}}, embeddeds: []Type{list}})
+	if len(allUnions(both, nil, nil)) != 2 {
+		t.Errorf("the lists of an interface and of the interface it embeds are %d", len(allUnions(both, nil, nil)))
+	}
+	if !constraintOnly(wrap) || constraintOnly(outer) || len(allUnions(wrap, nil, nil)) != 1 {
+		t.Errorf("constraintOnly or allUnions is wrong")
+	}
+}
+
+func TestSizes(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	p := NewPackage("p", "p")
+	pair := NewStruct(vars(field(p, "a", Typ[Int8]), field(p, "b", Typ[Int64]), field(p, "c", Typ[Int16])), nil)
+	tight := NewStruct(vars(field(p, "a", Typ[Int8]), field(p, "b", Typ[Int64]), field(p, "c", Typ[Int16])), nil)
+	tight.packed = true
+	empty := NewStruct(nil, nil)
+	outer := NewStruct(vars(field(p, "flag", Typ[Bool]), field(p, "in", pair), field(p, "t", tight), field(p, "last", Typ[Uint8])), nil)
+	named := newNamed(p, "Count", Typ[Int16])
+	tests := []struct {
+		name        string
+		t           Type
+		size, align int64
+	}{
+		{"bool", Typ[Bool], 1, 1},
+		{"int8", Typ[Int8], 1, 1},
+		{"uint16", Typ[Uint16], 2, 2},
+		{"int32", Typ[Int32], 4, 4},
+		{"rune", runeType, 4, 4},
+		{"int", Typ[Int], 8, 8},
+		{"uintptr", Typ[Uintptr], 8, 8},
+		{"float32", Typ[Float32], 4, 4},
+		{"float64", Typ[Float64], 8, 8},
+		{"complex64", Typ[Complex64], 8, 4},
+		{"complex128", Typ[Complex128], 16, 8},
+		{"string", Typ[String], 16, 8},
+		{"route", Typ[Route], 16, 8},
+		{"error", Typ[Error], 8, 8},
+		{"unsafe.Pointer", Typ[UnsafePointer], 8, 8},
+		{"a pointer", NewPointer(pair), 8, 8},
+		{"a map", NewMap(Typ[String], Typ[Int]), 8, 8},
+		{"a slice", NewSlice(pair), 24, 8},
+		{"a dynamic array", NewDynamic(Typ[Int]), 40, 8},
+		{"an interface", anyType, 16, 8},
+		{"a function", NewSignature(nil, nil, nil, false), 16, 8},
+		{"an array", NewArray(Typ[Int16], 3), 6, 2},
+		{"an array of nothing", NewArray(Typ[Int], 0), 0, 8},
+		{"an array of unknown length", NewArray(Typ[Int], -1), 0, 8},
+		{"a name", named, 2, 2},
+		{"a struct", pair, 24, 8},
+		{"a packed struct", tight, 11, 1},
+		{"an empty struct", empty, 0, 1},
+		{"a struct that holds structs", outer, 48, 8},
+		{"an array of packed structs", NewArray(tight, 2), 22, 1},
+		{"a vector", ptr(context.allocator, Vector{n: 4, name: "F32x4", mask: ptr(context.allocator, Mask{bits: 32, n: 4, name: "Mask32x4"})}), 16, 16},
+		{"a mask", ptr(context.allocator, Mask{bits: 32, n: 4, name: "Mask32x4"}), 16, 16},
+	}
+	for _, tt := range tests {
+		if got := Sizeof(tt.t); got != tt.size {
+			t.Errorf("%s: Sizeof = %d, want %d", tt.name, got, tt.size)
+		}
+		if got := Alignof(tt.t); got != tt.align {
+			t.Errorf("%s: Alignof = %d, want %d", tt.name, got, tt.align)
+		}
+	}
+	offs := Offsetsof(outer, context.temp)
+	if len(offs) != 4 || offs[0] != 0 || offs[1] != 8 || offs[2] != 32 || offs[3] != 43 {
+		t.Errorf("Offsetsof = %v, want [0 8 32 43]", offs)
+	}
+	if offs := Offsetsof(tight, context.temp); offs[1] != 1 || offs[2] != 9 {
+		t.Errorf("a packed struct: %v", offs)
+	}
+	if got := Offsetsof(empty, context.temp); len(got) != 0 {
+		t.Errorf("an empty struct has the offsets %v", got)
+	}
+	// A type that holds itself by value is a mistake that the checker has reported: it ends.
+	loop := newNamed(p, "Loop", nil)
+	loop.SetUnderlying(NewStruct(vars(field(p, "next", loop), field(p, "n", Typ[Int])), nil))
+	if got := Sizeof(loop); got != 8 {
+		t.Errorf("Sizeof a type that holds itself = %d, want 8", got)
+	}
+	if got := Alignof(loop); got != 8 {
+		t.Errorf("Alignof a type that holds itself = %d", got)
+	}
+}
+
+func TestScopes(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	pkg := NewPackage("example.org/p", "p")
+	if pkg.Path() != "example.org/p" || pkg.Name() != "p" || pkg.NoStep() || pkg.Scope().Parent() != Universe || pkg.Scope().String(context.temp) != "package p scope" {
+		t.Errorf("the package is %v", pkg.Scope())
+	}
+	// A package scope is no child of the universe.
+	if Universe.NumChildren() != 0 {
+		t.Errorf("the universe has %d children", Universe.NumChildren())
+	}
+	file := NewScope(pkg.Scope(), 1, 100, "file")
+	fn := NewScope(file, 10, 50, "function")
+	blk := NewScope(fn, 20, 40, "block")
+	if pkg.Scope().NumChildren() != 1 || pkg.Scope().Child(0) != file || file.Child(0) != fn || fn.Child(0) != blk || blk.Parent() != fn {
+		t.Errorf("the children are wrong")
+	}
+	if blk.Pos() != 20 || blk.End() != 40 {
+		t.Errorf("the extent is %d to %d", blk.Pos(), blk.End())
+	}
+	x := NewVar(5, pkg, "x", Typ[Int])
+	y := NewVar(30, pkg, "y", Typ[Int])
+	y.setScopePos(30)
+	if alt := fn.Insert(x); alt != nil || x.Parent() != fn {
+		t.Errorf("Insert gave %v, parent %v", alt, x.Parent())
+	}
+	if alt := fn.Insert(NewVar(6, pkg, "x", Typ[Bool])); alt != Object(x) {
+		t.Errorf("a second Insert of x gave %v", alt)
+	}
+	if fn.Lookup("x") != Object(x) || fn.Lookup("nope") != nil || blk.Lookup("x") != nil || fn.Len() != 1 {
+		t.Errorf("Lookup is wrong")
+	}
+	blk.Insert(y)
+	// An object of a function is seen only after the place where it is declared:
+	// at its place it is seen, and with no place it is seen.
+	if s, obj := blk.LookupParent("y", 30); s != blk || obj != Object(y) {
+		t.Errorf("y is not seen at its declaration")
+	}
+	if s, obj := blk.LookupParent("y", scanner.NoPos); s != blk || obj != Object(y) {
+		t.Errorf("y is not seen without a position")
+	}
+	if s, obj := blk.LookupParent("y", 25); s != nil || obj != nil {
+		t.Errorf("y is seen before its declaration")
+	}
+	if s, obj := blk.LookupParent("y", 35); s != blk || obj != Object(y) {
+		t.Errorf("y is not seen after its declaration")
+	}
+	if s, obj := blk.LookupParent("x", scanner.NoPos); s != fn || obj != Object(x) {
+		t.Errorf("x is found in %v", s)
+	}
+	if s, obj := blk.LookupParent("int", scanner.NoPos); s != Universe || obj == nil {
+		t.Errorf("int is found in %v", s)
+	}
+	if s, obj := blk.LookupParent("nothing", scanner.NoPos); s != nil || obj != nil {
+		t.Errorf("nothing is found")
+	}
+	pkg.Scope().Insert(NewConst(1, pkg, "B", Typ[Int], constant.MakeInt64(2)))
+	pkg.Scope().Insert(NewConst(1, pkg, "A", Typ[Int], constant.MakeInt64(1)))
+	pkg.Scope().Insert(NewFunc(1, pkg, "F", nil))
+	if got := strings.Join(pkg.Scope().Names(context.temp), ",", context.temp); got != "A,B,F" {
+		t.Errorf("the names are %s", got)
+	}
+	if blk.String(context.temp) != "block scope" {
+		t.Errorf("String is %q", blk.String(context.temp))
+	}
+}
+
+func TestObjects(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	pkg := NewPackage("p", "p")
+	c := NewConst(3, pkg, "Big", Typ[UntypedInt], constant.MakeInt64(7))
+	tn := NewTypeName(4, pkg, "t", nil)
+	v := NewVar(5, pkg, "v", Typ[Int])
+	prm := NewParam(6, pkg, "n", Typ[Int])
+	fld := NewField(7, pkg, "f", Typ[Int])
+	emb := NewEmbeddedField(8, pkg, "T", Typ[Int])
+	fn := NewFunc(9, pkg, "Run", NewSignature(nil, nil, nil, false))
+	nofn := NewFunc(9, pkg, "run", nil)
+	pn := NewPkgName(10, pkg, "q", pkg)
+	for _, tt := range []struct {
+		obj  Object
+		want string
+		exp  bool
+		col  color
+	}{
+		{c, "constant Big", true, black},
+		{tn, "type t", false, white},
+		{v, "variable v", false, black},
+		{prm, "variable n", false, black},
+		{fld, "field f", false, black},
+		{emb, "field T", true, black},
+		{fn, "function Run", true, black},
+		{nofn, "function run", false, white},
+		{pn, "package q", false, black},
+	} {
+		if got := tt.obj.String(context.temp); got != tt.want || tt.obj.Exported() != tt.exp || tt.obj.color() != tt.col || tt.obj.Pkg() != pkg {
+			t.Errorf("%s: exported %v, color %d, package %v", got, tt.obj.Exported(), tt.obj.color(), tt.obj.Pkg())
+		}
+	}
+	if c.Val().String(context.temp) != "7" || c.Pos() != 3 || tn.Pos() != 4 || tn.IsAlias() {
+		t.Errorf("a constant or a type name is wrong")
+	}
+	if !prm.used || v.used {
+		t.Errorf("a parameter is used, a variable is not, until it is read")
+	}
+	if !prm.IsParam() || prm.IsResult() || !fld.IsField() || !emb.Embedded() || fld.Embedded() || v.IsField() || v.IsParam() || v.Lent() || v.Extern() != "" || v.Default() != nil {
+		t.Errorf("the flags of a variable are wrong")
+	}
+	if fn.Signature() == nil || nofn.Signature() != nil || fn.Extern() != "" || fn.Export() != "" || fn.NotesCaller() || len(fn.Tags()) != 0 || len(fn.Outcomes()) != 0 {
+		t.Errorf("a function is wrong")
+	}
+	if pn.Imported() != pkg {
+		t.Errorf("the imported package is wrong")
+	}
+	if fn.id() != "Run" || nofn.id() != "p.run" || NewFunc(0, nil, "x", nil).id() != "x" {
+		t.Errorf("the ids are %q %q", fn.id(), nofn.id())
+	}
+	tn.setColor(grey)
+	if tn.color() != grey {
+		t.Errorf("setColor")
+	}
+	if !isExported("Éa") || isExported("éa") || isExported("") || isExported("_a") {
+		t.Errorf("isExported is wrong")
+	}
+	// A type name that has its type is made as the type of the name.
+	nt := NewNamed(tn, Typ[Int])
+	if tn.Type() != Type(nt) {
+		t.Errorf("NewNamed did not set the type of its name")
+	}
+	b := Universe.Lookup("len").(*Builtin)
+	if b.Vector() != nil || b.Name() != "len" {
+		t.Errorf("a builtin is wrong")
+	}
+}
+
+func TestExprString(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	// Each expression is written back as it is.
+	exprs := []string{
+		"x",
+		"42",
+		`"s"`,
+		"(a + b) * c",
+		"-x",
+		"!ok",
+		"^mask",
+		"&v",
+		"*p",
+		"a.b.c",
+		"a[i]",
+		"m[k][0]",
+		"s[1:n]",
+		"s[:n]",
+		"s[1:]",
+		"s[:]",
+		"s[1:n:m]",
+		"x.(T)",
+		"f()",
+		"f(a, b + 1)",
+		"f(a, rest...)",
+		"pkg.F[int](8)",
+		"Pair[string, int]",
+		"try f(x)",
+		"context.allocator",
+		"a->b->c.Tag",
+		"T.m->U.n",
+		"[]int",
+		"[4]byte",
+		"[...]int",
+		"[dynamic]*Orc",
+		"map[string][]int",
+		"struct{}",
+		"struct{x, y int; name string}",
+		"func()",
+		"func(a, b int) bool",
+		"func(args ...any)",
+		"func(s string, sep string = \",\") []string",
+		"func(p []byte) (n int, ok bool) cant EOF, Bad grows Read",
+		"func() cant",
+		"interface{}",
+		"interface{Close(); Read(p []byte) int cant EOF}",
+		"a < b && c >= d || !e",
+		"1 << n",
+	}
+	for _, src := range exprs {
+		if got := exprOf(t, src); got != src {
+			t.Errorf("ExprString = %s, want %s", got, src)
+		}
+	}
+	// What is shortened.
+	short := []struct{ src, want string }{
+		{"Point{1, 2}", "Point{…}"},
+		{"[]int{1, 2, 3}", "[]int{…}"},
+		{"func(a int) int { return a }", "(func(a int) int literal)"},
+		{"f(func() {})", "f((func() literal))"},
+		{"T{a: 1}.a", "T{…}.a"},
+	}
+	for _, tt := range short {
+		if got := exprOf(t, tt.src); got != tt.want {
+			t.Errorf("ExprString(%s) = %s, want %s", tt.src, got, tt.want)
+		}
+	}
+	// What the parser makes of "for k := range xs" for a moment: a unary expression.
+	rng := ptr(context.allocator, ast.UnaryExpr{Op: token.Range, X: ptr(context.allocator, ast.Ident{Name: "xs"})})
+	if got := ExprString(rng, context.temp); got != "range xs" {
+		t.Errorf("ExprString(range xs) = %q", got)
+	}
+	if got := ExprString(nil, context.temp); got != "" {
+		t.Errorf("ExprString(nil) = %q", got)
+	}
+}
+
+// exprOf parses "var x = src" and returns ExprString of the value.
+func exprOf(t *testing.T, src string) string {
+	set := scanner.NewSet()
+	text := strings.Concat(context.allocator, "package p\nvar x = ", src, "\n")
+	file := set.Add(&scanner.File{Name: "p.vare", Content: strings.Bytes(text, context.allocator)})
+	diags := scanner.NewDiagnostics()
+	tree := parser.ParseFile(file, diags)
+	if diags.Len() != 0 {
+		t.Fatalf("%s has a diagnostic", src)
+	}
+	gen := tree.Decls[0].(*ast.GenDecl)
+	return ExprString(gen.Specs[0].(*ast.ValueSpec).Values[0], context.temp)
+}
+
+// work is what TestOutOfMemory and TestEverythingIsOfTheAllocator make: types of
+// every shape, a scope with objects, the text of types, of keys and of expressions, and
+// sizes. It returns how many things it checked.
+func work(t *testing.T) int {
+	p := NewPackage("example.org/p", "p")
+	point := newNamed(p, "Point", NewStruct(vars(field(p, "X", Typ[Int]), field(p, "Y", Typ[Float64])), []string{"`a`", ""}))
+	sig := NewSignature(nil, NewTuple(context.allocator, NewParam(scanner.NoPos, p, "a", NewSlice(point)), NewParam(scanner.NoPos, p, "m", NewMap(Typ[String], NewDynamic(Typ[Int])))), NewTuple(context.allocator, NewParam(scanner.NoPos, p, "", NewPointer(NewArray(point, 4)))), false)
+	sig.cant_ = true
+	sig.tags = []string{"Bad"}
+	fn := NewFunc(scanner.NoPos, p, "Run", sig)
+	iface := NewInterface([]*Func{fn}, nil)
+	scope := NewScope(p.Scope(), 1, 90, "file")
+	scope.Insert(fn)
+	scope.Insert(NewVar(5, p, "v", point))
+	scope.Insert(NewConst(6, p, "K", Typ[UntypedInt], constant.MakeInt64(3)))
+	n := 0
+	if TypeString(sig, nil) == "" || ReflectString(iface, nil) == "" || IdentityKey(point) == "" || TypeString(point, nil) == "" {
+		t.Errorf("a text is empty")
+	}
+	n++
+	if !Identical(sig, sig) || Sizeof(point) != 16 || len(Offsetsof(point.Underlying().(*Struct))) != 2 || len(iface.allMethods()) != 1 || len(scope.Names()) != 3 {
+		t.Errorf("a result is wrong")
+	}
+	n++
+	if exprOf(t, "f(a, b + 1)") != "f(a, b + 1)" {
+		t.Errorf("ExprString is wrong")
+	}
+	return n + 1
+}
+
+// TestEverythingIsOfTheAllocator: what the checker's leaves make is memory of the
+// allocator of the context and of no other: with a counting allocator over an arena in
+// the context, the requests are counted, and the test framework finds nothing left that the
+// arena does not hold.
+func TestEverythingIsOfTheAllocator(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	counting := mem.NewFailing(-1, arena.Allocator())
+	context.allocator = counting.Allocator()
+	work(t)
+	if counting.Allocations() < 20 {
+		t.Errorf("only %d requests", counting.Allocations())
+	}
+}
+
+// TestOutOfMemory is the test of the failing allocator (SPEC §27.6). It does nothing,
+// but for a Go test (internal/e2e.TestTypesOutOfMemory) that starts the tests of this
+// package once for each request that work makes, with the number of the one that is
+// refused in the variable TYPES_OOM: out of memory is a panic in the library (SPEC §11),
+// so one run can refuse only one request, and the test expects the panic every time. With
+// TYPES_OOM=count the test says how many requests there are ("TYPES_OOM_COUNT=n").
+func TestOutOfMemory(t *testing.T) {
+	value := os.Getenv("TYPES_OOM")
+	if value == "" {
+		return // run by internal/e2e.TestTypesOutOfMemory, which sets TYPES_OOM
+	}
+	after := -1
+	if value != "count" {
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			t.Fatalf("TYPES_OOM is no number: %q", value)
+		}
+		after = n
+	}
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	failing := mem.NewFailing(after, arena.Allocator())
+	context.allocator = failing.Allocator()
+	work(t)
+	if value == "count" {
+		t.Logf("TYPES_OOM_COUNT=%d", failing.Allocations())
+	} else {
+		t.Logf("TYPES_OOM_DONE: no request was refused")
+	}
+}

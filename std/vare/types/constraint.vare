@@ -1,0 +1,23 @@
+// Ported to Varemara from internal/types/constraint.go of the compiler (step 42.5, part A: the
+// functions that do not need the checker; the methods of the Checker are ported in step 42.7).
+
+package types
+
+// needsComparable reports whether i, or an interface that it embeds, is comparable.
+func needsComparable(i *Interface, seen []*Interface) bool {
+	if i.comparable {
+		return true
+	}
+	for _, s := range seen {
+		if s == i {
+			return false
+		}
+	}
+	seen = appendTo(seen, context.temp, i)
+	for _, e := range i.embeddeds {
+		if inner, ok := e.Underlying().(*Interface); ok && needsComparable(inner, seen) {
+			return true
+		}
+	}
+	return false
+}

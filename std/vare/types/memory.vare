@@ -1,0 +1,76 @@
+// The functions of this file are not in the compiler's package: Go's collector
+// frees what its checker made. Here everything that a check makes is a block of
+// the allocator that the caller gave, which is an arena in every use that frees
+// it (the same helpers as in vare/parser).
+
+package types
+
+import (
+	"mem"
+	"strings"
+	"unsafe"
+)
+
+// A sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// grown returns s with room for n more elements behind it, as Go's append
+// makes it: s itself when it has the room, and otherwise a block of at least
+// twice its capacity from a.
+func grown[E any](s []E, n int, a mem.Allocator) []E {
+	if cap(s)-len(s) >= n {
+		return s
+	}
+	var e E
+	c := 2 * cap(s)
+	if c < len(s)+n {
+		c = len(s) + n
+	}
+	if c < 4 {
+		c = 4
+	}
+	var p unsafe.Pointer
+	if cap(s) > 0 {
+		p = unsafe.Pointer(&s[:1][0])
+	}
+	q := a.Resize(p, uintptr(cap(s))*unsafe.Sizeof(e), uintptr(c)*unsafe.Sizeof(e), unsafe.Alignof(e))
+	if q == nil {
+		panic("out of memory")
+	}
+	h := sliceHeader{data: q, len: len(s), cap: c}
+	return *(*[]E)(unsafe.Pointer(&h))
+}
+
+// appendTo is Go's append(s, x) for a slice whose memory is a's: nil stays
+// nil until the first element is added.
+func appendTo[E any](s []E, a mem.Allocator, x E) []E {
+	n := len(s)
+	s = grown(s, 1, a)[:n+1]
+	s[n] = x
+	return s
+}
+
+// ptr returns a pointer to a new variable of the allocator a that holds v:
+// what Go's &T{...} is. (The address of a literal in Varemara is that of a
+// variable of the function that wrote it, which is gone when it returns.)
+func ptr[T any](a mem.Allocator, v T) *T {
+	p := new(T, a)
+	*p = v
+	return p
+}
+
+// cat returns the parts of a message one after the other, in memory of
+// context.temp: a message is added to the diagnostics, which copy it.
+func cat(parts ...string) string {
+	return strings.Concat(context.temp, parts...)
+}
+
+// one returns a list of the one element x, in memory of a: what Go's
+// []T{x} is.
+func one[E any](a mem.Allocator, x E) []E {
+	return appendTo[E](nil, a, x)
+}

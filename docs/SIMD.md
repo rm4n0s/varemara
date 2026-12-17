@@ -2483,6 +2483,10 @@ It was slower than the loop from 1024 bytes on with gcc and natively (0.73 to 1.
 
 What `PORT.md` of `vare/scanner` lists without one, and why: `scanRune` (a rune literal has one character: a run of 16 is a mistake), `scanNumber`, `invalidSep` and `scanEscape` (a few bytes each; the long digits are `digits`), the digits of a number of base 2 or 8 (each digit is compared with the limit of its base, so a run of digits is no run), `startsLine` (the spaces and tabs before a directive), `commentsEndLine` (a look ahead over comments that `scanComment` reads again), `next`, `Next` and `switch2`, `switch3`, `switch4` (a character at a time), `Sort` and `Print` of the diagnostics, `position` and `File` of the set (binary searches), and `ReadFile` (its check is `utf8.Valid`).
 
+### Step 42.5, part A: without a version
+
+What `PORT.md` of `vare/types` and of `vare/types/internal/constant` list without one, and why: `writeType`, `writeIdentityKey`, `identical` and `Sizeof` (the nodes of a type, each reached by a pointer: nothing to compute on a run of them, and a type has a few levels), `Scope.Names` (a sort of the names of a table, `sort.Strings`), `ExprString` (a tree), `basicSize`, `roundUp` and `Offsetsof` (the fields of one struct, a few), `Bytes` and `MakeFromBytes` of the constants (the words of an integer, one byte of a word at a time: at most a few words, and the numbers are Go's results) and `stringVal.string` (`strings.Join` of the library). The float of `internal/constant` is a number of at most 512 bits whose work is the `Lsh`, `Rsh`, `Mul` and `QuoRem` of `math/big`, which have their own versions where they pay. No part of either runs over a long run of bytes.
+
 ## `vare/ast` and `vare/parser` (step 42.2)
 
 Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 5 runs of 200ms each. The load average was 24.54 26.06 25.13 at the start and 27.00 25.79 25.14 at the end (the machine was shared with other sessions; the least of five runs keeps most of it out, and the rows are 15 times as fast and more, so the load does not change what they say).
@@ -3047,3 +3051,11 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `vare/token`
 
 - None: `Lookup` compares a text with 28 constants (a `switch`), and `Keywords` and `Operators` make a list of 28 and 48 numbers once for each call.
+
+### `vare/types`
+
+- None (step 42.5, part A; "Step 42.5, part A: without a version" above): `writeType`, `writeIdentityKey`, `identical` and `Sizeof` go over the nodes of a type, a pointer at a time; `Scope.Names` goes over the names of a table and sorts them (`sort.Strings`, the library's); `ExprString` goes over a tree; `basicSize`, `roundUp` and `Offsetsof` go over the few fields of a struct.
+
+### `vare/types/internal/constant`
+
+- None (step 42.5, part A): `Bytes` and `MakeFromBytes` go over the words of an integer, one byte of a word at a time, at most a few words; `stringVal.string` is one `strings.Join`, which has a version; the arithmetic is that of `math/big`, which has its own.

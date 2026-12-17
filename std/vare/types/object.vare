@@ -1,0 +1,314 @@
+// Ported to Varemara from internal/types/object.go of the compiler (step 42.5).
+
+package types
+
+import (
+	"mem"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+	"vare/ast"
+	"vare/scanner"
+	"vare/types/internal/constant"
+)
+
+// An Object is something a name stands for: a constant, a variable, a
+// type, a function, a package, a builtin function or nil.
+type Object interface {
+	Parent() *Scope   // the scope the object is declared in; nil for fields and methods
+	Pos() scanner.Pos // where the name is declared; NoPos for predeclared objects
+	Pkg() *Package    // the package of the object; nil for predeclared objects
+	Name() string
+	Type() Type
+	Exported() bool                // whether the name starts with an upper-case letter
+	String(a mem.Allocator) string // a description for messages: "variable x", "type T"
+
+	setParent(*Scope)
+	setScopePos(scanner.Pos)
+	scopePos() scanner.Pos
+	color() color
+	setColor(color)
+}
+
+// A color says how far the declaration of an object is resolved. A grey
+// object is being resolved: its color is grey plus its index in the path
+// of objects that lead to it.
+type color uint32
+
+const (
+	white color = iota // not started
+	black              // done
+	grey               // being resolved
+)
+
+// object is what every Object has.
+type object struct {
+	parent    *Scope
+	pos       scanner.Pos
+	pkg       *Package
+	name      string
+	typ       Type
+	col       color
+	scopeFrom scanner.Pos // in a function, the name is visible from here on
+}
+
+// Parent returns the scope the object is declared in.
+func (o *object) Parent() *Scope { return o.parent }
+
+// Pos returns the position of the declaration of the name.
+func (o *object) Pos() scanner.Pos { return o.pos }
+
+// Pkg returns the package of the object.
+func (o *object) Pkg() *Package { return o.pkg }
+
+// Name returns the name of the object.
+func (o *object) Name() string { return o.name }
+
+// Type returns the type of the object.
+func (o *object) Type() Type { return o.typ }
+
+// Exported reports whether the name starts with an upper-case letter.
+func (o *object) Exported() bool { return isExported(o.name) }
+
+func (o *object) setParent(s *Scope)        { o.parent = s }
+func (o *object) setScopePos(p scanner.Pos) { o.scopeFrom = p }
+func (o *object) scopePos() scanner.Pos     { return o.scopeFrom }
+func (o *object) color() color              { return o.col }
+func (o *object) setColor(c color)          { o.col = c }
+
+func isExported(name string) bool {
+	r, _ := utf8.DecodeRuneInString(name)
+	return unicode.IsUpper(r)
+}
+
+// colorFor returns the color of a new object: an object that has its type
+// already needs no resolving.
+func colorFor(t Type) color {
+	if t != nil {
+		return black
+	}
+	return white
+}
+
+// A Const is a declared constant.
+type Const struct {
+	object
+	val constant.Value
+}
+
+// NewConst returns a constant with the given type and value.
+// Allocates: the object.
+func NewConst(pos scanner.Pos, pkg *Package, name string, typ Type, val constant.Value, a mem.Allocator = context.allocator) *Const {
+	return ptr(a, Const{object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}, val})
+}
+
+// Val returns the value of the constant.
+func (c *Const) Val() constant.Value { return c.val }
+
+// String describes the constant for a message.
+func (c *Const) String(a mem.Allocator) string { return strings.Concat(a, "constant ", c.name) }
+
+// A TypeName is the name of a type: declared, predeclared, or an alias.
+type TypeName struct {
+	object
+	alias  bool // declared with "="
+	tparam bool // with alias: the name of a type parameter, which stands for its type argument in an instance
+
+	generic *genericType // for a type with type parameters: its declaration, its methods and its instances
+}
+
+// NewTypeName returns the name of the type typ, which may be nil when the
+// type is made afterwards with NewNamed.
+// Allocates: the object.
+func NewTypeName(pos scanner.Pos, pkg *Package, name string, typ Type, a mem.Allocator = context.allocator) *TypeName {
+	return ptr(a, TypeName{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}})
+}
+
+// IsAlias reports whether the name is another name of an existing type.
+func (t *TypeName) IsAlias() bool { return t.alias }
+
+// String describes the type name for a message.
+func (t *TypeName) String(a mem.Allocator) string { return strings.Concat(a, "type ", t.name) }
+
+// A Var is a variable: of a package, of a function, a parameter, a result
+// or a field of a struct.
+type Var struct {
+	object
+	isField  bool
+	embedded bool // a field without a name in the source (SPEC §24.3): its name is the one of its type
+	isParam  bool
+	result   bool // with isParam: the variable is a named or unnamed result
+	used     bool
+	lent     lentKind // for a variable that only looks at an error that something else holds (SPEC §9.6)
+	dflt     ast.Expr // the default value of a parameter of a declared function or method, or nil
+	extern   string   // for a variable of a package with //vare:extern: the name of its constant in C (SPEC §14.5)
+}
+
+// Lent reports whether the variable only looks at an error that something
+// else holds (SPEC §9.6): it does not free it.
+func (v *Var) Lent() bool { return v.lent != 0 }
+
+// Extern returns the name in C of the constant that the variable has the
+// value of, when it is declared with //vare:extern, and "" for any other
+// variable.
+func (v *Var) Extern() string { return v.extern }
+
+// NewVar returns a variable.
+// Allocates: the object.
+func NewVar(pos scanner.Pos, pkg *Package, name string, typ Type, a mem.Allocator = context.allocator) *Var {
+	return ptr(a, Var{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}})
+}
+
+// NewParam returns a parameter or a result of a function. The checker
+// marks the results of a signature as such.
+// Allocates: the object.
+func NewParam(pos scanner.Pos, pkg *Package, name string, typ Type, a mem.Allocator = context.allocator) *Var {
+	return ptr(a, Var{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}, isParam: true, used: true})
+}
+
+// NewField returns a field of a struct.
+// Allocates: the object.
+func NewField(pos scanner.Pos, pkg *Package, name string, typ Type, a mem.Allocator = context.allocator) *Var {
+	return ptr(a, Var{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}, isField: true})
+}
+
+// NewEmbeddedField returns a field that has no name in the source (SPEC
+// §24.3): name is the name of its type, which the field has.
+// Allocates: the object.
+func NewEmbeddedField(pos scanner.Pos, pkg *Package, name string, typ Type, a mem.Allocator = context.allocator) *Var {
+	f := NewField(pos, pkg, name, typ, a)
+	f.embedded = true
+	return f
+}
+
+// Embedded reports whether the variable is a field written without a name,
+// as a type or a pointer to one (SPEC §24.3).
+func (v *Var) Embedded() bool { return v.embedded }
+
+// IsField reports whether the variable is a field of a struct.
+func (v *Var) IsField() bool { return v.isField }
+
+// IsParam reports whether the variable is a parameter or a result.
+func (v *Var) IsParam() bool { return v.isParam }
+
+// IsResult reports whether the variable is a result of a function. A
+// receiver and a parameter are not.
+func (v *Var) IsResult() bool { return v.result }
+
+// Default returns the default value of a parameter of a declared function
+// or method (SPEC §6), and nil for every other variable. The expression
+// is checked in the package that declares the function, whose Info has
+// its types: a call that leaves the argument out works it out, in the
+// caller, each time it runs.
+func (v *Var) Default() ast.Expr { return v.dflt }
+
+// String describes the variable for a message.
+func (v *Var) String(a mem.Allocator) string {
+	if v.isField {
+		return strings.Concat(a, "field ", v.name)
+	}
+	return strings.Concat(a, "variable ", v.name)
+}
+
+// A Func is a declared function or method, or a method of an interface.
+type Func struct {
+	object
+	hasBody bool
+	extern  string     // its name in C when it is declared with //vare:extern, else ""
+	export  string     // its name in C when it is declared with //vare:export, else ""
+	caller  bool       // it is declared with //vare:caller: a call by its name notes where it stands
+	generic *generic   // for a function with type parameters: its declaration and its instances
+	inst    *Instance  // for an instance of a generic function: its type arguments and its copy of the declaration
+	tags    []*TagName // the tags after cant (SPEC §9.2); an instance has those of its generic function
+	grows_  []*TagName // the tags after grows (SPEC §10.1), in the same way
+}
+
+// Tags returns the tags that the function declares after cant: what it
+// can't do itself (SPEC §9.2).
+func (f *Func) Tags() []*TagName { return f.tags }
+
+// Outcomes returns the tags that the function declares after grows: the
+// outcomes that it grows itself (SPEC §10.1).
+func (f *Func) Outcomes() []*TagName { return f.grows_ }
+
+// NewFunc returns a function with the given signature, which may be nil
+// and set when the declaration is resolved.
+// Allocates: the object.
+func NewFunc(pos scanner.Pos, pkg *Package, name string, sig *Signature, a mem.Allocator = context.allocator) *Func {
+	var typ Type
+	if sig != nil {
+		typ = sig
+	}
+	return ptr(a, Func{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}})
+}
+
+// Signature returns the type of the function, or nil while its declaration
+// is not resolved or when it has a mistake.
+func (f *Func) Signature() *Signature {
+	sig, _ := f.typ.(*Signature)
+	return sig
+}
+
+// Extern returns the name in C of a function that is declared with
+// //vare:extern (SPEC §14.1), and "" for any other function.
+func (f *Func) Extern() string { return f.extern }
+
+// Export returns the name in C of a function that is declared with
+// //vare:export (SPEC §13.2), and "" for any other function.
+func (f *Func) Export() string { return f.export }
+
+// NotesCaller reports whether the function is declared with
+// //vare:caller (SPEC §4.5): a call of it by its name notes its file and
+// its line in the context, where runtime.Caller reads them.
+func (f *Func) NotesCaller() bool { return f.caller }
+
+// String describes the function for a message.
+func (f *Func) String(a mem.Allocator) string { return strings.Concat(a, "function ", f.name) }
+
+// id returns the name by which two methods are the same method: a
+// lower-case name belongs to its package. The text is memory of context.temp.
+func (f *Func) id() string {
+	if f.Exported() || f.pkg == nil {
+		return f.name
+	}
+	return strings.Concat(context.temp, f.pkg.path, ".", f.name)
+}
+
+// A PkgName is the name of an imported package in a file.
+type PkgName struct {
+	object
+	imported *Package // nil when the package could not be loaded
+	used     bool     // a name of the file uses the import
+}
+
+// NewPkgName returns the name by which a file calls the package imported.
+// Allocates: the object.
+func NewPkgName(pos scanner.Pos, pkg *Package, name string, imported *Package, a mem.Allocator = context.allocator) *PkgName {
+	return ptr(a, PkgName{object: object{pos: pos, pkg: pkg, name: name, typ: Typ[Invalid], col: black}, imported: imported})
+}
+
+// Imported returns the package the name stands for.
+func (p *PkgName) Imported() *Package { return p.imported }
+
+// String describes the package name for a message.
+func (p *PkgName) String(a mem.Allocator) string { return strings.Concat(a, "package ", p.name) }
+
+// A Builtin is a predeclared function (SPEC §4.4).
+type Builtin struct {
+	object
+	id  builtinID
+	vec *VectorFunc // for a function or a method of the package simd (vector.go): which
+}
+
+// Vector returns the function of the package simd or the method of a vector
+// that the builtin is, and nil for every other builtin.
+func (b *Builtin) Vector() *VectorFunc { return b.vec }
+
+// String describes the builtin for a message.
+func (b *Builtin) String(a mem.Allocator) string { return strings.Concat(a, "builtin ", b.name) }
+
+// Nil is the predeclared nil.
+type Nil struct{ object }
+
+// String describes nil for a message.
+func (*Nil) String(a mem.Allocator) string { return strings.Clone("nil", a) }

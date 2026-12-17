@@ -1,0 +1,148 @@
+package constant
+
+import (
+	"math"
+	"math/big"
+	"mem"
+	"testing"
+)
+
+// The tests of float.vare, the float of this package, which Go's package has no tests for
+// (it is Go's *big.Float there).
+
+func TestFloatRoundTrips(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	for _, x := range []float64{0, 1, -1, 0.5, 3, 0.1, 1e100, -1e-100, math.MaxFloat64, math.SmallestNonzeroFloat64, 2.2250738585072014e-308, 2.225073858507201e-308, 4.9e-324 * 3, 1 << 53, 1<<53 + 2, math.Pi} {
+		var f bigFloat
+		f.setFloat64(x)
+		got, exact := f.float64()
+		if got != x || !exact {
+			t.Errorf("%v: float64 gives %v, %v", x, got, exact)
+		}
+		if x != 0 && f.sign() != int(math.Copysign(1, x)) {
+			t.Errorf("%v: the sign is %d", x, f.sign())
+		}
+	}
+	for _, x := range []float32{0, 1, -2.5, math.MaxFloat32, math.SmallestNonzeroFloat32, 1.17549435e-38, 3.4e38, 0.1} {
+		var f bigFloat
+		f.setFloat64(float64(x))
+		got, exact := f.float32()
+		if got != x || !exact {
+			t.Errorf("%v: float32 gives %v, %v", x, got, exact)
+		}
+	}
+}
+
+func TestFloatRounding(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	one := func(s string) *bigFloat {
+		f := newFloat()
+		if !f.setString(s) {
+			t.Fatalf("%s is no float", s)
+		}
+		return f
+	}
+	tests := []struct {
+		lit    string
+		want   float64
+		exact  bool
+		want32 float32
+	}{
+		{"9007199254740993", 9007199254740992, false, 9007199254740992}, // 2**53+1 ties to even
+		{"9007199254740995", 9007199254740996, false, 9007199254740996},
+		{"1e309", math.Inf(1), false, float32(math.Inf(1))},
+		{"-1e309", math.Inf(-1), false, float32(math.Inf(-1))},
+		{"1e-400", 0, false, 0},
+		{"2e-324", 0, false, 0},
+		{"3e-324", 5e-324, false, 0},
+		{"1e39", 1e39, false, float32(math.Inf(1))},
+		{"0x1p-1074", 5e-324, true, 0},
+		{"0x1.8p-1074", 1e-323, false, 0}, // 1.5 of the smallest number: to even, 2
+		{"0x1p-1075", 0, false, 0},        // half of the smallest number: to even, 0
+		{"0x1.0000000000001p-1075", 5e-324, false, 0},
+		{"0x1.8p1", 3, true, 3},
+		{"0.1", 0.1, false, 0.1},
+	}
+	for _, tt := range tests {
+		f := one(tt.lit)
+		got, exact := f.float64()
+		if got != tt.want || exact != tt.exact {
+			t.Errorf("%s: float64 = %v, %v; want %v, %v", tt.lit, got, exact, tt.want, tt.exact)
+		}
+		if g, _ := f.float32(); g != tt.want32 {
+			t.Errorf("%s: float32 = %v, want %v", tt.lit, g, tt.want32)
+		}
+	}
+}
+
+func TestFloatArithmetic(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	mk := func(x float64) *bigFloat { return newFloat().setFloat64(x) }
+	if got, _ := newFloat().add(mk(0.5), mk(0.25)).float64(); got != 0.75 {
+		t.Errorf("0.5 + 0.25 = %v", got)
+	}
+	if got, _ := newFloat().sub(mk(1), mk(1)).float64(); got != 0 || newFloat().sub(mk(1), mk(1)).sign() != 0 {
+		t.Errorf("1 - 1 = %v", got)
+	}
+	if got, _ := newFloat().sub(mk(1e300), mk(1e-300)).float64(); got != 1e300 {
+		t.Errorf("1e300 - 1e-300 = %v", got)
+	}
+	if got, _ := newFloat().mul(mk(1.5), mk(-4)).float64(); got != -6 {
+		t.Errorf("1.5 * -4 = %v", got)
+	}
+	if got, _ := newFloat().quo(mk(1), mk(8)).float64(); got != 0.125 {
+		t.Errorf("1 / 8 = %v", got)
+	}
+	third, _ := newFloat().quo(mk(1), mk(3)).float64()
+	if third != 1.0/3 {
+		t.Errorf("1 / 3 = %v", third)
+	}
+	if !newFloat().quo(mk(1), mk(0)).isInf() || newFloat().quo(mk(0), mk(5)).sign() != 0 {
+		t.Errorf("division by zero or of zero")
+	}
+	if mk(1).cmp(mk(2)) != -1 || mk(2).cmp(mk(1)) != 1 || mk(-1).cmp(mk(1)) != -1 || mk(-2).cmp(mk(-1)) != -1 || mk(0.5).cmp(mk(0.5)) != 0 || mk(0).cmp(mk(0)) != 0 {
+		t.Errorf("cmp is wrong")
+	}
+	if e := mk(8).mantExp(); e != 4 {
+		t.Errorf("the exponent of 8 is %d", e)
+	}
+	if m := mk(8).mantissa(); m != 0.5 {
+		t.Errorf("the mantissa of 8 is %v", m)
+	}
+	var i big.Int
+	if !mk(12).toInt(&i) || i.Int64() != 12 || mk(-2.5).toInt(&i) || i.Int64() != -2 {
+		t.Errorf("toInt is wrong: %v", i.Int64())
+	}
+	if !mk(4).isInt() || mk(4.5).isInt() || !newFloat().isInt() {
+		t.Errorf("isInt is wrong")
+	}
+	// round to fewer bits, in each mode.
+	f := newFloat().setFloat64(1.75) // 111b
+	g := newFloat().set(f).roundTo(2, toZero)
+	h := newFloat().set(f).roundTo(2, awayFromZero)
+	k := newFloat().set(f).roundTo(2, toNearestEven)
+	gv, _ := g.float64()
+	hv, _ := h.float64()
+	kv, _ := k.float64()
+	if gv != 1.5 || hv != 2 || kv != 2 {
+		t.Errorf("1.75 to 2 bits: %v %v %v, want 1.5 2 2", gv, hv, kv)
+	}
+	if text := mk(1).textP(context.temp); text != "0x.8p+1" {
+		t.Errorf("1 in format p is %s", text)
+	}
+	if text := mk(-0.1).textP(context.temp); text != "-0x.ccccccccccccdp-3" {
+		t.Errorf("-0.1 in format p is %s", text)
+	}
+	bad := []string{"", "e5", "1e", "1e+", "0x", "1.2.3", "abc", "1_e5x"}
+	for _, s := range bad {
+		if newFloat().setString(s) {
+			t.Errorf("%q is read as a float", s)
+		}
+	}
+}
