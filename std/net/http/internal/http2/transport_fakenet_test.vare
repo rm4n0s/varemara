@@ -47,6 +47,14 @@ type fakeEnd struct {
 	// before a Write waits for it to be read.
 	writeCap int
 
+	// readBuf, when readBufSet, is how many bytes this end's own inbox may hold before a
+	// Write of the other end waits for them to be read, which is Go's
+	// SetReadBufferSize of its fake network: the write is partial, as much as the room
+	// takes, and goes on as the end reads. 0 makes every write wait for a read, as a
+	// net.Pipe does.
+	readBuf    int
+	readBufSet bool
+
 	// readErr and writeErr, when they are set, make the reads fail with EOF and the
 	// writes fail with Reset (Go's setReadError and setWriteError).
 	readEOF   bool
@@ -129,16 +137,27 @@ func (e *fakeEnd) Write(b []byte) (n int) cant Timeout, Closed, Reset {
 	for {
 		switch {
 		case e.closed:
-			fail Closed("write on closed conn", op: "write", net: "fake", addr: "fake", written: 0)
+			fail Closed("write on closed conn", op: "write", net: "fake", addr: "fake", written: n)
 		case e.other.closed || e.writeFail:
-			fail Reset("write on a conn whose peer is gone", op: "write", net: "fake", addr: "fake", written: 0)
+			fail Reset("write on a conn whose peer is gone", op: "write", net: "fake", addr: "fake", written: n)
 		case passedFake(e.writeDeadline):
-			fail Timeout("i/o timeout", op: "write", net: "fake", addr: "fake", written: 0)
-		case e.writeCap == 0 || len(e.other.inbox) < e.writeCap:
-			e.other.inbox = append(e.other.inbox, b...)
-			e.written += len(b)
+			fail Timeout("i/o timeout", op: "write", net: "fake", addr: "fake", written: n)
+		}
+		room := len(b) - n
+		switch {
+		case e.other.readBufSet:
+			room = min(room, e.other.readBuf-len(e.other.inbox))
+		case e.writeCap != 0 && len(e.other.inbox) >= e.writeCap:
+			room = 0
+		}
+		if room > 0 || len(b) == 0 {
+			e.other.inbox = append(e.other.inbox, b[n:n+max(room, 0)]...)
+			n += room
+			e.written += room
 			e.happened()
-			return len(b)
+		}
+		if n >= len(b) {
+			return n
 		}
 		e.wait(e.writeDeadline)
 	}
@@ -216,6 +235,17 @@ func (e *fakeEnd) setDeadline(t time.Time, read, write bool) bool {
 func (e *fakeEnd) setWriteCap(n int) {
 	e.fn.mu.Lock()
 	e.writeCap = n
+	e.happened()
+	e.fn.mu.Unlock()
+}
+
+// setReadBufferSize limits what this end's inbox holds before a Write of the other end
+// waits for a read (Go's SetReadBufferSize): 0 makes every write wait, as a net.Pipe does,
+// and a write that is larger than the room goes on as the end reads.
+func (e *fakeEnd) setReadBufferSize(n int) {
+	e.fn.mu.Lock()
+	e.readBuf = n
+	e.readBufSet = true
 	e.happened()
 	e.fn.mu.Unlock()
 }

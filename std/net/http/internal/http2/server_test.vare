@@ -95,8 +95,8 @@ func TestServer_Request_Get(t *testing.T) {
 		if r.ContentLength != 0 {
 			st.errorf("ContentLength = %v; want 0", r.ContentLength)
 		}
-		if !strings.Contains(r.RemoteAddr, "pipe") {
-			st.errorf("RemoteAddr = %q; want the address of a pipe", r.RemoteAddr)
+		if !strings.Contains(r.RemoteAddr, ":") {
+			st.errorf("RemoteAddr = %q; want something with a colon", r.RemoteAddr)
 		}
 		if r.Proto != "HTTP/2.0" || r.ProtoMajor != 2 || r.ProtoMinor != 0 {
 			st.errorf("Proto = %q Major=%v,Minor=%v; want HTTP/2.0", r.Proto, r.ProtoMajor, r.ProtoMinor)
@@ -634,26 +634,30 @@ func TestServer_Ping(t *testing.T) {
 
 // TestServer_MaxQueuedControlFrames: a client that sends pings and never reads the
 // answers makes the server queue them; over maxQueuedControlFrames the connection
-// is closed. (The pipe is synchronous: an answer that is not read blocks the writer.)
+// is closed. (The connection is made to hold nothing, as a net.Pipe does: an answer
+// that is not read blocks the writer.)
 func TestServer_MaxQueuedControlFrames(t *testing.T) {
 	st := newServerTester(t, nil, nil)
 	defer st.Close()
 	st.greet()
+	st.setReadBufferSize(0) // all writes block
 
 	// The client does not read, so the answers pile up in the scheduler until the
-	// server hangs up. (The pipe has no buffer, and the writes of the client are
-	// asynchronous: they are all accepted.)
+	// server hangs up. (The writes of the client are asynchronous: they are all
+	// accepted.)
 	const extraPings = 2 + 400 // the 4 KB write buffer absorbs some 240 answers
 	for range maxQueuedControlFrames + extraPings {
 		pingData := [8]byte{1, 2, 3, 4, 5, 6, 7, 8}
 		st.writePing(false, pingData)
 	}
 	// Wait for the server to give up (its serve loop is over), and read what is left.
+	// (Go unblocks the server first: it closes the connection after the limit.)
 	if !waitCondition(readTimeout, 5*time.Millisecond, func() bool {
 		return st.onServe(func(sc *serverConn) int64 { return 0 }) < 0
 	}) {
 		t.Fatal("the server did not hang up")
 	}
+	st.setReadBufferSize(unlimitedReadBuffer)
 	for range 10 {
 		if st.readFrame() == nil {
 			break

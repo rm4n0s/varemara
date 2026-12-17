@@ -105,8 +105,9 @@ func TestServer_Push_Success(t *testing.T) {
 	// Send one request, which should push two responses.
 	st.greet()
 	getSlash(st)
-	// (The frames are read before the handlers are waited for: a handler that pushes
-	// waits for its frame to be written, and a pipe has no buffer.)
+	// (The frames are read before the handlers are waited for, as when the connection
+	// of the tester was a net.Pipe, which has no buffer: a handler that pushes waits
+	// for its frame to be written.)
 
 	// Stream 1 has 2 PUSH_PROMISE + HEADERS + DATA
 	// Stream 2 has HEADERS + DATA
@@ -214,8 +215,9 @@ func TestServer_Push_SuccessNoRace(t *testing.T) {
 	// Send one request, which should push one response.
 	st.greet()
 	getSlash(st)
-	// (The frames are read while the handlers run: a handler that pushes waits for its
-	// frame to be written, and a pipe has no buffer.)
+	// (The frames are read while the handlers run, as when the connection of the tester
+	// was a net.Pipe, which has no buffer: a handler that pushes waits for its frame to
+	// be written.)
 	for k := range 2 {
 		for {
 			var v bool

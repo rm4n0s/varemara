@@ -637,7 +637,7 @@ func TestServerWriteByteTimeout(t *testing.T) {
 	defer st.Close()
 	st.greet()
 
-	// (The pipe has no buffer: a byte written by the server is a byte read by the test.)
+	st.setReadBufferSize(1) // write one byte at a time: a byte written by the server is a byte read by the test
 	st.writeHeaders(HeadersFrameParam{
 		StreamID:      1,
 		BlockFragment: st.encodeHeader(),

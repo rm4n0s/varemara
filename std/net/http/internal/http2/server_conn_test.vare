@@ -312,14 +312,15 @@ func TestServer_HeaderTableSizeDuringWrite(t *testing.T) {
 	defer st.Close()
 	st.greet()
 
-	// Leave the response HEADERS write for stream 1 in progress (the client does not
-	// read, and a pipe has no buffer) while the client changes
+	// Leave the response HEADERS write for stream 1 in progress (the connection holds
+	// nothing, and the client does not read) while the client changes
 	// SETTINGS_HEADER_TABLE_SIZE twice.
+	st.setReadBufferSize(0)
 	st.bodylessReq1()
 	if !waitCondition(readTimeout, time.Millisecond, func() bool {
 		return st.onServe(func(sc *serverConn) int64 {
 			// The response of stream 1 has been framed (the stream is over), and the
-			// buffer is being flushed to the pipe, which nobody reads.
+			// buffer is being flushed to the connection, which nobody reads.
 			if sc.maxClientStreamID == 1 && len(sc.streams) == 0 && sc.writingFrame && sc.writingFrameAsync {
 				return 1
 			}
@@ -349,6 +350,7 @@ func TestServer_HeaderTableSizeDuringWrite(t *testing.T) {
 	if want := uint32(initialHeaderTableSize); got != want {
 		t.Errorf("during frame write: encoder header table size = %d, want %d", got, want)
 	}
+	st.setReadBufferSize(unlimitedReadBuffer)
 	st.wantHeaders(wantHeader{streamID: 1, endStream: true})
 	st.wantSettingsAck()
 
@@ -714,9 +716,9 @@ func TestIssue53(t *testing.T) {
 	}, nil)
 	defer st.Close()
 
-	// (The first SETTINGS has been read before what is wrong is sent, which a net.Pipe
-	// has no buffer to hold: a WINDOW_UPDATE may or may not be written before the
-	// GOAWAY, which goes before the frames that wait.)
+	// (The first SETTINGS has been read before what is wrong is sent: a WINDOW_UPDATE
+	// may or may not be written before the GOAWAY, which goes before the frames that
+	// wait.)
 	st.wantFrameType(FrameSettings)
 	st.cw.Write(bs(data))
 	for {

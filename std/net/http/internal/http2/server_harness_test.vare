@@ -1,4 +1,5 @@
-// The test harness of the server: a serverTester serves one end of a net.Pipe with
+// The test harness of the server: a serverTester serves one end of a fake network (a
+// pair of net.Conns that have a buffer, transport_fakenet_test.vare) with
 // Server.serveConn on a thread, and the test is the client on the other end. It is
 // what Go's server_test.go, connframes_test.go and netconn_test.go have, without
 // testing/synctest (a fake clock and a bubble of goroutines): the frames are read
@@ -115,10 +116,10 @@ func (call *serverHandlerCall) exit() {
 }
 
 // An asyncWriter takes what the client writes without waiting for the server to read
-// it (Go's fake network has a buffer; a net.Pipe has none, and a server that has
-// stopped reading, after it found an error in a frame header, would block the test
-// in its write, where it would never read the GOAWAY): a thread writes it to the
-// connection, in order.
+// it: a thread writes it to the connection, in order, and a client write that is made
+// late (delay) is a client that the machine runs late. (The network is the fake one,
+// which has a buffer as Go's has, so the client writes would not block either way; the
+// thread is for the time that a write takes.)
 type asyncWriter struct {
 	mu     sync.Mutex
 	cond   sync.Cond
@@ -277,7 +278,7 @@ func (h *specialHandler) ServeHTTP(w *responseWriter, r *ServerRequest) {
 	h.st.recordingHandler(w, r)
 }
 
-// newServerTester starts the server on one end of a pipe. cfg may be nil. handler may
+// newServerTester starts the server on one end of a fake network. cfg may be nil. handler may
 // be nil: the handler is then the one that records its calls, and waits for a test
 // to tell it what to do (nextHandlerCall). A handler that is a function lives in the
 // frame of the test: it must not be a function of a helper that has returned.
@@ -325,7 +326,13 @@ func startServerTesterConn(t *testing.T, handler func(w *responseWriter, r *Serv
 		cfg.errorLog = st.quiet
 	}
 	st.h2server = new(Server)
-	st.cc, st.srv = net.Pipe()
+	// The network has a buffer, as Go's fake network has (netconn_test.go): a server
+	// write never waits for the test to read, so a handler that waits for its write
+	// (Flush, a push, the end of the response) while the test waits for the handler
+	// cannot be in a circle. A test of a write that blocks makes the room small
+	// (setReadBufferSize, as Go's tests do).
+	cc, srv := newFakeNet()
+	st.cc, st.srv = cc, srv
 	st.tlsConn.Conn = st.srv
 	st.hpackEnc = hpack.NewEncoder(&st.headerBuf)
 	st.scc = sync.NewChan[*serverConn](1)
@@ -363,6 +370,19 @@ func startServerTesterConn(t *testing.T, handler func(w *responseWriter, r *Serv
 	return st
 }
 
+// setReadBufferSize is how many bytes of what the server writes the connection holds
+// before the server's write waits for the test to read (Go's SetReadBufferSize of the
+// connection of a test): 0 makes every write wait, as a net.Pipe does, 1 makes the
+// server write one byte at a time. The buffer is unbounded until it is set, and
+// setReadBufferSize(unlimitedReadBuffer) unblocks the writes again.
+func (st *serverTester) setReadBufferSize(n int) {
+	st.cc.(*fakeEnd).setReadBufferSize(n)
+}
+
+// unlimitedReadBuffer is the argument of setReadBufferSize that takes everything (Go's
+// math.MaxInt).
+const unlimitedReadBuffer = 1 << 62
+
 // beforeFree is the hook of the serving: from here the connection is not to be
 // touched by the tester.
 func (st *serverTester) beforeFree() {
@@ -380,8 +400,8 @@ func (st *serverTester) overrideTLS(s *tls.ConnectionState) {
 	}
 }
 
-// tlsPipeConn is the end of a pipe that has a TLS state (the server only looks at
-// the state, never at the bytes). The pipe is the tester's: Free does nothing.
+// tlsPipeConn is an end of the connection that has a TLS state (the server only looks
+// at the state, never at the bytes). The connection is the tester's: Free does nothing.
 type tlsPipeConn struct {
 	Conn net.Conn
 }
@@ -784,8 +804,10 @@ func (st *serverTester) readFrame() Frame {
 
 // idleReader is what the framer of a tester reads from, so that the idle time of
 // readFrameIdle is the time that a frame may take to begin, never the time that it
-// may take to arrive. The server writes a frame in one Write, but a pipe has no
-// buffer: the Read that takes the 9 bytes of the header leaves the rest to the next
+// may take to arrive. The server writes a frame in one Write, and the connection of a
+// tester holds it whole, but a connection that has no buffer (a net.Pipe, which
+// TestReadFrameIdleKeepsAFrameWhole reads) gives it in pieces: the Read that takes the
+// 9 bytes of the header leaves the rest to the next
 // Read, which waits for the thread of the writer to offer it again. A deadline of
 // 5 ms that ran out between the two (the writer waiting for a processor, which a
 // loaded machine makes common) ended the read in the middle of a frame, and the next

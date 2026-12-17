@@ -904,7 +904,9 @@ func TestOwnTooManyEarlyResets(t *testing.T) {
 }
 
 // The client reads nothing, and the server has a write byte timeout: it hangs up, and
-// the handler's write fails.
+// the handler's write fails. (The connection holds nothing, as a net.Pipe does, for a
+// write to be stopped by the client that does not read: a connection with a buffer
+// takes the 64 KB of the window.)
 func TestOwnClientNeverReads(t *testing.T) {
 	cfg := new(testServerConfig)
 	defer free(cfg)
@@ -919,6 +921,7 @@ func TestOwnClientNeverReads(t *testing.T) {
 	}, cfg)
 	defer st.Close()
 	st.greet()
+	st.setReadBufferSize(0)
 	getSlash(st)
 	if failed, _ := result.Recv(); !failed {
 		t.Error("the write of the handler did not fail")
@@ -1107,4 +1110,81 @@ func TestRecordingHandlerAfterClose(t *testing.T) {
 		t.Errorf("%d calls are noted by a closed tester", len(st.calls))
 	}
 	free(st)
+}
+
+// TestServerHandlerFlushesWhileTesterDoesNotRead: the test is the client, and it is also
+// the thread that tells the handler what to do and waits until it has done it
+// (call.do). A handler that flushes more than the write buffer of the server holds
+// waits for the frames to be written, and that needs the client to read. When the
+// connection of the tester holds nothing (a net.Pipe) the test waits for the handler,
+// the handler for the writer of the server, and the writer for the test: a circle, and
+// the hang of TestServerSendDataAfterRequestBodyClose in the full run of 2026-12-17
+// (QUESTIONS 670). Go's fake network has a buffer, and so has the one of the tester:
+// the test reads what the handler wrote after the handler has returned. Nothing here
+// waits for a time.
+func TestServerHandlerFlushesWhileTesterDoesNotRead(t *testing.T) {
+	st := newServerTester(t, nil, nil)
+	defer st.Close()
+	st.greet()
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	call := st.nextHandlerCall()
+
+	// 4 x 10000 bytes: each flush is a frame that is larger than the 4096 bytes of the
+	// write buffer, so it reaches the connection before the handler's flush returns, and
+	// all of it is within the flow control window of 65535 bytes.
+	const chunk, flushes = 10000, 4
+	call.do(func(w *responseWriter, r *ServerRequest) {
+		data := make([]byte, chunk, context.temp)
+		for range flushes {
+			_, _ = w.Write(data)
+			w.Flush()
+		}
+	})
+
+	st.wantFrameType(FrameHeaders)
+	st.wantData(wantData{streamID: 1, endStream: false, size: chunk * flushes, multiple: true})
+	st.wantIdle()
+}
+
+// TestFakeNetReadBufferSize: a write to an end whose read buffer is limited goes on as
+// the end reads (Go's SetReadBufferSize of its fake network); with 0 it takes nothing.
+func TestFakeNetReadBufferSize(t *testing.T) {
+	cli, srv := newFakeNet()
+	defer func() {
+		cli.Free()
+		srv.Free()
+	}()
+	cli.setReadBufferSize(4)
+	_ = srv.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
+	n, err := srv.Write(bs("0123456789"))
+	if err == nil || err.Tag.Name != "Timeout" {
+		t.Fatalf("a write of 10 bytes to a buffer of 4: n = %d, err = %v; want a timeout", n, err)
+	}
+	var b [10]byte
+	_ = cli.SetReadDeadline(time.Now().Add(readTimeout))
+	if n, err := cli.Read(b[:]); err != nil || n != 4 || b[0] != '0' || b[3] != '3' {
+		t.Fatalf("read %d bytes, %v; want the first 4", n, err)
+	}
+
+	cli.setReadBufferSize(0)
+	_ = srv.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
+	n, err = srv.Write(bs("x"))
+	if err == nil || err.Tag.Name != "Timeout" {
+		t.Fatalf("a write to a buffer of 0: n = %d, err = %v; want a timeout", n, err)
+	}
+	if cli.hasData() {
+		t.Fatal("a write to a buffer of 0 left bytes")
+	}
+
+	// Without a limit a write never waits.
+	cli.setReadBufferSize(unlimitedReadBuffer)
+	_ = srv.SetWriteDeadline(time.Time{})
+	if n, err := srv.Write(bs("0123456789")); err != nil || n != 10 {
+		t.Fatalf("write: n = %d, err = %v; want 10, nil", n, err)
+	}
 }
