@@ -227,3 +227,65 @@ func CaptureRoute(a Allocator, skip int) []Step {
 	routeSteps(fr, steps)
 	return steps
 }
+
+// The lifetime of a saved route. The steps of a route name functions,
+// which are constant data, but the name that branch gives a step is any
+// string (SPEC §8.3): a step that keeps it holds a view of a text that
+// the program may change or free afterwards. A holder that keeps a route
+// for long, as a tracking allocator that keeps a history does, must own
+// the names. OwnRoute and CopyRoute make the route one block that holds
+// its steps and the texts of their names, so that giving the block back
+// gives everything back.
+
+// CopyRoute returns a copy of steps that owns the texts of the names.
+// Allocates: the steps and the texts are one block of a, which the caller
+// frees with the slice. It returns nil when steps is empty, and when a is
+// nil or has no memory.
+func CopyRoute(a Allocator, steps []Step) []Step {
+	n := len(steps)
+	if n == 0 || a == nil {
+		return nil
+	}
+	text := uintptr(0)
+	for i := range steps {
+		text += uintptr(len(steps[i].Name))
+	}
+	head := uintptr(n) * unsafe.Sizeof(Step{})
+	p := a.Alloc(head+text, unsafe.Alignof(Step{}))
+	if p == nil {
+		return nil
+	}
+	view := sliceHeader{data: p, len: n, cap: n}
+	own := *(*[]Step)(unsafe.Pointer(&view))
+	at := unsafe.Add(p, head)
+	for i := range steps {
+		own[i] = steps[i]
+		name := steps[i].Name
+		if name == "" {
+			continue
+		}
+		for j := 0; j < len(name); j++ {
+			*(*byte)(unsafe.Add(at, j)) = name[j]
+		}
+		own[i].Name = unsafe.String((*byte)(at), len(name))
+		at = unsafe.Add(at, len(name))
+	}
+	return own
+}
+
+// OwnRoute makes the route that CaptureRoute gave, one block of a, a
+// route that owns its names. A route in which no step has a name is
+// returned as it is. Otherwise the result is a new block of a, as
+// CopyRoute makes, and the block of steps goes back to a; when a has no
+// memory the result is nil and the block goes back all the same.
+func OwnRoute(a Allocator, steps []Step) []Step {
+	for i := range steps {
+		if steps[i].Name == "" {
+			continue
+		}
+		own := CopyRoute(a, steps)
+		a.Free(unsafe.Pointer(&steps[0]))
+		return own
+	}
+	return steps
+}

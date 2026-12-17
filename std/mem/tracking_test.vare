@@ -1,0 +1,315 @@
+// Tests of the tracking allocator as it was before the history of step
+// 54.1 (SPEC §11.4, §15): its counts, its leaks, its bad frees and the
+// number of requests that it makes of the allocator under it. They pin
+// what must not change when the history is off.
+package mem_test
+
+import (
+	"mem"
+	"testing"
+	"unsafe"
+)
+
+// endsWith reports whether s ends with suffix.
+func endsWith(s, suffix string) bool {
+	return len(s) >= len(suffix) && s[len(s)-len(suffix):] == suffix
+}
+
+// contains reports whether s has part in it.
+func contains(s, part string) bool {
+	for i := 0; i+len(part) <= len(s); i++ {
+		if s[i:i+len(part)] == part {
+			return true
+		}
+	}
+	return false
+}
+
+// counts reports an error when a does not have the live blocks, bytes and
+// invalid operations that are given.
+func counts(t *testing.T, what string, a *mem.Tracking, live int, bytes uintptr, bad int) {
+	if got := a.Live(); got != live {
+		t.Errorf("%s: Live() = %d, want %d", what, got, live)
+	}
+	if got := a.Bytes(); got != bytes {
+		t.Errorf("%s: Bytes() = %d, want %d", what, got, bytes)
+	}
+	if got := a.DoubleFrees(); got != bad {
+		t.Errorf("%s: DoubleFrees() = %d, want %d", what, got, bad)
+	}
+}
+
+// TestTrackingCounts follows the blocks of a tracker through Alloc, Free,
+// Resize and FreeAll.
+func TestTrackingCounts(t *testing.T) {
+	a := mem.NewTracking(context.allocator, false)
+	defer a.Destroy()
+	counts(t, "new", a, 0, 0, 0)
+	p := new(int, a)
+	q := make([]byte, 100, a)
+	counts(t, "two blocks", a, 2, 108, 0)
+	r := a.Resize(unsafe.Pointer(&q[0]), 100, 300, 1)
+	if r == nil {
+		t.Fatal("Resize returned nil")
+	}
+	counts(t, "Resize", a, 2, 308, 0)
+	free(p, a)
+	counts(t, "Free", a, 1, 300, 0)
+	a.Free(r)
+	counts(t, "Free of the resized block", a, 0, 0, 0)
+	_ = new(int, a)
+	_ = new(int, a)
+	counts(t, "two more", a, 2, 16, 0)
+	a.FreeAll()
+	counts(t, "FreeAll", a, 0, 0, 0)
+	if leaks := a.Leaks(); leaks != nil {
+		t.Errorf("Leaks after FreeAll: %d", len(leaks))
+	}
+}
+
+// twice frees p two times.
+func twice(p *int, a mem.Allocator) {
+	free(p, a)
+	free(p, a)
+}
+
+// foreign frees an address that is no block.
+func foreign(a mem.Allocator) {
+	var local int
+	free(&local, a)
+}
+
+// refuse resizes an address that is no block.
+func refuse(a *mem.Tracking) {
+	var local [4]int
+	if got := a.Resize(unsafe.Pointer(&local[0]), 32, 64, 8); got != nil {
+		panic("Resize of an address that is no block gave a block")
+	}
+}
+
+// TestTrackingBadFrees counts a second free, a free of a foreign address
+// and a resize of one, with their routes, and passes none of them on.
+func TestTrackingBadFrees(t *testing.T) {
+	outer := mem.NewTracking(context.allocator, false)
+	defer outer.Destroy()
+	a := mem.NewTracking(outer, true)
+	twice(new(int, a), a)
+	counts(t, "second free", a, 0, 0, 1)
+	foreign(a)
+	refuse(a)
+	counts(t, "three invalid operations", a, 0, 0, 3)
+	bad := a.BadFrees()
+	if len(bad) != 3 {
+		t.Fatalf("BadFrees has %d routes, want 3", len(bad))
+	}
+	for i, want := range []string{"TestTrackingBadFrees->twice", "TestTrackingBadFrees->foreign", "TestTrackingBadFrees->refuse"} {
+		if !endsWith(string(bad[i]), want) {
+			t.Errorf("BadFrees[%d] = %q, want it to end with %q", i, string(bad[i]), want)
+		}
+	}
+	free(bad)
+	a.Destroy()
+	counts(t, "the tracker under it", outer, 0, 0, 0)
+}
+
+// TestTrackingBadFreesNoRoutes: without routes the invalid operations
+// are counted, and no route is kept.
+func TestTrackingBadFreesNoRoutes(t *testing.T) {
+	a := mem.NewTracking(context.allocator, false)
+	defer a.Destroy()
+	twice(new(int, a), a)
+	foreign(a)
+	counts(t, "no routes", a, 0, 0, 2)
+	if bad := a.BadFrees(); bad != nil {
+		t.Errorf("BadFrees without routes has %d routes", len(bad))
+	}
+}
+
+// TestTrackingLeaks reads the routes of the blocks in use.
+func TestTrackingLeaks(t *testing.T) {
+	a := mem.NewTracking(context.allocator, true)
+	defer a.Destroy()
+	_ = new(int, a)
+	_ = make([]byte, 40, a)
+	leaks := a.Leaks()
+	if len(leaks) != 2 {
+		t.Fatalf("Leaks has %d blocks, want 2", len(leaks))
+	}
+	if leaks[0].Size != 8 || leaks[1].Size != 40 {
+		t.Errorf("sizes %d and %d, want 8 and 40", leaks[0].Size, leaks[1].Size)
+	}
+	for i := range leaks {
+		if !endsWith(string(leaks[i].Route), "TestTrackingLeaks") {
+			t.Errorf("Leaks[%d].Route = %q", i, string(leaks[i].Route))
+		}
+	}
+	free(leaks)
+	a.FreeAll()
+}
+
+// TestTrackingMetadataRoutes: the memory of a tracker is a leak of the
+// tracker under it, with the route of the call that made it: the routes
+// of a report end with the method of the tracker that asked, nothing
+// below it.
+func TestTrackingMetadataRoutes(t *testing.T) {
+	outer := mem.NewTracking(context.allocator, true)
+	defer outer.Destroy()
+	inner := mem.NewTracking(outer, true)
+	p := new(int, inner)
+	free(p, inner)
+	twice(new(int, inner), inner)
+	leaks := outer.Leaks()
+	seen := 0
+	for i := range leaks {
+		r := string(leaks[i].Route)
+		if endsWith(r, "TestTrackingMetadataRoutes->Tracking.Alloc->Tracking.note") || endsWith(r, "TestTrackingMetadataRoutes->twice->Tracking.Free->Tracking.wrong") {
+			seen++
+		} else if contains(r, "Tracking.") && !endsWith(r, "TestTrackingMetadataRoutes") {
+			t.Errorf("a route of the tracker's own memory: %q", r)
+		}
+	}
+	free(leaks)
+	if seen != 3 {
+		t.Errorf("%d routes end with the method of the tracker, want 3 (the map, the route of a block, the route of a bad free)", seen)
+	}
+	inner.Destroy()
+}
+
+// warm makes the map of the tracker take its first memory, which a
+// request that is refused would end the program for: the map of the
+// tracker is the language's, and no memory ends the program (SPEC §11.2).
+func warm(a *mem.Tracking) {
+	if p, ok := new(int, a); ok {
+		free(p, a)
+	}
+}
+
+// A once is an allocator that refuses one request, the one that has the
+// number n, and passes every other on: a Failing refuses all the requests
+// after n, which the sweeps keep, and a once is the same sweep for a
+// refusal that the program survives.
+type once struct {
+	inner   mem.Allocator
+	n       int
+	asked   int
+	refused int
+}
+
+// pass counts a request and reports whether it goes on.
+func (o *once) pass() bool {
+	i := o.asked
+	o.asked++
+	if i == o.n {
+		o.refused++
+		return false
+	}
+	return true
+}
+
+// Alloc is one request.
+func (o *once) Alloc(size, align uintptr) unsafe.Pointer {
+	if !o.pass() {
+		return nil
+	}
+	return o.inner.Alloc(size, align)
+}
+
+// Free is passed on.
+func (o *once) Free(p unsafe.Pointer) { o.inner.Free(p) }
+
+// Resize to a larger size is one request, as that of a Failing.
+func (o *once) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if newSize > oldSize && !o.pass() {
+		return nil
+	}
+	return o.inner.Resize(p, oldSize, newSize, align)
+}
+
+// FreeAll is passed on.
+func (o *once) FreeAll() { o.inner.FreeAll() }
+
+// requests is the number of requests that the script makes of the
+// allocator under a tracker, in the order of its steps.
+func requests(routes bool) [6]int {
+	var got [6]int
+	count := mem.NewFailing(-1)
+	a := mem.NewTracking(count.Allocator(), routes)
+	got[0] = count.Allocations()
+	p := new(int, a)
+	got[1] = count.Allocations()
+	q := new(int, a)
+	got[2] = count.Allocations()
+	free(p, a)
+	got[3] = count.Allocations()
+	twice(q, a)
+	got[4] = count.Allocations()
+	foreign(a)
+	got[5] = count.Allocations()
+	a.Destroy()
+	return got
+}
+
+// TestTrackingRequests pins the requests that a tracker makes of the
+// allocator under it: they are what the sweeps of every other test
+// count. The numbers are those of the tracker before the history.
+func TestTrackingRequests(t *testing.T) {
+	// The tracker itself and the map; the first block, with the first
+	// memory of the map; the second block; a free; the second free of
+	// the other block, which is a valid free and then a bad one; a bad one.
+	if got, want := requests(false), [6]int{2, 4, 5, 5, 5, 5}; got != want {
+		t.Errorf("without routes: %v, want %v", got, want)
+	}
+	// With routes: a route for each block and for each bad free, and the
+	// first of those takes the memory of the list of them (four at a time).
+	if got, want := requests(true), [6]int{2, 5, 7, 7, 9, 10}; got != want {
+		t.Errorf("with routes: %v, want %v", got, want)
+	}
+}
+
+// sweepRun is the short run of TestTrackingSweep: a block that is freed
+// twice, and an address that is no block. It returns how many invalid
+// operations it made.
+func sweepRun(a *mem.Tracking) int {
+	bad := 1
+	if p, ok := new(int, a); ok {
+		twice(p, a)
+		bad++
+	}
+	foreign(a)
+	return bad
+}
+
+// TestTrackingSweep refuses each request of a short run in turn: the
+// counts of the tracker stay the ones of the blocks that it gave, and
+// nothing is left in the tracker under it.
+func TestTrackingSweep(t *testing.T) {
+	count := mem.NewFailing(-1)
+	probe := mem.NewTracking(count.Allocator(), true)
+	warm(probe)
+	first := count.Allocations()
+	sweepRun(probe)
+	total := count.Allocations()
+	probe.Destroy()
+	if total-first < 4 {
+		t.Fatalf("the run asked %d times", total-first)
+	}
+	for n := first; n < total; n++ {
+		outer := mem.NewTracking(context.allocator, false)
+		failing := mem.NewFailing(n, outer)
+		a := mem.NewTracking(failing.Allocator(), true)
+		warm(a)
+		bad := sweepRun(a)
+		counts(t, "refusing a request", a, 0, 0, bad)
+		if failing.Refused() == 0 {
+			t.Errorf("request %d was not refused", n)
+		}
+		if got := a.BadFrees(); len(got) > bad {
+			t.Errorf("refusing request %d: %d routes for %d invalid operations", n, len(got), bad)
+		} else {
+			free(got)
+		}
+		a.Destroy()
+		counts(t, "the tracker under it", outer, 0, 0, 0)
+		outer.Destroy()
+	}
+}

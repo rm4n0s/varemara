@@ -136,7 +136,7 @@ import "embed"
 //go:embed math/bits/bits.vare math/bits/bits_errors.vare math/bits/bits_tables.vare
 //go:embed math/cmplx/abs.vare math/cmplx/asin.vare math/cmplx/conj.vare math/cmplx/exp.vare math/cmplx/isinf.vare math/cmplx/isnan.vare math/cmplx/log.vare math/cmplx/phase.vare math/cmplx/polar.vare math/cmplx/pow.vare math/cmplx/rect.vare math/cmplx/sin.vare math/cmplx/sqrt.vare math/cmplx/tan.vare
 //go:embed math/rand/exp.vare math/rand/normal.vare math/rand/rand.vare math/rand/rng.vare math/rand/seed_freestanding.vare math/rand/seed_hosted.vare math/rand/zipf.vare
-//go:embed mem/allocator.vare mem/arena.vare mem/bytes.vare mem/failing.vare mem/fallback.vare mem/fixed.vare mem/heap_hosted.vare mem/locked_hosted.vare mem/pages_hosted.vare mem/pool.vare mem/size.vare mem/tracking.vare
+//go:embed mem/allocator.vare mem/arena.vare mem/bytes.vare mem/failing.vare mem/fallback.vare mem/fixed.vare mem/heap_hosted.vare mem/history.vare mem/locked_hosted.vare mem/pages_hosted.vare mem/pool.vare mem/size.vare mem/tracking.vare
 //go:embed mime/encodedword.vare mime/grammar.vare mime/mediatype.vare mime/type.vare mime/type_unix.vare
 //go:embed mime/multipart/formdata.vare mime/multipart/multipart.vare mime/multipart/writer.vare
 //go:embed mime/quotedprintable/reader.vare mime/quotedprintable/simd.vare mime/quotedprintable/writer.vare

@@ -1,0 +1,433 @@
+package mem
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// The history of a Tracking (SPEC §11.4 and §27.1). A tracker forgets a
+// block when it is freed, so a second free of it looks like a free of
+// something that never was a block. With a history the tracker keeps
+// what it knew of the last N blocks that were freed, one record each in a
+// ring, and when a free or a resize is asked of an address that is no
+// block in use, it explains what that address is: the base of a release
+// that is still kept, an address inside a block that is in use, or
+// nothing that is known.
+//
+// All of it is memory of the allocator under the Tracking, taken and
+// given back by the Tracking only, never through the Tracking itself:
+// the ring is one block, taken by EnableHistory; the routes of a record
+// are the blocks that the block's own note was, handed over when the
+// block is freed; an incident, as the explanation of an invalid
+// operation is called, owns copies of what it found, so that a later
+// release that pushes the record out of the ring does not change it.
+// Everything goes back on eviction and in Destroy, also when a request
+// for memory was refused half way: a detail that could not be kept reads
+// unavailable, an empty route, and the counts are the same as without a
+// history. The calls hold the mutex of Guard as the others do, but the
+// readouts, like Leaks and BadFrees, are asked when no other thread uses
+// the Tracking.
+
+// A Reason is why a block was retired from the use of the program.
+type Reason uint8
+
+// The reasons.
+const (
+	NoReason Reason = iota // no release was found
+	ByFree                 // Free of the block
+)
+
+// String returns the reason as a word: "none" or "free".
+func (r Reason) String() string {
+	if r == ByFree {
+		return "free"
+	}
+	return "none"
+}
+
+// An Op is the kind of the invalid operation.
+type Op uint8
+
+// The operations that a Tracking refuses.
+const (
+	OpFree   Op = iota // a Free
+	OpResize           // a Resize
+)
+
+// String returns the operation as a word: "free" or "resize".
+func (o Op) String() string {
+	if o == OpResize {
+		return "resize"
+	}
+	return "free"
+}
+
+// A Relation is what the history found for the address of an invalid
+// operation.
+type Relation uint8
+
+// The relations, in the order in which they are looked for: a block in
+// use is asked first, then the releases that are kept.
+const (
+	Unknown      Relation = iota // nothing: no block in use holds the address, no release that is kept has it as its base
+	AfterRelease                 // the address is the base of a block that was released and the release is still kept
+	InsideLive                   // the address lies strictly inside a block that is in use
+)
+
+// String returns the relation as words: "unknown", "after release" or
+// "inside live".
+func (r Relation) String() string {
+	switch r {
+	case AfterRelease:
+		return "after release"
+	case InsideLive:
+		return "inside live"
+	}
+	return "unknown"
+}
+
+// A Release is a block that was freed, as the ring keeps it. A route that
+// is empty is unavailable: the Tracking has no memory for it, or there
+// was no step to take it from.
+type Release struct {
+	Base   uintptr // the address of the block: an identity for tests, never to print
+	Size   uintptr
+	Reason Reason
+	Alloc  route // where it was allocated
+	Freed  route // where it was freed
+}
+
+// An Incident is the explanation of one invalid free or resize: what was
+// known when it was asked, whatever happened to the history afterwards.
+// A route that is empty is unavailable.
+type Incident struct {
+	Op       Op
+	Relation Relation
+	Reason   Reason  // AfterRelease: why the block was retired
+	Size     uintptr // AfterRelease: the size of the block that was released; InsideLive: that of the block in use; else 0
+	Offset   uintptr // InsideLive: how far the address lies from the block's base; else 0
+	Alloc    route   // where that block was allocated
+	Freed    route   // AfterRelease: where it was released
+	Asked    route   // where the invalid operation was asked
+}
+
+// A released is a release as the ring has it: the two routes are blocks
+// of the allocator under the Tracking, which the record owns.
+type released struct {
+	base   uintptr
+	size   uintptr
+	alloc  []runtime.Step
+	freed  []runtime.Step
+	reason Reason
+}
+
+// An incident is an Incident as the Tracking has it: the two routes are
+// copies that it owns, and the operation's route is the one that
+// BadFrees reads, the place asked in the list of those.
+type incident struct {
+	op       Op
+	relation Relation
+	reason   Reason
+	size     uintptr
+	offset   uintptr
+	alloc    []runtime.Step
+	freed    []runtime.Step
+	asked    int // the place of the route in t.bad, or -1 when there is none
+}
+
+// The most bytes that one record of the history takes: the check that n
+// records are not more than a block can hold.
+const maxRecord = unsafe.Sizeof(incident{})
+
+// incidentRoom is how many records the list of incidents has when it is
+// first made; it doubles up to N.
+const incidentRoom = 4
+
+// EnableHistory makes the Tracking keep a history of the last n blocks
+// that were freed, and an explanation of the first n invalid operations,
+// and reports whether it did (SPEC §27.1). The Tracking must be fresh:
+// made with routes, with no block in use and no invalid operation so far,
+// and without a history. Anything freed before the call is not
+// remembered. Zero is allowed and leaves the history off; a negative
+// number, a number so large that its records cannot be a block, and a
+// Tracking that is not fresh give false and leave the Tracking as it
+// was. Allocates: the ring is one block of the allocator under the
+// Tracking, taken now, and Destroy gives it back with the rest of the
+// history; false is also the answer when that allocator has no memory for
+// it.
+func (t *Tracking) EnableHistory(n int) bool {
+	t.lock()
+	ok := t.enableHistory(n)
+	t.unlock()
+	return ok
+}
+
+// enableHistory is EnableHistory under the mutex.
+func (t *Tracking) enableHistory(n int) bool {
+	if n < 0 || !t.routes || t.histCap > 0 || len(t.blocks) != 0 || t.doubleFrees != 0 {
+		return false
+	}
+	if n == 0 {
+		return true
+	}
+	if uintptr(n) > ^uintptr(0)/maxRecord {
+		return false
+	}
+	p := t.backing.Alloc(uintptr(n)*unsafe.Sizeof(released{}), unsafe.Alignof(released{}))
+	if p == nil {
+		return false
+	}
+	view := sliceHeader{data: p, len: n, cap: n}
+	t.ring = *(*[]released)(unsafe.Pointer(&view))
+	t.histCap = n
+	return true
+}
+
+// HistoryCap returns N, the number that EnableHistory was given when it
+// turned the history on, and 0 when the history is off.
+func (t *Tracking) HistoryCap() int {
+	t.lock()
+	n := t.histCap
+	t.unlock()
+	return n
+}
+
+// Retained returns how many releases the ring holds.
+func (t *Tracking) Retained() int {
+	t.lock()
+	n := t.ringN
+	t.unlock()
+	return n
+}
+
+// Evicted returns how many releases left the ring, oldest first, to
+// make room for a newer one.
+func (t *Tracking) Evicted() int {
+	t.lock()
+	n := t.evicted
+	t.unlock()
+	return n
+}
+
+// Omitted returns how many invalid operations have no incident with
+// details: the first N have, and so does no later one, and one that
+// found no memory for its record has none either. DoubleFrees counts
+// them all. It is 0 while the history is off.
+func (t *Tracking) Omitted() int {
+	t.lock()
+	n := t.omitted
+	t.unlock()
+	return n
+}
+
+// retire takes the block at p, which is in use and has the note b, out of
+// the blocks in use and into the ring. The route of its allocation is
+// handed over, not copied. The route of the release is taken now; with no
+// memory for it the record has none.
+func (t *Tracking) retire(p unsafe.Pointer, b tracked) {
+	freed := runtime.OwnRoute(t.backing, runtime.CaptureRoute(t.backing, 2)) // without retire and the method that called it
+	delete(t.blocks, p)
+	t.bytes -= b.size
+	t.keep(released{base: uintptr(p), size: b.size, alloc: b.steps, freed: freed, reason: ByFree})
+}
+
+// keep puts the record at the end of the ring. The oldest record goes
+// when the ring is full, with its routes.
+func (t *Tracking) keep(r released) {
+	n := len(t.ring)
+	at := (t.ringFirst + t.ringN) % n
+	if t.ringN == n {
+		old := &t.ring[t.ringFirst]
+		free(old.alloc, t.backing)
+		free(old.freed, t.backing)
+		at = t.ringFirst
+		t.ringFirst = (t.ringFirst + 1) % n
+		t.evicted++
+	} else {
+		t.ringN++
+	}
+	t.ring[at] = r
+}
+
+// explain makes the incident of an invalid operation on the address p,
+// whose route is the place asked in the list of routes. A block in use
+// that holds the address takes precedence over every release; among the
+// releases the newest with that base does. The operation counts as
+// omitted when the incidents are N already, and when there is no memory
+// for the record. A route that cannot be copied is left out of the
+// record.
+func (t *Tracking) explain(p unsafe.Pointer, resize bool, asked int) {
+	addr := uintptr(p)
+	in := incident{asked: asked}
+	if resize {
+		in.op = OpResize
+	}
+	var alloc, freed []runtime.Step
+	found := false
+	for q, b := range t.blocks {
+		// A strict interior address: the subtraction does not wrap,
+		// because the base is not above it.
+		if base := uintptr(q); addr > base && addr-base < b.size {
+			in.relation = InsideLive
+			in.size = b.size
+			in.offset = addr - base
+			alloc = b.steps
+			found = true
+			break
+		}
+	}
+	for i := t.ringN - 1; !found && i >= 0; i-- {
+		r := &t.ring[(t.ringFirst+i)%len(t.ring)]
+		if r.base == addr {
+			in.relation = AfterRelease
+			in.reason = r.reason
+			in.size = r.size
+			alloc = r.alloc
+			freed = r.freed
+			found = true
+		}
+	}
+	if !t.room() {
+		t.omitted++
+		return
+	}
+	in.alloc = runtime.CopyRoute(t.backing, alloc)
+	in.freed = runtime.CopyRoute(t.backing, freed)
+	t.incidents = t.incidents[:len(t.incidents)+1]
+	t.incidents[len(t.incidents)-1] = in
+}
+
+// room makes room for one more incident, if there may be one, and
+// reports whether there is. The list is one block, taken at the first
+// need for four records or N, and grown by doubling up to N.
+func (t *Tracking) room() bool {
+	n := len(t.incidents)
+	if n >= t.histCap {
+		return false
+	}
+	c := cap(t.incidents)
+	if n < c {
+		return true
+	}
+	more := c * 2
+	if more < incidentRoom {
+		more = incidentRoom
+	}
+	if more > t.histCap {
+		more = t.histCap
+	}
+	size := unsafe.Sizeof(incident{})
+	var p unsafe.Pointer
+	if c == 0 {
+		p = t.backing.Alloc(uintptr(more)*size, unsafe.Alignof(incident{}))
+	} else {
+		p = t.backing.Resize(unsafe.Pointer(&t.incidents[0]), uintptr(c)*size, uintptr(more)*size, unsafe.Alignof(incident{}))
+	}
+	if p == nil {
+		return false
+	}
+	view := sliceHeader{data: p, len: n, cap: more}
+	t.incidents = *(*[]incident)(unsafe.Pointer(&view))
+	return true
+}
+
+// dropHistory gives all of the history back to the allocator under the
+// Tracking: the routes of the records and of the incidents, and the two
+// blocks. It is the part of Destroy that belongs to this file.
+func (t *Tracking) dropHistory() {
+	for i := range t.incidents {
+		free(t.incidents[i].alloc, t.backing)
+		free(t.incidents[i].freed, t.backing)
+	}
+	if cap(t.incidents) > 0 {
+		t.backing.Free(unsafe.Pointer(&t.incidents[:1][0]))
+	}
+	for i := 0; i < t.ringN; i++ {
+		r := &t.ring[(t.ringFirst+i)%len(t.ring)]
+		free(r.alloc, t.backing)
+		free(r.freed, t.backing)
+	}
+	if len(t.ring) > 0 {
+		t.backing.Free(unsafe.Pointer(&t.ring[0]))
+	}
+	t.ring = nil
+	t.incidents = nil
+	t.ringN = 0
+	t.histCap = 0
+}
+
+// Released returns the releases that the ring holds, the oldest first.
+// Allocates: the slice and the texts of the routes are one block of a,
+// which the caller frees with the slice. It returns nil when the ring is
+// empty, and when a has no memory. When a is the Tracking itself the
+// block is one of its blocks in use, as that of Leaks is.
+func (t *Tracking) Released(a Allocator = context.allocator) []Release {
+	n := t.ringN
+	if n == 0 {
+		return nil
+	}
+	head := uintptr(n) * unsafe.Sizeof(Release{})
+	text := uintptr(0)
+	for i := 0; i < n; i++ {
+		r := &t.ring[(t.ringFirst+i)%len(t.ring)]
+		text += routeBytes(r.alloc) + routeBytes(r.freed)
+	}
+	p := a.Alloc(head+text, unsafe.Alignof(Release{}))
+	if p == nil {
+		return nil
+	}
+	view := sliceHeader{data: p, len: n, cap: n}
+	out := *(*[]Release)(unsafe.Pointer(&view))
+	at := unsafe.Add(p, head)
+	for i := 0; i < n; i++ {
+		r := &t.ring[(t.ringFirst+i)%len(t.ring)]
+		out[i].Base = r.base
+		out[i].Size = r.size
+		out[i].Reason = r.reason
+		out[i].Alloc, at = writeRoute(at, r.alloc)
+		out[i].Freed, at = writeRoute(at, r.freed)
+	}
+	return out
+}
+
+// Incidents returns the explanations of the invalid operations that have
+// details, in the order in which they were asked: the first N of them.
+// Allocates: the slice and the texts of the routes are one block of a,
+// which the caller frees with the slice. It returns nil when there is
+// none, and when a has no memory.
+func (t *Tracking) Incidents(a Allocator = context.allocator) []Incident {
+	n := len(t.incidents)
+	if n == 0 {
+		return nil
+	}
+	head := uintptr(n) * unsafe.Sizeof(Incident{})
+	text := uintptr(0)
+	for i := 0; i < n; i++ {
+		in := &t.incidents[i]
+		text += routeBytes(in.alloc) + routeBytes(in.freed)
+		if in.asked >= 0 {
+			text += routeBytes(t.bad[in.asked])
+		}
+	}
+	p := a.Alloc(head+text, unsafe.Alignof(Incident{}))
+	if p == nil {
+		return nil
+	}
+	view := sliceHeader{data: p, len: n, cap: n}
+	out := *(*[]Incident)(unsafe.Pointer(&view))
+	at := unsafe.Add(p, head)
+	for i := 0; i < n; i++ {
+		in := &t.incidents[i]
+		out[i].Op = in.op
+		out[i].Relation = in.relation
+		out[i].Reason = in.reason
+		out[i].Size = in.size
+		out[i].Offset = in.offset
+		out[i].Alloc, at = writeRoute(at, in.alloc)
+		out[i].Freed, at = writeRoute(at, in.freed)
+		if in.asked >= 0 {
+			out[i].Asked, at = writeRoute(at, t.bad[in.asked])
+		}
+	}
+	return out
+}
