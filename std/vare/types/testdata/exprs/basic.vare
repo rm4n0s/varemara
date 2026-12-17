@@ -1,0 +1,123 @@
+// Expressions whose operands are not all constants, and constants: the rows of
+// TestExpressions of internal/types/expr_test.go, one variable for each. The golden file has the
+// kind, the type and the value that the compiler gives each.
+package p
+
+type Celsius float64
+type ID int
+type Flag bool
+type Name string
+
+const N = 10
+const K int8 = 100
+
+var (
+	i, j int
+	i8   int8
+	i64  int64
+	u    uint
+	u8   uint8
+	f    float64
+	f32  float32
+	s    string
+	b    bool
+	c    Celsius
+	id   ID
+	fl   Flag
+	name Name
+	r    rune
+	p    *int
+)
+
+var e000 = i + j
+var e001 = i - 1
+var e002 = 1 + i
+var e003 = i * j / 2 % 3
+var e004 = i8 + 1
+var e005 = i8 * K
+var e006 = u8 + 'a'
+var e007 = u << 3
+var e008 = i64 >> u
+var e009 = i8 << i
+var e010 = i&j | i ^ j&^1
+var e011 = f + 1
+var e012 = f * 2.5
+var e013 = f / 3
+var e014 = f32 - 0.5
+var e015 = c + 1.5
+var e016 = c * c
+var e017 = id + 1
+var e018 = id % N
+var e019 = r + 1
+var e020 = r - 'a'
+var e021 = -i
+var e022 = +f
+var e023 = ^u8
+var e024 = -c
+var e025 = -(i + j)
+var e026 = (i)
+var e027 = (f)
+var e028 = i + N
+var e029 = f + N
+var e030 = i8 + K
+var e031 = f + N/4
+var e032 = i < j
+var e033 = i == 1
+var e034 = 1 != i
+var e035 = f >= 1.5
+var e036 = s == "a"
+var e037 = s < s
+var e038 = b == true
+var e039 = c > 30
+var e040 = p == nil
+var e041 = nil != p
+var e042 = r == 'a'
+var e043 = fl == fl
+var e044 = name != ""
+var e045 = b && b
+var e046 = b || i < j
+var e047 = !b
+var e048 = !(i < j)
+var e049 = i < j && f > 0 || !b
+var e050 = fl && fl
+var e051 = !fl
+var e052 = fl || true
+var e053 = b && true
+var e054 = float64(i)
+var e055 = int(f)
+var e056 = int8(i) + 1
+var e057 = float64(i) / 2
+var e058 = Celsius(f) + c
+var e059 = float64(c) * f
+var e060 = ID(i) + id
+var e061 = int(id) + i
+var e062 = Name(s)
+var e063 = string(name)
+var e064 = Flag(b) && fl
+var e065 = uint8(i) << 1
+var e066 = int64(i) + i64
+var e067 = float32(f) + f32
+var e068 = (*ID)(p)
+var e069 = any(i)
+var e070 = any(1.5)
+var e071 = uintptr(u)
+var e072 = rune(i) + r
+var e073 = byte(i)
+var e074 = 1
+var e075 = 1.5
+var e076 = 'a'
+var e077 = "s"
+var e078 = true
+var e079 = 1 < 2
+var e080 = N
+var e081 = N * 2.5
+var e082 = K
+var e083 = K / 3
+var e084 = 1 << 3
+var e085 = 'a' + 1
+var e086 = "a" + "b"
+var e087 = int64(N)
+var e088 = Celsius(N) / 4
+var e089 = string('x')
+var e090 = float32(1) / 3
+var e091 = ID(N) + 1

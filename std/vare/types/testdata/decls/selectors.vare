@@ -1,0 +1,99 @@
+// Fields of structs, found by depth through the fields that are embedded, and the
+// mistakes of a selector, written where a program can have them without a body: the
+// initial values of the variables of a package.
+package p
+
+type Base struct {
+	ID   int
+	Name string
+}
+
+type Mid struct {
+	Base
+	Level int
+}
+
+type Top struct {
+	*Mid
+	Name string
+	Tags []string
+}
+
+type A struct{ X int }
+type B struct{ X int }
+type Both struct {
+	A
+	B
+}
+
+type Deep struct{ Both }
+type Cycle struct {
+	*Cycle
+	N int
+}
+
+type Plain int
+type Alias = Base
+type Holder struct {
+	Alias
+	Plain
+}
+
+var (
+	t    Top
+	pt   *Top
+	ppt  **Top
+	m    Mid
+	b    Base
+	both Both
+	deep Deep
+	cyc  Cycle
+	h    Holder
+	i    int
+	arr  [3]Top
+)
+
+// Fields that are found.
+var (
+	_ = t.Name
+	_ = t.Mid.Name
+	_ = t.ID
+	_ = t.Level
+	_ = t.Base.Name
+	_ = t.Tags
+	_ = pt.ID
+	_ = pt.Mid.Base.ID
+	_ = m.Name
+	_ = m.Base.Name
+	_ = (*ppt).Level
+	_ = arr[1].Mid.ID
+	_ = cyc.N
+	_ = cyc.Cycle.N
+	_ = h.ID
+	_ = h.Alias.Name
+	_ = h.Plain
+	_ [len(arr)]int
+)
+
+// Selectors that are mistakes.
+var (
+	_ = both.X
+	_ = deep.X
+	_ = deep.A.X
+	_ = deep.Both.B.X
+	_ = ppt.ID
+	_ = ppt.Mid
+	_ = t.Missing
+	_ = t.Mid.Missing
+	_ = t.name
+	_ = i.X
+	_ = nil.X
+	_ = undefined.X
+	_ = b._
+	_ = len.X
+	_ = Base.ID
+	_ = cyc.Cycle.Cycle.Cycle.N
+	_ = cyc.Missing
+	_ = h.Missing
+	_ = h.Plain.X
+)

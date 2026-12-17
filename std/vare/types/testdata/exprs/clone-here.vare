@@ -1,0 +1,62 @@
+// clone, here, the second value of new, make, clone and here, the allocator argument of new
+// and make, and the fields of the context (checked without the package runtime).
+package p
+
+type Vec struct{ X, Y float64 }
+
+var (
+	i    int
+	n    int
+	s    string
+	cs   = "const"
+	p    *int
+	pv   *Vec
+	sl   []int
+	d    [dynamic]int
+	m    map[string]int
+	fn   func()
+	fi   func(int) int
+	e    error
+	pl   place
+	arr  [3]int
+	u    uintptr
+	up   func() uintptr
+	a    any
+	pair [dynamic]string
+)
+
+var (
+	f36        = clone(fn)
+	f37        = clone(fi)
+	f38        = clone(i)
+	f39        = clone(nil)
+	f40        = clone()
+	f41        = clone(fn, fn, fn)
+	f42        = clone(fn, p)
+	f43        = clone(undefined)
+	f44        = here()
+	f45        = here(p)
+	f46        = here(1, 2)
+	f47        = len(here())
+	f48        = new(int, p)
+	f49        = new(int, 1)
+	f50        = make([]int, 3, p)
+	f51        = make([]int, 3, 4, p)
+	f52        = make(map[string]int, p)
+	f53        = make([dynamic]int, p)
+	f54, f54ok = new(int)
+	f55, f55ok = here()
+	f56, f56ok = clone(fn)
+	f57, f57ok = make([]int, 3)
+	f58, f58ok = free(p)
+	f59, f59ok = (new(int))
+	f60        = context
+	f61        = context.allocator
+	f62        = context.temp
+	f63        = context.fate
+	f64        = context.cancel
+	f65        = context.other
+	f66        = context.allocator.Alloc
+	f67        = &context
+	f68        = len(context)
+)

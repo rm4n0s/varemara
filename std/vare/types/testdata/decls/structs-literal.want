@@ -1,0 +1,51 @@
+package p 11 names
+Alias	type Alias	p.Point = struct{X int; Y int}
+Line	type Line	p.Line = struct{From p.Point; To p.Point; Tags []string; Attrs map[string]int}
+Named	type Named	p.Named = struct{p.Point; Name string; inner *p.Point}
+Number	type Number	p.Number = int
+Point	type Point	p.Point = struct{X int; Y int}
+Wrapper	type Wrapper	p.Wrapper = struct{*p.Point; Count int}
+i	variable i	int
+list	variable list	[]p.Point
+pp	variable pp	*p.Point
+pt	variable pt	p.Point
+s	variable s	string
+recorded: 93 defs, 146 uses, 320 types, 3 scopes, 66 initializers
+---
+testdata/decls/structs-literal.vare:42:13: too few values in struct literal of type Point
+testdata/decls/structs-literal.vare:43:18: too many values in struct literal of type Point
+testdata/decls/structs-literal.vare:44:18: mixture of field:value and value elements in struct literal
+testdata/decls/structs-literal.vare:45:15: mixture of field:value and value elements in struct literal
+testdata/decls/structs-literal.vare:46:18: duplicate field name X in struct literal
+testdata/decls/structs-literal.vare:47:12: unknown field Z in struct literal of type Point
+testdata/decls/structs-literal.vare:48:15: cannot use "a" (untyped string constant) as int value in struct literal
+testdata/decls/structs-literal.vare:49:12: cannot use "a" (untyped string constant) as int value in struct literal
+testdata/decls/structs-literal.vare:50:15: cannot use s (variable of type string) as int value in struct literal
+testdata/decls/structs-literal.vare:51:12: cannot use s (variable of type string) as int value in struct literal
+testdata/decls/structs-literal.vare:53:15: cannot use nil as int value in struct literal
+testdata/decls/structs-literal.vare:54:12: cannot use pt (variable of type Point) as int value in struct literal
+testdata/decls/structs-literal.vare:55:15: cannot use 1.5 (untyped float constant) as int value in struct literal (truncated)
+testdata/decls/structs-literal.vare:56:15: cannot use 1 << 70 (untyped int constant 1180591620717411303424) as int value in struct literal (overflows)
+testdata/decls/structs-literal.vare:57:15: undefined: undefined
+testdata/decls/structs-literal.vare:58:12: unknown field undefined in struct literal of type Point
+testdata/decls/structs-literal.vare:59:12: invalid field name (X) in struct literal
+testdata/decls/structs-literal.vare:60:12: invalid field name 1 in struct literal
+testdata/decls/structs-literal.vare:72:12: cannot use promoted field Point.X in struct literal of type Named
+testdata/decls/structs-literal.vare:73:28: too few values in struct literal of type Named
+testdata/decls/structs-literal.vare:75:19: cannot use pt (variable of type Point) as *Point value in struct literal
+testdata/decls/structs-literal.vare:76:18: cannot use 1 (untyped int constant) as string value in struct literal
+testdata/decls/structs-literal.vare:78:17: cannot use []int{…} (value of type []int) as []string value in struct literal
+testdata/decls/structs-literal.vare:79:18: cannot use map[string]string{…} (value of type map[string]string) as map[string]int value in struct literal
+testdata/decls/structs-literal.vare:81:17: missing type in composite literal
+testdata/decls/structs-literal.vare:85:21: cannot use pt (variable of type Point) as *Point value in struct literal
+testdata/decls/structs-literal.vare:86:14: cannot use promoted field Point.X in struct literal of type Wrapper
+testdata/decls/structs-literal.vare:87:6: invalid composite literal type Number
+testdata/decls/structs-literal.vare:88:6: invalid composite literal type Number
+testdata/decls/structs-literal.vare:89:6: i is not a type
+testdata/decls/structs-literal.vare:90:6: pp is not a type
+testdata/decls/structs-literal.vare:91:6: undefined: undefined
+testdata/decls/structs-literal.vare:93:31: unknown field c in struct literal of type struct{a int; b int}
+testdata/decls/structs-literal.vare:98:10: list is not a generic type: it takes no type arguments
+testdata/decls/structs-literal.vare:100:18: Point{…}.Z undefined (type Point has no field or method Z)
+testdata/decls/structs-literal.vare:103:7: invalid operation: cannot take address of Point{…}.Y (value of type int)
+exit 1

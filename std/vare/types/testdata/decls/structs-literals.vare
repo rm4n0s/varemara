@@ -1,0 +1,55 @@
+// 2.4-structs.vare: the statements of the function literals of testdata/errors, written as the initial
+// values of the variables of a package (what a program can have without a body).
+package p
+
+type Point struct{ X, Y int }
+
+type Line struct {
+	From, To Point
+	Name     string
+}
+
+type WithSlice struct {
+	items []int
+	n     int
+}
+
+type Celsius float64
+
+var pt func() Point
+
+var m map[WithSlice]int // ERROR "invalid map key type WithSlice"
+
+var (
+	i int
+	s string
+)
+
+var (
+	_ = Point{1}
+	_ = Point{1, 2, 3}
+	_ = Point{"a", 2}
+	_ = Point{1.5, 2}
+	_ = Point{s, 2}
+	_ = Point{X: 1, 2}
+	_ = Point{1, Y: 2}
+	_ = Point{Z: 1}
+	_ = Point{X: 1, X: 2}
+	_ = Point{X: "a"}
+	_ = Point{0: 1}
+	_ = Point{i: 1}
+	_ = Line{From: 1}
+	_ = Line{Point{1}, Point{}, ""}
+	_ = Line{From: {1, 2}}
+	_ = int{1}
+	_ = Celsius{}
+	_ = *Point{}
+	_ = undefined{1}
+	_ = i{1}
+	_ = struct{ a int }{b: 1}
+	_ = Point{undefined, 1}
+	_ = Point{X: undefined}
+	_ = Point{}
+	_ = Point{Y: i}
+	_ = Line{Name: s, To: Point{Y: 1}}
+)

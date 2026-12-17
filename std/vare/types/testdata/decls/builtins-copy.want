@@ -1,0 +1,27 @@
+package p 12 names
+Point	type Point	p.Point = struct{X int; Y int}
+a	variable a	[3]int
+arr	variable arr	func() [3]int
+b	variable b	[]byte
+bad	constant bad	invalid type
+global	variable global	[3]int
+i	variable i	int
+ok1	constant ok1	int
+ok2	constant ok2	int
+s	variable s	[]int
+size	variable size	[3]int
+t	variable t	[]string
+recorded: 27 defs, 50 uses, 76 types, 2 scopes, 12 initializers
+---
+testdata/decls/builtins-copy.vare:14:8: len(arr()) (value of type int) is not constant
+testdata/decls/builtins-copy.vare:28:19: not enough arguments for copy (expected 2, found 1)
+testdata/decls/builtins-copy.vare:29:24: too many arguments for copy (expected 2, found 3)
+testdata/decls/builtins-copy.vare:30:13: invalid argument: copy expects slice arguments; found a (variable of type [3]int) and s (variable of type []int)
+testdata/decls/builtins-copy.vare:31:13: invalid argument: copy expects slice arguments; found s (variable of type []int) and a (variable of type [3]int)
+testdata/decls/builtins-copy.vare:32:13: invalid argument: copy expects slice arguments; found s (variable of type []int) and i (variable of type int)
+testdata/decls/builtins-copy.vare:33:13: invalid argument: arguments to copy s (variable of type []int) and t (variable of type []string) have different element types int and string
+testdata/decls/builtins-copy.vare:34:13: invalid argument: copy expects slice arguments; found s (variable of type []int) and nil
+testdata/decls/builtins-copy.vare:35:13: invalid argument: copy expects slice arguments; found b (variable of type []byte) and "text" (untyped string constant)
+testdata/decls/builtins-copy.vare:36:13: cannot use copy(s, s) (value of type int) as string value in variable declaration
+testdata/decls/builtins-copy.vare:37:13: undefined: n
+exit 1

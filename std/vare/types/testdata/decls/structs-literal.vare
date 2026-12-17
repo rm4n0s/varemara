@@ -1,0 +1,104 @@
+// Composite literals of structs, with and without fields that are embedded, with the
+// type left out inside another literal, and the mistakes of each, written as the values
+// of the variables of a package.
+package p
+
+type Point struct{ X, Y int }
+
+type Named struct {
+	Point
+	Name  string
+	inner *Point
+}
+
+type Line struct {
+	From, To Point
+	Tags     []string
+	Attrs    map[string]int
+}
+
+type Wrapper struct {
+	*Point
+	Count int
+}
+
+type Alias = Point
+
+type Number int
+
+var (
+	i    int
+	s    string
+	pt   Point
+	pp   *Point
+	list []Point
+)
+
+var (
+	_ = Point{}
+	_ = Point{1, 2}
+	_ = Point{X: 1}
+	_ = Point{Y: 2, X: 1}
+	_ = Point{1}
+	_ = Point{1, 2, 3}
+	_ = Point{X: 1, 2}
+	_ = Point{1, Y: 2}
+	_ = Point{X: 1, X: 2}
+	_ = Point{Z: 1}
+	_ = Point{X: "a"}
+	_ = Point{"a", 2}
+	_ = Point{X: s}
+	_ = Point{s, i}
+	_ = Point{i, i}
+	_ = Point{X: nil}
+	_ = Point{pt, 1}
+	_ = Point{X: 1.5}
+	_ = Point{X: 1 << 70}
+	_ = Point{X: undefined}
+	_ = Point{undefined: 1}
+	_ = Point{(X): 1}
+	_ = Point{1: 1}
+	_ = Alias{1, 2}
+	_ = Alias{X: 3}
+	_ = &Point{1, 2}
+	_ = []*Point{{1, 2}, {X: 3}}
+	_ = map[string]Point{"a": {1, 2}, "b": {Y: 3}}
+	_ = map[Point]string{{1, 2}: "a"}
+	_ = [2]Point{{1, 2}, {3, 4}}
+	_ = [2][]Point{{{1, 2}}, {}}
+	_ = Named{Name: "a"}
+	_ = Named{Point{1, 2}, "a", nil}
+	_ = Named{Point: Point{1, 2}}
+	_ = Named{X: 1}
+	_ = Named{Point{1, 2}, "a"}
+	_ = Named{inner: &pt}
+	_ = Named{inner: pt}
+	_ = Named{Name: 1}
+	_ = Line{From: Point{1, 2}, Tags: []string{"a"}, Attrs: map[string]int{"k": 1}}
+	_ = Line{Tags: []int{1}}
+	_ = Line{Attrs: map[string]string{}}
+	_ = Line{Tags: nil, Attrs: nil}
+	_ = Line{From: {1, 2}}
+	_ = Wrapper{Point: pp}
+	_ = Wrapper{pp, 1}
+	_ = Wrapper{Point: &Point{1, 2}, Count: 3}
+	_ = Wrapper{Point: pt}
+	_ = Wrapper{X: 1}
+	_ = Number{1}
+	_ = Number{}
+	_ = i{}
+	_ = pp{}
+	_ = undefined{}
+	_ = struct{ a, b int }{1, 2}
+	_ = struct{ a, b int }{a: 1, c: 2}
+	_ = struct{}{}
+	_ = struct{ f func() }{}
+	_ = struct{ f func() }{f: nil}
+	_ = []int{}
+	_ = list[0]{1, 2}
+	_ = Point{1, 2}.X
+	_ = Point{1, 2}.Z
+	_ = (Point{1, 2}).Y
+	_ = (&Point{1, 2}).Y
+	_ = &Point{1, 2}.Y
+)

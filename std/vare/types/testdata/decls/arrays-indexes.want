@@ -1,0 +1,36 @@
+package p 12 names
+Point	type Point	p.Point = struct{X int; Y int}
+a	variable a	[3]int
+arr	variable arr	func() [3]int
+f	variable f	float64
+i	variable i	int
+limit	constant limit	untyped int
+p	variable p	p.Point
+pa	variable pa	*[3]int
+ps	variable ps	*[]int
+s	variable s	[]int
+sl	variable sl	func() []int
+str	variable str	string
+recorded: 39 defs, 44 uses, 112 types, 3 scopes, 24 initializers
+---
+testdata/decls/arrays-indexes.vare:24:8: invalid argument: index 3 out of bounds [0:3]
+testdata/decls/arrays-indexes.vare:25:8: invalid argument: index 3 out of bounds [0:3]
+testdata/decls/arrays-indexes.vare:26:9: invalid argument: index 5 out of bounds [0:3]
+testdata/decls/arrays-indexes.vare:27:8: invalid argument: index -1 (constant of type int) must not be negative
+testdata/decls/arrays-indexes.vare:28:8: invalid argument: index -1 (constant of type int) must not be negative
+testdata/decls/arrays-indexes.vare:29:8: 1.5 (untyped float constant) truncated to int
+testdata/decls/arrays-indexes.vare:30:8: cannot convert "x" (untyped string constant) to type int
+testdata/decls/arrays-indexes.vare:31:8: invalid argument: index f (variable of type float64) must be integer
+testdata/decls/arrays-indexes.vare:32:8: invalid argument: index str (variable of type string) must be integer
+testdata/decls/arrays-indexes.vare:33:8: cannot convert nil to type int
+testdata/decls/arrays-indexes.vare:34:8: 1 << 70 (untyped int constant 1180591620717411303424) overflows int
+testdata/decls/arrays-indexes.vare:35:6: invalid operation: cannot index i (variable of type int)
+testdata/decls/arrays-indexes.vare:36:6: invalid operation: cannot index p (variable of type Point)
+testdata/decls/arrays-indexes.vare:37:6: invalid operation: cannot index f (variable of type float64)
+testdata/decls/arrays-indexes.vare:38:6: invalid operation: cannot index ps (variable of type *[]int)
+testdata/decls/arrays-indexes.vare:39:6: invalid operation: cannot index nil
+testdata/decls/arrays-indexes.vare:40:11: invalid operation: more than one index
+testdata/decls/arrays-indexes.vare:41:8: undefined: undefined
+testdata/decls/arrays-indexes.vare:47:8: undefined: u8
+testdata/decls/arrays-indexes.vare:47:16: undefined: i64
+exit 1

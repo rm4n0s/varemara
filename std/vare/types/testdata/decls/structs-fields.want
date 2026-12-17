@@ -1,0 +1,30 @@
+package p 12 names
+Celsius	type Celsius	p.Celsius = float64
+Line	type Line	p.Line = struct{From p.Point; To p.Point; Name string}
+Point	type Point	p.Point = struct{X int; Y int}
+WithSlice	type WithSlice	p.WithSlice = struct{items []int; n int}
+c	variable c	p.Celsius
+i	variable i	int
+l	variable l	p.Line
+m	variable m	map[p.WithSlice]int
+p	variable p	p.Point
+pp	variable pp	*p.Point
+ppp	variable ppp	**p.Point
+pt	variable pt	func() p.Point
+recorded: 40 defs, 41 uses, 58 types, 2 scopes, 20 initializers
+---
+testdata/decls/structs-fields.vare:21:11: invalid map key type WithSlice
+testdata/decls/structs-fields.vare:33:8: p.Z undefined (type Point has no field or method Z)
+testdata/decls/structs-fields.vare:34:9: pp.Z undefined (type *Point has no field or method Z)
+testdata/decls/structs-fields.vare:35:10: ppp.X undefined (type **Point has no field or method X: a pointer to a pointer is not followed)
+testdata/decls/structs-fields.vare:36:13: l.From.Z undefined (type Point has no field or method Z)
+testdata/decls/structs-fields.vare:37:8: l.Missing undefined (type Line has no field or method Missing)
+testdata/decls/structs-fields.vare:38:8: i.X undefined (type int has no field or method X)
+testdata/decls/structs-fields.vare:39:8: c.X undefined (type Celsius has no field or method X)
+testdata/decls/structs-fields.vare:40:8: p.x undefined (type Point has no field or method x)
+testdata/decls/structs-fields.vare:41:8: cannot refer to blank field or method
+testdata/decls/structs-fields.vare:42:10: invalid operation: nil has no field or method X
+testdata/decls/structs-fields.vare:43:6: undefined: undefined
+testdata/decls/structs-fields.vare:44:6: len (built-in) must be called
+testdata/decls/structs-fields.vare:50:6: invalid operation: p.X + l.Name (mismatched types int and string)
+exit 1

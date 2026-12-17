@@ -1,0 +1,54 @@
+// The expressions of a dynamic array: what TestDynamicTypes of
+// internal/types/dynamic_test.go checks, as the values of variables.
+package p
+
+type Vec struct{ X, Y float64 }
+
+type Names [dynamic]string
+
+var a [dynamic]int
+
+var v [dynamic]Vec
+
+var names Names
+
+var i, j int
+
+var (
+	e01 = a[i]
+	e02 = v[i].X
+	e03 = &v[i]
+	e04 = a[i:j]
+	e05 = a[:j:j]
+	e06 = names[1:]
+	e07 = len(a)
+	e08 = cap(names)
+	e09 = a == nil
+	e10 = names == nil
+	e11 = copy(a, a[1:])
+	e12 = make([dynamic]Vec, i, j)
+	e13 = make([dynamic]int)
+	e14 = make([dynamic]int, 4)
+	e15 = &a[0]
+	e16 = names[i] + ""
+	e17 = v[0]
+	e18 = [dynamic]int(nil)
+	e19 = a[len(a)-1]
+)
+
+var n, ok = make(Names, i)
+
+var (
+	_ = append(a, i)
+	_ = append(a, i, j, 1)
+	_ = append(names, "x")
+	_ = append(names, "x", "y")
+	_ = append(a, a...)
+	_ = append(v, Vec{1, 2})
+	_ = append(a)
+	_ = append(a, "x")
+	_ = append(names, 1)
+	_ = append(a, names...)
+	_ = append(i, 1)
+	_ = append()
+)

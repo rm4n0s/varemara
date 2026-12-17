@@ -1,0 +1,204 @@
+// Complex numbers: the rows of TestComplexExpressions and of
+// TestComplexUntypedExpressions of internal/types/complex_test.go, one variable or constant for each.
+package p
+
+type Cx complex128
+type Cx64 complex64
+type F float64
+type Flag bool
+
+const N = 10
+const C complex128 = 1 + 2i
+const C64 complex64 = 3 - 1i
+const K int8 = 100
+
+var (
+	z, w complex128
+	z64  complex64
+	cx   Cx
+	f    float64
+	f32  float32
+	ff   F
+	i    int
+	u    uint
+	p    *complex128
+	b    bool
+	fl   Flag
+)
+
+var e000 = 1i
+var e001 = 0i
+var e002 = 2.5i
+var e003 = .5i
+var e004 = 1e3i
+var e005 = 1e-2i
+var e006 = 0x1p-2i
+var e007 = 0x1.8p1i
+var e008 = 0b101i
+var e009 = 0b11i
+var e010 = 0o17i
+var e011 = 0x1Fi
+var e012 = 123i
+var e013 = 89i
+var e014 = 0089.5i
+var e015 = 1_000i
+var e016 = 0x_1i
+var e017 = (2i)
+var e018 = 1 + 2i
+var e019 = 1 - 2i
+var e020 = -2i
+var e021 = +2i
+var e022 = 1i * 1i
+var e023 = (1 + 2i) * (3 - 1i)
+var e024 = (1 + 2i) / (3 - 1i)
+var e025 = (1 + 2i) / 2
+var e026 = 1 / 1i
+var e027 = 2 * 1i
+var e028 = 2.5 + 'a'
+var e029 = 'a' + 1i
+var e030 = 1.5 + 0i
+var e031 = N + 1i
+var e032 = C + 1
+var e033 = C * C
+var e034 = C / C
+var e035 = C - C
+var e036 = -C
+var e037 = C64 * 2
+var e038 = C64 + 1i
+var e039 = complex64(1i) * complex64(1i)
+var e040 = 1i == 1i
+var e041 = 1i == 2i
+var e042 = 1+2i != 1+2i
+var e043 = 1+0i == 1
+var e044 = C == 1+2i
+var e045 = complex(1, 2)
+var e046 = complex(1.5, -2)
+var e047 = complex('a', 0)
+var e048 = complex(0i, 1)
+var e049 = complex(0, 0i)
+var e050 = complex(float32(1), 2)
+var e051 = complex(1, float64(2.5))
+var e052 = real(1 + 2i)
+var e053 = imag(1 + 2i)
+var e054 = real(3)
+var e055 = imag(3)
+var e056 = real(2.5)
+var e057 = imag('a')
+var e058 = real('a')
+var e059 = real(C)
+var e060 = imag(C)
+var e061 = real(C64)
+var e062 = imag(C64)
+var e063 = real(complex(1, 2))
+var e064 = imag(complex(1, 2) * 1i)
+var e065 = real(1.2 + 3i)
+var e066 = imag(0i)
+var e067 = complex128(1 + 2i)
+var e068 = complex64(0.1 + 0.2i)
+var e069 = float64(real(complex64(0.1))) == 0.1
+var e070 = real(complex64(0.1)) == float32(0.1)
+var e071 = float64(real(complex128(0.1))) == 0.1
+var e072 = Cx(1 + 2i)
+var e073 = Cx(C64)
+var e074 = complex128(C64) * 2
+var e075 = complex64(1e38) * 1
+var e076 = float64(1 + 0i)
+var e077 = float32(2.5 + 0i)
+var e078 = int(3 + 0i)
+var e079 = int8(1i * 1i * -100)
+var e080 = float64(complex(1, 0))
+var e081 = float64(C - 2i)
+var e082 = F(1 + 0i)
+var e083 = f + (1 + 0i)
+var e084 = i + 0i
+var e085 = z + w
+var e086 = z - w
+var e087 = z * w
+var e088 = z / w
+var e089 = z * 2
+var e090 = 2 * z
+var e091 = z * 2i
+var e092 = z / 2.5
+var e093 = z + 'a'
+var e094 = z + C
+var e095 = z - 1i
+var e096 = -z
+var e097 = +z
+var e098 = z64 * 2i
+var e099 = z64 + C64
+var e100 = cx * 2
+var e101 = cx + cx
+var e102 = cx * (1 + 2i)
+var e103 = z / 0
+var e104 = z / 0i
+var e105 = z / (0 + 0i)
+var e106 = z == w
+var e107 = z != w
+var e108 = z == 1
+var e109 = z != 1i
+var e110 = z64 == 0
+var e111 = cx == cx
+var e112 = fl || z == w
+var e113 = complex(f, f)
+var e114 = complex(f32, f32)
+var e115 = complex(f, 2)
+var e116 = complex(2, f)
+var e117 = complex(1, f32)
+var e118 = complex(f32, 'a')
+var e119 = complex(ff, ff)
+var e120 = complex(real(z), imag(z))
+var e121 = complex(real(z64), imag(z64))
+var e122 = real(z)
+var e123 = imag(z)
+var e124 = real(z64)
+var e125 = imag(z64)
+var e126 = real(cx)
+var e127 = imag(cx)
+var e128 = real(Cx64(z64))
+var e129 = real(z) * 2
+var e130 = complex(real(z)*2, imag(w)+1) * z
+var e131 = real(*p)
+var e132 = complex64(z)
+var e133 = complex128(z64)
+var e134 = complex128(z)
+var e135 = Cx(z)
+var e136 = complex128(cx)
+var e137 = Cx64(z64)
+var e138 = Cx64(z)
+var e139 = complex64(cx)
+var e140 = complex128(2)
+var e141 = complex64(2.5)
+var e142 = complex128('a')
+var e143 = complex128(K)
+var e144 = any(1i)
+
+const c000 = 1i
+const c001 = 2.5i + 1
+const c002 = 'a' * 1i
+const c003 = 1i * 1i
+const c004 = -1i
+const c005 = real(1+2i) + 0.5
+const c006 = imag(1+2i) * 3
+const c007 = complex(1, 2) * 1i
+const c008 = 1i == 1i
+const c009 = (1 + 0i) << 3
+const c010 = 2.0 + 0i + 'a'
+const c011 complex128 = 1i
+const c012 complex64 = 1 + 2i
+const c013 complex128 = 1
+const c014 complex128 = 2.5
+const c015 complex128 = 'a'
+const c016 complex64 = complex(1, 2)
+const c017 complex128 = real(1i) + 3
+const c018 Cx = 1i
+const c019 float64 = 1 + 0i
+const c020 float64 = real(1 + 2i)
+const c021 float32 = imag(1 + 2.5i)
+const c022 int = 2 + 0i
+const c023 int = complex(3, 0)
+const c024 byte = imag(1 + 200i)
+const c025 complex128 = imag(1 + 2i)
+const c026 = complex128(1i)
+const c027 = complex128(1i) * 1i
+const c028 = real(complex128(1.5))
+const c029 = imag(complex64(2.5i))

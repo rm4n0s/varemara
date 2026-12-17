@@ -1,0 +1,50 @@
+// What a string gives: its length (a constant for a constant), a byte, a part: what
+// TestStringExpressions of internal/types/string_test.go checks without the package
+// unsafe.
+package p
+
+type Name string
+
+const word = "hello"
+
+var s string
+var name Name
+var buf [4]byte
+
+var (
+	e01 = len(s)
+	e02 = len(word)
+	e03 = len(name)
+	e04 = s[0]
+	e05 = word[1]
+	e06 = name[2]
+	e07 = s[1:3]
+	e08 = word[1:]
+	e09 = name[:2]
+	e10 = "literal"[2:4]
+	e13 = len(word[1:])
+	e14 = len("ab" + "cd")
+	e15 = string('x')
+	e16 = string(rune(65))
+	e17 = Name("n") + "m"
+	e18 = word + word
+	e19 = s == name
+	e20 = s < "b"
+	e21 = name >= "a"
+	e22 = s + s
+	e23 = word[len(word)-1]
+	e24 = len(word) + len(buf)
+	e25 = s[:]
+	e26 = word[2:2]
+	e27 = (s)[1]
+	e28 = "é"[0]
+	e29 = len("é")
+	e30 = word[9]
+	e31 = word[-1]
+	e32 = word[3:2]
+	e33 = s[1:2:3]
+	e34 = string(65)
+	e35 = string(0x10FFFF + 1)
+	e36 = string(-1)
+	e37 = Name(97)
+)

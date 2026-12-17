@@ -504,9 +504,10 @@ func (x *bigFloat) toRat(z *big.Rat) *big.Rat {
 	return z.SetFrac(&n, &d)
 }
 
-// setString parses a floating-point literal of Go: decimal, with an exponent of 10,
-// or hexadecimal with the exponent of 2 that "p" gives, digits that may be
-// separated by underscores. It reports whether the text is one.
+// setString parses a floating-point literal of Go: decimal, with an exponent of 10, or
+// with the prefix 0x, 0b or 0o (digits of base 16, 2 or 8), and for any of them an
+// exponent of 2 that "p" gives, as big.Float.SetString reads it (base 0). The digits may
+// be separated by underscores. It reports whether the text is one.
 func (z *bigFloat) setString(lit string) bool {
 	s := strings.ReplaceAll(lit, "_", "", context.temp)
 	neg := false
@@ -517,9 +518,20 @@ func (z *bigFloat) setString(lit string) bool {
 	if len(s) == 0 {
 		return false
 	}
-	hex := len(s) > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')
-	if hex {
-		s = s[2:]
+	// The base of the digits, and how many bits one has when it is a power of two.
+	base, bits := 10, 0
+	if len(s) > 1 && s[0] == '0' {
+		switch s[1] {
+		case 'x', 'X':
+			base, bits = 16, 4
+		case 'b', 'B':
+			base, bits = 2, 1
+		case 'o', 'O':
+			base, bits = 8, 3
+		}
+		if bits != 0 {
+			s = s[2:]
+		}
 	}
 	var digits strings.Builder
 	defer digits.Free()
@@ -536,7 +548,7 @@ func (z *bigFloat) setString(lit string) bool {
 			continue
 		}
 		d := digitValue(c)
-		if d < 0 || !hex && d > 9 {
+		if d < 0 || d >= base {
 			break
 		}
 		seenDigit = true
@@ -548,40 +560,38 @@ func (z *bigFloat) setString(lit string) bool {
 	if !seenDigit {
 		return false
 	}
-	exp := 0
+	// The exponent: "e" is one of 10 (where it is no digit), "p" one of 2.
+	exp, binary := 0, false
 	if i < len(s) {
 		c := s[i]
-		if hex && (c == 'p' || c == 'P') || !hex && (c == 'e' || c == 'E') {
+		if c == 'p' || c == 'P' {
+			binary = true
+		} else if c != 'e' && c != 'E' {
+			return false
+		}
+		i++
+		eneg := false
+		if i < len(s) && (s[i] == '+' || s[i] == '-') {
+			eneg = s[i] == '-'
 			i++
-			eneg := false
-			if i < len(s) && (s[i] == '+' || s[i] == '-') {
-				eneg = s[i] == '-'
-				i++
-			}
-			if i >= len(s) {
+		}
+		if i >= len(s) {
+			return false
+		}
+		for ; i < len(s); i++ {
+			d := int(s[i]) - '0'
+			if d < 0 || d > 9 {
 				return false
 			}
-			for ; i < len(s); i++ {
-				d := int(s[i]) - '0'
-				if d < 0 || d > 9 {
-					return false
-				}
-				if exp < 1<<40 {
-					exp = exp*10 + d
-				}
+			if exp < 1<<40 {
+				exp = exp*10 + d
 			}
-			if eneg {
-				exp = -exp
-			}
-		} else {
-			return false
+		}
+		if eneg {
+			exp = -exp
 		}
 	}
 	var m big.Int
-	base := 10
-	if hex {
-		base = 16
-	}
 	if _, ok := m.SetString(digits.String(), base); !ok {
 		return false
 	}
@@ -589,10 +599,22 @@ func (z *bigFloat) setString(lit string) bool {
 		z.setZero()
 		return true
 	}
-	if hex {
-		return z.setMant(neg, &m, exp-4*frac) != nil
+	// The value is m * 2**e2 * 10**e10.
+	e2, e10 := 0, 0
+	switch {
+	case bits != 0:
+		e2 = -bits * frac
+	default:
+		e10 = -frac
 	}
-	e10 := exp - frac
+	if binary {
+		e2 += exp
+	} else {
+		e10 += exp
+	}
+	if e10 == 0 {
+		return z.setMant(neg, &m, e2) != nil
+	}
 	// Too large or too small for the exponent range: infinity, or zero.
 	if lim := 1000000 + digits.Len(); e10 > lim {
 		z.setInf(neg)
@@ -611,9 +633,9 @@ func (z *bigFloat) setString(lit string) bool {
 	pow.Exp(&ten, &n, nil)
 	if e10 >= 0 {
 		m.Mul(&m, &pow)
-		z.setMant(neg, &m, 0)
+		z.setMant(neg, &m, e2)
 	} else {
-		z.setQuo(neg, &m, 0, &pow, 0)
+		z.setQuo(neg, &m, e2, &pow, 0)
 	}
 	return true
 }

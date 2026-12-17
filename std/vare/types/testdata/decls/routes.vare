@@ -1,0 +1,79 @@
+// Routes written in the source: a route literal, a name that stands for a route of one
+// step where a route is expected, and the tags that end a route, written as the values
+// of variables of a package.
+package p
+
+func plain()                    {}
+func broken() cant Dead, Gone   {}
+func outer() cant Fine          {}
+func lit() grows Done, Also     {}
+func both() cant Bad grows Good {}
+func init() grows Started       {}
+
+type T struct{ n int }
+
+var (
+	e   error
+	rt  route
+	str string
+)
+
+var (
+	_ route  = plain
+	_ route  = broken
+	_ route  = plain->broken
+	_ route  = outer->broken
+	_ route  = outer->broken.Dead
+	_ route  = outer->broken.Gone
+	_ route  = outer->broken.Nothing
+	_ route  = outer->lit.Done
+	_ route  = lit.Also
+	_ route  = both->lit.Good
+	_ route  = both.Bad
+	_ route  = both.Good
+	_ route  = broken.Dead
+	_ route  = broken.Other
+	_ route  = plain.Dead
+	_ route  = init.Started
+	_ route  = init.Other
+	_ route  = init
+	_ route  = undefined
+	_ route  = undefined->plain
+	_ route  = plain->undefined
+	_ route  = T
+	_ route  = T->plain
+	_ route  = T.n
+	_ route  = plain.func1
+	_ route  = plain.func1.Dead
+	_ route  = plain->broken->lit
+	_ route  = broken->plain.Dead.More
+	_ route  = e
+	_ route  = str
+	_ route  = "plain"
+	_ route  = route("plain")
+	_ string = plain->broken
+	_        = plain->broken
+	_        = broken.Dead
+	_        = e.HasRoute(plain)
+	_        = e.HasRoute(plain->broken.Dead)
+	_        = e.HasRoute(broken.Dead)
+	_        = e.HasRoute(rt)
+	_        = e.HasRoute(str)
+	_        = e.HasRoute(undefined)
+	_        = rt == rt
+	_        = rt == plain->broken
+	_        = rt == "x"
+	_        = rt + rt
+	_        = rt < rt
+	_        = len(rt)
+	_        = string(rt)
+	_        = route(str)
+	_        = route(plain)
+	_        = route(1)
+)
+
+// try, where there is no function around: the error has nowhere to go.
+var (
+	_ = try broken()
+	_ = try plain()
+)

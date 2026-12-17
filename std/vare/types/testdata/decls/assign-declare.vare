@@ -1,0 +1,23 @@
+// 2.3-assign.vare: the statements of the function declare of testdata/errors, written as the initial
+// values of the variables of a package (what a program can have without a body).
+package p
+
+type Celsius float64
+
+const limit = 10
+
+var global int
+
+var two func() (int, string)
+var none func()
+var one func() int
+
+var (
+	_ int = "x"
+	_     = 1, 2
+	_     = none()
+	_     = nil
+	_     = l
+	_     = a
+	_     = o
+)

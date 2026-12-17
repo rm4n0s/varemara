@@ -1,0 +1,48 @@
+package p 9 names
+T	type T	p.T = struct{n int}
+both	function both	func() cant Bad grows Good
+broken	function broken	func() cant Dead, Gone
+e	variable e	error
+lit	function lit	func() grows Done, Also
+outer	function outer	func() cant Fine
+plain	function plain	func()
+rt	variable rt	route
+str	variable str	string
+recorded: 73 defs, 73 uses, 119 types, 7 scopes, 53 initializers
+---
+testdata/decls/routes.vare:7:20: tag Dead is declared and never used
+testdata/decls/routes.vare:7:26: tag Gone is declared and never used
+testdata/decls/routes.vare:8:19: tag Fine is declared and never used
+testdata/decls/routes.vare:9:18: tag Done is declared and never used
+testdata/decls/routes.vare:9:24: tag Also is declared and never used
+testdata/decls/routes.vare:10:18: tag Bad is declared and never used
+testdata/decls/routes.vare:10:28: tag Good is declared and never used
+testdata/decls/routes.vare:11:19: tag Started is declared and never used
+testdata/decls/routes.vare:28:27: broken has no tag Nothing: its cant list has Dead, Gone
+testdata/decls/routes.vare:31:23: lit has no tag Good: its grows list has Done, Also
+testdata/decls/routes.vare:35:20: broken has no tag Other: its cant list has Dead, Gone
+testdata/decls/routes.vare:36:19: plain.Dead undefined (type func() has no field or method Dead)
+testdata/decls/routes.vare:38:13: undefined: init
+testdata/decls/routes.vare:39:13: undefined: init
+testdata/decls/routes.vare:40:13: undefined: undefined
+testdata/decls/routes.vare:41:13: undefined step undefined: the program has no function and no type with that name
+testdata/decls/routes.vare:42:20: undefined step undefined: the program has no function and no type with that name
+testdata/decls/routes.vare:43:13: T (type) is not an expression
+testdata/decls/routes.vare:44:13: T is a type: a step of a route is a function, or Type.Method
+testdata/decls/routes.vare:45:15: T.n undefined (type T has no method n)
+testdata/decls/routes.vare:49:27: plain is a function: after it stands one of its tags, or the name of a function literal in it (func1)
+testdata/decls/routes.vare:50:13: cannot use e (variable of type error) as route value in variable declaration
+testdata/decls/routes.vare:51:13: cannot use str (variable of type string) as route value in variable declaration
+testdata/decls/routes.vare:52:13: cannot use "plain" (untyped string constant) as route value in variable declaration
+testdata/decls/routes.vare:54:13: cannot use plain->broken (constant "plain->broken" of type route) as string value in variable declaration
+testdata/decls/routes.vare:61:24: cannot use str (variable of type string) as route value in argument to the HasRoute of an error
+testdata/decls/routes.vare:62:24: undefined: undefined
+testdata/decls/routes.vare:65:13: invalid operation: rt == "x" (mismatched types route and untyped string)
+testdata/decls/routes.vare:66:16: cannot add strings at run time (use strings.Concat)
+testdata/decls/routes.vare:71:19: cannot convert plain (value of type func()) to type route
+testdata/decls/routes.vare:77:6: try broken() (no value) used as value
+testdata/decls/routes.vare:77:6: try in a function without cant: the error of broken has nowhere to go (SPEC §9.1)
+testdata/decls/routes.vare:78:6: try in a function without cant: the error of plain has nowhere to go (SPEC §9.1)
+testdata/decls/routes.vare:78:6: try of plain(), which cannot fail
+testdata/decls/routes.vare:78:6: try plain() (no value) used as value
+exit 1

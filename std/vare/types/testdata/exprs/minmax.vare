@@ -1,0 +1,34 @@
+// min and max of constants: the rows of TestMinMaxConstants of
+// internal/types/minmax_test.go, one constant for each.
+package p
+
+type Name string
+
+const T int16 = 7
+const F float64 = 2.5
+const S Name = "x"
+const N = 10
+
+const c000 = min(3, 1, 2)
+const c001 = max(3, 1, 2)
+const c002 = min(7)
+const c003 = max(-1)
+const c004 = min(1, 2.5)
+const c005 = max(1, 2.5)
+const c006 = max('a', 1)
+const c007 = min(1.5, 'a')
+const c008 = min("pear", "apple")
+const c009 = max("a", "b", "ab")
+const c010 = min(1<<100, 1<<99)
+const c011 int8 = min(100, 120)
+const c012 float32 = max(1, 2.5)
+const c013 uint8 = min(200, 250)
+const c014 = min(T, 9)
+const c015 = max(T, 3)
+const c016 = max(T, T)
+const c017 = max(F, 1)
+const c018 = min(F, 1)
+const c019 = min(S, "b")
+const c020 = max(N, 10, 9)
+const c021 = max(min(1, 2), 0) + min(5, 4)
+const c022 = len(min("ab", "abc"))

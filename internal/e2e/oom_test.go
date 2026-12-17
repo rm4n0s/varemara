@@ -116,7 +116,8 @@ func TestFmtOutOfMemory(t *testing.T) {
 // that TYPES_OOM names, and the one of std/vare/types/internal/constant does the same
 // with constants (CONST_OOM): the panic "out of memory", exit code 2 and nothing else,
 // for each request. Part B adds the check of two packages of declarations,
-// TestCheckOutOfMemory (CHECK_OOM, 1,328 requests, every one natively).
+// TestCheckOutOfMemory (CHECK_OOM, 1,328 requests, every one natively), and step 42.6 part A
+// four programs of expressions to it (6,631 requests).
 func TestTypesOutOfMemory(t *testing.T) {
 	t.Run("types", func(t *testing.T) {
 		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "TYPES_OOM", "TestOutOfMemory", 50)
@@ -125,7 +126,7 @@ func TestTypesOutOfMemory(t *testing.T) {
 		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types", "internal", "constant"), "CONST_OOM", "TestOutOfMemory", 50)
 	})
 	t.Run("check", func(t *testing.T) {
-		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "CHECK_OOM", "TestCheckOutOfMemory", 500)
+		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "types"), "CHECK_OOM", "TestCheckOutOfMemory", 5000)
 	})
 }
 

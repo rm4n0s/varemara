@@ -1,0 +1,36 @@
+package p 8 names
+Celsius	type Celsius	p.Celsius = float64
+Line	type Line	p.Line = struct{From p.Point; To p.Point; Name string}
+Point	type Point	p.Point = struct{X int; Y int}
+WithSlice	type WithSlice	p.WithSlice = struct{items []int; n int}
+i	variable i	int
+m	variable m	map[p.WithSlice]int
+pt	variable pt	func() p.Point
+s	variable s	string
+recorded: 43 defs, 53 uses, 105 types, 2 scopes, 26 initializers
+---
+testdata/decls/structs-literals.vare:21:11: invalid map key type WithSlice
+testdata/decls/structs-literals.vare:29:13: too few values in struct literal of type Point
+testdata/decls/structs-literals.vare:30:18: too many values in struct literal of type Point
+testdata/decls/structs-literals.vare:31:12: cannot use "a" (untyped string constant) as int value in struct literal
+testdata/decls/structs-literals.vare:32:12: cannot use 1.5 (untyped float constant) as int value in struct literal (truncated)
+testdata/decls/structs-literals.vare:33:12: cannot use s (variable of type string) as int value in struct literal
+testdata/decls/structs-literals.vare:34:18: mixture of field:value and value elements in struct literal
+testdata/decls/structs-literals.vare:35:15: mixture of field:value and value elements in struct literal
+testdata/decls/structs-literals.vare:36:12: unknown field Z in struct literal of type Point
+testdata/decls/structs-literals.vare:37:18: duplicate field name X in struct literal
+testdata/decls/structs-literals.vare:38:15: cannot use "a" (untyped string constant) as int value in struct literal
+testdata/decls/structs-literals.vare:39:12: invalid field name 0 in struct literal
+testdata/decls/structs-literals.vare:40:12: unknown field i in struct literal of type Point
+testdata/decls/structs-literals.vare:41:17: cannot use 1 (untyped int constant) as Point value in struct literal
+testdata/decls/structs-literals.vare:42:18: too few values in struct literal of type Point
+testdata/decls/structs-literals.vare:43:17: missing type in composite literal
+testdata/decls/structs-literals.vare:44:6: invalid composite literal type int
+testdata/decls/structs-literals.vare:45:6: invalid composite literal type Celsius
+testdata/decls/structs-literals.vare:46:7: invalid operation: cannot indirect Point{…} (value of type Point)
+testdata/decls/structs-literals.vare:47:6: undefined: undefined
+testdata/decls/structs-literals.vare:48:6: i is not a type
+testdata/decls/structs-literals.vare:49:22: unknown field b in struct literal of type struct{a int}
+testdata/decls/structs-literals.vare:50:12: undefined: undefined
+testdata/decls/structs-literals.vare:51:15: undefined: undefined
+exit 1

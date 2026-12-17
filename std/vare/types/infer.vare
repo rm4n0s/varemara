@@ -1,0 +1,34 @@
+// Ported to Varemara from internal/types/infer.go of the compiler: step 42.6 part A has
+// genericCallee, which every call asks; the rest of the file is ported in step 42.7.
+
+package types
+
+import (
+	"vare/ast"
+)
+
+// Working out type arguments (SPEC §5.3): a generic function is called
+// without them, or with the first of them, and the rest come from the
+// arguments of the call, as Go works them out from function arguments.
+// The type that a parameter is written with is laid over the type of its
+// argument: where the one has a type parameter, the other has its type
+// argument.
+
+// genericCallee reports whether fun, the function of a call, names a
+// generic function that still needs type arguments: "f" and "pkg.f", and
+// "f[A]" with fewer type arguments than f has type parameters. name is
+// the part that names the function, and written the type arguments that
+// the call has.
+func (check *Checker) genericCallee(fun ast.Expr) (fn *Func, name ast.Expr, written []ast.Expr, ok bool) {
+	switch f := unparenExpr(fun).(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+		if fn, isFunc := check.lookupFunc(f); isFunc && fn != nil && fn.IsGeneric() {
+			return fn, f, nil, true
+		}
+	case *ast.IndexExpr:
+		if fn, isFunc := check.lookupFunc(f.X); isFunc && fn != nil && fn.IsGeneric() && len(f.Indices) < len(fn.generic.names) {
+			return fn, f.X, f.Indices, true
+		}
+	}
+	return nil, nil, nil, false
+}

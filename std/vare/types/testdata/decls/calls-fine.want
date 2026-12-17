@@ -1,0 +1,27 @@
+package p 23 names
+Celsius	type Celsius	p.Celsius = float64
+a	variable a	int
+add	variable add	func(a int, b int) int
+b	variable b	string
+c	variable c	int
+d	variable d	p.Celsius
+e	variable e	int
+f	variable f	float64
+fn	variable fn	func(int) bool
+g	variable g	int
+h	variable h	int
+i	variable i	int
+ints	variable ints	[]int
+j	variable j	int
+k	variable k	string
+l	variable l	int
+mixed	function mixed	func(n int, s string)
+more	variable more	func(first string, rest ...int) int
+ok	variable ok	bool
+one	variable one	func() int
+s	variable s	string
+two	variable two	func() (int, string)
+warm	variable warm	func(c p.Celsius) p.Celsius
+recorded: 33 defs, 35 uses, 64 types, 8 scopes, 10 initializers
+---
+exit 0

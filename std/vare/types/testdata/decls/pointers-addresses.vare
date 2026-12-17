@@ -1,0 +1,40 @@
+// 2.4-pointers.vare: the statements of the function addresses of testdata/errors, written as the initial
+// values of the variables of a package (what a program can have without a body).
+package p
+
+type Point struct{ X, Y int }
+
+const limit = 10
+
+var one func() int
+var pt func() Point
+var ptr func() *Point
+var arr func() [3]int
+
+var (
+	a int
+	s []int
+	p Point
+)
+
+var (
+	_ = &1
+	_ = &limit
+	_ = &one()
+	_ = &(a + 1)
+	_ = &one
+	_ = &nil
+	_ = &int
+	_ = &pt().X
+	_ = &arr()[0]
+	_ = &s[1:]
+	_ = & &a
+	_ = &a
+	_ = &s[0]
+	_ = &p.X
+	_ = &ptr().X
+	_ = &Point{1, 2}
+	_ = &[]int{1}
+	_ = &[2]int{}
+	_ = &(Point{})
+)

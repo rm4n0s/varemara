@@ -1,0 +1,28 @@
+n	var	int	constant	int	3
+a	var	*int	value	*int	
+b	var	*p.Vec	value	*p.Vec	
+c	var	*[4]*p.Vec	value	*[4]*p.Vec	
+d	var	[]int	value	[]int	
+e	var	[]p.Vec	value	[]p.Vec	
+f	var	p.Bytes	value	p.Bytes	
+g	var	[][]string	value	[][]string	
+h	var	[]int	value	[]int	
+m	var	map[string]p.Vec	value	map[string]p.Vec	
+q	var	map[string]p.Vec	value	map[string]p.Vec	
+i	var	*p.Vec	value	(*p.Vec, bool)	
+iok	var	bool	-	-	
+j	var	[]uint8	value	([]uint8, bool)	
+jok	var	bool	-	-	
+k	var	**int	value	(**int, bool)	
+kok	var	bool	-	-	
+l	var	[]p.Vec	value	([]p.Vec, bool)	
+lok	var	bool	-	-	
+mm	var	map[int]bool	value	(map[int]bool, bool)	
+mok	var	bool	-	-	
+_	var	**p.Vec	value	**p.Vec	
+_	var	*p.Bytes	value	*p.Bytes	
+_	var	*map[int]int	value	*map[int]int	
+_	var	*func()	value	*func()	
+_	var	*struct{a int; b int}	value	*struct{a int; b int}	
+_	var	[]struct{}	value	[]struct{}	
+---

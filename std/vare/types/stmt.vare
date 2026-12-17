@@ -1,0 +1,31 @@
+// Ported to Varemara from internal/types/stmt.go of the compiler: step 42.6 part A has
+// stmtContext, openScope and closeScope, which an expression that has a block calls (the
+// literal of a composite, a resume); the rest of the file is ported in part B.
+
+package types
+
+import (
+	"vare/ast"
+)
+
+// A stmtContext says what a statement may do where it stands.
+type stmtContext uint
+
+const (
+	breakOk stmtContext = 1 << iota
+	continueOk
+	fallthroughOk
+	finalSwitchCase
+	inTypeSwitch
+	inErrorSwitch
+)
+
+func (check *Checker) openScope(node ast.Node, comment string) {
+	scope := NewScope(check.scope, node.Pos(), node.End(), comment)
+	check.recordScope(node, scope)
+	check.scope = scope
+}
+
+func (check *Checker) closeScope() {
+	check.scope = check.scope.parent
+}

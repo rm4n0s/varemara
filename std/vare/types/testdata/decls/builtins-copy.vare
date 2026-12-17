@@ -1,0 +1,40 @@
+// 2.4-builtins.vare: the statements of the function copies of testdata/errors, written as the initial
+// values of the variables of a package (what a program can have without a body).
+package p
+
+type Point struct{ X, Y int }
+
+var arr func() [3]int
+
+var global [3]int
+
+const (
+	ok1 = len(global)
+	ok2 = len([2]int{})
+	bad = len(arr()) // ERROR "len(arr()) (value of type int) is not constant"
+)
+
+var size [cap(global)]int
+
+var (
+	a [3]int
+	s []int
+	t []string
+	i int
+	b []byte
+)
+
+var (
+	_        = copy(s)
+	_        = copy(s, s, s)
+	_        = copy(a, s)
+	_        = copy(s, a)
+	_        = copy(s, i)
+	_        = copy(s, t)
+	_        = copy(s, nil)
+	_        = copy(b, "text")
+	_ string = copy(s, s)
+	_        = n
+	_        = copy(s, a[:])
+	_        = copy(a[:], s)
+)

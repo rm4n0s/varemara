@@ -1,0 +1,45 @@
+// The expressions of a map: what TestMapTypes of internal/types/map_test.go checks, as the
+// values of variables.
+package p
+
+type Point struct{ X, Y int }
+
+type Index map[string][]Point
+
+var m map[Point]float64
+
+var index Index
+
+var empty map[string]bool = nil
+
+var (
+	k Point
+	s string
+)
+
+var (
+	e01 = m[k]
+	e02 = index[s]
+	e03 = index[s][0].X
+	e04 = len(index)
+	e05 = m == nil
+	e06 = make(Index, 10)
+	e07 = map[Point]string{{1, 2}: "a"}
+	e08 = (index[s])
+	e09 = index[s][1:]
+	e10 = len(m) + len(empty)
+	e11 = empty == nil
+	e12 = Index{"a": {{1, 2}}}
+	e13 = map[string]int{}
+	e14 = map[string]map[string]int{"a": {"b": 1}}
+	e15 = map[int]string{1: "a", 2: "b"}
+	e16 = len(map[int]int{})
+	e17 = map[Point]bool{{X: 1}: true, {Y: 2}: false}
+	e18 = &m
+	e19 = *(&m)
+	e20 = m[Point{}]
+)
+
+var v, ok = m[k]
+var list, found = (index[s])
+var cnt, has = empty["x"]

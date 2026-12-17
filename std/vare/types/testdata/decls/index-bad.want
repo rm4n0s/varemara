@@ -1,0 +1,43 @@
+package p 18 names
+Point	type Point	p.Point = struct{X int; Y int}
+a	variable a	[3]int
+a5	variable a5	[5]int
+arr	variable arr	func() [3]int
+d	variable d	[dynamic]int
+f	variable f	float64
+i	variable i	int
+i64	variable i64	int64
+limit	constant limit	untyped int
+m	variable m	map[string]int
+p	variable p	p.Point
+pa	variable pa	*[3]int
+pa5	variable pa5	*[5]int
+ps	variable ps	*[]int
+s	variable s	[]int
+sl	variable sl	func() []int
+str	variable str	string
+u8	variable u8	uint8
+recorded: 45 defs, 50 uses, 121 types, 3 scopes, 23 initializers
+---
+testdata/decls/index-bad.vare:31:8: invalid argument: index 3 out of bounds [0:3]
+testdata/decls/index-bad.vare:32:8: invalid argument: index 3 out of bounds [0:3]
+testdata/decls/index-bad.vare:33:9: invalid argument: index 5 out of bounds [0:3]
+testdata/decls/index-bad.vare:34:8: invalid argument: index -1 (constant of type int) must not be negative
+testdata/decls/index-bad.vare:35:8: invalid argument: index -1 (constant of type int) must not be negative
+testdata/decls/index-bad.vare:36:8: 1.5 (untyped float constant) truncated to int
+testdata/decls/index-bad.vare:37:8: cannot convert "x" (untyped string constant) to type int
+testdata/decls/index-bad.vare:38:8: invalid argument: index f (variable of type float64) must be integer
+testdata/decls/index-bad.vare:39:8: invalid argument: index str (variable of type string) must be integer
+testdata/decls/index-bad.vare:40:8: cannot convert nil to type int
+testdata/decls/index-bad.vare:41:8: 1 << 70 (untyped int constant 1180591620717411303424) overflows int
+testdata/decls/index-bad.vare:42:6: invalid operation: cannot index i (variable of type int)
+testdata/decls/index-bad.vare:43:6: invalid operation: cannot index p (variable of type Point)
+testdata/decls/index-bad.vare:44:6: invalid operation: cannot index f (variable of type float64)
+testdata/decls/index-bad.vare:45:6: invalid operation: cannot index ps (variable of type *[]int)
+testdata/decls/index-bad.vare:46:6: invalid operation: cannot index nil
+testdata/decls/index-bad.vare:47:11: invalid operation: more than one index
+testdata/decls/index-bad.vare:48:8: undefined: undefined
+testdata/decls/index-bad.vare:49:8: cannot use 1 (untyped int constant) as string value in map index
+testdata/decls/index-bad.vare:53:14: invalid argument: index 9 out of bounds [0:5]
+testdata/decls/index-bad.vare:54:5: array length a[1] + 2 (value of type int) must be constant
+exit 1

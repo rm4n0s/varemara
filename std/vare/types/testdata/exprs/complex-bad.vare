@@ -1,0 +1,154 @@
+// Complex numbers that are mistakes: the rows of TestComplexMistakes of
+// internal/types/complex_test.go that have no function, one declaration for each.
+package p
+
+type Cx complex128
+type Cx64 complex64
+type F float64
+type Flag bool
+
+const N = 10
+const C complex128 = 1 + 2i
+const C64 complex64 = 3 - 1i
+const K int8 = 100
+
+var (
+	z, w complex128
+	z64  complex64
+	cx   Cx
+	f    float64
+	f32  float32
+	ff   F
+	i    int
+	u    uint
+	p    *complex128
+	b    bool
+	fl   Flag
+)
+
+var _ = z < w
+var _ = z >= 1
+
+const _ = 1i < 2i
+const _ = 1+2i > 3
+
+var _ = z64 <= z64
+var _ = cx > cx
+var _ = min(z, w)
+
+const _ = max(1i, 2i)
+
+var _ = float64(z)
+var _ = float32(z64)
+var _ = int(z)
+var _ = F(z)
+var _ = complex128(f)
+var _ = complex64(f32)
+var _ = complex128(i)
+var _ = string(z)
+var _ = complex128("a")
+var _ = complex128(true)
+var _ = float64(1 + 2i)
+var _ = float64(C)
+var _ = int(2i)
+var _ = uint8(1 + 1i)
+var _ = complex64(1e39)
+var _ = complex64(1e39i)
+var _ = float32(1e39 + 0i)
+var _ = (*complex128)(z)
+var _ complex128 = f
+var _ float64 = z
+var _ complex64 = z
+var _ float64 = 2i
+var _ int = 1 + 2i
+
+const _ float32 = 1i
+
+var _ complex64 = 1e39i
+var _ complex128 = "a"
+var _ = z + f
+var _ = z + z64
+var _ = z * i
+var _ = cx + z
+var _ = f * 2i
+var _ = i + 1i
+var _ = z64 * 1e39i
+
+const _ = C + C64
+
+var _ = z % w
+
+const _ = 1i % 1i
+
+var _ = z & w
+var _ = z | w
+var _ = z ^ w
+var _ = z &^ w
+var _ = ^z
+
+const _ = ^1i
+
+var _ = !z
+var _ = z && z
+var _ = z << 1
+
+const _ = 1i << 1
+
+var _ = 1i << u
+var _ = i << z
+var _ = i << 1i
+var _ = []int{1}[1i]
+var _ = []int{1}[z]
+var _ [1i]int
+var _ = len(z)
+var _ = z + "a"
+
+const _ = 1i / 0i
+const _ = (1 + 2i) / 0
+const _ = 1 / (0 + 0i)
+const _ = C / (C - C)
+const _ = C / complex(1e-400, 1e-400)
+
+var _ = z / 0
+
+const _ = complex64(3e38i) + complex64(3e38i)
+const _ = complex64(1e30) * complex64(1e30)
+const _ = -complex64(3e38)
+
+var _ = complex()
+var _ = complex(1)
+var _ = complex(1, 2, 3)
+var _ = complex(true, 0)
+var _ = complex(i, 0)
+var _ = complex(i, i)
+var _ = complex("foo", 0)
+var _ = complex(z64, 0)
+var _ = complex(0, z64)
+var _ = complex(f32, f)
+var _ = complex(f, ff)
+
+const _ int = complex(1.1, 0)
+const _ float32 = complex(1, 2)
+
+var _ complex128 = complex(f32, f32)
+var _ complex64 = complex(f, f)
+var _ = complex(1<<u, 0)
+var _ = complex([]float64{1}...)
+var _ = real()
+var _ = imag()
+var _ = real(1, 2)
+var _ = imag(1, 2)
+var _ = real(f)
+var _ = imag(i)
+var _ = real("foo")
+var _ = imag(true)
+var _ = real(float64(1))
+var _ = real(1 << u)
+var _ = imag(1 << u)
+var _ = real([]complex64{1}...)
+var _ complex128 = imag(z)
+var _ float64 = real(z64)
+var _ float32 = real(z)
+var _ = imag
+var _ = complex
+var _ real

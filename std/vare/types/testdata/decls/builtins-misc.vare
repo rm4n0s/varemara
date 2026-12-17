@@ -1,0 +1,92 @@
+// The builtins min, max, complex, real, imag and clear, and the length of strings and
+// of maps, written where a program can have them without a body: the initial values of
+// the variables of a package.
+package p
+
+type Celsius float64
+
+var (
+	i    int
+	i8   int8
+	f    float64
+	f32  float32
+	c    Celsius
+	s    string
+	t    string
+	b    bool
+	c64  complex64
+	c128 complex128
+	m    map[string]int
+	sl   []int
+	d    [dynamic]int
+	arr  [4]int
+	pair func() (int, int)
+	none func()
+)
+
+// min and max.
+var (
+	_ = min(1, 2, 3)
+	_ = max(1.5, 2)
+	_ = min(i, 3)
+	_ = max(i, i8)
+	_ = min(i, f)
+	_ = min(s, t)
+	_ = max(s, "a")
+	_ = min(c, 2)
+	_ = min(c, f)
+	_ = min(b, b)
+	_ = min(c64, c64)
+	_ = min()
+	_ = min(i...)
+	_ = max(nil)
+	_ = min(pair())
+	_ = max(none())
+	_ = min(1, "a")
+	_ [min(2, 3)]int
+	_ [max(2, 3)]int
+	_ [min(1, 2.0)]int
+	_ [max(i, 1)]int
+)
+
+// complex, real and imag.
+var (
+	_ = complex(1, 2)
+	_ = complex(f32, f32)
+	_ = complex(f, f)
+	_ = complex(f, f32)
+	_ = complex(i, i)
+	_ = complex(1, f)
+	_ = complex(1)
+	_ = complex(1, 2, 3)
+	_ = real(c64)
+	_ = imag(c128)
+	_ = real(1 + 2i)
+	_ = real(f)
+	_ = imag(s)
+	_ = real()
+	_ = real(complex(1, 2))
+	_ [int(real(3 + 4i))]int
+	_ [int(imag(3 + 4i))]int
+)
+
+// len and cap.
+var (
+	_ [len("abc")]int
+	_ [len(arr)]int
+	_ [cap(arr)]int
+	_ [len(m)]int
+	_ [len(sl)]int
+	_ = len(m)
+	_ = cap(m)
+	_ = len(d) + cap(d)
+	_ = len(s) + len(t)
+	_ = cap(s)
+)
+
+// clear.
+var (
+	_ = clear(m)
+	_ = clear(i)
+	_ = clear()
+)

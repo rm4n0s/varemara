@@ -416,11 +416,11 @@ func makeFloatFromLiteral(lit string) Value {
 }
 
 // parseRat sets r to the number that the literal lit is, as Rat.SetString reads
-// it (which does not read the underscores or the hexadecimal digits that a
+// it (which does not read the underscores or the prefixes 0x, 0b and 0o that a
 // literal of Go has: the fraction is made from the float for them).
 func parseRat(r *big.Rat, lit string) bool {
 	s := strings.ReplaceAll(lit, "_", "", context.temp)
-	if len(s) > 1 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+	if len(s) > 1 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X' || s[1] == 'b' || s[1] == 'B' || s[1] == 'o' || s[1] == 'O') {
 		f := newFloat()
 		if !f.setString(s) {
 			return false

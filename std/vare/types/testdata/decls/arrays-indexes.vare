@@ -1,0 +1,48 @@
+// 2.4-arrays.vare: the statements of the function indexes of testdata/errors, written as the initial
+// values of the variables of a package (what a program can have without a body).
+package p
+
+type Point struct{ X, Y int }
+
+const limit = 3
+
+var arr func() [3]int
+var sl func() []int
+
+var (
+	a   [3]int
+	s   []int
+	pa  *[3]int
+	i   int
+	f   float64
+	str string
+	p   Point
+	ps  *[]int
+)
+
+var (
+	_ = a[3]
+	_ = a[limit]
+	_ = pa[5]
+	_ = a[-1]
+	_ = s[-1]
+	_ = a[1.5]
+	_ = a["x"]
+	_ = a[f]
+	_ = s[str]
+	_ = s[nil]
+	_ = s[1<<70]
+	_ = i[0]
+	_ = p[0]
+	_ = f[i]
+	_ = ps[0]
+	_ = nil[0]
+	_ = a[0, 1]
+	_ = a[undefined]
+	_ = "s"
+	_ = f
+	_ = 1
+	_ = 1
+	_ = a[2] + s[100] + pa[0] + a[i] + s[2.0] + (*ps)[0]
+	_ = a[u8] + s[i64]
+)

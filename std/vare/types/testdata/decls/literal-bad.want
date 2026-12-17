@@ -1,0 +1,44 @@
+package p 18 names
+Point	type Point	p.Point = struct{X int; Y int}
+a	variable a	[3]int
+a5	variable a5	[5]int
+arr	variable arr	func() [3]int
+d	variable d	[dynamic]int
+f	variable f	float64
+i	variable i	int
+i64	variable i64	int64
+limit	constant limit	untyped int
+m	variable m	map[string]int
+p	variable p	p.Point
+pa	variable pa	*[3]int
+pa5	variable pa5	*[5]int
+ps	variable ps	*[]int
+s	variable s	[]int
+sl	variable sl	func() []int
+str	variable str	string
+u8	variable u8	uint8
+recorded: 43 defs, 46 uses, 169 types, 3 scopes, 21 initializers
+---
+testdata/decls/literal-bad.vare:31:19: index 2 is out of bounds (>= 2)
+testdata/decls/literal-bad.vare:32:13: invalid argument: index 5 out of bounds [0:2]
+testdata/decls/literal-bad.vare:33:19: duplicate index 1 in array or slice literal
+testdata/decls/literal-bad.vare:34:21: duplicate index 1 in array or slice literal
+testdata/decls/literal-bad.vare:35:12: index i must be integer constant
+testdata/decls/literal-bad.vare:36:12: invalid argument: index -1 (constant of type int) must not be negative
+testdata/decls/literal-bad.vare:37:12: cannot convert "a" (untyped string constant) to type int
+testdata/decls/literal-bad.vare:38:12: 1.5 (untyped float constant) truncated to int
+testdata/decls/literal-bad.vare:39:15: cannot use "a" (untyped string constant) as int value in array or slice literal
+testdata/decls/literal-bad.vare:40:21: cannot use i (variable of type int) as string value in array or slice literal
+testdata/decls/literal-bad.vare:41:21: too many values in struct literal of type Point
+testdata/decls/literal-bad.vare:42:15: unknown field Z in struct literal of type Point
+testdata/decls/literal-bad.vare:43:17: too few values in struct literal of type Point
+testdata/decls/literal-bad.vare:44:12: invalid composite literal element type int
+testdata/decls/literal-bad.vare:45:15: cannot use "a" (untyped string constant) as int value in array or slice literal
+testdata/decls/literal-bad.vare:46:21: invalid argument: index 5 out of bounds [0:2]
+testdata/decls/literal-bad.vare:47:26: index 3 is out of bounds (>= 3)
+testdata/decls/literal-bad.vare:48:8: undefined: undefined
+testdata/decls/literal-bad.vare:49:5: invalid use of [...] array (outside a composite literal)
+testdata/decls/literal-bad.vare:50:13: cannot use [3]int{…} (value of type [3]int) as [2]int value in variable declaration
+testdata/decls/literal-bad.vare:51:13: cannot use [3]int{…} (value of type [3]int) as []int value in variable declaration
+testdata/decls/literal-bad.vare:52:13: cannot use []int{…} (value of type []int) as [3]int value in variable declaration
+exit 1

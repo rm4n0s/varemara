@@ -390,14 +390,15 @@ func (s *Struct) String(a mem.Allocator) string { return TypeString(s, nil, a) }
 // function, or the values of a call with several results.
 type Tuple struct{ vars []*Var }
 
-// NewTuple returns the tuple of the given variables, which it keeps, or nil
-// for none.
-// Allocates: the tuple.
+// NewTuple returns the tuple of the given variables, or nil for none. The tuple has
+// a list of its own: the list of a variadic call is a variable of the function that
+// made the call, which is gone when it returns.
+// Allocates: the tuple and its list.
 func NewTuple(a mem.Allocator, vars ...*Var) *Tuple {
 	if len(vars) == 0 {
 		return nil
 	}
-	return ptr(a, Tuple{vars})
+	return ptr(a, Tuple{joined(a, vars, nil)})
 }
 
 // Len returns the number of variables of t, 0 for the nil tuple.

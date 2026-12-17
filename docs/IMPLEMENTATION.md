@@ -2726,6 +2726,7 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 **Files:** `std/vare/types/*.vare` for those files, their tests, `PORT.md`.
 **Tasks:** port them; the table of `PORT.md`; the type of every expression is kept in a table of the checked program that a tool can ask (`Info.TypeOf(expr)`), and the declaration that a name refers to (`Info.ObjectOf(ident)`).
 **Tests:** the Go tests of those files, ported; the list of step 42.5's test grows by the files of `testdata/errors` that now give the compiler's diagnostics.
+**Done in two commits** (QUESTIONS 650): part A, the checking of expressions (operators, conversions, calls, builtins, literals, selectors, indexes, maps, allocation, routes, the search through embedded fields), and part B, statements, `return`, `fail`, `grow`, function literals, type assertions and type switches; the tag `step-42.6` goes on part B.
 
 ### 42.7 `vare/types`: the rest, and loading a whole program
 **Goal:** the checker in Varemara checks every program of the repository.

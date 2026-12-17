@@ -1,8 +1,12 @@
-// Ported to Varemara from internal/types/selector.go of the compiler: step 42.5
-// part B has the type Selection and its methods, which Info and the check of packed
-// structs need; the rest of the file is ported in step 42.6.
+// Ported to Varemara from internal/types/selector.go of the compiler (step 42.6, part A; step 42.5
+// part B had the type Selection and its methods, which Info and the check of packed structs
+// need).
 
 package types
+
+import (
+	"vare/ast"
+)
 
 // A Selection describes a selector expression "x.f" that names a field
 // or a method.
@@ -50,3 +54,145 @@ func (s *Selection) Path() []int { return s.path }
 // before the period is a pointer to the struct or to the type with the
 // method, or an embedded field that is a pointer is on the path.
 func (s *Selection) Indirect() bool { return s.indirect }
+
+// selector checks "x.f".
+func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
+	// What stands before the period may be something that is not a value.
+	switch lhs := e.X.(type) {
+	case *ast.ContextExpr:
+		check.contextField(x, e)
+		return
+	case *ast.Ident:
+		if pn, isPkg := check.lookup(lhs).(*PkgName); isPkg {
+			check.recordUse(lhs, pn)
+			check.qualified(x, e, pn)
+			return
+		}
+	}
+
+	// "F.Tag": a tag of a function or of a method, by its full name
+	// (SPEC §9.2).
+	if check.tagSelector(x, e) {
+		return
+	}
+
+	check.exprOrType(x, e.X)
+	switch x.mode {
+	case invalid:
+		return
+	case typexpr:
+		check.methodExpr(x, e)
+		return
+	case builtin:
+		check.errorf(e.Pos(), "%s must be called", x)
+		x.mode = invalid
+		return
+	}
+
+	sel := e.Sel.Name
+	if sel == "_" {
+		check.errorf(e.Sel.Pos(), "cannot refer to blank field or method")
+		x.mode = invalid
+		return
+	}
+
+	if t := pointedVector(x.typ); t != nil {
+		check.vectorSelector(x, e, t)
+		return
+	}
+
+	// A field or a method of the type, of the type a pointer points to, or
+	// of a type that it embeds (SPEC §24.3): the nearest finds the name; a
+	// name that is not exported counts as the name of the package that has
+	// it.
+	hit := check.lookupMember(x.typ, sel, true)
+	if hit.field == nil && hit.method == nil && !hit.ambiguous {
+		hit = check.lookupMember(x.typ, sel, false)
+	}
+	if hit.ambiguous {
+		check.errorf(e.Sel.Pos(), "ambiguous selector %s.%s", e.X, sel)
+		x.mode = invalid
+		return
+	}
+	if f := hit.field; f != nil {
+		if check.hidden(f) {
+			check.errorf(e.Sel.Pos(), "%s.%s undefined (cannot refer to unexported field %s)", e.X, sel, sel)
+			x.mode = invalid
+			return
+		}
+		check.recordUse(e.Sel, f)
+		check.info.Selections[e] = ptr(context.allocator, Selection{recv: x.typ, obj: f, index: hit.path[len(hit.path)-1], path: hit.path, indirect: hit.indirect})
+		// A field has an address when its struct has one, and always
+		// behind a pointer.
+		if hit.indirect {
+			x.mode = variable
+		} else if x.mode != variable {
+			x.mode = value
+		}
+		x.typ = f.typ
+		return
+	}
+	if hit.method != nil {
+		check.methodSelector(x, e, hit)
+		return
+	}
+	indirect := false
+	if p, ok := x.typ.Underlying().(*Pointer); ok {
+		if _, isStruct := p.base.Underlying().(*Struct); isStruct {
+			indirect = true
+		}
+	}
+
+	if x.isNil() {
+		check.errorf(e.Sel.Pos(), "invalid operation: nil has no field or method %s", sel)
+		x.mode = invalid
+		return
+	}
+
+	// The type was reported where it was written.
+	base := x.typ
+	for {
+		p, ok := base.Underlying().(*Pointer)
+		if !ok {
+			break
+		}
+		base = p.base
+	}
+	if !isValid(base) {
+		x.mode = invalid
+		return
+	}
+
+	// A method that an interface does not have.
+	if _, isInterface := x.typ.Underlying().(*Interface); isInterface {
+		check.errorf(e.Sel.Pos(), "%s.%s undefined (type %s has no method %s)", e.X, sel, x.typ, sel)
+		x.mode = invalid
+		return
+	}
+	// The members of a tag (SPEC §9.3). A tag of an interface method
+	// has none: it is no value.
+	if check.noIfaceTag(x) {
+		return
+	}
+	if b, ok := x.typ.Underlying().(*Basic); ok && b.kind == Tag && check.tagMember(x, sel) {
+		return
+	}
+	// What an error holds (SPEC §9.3) is read from step 7.4 on.
+	if b, ok := x.typ.Underlying().(*Basic); ok && b.kind == Error && check.errorMember(x, sel) {
+		return
+	}
+	what := "field or method"
+	why := ""
+	if p, isPtr := x.typ.Underlying().(*Pointer); isPtr && !indirect {
+		if pp, ok := p.base.Underlying().(*Pointer); ok {
+			if _, isStruct := pp.base.Underlying().(*Struct); isStruct {
+				why = ": a pointer to a pointer is not followed"
+			}
+		}
+		if isInterface(p.base) {
+			why = ": a pointer to an interface is not followed"
+		}
+	}
+	check.errorf(e.Sel.Pos(), "%s.%s undefined (type %s has no %s %s%s)", e.X, sel, x.typ, what, sel, why)
+	x.mode = invalid
+}

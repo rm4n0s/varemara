@@ -1,10 +1,12 @@
-// Ported to Varemara from internal/types/branch.go of the compiler: step 42.5 part B
-// has callsBranch, which Check asks before it checks a body; the rest of the file is
-// ported in step 42.6.
+// Ported to Varemara from internal/types/branch.go of the compiler: step 42.5 part B has
+// callsBranch, which Check asks before it checks a body, and step 42.6 part A givesNames; the
+// rest of the file is ported in part B.
 
 package types
 
-import "vare/ast"
+import (
+	"vare/ast"
+)
 
 // callsBranch reports whether one of the files has a call of something
 // with the name branch. It is asked before the bodies are checked, and
@@ -23,4 +25,17 @@ func callsBranch(files []*ast.File) bool {
 		})
 	}
 	return found
+}
+
+// givesNames reports whether a function of the program calls branch: a
+// step of a route in the source may then be a name that branch gives.
+// Which names the program gives, and below which functions, is known to
+// the check of the whole program (SPEC §8.6).
+func (check *Checker) givesNames() bool {
+	for _, p := range check.program() {
+		if p.branches {
+			return true
+		}
+	}
+	return false
 }

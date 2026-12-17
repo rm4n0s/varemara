@@ -1,0 +1,75 @@
+// The tags of a function after cant and grows, and what an error holds, written where a
+// program can have them without a body: the initial values of the variables of a
+// package.
+package p
+
+func plain()                                   {}
+func broken() cant Dead, Gone                  {}
+func both(n int) cant Dead grows Damaged, Died {}
+func heal() grows Healed                       {}
+
+var (
+	e   error
+	err error
+	s   string
+	i   int
+	r   route
+	tg  tag
+	ok  bool
+)
+
+// The tag of a function.
+var (
+	_     = broken.Dead
+	_     = broken.Gone
+	_     = broken.Other
+	_     = both.Dead
+	_     = both.Damaged
+	_     = both.Healed
+	_     = heal.Healed
+	_     = heal.Dead
+	_     = plain.Dead
+	_ tag = broken.Dead
+	_ int = broken.Dead
+	_     = broken.Dead == both.Dead
+	_     = broken.Dead == e.Tag
+	_     = broken.Dead < both.Dead
+	_     = e.Tag == broken.Gone
+	_     = tg == broken.Dead
+)
+
+// What an error holds.
+var (
+	_        = e.Tag
+	_        = e.Message
+	_        = e.Other
+	_    s   = e.Message
+	_    int = e.Tag
+	_        = e.Message + "x"
+	_        = e.Tag == tg
+	_        = e.Tag == nil
+	_        = e == nil
+	_        = e == err
+	_        = e != nil
+	_        = e.Int
+	_        = e.Int("k")
+	_, _     = e.Int("k")
+	_, _     = e.Float("k")
+	_, _     = e.Bool("k")
+	_, _     = e.String("k")
+	_, _     = e.TagOf("k")
+	_        = e.Keys()
+	_        = e.Clone()
+	_        = e.Route()
+	_        = e.HasRoute(r)
+	_        = e.HasRoute("a")
+	_        = e.HasRoute()
+	_        = e.Trace()
+	_        = e.Full()
+	_        = e.Json()
+	_        = e.Int()
+	_        = e.Int(1)
+	_        = e.Int("k", "j")
+	_        = e.Keys(1, 2, 3)
+	_        = e.Full(1)
+)

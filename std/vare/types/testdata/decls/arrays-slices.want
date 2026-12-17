@@ -1,0 +1,29 @@
+package p 10 names
+Point	type Point	p.Point = struct{X int; Y int}
+a	variable a	[5]int
+arr	variable arr	func() [3]int
+f	variable f	float64
+i	variable i	int
+limit	constant limit	untyped int
+p	variable p	p.Point
+pa	variable pa	*[5]int
+s	variable s	[]int
+sl	variable sl	func() []int
+recorded: 34 defs, 31 uses, 90 types, 3 scopes, 21 initializers
+---
+testdata/decls/arrays-slices.vare:22:10: invalid argument: index 6 out of bounds [0:6]
+testdata/decls/arrays-slices.vare:23:10: invalid slice indices: 2 < 3
+testdata/decls/arrays-slices.vare:24:10: invalid slice indices: 2 < 3
+testdata/decls/arrays-slices.vare:25:12: invalid slice indices: 2 < 3
+testdata/decls/arrays-slices.vare:26:10: invalid slice indices: 2 < 4
+testdata/decls/arrays-slices.vare:27:8: invalid argument: index -1 (constant of type int) must not be negative
+testdata/decls/arrays-slices.vare:28:9: invalid argument: index f (variable of type float64) must be integer
+testdata/decls/arrays-slices.vare:29:9: cannot convert "x" (untyped string constant) to type int
+testdata/decls/arrays-slices.vare:30:11: invalid argument: index 9 out of bounds [0:6]
+testdata/decls/arrays-slices.vare:31:6: cannot slice i (variable of type int)
+testdata/decls/arrays-slices.vare:32:6: cannot slice p (variable of type Point)
+testdata/decls/arrays-slices.vare:33:6: cannot slice nil
+testdata/decls/arrays-slices.vare:34:6: invalid operation: arr() (value of type [3]int) (slice of unaddressable value)
+testdata/decls/arrays-slices.vare:35:6: invalid operation: [3]int{…} (value of type [3]int) (slice of unaddressable value)
+testdata/decls/arrays-slices.vare:37:6: undefined: out
+exit 1

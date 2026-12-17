@@ -1,0 +1,91 @@
+mk	var	func() p.Point	-	-	
+mkp	var	func() *p.Point	-	-	
+mka	var	func() [3]int	-	-	
+mks	var	func() []int	-	-	
+i	var	int	-	-	
+pt	var	p.Point	-	-	
+pp	var	*p.Point	-	-	
+ln	var	p.Line	-	-	
+pl	var	*p.Line	-	-	
+arr	var	[3]int	-	-	
+parr	var	*[3]int	-	-	
+sl	var	[]int	-	-	
+ids	var	p.IDs	-	-	
+grid	var	[2][3]p.Point	-	-	
+pts	var	[]p.Point	-	-	
+ptrs	var	[]*p.Point	-	-	
+e000	var	*int	value	*int	
+e001	var	*p.Point	value	*p.Point	
+e002	var	p.Point	variable	p.Point	
+e003	var	int	variable	int	
+e004	var	*p.Point	value	*p.Point	
+e005	var	*p.Point	value	*p.Point	
+e006	var	*[3]int	value	*[3]int	
+e007	var	*int	value	*int	
+e008	var	*int	value	*int	
+e009	var	*[]int	value	*[]int	
+e010	var	int	variable	int	
+e011	var	int	variable	int	
+e012	var	p.Point	variable	p.Point	
+e013	var	int	variable	int	
+e014	var	int	variable	int	
+e015	var	string	variable	string	
+e016	var	int	value	int	
+e017	var	int	variable	int	
+e018	var	int	value	int	
+e019	var	int	variable	int	
+e020	var	int	variable	int	
+e021	var	int	variable	int	
+e022	var	int	variable	int	
+e023	var	int	variable	int	
+e024	var	int	variable	int	
+e025	var	int	value	int	
+e026	var	int	variable	int	
+e027	var	[3]p.Point	variable	[3]p.Point	
+e028	var	p.Point	variable	p.Point	
+e029	var	int	variable	int	
+e030	var	int	variable	int	
+e031	var	int	variable	int	
+e032	var	int	value	int	
+e033	var	int	variable	int	
+e034	var	[]int	value	[]int	
+e035	var	[]int	value	[]int	
+e036	var	[]int	value	[]int	
+e037	var	[]int	value	[]int	
+e038	var	[]int	value	[]int	
+e039	var	p.IDs	value	p.IDs	
+e040	var	[][3]p.Point	value	[][3]p.Point	
+e041	var	[]p.Point	value	[]p.Point	
+e042	var	p.Point	value	p.Point	
+e043	var	p.Line	value	p.Line	
+e044	var	[3]int	value	[3]int	
+e045	var	[4]int	value	[4]int	
+e046	var	[10]int	value	[10]int	
+e047	var	[0]string	value	[0]string	
+e048	var	[]int	value	[]int	
+e049	var	[]p.Point	value	[]p.Point	
+e050	var	[]*p.Point	value	[]*p.Point	
+e051	var	[][]int	value	[][]int	
+e052	var	p.IDs	value	p.IDs	
+e053	var	struct{a int}	value	struct{a int}	
+e054	var	int	constant	int	3
+e055	var	int	constant	int	3
+e056	var	int	constant	int	3
+e057	var	int	constant	int	3
+e058	var	int	constant	int	2
+e059	var	int	constant	int	2
+e060	var	int	constant	int	6
+e061	var	int	value	int	
+e062	var	int	value	int	
+e063	var	int	value	int	
+e064	var	int	value	int	
+e065	var	int	value	int	
+e066	var	int	value	int	
+e067	var	int	value	int	
+e068	var	int	value	int	
+e069	var	bool	value	bool	
+e070	var	bool	value	bool	
+e071	var	bool	value	bool	
+e072	var	bool	value	bool	
+e073	var	bool	value	bool	
+---
