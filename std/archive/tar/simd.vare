@@ -37,7 +37,7 @@ func (b *block) computeChecksumVector() (unsigned, signed int64) {
 	low16 := simd.SplatU32x4(0xffff)
 	s, h := sum.AsU32x4(), high.AsU32x4()
 	unsigned = int64(((s & low16) + (s >> 16)).Sum())
-	signed = unsigned - 256*int64(((h & low16) + (h >> 16)).Sum())
+	signed = unsigned - 256*int64(((h&low16)+(h>>16)).Sum())
 	// The checksum field itself counts as all spaces.
 	for _, c := range b[148:156] {
 		unsigned += ' ' - int64(c)

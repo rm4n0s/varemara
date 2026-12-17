@@ -190,9 +190,9 @@ func TestMetaCompressionErrors(t *testing.T) {
 	defer tr.Destroy()
 	for i, block := range [][]byte{
 		{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, // an index that overflows
-		{0xbf},                                  // index 63: not in the table
-		{0x40, 0x05, 'a', 'b'},                  // a name that is cut
-		{0x20, 0x20 | 0x1f, 0x05},               // table size updates, the second too large to...
+		{0xbf},                    // index 63: not in the table
+		{0x40, 0x05, 'a', 'b'},    // a name that is cut
+		{0x20, 0x20 | 0x1f, 0x05}, // table size updates, the second too large to...
 	} {
 		fr, dec, f, err := readMeta(tr, headersFrame(block, true), 0, 0)
 		if i == 3 {
@@ -306,7 +306,10 @@ func TestFramerFree(t *testing.T) {
 	steps := []func() error{
 		func() error { e := fr.WriteSettings(Setting{SettingMaxFrameSize, 1 << 15}); return e },
 		func() error { e := fr.WriteSettingsAck(); return e },
-		func() error { e := fr.WriteHeaders(HeadersFrameParam{StreamID: 1, BlockFragment: []byte{0x82}, EndHeaders: true}); return e },
+		func() error {
+			e := fr.WriteHeaders(HeadersFrameParam{StreamID: 1, BlockFragment: []byte{0x82}, EndHeaders: true})
+			return e
+		},
 		func() error { e := fr.WriteData(1, true, bs("data")); return e },
 		func() error { e := fr.WritePing(false, [8]byte{}); return e },
 		func() error { e := fr.WriteGoAway(1, ErrCodeNo, bs("debug")); return e },
@@ -314,7 +317,10 @@ func TestFramerFree(t *testing.T) {
 		func() error { e := fr.WritePriority(1, PriorityParam{StreamDep: 3, Weight: 5}); return e },
 		func() error { e := fr.WritePriorityUpdate(1, "u=2"); return e },
 		func() error { e := fr.WriteRSTStream(1, ErrCodeCancel); return e },
-		func() error { e := fr.WritePushPromise(PushPromiseParam{StreamID: 1, PromiseID: 2, EndHeaders: true, BlockFragment: []byte{0x82}}); return e },
+		func() error {
+			e := fr.WritePushPromise(PushPromiseParam{StreamID: 1, PromiseID: 2, EndHeaders: true, BlockFragment: []byte{0x82}})
+			return e
+		},
 		func() error { e := fr.WriteRawFrame(0x77, 0, 1, bs("x")); return e },
 	}
 	for i, step := range steps {

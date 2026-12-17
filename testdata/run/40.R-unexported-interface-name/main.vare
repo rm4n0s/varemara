@@ -17,7 +17,10 @@ func main() {
 	var x interface{ hidden() int } = impl{}
 	p := &x
 	fmt.Printf("%T\n", p)
-	fmt.Printf("%T %T\n", x, []interface{ Show(); hidden() int }{})
+	fmt.Printf("%T %T\n", x, []interface {
+		Show()
+		hidden() int
+	}{})
 	var a any = p
 	_ = a.(*h)
 }

@@ -44,7 +44,7 @@ func lerp(a, b simd.F32x4, t float32) simd.F32x4 { return a + (b-a)*simd.SplatF3
 
 func wide(n int, a simd.I64x4, b One, c [1]simd.F32x8, d Body) simd.I64x4 {
 	a[3] += int64(n)
-	return a + simd.SplatI64x4(int64(b.v[7]) + int64(c[0][1]) + int64(d.box[1]*2))
+	return a + simd.SplatI64x4(int64(b.v[7])+int64(c[0][1])+int64(d.box[1]*2))
 }
 
 func one(v simd.I32x8) One { return One{v: v + v} }
@@ -58,7 +58,9 @@ func tryIt(v simd.I32x8, ok bool) simd.I32x8 cant Refused {
 	return v - simd.SplatI32x8(1)
 }
 
-type Shape interface{ Move(by simd.F64x4) simd.F64x4 }
+type Shape interface {
+	Move(by simd.F64x4) simd.F64x4
+}
 
 func (b *Body) Move(by simd.F64x4) simd.F64x4 {
 	b.box += by

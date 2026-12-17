@@ -78,11 +78,11 @@ type fullBuffer struct {
 	wroteTo  bool
 }
 
-func (f *fullBuffer) Write(p []byte) int cant         { return try f.b.Write(p) }
-func (f *fullBuffer) WriteString(s string) int cant   { return try f.b.WriteString(s) }
-func (f *fullBuffer) Read(p []byte) int cant          { return try f.b.Read(p) }
-func (f *fullBuffer) String() string                  { return f.b.String() }
-func (f *fullBuffer) Len() int                        { return f.b.Len() }
+func (f *fullBuffer) Write(p []byte) int cant       { return try f.b.Write(p) }
+func (f *fullBuffer) WriteString(s string) int cant { return try f.b.WriteString(s) }
+func (f *fullBuffer) Read(p []byte) int cant        { return try f.b.Read(p) }
+func (f *fullBuffer) String() string                { return f.b.String() }
+func (f *fullBuffer) Len() int                      { return f.b.Len() }
 
 func (f *fullBuffer) ReadFrom(r Reader) int64 cant {
 	f.readFrom = true

@@ -1,9 +1,9 @@
 === RUN   TestBuffer
 --- FAIL: TestBuffer (0.00s)
     double free
-        allocated    TestBuffer             55.3-reports/buffer_test.vare:8:7
-        first freed  TestBuffer->discard    55.3-reports/buffer_test.vare:3:2
-        freed again  TestBuffer->discard    55.3-reports/buffer_test.vare:4:2
+        allocated    TestBuffer             55.3-reports/buffer_test.vare:11:7
+        first freed  TestBuffer->discard    55.3-reports/buffer_test.vare:6:2
+        freed again  TestBuffer->discard    55.3-reports/buffer_test.vare:7:2
 === RUN   TestLeakSites
 --- FAIL: TestLeakSites (0.00s)
     leak: 8 bytes, TestLeakSites at 55.3-reports/leaks_test.vare:16:6

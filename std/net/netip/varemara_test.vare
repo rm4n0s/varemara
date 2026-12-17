@@ -15,7 +15,11 @@ func TestParseTags(t *testing.T) {
 	parseAddrPort := func(s string) error { _, err := ParseAddrPort(s); return err }
 	parsePrefix := func(s string) error { _, err := ParsePrefix(s); return err }
 	addrText := func(s string) error { var ip Addr; err := ip.UnmarshalText(strings.Bytes(s, context.temp)); return err }
-	addrPortText := func(s string) error { var p AddrPort; err := p.UnmarshalText(strings.Bytes(s, context.temp)); return err }
+	addrPortText := func(s string) error {
+		var p AddrPort
+		err := p.UnmarshalText(strings.Bytes(s, context.temp))
+		return err
+	}
 	prefixText := func(s string) error { var p Prefix; err := p.UnmarshalText(strings.Bytes(s, context.temp)); return err }
 	tests := []struct {
 		f    func(s string) error

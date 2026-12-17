@@ -265,7 +265,7 @@ type ClientConn struct {
 	streams          map[uint32]*clientStream // client-initiated
 	streamsReserved  int                      // incr by ReserveNewRequest; decr on RoundTrip
 	nextStreamID     uint32
-	pendingRequests  int                  // requests blocked and waiting to be sent because len(streams) == maxConcurrentStreams
+	pendingRequests  int                   // requests blocked and waiting to be sent because len(streams) == maxConcurrentStreams
 	pings            map[[8]byte]*pingCall // in flight ping data to notification
 	lastActive       time.Time
 	lastIdle         time.Time // time last idle
@@ -323,9 +323,9 @@ type ClientConn struct {
 	// What decides when the connection is given back (Transport.reap).
 	goAwayStarted  int // the GOAWAY writers that were started and that have finished (guarded by mu)
 	goAwayFinished int
-	liveStreams int  // the clientStreams that are not freed: running, or with a response body open
-	external    bool // made by NewClientConn: the NetHTTPClientConn is not freed yet
-	inPool      bool // in the pool of the Transport (the pool's mu guards it)
+	liveStreams    int  // the clientStreams that are not freed: running, or with a response body open
+	external       bool // made by NewClientConn: the NetHTTPClientConn is not freed yet
+	inPool         bool // in the pool of the Transport (the pool's mu guards it)
 
 	// The threads that the connection started besides its reader, and that are not joined.
 	bgs bgSet
@@ -401,13 +401,13 @@ type clientStream struct {
 	isHead        bool
 
 	// What Go's channels say, guarded by cc.mu:
-	abort          bool  // closed to signal stream should end immediately (Go: abortOnce and abort)
-	abortErr       error // set if abort is set; owned
-	peerClosed     bool  // closed when the peer sends an END_STREAM flag
-	donec          bool  // closed after the stream is in the closed state
-	on100          bool  // a 100 is received
-	expect100      bool  // Go makes the buffered channel on100: the request waits for the 100
-	respHeaderRecv bool  // closed when headers are received
+	abort          bool            // closed to signal stream should end immediately (Go: abortOnce and abort)
+	abortErr       error           // set if abort is set; owned
+	peerClosed     bool            // closed when the peer sends an END_STREAM flag
+	donec          bool            // closed after the stream is in the closed state
+	on100          bool            // a 100 is received
+	expect100      bool            // Go makes the buffered channel on100: the request waits for the 100
+	respHeaderRecv bool            // closed when headers are received
 	res            *ClientResponse // set if respHeaderRecv is closed
 
 	flow        outflow // guarded by cc.mu
@@ -416,9 +416,9 @@ type clientStream struct {
 	readErr     error   // sticky read error; owned by transportResponseBody.Read (and owned by the stream)
 
 	reqBody              io.ReadCloser
-	reqBodyContentLength int64 // -1 means unknown
-	reqBodyClosing       bool  // Go's reqBodyClosed is non-nil: guarded by cc.mu; set on Close
-	reqBodyClosedDone    bool  // ... and closed when done
+	reqBodyContentLength int64  // -1 means unknown
+	reqBodyClosing       bool   // Go's reqBodyClosed is non-nil: guarded by cc.mu; set on Close
+	reqBodyClosedDone    bool   // ... and closed when done
 	reqTrailer           Header // req.Trailer: the caller's, read by the thread only before abortErr is set (inTrailers)
 	hasReqTrailer        bool
 	inTrailers           bool // the thread reads reqTrailer: guarded by cc.mu
@@ -436,10 +436,10 @@ type clientStream struct {
 	readAborted     bool  // read loop reset the stream
 	totalHeaderSize int64 // total size of 1xx headers seen
 
-	trailer    Header  // accumulated trailers (the connection's memory)
-	resTrailer *Header // client's Response.Trailer
+	trailer    Header        // accumulated trailers (the connection's memory)
+	resTrailer *Header       // client's Response.Trailer
 	resAlloc   mem.Allocator // memory of the response, where the trailers are copied to
-	readFn     func()  // a clone: copyTrailers, run by the body when it ends
+	readFn     func()        // a clone: copyTrailers, run by the body when it ends
 
 	continueTimeout time.Duration // Go's continueTimeout: how long the body waits for the 100
 	callerGone      bool          // RoundTrip failed or returned: nobody takes the response (guarded by cc.mu)

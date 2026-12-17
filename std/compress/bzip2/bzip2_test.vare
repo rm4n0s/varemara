@@ -56,7 +56,7 @@ func TestReader(t *testing.T) {
 		desc   string
 		input  []byte
 		output []byte
-		failed   bool
+		failed bool
 	}{{
 		desc: "hello world",
 		input: mustDecodeHex("" +
@@ -119,8 +119,8 @@ func TestReader(t *testing.T) {
 			return b
 		}(),
 	}, {
-		desc:  "RLE2 buffer overrun - issue 5747",
-		input: mustLoadFile("testdata/fail-issue5747.bz2.base64"),
+		desc:   "RLE2 buffer overrun - issue 5747",
+		input:  mustLoadFile("testdata/fail-issue5747.bz2.base64"),
 		failed: true,
 	}, {
 		desc: "out-of-range selector - issue 8363",
@@ -173,8 +173,8 @@ func TestReader(t *testing.T) {
 
 func TestBitReader(t *testing.T) {
 	var vectors = []struct {
-		nbits uint // Number of bits to read
-		value int  // Expected output value (0 for error)
+		nbits  uint // Number of bits to read
+		value  int  // Expected output value (0 for error)
 		failed bool // Expected operation failure?
 	}{
 		{nbits: 1, value: 1},

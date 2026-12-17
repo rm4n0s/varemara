@@ -59,39 +59,39 @@ type ScanfMultiTest struct {
 const stOK = route("")
 
 var (
-	boolVal           bool
-	intVal            int
-	int8Val           int8
-	int16Val          int16
-	int32Val          int32
-	int64Val          int64
-	uintVal           uint
-	uint8Val          uint8
-	uint16Val         uint16
-	uint32Val         uint32
-	uint64Val         uint64
-	uintptrVal        uintptr
-	float32Val        float32
-	float64Val        float64
-	stringVal         string
-	bytesVal          []byte
-	runeVal           rune
-	renamedBoolVal    renamedBool
-	renamedIntVal     renamedInt
-	renamedInt8Val    renamedInt8
-	renamedInt16Val   renamedInt16
-	renamedInt32Val   renamedInt32
-	renamedInt64Val   renamedInt64
-	renamedUintVal    renamedUint
-	renamedUint8Val   renamedUint8
-	renamedUint16Val  renamedUint16
-	renamedUint32Val  renamedUint32
-	renamedUint64Val  renamedUint64
-	renamedUintptrVal renamedUintptr
-	renamedStringVal  renamedString
-	renamedBytesVal   renamedBytes
-	renamedFloat32Val renamedFloat32
-	renamedFloat64Val renamedFloat64
+	boolVal              bool
+	intVal               int
+	int8Val              int8
+	int16Val             int16
+	int32Val             int32
+	int64Val             int64
+	uintVal              uint
+	uint8Val             uint8
+	uint16Val            uint16
+	uint32Val            uint32
+	uint64Val            uint64
+	uintptrVal           uintptr
+	float32Val           float32
+	float64Val           float64
+	stringVal            string
+	bytesVal             []byte
+	runeVal              rune
+	renamedBoolVal       renamedBool
+	renamedIntVal        renamedInt
+	renamedInt8Val       renamedInt8
+	renamedInt16Val      renamedInt16
+	renamedInt32Val      renamedInt32
+	renamedInt64Val      renamedInt64
+	renamedUintVal       renamedUint
+	renamedUint8Val      renamedUint8
+	renamedUint16Val     renamedUint16
+	renamedUint32Val     renamedUint32
+	renamedUint64Val     renamedUint64
+	renamedUintptrVal    renamedUintptr
+	renamedStringVal     renamedString
+	renamedBytesVal      renamedBytes
+	renamedFloat32Val    renamedFloat32
+	renamedFloat64Val    renamedFloat64
 	complex64Val         complex64
 	complex128Val        complex128
 	renamedComplex64Val  renamedComplex64

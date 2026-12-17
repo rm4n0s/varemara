@@ -69,7 +69,7 @@ type Lexer struct {
 
 	scalar bool // the vectors are not asked for: the loops of the port (the tests set it)
 
-	alloc mem.Allocator // the memory of the lexer, of reported and of raws
+	alloc mem.Allocator   // the memory of the lexer, of reported and of raws
 	raws  [dynamic]string // the raw strings that lost their carriage returns
 }
 

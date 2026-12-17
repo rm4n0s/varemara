@@ -882,7 +882,7 @@ func TestBrokenInputLeavesNothing(t *testing.T) {
 			seed ^= seed << 13
 			seed ^= seed >> 17
 			seed ^= seed << 5
-			work[int(seed)%len(work)] ^= byte(seed >> 8) | 1
+			work[int(seed)%len(work)] ^= byte(seed>>8) | 1
 			r := bytes.NewReader(work)
 			m, err := Decode(&r, a)
 			if err != nil {

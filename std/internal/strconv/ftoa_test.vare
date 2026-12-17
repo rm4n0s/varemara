@@ -12,6 +12,7 @@ import (
 	"testing"
 	"unsafe"
 )
+
 type ftoaTest struct {
 	f    float64
 	fmt  byte

@@ -559,7 +559,7 @@ func values(n int, original bool) string {
 // long returns the text of an error that is n bytes long.
 func long(n int) string {
 	const head, tail = `{"Tag":"T","Message":"`, `"}`
-	filler := strings.Repeat("m", n - len(head) - len(tail), context.temp)
+	filler := strings.Repeat("m", n-len(head)-len(tail), context.temp)
 	return strings.Concat(context.temp, head, filler, tail)
 }
 
@@ -576,7 +576,7 @@ func TestLimits(t *testing.T) {
 		{"1023 values and an OriginalErr", values(1023, true), ""},
 		{"1024 values and an OriginalErr", values(1024, true), "values"},
 		{"1 MB", long(1 << 20), ""},
-		{"more than 1 MB", long(1 << 20 + 1), "text"},
+		{"more than 1 MB", long(1<<20 + 1), "text"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -620,8 +620,8 @@ func TestNested(t *testing.T) {
 		if len(pair[0]) == 6 {
 			levels = 2
 		}
-		read(t, nested(9999 / levels, pair[0], pair[1]))
-		_, bad := FromJson(bytesOf(nested(10000 / levels, pair[0], pair[1])))
+		read(t, nested(9999/levels, pair[0], pair[1]))
+		_, bad := FromJson(bytesOf(nested(10000/levels, pair[0], pair[1])))
 		if !bad.HasRoute(FromJson.Malformed) {
 			t.Errorf("%s: %v", pair[0], bad)
 		}

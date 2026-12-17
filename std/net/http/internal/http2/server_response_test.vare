@@ -68,9 +68,9 @@ func TestServer_Response_NoData_Header_FooBar(t *testing.T) {
 // Reject content-length headers containing a sign.
 // See https://golang.org/issue/39017
 func TestServerIgnoresContentLengthSignWhenWritingChunks(t *testing.T) {
-	testIgnoresContentLengthSign(t, "3", "3")                                       // proper content-length
-	testIgnoresContentLengthSign(t, "+3", "0")                                      // ignore cl with plus sign
-	testIgnoresContentLengthSign(t, "-3", "0")                                      // ignore cl with minus sign
+	testIgnoresContentLengthSign(t, "3", "3")                                     // proper content-length
+	testIgnoresContentLengthSign(t, "+3", "0")                                    // ignore cl with plus sign
+	testIgnoresContentLengthSign(t, "-3", "0")                                    // ignore cl with minus sign
 	testIgnoresContentLengthSign(t, "9223372036854775807", "9223372036854775807") // max int64, for safe uint64->int64 conversion
 	testIgnoresContentLengthSign(t, "9223372036854775808", "0")                   // overflows int64, so ignored
 }
@@ -120,10 +120,10 @@ func testRejectsContentLengthSign(t *testing.T, cl string, wantCL int64) {
 }
 
 func TestServerContentLengthDuplicates(t *testing.T) {
-	testContentLengthDuplicates(t, true, "123")                    // single value
-	testContentLengthDuplicates(t, true, "123", "123", "123")      // identical duplicate values
-	testContentLengthDuplicates(t, false, "123", " 123", "123")    // identical duplicate values with extra whitespace
-	testContentLengthDuplicates(t, false, "123", "321", "123")     // different duplicate values
+	testContentLengthDuplicates(t, true, "123")                 // single value
+	testContentLengthDuplicates(t, true, "123", "123", "123")   // identical duplicate values
+	testContentLengthDuplicates(t, false, "123", " 123", "123") // identical duplicate values with extra whitespace
+	testContentLengthDuplicates(t, false, "123", "321", "123")  // different duplicate values
 }
 
 func testContentLengthDuplicates(t *testing.T, wantOk bool, clValues ...string) {

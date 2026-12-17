@@ -9,6 +9,7 @@
 package strconv
 
 import "testing"
+
 type shiftTest struct {
 	i     uint64
 	shift int

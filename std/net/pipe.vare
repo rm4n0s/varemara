@@ -21,7 +21,9 @@ type pipeAddr struct{}
 
 func (a *pipeAddr) Network() string { return "pipe" }
 
-func (a *pipeAddr) String(al mem.Allocator = context.allocator) string { return strings.Clone("pipe", al) }
+func (a *pipeAddr) String(al mem.Allocator = context.allocator) string {
+	return strings.Clone("pipe", al)
+}
 
 // pipes is the two ends of a pipe: one block of memory, which the end that is
 // freed last gives back.

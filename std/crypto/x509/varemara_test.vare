@@ -825,8 +825,8 @@ func TestKeyHeadersAfterFields(t *testing.T) {
 		{"bf201100", true},
 		{"1f1f05", true},
 		{"0500", true},
-		{"1f1e00", false},     // a number below 31 in the long form
-		{"1f808000", false},   // a number with a zero in front
+		{"1f1e00", false},         // a number below 31 in the long form
+		{"1f808000", false},       // a number with a zero in front
 		{"1fffffffff7f00", false}, // a number of more than 31 bits
 		{"ff", false},
 		{"3f", false},

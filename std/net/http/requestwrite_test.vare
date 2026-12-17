@@ -37,8 +37,8 @@ type testBodyKind uint8
 const (
 	noTestBody testBodyKind = iota
 	plainText
-	limitedText  // io.LimitReader
-	brokenText   // an error after the text
+	limitedText // io.LimitReader
+	brokenText  // an error after the text
 )
 
 // open returns the body, in temporary memory.

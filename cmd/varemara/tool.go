@@ -25,7 +25,9 @@ type tool struct {
 // write a tool adds its row: fmt (tools/fmt), vet, doc, prof, get (tools/mod,
 // with the argument get in front), mod, lsp and play. A name that is not here
 // is no command.
-var tools = []tool{}
+var tools = []tool{
+	{name: "fmt", dir: "fmt"},
+}
 
 // lookupTool returns the row for a command name in table.
 func lookupTool(table []tool, name string) (tool, bool) {

@@ -388,9 +388,11 @@ type openFile struct {
 }
 
 // Each method but Close is the one of the [io.SectionReader].
-func (f *openFile) Read(p []byte) int cant                     { return try f.section.Read(p) }
-func (f *openFile) ReadAt(p []byte, off int64) int cant        { return try f.section.ReadAt(p, off) }
-func (f *openFile) Seek(offset int64, whence int) int64 cant { return try f.section.Seek(offset, whence) }
+func (f *openFile) Read(p []byte) int cant              { return try f.section.Read(p) }
+func (f *openFile) ReadAt(p []byte, off int64) int cant { return try f.section.ReadAt(p, off) }
+func (f *openFile) Seek(offset int64, whence int) int64 cant {
+	return try f.section.Seek(offset, whence)
+}
 
 // Close closes the file on disk, if there is one, and gives back the memory of f.
 func (f *openFile) Close() cant {

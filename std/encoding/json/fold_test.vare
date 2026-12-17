@@ -47,7 +47,7 @@ func TestEqualFold(t *testing.T) {
 // letters, also of those that are not ASCII.
 func TestFoldedFields(t *testing.T) {
 	type greek struct {
-		Name int `json:"Ελλάδα"`
+		Name   int `json:"Ελλάδα"`
 		Kelvin int
 	}
 	roundTrip[greek](t, `{"ΕΛΛΆΔΑ":1,"`+"\xe2\x84\xaa"+`elvin":2}`, `{"Ελλάδα":1,"Kelvin":2}`)

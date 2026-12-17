@@ -78,7 +78,7 @@ func (enc *Encoding) encodeSSSE3(dst, src []byte) int {
 	i, j := 0, 0
 	for ; i+16 <= len(src) && j+16 <= len(dst); i, j = i+12, j+16 {
 		u := simd.LoadU8x16(src[i:]).Lookup(spread).AsU32x4()
-		v := (u>>10&m1 | u>>6&m2).AsU8x16() | ((u&m3).AsU16x8() * places).AsU8x16()
+		v := (u>>10&m1 | u>>6&m2).AsU8x16() | ((u & m3).AsU16x8() * places).AsU8x16()
 		// 0 for a number up to 51 and then 1 to 12. (The subtraction that
 		// stops at 0 is written with Max: the C backend does SubSat of 32
 		// bytes in two halves.)
@@ -106,20 +106,20 @@ func (enc *Encoding) encodeAVX2(dst, src []byte) int {
 	c26, c51, c13 := simd.SplatI8x32(26), simd.SplatU8x32(51), simd.SplatU8x32(13)
 
 	u := simd.LoadU8x16(src).Lookup(spread).AsU32x4()
-	v := (u>>10&m1.Lo() | u>>6&m2.Lo()).AsU8x16() | ((u&m3.Lo()).AsU16x8() * places.Lo()).AsU8x16()
+	v := (u>>10&m1.Lo() | u>>6&m2.Lo()).AsU8x16() | ((u & m3.Lo()).AsU16x8() * places.Lo()).AsU8x16()
 	ranges := v.AsI8x16().Lt(c26.Lo()).Select(c13.Lo(), v.Max(c51.Lo())-c51.Lo())
 	(v + add.Lookup(ranges)).Store(dst)
 
 	i, j := 12, 16
 	for ; i+28 <= len(src) && j+32 <= len(dst); i, j = i+24, j+32 {
 		u := simd.LoadU8x32(src[i-4:]).Lookup(spread2).AsU32x8()
-		v := (u>>10&m1 | u>>6&m2).AsU8x32() | ((u&m3).AsU16x16() * places).AsU8x32()
+		v := (u>>10&m1 | u>>6&m2).AsU8x32() | ((u & m3).AsU16x16() * places).AsU8x32()
 		ranges := v.AsI8x32().Lt(c26).Select(c13, v.Max(c51)-c51)
 		(v + add2.Lookup(ranges)).Store(dst[j:])
 	}
 	for ; i+16 <= len(src) && j+16 <= len(dst); i, j = i+12, j+16 {
 		u := simd.LoadU8x16(src[i:]).Lookup(spread).AsU32x4()
-		v := (u>>10&m1.Lo() | u>>6&m2.Lo()).AsU8x16() | ((u&m3.Lo()).AsU16x8() * places.Lo()).AsU8x16()
+		v := (u>>10&m1.Lo() | u>>6&m2.Lo()).AsU8x16() | ((u & m3.Lo()).AsU16x8() * places.Lo()).AsU8x16()
 		ranges := v.AsI8x16().Lt(c26.Lo()).Select(c13.Lo(), v.Max(c51.Lo())-c51.Lo())
 		(v + add.Lookup(ranges)).Store(dst[j:])
 	}

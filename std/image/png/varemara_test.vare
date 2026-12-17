@@ -217,18 +217,18 @@ var goWrites = []struct {
 	size  int
 	crc   uint32
 }{
-	{"rgba", 0, 348, 0xd82290cd},	{"rgba", -1, 5030, 0x9184f3cc},	{"rgba", -2, 431, 0x7bc4ea39},	{"rgba", -3, 272, 0x99882143},	{"rgbaalpha", 0, 1946, 0xf344a29c},	{"rgbaalpha", -1, 6673, 0xb88b57e7},	{"rgbaalpha", -2, 2245, 0xc5d75681},	{"rgbaalpha", -3, 1820, 0x8ede6c9b},	{"nrgba", 0, 121, 0xcb1282df},	{"nrgba", -1, 6673, 0xe3a397ac},	{"nrgba", -2, 121, 0xbbe8fdf5},	{"nrgba", -3, 121, 0x3ce34203},	{"nrgbaopaque", 0, 453, 0x3482a501},	{"nrgbaopaque", -1, 5030, 0x2fe8ea17},	{"nrgbaopaque", -2, 512, 0xf06ba49c},	{"nrgbaopaque", -3, 439, 0x1c51f1b7},	{"gray", 0, 122, 0xfc1b233e},	{"gray", -1, 1744, 0xd5e706a1},	{"gray", -2, 128, 0x84378125},	{"gray", -3, 117, 0x8ef05450},	{"gray16", 0, 322, 0xf4c0de1a},	{"gray16", -1, 3387, 0x1cd7aa99},	{"gray16", -2, 403, 0x72a5d97e},	{"gray16", -3, 283, 0x3cae0f08},	{"rgba64", 0, 1700, 0x4550d263},	{"rgba64", -1, 9959, 0x89078160},	{"rgba64", -2, 2108, 0xea2f5f07},	{"rgba64", -3, 1639, 0x37001595},	{"nrgba64", 0, 2367, 0xaadef9c4},	{"nrgba64", -1, 13245, 0xc430e77f},	{"nrgba64", -2, 2825, 0x6b2b67d4},	{"nrgba64", -3, 2265, 0x5513c508},	{"alpha", 0, 126, 0xf16a096d},	{"alpha", -1, 6673, 0x4ef68639},	{"alpha", -2, 126, 0xb716fa22},	{"alpha", -3, 123, 0x08c1754b},	{"pal2", 0, 110, 0xf20704ed},	{"pal2", -1, 350, 0xb1a8c653},	{"pal2", -2, 120, 0xab04bb71},	{"pal2", -3, 113, 0x493e897d},	{"pal4", 0, 129, 0x81d73c09},	{"pal4", -1, 574, 0xb8b155d7},	{"pal4", -2, 129, 0xa9cbd4cc},	{"pal4", -3, 129, 0x4e47ba52},	{"pal16", 0, 258, 0x31469185},	{"pal16", -1, 1025, 0xd89395ee},	{"pal16", -2, 287, 0xbdf9eada},	{"pal16", -3, 258, 0xcb35e40c},	{"pal256", 0, 1504, 0x6d7f8878},	{"pal256", -1, 2791, 0xa0a18e43},	{"pal256", -2, 1585, 0xf8d4a8d7},	{"pal256", -3, 1496, 0x6999ee3e},	{"sub", 0, 282, 0xad473d6c},	{"sub", -1, 2170, 0x5f6d3185},	{"sub", -2, 344, 0xfb18ac9e},	{"sub", -3, 267, 0x43051066},}
+	{"rgba", 0, 348, 0xd82290cd}, {"rgba", -1, 5030, 0x9184f3cc}, {"rgba", -2, 431, 0x7bc4ea39}, {"rgba", -3, 272, 0x99882143}, {"rgbaalpha", 0, 1946, 0xf344a29c}, {"rgbaalpha", -1, 6673, 0xb88b57e7}, {"rgbaalpha", -2, 2245, 0xc5d75681}, {"rgbaalpha", -3, 1820, 0x8ede6c9b}, {"nrgba", 0, 121, 0xcb1282df}, {"nrgba", -1, 6673, 0xe3a397ac}, {"nrgba", -2, 121, 0xbbe8fdf5}, {"nrgba", -3, 121, 0x3ce34203}, {"nrgbaopaque", 0, 453, 0x3482a501}, {"nrgbaopaque", -1, 5030, 0x2fe8ea17}, {"nrgbaopaque", -2, 512, 0xf06ba49c}, {"nrgbaopaque", -3, 439, 0x1c51f1b7}, {"gray", 0, 122, 0xfc1b233e}, {"gray", -1, 1744, 0xd5e706a1}, {"gray", -2, 128, 0x84378125}, {"gray", -3, 117, 0x8ef05450}, {"gray16", 0, 322, 0xf4c0de1a}, {"gray16", -1, 3387, 0x1cd7aa99}, {"gray16", -2, 403, 0x72a5d97e}, {"gray16", -3, 283, 0x3cae0f08}, {"rgba64", 0, 1700, 0x4550d263}, {"rgba64", -1, 9959, 0x89078160}, {"rgba64", -2, 2108, 0xea2f5f07}, {"rgba64", -3, 1639, 0x37001595}, {"nrgba64", 0, 2367, 0xaadef9c4}, {"nrgba64", -1, 13245, 0xc430e77f}, {"nrgba64", -2, 2825, 0x6b2b67d4}, {"nrgba64", -3, 2265, 0x5513c508}, {"alpha", 0, 126, 0xf16a096d}, {"alpha", -1, 6673, 0x4ef68639}, {"alpha", -2, 126, 0xb716fa22}, {"alpha", -3, 123, 0x08c1754b}, {"pal2", 0, 110, 0xf20704ed}, {"pal2", -1, 350, 0xb1a8c653}, {"pal2", -2, 120, 0xab04bb71}, {"pal2", -3, 113, 0x493e897d}, {"pal4", 0, 129, 0x81d73c09}, {"pal4", -1, 574, 0xb8b155d7}, {"pal4", -2, 129, 0xa9cbd4cc}, {"pal4", -3, 129, 0x4e47ba52}, {"pal16", 0, 258, 0x31469185}, {"pal16", -1, 1025, 0xd89395ee}, {"pal16", -2, 287, 0xbdf9eada}, {"pal16", -3, 258, 0xcb35e40c}, {"pal256", 0, 1504, 0x6d7f8878}, {"pal256", -1, 2791, 0xa0a18e43}, {"pal256", -2, 1585, 0xf8d4a8d7}, {"pal256", -3, 1496, 0x6999ee3e}, {"sub", 0, 282, 0xad473d6c}, {"sub", -1, 2170, 0x5f6d3185}, {"sub", -2, 344, 0xfb18ac9e}, {"sub", -3, 267, 0x43051066}}
 
 // goDecodes is what Go 1.27.3 makes of the files that it wrote
 // (testdata/go-written, the default level): the type of the image, its size
 // (width*1000+height), the CRC-32 of its pixels and of the colors of its
 // palette.
 var goDecodes = []struct {
-	kind    string
-	typ     string
-	size    int
-	pixCRC  uint32
-	palCRC  uint32
+	kind   string
+	typ    string
+	size   int
+	pixCRC uint32
+	palCRC uint32
 }{
 	{"rgba", "*image.RGBA", 53031, 0x83ccf251, 0x00000000},
 	{"rgbaalpha", "*image.NRGBA", 53031, 0xb9153e3c, 0x00000000},
@@ -507,9 +507,9 @@ func TestIHDRFailures(t *testing.T) {
 		return bytes.Clone(b[:], context.temp)
 	}
 	cases := []struct {
-		name string
-		data []byte
-		msg  string
+		name        string
+		data        []byte
+		msg         string
 		unsupported bool
 	}{
 		{"short IHDR", good(nil, 12), "bad IHDR length", false},
@@ -519,7 +519,9 @@ func TestIHDRFailures(t *testing.T) {
 		{"width 0", good(func(b []byte) { b[3] = 0 }, 13), "non-positive dimension", false},
 		{"width 2^31", good(func(b []byte) { b[0] = 0x80 }, 13), "non-positive dimension", false},
 		{"height 0", good(func(b []byte) { b[7] = 0 }, 13), "non-positive dimension", false},
-		{"overflow", good(func(b []byte) { b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7] = 0x7f, 0xff, 0xff, 0xfe, 0x7f, 0xff, 0xff, 0xfe }, 13), "dimension overflow", true},
+		{"overflow", good(func(b []byte) {
+			b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7] = 0x7f, 0xff, 0xff, 0xfe, 0x7f, 0xff, 0xff, 0xfe
+		}, 13), "dimension overflow", true},
 		{"depth 3", good(func(b []byte) { b[8] = 3 }, 13), "bit depth, color type", true},
 		{"depth 16 palette", good(func(b []byte) { b[8], b[9] = 16, ctPaletted }, 13), "bit depth, color type", true},
 		{"color type 5", good(func(b []byte) { b[9] = 5 }, 13), "bit depth, color type", true},

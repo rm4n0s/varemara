@@ -426,7 +426,7 @@ func TestHandlerDoesNotWait(t *testing.T) {
 
 // churn is what the thread that allocates and the test share.
 type churn struct {
-	stop  uint32
+	stop   uint32
 	rounds uint64
 }
 

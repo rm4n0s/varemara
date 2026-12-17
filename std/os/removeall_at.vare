@@ -228,7 +228,7 @@ type rmFrame struct {
 	phase    rmPhase
 	text     []byte   // the names that were read, with a zero behind each: memory of context.allocator
 	names    []string // views of text: memory of context.allocator
-	next     int        // the entry that comes next
+	next     int      // the entry that comes next
 	numErr   int
 	respSize int
 	err      rmErr // Go's recurseErr

@@ -252,4 +252,3 @@ func reverseU8x32(s []uint8) {
 		s[i], s[j] = s[j], s[i]
 	}
 }
-

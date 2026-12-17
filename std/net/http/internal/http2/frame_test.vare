@@ -1000,7 +1000,6 @@ func TestWritePushPromise(t *testing.T) {
 	}
 }
 
-
 // test checkFrameOrder and that HEADERS and CONTINUATION frames can't be intermingled.
 func TestReadFrameOrder(t *testing.T) {
 	context.allocator = context.temp

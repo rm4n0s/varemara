@@ -50,7 +50,7 @@ type timer struct {
 	c       *sync.Chan[Time] // where the time is sent, or nil
 	f       func()           // for AfterFunc: a clone of the function
 	at      place            // for AfterFunc: the route of the function that called it
-	fate    unsafe.Pointer // for AfterFunc: context.fate of that function
+	fate    unsafe.Pointer   // for AfterFunc: context.fate of that function
 	index   int              // where it is in the heap, -1 when it is not
 	running int              // for AfterFunc: the threads that run f now
 	auto    bool             // for After: the timer thread frees the timer when it has fired

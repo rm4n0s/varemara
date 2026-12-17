@@ -18,7 +18,9 @@ type Door struct{}
 
 func (Door) Open(path string) int { return len(path) }
 
-type Failing interface{ Open(path string) int cant Denied }
+type Failing interface {
+	Open(path string) int cant Denied
+}
 
 type Box struct {
 	Items [dynamic]string

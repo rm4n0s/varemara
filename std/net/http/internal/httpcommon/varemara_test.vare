@@ -78,11 +78,15 @@ func TestEncodeHeadersTags(t *testing.T) {
 		check(strings.Concat(context.temp, "trailer ", k), p(func(r *Request) { r.Trailer = hdr(k, "x") }),
 			func(err error) bool { return err.HasRoute(EncodeHeaders->commaSeparatedTrailers.InvalidTrailerKey) })
 	}
-	big := p(func(r *Request) { r.Header["X-Foo"] = append(r.Header["X-Foo"], strings.Repeat("x", 1000, context.temp)) })
+	big := p(func(r *Request) {
+		r.Header["X-Foo"] = append(r.Header["X-Foo"], strings.Repeat("x", 1000, context.temp))
+	})
 	big.PeerMaxHeaderListSize = 1000
 	check("too many headers", big, func(err error) bool { return err.HasRoute(EncodeHeaders.RequestHeaderListSize) })
 	// A host that cannot be written in ASCII passes the tag of the label on.
-	check("label", p(func(r *Request) { r.Host = strings.Concat(context.temp, "xn--", strings.Repeat("\xff", 3, context.temp)) }), func(err error) bool { return err != nil })
+	check("label", p(func(r *Request) {
+		r.Host = strings.Concat(context.temp, "xn--", strings.Repeat("\xff", 3, context.temp))
+	}), func(err error) bool { return err != nil })
 
 	// The metadata.
 	_, err := EncodeHeaders(big, func(name, value string) {})
@@ -103,8 +107,8 @@ func TestEncodeHeadersWire(t *testing.T) {
 	context.allocator = context.temp
 	r := Request{
 		URL: parse("https://Example.tld/a/b?x=1"), Method: "POST", Host: "h.test:8443",
-		Header: hdr("Accept", "a/b", "COOKIE", "a=1; b=2;c=3", "Cookie", "d=4", "X-Custom-Header", "v1", "X-Custom-Header", "v2", "User-Agent", "ua/1"),
-		Trailer: hdr("Z-Trailer", "", "a-trailer", ""),
+		Header:              hdr("Accept", "a/b", "COOKIE", "a=1; b=2;c=3", "Cookie", "d=4", "X-Custom-Header", "v1", "X-Custom-Header", "v2", "User-Agent", "ua/1"),
+		Trailer:             hdr("Z-Trailer", "", "a-trailer", ""),
 		ActualContentLength: 5,
 	}
 	var got [dynamic]string
@@ -157,7 +161,9 @@ func TestEncodeHeadersWire(t *testing.T) {
 	}
 	// The hook of the trace sees every header that is written, in the order of the wire.
 	var traced [dynamic]string
-	tr := &httptrace.ClientTrace{WroteHeaderField: func(key string, value []string) { traced = append(traced, strings.Concat(context.temp, key, "=", value[0])) }}
+	tr := &httptrace.ClientTrace{WroteHeaderField: func(key string, value []string) {
+		traced = append(traced, strings.Concat(context.temp, key, "=", value[0]))
+	}}
 	r3 := Request{URL: parse("https://x.test/"), Method: "GET", Header: hdr("X-A", "1")}
 	if _, err := EncodeHeaders(EncodeHeadersParam{Request: r3, DefaultUserAgent: "d", Trace: tr}, func(string, string) {}); err != nil {
 		t.Fatal(err)

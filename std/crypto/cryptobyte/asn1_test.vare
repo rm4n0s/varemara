@@ -71,11 +71,11 @@ func TestReadASN1Optional(t *testing.T) {
 
 func TestReadASN1OptionalOctetString(t *testing.T) {
 	for _, test := range []struct {
-		name string
-		in   []byte
-		tag  asn1.Tag
-		ok   bool
-		out  []byte
+		name    string
+		in      []byte
+		tag     asn1.Tag
+		ok      bool
+		out     []byte
 		present bool
 	}{
 		{"empty", []byte{}, 0xa0, true, []byte{}, false},

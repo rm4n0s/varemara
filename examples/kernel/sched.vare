@@ -34,7 +34,7 @@ var (
 	tasks   = [maxTasks]task{{state: taskReady}} // kmain is the first
 	current int
 
-	stackMemory [(maxTasks - 1) * stackSize + 16]byte
+	stackMemory [(maxTasks-1)*stackSize + 16]byte
 	stacks      mem.Pool
 )
 

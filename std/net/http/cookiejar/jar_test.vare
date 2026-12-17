@@ -809,7 +809,7 @@ func TestUpdateAndDelete(t *testing.T) {
 			"Delete all.",
 			"http://www.host.test/",
 			[]string{
-				"a=1; max-Age=-1",                    // delete via MaxAge
+				"a=1; max-Age=-1", // delete via MaxAge
 				strings.Concat(context.temp, "b=2; ", expiresIn(-10)),             // delete via Expires
 				strings.Concat(context.temp, "c=2; max-age=-1; ", expiresIn(-10)), // delete via both
 				strings.Concat(context.temp, "d=4; max-age=-1; ", expiresIn(10))}, // MaxAge takes precedence

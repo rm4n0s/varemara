@@ -57,8 +57,8 @@ func itoaSlow(x []Word, base int) string {
 
 var strTests = []struct {
 	x []Word // nat value to be converted
-	b int      // conversion base
-	s string   // expected result
+	b int    // conversion base
+	s string // expected result
 }{
 	{nil, 2, "0"},
 	{[]Word{1}, 2, "1"},
@@ -109,14 +109,14 @@ const (
 )
 
 var natScanTests = []struct {
-	s     string // string to be scanned
-	base  int    // input base
-	frac  bool   // fraction ok
-	x     []Word // expected nat
-	b     int    // expected base
-	count int    // expected digit count
+	s     string  // string to be scanned
+	base  int     // input base
+	frac  bool    // fraction ok
+	x     []Word  // expected nat
+	b     int     // expected base
+	count int     // expected digit count
 	err   scanErr // expected error
-	next  rune   // next character (or 0, if at EOF)
+	next  rune    // next character (or 0, if at EOF)
 }{
 	// invalid: no digits
 	{"", 0, false, nil, 10, 0, errNoDigits, 0},

@@ -326,7 +326,7 @@ func TestTCPConnSpecificMethods(t *testing.T) {
 	if err := c.SetKeepAlive(false); err != nil {
 		t.Fatalf("SetKeepAlive: %v", err)
 	}
-	if err := c.SetKeepAlivePeriod(3*time.Second); err != nil {
+	if err := c.SetKeepAlivePeriod(3 * time.Second); err != nil {
 		t.Fatalf("SetKeepAlivePeriod: %v", err)
 	}
 	if err := c.SetKeepAliveConfig(KeepAliveConfig{Enable: true, Idle: 1500 * time.Millisecond, Interval: -1, Count: 4}); err != nil {
@@ -341,10 +341,10 @@ func TestTCPConnSpecificMethods(t *testing.T) {
 	if err := c.SetNoDelay(false); err != nil {
 		t.Fatalf("SetNoDelay: %v", err)
 	}
-	if err := c.SetReadBuffer(1<<14); err != nil {
+	if err := c.SetReadBuffer(1 << 14); err != nil {
 		t.Fatalf("SetReadBuffer: %v", err)
 	}
-	if err := c.SetWriteBuffer(1<<14); err != nil {
+	if err := c.SetWriteBuffer(1 << 14); err != nil {
 		t.Fatalf("SetWriteBuffer: %v", err)
 	}
 	if err := c.SetDeadline(time.Now().Add(time.Hour)); err != nil {
@@ -664,7 +664,7 @@ func TestDeadlines(t *testing.T) {
 	// Nobody reads: the writing fills the buffers and stops.
 	big := make([]byte, 64<<20)
 	defer free(big)
-	if err := c.SetWriteDeadline(time.Now().Add(100*time.Millisecond)); err != nil {
+	if err := c.SetWriteDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
 		t.Fatalf("SetWriteDeadline: %v", err)
 	}
 	_, err = c.Write(big)

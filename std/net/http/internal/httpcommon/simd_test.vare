@@ -144,7 +144,9 @@ func benchLower(b *testing.B, f func(s string, scratch []byte) (string, bool)) {
 	}
 }
 
-func BenchmarkIsASCIIPrint(b *testing.B) { benchBool(b, func(s string) bool { return isASCIIPrint(s) }) }
+func BenchmarkIsASCIIPrint(b *testing.B) {
+	benchBool(b, func(s string) bool { return isASCIIPrint(s) })
+}
 
 func BenchmarkIsASCIIPrintGeneric(b *testing.B) {
 	benchBool(b, func(s string) bool { return isASCIIPrintGeneric(s) })

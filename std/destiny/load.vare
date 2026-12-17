@@ -792,9 +792,9 @@ const emptyReads = 100
 func (t *Tree) read(src io.Reader) (int, string) {
 	a := t.alloc
 	buf := make([]byte, 4096, a)
-	used := 0    // the bytes that were read
-	start := 0   // where the value begins that is being read
-	looked := 0  // how far the bytes were looked at
+	used := 0   // the bytes that were read
+	start := 0  // where the value begins that is being read
+	looked := 0 // how far the bytes were looked at
 	begun := false
 	depth := 0
 	inString, escaped := false, false

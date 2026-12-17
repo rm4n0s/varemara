@@ -442,7 +442,6 @@ func TestDepth(t *testing.T) {
 	}
 }
 
-
 // The tags with their routes: each failure of the package, from the function
 // that a program calls to the one that makes it, with what it carries.
 
@@ -854,7 +853,7 @@ type lkEmbedValue struct {
 }
 
 type lkNamed struct {
-	XMLName Name `xml:"only"`
+	XMLName Name   `xml:"only"`
 	Text    string `xml:",chardata"`
 }
 

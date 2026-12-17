@@ -623,9 +623,9 @@ func TestH2HostileClients(t *testing.T) {
 		return false
 	}
 	for _, tt := range []struct {
-		name    string
-		parts   []string
-		goAway  bool // the server says why before it closes
+		name   string
+		parts  []string
+		goAway bool // the server says why before it closes
 	}{
 		{"not the preface", []string{"GET / HTTP/1.1\r\nHost: x\r\n\r\n"}, false},
 		{"a short preface and then nothing", []string{"PRI * HTTP/2.0\r\n\r\nSM"}, false},
@@ -700,7 +700,7 @@ func TestH2ServerPush(t *testing.T) {
 	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
 	_, _ = io.WriteString(conn, h2Preface)
 	_, _ = io.WriteString(conn, frame(4, 0, 0, "\x00\x02\x00\x00\x00\x01")) // ENABLE_PUSH 1
-	_, _ = io.WriteString(conn, frame(1, 5, 1, "\x82\x87\x84\x41\x01x")) // GET https x /
+	_, _ = io.WriteString(conn, frame(1, 5, 1, "\x82\x87\x84\x41\x01x"))    // GET https x /
 	promised, mainBody, pushedBody := false, "", ""
 	ended := 0
 	for ended < 2 {

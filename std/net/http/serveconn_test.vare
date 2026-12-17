@@ -216,7 +216,7 @@ func TestServerUnreadRequestBodyLarge(t *testing.T) {
 // shortDelay makes the server wait less before it closes a connection whose client
 // may still send.
 func shortDelay(t *testing.T) { rstAvoidanceDelay = time.Millisecond }
-func longDelay()               { rstAvoidanceDelay = 500 * time.Millisecond }
+func longDelay()              { rstAvoidanceDelay = 500 * time.Millisecond }
 
 func TestHandlerBodyClose(t *testing.T) {
 	shortDelay(t)
@@ -1932,10 +1932,12 @@ func TestServerValidatesMethod(t *testing.T) {
 // Listener for TestServerListenNotComparableListener.
 type notComparable struct{ ints []int }
 
-func (notComparable) Accept(a mem.Allocator = context.allocator) net.Conn cant Failed { fail Failed("no") }
-func (notComparable) Addr() net.Addr                                                  { return nil }
-func (notComparable) Free()                                                           {}
-func (notComparable) Close() cant                                                     {}
+func (notComparable) Accept(a mem.Allocator = context.allocator) net.Conn cant Failed {
+	fail Failed("no")
+}
+func (notComparable) Addr() net.Addr { return nil }
+func (notComparable) Free()          {}
+func (notComparable) Close() cant    {}
 
 // Issue 24812: don't crash on non-comparable Listener
 func TestServerListenNotComparableListener(t *testing.T) {
@@ -1951,9 +1953,11 @@ type countCloseListener struct {
 	closes int32 // atomic
 }
 
-func (p *countCloseListener) Accept(a mem.Allocator = context.allocator) net.Conn cant { return try p.l.Accept(a) }
-func (p *countCloseListener) Addr() net.Addr                                           { return p.l.Addr() }
-func (p *countCloseListener) Free()                                                    { p.l.Free() }
+func (p *countCloseListener) Accept(a mem.Allocator = context.allocator) net.Conn cant {
+	return try p.l.Accept(a)
+}
+func (p *countCloseListener) Addr() net.Addr { return p.l.Addr() }
+func (p *countCloseListener) Free()          { p.l.Free() }
 func (p *countCloseListener) Close() cant {
 	if n := atomic.AddInt32(&p.closes, 1); n == 1 && p.l != nil {
 		try p.l.Close()
@@ -2481,7 +2485,9 @@ func TestError(t *testing.T) {
 }
 
 // Issue 75933.
-func TestServerExpect100ContinueUnreadBody(t *testing.T) { run(t, testServerExpect100ContinueUnreadBody) }
+func TestServerExpect100ContinueUnreadBody(t *testing.T) {
+	run(t, testServerExpect100ContinueUnreadBody)
+}
 
 func testServerExpect100ContinueUnreadBody(t *testing.T, mode testMode) {
 	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
@@ -2509,7 +2515,7 @@ func testServerExpect100ContinueUnreadBody(t *testing.T, mode testMode) {
 
 func TestInvalidChunkedBodies(t *testing.T) {
 	for _, b := range []string{
-		"1\na\r\n0\r\n\r\n",   // bare LF in chunk size
+		"1\na\r\n0\r\n\r\n", // bare LF in chunk size
 		"1\r\na\r\n0\r\n\n", // bare LF at body end
 	} {
 		c := testConn{in: strings.Concat(context.temp, "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n", b)}
@@ -3096,7 +3102,9 @@ func TestRefusedRequestBodyIsNotRead(t *testing.T) {
 
 // The write deadline of a request does not stay for the next one on its
 // connection.
-func TestWriteDeadlineExtendedOnNewRequest(t *testing.T) { run(t, testWriteDeadlineExtendedOnNewRequest) }
+func TestWriteDeadlineExtendedOnNewRequest(t *testing.T) {
+	run(t, testWriteDeadlineExtendedOnNewRequest)
+}
 
 func testWriteDeadlineExtendedOnNewRequest(t *testing.T, mode testMode) {
 	cs := prepareServerMode(t, mode, HandlerFunc(nothing))
@@ -3197,7 +3205,7 @@ func (c *blockingRemoteAddrConn) Free() {
 	free(c, c.alloc)
 }
 
-func (c *blockingRemoteAddrConn) LocalAddr() net.Addr                 { return c.c.LocalAddr() }
+func (c *blockingRemoteAddrConn) LocalAddr() net.Addr               { return c.c.LocalAddr() }
 func (c *blockingRemoteAddrConn) SetDeadline(t time.Time) cant      { try c.c.SetDeadline(t) }
 func (c *blockingRemoteAddrConn) SetReadDeadline(t time.Time) cant  { try c.c.SetReadDeadline(t) }
 func (c *blockingRemoteAddrConn) SetWriteDeadline(t time.Time) cant { try c.c.SetWriteDeadline(t) }

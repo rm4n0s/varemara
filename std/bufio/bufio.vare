@@ -173,7 +173,6 @@ func (b *Reader) fill() {
 	b.end = readNoProgress
 }
 
-
 // readErr takes what the last read found in place of bytes out of the
 // Reader, and for readError the error with it, which the caller passes on.
 func (b *Reader) readErr() (readEnd, error) {
@@ -264,9 +263,9 @@ func (b *Reader) Discard(n int) (discarded int) cant NegativeCount, EOF, NoProgr
 		if b.end != readOK {
 			switch end, err := b.readErr(); end {
 			case readEOF:
-				fail EOF("EOF", discarded: n-remain)
+				fail EOF("EOF", discarded: n - remain)
 			case readNoProgress:
-				fail NoProgress("multiple Read calls return no data or error", discarded: n-remain)
+				fail NoProgress("multiple Read calls return no data or error", discarded: n - remain)
 			case readError:
 				fail err
 			}
@@ -723,8 +722,8 @@ func (b *Reader) writeBuf(w io.Writer) int64 cant {
 // is the tag ShortWrite of the method that was called ([io.ErrShortWrite]
 // in Go).
 type Writer struct {
-	end   writeEnd      // why the Writer accepts no more data
-	err   error         // for writeError: the error of wr, which the Writer holds
+	end   writeEnd // why the Writer accepts no more data
+	err   error    // for writeError: the error of wr, which the Writer holds
 	buf   []byte
 	n     int
 	wr    io.Writer

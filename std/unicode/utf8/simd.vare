@@ -401,7 +401,7 @@ func runeCount32(s []byte, i int) int {
 			if bad.Ne(zero).Any() {
 				return countRest(s, i, conts+int((sums.WidenLo()+sums.WidenHi()).Sum()))
 			}
-			sums += (v0 - low).Lt(width).Select(one, zero) + (v1 - low).Lt(width).Select(one, zero)
+			sums += (v0-low).Lt(width).Select(one, zero) + (v1-low).Lt(width).Select(one, zero)
 			i += 64
 		}
 		conts += int((sums.WidenLo() + sums.WidenHi()).Sum())

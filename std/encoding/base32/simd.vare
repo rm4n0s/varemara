@@ -28,8 +28,8 @@ var hasSSSE3 = cpu.Has(cpu.SSSE3)
 // The lengths from which the vectors are taken.
 const (
 	encodeFrom = 128 // bytes
-	decodeFrom = 64 // characters
-	linesFrom  = 64 // characters, for the new lines
+	decodeFrom = 64  // characters
+	linesFrom  = 64  // characters, for the new lines
 )
 
 // --- encoding ---
@@ -109,10 +109,10 @@ func (enc *Encoding) decodeVector(dst, src []byte) (used, done int) {
 		}
 		v := in1.Select(a, b+n1).AsU16x8()
 		// Two numbers of 5 bits, four, eight.
-		two := ((v & lowByte) << 5 | v >> 8).AsU32x4()
-		four := ((two & lowWord) << 10 | two >> 16).AsU64x2()
-		eight := (four & lowHalf) << 20 | four >> 32
-		eight.AsU8x16().Lookup(order).StorePart(dst[j:j+10])
+		two := ((v&lowByte)<<5 | v>>8).AsU32x4()
+		four := ((two&lowWord)<<10 | two>>16).AsU64x2()
+		eight := (four&lowHalf)<<20 | four>>32
+		eight.AsU8x16().Lookup(order).StorePart(dst[j : j+10])
 	}
 	return i, j
 }

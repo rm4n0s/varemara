@@ -19,9 +19,9 @@ import (
 type closing uint8
 
 const (
-	notClosed closing = iota
-	closedEOF         // closed with io.EOF
-	closedWith        // closed with an error
+	notClosed  closing = iota
+	closedEOF          // closed with io.EOF
+	closedWith         // closed with an error
 )
 
 // pipeClose is what CloseWithError or BreakWithError stored.
@@ -40,13 +40,13 @@ type pipeClose struct {
 // context.allocator, or from alloc when that is set.
 type pipe struct {
 	mu       sync.Mutex
-	c        sync.Cond           // c.L lazily initialized to &p.mu
-	b        pipeBuffer          // nil when done reading
-	unread   int                 // bytes unread when done
-	err      pipeClose           // read error once empty. not notClosed means closed.
-	breakErr pipeClose           // immediate read error (caller doesn't see rest of b)
+	c        sync.Cond            // c.L lazily initialized to &p.mu
+	b        pipeBuffer           // nil when done reading
+	unread   int                  // bytes unread when done
+	err      pipeClose            // read error once empty. not notClosed means closed.
+	breakErr pipeClose            // immediate read error (caller doesn't see rest of b)
 	donec    *sync.Chan[struct{}] // closed on error
-	readFn   func()              // optional code to run in Read before error
+	readFn   func()               // optional code to run in Read before error
 
 	alloc mem.Allocator // nil for context.allocator
 }

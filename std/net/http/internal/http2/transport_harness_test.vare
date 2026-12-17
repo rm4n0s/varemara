@@ -39,14 +39,14 @@ type testTransportConfig struct {
 	h2                     Config
 }
 
-func (c *testTransportConfig) MaxHeaderListSize() int64          { return c.maxHeaderListSize }
-func (c *testTransportConfig) MaxResponseHeaderBytes() int64     { return c.maxResponseHeaderBytes }
-func (c *testTransportConfig) DisableCompression() bool          { return c.disableCompression }
-func (c *testTransportConfig) DisableKeepAlives() bool           { return c.disableKeepAlives }
+func (c *testTransportConfig) MaxHeaderListSize() int64             { return c.maxHeaderListSize }
+func (c *testTransportConfig) MaxResponseHeaderBytes() int64        { return c.maxResponseHeaderBytes }
+func (c *testTransportConfig) DisableCompression() bool             { return c.disableCompression }
+func (c *testTransportConfig) DisableKeepAlives() bool              { return c.disableKeepAlives }
 func (c *testTransportConfig) ExpectContinueTimeout() time.Duration { return c.expectContinueTimeout }
 func (c *testTransportConfig) ResponseHeaderTimeout() time.Duration { return c.responseHeaderTimeout }
-func (c *testTransportConfig) IdleConnTimeout() time.Duration    { return c.idleConnTimeout }
-func (c *testTransportConfig) HTTP2Config() Config               { return c.h2 }
+func (c *testTransportConfig) IdleConnTimeout() time.Duration       { return c.idleConnTimeout }
+func (c *testTransportConfig) HTTP2Config() Config                  { return c.h2 }
 
 // testNoBody is the NoBody of the package for the tests: net/http sets the variable.
 type testNoBody struct{}

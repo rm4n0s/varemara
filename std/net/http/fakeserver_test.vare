@@ -25,7 +25,7 @@ type fake struct {
 	answer func(x *exchange) bool
 	main   *thread.Thread
 	mu     sync.Mutex
-	conns  int32         // how many there were
+	conns  int32             // how many there were
 	open   [dynamic]net.Conn // to break them off at the end
 
 	tls       *tls.Config // for an exchange that asks for TLS
@@ -96,15 +96,15 @@ func (f *fake) serve() {
 // A lentConn is a connection that stays the fake's when TLS is put around it.
 type lentConn struct{ c net.Conn }
 
-func (l *lentConn) Read(p []byte) int cant               { return try l.c.Read(p) }
-func (l *lentConn) Write(p []byte) int cant              { return try l.c.Write(p) }
-func (l *lentConn) Close() cant                          { try l.c.Close() }
-func (l *lentConn) Free()                                {}
-func (l *lentConn) LocalAddr() net.Addr                  { return l.c.LocalAddr() }
-func (l *lentConn) RemoteAddr() net.Addr                 { return l.c.RemoteAddr() }
-func (l *lentConn) SetDeadline(t time.Time) cant         { try l.c.SetDeadline(t) }
-func (l *lentConn) SetReadDeadline(t time.Time) cant     { try l.c.SetReadDeadline(t) }
-func (l *lentConn) SetWriteDeadline(t time.Time) cant    { try l.c.SetWriteDeadline(t) }
+func (l *lentConn) Read(p []byte) int cant            { return try l.c.Read(p) }
+func (l *lentConn) Write(p []byte) int cant           { return try l.c.Write(p) }
+func (l *lentConn) Close() cant                       { try l.c.Close() }
+func (l *lentConn) Free()                             {}
+func (l *lentConn) LocalAddr() net.Addr               { return l.c.LocalAddr() }
+func (l *lentConn) RemoteAddr() net.Addr              { return l.c.RemoteAddr() }
+func (l *lentConn) SetDeadline(t time.Time) cant      { try l.c.SetDeadline(t) }
+func (l *lentConn) SetReadDeadline(t time.Time) cant  { try l.c.SetReadDeadline(t) }
+func (l *lentConn) SetWriteDeadline(t time.Time) cant { try l.c.SetWriteDeadline(t) }
 
 func (f *fake) talk(conn net.Conn, number int) {
 	lent := lentConn{conn}

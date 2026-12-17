@@ -240,4 +240,3 @@ func equalFoldSIMD(s, t string) bool {
 	i := bytealg.IndexNotFold(s[:n], t[:n])
 	return equalFoldGeneric(s[i:], t[i:])
 }
-

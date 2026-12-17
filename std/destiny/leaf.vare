@@ -16,7 +16,7 @@ type Leaf struct {
 	// the last step of its route, which is that function unless branch
 	// gave the step another name.
 	TagFunc string
-	Tick    int    // how many times Tree.Tick had been called when the leaf grew
+	Tick    int // how many times Tree.Tick had been called when the leaf grew
 
 	rec  unsafe.Pointer // the metadata, in a record of the runtime; nil for a leaf without
 	line *line          // the leaves with this tag at this path

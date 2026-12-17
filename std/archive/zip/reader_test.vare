@@ -29,7 +29,7 @@ type ZipTest struct {
 	Source   func() []byte // if non-nil, used instead of testdata/<Name> file, in temporary memory
 	Comment  string
 	File     []ZipTestFile
-	Obscured bool // needed for Apple notarization (golang.org/issue/34986)
+	Obscured bool   // needed for Apple notarization (golang.org/issue/34986)
 	Error    string // the name of the tag that Opening this file should fail with
 }
 

@@ -115,7 +115,6 @@ func jsEscapeStringGeneric(s string, a mem.Allocator = context.allocator) string
 	return b.String()
 }
 
-
 // bytesOf returns the bytes of s without a copy; nobody writes to them.
 func bytesOf(s string) []byte {
 	type slice struct {

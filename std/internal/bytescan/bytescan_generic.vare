@@ -306,7 +306,6 @@ func TemplateJSRunGeneric(s []byte) int {
 	return len(s)
 }
 
-
 // HTMLNonSpaceRunGeneric is HTMLNonSpaceRun as a loop, one byte at a time.
 func HTMLNonSpaceRunGeneric(s []byte) int {
 	for i, c := range s {

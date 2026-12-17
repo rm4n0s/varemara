@@ -188,8 +188,8 @@ func values() {
 
 	defer say("an argument", x)
 	defer say("a call as an argument", twice(x))
-	defer c.Add(x)         // the address of c
-	defer c.Show("value")  // a copy of c
+	defer c.Add(x)          // the address of c
+	defer c.Show("value")   // a copy of c
 	defer p.Show("pointer") // a copy of what p points to now
 	defer s.Show("interface")
 	defer f("a function value", x)

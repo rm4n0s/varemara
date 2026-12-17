@@ -264,8 +264,8 @@ func TestOIDEqualASN1OID(t *testing.T) {
 		{oid: oidOf(1, 33, math.MaxInt32), oid2: asn1.ObjectIdentifier{1, 33}, eq: false},
 		{oid: oidOf(1, 33, math.MaxInt32), oid2: asn1.ObjectIdentifier{1, 33, math.MaxInt32}, eq: true},
 		{
-			oid:  oidOf(1, 33, math.MaxInt32 + 1),
-			oid2: asn1.ObjectIdentifier{1, 33 , math.MaxInt32 + 1},
+			oid:  oidOf(1, 33, math.MaxInt32+1),
+			oid2: asn1.ObjectIdentifier{1, 33, math.MaxInt32 + 1},
 			eq:   false,
 		},
 

@@ -1,0 +1,436 @@
+package main
+
+import (
+	"destiny"
+	"mem"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"tools/internal/record"
+)
+
+// The tests of "varemara fmt": the flags, the exit codes and what is written, with
+// small files in a temporary directory, and the recording of a run.
+
+const messy = "package p\nimport (\n\t\"os\"\n\t\"fmt\"\n)\nfunc  f( a int )  int{\nreturn a+1}\n"
+
+// The imports keep their order: it is the order in which the packages are
+// initialized (SPEC §6), so a formatter that sorted them would change what a
+// program does.
+const neat = "package p\n\nimport (\n\t\"os\"\n\t\"fmt\"\n)\n\nfunc f(a int) int {\n\treturn a + 1\n}\n"
+
+// tiny is a file that is formatted already, of another size than neat.
+const tiny = "package q\n"
+
+// workspace is a temporary directory, and what the test needs to use it.
+type workspace struct {
+	t   *testing.T
+	dir string
+}
+
+// newWorkspace makes a directory in memory of the context. The caller removes it
+// with remove, before the arena of the test is destroyed.
+func newWorkspace(t *testing.T) workspace {
+	dir, err := os.MkdirTemp("", "fmt-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	return workspace{t, dir}
+}
+
+func (w workspace) remove() { _ = os.RemoveAll(w.dir) }
+
+// write puts text into the file name below the directory (and makes the
+// directories) and returns the path.
+func (w workspace) write(name, text string) string {
+	path := filepath.JoinIn(context.allocator, w.dir, name)
+	if err := os.MkdirAll(filepath.Dir(path, context.allocator), 0o755); err != nil {
+		w.t.Fatal(err.Route())
+	}
+	if err := os.WriteFile(path, strings.Bytes(text, context.allocator), 0o640); err != nil {
+		w.t.Fatal(err.Route())
+	}
+	return path
+}
+
+// read returns the text of the file name.
+func (w workspace) read(name string) string {
+	data, err := os.ReadFile(filepath.JoinIn(context.allocator, w.dir, name), context.allocator)
+	if err != nil {
+		w.t.Fatal(err.Route())
+	}
+	return strings.FromBytes(data, context.allocator)
+}
+
+// cat joins strings in memory of the context.
+func cat(parts ...string) string { return strings.Concat(context.allocator, parts...) }
+
+// path returns the path of name in the directory.
+func (w workspace) path(name string) string { return filepath.JoinIn(context.allocator, w.dir, name) }
+
+// do runs the command with the arguments and returns the exit code and what it
+// wrote to the standard output and the standard error output.
+func do(args ...string) (code int, stdout, stderr string) {
+	out, errOut := strings.NewBuilder(context.allocator), strings.NewBuilder(context.allocator)
+	code = run(args, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestFlagsAndExitCodes(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	w := newWorkspace(t)
+	defer w.remove()
+	messyPath := w.write("messy.vare", messy)
+	neatPath := w.write("neat.vare", neat)
+	tests := []struct {
+		name   string
+		args   []string
+		code   int
+		stdout string
+		stderr string
+	}{
+		{"a file that is formatted, -l", []string{"-l", neatPath}, 0, "", ""},
+		{"a file that is formatted, -d", []string{"-d", neatPath}, 0, "", ""},
+		{"a file that differs, -l", []string{"-l", messyPath}, 1, cat(messyPath, "\n"), ""},
+		{"two files, -l lists the one that differs", []string{"-l", neatPath, messyPath}, 1, cat(messyPath, "\n"), ""},
+		{"-l and -d", []string{"-l", "-d", messyPath}, 1, "", ""},
+		{"-- ends the flags", []string{"-l", "--", messyPath}, 1, cat(messyPath, "\n"), ""},
+		{"no such file", []string{"-l", w.path("none.vare")}, 2, "", cat("fmt: ", w.path("none.vare"), ": ")},
+		{"a flag that is not one", []string{"-w", neatPath}, 2, "", "fmt: flag provided but not defined: -w\nusage: varemara fmt [-l] [-d] [path ...]\n"},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := do(tt.args...)
+		if code != tt.code {
+			t.Errorf("%s: exit code %d, want %d (stderr %q)", tt.name, code, tt.code, stderr)
+		}
+		if tt.stdout != "" && stdout != tt.stdout {
+			t.Errorf("%s: standard output %q, want %q", tt.name, stdout, tt.stdout)
+		}
+		if tt.stdout == "" && tt.code != 1 && stdout != "" {
+			t.Errorf("%s: standard output %q, want none", tt.name, stdout)
+		}
+		if !strings.HasPrefix(stderr, tt.stderr) || tt.stderr == "" && stderr != "" {
+			t.Errorf("%s: standard error output %q, want %q", tt.name, stderr, tt.stderr)
+		}
+	}
+	// -l and -d write nothing.
+	if w.read("messy.vare") != messy {
+		t.Errorf("-l or -d changed the file")
+	}
+}
+
+func TestDiff(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	w := newWorkspace(t)
+	defer w.remove()
+	path := w.write("messy.vare", messy)
+	code, stdout, stderr := do("-d", path)
+	if code != 1 || stderr != "" {
+		t.Fatalf("exit code %d, stderr %q", code, stderr)
+	}
+	want := strings.Concat(context.allocator, "diff ", path, ".orig ", path, "\n--- ", path, ".orig\n+++ ", path, "\n@@ -1,7 +1,10 @@\n package p\n+\n import (\n \t\"os\"\n \t\"fmt\"\n )\n-func  f( a int )  int{\n-return a+1}\n+\n+func f(a int) int {\n+\treturn a + 1\n+}\n")
+	if stdout != want {
+		t.Errorf("the difference is:\n%s\nwant:\n%s", stdout, want)
+	}
+}
+
+// TestDiffText: the unified diff of two texts, as gofmt -d writes it (the port of
+// internal/diff of Go): nothing for texts that are the same, the chunks with three
+// lines around a change, two changes far apart in two chunks, the empty file as
+// 0,0, and the mark for a text that does not end in a newline.
+func TestDiffText(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	if got := Diff("a", "x\ny\n", "b", "x\ny\n"); got != "" {
+		t.Errorf("the same texts: %q", got)
+	}
+	tests := []struct {
+		name     string
+		old, new string
+		want     string
+	}{
+		{"from an empty file", "", "x\n", "diff a b\n--- a\n+++ b\n@@ -0,0 +1,1 @@\n+x\n"},
+		{"to an empty file", "x\n", "", "diff a b\n--- a\n+++ b\n@@ -1,1 +0,0 @@\n-x\n"},
+		{"no newline at the end", "x\n", "x", "diff a b\n--- a\n+++ b\n@@ -1,1 +1,1 @@\n-x\n+x\n\\ No newline at end of file\n"},
+		{"two changes far apart", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n", "1\ntwo\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\nfourteen\n",
+			"diff a b\n--- a\n+++ b\n@@ -1,5 +1,5 @@\n 1\n-2\n+two\n 3\n 4\n 5\n@@ -11,4 +11,4 @@\n 11\n 12\n 13\n-14\n+fourteen\n"},
+	}
+	for _, tt := range tests {
+		if got := Diff("a", tt.old, "b", tt.new); got != tt.want {
+			t.Errorf("%s:\n%q\nwant:\n%q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestCannotWrite: a directory in which no file can be made leaves the file as it
+// is, with the exit code 2 and one line.
+func TestCannotWrite(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	w := newWorkspace(t)
+	defer w.remove()
+	path := w.write("sub/messy.vare", messy)
+	sub := w.path("sub")
+	if err := os.Chmod(sub, 0o500); err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.Chmod(sub, 0o700) }()
+	probe := filepath.JoinIn(context.allocator, sub, "probe")
+	if err := os.WriteFile(probe, strings.Bytes("x", context.allocator), 0o600); err == nil {
+		_ = os.Remove(probe)
+		return // the process may write there anyway (the owner of the system): nothing to see
+	}
+	code, stdout, stderr := do(path)
+	if code != 2 || stdout != "" || !strings.HasPrefix(stderr, cat("fmt: ", path, ": ")) {
+		t.Errorf("exit code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if w.read("sub/messy.vare") != messy {
+		t.Errorf("the file was changed")
+	}
+}
+
+func TestWritesTheFile(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	w := newWorkspace(t)
+	defer w.remove()
+	path := w.write("messy.vare", messy)
+	code, stdout, stderr := do(path)
+	if code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("exit code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if got := w.read("messy.vare"); got != neat {
+		t.Errorf("the file is:\n%s\nwant:\n%s", got, neat)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if info.Mode().Perm() != 0o640 {
+		t.Errorf("the mode of the file is %v, want 0640", info.Mode().Perm())
+	}
+	// No temporary file is left, and a second run has nothing to do.
+	entries, err := os.ReadDir(w.dir)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if len(entries) != 1 {
+		t.Errorf("%d files in the directory, want 1", len(entries))
+	}
+	if code, stdout, _ := do("-l", path); code != 0 || stdout != "" {
+		t.Errorf("a second run: exit code %d, stdout %q", code, stdout)
+	}
+}
+
+func TestSyntaxErrorIsNotChanged(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	w := newWorkspace(t)
+	defer w.remove()
+	const broken = "package p\nfunc  f( {\n"
+	bad := w.write("bad.vare", broken)
+	good := w.write("good.vare", messy)
+	for _, flags := range [][]string{{"", ""}, {"-l", ""}, {"-d", ""}} {
+		args := []string{flags[0], bad, good}
+		if flags[0] == "" {
+			args = args[1:]
+		}
+		code, _, stderr := do(args...)
+		if code != 2 || !strings.HasPrefix(stderr, cat(bad, ":2:")) {
+			t.Errorf("%v: exit code %d, stderr %q", flags, code, stderr)
+		}
+		if w.read("bad.vare") != broken {
+			t.Errorf("%v: the file with a mistake was changed", flags)
+		}
+	}
+	// The other file is formatted by the run without a flag.
+	if w.read("good.vare") != neat {
+		t.Errorf("the good file is not formatted")
+	}
+}
+
+func TestDirectories(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	w := newWorkspace(t)
+	defer w.remove()
+	w.write("a.vare", messy)
+	w.write("sub/b.vare", messy)
+	w.write("sub/deeper/c.vare", messy)
+	w.write(".hidden/d.vare", messy)
+	w.write(".e.vare", messy)
+	w.write("notes.txt", messy)
+	tests := []struct {
+		name string
+		path string
+		want []string
+	}{
+		{"a directory has its own files only", w.dir, []string{"a.vare"}},
+		{"a directory and ... has every file below", cat(w.dir, "/..."), []string{"a.vare", "sub/b.vare", "sub/deeper/c.vare"}},
+		{"a directory of the tree", w.path("sub"), []string{"sub/b.vare"}},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := do("-l", tt.path)
+		var want strings.Builder
+		for _, name := range tt.want {
+			want.WriteString(w.path(name))
+			want.WriteString("\n")
+		}
+		if code != 1 || stdout != want.String() || stderr != "" {
+			t.Errorf("%s: exit code %d, stdout %q, stderr %q; want the files %q", tt.name, code, stdout, stderr, tt.want)
+		}
+	}
+	// What was left out is not touched.
+	if w.read(".hidden/d.vare") != messy || w.read(".e.vare") != messy || w.read("notes.txt") != messy {
+		t.Errorf("a file that is not a .vare file or starts with a dot was changed")
+	}
+	// Without a path the command takes the current directory.
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.Chdir(here) }()
+	if err := os.Chdir(w.dir); err != nil {
+		t.Fatal(err.Route())
+	}
+	code, stdout, _ := do("-l")
+	if code != 1 || stdout != "a.vare\n" {
+		t.Errorf("without a path: exit code %d, stdout %q", code, stdout)
+	}
+	code, stdout, _ = do("-l", "...")
+	if code != 1 || stdout != "a.vare\nsub/b.vare\nsub/deeper/c.vare\n" {
+		t.Errorf("with ...: exit code %d, stdout %q", code, stdout)
+	}
+}
+
+// TestRecording: a run that formats one file of two leaves a recording that
+// destiny reads, with Formatted and Unchanged by their routes, no content of a
+// file (the leaves of the library have the names of the files, as the program gave
+// them: SPEC §17.5, "Values"), and none of the writing of the recording itself.
+func TestRecording(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	w := newWorkspace(t)
+	defer w.remove()
+	w.write("messy.vare", messy)
+	w.write("tiny.vare", tiny)
+	name := w.path("run.destiny")
+	if err := os.Setenv(record.Env, name); err != nil {
+		t.Fatal(err.Route())
+	}
+	defer os.Unsetenv(record.Env)
+	rec := record.Start()
+	context.fate = rec.Tree
+	code, _, _ := do(w.path("messy.vare"), w.path("tiny.vare"))
+	context.fate = nil
+	rec.End()
+	if code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = f.Close() }()
+	tree, err := destiny.Load(&f)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer tree.Free()
+	if !tree.HasRoute(report.Formatted) || !tree.HasRoute(report.Unchanged) {
+		t.Errorf("the routes of the recording are:\n%s", tree.String())
+	}
+	text := tree.String()
+	// Each leaf has the size of the text, which is not the same for the two files.
+	formatted := cat("[Formatted] bytes=", strconv.Itoa(len(neat), context.allocator), "\n")
+	unchanged := cat("[Unchanged] bytes=", strconv.Itoa(len(tiny), context.allocator), "\n")
+	if !strings.Contains(text, formatted) || !strings.Contains(text, unchanged) {
+		t.Errorf("the recording has no %q and %q:\n%s", formatted, unchanged, text)
+	}
+	for _, secret := range []string{"package p", "return a", "\"os\""} {
+		if strings.Contains(text, secret) {
+			t.Errorf("the recording has %q:\n%s", secret, text)
+		}
+	}
+	if strings.Contains(text, "run.destiny") {
+		t.Errorf("the recording has the writing of the recording:\n%s", text)
+	}
+}
+
+// TestOutOfMemory is the test of the failing allocator (SPEC §27.6). It does
+// nothing, but for a Go test (internal/e2e.TestFmtOutOfMemory) that starts the
+// tests of this package once for each request that the command makes, with the
+// number of the one that is refused in the variable FMT_OOM: out of memory is a
+// panic in the library (SPEC §11), so one run can refuse only one request, and the
+// test expects the panic "out of memory" every time. With FMT_OOM=count the test
+// says how many requests the run makes ("FMT_OOM_COUNT=n"), and a number past the
+// last request is a run that works and has no leak: the test framework checks
+// that, with the allocator of the test under the Failing.
+func TestOutOfMemory(t *testing.T) {
+	value := os.Getenv("FMT_OOM")
+	if value == "" {
+		return // run by internal/e2e.TestFmtOutOfMemory, which sets FMT_OOM
+	}
+	base := context.allocator // the allocator of the test, which reports what is left
+	setup := mem.NewArena(256 * mem.KB)
+	defer setup.Destroy()
+	context.allocator = setup.Allocator() // the files of the test are not what is measured
+	dirChunk, fileChunk = 64, 64
+	defer func() { dirChunk, fileChunk = 16*mem.KB, 256*mem.KB }()
+	w := newWorkspace(t)
+	defer w.remove()
+	w.write("messy.vare", messy)
+	w.write("neat.vare", neat)
+	w.write("sub/other.vare", messy)
+	w.write("bad.vare", "package p\nfunc ( {\n")
+	after := -1
+	if value != "count" {
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			t.Fatalf("FMT_OOM is no number: %q", value)
+		}
+		after = n
+	}
+	// The command runs in the directory and takes the paths "...": the number of its
+	// requests must not depend on the length of the name that MkdirTemp made.
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.Chdir(here) }()
+	if err := os.Chdir(w.dir); err != nil {
+		t.Fatal(err.Route())
+	}
+	failing := mem.NewFailing(after, base)
+	out, errOut := strings.NewBuilder(base), strings.NewBuilder(base)
+	defer out.Free()
+	defer errOut.Free()
+	context.allocator = failing.Allocator()
+	// A run that lists, shows and writes, with a file that has a mistake.
+	codes := [3]int{
+		run([]string{"-l", "..."}, &out, &errOut),
+		run([]string{"-d", "..."}, &out, &errOut),
+		run([]string{"..."}, &out, &errOut),
+	}
+	context.allocator = setup.Allocator()
+	if value == "count" {
+		t.Logf("FMT_OOM_COUNT=%d", failing.Allocations())
+	} else {
+		t.Logf("FMT_OOM_DONE: no request was refused")
+	}
+	if codes != [3]int{2, 2, 2} {
+		t.Errorf("exit codes %v, want 2 for each (a file has a mistake)", codes)
+	}
+}

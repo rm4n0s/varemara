@@ -82,7 +82,7 @@ func xorWords4(dst, src []byte, a, b, c, d simd.U32x4) {
 	low := simd.SplatU64x2(0x00000000FFFFFFFF)
 	high := simd.SplatU64x2(0xFFFFFFFF00000000)
 	x, y := a.AsU64x2(), b.AsU64x2()
-	ab0 := ((x & low) | y<<32).AsU32x4() // a0 b0 a2 b2
+	ab0 := ((x & low) | y<<32).AsU32x4()  // a0 b0 a2 b2
 	ab1 := (x>>32 | (y & high)).AsU32x4() // a1 b1 a3 b3
 	x, y = c.AsU64x2(), d.AsU64x2()
 	cd0 := ((x & low) | y<<32).AsU32x4()

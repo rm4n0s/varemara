@@ -227,4 +227,3 @@ func equalFoldSIMD(s, t []byte) bool {
 	i := bytealg.IndexNotFold(view(s[:n]), view(t[:n]))
 	return equalFoldGeneric(s[i:], t[i:])
 }
-

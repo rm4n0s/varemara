@@ -82,7 +82,7 @@ func through(m map[string]int) {
 	}
 	r := fresh()
 	defer free(r)
-	println("through:", len(m), m["x"] + m["y"] + m["z"], len(r), r["q"])
+	println("through:", len(m), m["x"]+m["y"]+m["z"], len(r), r["q"])
 }
 
 // replace puts a new map in the variable and returns a number.

@@ -29,7 +29,7 @@ func plain16(s []uint16) int {
 		}
 	}
 	// The last 8 words: some were looked at, which changes nothing.
-	if i < len(s) && (simd.LoadU16x8(s[len(s)-8:])-first).Lt(surrogates).Any() {
+	if i < len(s) && (simd.LoadU16x8(s[len(s)-8:]) - first).Lt(surrogates).Any() {
 		return i
 	}
 	return len(s)
@@ -58,7 +58,7 @@ func plain32(s []uint16) int {
 			return i
 		}
 	}
-	if i < len(s) && (simd.LoadU16x16(s[len(s)-16:])-first).Lt(surrogates).Any() {
+	if i < len(s) && (simd.LoadU16x16(s[len(s)-16:]) - first).Lt(surrogates).Any() {
 		return i
 	}
 	return len(s)

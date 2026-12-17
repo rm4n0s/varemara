@@ -468,4 +468,3 @@ func shouldRetryDial(call *dialCall, req *ClientRequest) bool {
 	// and the token associated with the call was canceled or expired.
 	return call.tok.Done()
 }
-

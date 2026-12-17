@@ -142,7 +142,7 @@ func TestLatin1RoundTrip(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		var buf bytes.Buffer
-	defer buf.Free()
+		defer buf.Free()
 
 		w := NewWriter(&buf)
 		w.Name = tc.name

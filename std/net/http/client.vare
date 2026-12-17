@@ -530,8 +530,8 @@ type headersCopier struct {
 	alloc mem.Allocator
 	// The header of ireq as it was before anything was sent: the one of ireq, or
 	// a copy of it when the client adds to that one.
-	header Header
-	cloned bool
+	header  Header
+	cloned  bool
 	cookies []*Cookie // of ireq, when there is a Jar; nil for one that was replaced
 	// The header Cookie, when a response has replaced one of them.
 	cookie  string

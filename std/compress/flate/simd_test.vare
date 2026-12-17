@@ -581,7 +581,7 @@ func shiftsGeneric(p []tableEntryPrev, which int) {
 	}
 }
 
-func BenchmarkShiftPrev(b *testing.B)         { benchShift(b, shifts, 0) }
-func BenchmarkShiftPrevGeneric(b *testing.B)  { benchShift(b, shiftsGeneric, 0) }
-func BenchmarkShiftPair(b *testing.B)         { benchShift(b, shifts, 1) }
-func BenchmarkShiftPairGeneric(b *testing.B)  { benchShift(b, shiftsGeneric, 1) }
+func BenchmarkShiftPrev(b *testing.B)        { benchShift(b, shifts, 0) }
+func BenchmarkShiftPrevGeneric(b *testing.B) { benchShift(b, shiftsGeneric, 0) }
+func BenchmarkShiftPair(b *testing.B)        { benchShift(b, shifts, 1) }
+func BenchmarkShiftPairGeneric(b *testing.B) { benchShift(b, shiftsGeneric, 1) }

@@ -23,8 +23,8 @@ type query struct {
 	name            string // with a dot at its end
 	q               dnsmessage.Question
 	h               dnsmessage.Header
-	size            int  // of UDP packets that the asker takes, 0 for none said
-	count           int  // how many came before
+	size            int // of UDP packets that the asker takes, 0 for none said
+	count           int // how many came before
 }
 
 // reply begins the message that answers the query: h may have more than the ID.
@@ -197,11 +197,11 @@ func (c *fakeConn) Free() {
 	free(c, c.alloc)
 }
 
-func (c *fakeConn) LocalAddr() Addr                     { return nil }
-func (c *fakeConn) RemoteAddr() Addr                    { return nil }
-func (c *fakeConn) SetDeadline(t time.Time) cant        { c.deadline = t }
-func (c *fakeConn) SetReadDeadline(t time.Time) cant    {}
-func (c *fakeConn) SetWriteDeadline(t time.Time) cant   {}
+func (c *fakeConn) LocalAddr() Addr                   { return nil }
+func (c *fakeConn) RemoteAddr() Addr                  { return nil }
+func (c *fakeConn) SetDeadline(t time.Time) cant      { c.deadline = t }
+func (c *fakeConn) SetReadDeadline(t time.Time) cant  {}
+func (c *fakeConn) SetWriteDeadline(t time.Time) cant {}
 
 // fakePacketConn is a connection with datagrams.
 type fakePacketConn struct{ c *fakeConn }

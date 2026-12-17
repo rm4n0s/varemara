@@ -181,7 +181,7 @@ func TestRootConsistencyMkdir(t *testing.T) {
 				return outcome(err)
 			}
 			err := Mkdir(path, 0o777)
-				return outcome(err)
+			return outcome(err)
 		})
 	}
 }
@@ -194,7 +194,7 @@ func TestRootConsistencyMkdirAll(t *testing.T) {
 				return outcome(err)
 			}
 			err := MkdirAll(path, 0o777)
-				return outcome(err)
+			return outcome(err)
 		})
 	}
 }
@@ -207,7 +207,7 @@ func TestRootConsistencyRemove(t *testing.T) {
 				return outcome(err)
 			}
 			err := Remove(path)
-				return outcome(err)
+			return outcome(err)
 		})
 	}
 }
@@ -225,7 +225,7 @@ func TestRootConsistencyRemoveAll(t *testing.T) {
 				return outcome(err)
 			}
 			err := RemoveAll(path)
-				return outcome(err)
+			return outcome(err)
 		})
 	}
 }

@@ -341,7 +341,6 @@ func TestStringEndSIMD(t *testing.T) {
 	simdtest.Pair(t, func(s []byte) uint64 { strung(s); return atPlaces(s, stringEnd) }, func(s []byte) uint64 { strung(s); return atPlaces(s, stringEndGeneric) })
 }
 
-
 // unquotedAs puts data between two quotes and returns a hash of what f says
 // the string is.
 func unquotedAs(data []byte, f func(d *decodeState, s []byte) ([]byte, bool)) uint64 {

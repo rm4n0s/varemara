@@ -1,0 +1,156 @@
+package record
+
+import (
+	"destiny"
+	"io"
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The tests of the recording of a tool: the zero Recording, the file that End
+// writes and that destiny.Load reads, and a file that cannot be written.
+
+// fakeTool stands for a tool: it grows two outcomes, as tools/fmt does.
+func fakeTool() grows Formatted, Unchanged {
+	grow Formatted(bytes: 12)
+	grow Unchanged(bytes: 7)
+}
+
+// dir returns a directory for the files of a test, in memory of the temporary
+// allocator.
+func dir(t *testing.T) string {
+	d, err := os.MkdirTemp("", "record-", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	return d
+}
+
+// setenv sets a variable of the environment for the rest of the test.
+func setenv(t *testing.T, key, value string) {
+	if err := os.Setenv(key, value); err != nil {
+		t.Fatal(err.Route())
+	}
+}
+
+// capture runs f with the standard error output of the process (os.Stderr) set to a
+// pipe, and returns what f wrote to it.
+// The pipe and the reading are no part of a recording that f is writing: the tree
+// of context.fate is put aside for them.
+func capture(t *testing.T, f func()) string {
+	fate := context.fate
+	context.fate = nil
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	saved := os.Stderr
+	os.Stderr = &w
+	context.fate = fate
+	f()
+	os.Stderr = saved
+	context.fate = nil
+	defer func() { context.fate = fate }()
+	_ = w.Close()
+	data, err := io.ReadAll(&r, context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	_ = r.Close()
+	return strings.FromBytes(data)
+}
+
+// TestStartWithoutTheVariable: with the variable not set, or set to nothing, Start
+// gives the zero Recording, and End does nothing: no file is written and
+// context.fate stays nil.
+func TestStartWithoutTheVariable(t *testing.T) {
+	for _, value := range []string{"", "unset"} {
+		if value == "" {
+			setenv(t, Env, "")
+		} else {
+			os.Unsetenv(Env)
+		}
+		rec := Start()
+		if rec.Tree != nil || rec.Name != "" {
+			t.Errorf("%q: the recording is %v %q, want the zero one", value, rec.Tree, rec.Name)
+		}
+		context.fate = rec.Tree
+		fakeTool()
+		context.fate = nil
+		if said := capture(t, func() { rec.End() }); said != "" {
+			t.Errorf("%q: End of the zero recording wrote %q to the standard error output", value, said)
+		}
+	}
+	if context.fate != nil {
+		t.Errorf("context.fate is not nil")
+	}
+}
+
+// TestRecordingIsWritten: with the variable set, a run that grows leaves leaves a
+// file that destiny.Load reads, with the leaves by their routes and none of the
+// writing of the recording itself; an old file of that name is replaced.
+func TestRecordingIsWritten(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	name := filepath.Join(dir(t), "run.destiny")
+	if err := os.WriteFile(name, strings.Bytes("old content that is not a recording", context.temp), 0o600); err != nil {
+		t.Fatal(err.Route())
+	}
+	setenv(t, Env, name)
+	defer os.Unsetenv(Env)
+	rec := Start()
+	if rec.Tree == nil || rec.Name != name {
+		t.Fatalf("Start gave %v %q", rec.Tree, rec.Name)
+	}
+	context.fate = rec.Tree
+	fakeTool()
+	// End is called with the tree still in context.fate: its own work is not recorded.
+	if said := capture(t, func() { rec.End() }); said != "" {
+		t.Errorf("End wrote %q to the standard error output", said)
+	}
+	if rec.Tree != nil {
+		t.Errorf("End left the tree")
+	}
+	context.fate = nil // End has no effect on the context of its caller: the tree is gone
+	f, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = f.Close() }()
+	tree, err := destiny.Load(&f)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer tree.Free()
+	if !tree.HasRoute(fakeTool.Formatted) || !tree.HasRoute(fakeTool.Unchanged) {
+		t.Errorf("the routes of the recording are:\n%s", tree.String())
+	}
+	if tree.Len() != 2 {
+		t.Errorf("%d leaves, want 2 (the writing of the recording is not recorded):\n%s", tree.Len(), tree.String())
+	}
+}
+
+// TestRecordingThatCannotBeWritten: a name in a directory that is not there is one
+// line on the standard error output and no more; the tree is freed.
+func TestRecordingThatCannotBeWritten(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	var rec Recording
+	rec.Tree = destiny.NewTree()
+	rec.Name = filepath.Join(dir(t), "no", "such", "dir", "run.destiny")
+	if rec.write() {
+		t.Errorf("write succeeded for %s", rec.Name)
+	}
+	said := capture(t, func() { rec.End() })
+	if want := strings.Concat(context.temp, "record: cannot write ", rec.Name, "\n"); said != want {
+		t.Errorf("End wrote %q to the standard error output, want %q", said, want)
+	}
+	if rec.Tree != nil {
+		t.Errorf("End left the tree")
+	}
+}

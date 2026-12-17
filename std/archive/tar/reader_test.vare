@@ -547,8 +547,8 @@ func TestReader(t *testing.T) {
 		file: "testdata/pax-nul-path.tar",
 		err:  Reader.Next.Header,
 	}, {
-		file:     "testdata/neg-size.tar.base64",
-		err:      Reader.Next.Header,
+		file: "testdata/neg-size.tar.base64",
+		err:  Reader.Next.Header,
 	}, {
 		file: "testdata/issue10968.tar",
 		err:  Reader.Next.Header,
@@ -1379,7 +1379,7 @@ func TestReadGNUSparsePAXHeaders(t *testing.T) {
 	}, {
 		inputData: padInput(hundredText(hundred[:])),
 		inputHdrs: map[string]string{paxGNUSparseMajor: "1", paxGNUSparseMinor: "0"},
-		wantMap: hundred[:],
+		wantMap:   hundred[:],
 	}}
 	context.allocator = heap
 

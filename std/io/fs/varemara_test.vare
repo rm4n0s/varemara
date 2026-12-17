@@ -62,7 +62,6 @@ func (f *oneFile) Close() cant {
 	free(f, f.alloc)
 }
 
-
 // oddFS is one with a Glob that gives a name outside, and a Sub of its own.
 type oddFS struct {
 	fs  one

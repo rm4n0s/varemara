@@ -71,9 +71,9 @@ func TestFetchRecords(t *testing.T) {
 		t.Errorf("fetch wrote %d bytes, want 23", n)
 	}
 	for _, r := range []route{
-		fetch->ReadFile->Open->OpenFile.Opened,                                         // the settings were opened
-		fetch->Get->Client.Get->Client.Do->Client.send->Transport.RoundTrip.Sent,      // the request went out
-		fetch->WriteFile->File.Write.Written,                                           // the answer was written
+		fetch->ReadFile->Open->OpenFile.Opened,                                   // the settings were opened
+		fetch->Get->Client.Get->Client.Do->Client.send->Transport.RoundTrip.Sent, // the request went out
+		fetch->WriteFile->File.Write.Written,                                     // the answer was written
 	} {
 		if !tree.HasRoute(r) {
 			t.Errorf("the program did not do %s:\n%s", r, tree.String())

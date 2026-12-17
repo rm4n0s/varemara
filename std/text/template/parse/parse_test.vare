@@ -413,7 +413,7 @@ func TestParseWithComments(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			arena := mem.NewArena(4 * mem.KB) // the trees of the test are its memory
 			defer arena.Destroy()
-	context.allocator = arena.Allocator()
+			context.allocator = arena.Allocator()
 			tr := New(test.name)
 			tr.Mode = ParseComments
 			tmpl, err := tr.Parse(test.input, "", "", make(map[string]*Tree))
@@ -675,7 +675,7 @@ func TestErrors(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			arena := mem.NewArena(4 * mem.KB) // the trees of the test are its memory
 			defer arena.Destroy()
-	context.allocator = arena.Allocator()
+			context.allocator = arena.Allocator()
 			_, err := New(test.name).Parse(test.input, "", "", make(map[string]*Tree))
 			if err == nil {
 				t.Fatalf("expected error %q, got nil", test.result)

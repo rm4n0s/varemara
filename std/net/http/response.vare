@@ -128,13 +128,13 @@ type Response struct {
 	// It belongs to the connection, which the Response holds until it is freed.
 	TLS *tls.ConnectionState
 
-	memory   *mem.Arena       // what Free gives back, nil for a Response of the program
-	own      *body            // the Body that ReadResponse made, if it made one
-	done     io.ReadCloser    // the Body that Write closed
-	upgraded *upgradedBody    // the Body after 101 Switching Protocols
-	timed    *cancelTimerBody // the Body for a Client with a Timeout
-	sent     *Request         // a Request that a Client made for this Response, freed with it
-	secure   *persistConn     // the connection that TLS points into, nil without TLS
+	memory   *mem.Arena            // what Free gives back, nil for a Response of the program
+	own      *body                 // the Body that ReadResponse made, if it made one
+	done     io.ReadCloser         // the Body that Write closed
+	upgraded *upgradedBody         // the Body after 101 Switching Protocols
+	timed    *cancelTimerBody      // the Body for a Client with a Timeout
+	sent     *Request              // a Request that a Client made for this Response, freed with it
+	secure   *persistConn          // the connection that TLS points into, nil without TLS
 	h2       *http2.ClientResponse // the response of HTTP/2 that Header, Trailer and Body come from
 }
 

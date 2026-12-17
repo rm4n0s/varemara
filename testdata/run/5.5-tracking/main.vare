@@ -98,7 +98,7 @@ func main() {
 
 	// FreeAll frees every block, and the tracking allocator lives on: its
 	// own notes are in the arena under it, which is not emptied.
-	arena := mem.NewArena(1*mem.KB)
+	arena := mem.NewArena(1 * mem.KB)
 	scratch := mem.NewTracking(arena)
 	for i := 0; i < 20; i++ {
 		v := new(int, scratch)

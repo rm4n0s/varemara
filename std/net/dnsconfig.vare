@@ -21,16 +21,16 @@ import (
 // the arena, and go with it. Each lookup reads the file again; Go keeps what it
 // read for five seconds.
 type dnsConfig struct {
-	arena         *mem.Arena
-	servers       [dynamic]string // server addresses (in host:port form) to use
-	search        [dynamic]string // rooted suffixes to append to local name
-	ndots         int             // number of dots in name to trigger absolute lookup
-	timeout       time.Duration   // wait before giving up on a query, including retries
-	attempts      int             // lost packets before giving up on server
-	rotate        bool            // round robin among servers
-	unknownOpt    bool            // anything unknown was encountered
-	useTCP        bool            // force usage of TCP for DNS resolutions
-	trustAD       bool            // add AD flag to queries
+	arena      *mem.Arena
+	servers    [dynamic]string // server addresses (in host:port form) to use
+	search     [dynamic]string // rooted suffixes to append to local name
+	ndots      int             // number of dots in name to trigger absolute lookup
+	timeout    time.Duration   // wait before giving up on a query, including retries
+	attempts   int             // lost packets before giving up on server
+	rotate     bool            // round robin among servers
+	unknownOpt bool            // anything unknown was encountered
+	useTCP     bool            // force usage of TCP for DNS resolutions
+	trustAD    bool            // add AD flag to queries
 }
 
 func (c *dnsConfig) free() {

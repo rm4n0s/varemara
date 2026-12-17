@@ -101,9 +101,9 @@ func TestMapFSSymlink(t *testing.T) {
 		t.Errorf("fs.ReadLink(m, \"dirlink\") = %q, %v; want %q, <nil>", gotLink, err, want)
 	}
 	for _, tt := range []struct {
-		name  string
-		stat  bool
-		mode  fs.FileMode
+		name string
+		stat bool
+		mode fs.FileMode
 	}{
 		{"dirlink", false, fs.ModeSymlink},
 		{"dirlink", true, fs.ModeDir | 0555},

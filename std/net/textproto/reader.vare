@@ -28,10 +28,10 @@ type wrong struct {
 }
 
 const (
-	nothing    uint8 = iota
-	badCode          // the line is right, and its code is not the one expected: Go's Error
-	badLine          // Go's ProtocolError
-	tooLarge         // Go's errMessageTooLarge
+	nothing  uint8 = iota
+	badCode        // the line is right, and its code is not the one expected: Go's Error
+	badLine        // Go's ProtocolError
+	tooLarge       // Go's errMessageTooLarge
 )
 
 // A Reader implements convenience methods for reading requests

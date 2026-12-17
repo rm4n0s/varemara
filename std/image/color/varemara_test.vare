@@ -166,7 +166,7 @@ func TestCopyAndFree(t *testing.T) {
 
 // A color of a type that is not one of the package, with a Free: Free calls it.
 type countedColor struct {
-	r      uint32
+	r     uint32
 	frees *int
 }
 

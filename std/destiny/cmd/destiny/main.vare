@@ -358,7 +358,7 @@ func run(args []string, out io.Writer) cant WriteFailed {
 		return
 	}
 	fail err
-	var broken error                        // of the first file with a broken line
+	var broken error // of the first file with a broken line
 	lines := make([dynamic]byte, 0, 0, arena)
 	counts := make(map[string]*count, arena) // of all the files together
 	happens := make(map[string]bool, arena)  // the names of -never that grew in a file

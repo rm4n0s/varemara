@@ -78,7 +78,6 @@ func rootOpenDir(w *rootWalk, parent int, name string) (fd int, code int) {
 	return fd, code
 }
 
-
 // checkSymlink resolves the symlink name in parent, and returns rootErrSymlink
 // with the link text in w.pending; with no w it only finds out that the name is
 // a link. If name is not a symlink, it returns orig.

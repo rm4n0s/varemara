@@ -255,7 +255,7 @@ func main() {
 	both := func() int {
 		mine := 10
 		own := func() int { return outer + mine } // its struct is a variable of this call
-		far := func() int { return outer }       // its struct is a variable of main
+		far := func() int { return outer }        // its struct is a variable of main
 		return own()*100 + far()
 	}
 	cloned := clone(both)

@@ -13,8 +13,8 @@ import (
 func TestParseTags(t *testing.T) {
 	tests := []struct {
 		in    string
-		parse route // the error of Parse
-		req   route // the error of ParseRequestURI
+		parse route  // the error of Parse
+		req   route  // the error of ParseRequestURI
 		url   string // the metadata "url" of Parse, "msg" and "at"
 		msg   string
 		at    string

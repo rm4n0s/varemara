@@ -62,8 +62,8 @@ func (h *heldConn) Free() {
 	h.c.Free()
 }
 
-func (h *heldConn) LocalAddr() net.Addr                 { return h.c.LocalAddr() }
-func (h *heldConn) RemoteAddr() net.Addr                { return h.c.RemoteAddr() }
+func (h *heldConn) LocalAddr() net.Addr               { return h.c.LocalAddr() }
+func (h *heldConn) RemoteAddr() net.Addr              { return h.c.RemoteAddr() }
 func (h *heldConn) SetDeadline(t time.Time) cant      { try h.c.SetDeadline(t) }
 func (h *heldConn) SetReadDeadline(t time.Time) cant  { try h.c.SetReadDeadline(t) }
 func (h *heldConn) SetWriteDeadline(t time.Time) cant { try h.c.SetWriteDeadline(t) }
@@ -90,8 +90,8 @@ func (o *otherConn) Free() {
 	free(o, o.alloc)
 }
 
-func (o *otherConn) LocalAddr() net.Addr                 { return o.c.LocalAddr() }
-func (o *otherConn) RemoteAddr() net.Addr                { return o.c.RemoteAddr() }
+func (o *otherConn) LocalAddr() net.Addr               { return o.c.LocalAddr() }
+func (o *otherConn) RemoteAddr() net.Addr              { return o.c.RemoteAddr() }
 func (o *otherConn) SetDeadline(t time.Time) cant      { try o.c.SetDeadline(t) }
 func (o *otherConn) SetReadDeadline(t time.Time) cant  { try o.c.SetReadDeadline(t) }
 func (o *otherConn) SetWriteDeadline(t time.Time) cant { try o.c.SetWriteDeadline(t) }

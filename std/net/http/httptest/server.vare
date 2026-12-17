@@ -83,11 +83,11 @@ type Server struct {
 	cl     http.Client    // what client points to
 	main   *thread.Thread // the one of Serve
 
-	addr        string // of the listener
-	tlsMemory   *mem.Arena // the Configs and certificates of StartTLS
-	dial        func(network, addr string, a mem.Allocator) net.Conn cant
-	hook        func(c net.Conn, cs http.ConnState)
-	oldHook     func(c net.Conn, cs http.ConnState)
+	addr      string     // of the listener
+	tlsMemory *mem.Arena // the Configs and certificates of StartTLS
+	dial      func(network, addr string, a mem.Allocator) net.Conn cant
+	hook      func(c net.Conn, cs http.ConnState)
+	oldHook   func(c net.Conn, cs http.ConnState)
 }
 
 func newLocalListener(a mem.Allocator) net.Listener {

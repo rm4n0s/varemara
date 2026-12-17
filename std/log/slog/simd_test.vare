@@ -60,7 +60,9 @@ func with(data []byte, c byte, f func(s string) bool) uint64 {
 func TestNeedsQuotingSIMD(t *testing.T) {
 	simdtest.PairByte(t,
 		func(data []byte, c byte) uint64 { return with(data, c, func(s string) bool { return needsQuoting(s) }) },
-		func(data []byte, c byte) uint64 { return with(data, c, func(s string) bool { return needsQuotingGeneric(s) }) })
+		func(data []byte, c byte) uint64 {
+			return with(data, c, func(s string) bool { return needsQuotingGeneric(s) })
+		})
 	// Data as it is.
 	simdtest.Pair(t,
 		func(data []byte) uint64 {

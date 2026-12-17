@@ -166,20 +166,20 @@ func changedKey(key []byte, i int, v byte) []byte {
 
 // What the changes put into messages.
 var (
-	other32        = [32]byte{1, 2, 3}
-	badMethod      = []uint8{0xff}
-	badPoints      = []uint8{1}
-	extraPoints    = []uint8{13, 37, pointFormatUncompressed, 42}
-	noPoint        = []byte{2, 9, 9}
-	strangeProto   = "how-about-this"
-	sha1Schemes    = []SignatureScheme{PKCS1WithSHA1}
-	rsaOnly        = []byte{certTypeRSASign}
-	ecdsaOnly      = []byte{certTypeECDSASign}
-	notAKey        = "not a key"
-	lowOrderPoint  = [33]byte{32}
-	shortExchange  = []byte{3, 0, 23}
-	scsvOffer      = []uint16{TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, TLS_FALLBACK_SCSV}
-	onlyRC4        = []uint16{0x0005}
+	other32       = [32]byte{1, 2, 3}
+	badMethod     = []uint8{0xff}
+	badPoints     = []uint8{1}
+	extraPoints   = []uint8{13, 37, pointFormatUncompressed, 42}
+	noPoint       = []byte{2, 9, 9}
+	strangeProto  = "how-about-this"
+	sha1Schemes   = []SignatureScheme{PKCS1WithSHA1}
+	rsaOnly       = []byte{certTypeRSASign}
+	ecdsaOnly     = []byte{certTypeECDSASign}
+	notAKey       = "not a key"
+	lowOrderPoint = [33]byte{32}
+	shortExchange = []byte{3, 0, 23}
+	scsvOffer     = []uint16{TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, TLS_FALLBACK_SCSV}
+	onlyRC4       = []uint16{0x0005}
 	// The hello that a hook has kept, to set again what it has changed.
 	keptHello *serverHelloMsg
 )

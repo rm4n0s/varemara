@@ -524,7 +524,10 @@ func escapeStringOutcome(data []byte, generic bool) uint64 {
 }
 
 func TestIsNameAgainstGeneric(t *testing.T) {
-	fast := func(data []byte) uint64 { mixName(data); return b2u(isName(data)) + 2*b2u(isNameString(stringOf(data))) }
+	fast := func(data []byte) uint64 {
+		mixName(data)
+		return b2u(isName(data)) + 2*b2u(isNameString(stringOf(data)))
+	}
 	slow := func(data []byte) uint64 {
 		mixName(data)
 		return b2u(isNameGeneric(data)) + 2*b2u(isNameStringGeneric(stringOf(data)))

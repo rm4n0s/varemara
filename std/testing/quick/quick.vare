@@ -316,7 +316,7 @@ func Check(f any, config *Config) cant SetupError, CheckError {
 
 		out := try fVal.Call(arguments, al)
 		if !out[0].Bool() {
-			fail CheckError("failed on input", count: i+1, in: toString(toInterfaces(arguments, al), al))
+			fail CheckError("failed on input", count: i + 1, in: toString(toInterfaces(arguments, al), al))
 		}
 	}
 
@@ -380,7 +380,7 @@ func CheckEqual(f, g any, config *Config) cant SetupError, CheckEqualError {
 
 		if !reflect.DeepEqual(xOut, yOut) {
 			fail CheckEqualError("failed on input",
-				count: i+1,
+				count: i + 1,
 				in:    toString(toInterfaces(arguments, al), al),
 				out1:  toString(xOut, al),
 				out2:  toString(yOut, al))

@@ -324,7 +324,6 @@ func TestToValidUTF8SIMD(t *testing.T) {
 	})
 }
 
-
 // mixed makes ASCII of most bytes, with runes of two and three bytes, and here
 // and there a byte that is no part of one.
 func mixed(data []byte) {
@@ -345,7 +344,6 @@ func mixed(data []byte) {
 		}
 	}
 }
-
 
 func runesNumber(r []rune) uint64 {
 	h := uint64(len(r))
@@ -370,7 +368,6 @@ func TestRunesSIMD(t *testing.T) {
 		return runesNumber(runesGeneric(data, mem.Heap()))
 	})
 }
-
 
 // The benchmarks: the sizes of SPEC §17.4, and 16, 32 and 128, where versions
 // with vectors begin. Each is run with the data that costs the loop the most:
@@ -665,7 +662,6 @@ func BenchmarkEqualFoldGeneric(b *testing.B) {
 	g := equalFoldGeneric
 	pairs(b, hidden(&g))
 }
-
 
 // greek returns n bytes of text in which a rune of two bytes follows six of
 // ASCII.

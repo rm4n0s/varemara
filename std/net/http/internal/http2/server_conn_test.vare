@@ -735,4 +735,3 @@ func TestIssue53(t *testing.T) {
 	}
 	st.wantClosed()
 }
-

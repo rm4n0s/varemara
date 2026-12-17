@@ -91,3 +91,87 @@ func sweepOutOfMemory(t *testing.T, name, env string, least int) {
 		})
 	}
 }
+
+// TestFmtOutOfMemory is the same sweep over the command fmt of step 42.4. The
+// test TestOutOfMemory of tools/fmt runs the command (the listing, the diff and
+// the rewriting, over a directory with a file that has a mistake) with an
+// allocator that refuses the request that the variable FMT_OOM names; the
+// arenas of the command take small chunks in it, so that most blocks of the
+// parser and the printer are requests of their own. The test is started by
+// "varemara test -run TestOutOfMemory tools/fmt" once for each request that it
+// is asked to refuse, and the answer must be the panic "out of memory" and the
+// exit code 2 every time, never another message; FMT_OOM=count says how many
+// requests there are, and a number past the last one is a run that passes, in
+// which the leak check of the test framework found nothing left. Natively every
+// request is refused in turn (the whole sweep takes a few seconds), and with gcc and its sanitizers, which builds the
+// test again each time, the first and the last request, the middle one and the
+// run that refuses none.
+func TestFmtOutOfMemory(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	dir := filepath.Join("..", "..", "tools", "fmt")
+	cache := t.TempDir()
+	type variant struct {
+		name  string
+		flags []string
+		pick  func(requests int) []int
+	}
+	variants := []variant{{"native", []string{"-backend", "native"}, func(requests int) []int {
+		var picked []int
+		for n := range requests {
+			picked = append(picked, n)
+		}
+		return picked
+	}}}
+	if _, err := exec.LookPath("gcc"); err == nil && !testing.Short() {
+		variants = append(variants, variant{"gcc-sanitize", []string{"-backend", "c", "-cc", "gcc", "-sanitize"}, func(requests int) []int {
+			return []int{0, 1, requests / 2, requests - 1}
+		}})
+	}
+	for _, v := range variants {
+		t.Run(v.name, func(t *testing.T) {
+			run := func(oom string) (stdout, stderr string, exit int) {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+				defer cancel()
+				args := append([]string{"test"}, v.flags...)
+				args = append(args, "-run", "TestOutOfMemory", "-v", dir)
+				cmd := exec.CommandContext(ctx, compiler, args...)
+				cmd.Env = append(os.Environ(), "FMT_OOM="+oom, "XDG_CACHE_HOME="+cache, "ASAN_OPTIONS=detect_leaks=0")
+				var out, errOut bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &out, &errOut
+				err := cmd.Run()
+				if exited, ok := err.(*exec.ExitError); ok {
+					exit = exited.ExitCode()
+				} else if err != nil {
+					t.Fatal(err)
+				}
+				return out.String(), errOut.String(), exit
+			}
+
+			counted, stderr, exit := run("count")
+			_, after, found := strings.Cut(counted, "FMT_OOM_COUNT=")
+			requests, err := strconv.Atoi(strings.TrimSpace(strings.SplitN(after, "\n", 2)[0]))
+			if !found || err != nil || exit != 0 || requests < 100 || strings.Contains(counted, "leak:") {
+				t.Fatalf("FMT_OOM=count: exit code %d, stdout %q, stderr %q", exit, counted, stderr)
+			}
+			t.Logf("%d requests", requests)
+			for _, n := range v.pick(requests) {
+				stdout, stderr, exit := run(strconv.Itoa(n))
+				if exit != 2 || strings.Contains(stdout, "PASS") || !strings.HasPrefix(stderr, "backend: "+backend(stderr)+"\npanic: out of memory\n") ||
+					strings.Count(stderr, "panic:") != 1 {
+					t.Fatalf("request %d refused: exit code %d, stdout %q, stderr %q", n, exit, stdout, stderr)
+				}
+			}
+			stdout, stderr, exit := run(strconv.Itoa(requests))
+			if exit != 0 || !strings.Contains(stdout, "FMT_OOM_DONE: no request was refused") || stderr != "backend: "+backend(stderr)+"\n" {
+				t.Errorf("no request refused: exit code %d, stdout %q, stderr %q", exit, stdout, stderr)
+			}
+		})
+	}
+}
+
+// backend is the name that the first line of the standard error of
+// "varemara test" gives ("backend: native", "backend: c").
+func backend(stderr string) string {
+	first, _, _ := strings.Cut(stderr, "\n")
+	return strings.TrimPrefix(first, "backend: ")
+}

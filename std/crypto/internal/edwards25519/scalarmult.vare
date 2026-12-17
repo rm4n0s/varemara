@@ -61,7 +61,7 @@ func (v *Point) ScalarBaseMult(x *Scalar) *Point {
 	}
 
 	// Multiply by 16
-	tmp2.FromP3(v)       // tmp2 =    v in P2 coords
+	tmp2.FromP3(v)        // tmp2 =    v in P2 coords
 	tmp1.Double(&tmp2)    // tmp1 =  2*v in P1xP1 coords
 	tmp2.FromP1xP1(&tmp1) // tmp2 =  2*v in P2 coords
 	tmp1.Double(&tmp2)    // tmp1 =  4*v in P1xP1 coords

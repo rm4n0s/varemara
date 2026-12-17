@@ -19,7 +19,9 @@ func name(s string) Name {
 	return n
 }
 
-func head(s string) ResourceHeader { return ResourceHeader{Name: name(s), Class: ClassINET, TTL: 70000} }
+func head(s string) ResourceHeader {
+	return ResourceHeader{Name: name(s), Class: ClassINET, TTL: 70000}
+}
 
 // build makes a message with every kind of record.
 func build() Builder {

@@ -52,7 +52,7 @@ func (o *Orc) hurt(damage int, with string) grows Damaged, Died {
 		grow Died(orc: o.name, overkill: -o.hp, as: Orc.hurt.Died)
 		return
 	}
-	grow Damaged(orc: o.name, hp: o.hp, with: with, share: float64(damage)/4)
+	grow Damaged(orc: o.name, hp: o.hp, with: with, share: float64(damage) / 4)
 }
 
 // flee names its step with branch.
@@ -66,7 +66,7 @@ func (o *Orc) flee() grows Fled {
 func weather(n int) {
 	zero := 0.0
 	wind := func() grows Blew {
-		grow Blew(speed: 1e21*float64(n), calm: zero/zero, gust: 1/zero, drop: -1e-7, far: 1<<60+n, quote: "\"é\"\t")
+		grow Blew(speed: 1e21 * float64(n), calm: zero / zero, gust: 1 / zero, drop: -1e-7, far: 1<<60 + n, quote: "\"é\"\t")
 	}
 	if n == 1 {
 		wind()

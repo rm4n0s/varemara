@@ -147,12 +147,12 @@ func TestASCIIEqualFoldSIMD(t *testing.T) {
 		func(data []byte, c byte) uint64 {
 			s := text(data, c)
 			u := swapCase(s, c)
-			return b2u(asciiEqualFold(s, u)) | b2u(asciiEqualFold(s, flip(s, int(c)))) << 1
+			return b2u(asciiEqualFold(s, u)) | b2u(asciiEqualFold(s, flip(s, int(c))))<<1
 		},
 		func(data []byte, c byte) uint64 {
 			s := text(data, c)
 			u := swapCase(s, c)
-			return b2u(asciiEqualFoldGeneric(s, u)) | b2u(asciiEqualFoldGeneric(s, flip(s, int(c)))) << 1
+			return b2u(asciiEqualFoldGeneric(s, u)) | b2u(asciiEqualFoldGeneric(s, flip(s, int(c))))<<1
 		})
 }
 

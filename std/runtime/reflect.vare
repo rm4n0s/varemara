@@ -47,12 +47,12 @@ type Refl struct {
 // has the first, and Implements asks for the second). An interface type has
 // all its methods, those of the interfaces that it embeds included.
 type ReflMethod struct {
-	Name string
-	Pkg  string         // the import path of the package of a name that is not exported; empty for an exported name
-	Typ  *Type          // the type of the method as a function without its receiver, which a value that has the method is called as (reflect.Value.Method); of a method of an interface and of one that is not exported, and, for any other, when the program reaches MethodFunc: nil otherwise (Full has the type, with the receiver)
-	Func unsafe.Pointer // the function that an Itab holds for the method (SPEC §21): the context, the data word of an interface that holds a value of the type, then the parameters; nil unless the program reaches MethodFunc, and always for a method of an interface and for one that is not exported
-	Full *Type          // the type of the method as a function with the receiver as its first parameter (reflect.Method.Type); nil unless the program reaches MethodFull, and always for a method of an interface and for one that is not exported
-	Shape uintptr       // the number of the signature of Func, for the C backend (CallFrame.Shape); written only when the program reaches CallFunc
+	Name  string
+	Pkg   string         // the import path of the package of a name that is not exported; empty for an exported name
+	Typ   *Type          // the type of the method as a function without its receiver, which a value that has the method is called as (reflect.Value.Method); of a method of an interface and of one that is not exported, and, for any other, when the program reaches MethodFunc: nil otherwise (Full has the type, with the receiver)
+	Func  unsafe.Pointer // the function that an Itab holds for the method (SPEC §21): the context, the data word of an interface that holds a value of the type, then the parameters; nil unless the program reaches MethodFunc, and always for a method of an interface and for one that is not exported
+	Full  *Type          // the type of the method as a function with the receiver as its first parameter (reflect.Method.Type); nil unless the program reaches MethodFull, and always for a method of an interface and for one that is not exported
+	Shape uintptr        // the number of the signature of Func, for the C backend (CallFrame.Shape); written only when the program reaches CallFunc
 }
 
 // A ReflField says of the field of a struct what its Shape does not.

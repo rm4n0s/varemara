@@ -134,7 +134,6 @@ func BenchmarkXORKeyStream(b *testing.B) {
 	benchmarkStream(b, func(c *Cipher, p []byte) { c.XORKeyStream(p, p) })
 }
 
-
 func BenchmarkXORKeyStreamGeneric(b *testing.B) {
 	benchmarkStream(b, func(c *Cipher, p []byte) { portedXORKeyStream(c, p) })
 }

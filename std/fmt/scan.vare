@@ -291,35 +291,35 @@ func Fscanf(r io.Reader, format string, a ...any) (n int) cant EOF, UnexpectedEO
 type failure int
 
 const (
-	noFailure           failure = iota
-	failMoved                   // ss.err holds an error of the reader or of a Scan method
-	failEOF                     // io.EOF
-	failUnexpectedEOF           // io.ErrUnexpectedEOF
-	failNewline                 // "unexpected newline"
-	failExpectedNewline         // "expected newline"
-	failBool                    // errBool
-	failVerb                    // "bad verb '%c' for type"
-	failInteger                 // "expected integer"
-	failSyntax                  // strconv's ErrSyntax, of ss.fn
-	failRange                   // strconv's ErrRange, of ss.fn
-	failOverflow                // "integer overflow on token"
-	failUnsignedOverflow        // "unsigned integer overflow on token"
-	failCharOverflow            // "overflow on character value"
-	failUnicode                 // "bad unicode format "
-	failQuoted                  // "expected quoted string"
-	failHexDigit                // "illegal hex digit"
-	failNoHex                   // "no hex data for %x string"
-	failPercent                 // "missing literal %"
-	failNotPointer              // "type not a pointer: "
-	failBadType                 // "can't scan type: "
-	failMismatch                // "input does not match format"
-	failNewlineFormat           // "newline in format does not match input"
-	failSpaceFormat             // "expected space in input to match format"
-	failNewlineInput            // "newline in input does not match format"
-	failMissingVerb             // "missing verb: % at end of format string"
-	failTooFew                  // "too few operands for format '%"
-	failTooMany                 // "too many operands"
-	failComplex                 // errComplex
+	noFailure            failure = iota
+	failMoved                    // ss.err holds an error of the reader or of a Scan method
+	failEOF                      // io.EOF
+	failUnexpectedEOF            // io.ErrUnexpectedEOF
+	failNewline                  // "unexpected newline"
+	failExpectedNewline          // "expected newline"
+	failBool                     // errBool
+	failVerb                     // "bad verb '%c' for type"
+	failInteger                  // "expected integer"
+	failSyntax                   // strconv's ErrSyntax, of ss.fn
+	failRange                    // strconv's ErrRange, of ss.fn
+	failOverflow                 // "integer overflow on token"
+	failUnsignedOverflow         // "unsigned integer overflow on token"
+	failCharOverflow             // "overflow on character value"
+	failUnicode                  // "bad unicode format "
+	failQuoted                   // "expected quoted string"
+	failHexDigit                 // "illegal hex digit"
+	failNoHex                    // "no hex data for %x string"
+	failPercent                  // "missing literal %"
+	failNotPointer               // "type not a pointer: "
+	failBadType                  // "can't scan type: "
+	failMismatch                 // "input does not match format"
+	failNewlineFormat            // "newline in format does not match input"
+	failSpaceFormat              // "expected space in input to match format"
+	failNewlineInput             // "newline in input does not match format"
+	failMissingVerb              // "missing verb: % at end of format string"
+	failTooFew                   // "too few operands for format '%"
+	failTooMany                  // "too many operands"
+	failComplex                  // errComplex
 )
 
 const eof = -1

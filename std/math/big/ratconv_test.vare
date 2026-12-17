@@ -16,13 +16,13 @@ import (
 )
 
 var exponentTests = []struct {
-	s       string // string to be scanned
-	base2ok bool   // true if 'p'/'P' exponents are accepted
-	sepOk   bool   // true if '_' separators are accepted
-	x       int64  // expected exponent
-	b       int    // expected exponent base
+	s       string  // string to be scanned
+	base2ok bool    // true if 'p'/'P' exponents are accepted
+	sepOk   bool    // true if '_' separators are accepted
+	x       int64   // expected exponent
+	b       int     // expected exponent base
 	err     scanErr // expected error
-	next    rune   // next character (or 0, if at EOF)
+	next    rune    // next character (or 0, if at EOF)
 }{
 	// valid, without separators
 	{"", false, false, 0, 10, noErr, 0},

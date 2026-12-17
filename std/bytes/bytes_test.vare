@@ -1611,7 +1611,6 @@ func TestClone(t *testing.T) {
 	}
 }
 
-
 // ----------------------------------------------------------------------------
 // What the tests need that is not in Go's file. Written for Varemara.
 

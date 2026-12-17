@@ -1,4 +1,7 @@
-package buffer; import "testing"
+package buffer
+
+import "testing"
+
 func discard(p *int) {
 	free(p)
 	free(p)

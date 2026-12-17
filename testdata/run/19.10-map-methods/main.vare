@@ -9,7 +9,7 @@ import "fmt"
 
 type Names map[string]int
 
-func (m Names) Get(name string) int { return m[name] + len(m) }
+func (m Names) Get(name string) int     { return m[name] + len(m) }
 func (m *Names) Put(name string, n int) { (*m)[name] = n }
 
 type Op func(a, b int) int

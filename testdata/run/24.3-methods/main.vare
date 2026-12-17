@@ -216,7 +216,6 @@ func main() {
 	f32 := [...]float32{0, float32(negZero), 1, -1, 0.1, 1e-3, 3, float32(inf), float32(-inf), float32(nan), math.MaxFloat32,
 		-math.MaxFloat32, math.SmallestNonzeroFloat32, 1 << 24, 1e30, -2.5, 1e-30, 2, 7}
 
-
 	check("I8x16", 16, i8[:], func(s []int8) simd.I8x16 { return simd.LoadI8x16(s) },
 		func(a, b simd.I8x16) masks {
 			return masks{uint32(a.Eq(b).Bits()), uint32(a.Ne(b).Bits()), uint32(a.Lt(b).Bits()), uint32(a.Le(b).Bits()), uint32(a.Gt(b).Bits()), uint32(a.Ge(b).Bits())}
