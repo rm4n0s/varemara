@@ -2904,6 +2904,40 @@ func TestTransportReqCancelerCleanupOnRequestBodyWriteError(t *testing.T) {
 }
 
 func TestTransportResponseBodyDrainReadAndClose(t *testing.T) {
+	drainReadAndClose(t, 0)
+}
+
+// The same with every thread of the test late by more than Close waits
+// (maxPostCloseReadTime): the order of what happens must not depend on which
+// thread the machine runs first. (Under a load average of 25 the test failed
+// once in the full run of 2026-12-17, in "the Read": the thread that reads
+// started after the end of the body had been sent, and the Read was over before
+// the first look at it.)
+func TestTransportResponseBodyDrainReadAndCloseLateThreads(t *testing.T) {
+	drainReadAndClose(t, 2*maxPostCloseReadTime)
+}
+
+// closeStarted reports whether the Close of es is under way. A Close that waits
+// for the Read of another thread has set closed by then, and a Close that drains
+// a body that nobody reads holds es.mu all the time, so a lock that cannot be
+// taken is its sign when no thread reads.
+func closeStarted(es *bodyEOFSignal, reads bool) bool {
+	if !es.mu.TryLock() {
+		return !reads
+	}
+	defer es.mu.Unlock()
+	return es.closed
+}
+
+// drainReadAndClose is the test. The server ends or cuts off the body when its
+// command comes, and the command comes after what the case wants is under way:
+// where the Close happens while a Read waits, after the Read is seen waiting, and
+// the end of the body comes after the Close has begun, which gives it the
+// maxPostCloseReadTime that Go's Close gives to a body that is not at its end.
+// Neither is a matter of how long a thread takes to start. late is the time that
+// every thread of the test waits before it does anything, for the test that shows
+// it.
+func drainReadAndClose(t *testing.T, late time.Duration) {
 	const noError = ""
 	tests := []struct {
 		name           string
@@ -2950,9 +2984,22 @@ func TestTransportResponseBodyDrainReadAndClose(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		// The end of the body comes while Close waits.
+		es := resp.Body.(*bodyEOFSignal)
+		// The end of the body: before the Read when nothing closes early, and
+		// after the Close has begun when something does.
+		var started uint32
+		up := &started // the thread has its own copy of the variable
 		ender, err := thread.Start(func() cant {
-			time.Sleep(10 * time.Millisecond)
+			time.Sleep(late)
+			if !tc.closeEarly {
+				time.Sleep(10 * time.Millisecond)
+				atomic.StoreUint32(cmd, 1)
+				return
+			}
+			atomic.StoreUint32(up, 1)
+			for !closeStarted(es, tc.read) {
+				time.Sleep(time.Millisecond)
+			}
 			atomic.StoreUint32(cmd, 1)
 		})
 		if err != nil {
@@ -2968,6 +3015,7 @@ func TestTransportResponseBodyDrainReadAndClose(t *testing.T) {
 		if tc.read {
 			// The error is made by the thread, in the heap.
 			reader, err = thread.Start(func() cant {
+				time.Sleep(late)
 				var buf [1]byte
 				_ = try resp.Body.Read(buf[:])
 			})
@@ -2976,9 +3024,13 @@ func TestTransportResponseBodyDrainReadAndClose(t *testing.T) {
 			}
 		}
 		if tc.closeEarly {
+			// The thread that waits for the Close is running: its time is the
+			// time that Close waits.
+			waitUntil(t, "the thread of the end", func() bool {
+				return atomic.LoadUint32(&started) == 1
+			})
 			if tc.read {
 				// The Read is under way.
-				es := resp.Body.(*bodyEOFSignal)
 				waitUntil(t, "the Read", func() bool {
 					es.mu.Lock()
 					defer es.mu.Unlock()
