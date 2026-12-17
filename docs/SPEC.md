@@ -1,6 +1,6 @@
 # Varemara: specification
 
-Status: **draft 4, 2026-12-11. The owner approved the design and asked for the steps** (`docs/IMPLEMENTATION.md`). A P decision stands unless the owner changes it. Draft 2 added two backends (O1, O17). Draft 3 adds Go's standard library, explicit allocators, `any`, closures and generics, and takes threads out of the language (O10, O18 to O22). Nothing is implemented. `docs/IMPLEMENTATION.md` gets its steps after this draft is approved.
+Status: **draft 4, 2026-12-11. The owner approved the design and asked for the steps** (`docs/IMPLEMENTATION.md`). A P decision stands unless the owner changes it. Draft 2 added two backends (O1, O17). Draft 3 adds Go's standard library, explicit allocators, `any`, closures and generics, and takes threads out of the language (O10, O18 to O22). For current progress see `docs/IMPLEMENTED.md`. The roadmap in §18 includes planned work.
 
 ## 1. Purpose
 
@@ -75,6 +75,9 @@ On 2026-12-12 the owner answered the questions 1 to 163 of `docs/QUESTIONS.md`; 
 | O48 | Two things of §19 are planned: a file that locks the tree of `varemara cant` (§26.10), and a pool of threads in the library (§26.12). A pass-through list and typed metadata stay open | the owner, 2026-12-12 (D12) |
 | O49 | P29 stays: no small value is kept inside an interface. The file `skip-native` of a test program stays | the owner, 2026-12-12 (D5, D13): a rule that depends on the size of a value is harder to explain than one without an exception; a new target will need the file for a while |
 | O50 | Eight small changes: the diagnostic of `return &x` also for a slice literal and for a slice of an array of the function (§26.5); `free` of a string (§26.6); `Close` for the reader of `compress/bzip2`, the tag `CommentTooLong` in `archive/zip`, and the long texts of `fmt` from `context.allocator` (§26.7); the compiler without the tests of the library (§26.8); the calls of `os` that take a directory, with `os.Root` (§26.11); a check of `varemara vet` for an `Unmarshal` method with a wrong signature (§25.2) | the owner, 2026-12-12 (S2 to S9): yes to all of them |
+| O51 | Keep manual allocation. Add allocation and release history with source locations, static memory checks in `vet`, allocator-aware sanitizing and optional ownership contracts. Revisit a general borrow checker after measuring these tools (§27) | the owner, 2026-12-17 |
+| O52 | Measure coverage of error and outcome tags and routes. Show possible, executed and asserted paths, tests and sites, missing checks, HTML and JSON reports, thresholds and changes between commits. Identify incomplete analysis (§28) | the owner, 2026-12-17 |
+| O53 | Finish the coverage work by running both toolsets across the standard library, repairing defects, filling gaps in ownership contracts and tests, then repeating the checks (§28.8) | the owner, 2026-12-17 |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
@@ -146,6 +149,8 @@ On 2026-12-12 the owner answered the questions 1 to 163 of `docs/QUESTIONS.md`; 
 | P69 | The checked mode writes no debug information (§22.4) | the validator accounts for every byte of the file, and the sections of a debugger are not in the lowered form |
 | P70 | The compiler carries the files of the library by a written list, which a test holds to the tree (§26.8) | a pattern of Go's `embed` cannot leave the test files out |
 | P71 | The fix steps that the answers start are a milestone of their own, M53, which stands before M26 and is version 0.6.1. M26 is 0.6.2, and the versions behind it go up in the order of the work (§18) | M26 goes through every package of the library and writes the guides: after the fixes it does that on the signatures that stay; and a version that is published later has the higher number |
+| P72 | M54 and M55 follow M41. M56 to M59 follow M42 (§18). Test history is opt-in. Ownership contracts are comments read by `vet` (§27) | Diagnostics can start now. The checks share the source tools of O38 and keep existing programs valid |
+| P73 | M60 to M64 follow M43. Count distinct routes from each selected production function. Use asserted routes for the default policy and preserve the tag ledger (§28) | reuses the tools of M42 and source positions of M55. A test of one caller cannot cover another caller by sharing a tag |
 
 ## 3. A tour
 
@@ -742,7 +747,7 @@ Go's, with these differences.
 - **`defer`** runs its call when the block that contains it ends, in the reverse order of the `defer` statements of that block (P11). `return`, `fail`, `try`, `break` and `continue` run the deferred calls of every block they leave. The arguments are evaluated when the `defer` statement runs.
   - A block is what Go calls one: the body of a function, of an `if`, an `else`, a loop, a case of a `switch`, or braces alone. A `defer` in the body of a loop runs at the end of every turn; one in a case runs before a `fallthrough` goes on.
   - The call is of a function, a method, a function value, or a builtin that can stand as a statement (`free`, `freeAll`, `println`, `panic`, `copy`, `clear`). Its results are dropped.
-  - Everything the call needs is worked out at the `defer` statement, once, and kept in hidden variables of the function, so `defer` needs no memory: the function value (a nil one is a panic there), the receiver of a method (the address of `x` for `defer x.Close()` with a pointer receiver, a copy of `x` with a value receiver), the arguments, the default values of parameters that the call leaves out, and for `defer free(p)` the allocator of the context. A dynamic array in a variable is the exception: `defer free(d)` and `defer clear(d)` take the array that the variable holds when the block ends, since it may grow before that, and its memory of the `defer` statement is then gone.
+  - Everything the call needs is worked out at the `defer` statement, once, and kept in hidden variables of the function, so `defer` needs no memory: the function value (a nil one is a panic there), the receiver of a method (the address of `x` for `defer x.Close()` with a pointer receiver, a copy of `x` with a value receiver), the arguments, the default values of parameters that the call leaves out, and for `defer free(p)` the allocator of the context. For a dynamic array variable, `defer free(d)` and `defer clear(d)` take the array the variable holds when the block ends, since it may grow. A deferred `free` of an addressable map or error variable likewise uses its contents at block exit (§9.6, §27.3).
   - A `return` works out its values first, then the deferred calls run, then the function returns. As in Go, the values are stored in the results when those have names, and a deferred function literal can still change them.
   - A way out that stands before a `defer` statement does not run its call. A `panic` runs no deferred call: the program ends where it is.
 - **`for`** has Go's four forms. Every iteration has its own variables.
@@ -1089,7 +1094,7 @@ At the start of `main`, `context.allocator` is the heap of the runtime, safe for
 - `new(T)` returns a `*T` to zeroed memory. `make` makes a slice, a dynamic array or a map: `make([]T, n)` and `make([]T, n, cap)` return a slice of `n` zero elements over memory for `cap` of them. The length and the capacity are integers of any type; one below zero, a capacity below the length and more elements than memory can hold are a panic (`make: length -1 out of range`).
 - A value of no bytes (`new(struct{})`, `make([]T, 0)`) takes nothing from an allocator: its address is the same for all of them, and `free` gives nothing back for it.
 - **The allocator can always be named** (O19): `new(T, a)`, `make([]T, n, a)`, `make([]T, n, cap, a)`, `make(map[K]V, a)`, `clone(f, a)`, `here(a)`. A function of the library that returns new memory has an allocator as its last parameter, with the default `context.allocator`; where a `...` parameter stands in the way, a second function with the suffix `In` takes the allocator first (`fmt.SprintfIn(a, format, args...)`). A dynamic array and a map keep the allocator they were made with.
-- `free(x)` frees a pointer from `new`, a slice from `make`, a string (all three through `context.allocator`, or through `a` in `free(x, a)`: they do not remember where they came from), a dynamic array, a map, a cloned function (these three through the allocator that they hold, so `free` takes none for them), a place or an error (through the allocator that it holds; the variable is left nil, §9.6). `free(nil)` does nothing, and neither does `free` of a nil pointer, of a nil slice or of a string of the length 0, which is no memory: the length is asked when the program runs, and nothing is called. A slice is freed by the address of its first element, so it must start where the slice of `make` started. A string is freed by the address of its first byte, so it starts where its block starts: a part of another string (`s[i:j]`, the result of `strings.TrimSpace`) is not freed. Nothing checks either rule; a tracking allocator counts such a free as a bad free. A constant string is refused: `invalid argument: ... for built-in free: a constant string is no memory of an allocator`.
+- `free(x)` frees a pointer from `new`, a slice from `make`, a string (all three through `context.allocator`, or through `a` in `free(x, a)`: they do not remember where they came from), a dynamic array, a map, a cloned function (these three through the allocator that they hold, so `free` takes none for them), a place or an error (through the allocator that it holds; the variable is left nil, §9.6). `free(nil)` does nothing, and neither does `free` of a nil pointer, of a nil slice or of a string of the length 0, which is no memory: the length is asked when the program runs, and nothing is called. A slice is freed by the address of its first element, so it must start where the slice of `make` started. A string is freed by the address of its first byte, so it starts where its block starts: a part of another string (`s[i:j]`, the result of `strings.TrimSpace`) is not freed. The built-in does no origin check. A tracking allocator reports an unknown address as a bad free. `vet` checks the cases of §27.3. A constant string is refused: `invalid argument: ... for built-in free: a constant string is no memory of an allocator`.
   - `free(x)` uses the allocator that the context has when `free` runs. A deferred one, `defer free(x)`, uses the one that the context has at the `defer` statement (§7): what was allocated just before goes back to where it came from, whatever the function assigns to `context.allocator` afterwards.
 - `freeAll(a)` frees everything an allocator gave out, when the allocator can do that: it calls `a.FreeAll()`.
 - `new`, `make`, `clone` and `here` panic when the allocator returns no memory (`out of memory`). With a second result they do not: `p, ok := new(T)`, `s, ok := make([]T, n)`, `g, ok := clone(f)` and `p, ok := here()` give nil and false (P12). An allocator that is nil has no memory.
@@ -1188,6 +1193,8 @@ An arena and a tracking allocator have memory of their own, which they take from
 
 ### 11.5 Checks
 An index outside a slice, an array, a dynamic array or a string is a panic with the route (P18): `index out of range [5] with length 3`. So are the bounds of a slice expression, which are checked against the capacity (the length, for a string; a bound that the source leaves out is written as the number that it stands for), and the length that `a = a[:n]` gives a dynamic array: `slice bounds out of range [2:9] with capacity 8`. When the second of three bounds is after the third, or the third is after the capacity, the message has those two: `slice bounds out of range [:4:1] with capacity 5`. `-no-bounds-check` removes these checks. A nil pointer is not checked by the language.
+
+The optional diagnostics of §27 add evidence about the lifetime of a block. The rules for allocation, copies, views, moves of errors and cleanup stay the same.
 
 ## 12. Threads
 
@@ -1400,7 +1407,7 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
   - The tests of `x` run first, then those of the outer package, each in the order of the source, and the benchmarks in the same way. This is Go's order. Two tests of the two packages may have one name; `-run` then runs both.
   - The report, the leak check and the ledger are those of one program: the ledger asks for the tags of `x`, and a test of either package marks them.
   - A file that is no test file with `package x_test` is a diagnostic, `package x_test; expected package x`; a test file with a third name is one too, `package y_test; expected package x or x_test`; and so is an import, in a program of tests with an outer test package, of a real package with the import path of that package: `package <path>_test is the outer test package of <path> in this program`.
-- `varemara test [flags] [-run text] [-v] [-no-leak-check] [-no-ledger] [dir]` builds a program of the package in `dir` with its test files and runs it. The compiler writes the package `main` of that program: its function `main` gives the tests to `testing.Main`, in the order of the source, by the name of the file and then by the place in it. A package `main` is tested like any other; its own function `main` is then a function that nothing calls. The flags are those of a build (§16.1); `-run text` runs the tests that have the text in their name, and `-v` reports every test. The program runs in `dir`, as a test of Go does, so that a test opens the files that stand beside it with a relative path, `testdata/e.txt`.
+- `varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [dir]` builds a program of the package in `dir` with its test files and runs it. The compiler writes the package `main` of that program: its function `main` gives the tests to `testing.Main`, in the order of the source, by the name of the file and then by the place in it. A package `main` is tested like any other; its own function `main` is then a function that nothing calls. The flags are those of a build (§16.1); `-run text` runs the tests that have the text in their name, and `-v` reports every test. The program runs in `dir`, as a test of Go does, so that a test opens the files that stand beside it with a relative path, `testdata/e.txt`.
 - **The report** is that of `go test`. A test that fails is a line `--- FAIL: TestX (0.00s)` and below it, indented, what the test said with `Errorf` and `Logf`, each with the file and the line of that call in front: `    stack_test.vare:27: Pop() = 1, want 2`. With `-v` every test is reported, with `=== RUN   TestX` when it starts and `--- PASS: TestX (0.00s)` when it passed. The last lines are `PASS` and `ok` with the import path of the package, or `FAIL` twice. Until the library has a clock the time is always `0.00s`. The exit code is 0 when every test passed and 1 when one failed. A panic in a test ends the run as it ends any program, with the exit code 2. `print` and `println` of a test go where they go in any program.
 - `*testing.T` has `Errorf`, `Error`, `Fatalf`, `Fatal`, `Logf`, `Log`, `Fail`, `FailNow`, `Failed`, `Name` and `Run`. Their lines are written by the package `fmt`, as in Go: `Errorf` and `Logf` as `fmt.Appendf` writes the format, `Error` and `Log` as `fmt.Appendln` writes the values (an error is its message, §17). `testing` does not import `fmt`, so that every package that `fmt` imports can be tested with files of its own: the function `main` that the compiler writes calls `testing.SetFormat(fmt.Appendf, fmt.Appendln)` before `testing.Main`. A library without `fmt` keeps the small formatter of `testing`, with the verbs `%s`, `%d`, `%v`, `%q`, `%t`, `%x` (and `%#x`), `%p` and `%f`. An error that is shown stays with the variable that holds it.
 - **`Fatalf`, `Fatal` and `FailNow` end the test at once.** The function of the test does not go on, and no function between it and the call does. Their deferred calls do not run and the errors that their variables hold are not freed: the test is given up where it stands (`runtime.JumpSave` and `runtime.Jump`, which are `setjmp` and `longjmp` on the layer of the C library). The tests after it run.
@@ -1412,7 +1419,9 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
   - A test that ended at once (`Fatalf`) is not looked at: what it held where it stood is not its mistake.
   - What a test leaked is not counted again for the tests after it, and it is not given back either: a variable of the package may still point to it. What it took from `context.temp` is gone when it ends.
   - The memory that the program takes before the tests run, for the variables of its packages, is no memory of a test.
+  - `varemara test -mem-history N` adds the history and locations of §27.1–2. The default report above stays the same.
   - `varemara test -no-leak-check` runs the tests with the memory of the program, the heap, as `main` would: a package that keeps memory from one test to the next on purpose needs it.
+- **Route coverage** (§28) measures which paths a test exercised and checked. It is an additional command. Ordinary tests retain the following ledger and lock rules.
 - **Every tag has a test.** While the tests run, a `HasRoute` or a route as a `case` of `switch err` that was true marks the tag of that error, when the route asked for says how the error came: it has more than one step (`Pay->Account.Deposit.Negative`), or the error has only one step for the test that reads it (`Account.Withdraw.NotEnough`, when the test called `Withdraw` itself). A comparison of the tag (`err.Tag == Queue.Pop.Empty`), a tag as a case, and a route of one step for an error that came a longer way mark nothing: they say what failed and not how. When every test has passed, `varemara test` lists the tags of the package that were never marked, sorted, and fails:
   ```
   untested tags:
@@ -1440,7 +1449,8 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 |---|---|
 | `varemara build [-o file] [dir]` | builds a program |
 | `varemara run [dir] [-- args]` | builds and runs; what follows `--` are the arguments of the program, and its exit code is the exit code of the command |
-| `varemara test [-run text] [-v] [-no-leak-check] [-no-ledger] [-no-lock] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it. A package with a `cant.lock` has it compared when every test has passed (§15, §26.10) |
+| `varemara test [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it. A package with a `cant.lock` has it compared when every test has passed (§15, §26.10) |
+| `varemara coverage [flags] [dir \| dir/...]` | run tests and compare possible, executed and asserted error and outcome tags and routes (§28). Text, JSON and interactive HTML, with optional thresholds and comparison against a saved report |
 | `varemara cant [-routes [-limit n]] [-backend native\|c] [dir] <Func>` | draws what a function can't do: its tags, and the functions that it passes an error on from with theirs, as a tree in destiny's drawing; with `-routes`, every route from the function to a tag, one a line |
 | `varemara cant -lock [dir] <Func>`, `-lock -all [dir]`, `-check [dir]` | `-lock` writes the tree of a function into the file `cant.lock` of `dir` (the part of that function is added or written again; the other parts stay byte for byte), and `-lock -all` every part of the file again; `-check` compares the file with the program and ends with 1 when a line was printed (§26.10). The tree is the one that `cant` draws, each function once, so the file is as long as the call graph and has no `-limit`; `-lock` with `-check`, `-lock` or `-check` with `-routes`, and `-all` without `-lock` are usage errors |
 | `varemara grows [-routes [-limit n]] [-backend native\|c] [dir] <Func>` | the same for outcomes: what grows below a function, by any call, and with `-routes` every route from the function to an outcome, not more than `-limit` of them |
@@ -1479,6 +1489,7 @@ Flags of `build`, `run` and `test`:
 | `-no-simd` | every vector operation as a loop (§5.4) |
 | `-run <text>` | `test` only: the tests that have the text in their name (§15) |
 | `-v` | says first, on the standard error output, which backend builds the program: `backend: native`. With `test` every test is reported too, not only the ones that fail |
+| `-mem-history N` | `test` only. Keep the last N releases per test with routes and source positions (§27.1–2). The default is 0 |
 | `-no-leak-check` | `test` only: the tests run without looking for memory that they leak (§15) |
 | `-no-ledger` | `test` only: no list of the tags without a test (§15) |
 | `-no-lock` | `test` only: `cant.lock` is not compared (§15, §26.10) |
@@ -1864,7 +1875,7 @@ func OpenFile(name string, flag int, perm FileMode) *File cant grows Opened {
 
 Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library. Version 0.6 is SIMD: in the language, and then in the library; 0.6.1 has what the owner's answers of 2026-12-12 change in what was published (§26), and 0.6.2 the outcomes of the library. Versions 0.6.3 to 0.10 are the additions to the language (§24), more of the library, and the tools (§25). Versions 0.11 to 0.13 are the evidence of §22: that the compiler does what this document says, in a form that an assessor can read. Versions 0.14 and 0.15 are the first other systems of §23, Android and arm64. Versions 0.16 and 0.17 are WebAssembly, RISC-V and Windows. Versions 0.18 and 0.19 are, last and on a Mac, macOS and iOS.
 
-**The order (O41, P71).** The rows are in the order of the work. Until 2026-12-12 the evidence (M27 to M33) and the first other systems (M34 to M36) stood before the additions to the language and the tools (M37 to M45); the owner put the language and the tools first. A milestone kept its number, so M37 stands before M27. M53 was added on that day: its number is the next free one, and it stands before M26.
+**The order (O41, O53, P71, P72, P73).** The rows are in the order of the work. Until 2026-12-12 the evidence (M27 to M33) and the first other systems (M34 to M36) stood before the additions to the language and the tools (M37 to M45); the owner put the language and the tools first. A milestone kept its number, so M37 stands before M27. M53 was added on that day: its number is the next free one, and it stands before M26.
 
 | | Milestone | Ends with |
 |---|---|---|
@@ -1901,8 +1912,19 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M39 | Complex numbers | the two types, their arithmetic, `math/cmplx` |
 | M40 | Reflection | the package `reflect`; release 0.7 |
 | M41 | More of the library | `text/template`, `html/template`, `encoding/xml`, the `image` packages, `os/signal`, `net/http/cookiejar`, HTTP/2; the calls of `os` that take a directory, with `os.Root`; a pool of threads; release 0.8 |
+| M54 | Memory diagnostics | bounded release history and precise reasons for invalid frees and resizes (§27.1) |
+| M55 | Memory source locations | allocation, release and invalid operation sites on both backends (§27.2) |
 | M42 | Tools for source code | the front end in Varemara (`vare/...`), compared with the compiler's; `varemara fmt`, `vet`, `doc`, and fuzzing, written in Varemara |
+| M56 | Local memory checks | the first checks of lifetimes in `varemara vet` (§27.3) |
+| M57 | Control flow and aliases | follow allocation identities, views and block cleanup through a function (§27.3) |
+| M58 | Allocator-aware sanitizing | detect invalidated storage in arenas and opt-in buffer allocators (§27.4) |
+| M59 | Ownership contracts | optional annotations, an audit of missing contracts, library examples and a review of remaining risks (§27.5–6) |
 | M43 | Debuggers and profiles | debug information of the native backend; profiles of time and of memory |
+| M60 | Possible routes | a bounded inventory of error and outcome tags, routes, source locations and uncertain paths (§28.1–2) |
+| M61 | Test evidence | test and subtest attribution for execution and explicit assertions on both backends (§28.3) |
+| M62 | Coverage reports | `varemara coverage`, package and function summaries, missing checks, versioned JSON and interactive HTML (§28.4–5) |
+| M63 | Coverage policy | thresholds, comparison between commits, integration tests, examples and costs (§28.6–7) |
+| M64 | Standard library audit and repairs | run tracking, sanitizers, ownership analysis and route coverage across `std/...`, fix defects, add tests and repeat the audit (§28.8) |
 | M44 | Dependencies | `vare.mod` with what a module needs, `vare.sum`, `varemara get`; release 0.9 |
 | M45 | Editors and the playground | `varemara lsp`, what an editor needs, `varemara play`; release 0.10 |
 | M27 | Requirements and coverage | every rule of this document has an identifier and its tests, for each backend; the coverage of the compiler has a floor; `-cover` measures statements, decisions and MC/DC of a Varemara program; release 0.11 |
@@ -2155,7 +2177,7 @@ A test reads the documents and the messages of the compiler for the words above 
 | `KNOWN-ISSUES.md`, `SAFETY-MANUAL.md` | every mistake of the compiler that made a wrong program, fixed or open; and what a user of the compiler has to know and to do (§22.14) |
 
 ### 22.2 Requirements and their tests
-**Every rule of this specification has an identifier.** A rule is a sentence, a list item or a row of a table in §4 to §17, §21 and §22 that says what a program means, what the compiler accepts, refuses, writes or prints, or what the runtime does. Reasons and examples are not rules. The identifier is `VR-` and four digits, given in the order in which the rules were marked. It means nothing, so it stays when the rule moves to another section, and it is never used again: a rule that is taken away stays in the list as withdrawn, with the version that took it away.
+**Every rule of this specification has an identifier.** A rule is a sentence, a list item or a row of a table in §4 to §17, §21, §22 or §24 to §28 that says what a program means, what the compiler accepts, refuses, writes or prints, or what the runtime does. Reasons and examples are not rules. The identifier is `VR-` and four digits, given in the order in which the rules were marked. It means nothing, so it stays when the rule moves to another section, and it is never used again: a rule that is taken away stays in the list as withdrawn, with the version that took it away.
 
 - In this file a rule ends with a mark that a reader of the page does not see: `<!--VR-0412-->`.
 - `docs/qualification/requirements.tsv` is the list that a program reads: the identifier, the section, which backends the rule needs a test with (`front` for a rule about a diagnostic or a tool, `both` for a rule about what a program does), its state, and its text. `cmd/reqtrace` writes it from this file, and a test fails when the two differ, when an identifier stands twice, and when one is gone without being withdrawn.
@@ -2853,14 +2875,14 @@ $ varemara fmt -d cmd/brake/filter.vare
 Without a flag the files are written again; `-l` lists the files that would change, and `-d` shows how. The exit code is 1 when `-l` or `-d` found something.
 
 ### 25.2 `varemara vet`
-Finds what compiles and is probably wrong. Each check has a name, and the library passes all of them.
+Finds what compiles and is probably wrong. Each check has a name. The library passes all default checks. The `missingownership` audit of §27.5 runs only when explicitly selected.
 ```
 $ varemara vet ./...
 cmd/brake/log.vare:14:2: vet(printf): Sprintf has 2 values for 3 verbs
 cmd/brake/main.vare:31:3: vet(lostmemory): the result of strings.Concat is new memory and is dropped
 cmd/brake/poll.vare:9:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function
 ```
-The first checks: `printf`, `lostmemory`, `deferblock`, `copylock` (a mutex that is copied), `unreachable`, `selfassign`, `structtag`, `shadow` of an error, `bymessage` (deciding by the text of an error, §9.5), `viewfree` (freeing a view that was not allocated), and `stdmethods` (a method named `UnmarshalJSON`, `UnmarshalText` or `UnmarshalBinary` whose signature is not that of its interface, so that the type is silently decoded by its shape; O50). `-checks a,b` chooses.
+The first checks: `printf`, `lostmemory`, `deferblock`, `copylock` (a mutex that is copied), `unreachable`, `selfassign`, `structtag`, `shadow` of an error, `bymessage` (deciding by the text of an error, §9.5), `viewfree` (freeing a view that was not allocated), and `stdmethods` (a method named `UnmarshalJSON`, `UnmarshalText` or `UnmarshalBinary` whose signature is not that of its interface, so that the type is silently decoded by its shape; O50). `-checks a,b` chooses. M56, M57 and M59 extend the same checks and command (§27.3, §27.5). Use `varemara vet -checks missingownership dir/...` to list gaps in ownership contracts.
 
 ### 25.3 `varemara doc`
 ```
@@ -2954,6 +2976,10 @@ playground: http://127.0.0.1:8080
 ```
 A page with an editor and the buttons Run, Format and Vet. The server is this machine, it listens only on the machine's own address, and a program runs with a limit of time and of output. From M46 on the page can run a program in the browser itself, as WebAssembly, and the server only builds it. A playground for everybody on the internet is a service that somebody runs: the page and the server are here, and running one is the owner's to decide.
 
+### 25.10 `varemara coverage`
+
+The tool of §28 joins the compiler's route inventory to evidence from tests. Like `vet`, the report tool is written in Varemara. Test builds and instrumentation stay in the compiler. Statement, decision and MC/DC coverage (§22.3) answer separate questions.
+
 ## 26. What the owner's answers change (O42 to O50)
 
 The owner answered the open questions of `docs/QUESTIONS.md` on 2026-12-12; `docs/ANSWERS.md` has every answer. Most say that a choice stands. The ones that change something, or add something, are described here, as §24 describes the additions to the language: nothing of this section is built when it is written, and the step that builds a part moves its rule into the section where it belongs and leaves here one line that says where it is now. Each part names its step of `docs/IMPLEMENTATION.md`.
@@ -3033,3 +3059,234 @@ err := pool.Close() // waits for every task, ends the threads, frees the pool
 - Only the function value that is given to `Go` is cloned, at the call of `Go`. A function literal that the task makes later and that uses only variables of the function around the task still sees the originals (§5.2): a task that gives a task copies what the literal needs into a variable of its own, or the function around it keeps the variables as they are until every task has returned.
 - The pool is Varemara's own; Go has none. It is not there in a freestanding program.
 - Step 41.11 wrote it: the rules are in §12.1. `NewPool` has the tag `StartFailed` (a function with a bare `cant` has no tag to fail with, §9.2, and the pool has no memory to give back in one case that `Start` does not know: the block of the pool itself), and `Go` takes three blocks, not one (`docs/QUESTIONS.md` 453).
+
+## 27. Finding memory mistakes (O51, P72)
+
+These are planned additions. A program still chooses its allocator and when to give memory back (§11). The new checks introduce no hidden copies, implicit destruction, reserved words or changes to the ABI. Existing diagnostics such as returning a local address and keeping a lent error remain compiler errors (§9.6, §11.2). A clean test covers the executions it saw. A clean `vet` covers the facts it could establish. Neither proves memory safety.
+
+### 27.1 Release history (M54)
+
+`varemara test -mem-history N dir/...` keeps up to N recent releases in each test's guarded tracking allocator (§15), shared by its subtests. N is a nonnegative decimal integer. Zero turns history off. Reject invalid or overflowing counts and a positive count with `-no-leak-check`. Report a failure to set up requested tracking, including failure to reserve its history. Never silently run such a test unguarded. Ordinary tests keep their output and costs when history is off. A program can enable the same history on a fresh `mem.Tracking` with routes enabled.
+
+- The key is the tracker and the exact base address. A successful allocation starts a new lifetime. Record size, allocation route and site. On a valid free keep these with the release route, site and reason before forgetting the live block. Bound the retained records by N, evict oldest first and release their storage. History belongs to the tracker, outside its live counts, leak reports and heap profiles. Destroying the tracker gives it back. Keep the same locking rules as `Guard`.
+- A failed resize preserves the live record. An in-place resize updates the size. A move retains the allocation origin, retires the old address with reason `resize` and makes the new one live. `FreeAll` retires live blocks in allocation order with reason `freeAll`. Reuse invalidates old evidence for the address. Live storage takes precedence, including an interior address of a live block. A stale pointer with the same bits as a new live pointer cannot be distinguished.
+- Reject an unknown free or resize without passing it to the backing allocator. Report a second free of a retained, individually freed base as `double free`, an attempt after resize or bulk release as `free after resize` or `free after freeAll`, and an invalid resize as `bad resize` with the known cause. For a strict interior address of a live block give its offset and allocation. Otherwise say `bad free` or `bad resize`. Never infer a foreign allocator, a stack address or a second free from missing history. Follow §11.2 for operations that do nothing.
+- Preserve `DoubleFrees()` as the count of **all** invalid frees and resizes, including when routes are off. `BadFrees(a)` returns the captured routes as before. Test failure depends on counts even if formatting, copying a route or allocating a report fails. A missing detail reads `unavailable`. Keep evidence for a reported incident independent of later eviction. Bound detailed incidents too, reporting how many lack detail. With history off the existing §15 lines stay unchanged when available.
+
+### 27.2 Where memory came from (M55)
+
+History mode records the source operation at each end of a block's lifetime on native and C builds, including `test -sanitize -mem-history N`. Give the route from the test, then the source file, line and column as for a compiler diagnostic. A function's declaration line is insufficient. Report the site of a deferred call where it was written. Preserve the originating operation through runtime helpers. When an exact site is unavailable, keep the route and mark the position unavailable. Never print raw addresses in the report. An example with two frees in one function follows.
+
+```text
+double free
+    allocated    TestBuffer             buffer_test.vare:8:7
+    first freed  TestBuffer->discard    buffer_test.vare:3:2
+    freed again  TestBuffer->discard    buffer_test.vare:4:2
+```
+
+Include the allocation site for leaks in this mode. Keep separate sites separate when grouping. Order incidents by observation under the guard. Use the same positions and route spelling on both backends. Tracking sees allocator calls. A read through a freed pointer calls no allocator. For such reads the C sanitizer supplies access, allocation and release stacks where available, and `vet` can relate source operations statically.
+
+### 27.3 Memory checks in `varemara vet` (M56 and M57)
+
+Extend §25.2. Run the following checks by default in `vet`, selectable with `-checks`. They have no effect on `build`, `run` or `test`. A finding names the offending operation and gives the earlier relevant positions on the same line. Report one primary cause per operation. Keep `//vare:vet-ignore <check> <reason>`, the exit status, and one `Found` outcome per emitted finding. For example, given `p := new(int)`, `q := p`, `free(p)`, then `free(q)` on successive lines, report the last call.
+
+```text
+main.vare:7:2: vet(doublefree): q aliases p allocated at main.vare:4:7 and freed at main.vare:6:2
+```
+
+| Check | Evidence sufficient for a finding |
+|---|---|
+| `doublefree` | Two releases of one block, including an alias or a pending `defer free(p)` that will release it again |
+| `useafterfree` | Dereference, indexing or other access to storage known to have been released, including a view after a known arena reset or destruction |
+| `viewfree` | A free of local storage, a literal's storage, a known borrowed view or a slice/string starting strictly inside an allocation. A slice starting at its allocated base may be freed under §11.2 |
+| `stackescape` | Returning the address or view of a local through another variable, or returning a block that pending cleanup releases before the caller can use it |
+| `wrongallocator` | The allocator used for a pointer, slice or string is provably different from the one that allocated it |
+| `lostmemory` | Extend §25.2 to discarded owned results (§27.5). A contract takes precedence over a guess based on an allocator parameter |
+
+M56 handles direct, straight-line cases. M57 follows copies, reassignments, views and control flow. Track **which allocation** a value refers to, its base or offset, its allocator and lifetime. Copying a pointer makes an alias. Rebinding one name leaves other aliases alone. A new execution of an allocation in a loop may produce a different block. Respect nil, zero-sized values, empty strings, allocation failure, allocator-specific no-ops, containers cleared by `free`, and moves of errors. A change to `context.allocator` does not change the allocator captured by a preceding defer.
+
+Apply §7 block exits in reverse registration order on fallthrough, return, break, continue, `fail` and failing `try`. Evaluate return expressions first. Follow the actual value or place captured by each defer. Report definite violations at reachable operations. At a join retain only facts true on every incoming path. A violation inside one reachable branch can be reported there. A value freed on only one arm is uncertain after the join. Invalidate affected facts for unresolved calls, alias writes, escaping closures, unsafe code and concurrent mutation. Do not infer ownership from a name like `Free`. Explain these limits in the guide.
+
+### 27.4 Allocators under the address sanitizer (M58)
+
+Hosted C builds with `-sanitize` mark invalidated payload bytes inaccessible to AddressSanitizer and restore access before legitimate allocator or client use. Keep the existing undefined-behaviour checks. Other builds, including native, freestanding and `-sanitize-threads`, have no dependency on these hooks. This work adds no per-access checks to ordinary builds.
+
+- After an arena reset or `FreeAll`, stale accesses to the used part of the retained chunk should be detected before reuse. This includes `context.temp`. Keep the header accessible. Restore access before zeroing, growing, reusing or returning storage to the backing allocator. An arena's individual `Free` does nothing.
+- A pool or fixed buffer belongs to its caller. Provide an explicit, scoped opt-in for these buffers with a matching end operation that restores the caller's access. Never leave a caller's stack or shared buffer poisoned after that scope. Cover pool release and bulk reset, and fixed-buffer last-block release, shrink and reset. Protect allocator metadata, including a pool's links in freed blocks. Preserve live neighbours, alignment, zero filling, successful copies and the old block on failed resize.
+- Check only ranges the sanitizer can represent without affecting live bytes. Document partial granules, reuse, uninstrumented code and custom allocators outside these hooks. A deliberately invalid access belongs in a subprocess test whose expected result is a sanitizer report at the access. The ordinary suite still runs clean. Never use a crash alone as evidence.
+
+**Routes for a stale access.** In a test with both `-sanitize` and positive `-mem-history`, supplement the original ASan report for a use after free in tracked storage. For an instrumented Varemara access to a uniquely identified retained block, show the allocation, release and access routes with their source sites. A read through a view may point inside the old range. Preserve the original sanitizer diagnostic and failure status. For example, a test of a connection could report the following.
+
+```text
+use after free
+    allocated  TestServer->Server.Start->NewConnection  server.vare:20:7
+    released   TestServer->Server.Stop->Connection.Close  conn.vare:40:2
+    accessed   TestServer->Worker.Run->Connection.Read  conn.vare:18:9
+```
+
+A missing or ambiguous match, an evicted or reused address, or a call from uninstrumented code must never be attributed to an unrelated lifetime. Mark missing evidence unavailable. A tracker alone receives no notification of a stale read. No general interception of reads on native builds is implied.
+
+### 27.5 Optional ownership contracts (M59)
+
+A function or method may give `vet` a contract in its immediately preceding documentation comment. Each of the following forms takes one line. These ordinary comments survive formatting. They add no language keywords. The compiler ignores them. The default `ownership` check in `vet` reads them and reports violations. A project can require this check to pass before accepting a change.
+
+```vare
+// vet:borrow data
+func Inspect(data []byte) int { return len(data) }
+
+// vet:own data
+func Destroy(data []byte) { free(data) }
+
+// vet:result 1 own
+func Create() []byte { return make([]byte, 100) }
+
+// vet:borrow data
+// vet:result 1 borrow data
+func Tail(data []byte) []byte { return data[1:] }
+```
+
+- A parameter is named by its declared name. Results are numbered from 1, left to right, excluding the implicit error. Initially support named, non-variadic pointer, slice and string parameters and corresponding result types. Leave `error` to §9.6. A duplicate, contradictory, malformed or unsupported contract, an unknown parameter or a bad result index is a `vet(ownership)` finding at the comment. Ignore the invalid contract for inference.
+- `borrow` permits access during the call, including mutation where the type permits it. The callee cannot release the block, transfer ownership or retain an alias after return except through a declared borrowed result tied to that parameter. The result shares its source's lifetime and cannot be freed independently.
+- `own` on a parameter transfers responsibility at call entry on success and failure. The caller and its aliases lose permission to access or release it. A deferred consuming call transfers at execution, using the value captured at registration. The callee may release, return as owned, or pass on ownership. An owned result transfers responsibility to the caller on success. A nil result carries no block. No annotation changes which allocator a value needs.
+- Check declarations, bodies and statically resolved calls, including imports. Report proven contract violations as `ownership`, including passing a borrow as owned, using an alias after transfer and returning a borrow as owned. Use `lostmemory` for dropping an owned result. An unannotated parameter or result has unknown ownership. A contract describes the outer block only. Dynamic dispatch, deep ownership of fields and arbitrary retention through unsafe code remain outside this first version.
+
+**Audit of missing contracts.** `varemara vet -checks missingownership dir/...` asks which declarations still need a decision. It is opt-in. Combine it with `ownership` by writing `-checks missingownership,ownership`. Normal builds, ordinary `vet` and default editor diagnostics stay quiet about omissions. Explicitly selecting this check enables the audit even in a package that has no annotations at all.
+
+- Inspect exported and private function and method declarations in the selected packages, once per source declaration. Load dependencies for resolution but report their omissions only when selected. Include every eligible slot from this section, including named types with those underlying types, named parameters in grouped declarations and both named and unnamed results. Exclude receivers, unnamed or blank parameters, variadic tails, implicit errors, function literals and unsupported types. No annotation can currently describe those exclusions. Document these limits.
+- Give one `missingownership` finding for each eligible parameter or result with no valid clause. Point at the parameter name or at the result name or type. Include the qualified function or method name, the parameter name or 1-based result index and the available forms. Check partially annotated signatures slot by slot. A malformed clause supplies no evidence. Under combined checks its syntax error points at the comment, and the missing contract points at the declaration. A borrowed result must name a parameter declared borrowed. Never guess a contract or edit the source.
+- Apply §25.2 selection and suppression, order by file and source position, then by declaration order for a tie. Give each unsuppressed finding its own `Found` outcome. On a successfully loaded program exit 1 if findings remain, 0 otherwise. A reasoned suppression only hides the finding, it supplies no ownership facts.
+
+For example, in the following declaration only `src` is annotated.
+
+```vare
+// vet:borrow src
+func CopyInto(dst []byte, src []byte) []byte {
+    copy(dst, src)
+    return dst
+}
+```
+
+```text
+buffer.vare:2:15: vet(missingownership): buffer.CopyInto parameter dst needs vet:borrow dst or vet:own dst
+buffer.vare:2:39: vet(missingownership): buffer.CopyInto result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+```
+
+After reviewing this body, add `// vet:borrow dst` and `// vet:result 1 borrow dst`. The audit is then clean for this declaration and the caller knows the result shares the lifetime of `dst`.
+
+### 27.6 Evidence and decision after M59
+
+For each memory bug fixed, keep a regression that fails for the original reason before the fix and passes afterwards. Include allocation failure and early exits where relevant. Check the compiler's error moves and cleanup on both backends, and library ownership under tracking and sanitizers. Separate mistakes in lowering from mistakes in library contracts and in user code.
+
+After the library pilot, record which regressions each check catches, misses and false alarms, the runtime and memory cost of history, and the cost of running `vet`. Decide whether additional checks, more contracts or a general borrow checker would address the remaining cases. A mandatory borrow checker, automatic cleanup of ordinary values and a change to assignment semantics require a separate language decision.
+
+## 28. Route coverage for errors and outcomes (O52, O53, P73)
+
+This is planned work. An event here is a Varemara outcome emitted by `grow`. A package can pass the tag ledger (§15) even when one caller has never exercised a failure another caller checked. Coverage shows the difference. It leaves the meaning of `cant`, `grows`, matching, recording and ordinary tests unchanged.
+
+### 28.1 What is counted (M60)
+
+There are four independent inventories. Each row has a **possible** total, an **executed** subset and an **asserted** subset of those executions. Count unique identities, never calls or leaves. Repeating a test cannot increase a percentage by repeating the same path.
+
+| Row | Identity | Owner in a breakdown |
+|---|---|---|
+| Error tags | `cant` declaration and tag | declaring package and function |
+| Error routes | selected root, visible ordered steps and terminal error tag | root package and function |
+| Outcome tags | `grows` declaration and tag | declaring package and function |
+| Outcome routes | selected root, visible ordered steps and terminal outcome tag | root package and function |
+
+- Load the selected packages as for `test`, using the actual build configuration. With no directory use the current package. Include subdirectories for `dir/...`. Inventory production sources without test files. Use the ledger's tag owners (§15), including private declarations, methods, function literals and generic declarations. Exclude synthetic test code and interface promises without concrete declarations. A production package without tests still contributes its possible items with zero evidence.
+- By default use every route-visible production function in a selected package as a root, including private helpers. Keep cross-package steps and terminal tags reachable from it. Count an imported tag in the tag totals only when its declaring package is selected. An observation can cover a root and a shorter route rooted at one of its steps. Require independent evidence for each root as in §28.3. Never count the same identity twice in the combined report. A function breakdown shows owned tags separately from routes starting there.
+- Identity includes kind, module import paths, declaration names with receiver and literal numbering as in §8, and the terminal declaration and tag. Use the compiler's identity for generic declarations. Keep distinct declarations separate even when their printed route names coincide. Two sites with the same route share a row with both locations. Store stable structural keys independent of address, absolute directory, line numbers and traversal order. Use package-relative source paths and compiler line and column conventions for root, intermediate calls, terminal `fail` or `grow` sites, test declarations and matching assertions. List multiple candidate sites where an edge has several. Distinguish an inferred site from a site observed at runtime.
+- For errors follow only propagation edges of `cant -routes` (§16.1), including `try`, returned errors and `fail e`. A caller that catches an error and succeeds does not acquire a propagated route. For outcomes follow `grows -routes` call edges, including calls whose errors are handled. Apply §8 and §16.1 for invisible steps, generic functions, interfaces, function values, `branch`, threads and saved places. A static possibility means a candidate in this graph. It does not guarantee feasible input.
+
+### 28.2 Finite analysis and honest totals (M60)
+
+Use the bounded searches of §16.1. `-limit N` is a positive integer, default 10000 routes per root per kind. Keep a separate bounded search budget. Stream or share common prefixes so a dense graph cannot require materializing every path before applying a limit.
+
+- Enumerate simple paths once. Report a recursive edge at its source, with repeated depths outside the finite inventory. Distinguish resolved concrete candidates from unresolved dispatch. Expand known constant branch alternatives only where their mapping to steps is established. Identify dynamic names, unresolved targets, ambiguous saved places, unsupported roots and ambiguous tag identities explicitly. Never count an interface placeholder, branch pattern or recursion marker as a covered route.
+- Report `complete`, `partial` or `unavailable` for each affected kind and root with reasons, including route limit, search budget, unavailable evidence and dropped records. Keep finite candidates visible with their status. A computed percentage over an incomplete set is labelled **known routes only**. Never present it as complete coverage. With no usable denominator show `n/a` and JSON `null`. Include counts and locations of observed paths outside the inventory in a separate list. They cannot silently increase the numerator or denominator.
+- A limitation affects only the rows it touches. A recursive outcome path need not obscure the error tags. A parent summary inherits limitations in its selected rows. Source, loader, build and corrupt-data errors are command failures. Never turn a failed search or lost evidence into a clean zero.
+
+### 28.3 Execution and assertion evidence (M61)
+
+Run the selected package tests with opt-in coverage instrumentation, including the outer test package and `t.Run` cases. Use the production inventory of the same build. Attribute each observation to a package, test, nested case and source site. Distinguish repeated case names by their occurrence in the parent. Carry the identity into workers independently of route frames. Preserve the logical route through threads, `branch`, `here` and `resume`. End a case's attribution when it ends. Late or ambiguous observations are listed separately, never charged to a subsequent test.
+
+| Evidence | Errors | Outcomes |
+|---|---|---|
+| Executed tag | a local `fail Tag` creates the error | a real leaf was appended to the current tree |
+| Executed route | that error actually leaves the specified root through the given chain | a recorded leaf has that chain from the root to the tag |
+| Asserted tag | a qualifying successful error-route check as in §15 on that execution | a qualifying successful outcome query as in §15 on that live leaf |
+| Asserted route | a successful test check explicitly names the complete chain for that root and the terminal tag | the successful query explicitly names that chain and tag on a matching leaf |
+
+1. Capture the original error's steps before reader-relative trimming (§8.5) and confirm propagation at each relevant exit. Preserve identity through moves, clones and forwarding. A caught error can execute the callee's route without executing a route out of its caller. Do not invent missing steps of a reduced error (§9.4). A deserialized error, a replayed tree, or a leaf loaded from disk supplies no new execution. Copying or filtering a live tree retains origin where provable. Copies and repeated queries do not create new executions.
+2. Respect `context.fate` and its root (§10.2). With nil fate a `grow` emits nothing. Never switch recording on implicitly, evaluate skipped metadata or count a potential call as an event. Report recording-disabled observations separately where observable. Provide a guide example that creates a tree inside the test, records, queries it and frees it after all workers finish.
+3. For assertions use successful `err.HasRoute`, a matching route case of `switch err`, `Tree.HasRoute`, `Leaf.HasRoute`, `Find`, `Only` and `Ends` as specified in §15. Match the actual error or returned leaves, including several distinct paths in a query. Count checks made from test source or its test helpers, including the external test package. Exclude production error handling, incidental logging, printing, tag comparisons and unmatched queries. Record the source of the check. Here “asserted” means that a qualifying query succeeded. It cannot prove the test would fail if its result changed.
+4. A route assertion requires every visible step from the selected root through the tag, in order, as complete step names. Respect the reader's view and the actual matched identity. A longer explicit chain also verifies its explicitly named suffixes. A shorter query cannot verify omitted callers. For example, `Save.DiskFull` alone cannot assert `UpdateUser->Save.DiskFull`. A check of `CreateUser->Save.DiskFull` cannot verify the route from `UpdateUser`. Preserve the less restrictive tag rules of §15 independently. Keep the two sets of test names for executions and assertions. Match each assertion to evidence of the same origin. Do not combine an unrelated execution in another test with a matching string.
+5. Only passing tests in a passing case hierarchy contribute credit. Keep failed, aborted, skipped and filtered runs labelled, with their evidence separate. A failed or incomplete test run cannot pass a coverage gate. Do not credit setup outside tests or benchmarks. Keep ordinary test failures, leak detection, `cant.lock` and the ledger visible. Still write usable reports when tests or the ledger fail. Do not disable existing checks to obtain a successful status.
+6. Coverage instrumentation is separate from the ledger's mark per tag and independent of `-cover`. It must not change user routes, add user allocator requests, touch application output, capture metadata values or change program results. Use bounded, thread-safe storage outside the tested allocator, report overflow, and release it after collection. Ordinary builds contain no coverage probes, tables or recording overhead.
+
+### 28.4 Command and reports (M62)
+
+```text
+varemara coverage ./...
+varemara coverage -errors ./...
+varemara coverage -outcomes ./...
+varemara coverage -missing ./...
+varemara coverage -unasserted ./...
+varemara coverage -func UserService.CreateUser ./service
+varemara coverage -html coverage.html -json coverage.json ./...
+varemara coverage -min-errors 90 -min-outcomes 95 ./...
+varemara coverage -baseline previous.json -fail-on-regression ./...
+```
+
+The command runs the selected tests once per package, sharing the evidence between all requested renderers. Follow the build's backend and target selection. Support `-backend native|c`, `-cc`, `-sanitize` and `-sanitize-threads` with §16.1 compatibility rules. `-run` selects tests as in §15 and labels the report filtered. Keep diagnostics and test output separate from machine output. The default text starts with four rows for the selection, followed by package and function breakdowns, limitations and the tests responsible for failures. An illustrative summary follows.
+
+```text
+Varemara route coverage
+                  Possible   Executed            Asserted
+Error tags              50    49  98.00%          48  96.00%
+Error routes           180   151  83.89%         132  73.33%
+Outcome tags            35    35 100.00%          35 100.00%
+Outcome routes         280   242  86.43%         210  75.00%
+```
+
+- `-errors` and `-outcomes` select detailed rows for their kinds. Both together select both. `-func` selects one declaration as in §16.1 and shows its detail. Reject ambiguous roots with candidates. `-missing` selects every possible item without an assertion. Separate `never executed` from `executed, unasserted`. `-unasserted` selects only the latter. With both detail filters use the narrower one. Display filters do not shrink totals, stored evidence or policy scope. Identify the selected scope and any limits in every format.
+- Details show the exact route, status, package, function, source locations and the tests that executed and asserted it, including assertion locations. A missing path still has its known static sites. Sort by import path, root, kind and structural identity, then test and site. Compute aggregate percentages from distinct counts, never by averaging percentages. Round percentages to two decimals only for display. A complete empty row is `0/0 n/a`.
+- For example, two tests may reach the same failure and only one check its route. The outcome rows use the same three states.
+
+```text
+asserted               CreateUser->Save.DiskFull  repo.vare:14:3
+    executed by TestCreate     asserted by TestCreate at repo_test.vare:18:5
+executed, unasserted   UpdateUser->Save.DiskFull  repo.vare:14:3
+    executed by TestUpdate
+never executed         World.Step->Orc.Attack.Missed  orc.vare:42:2
+```
+
+### 28.5 Portable artifacts (M62)
+
+- `-json FILE` writes UTF-8 JSON with `schemaVersion: 1`. `-json -` reserves stdout for that JSON alone. The document contains build identity (compiler, target, backend, instrumentation options, source digest and revision when available), selected packages, roots, test filter, analysis limits, completion and test status, the four summaries, package and function summaries, items, unmatched observations, limitations and policy results. Every item has a structural key, kind, owner, tag, ordered steps, display route where applicable, sites, execution and assertion flags and both lists of tests with their sites. Preserve integer counts. Emit empty arrays consistently. No absolute host paths, error messages from the tested program, user metadata, tree payloads, timestamps or raw addresses. Document the schema with a complete fixture. Identical inputs and evidence give byte-identical JSON.
+- `-html FILE` writes a self-contained, interactive report usable offline. Show both percentages and counts, status in text as well as color, filters by kind and evidence, package and function drill-down, route search, expandable test and source-site details, gaps, limitations, and comparison results. Support keyboard use, visible focus, and a readable summary without scripting. Escape all labels and embedded data. No external scripts, fonts, analytics or network calls.
+- Text, JSON and HTML use one result model. Only explicitly named report files are written as user artifacts. Reject colliding destinations including the baseline. Write through a temporary file beside the destination, replace only after a successful write and report errors. Preserve useful artifacts on policy failure.
+
+### 28.6 Thresholds and regression detection (M63)
+
+`-min-errors P` and `-min-outcomes P` require at least P percent **asserted routes** of the respective kind across the selected scope. Accept 0 through 100 inclusive with up to two fractional digits. Compare exact counts using checked arithmetic before display rounding. Equality passes. Report required and actual counts and list gaps. A complete empty category with a requested threshold is an error with no denominator. A partial, filtered, failed or unavailable measurement cannot satisfy a gate for the affected category. Without a gate show the limitation and retain the test status.
+
+`-baseline FILE` compares a saved JSON report from a previous commit with the current run. It reads the file without modifying it or checking out another revision. Require compatible schema, identity rules, package patterns and root selection policy, target, backend, build options and limits. Differences in code revision and source line numbers are expected. Allow packages and functions to appear and disappear inside the same pattern. Label both revisions when available, otherwise give their digests. Reject corrupt or incompatible baselines with the field that differs.
+
+Compare all four rows and individual identities. Report count and percentage-point deltas, newly executed and asserted paths, losses of execution or assertion, new uncovered items and removed items separately. Moving a line alone is unchanged. Renamed paths appear as removed and added. `-fail-on-regression` requires `-baseline` and complete comparable runs. Fail on loss of execution or assertion for any surviving item, or a decrease in a nonempty comparable row's exact execution or assertion fraction. Gains elsewhere cannot hide a lost assertion. Report added and removed rows even when no percentage can be compared.
+
+Exit 0 for successful tests with requested policies satisfied. Exit 1 for test, ledger, lock or policy failures, including incomplete gated runs. Exit 2 for invalid usage, incompatible data, analysis or build errors, and report I/O failure. Give operational errors precedence. Never replace a failed test's result with success because a report was written.
+
+### 28.7 Compatibility and evidence (M63)
+
+Compare the same programs on native and C, with sanitizers as applicable. Preserve ordinary `test`, `cant`, `grows`, `destiny`, ledger, lock, profile and later statement coverage behaviour and formats. Measure runtime, peak storage, artifact size and uninstrumented overhead. Record tool outcomes under §25 for packages analysed, reports written and policy results, without recursively measuring the reporting tool. Explain the distinction between tag coverage, route coverage, assertion and general code coverage in both guides.
+
+### 28.8 Standard library audit and repairs (O53, M64)
+
+The final milestone of this work updates the standard library itself. Inventory all packages under `std/...`, including runtime, allocator, testing, reflection, error and event infrastructure, packages with no tests, and source selected only on particular targets. Keep a per-package record of applicability, commands, results, findings, changes and before/after evidence for the same configuration. Run the final matrix from one revision. A stale report, a timeout or a skipped package is never a pass.
+
+1. **Memory and threads.** Exercise ordinary native and C tests, guarded history, gcc and clang address and undefined-behaviour sanitizers, then the thread sanitizer separately on packages that use threads. Include the scoped allocator probes, allocation-failure cases, error propagation, early exits and delayed cleanup of §27. Keep intentional invalid accesses isolated. Repair leaks, invalid frees, use after free, allocator mismatches, races and other confirmed defects in the responsible layer.
+2. **Ownership.** Run default `vet` and the explicit `missingownership,ownership` audit. Review every eligible input and result, including private helpers. Add accurate clauses and update the documentation of ownership, views, allocator choice and release responsibility. Exercise annotated calls across packages. If lifetime depends on a condition or refers to storage the contract language cannot describe, record the exact limitation and add a focused lifetime test. Never invent an owner to silence a finding.
+3. **Errors and events.** Keep the tag ledger and locks enabled. Review all four rows and both kinds of gaps per package and function. Add deterministic tests for each feasible missing error and outcome route, including alternate callers of the same tag. Assert the exact route and check the intended behaviour. Review every incomplete search, untested package, unresolved path and backend disagreement. Use targeted roots or larger bounded searches to investigate, retaining the original full-scope report. Record demonstrably infeasible or platform-specific paths separately with reasons and supporting evidence. Never remove them from raw totals to reach a percentage.
+4. **Acceptance.** Rerun after repairs. Require passing applicable tests and ledgers, no outstanding confirmed memory, ownership or race defects, no unexplained audit gaps, and assertions for every demonstrated feasible path. Record incomplete or unavailable checks as such and keep unresolved defects open. Report exact counts, residual limitations and unverified targets. Preserve the final JSON and HTML for later comparisons. The result is evidence for these builds, inputs and paths. It is no guarantee about all future executions.

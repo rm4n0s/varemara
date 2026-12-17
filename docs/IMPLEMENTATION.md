@@ -2,7 +2,7 @@
 
 This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each step is one unit of work for one coding agent session. Work goes strictly top to bottom. Every finished step is recorded in `docs/IMPLEMENTED.md`.
 
-**The order is the order of this file, not of the numbers.** Since 2026-12-12 the steps behind M25 stand in the order that the owner chose (SPEC O41): M53, M26, M37 to M45, M27 to M36, M46 to M52. A step and a milestone kept the number that it had. The Milestone overview has the order and why.
+**The order is the order of this file, not of the numbers.** After M25 work through M53, M26, M37 to M41, M54 and M55, M42, M56 to M59, M43, M60 to M64, M44 and M45, M27 to M36 and M46 to M52 (SPEC O41, O51, O52, O53, P72, P73). A step and a milestone kept the number that it had. The Milestone overview has the order and why.
 
 **Who this is for**: coding agents (and humans) implementing Varemara. You don't need to read the whole file; you need the Rules below and the one step you're doing.
 
@@ -77,7 +77,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     ```
     - A step counts as finished when its commit is on the local `main` with its tag. If a tag already exists, stop and tell the user; never move or delete a tag. The branches stay on `origin`; the local ones are deleted.
     - **Publish the milestone:** make its version tag (below) on the last commit of the reviewed milestone, which is a commit of the review when there is one, and push it with `main`. Then check with `git ls-remote --tags origin` that every tag of the milestone is there.
-    - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`; M24 is `v0.5.1`; M25 is `v0.6.0`. Those are published, and stay. Behind them the versions go up in the order of the work (the owner's order of 2026-12-12, SPEC O41), so a milestone that moved has another version than it was planned with: M53 is `v0.6.1`; M26 is `v0.6.2`; M37 to M39 are `v0.6.3` to `v0.6.5`; M40 is `v0.7.0`; M41 is `v0.8.0`; M42 and M43 are `v0.8.1` and `v0.8.2`; M44 is `v0.9.0`; M45 is `v0.10.0`; M27 is `v0.11.0`; M28 and M29 are `v0.11.1` and `v0.11.2`; M30 is `v0.12.0`; M31 and M32 are `v0.12.1` and `v0.12.2`; M33 is `v0.13.0`; M34 is `v0.13.1`; M35 is `v0.14.0`; M36 is `v0.15.0`; M46 is `v0.16.0`; M47 and M48 are `v0.16.1` and `v0.16.2`; M49 is `v0.17.0`; M50 is `v0.17.1`; M51 is `v0.18.0`; M52 is `v0.19.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
+    - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`; M24 is `v0.5.1`; M25 is `v0.6.0`. Those are published, and stay. Behind them the versions go up in the order of the work (the owner's order of 2026-12-12, SPEC O41), so a milestone that moved has another version than it was planned with: M53 is `v0.6.1`; M26 is `v0.6.2`; M37 to M39 are `v0.6.3` to `v0.6.5`; M40 is `v0.7.0`; M41 is `v0.8.0`; M54, M55, M42, M56, M57, M58, M59 and M43 are `v0.8.1` through `v0.8.8` in that order; M60 to M64 are `v0.8.9` through `v0.8.13`; M44 is `v0.9.0`; M45 is `v0.10.0`; M27 is `v0.11.0`; M28 and M29 are `v0.11.1` and `v0.11.2`; M30 is `v0.12.0`; M31 and M32 are `v0.12.1` and `v0.12.2`; M33 is `v0.13.0`; M34 is `v0.13.1`; M35 is `v0.14.0`; M36 is `v0.15.0`; M46 is `v0.16.0`; M47 and M48 are `v0.16.1` and `v0.16.2`; M49 is `v0.17.0`; M50 is `v0.17.1`; M51 is `v0.18.0`; M52 is `v0.19.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
 
     If `--ff-only` fails, rebase the branches of the milestone onto `main`, run the standard checks again, and retry. If the push of a milestone is rejected or fails (authentication, network), retry; if it still fails, stop and tell the user.
 
@@ -121,7 +121,9 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
 **The tools grow outcomes** (SPEC §17.5, §25; the owner's rule of 2026-12-12). A tool grows an outcome for each thing that it does for its user: `fmt` a `Formatted` for a file that it wrote again and an `Unchanged` for one that it left, `vet` a `Found` for a finding, `mod` a `Fetched` for a module, the language server a `Handled` for a request, with the name of the file or of the method as the value. The step that writes a tool lists its outcomes in the tool's `README.md`, and the tool's tests record and ask the tree by its routes, as the ledger demands; what the tool does to files and to the network is on the tree already, through the library. A tool writes its recording to a file when the variable `VAREMARA_RECORD` of the environment names one (the owner's answer of 2026-12-12, SPEC O47): the `main` of every tool starts and ends with the package `tools/internal/record` of step 42.4.
 
-**Tools and the front end in Varemara** (M42 to M45, SPEC O38). The tools of SPEC §25 are programs in Varemara, each a package `main` under `tools/<name>/` of the module `tools`, which the compiler embeds, builds on first use and runs (step 42.1). They stand on packages of the library under `std/vare/`, "the front end in Varemara", which are ports of the compiler's own Go packages:
+**Memory regressions (SPEC §27.6).** From 54.1 on, every memory fix starts with a small reproducer. Keep the failing observation before the fix and the passing observation afterwards in the proof. Name the responsible layer (checker, lowering, backend, runtime, library or caller). Assert the right route, site or count. A crash alone proves little. Pair each failing case with a legal neighbour. For fallible allocation paths, count requests with `mem.NewFailing(-1)`, then refuse at each index with a fresh allocator over a tracker. Check the specified failure and cleanup, including partial initialization, `try` and `defer` where applicable. Assert `Live()`, `Bytes()` and `DoubleFrees()` against the baseline. An empty `BadFrees` without routes proves nothing. Keep deliberate sanitizer failures in isolated subprocesses. Run valid programs on native and C, the latter with and without `-sanitize`. Run thread tests separately under `-sanitize-threads` as in the existing harness.
+
+**Tools and the front end in Varemara** (M42 to M45 and M60 to M64, SPEC O38). The tools of SPEC §25 are programs in Varemara, each a package `main` under `tools/<name>/` of the module `tools`, which the compiler embeds, builds on first use and runs (step 42.1). They stand on packages of the library under `std/vare/`, "the front end in Varemara", which are ports of the compiler's own Go packages:
 
 | The compiler (Go) | The library (Varemara) |
 |---|---|
@@ -150,6 +152,8 @@ A port of one of them means: the same file names (ending in `.vare`), the same n
 ## Milestone overview
 
 The rows are in the order of the work. M0 to M25 are in the order of their numbers. Behind them the owner chose the order on 2026-12-12 (`docs/ANSWERS.md` D1, SPEC O41): the fixes that the answers start (M53), the outcomes of the library (M26), the language, the library and the tools (M37 to M45), the evidence (M27 to M33), the other systems (M34 to M36), three more targets (M46 to M49), and the Mac last (M50 to M52). Why the language and the tools come first: a formatter, a language server and dependencies are what somebody misses on the first day; and the evidence is built on the lowered form, so the validator and the checked mode are built once, on the language as it will be. The numbers of the milestones and of the steps did not change, so that an entry of `docs/IMPLEMENTED.md`, a tag and a note in another document still name the same thing. Three steps were added inside a milestone and stand before its last one: 36.9, 41.10 and 41.11.
+
+On 2026-12-17 the owner added six memory tasks (SPEC §27). Start diagnostics after M41. M42 builds the checker and `vet` in Varemara. Extend that tool after M42, then continue with M43. Existing step numbers and published versions stay fixed. After M43 build route coverage and use it together with the memory tools to audit the library (M60 to M64, SPEC §28). Resume at 44.1.
 
 | | Milestone | Steps | Release |
 |---|---|---|---|
@@ -186,8 +190,19 @@ The rows are in the order of the work. M0 to M25 are in the order of their numbe
 | M39 | Complex numbers | 39.1–39.3 | |
 | M40 | Reflection | 40.1–40.6 | v0.7.0 |
 | M41 | More of the library | 41.1–41.11 | v0.8.0 |
-| M42 | Tools for source code | 42.1–42.12 | |
-| M43 | Debuggers and profiles | 43.1–43.5 | |
+| M54 | Memory diagnostics | 54.1–54.3 | v0.8.1 |
+| M55 | Memory source locations | 55.1–55.3 | v0.8.2 |
+| M42 | Tools for source code | 42.1–42.12 | v0.8.3 |
+| M56 | Local memory checks | 56.1–56.3 | v0.8.4 |
+| M57 | Control flow and aliases | 57.1–57.4 | v0.8.5 |
+| M58 | Allocator-aware sanitizing | 58.1–58.5 | v0.8.6 |
+| M59 | Ownership contracts | 59.1–59.5 | v0.8.7 |
+| M43 | Debuggers and profiles | 43.1–43.5 | v0.8.8 |
+| M60 | Possible routes | 60.1–60.4 | v0.8.9 |
+| M61 | Test evidence | 61.1–61.5 | v0.8.10 |
+| M62 | Coverage reports | 62.1–62.5 | v0.8.11 |
+| M63 | Coverage policy | 63.1–63.4 | v0.8.12 |
+| M64 | Standard library audit and repairs | 64.1–64.5 | v0.8.13 |
 | M44 | Dependencies | 44.1–44.4 | v0.9.0 |
 | M45 | Editors and the playground | 45.1–45.6 | v0.10.0 |
 | M27 | Requirements and coverage | 27.1–27.11 | v0.11.0 |
@@ -2576,6 +2591,58 @@ Each step is a step of the library (Conventions), but for 41.11, which is Varema
 **Tasks:** `std/README.md` and SPEC §17.2 with the new packages; `portcheck` for each; version `0.8.0`; tags; publish. Android runs these packages with every other, in step 35.6.
 **Tests:** `go run ./cmd/portcheck` prints nothing for each package of M41; `varemara test` of each with every backend.
 
+## M54: Memory diagnostics
+
+**Task 1 of 6.** Start here after M41. Follow the Rules and the memory regression convention above for all six milestones. Each numbered step is a separate session. The last step of each milestone updates the guides, release notes and version as in the Rules. Keep these additions planned until the corresponding proof exists.
+
+### 54.1 Preserve evidence when a block is freed
+**Goal:** a tracker can explain a second free without retaining the block itself.
+**Read:** SPEC §11.2, §11.4, §15, §27.1, QUESTIONS at “bad free”, `testdata/vtest/8.2-leak`.
+**Files:** `std/mem/tracking.vare`, `std/mem/history.vare` and tests, `std/runtime/route.vare` for the lifetime of a saved route.
+**Tasks:**
+1. On a fresh tracker with routes, add `EnableHistory(n int) bool` and document its preconditions in §11.4. Reserve a bounded ring from the backing allocator. Leave tracking usable on failure. Give the history a readout for `testing` with explicit ownership of returned storage. Document that API and its limits.
+2. Transfer the allocation evidence before `forget` frees it. Save the first release, take an independent snapshot on an invalid operation and retain the invalid operation's route. Preserve the old counters and reports. Bound detailed snapshots by N separately from the release ring. Account for omitted details. Free all metadata on eviction or destruction, including partial failures. Never recurse into the tracker.
+**Tests:** capacities 0, 1 and 2, two calls from one function, foreign base, live interior pointer, eviction before and after a bad free, no routes, failed reservation, failed route capture and a backing tracker with no leaked history after destruction.
+
+### 54.2 Reuse, resizing and threads
+**Goal:** old evidence cannot accuse a later allocation.
+**Read:** SPEC §11.4, §12, §27.1, step 54.1.
+**Files:** `std/mem/{tracking,history}.vare` and tests, `testdata/run/54.2-history`.
+**Tasks:** update the ring and live records inside the guard on every path of `Alloc`, `Free`, `Resize` and `FreeAll`. Give live ranges priority. Check offsets without overflowing an address. Preserve old evidence on failed resize. Keep the original route across a move and retain the reason for retiring the old base. Avoid unbounded stale entries on reuse.
+**Tests:** a deterministic backing allocator reuses addresses and forces failed, in-place and moving resizes. Exercise bulk release past capacity, stale resize, nil, live base reuse and interior overlap. Add a guarded threaded case with the `tsan` marker. Compare counters without relying on thread order.
+
+### 54.3 Show the history in tests
+**Goal:** `varemara test -mem-history 16 dir/...` distinguishes two releases from a free of unknown storage.
+**Read:** SPEC §15, §16.1, §27.1. Read the old test runner before changing its report.
+**Files:** `cmd/varemara/{build,test}.go`, `std/testing/{testing,leak}.vare`, their tests, `internal/e2e`, `testdata/vtest/8.2-leak`.
+**Tasks:** parse and forward the option to each test binary. Configure the per-test guarded tracker. Fail explicitly on requested setup failure. Use live and invalid-operation counts even if collecting details fails. Print the routes and reasons of §27.1. Step 55.3 adds positions. Preserve default reports, subtest sharing, early termination rules and the ledger. Document the flag and version `0.8.1`.
+**Tests:** compare the original golden unchanged and a separate history run of `TestDoubleFree`. Check two different reasons, exact routes, exit status, flags in §27.1, unavailable details, a truncated report and an ordinary clean test. Verify that a tracker without routes still counts an invalid operation.
+
+## M55: Memory source locations
+
+**Task 2 of 6.** Build on M54. Debug information of M43 is not available yet.
+
+### 55.1 Carry the operation's source position
+**Goal:** the lowered program can identify individual memory operations even when two share a function or line.
+**Read:** SPEC §7, §8, §11, §16.2–3, §21, §27.2. Inspect `runtime.FuncDesc` and `Step`.
+**Files:** `cmd/varemara/test.go`, `internal/build`, `internal/lower/{alloc,defer,frame,errlife}.go` and tests.
+**Tasks:** distinguish builds with history enabled in the cache key. Attach compact source identifiers only for instrumented tests. Use source positions of built-ins, direct allocator calls and release calls, retaining the original position through deferred and implicit cleanup. Define an unavailable value. Keep the allocator interface, public layouts and evaluation order intact.
+**Tests:** inspect lowered operations for nested calls, `new`, `make`, `free`, `freeAll`, explicit `Resize`, two operations on one line and a deferred free on a failing exit. Alternate plain and instrumented cache hits. Verify ordinary builds contain no extra operations or position tables.
+
+### 55.2 Deliver the same positions on both backends
+**Goal:** the tracker receives the correct site at the instant of each operation.
+**Read:** SPEC §12, §16.3, §21, §27.2, step 55.1.
+**Files:** `internal/lower`, `internal/cgen`, `internal/native`, `std/runtime`, `std/mem/{tracking,history}.vare` and tests.
+**Tasks:** lower the site information through shared code where possible. Save and restore scoped state around nested operations. Keep it per running thread. Prevent the tracker's own metadata allocations from overwriting the caller's site. Store sites with live records and snapshots. Preserve existing route and recording formats.
+**Tests:** a program prints recorded positions on native, gcc and clang, including sanitizer runs. Cover nested allocators, two threads, a helper with no route frame, explicit and deferred frees and a genuinely unavailable site. Compare file, line and column, including two columns of one line.
+
+### 55.3 Reports and regression corpus
+**Goal:** reproduce the three positions in §27.2 from source.
+**Read:** SPEC §15, §27.1–2, §27.6. Read the fixes `46061393`, `f112fc5e`, `ab709ee4`, `2328fe64`, `bc2c67f1`, `0ca8e218`.
+**Files:** `std/testing/leak.vare`, `internal/e2e`, `testdata/vtest`, `testdata/run/{23.1-lent,53.1-package-move}`, `std/encoding/json`, `std/reflect` and the guides.
+**Tasks:** print sites and group leaks by route and allocation site in history mode. Map the six fixes to existing tests, add missing cases only, and keep a table for 59.5 in the step's proof. Include converted errors, package initializers, hidden JSON fields, reflected map results, key lifetime and the counter without routes. Document how to read a report and measure history off versus on. Version `0.8.2`. Continue with 42.1.
+**Tests:** assert exact reports and exit codes under native and sanitized C. Check that the ordinary §15 report is unchanged. Record wall time and peak memory for the same workload with history off, 16 and 1024, plus the test size and commands.
+
 ## M42: Tools for source code
 
 The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools and the front end in Varemara" in the Conventions of this guide before any step of M42 to M45.
@@ -2688,8 +2755,8 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 **Files:** `tools/vet/main.vare`, `tools/vet/checks/{checks.vare,<check>.vare,<check>_test.vare}`, `tools/vet/checks/testdata/<check>/*.vare`, `std/vare/load`, `cmd/varemara/tool.go`.
 **Tasks:**
 1. `tools/vet`: load the program (`vare/load`), check it (`vare/types`), and stop with the diagnostics when it has a mistake. Then run each check over each function. The checks are the package `tools/vet/checks`, with a function `Run(program, names) []Finding`, so that `tools/lsp` and `tools/play` (M45) import them; `main.vare` is only the command. `vare/load` gets the patterns: `dir/...` is every directory below `dir` with a `.vare` file, but one that is named `testdata` or lies below one, and the packages of each module (found by its `vare.mod`) are loaded as one program.
-2. The eleven checks, one file each, with the names of SPEC §25.2: `printf`, `lostmemory`, `deferblock`, `copylock`, `unreachable`, `selfassign`, `structtag`, `shadow`, `bymessage`, `viewfree`, `stdmethods`. For each, the first lines of its file say in two sentences what it finds and what it does not. Six of them need a definition. `deferblock`: a `defer` in the body of a loop, which runs when the function returns and not when the round ends. `shadow`: a `:=` in an inner block that declares a variable of the type `error` under the name of one of an outer block of the same function, when the outer one is read behind the inner block. `bymessage`: a comparison, a `switch` or a call of a function of `strings` on the `Message` of an error or on the result of its `Error()` (§9.5). `lostmemory`: a call whose result is dropped (a statement of its own, or assigned to `_`), of a function that has a parameter of the type `mem.Allocator` and a result that is a pointer, a slice, a string, a map or a dynamic array. `viewfree`: a `free` of a value that the same function made by a slice expression of another value (`s[a:b]`) or by `&x` of a variable. `stdmethods` (the owner's answer S7 of 2026-12-12; the name is that of Go's check): a method named `UnmarshalJSON`, `UnmarshalText` or `UnmarshalBinary` whose type does not have the method of `json.Unmarshaler`, `encoding.TextUnmarshaler` or `encoding.BinaryUnmarshaler` with it, because its parameters or results are others. Such a type compiles and is decoded by its shape, without a word. The interfaces ask for `(data []byte, a mem.Allocator = context.allocator) cant`; a method without `cant` fits too (step 53.3). The finding names both signatures: `vet(stdmethods): method UnmarshalJSON(data []byte) cant should be UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant`.
-3. A finding is a line `file:line:col: vet(<check>): <message>`. The exit code is 1 with a finding and 0 without. `-checks a,b` runs only those.
+2. The eleven checks, one file each, with the names of SPEC §25.2: `printf`, `lostmemory`, `deferblock`, `copylock`, `unreachable`, `selfassign`, `structtag`, `shadow`, `bymessage`, `viewfree`, `stdmethods`. For each, the first lines of its file say in two sentences what it finds and what it does not. Six of them need a definition. `deferblock`: a `defer` in the body of a loop. Explain that it runs at the end of that iteration’s block (§7). `shadow`: a `:=` in an inner block that declares a variable of the type `error` under the name of one of an outer block of the same function, when the outer one is read behind the inner block. `bymessage`: a comparison, a `switch` or a call of a function of `strings` on the `Message` of an error or on the result of its `Error()` (§9.5). `lostmemory`: a call whose result is dropped (a statement of its own, or assigned to `_`), of a function that has a parameter of the type `mem.Allocator` and a result that is a pointer, a slice, a string, a map or a dynamic array. `viewfree`: a `free` of a known nonzero-offset view into a block or of the address of a local. Keep legal base slices and operations that do nothing under §11.2 clean. M56 and M57 extend this check (§27.3). `stdmethods` (the owner's answer S7 of 2026-12-12; the name is that of Go's check): a method named `UnmarshalJSON`, `UnmarshalText` or `UnmarshalBinary` whose type does not have the method of `json.Unmarshaler`, `encoding.TextUnmarshaler` or `encoding.BinaryUnmarshaler` with it, because its parameters or results are others. Such a type compiles and is decoded by its shape, without a word. The interfaces ask for `(data []byte, a mem.Allocator = context.allocator) cant`; a method without `cant` fits too (step 53.3). The finding names both signatures: `vet(stdmethods): method UnmarshalJSON(data []byte) cant should be UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant`.
+3. A finding is a line `file:line:col: vet(<check>): <message>`. Keep the structured source position and check name for callers of `Run`. Emit one `Found` per reported finding (§25). The exit code is 1 with a finding and 0 without. `-checks a,b` runs only those.
 4. A line that ends with the comment `//vare:vet-ignore <check> <reason>` is not reported for that check; a comment without a reason is itself a finding.
 5. `varemara vet std/... tools/...` finds nothing: fix what it finds, or give the line its comment with the reason.
 **Tests:** for each check, files under `checks/testdata/<check>`: a line that must be found ends with `// VET "part of the message"`, and no other line may be found; the library and the tools are clean (a Go test in `internal/frontcompat`).
@@ -2725,8 +2792,146 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 **Tasks:**
 1. A section "Tools" in `docs/GUIDE.md` with one example of each of the four tools; the last section of `docs/AI_GUIDE.md` ("Before you say that it is done") gets `varemara fmt -l` and `varemara vet`.
 2. Write into `docs/QUESTIONS.md` the two lines that the owner may add to the "Definition of done" of `CLAUDE.md`: `varemara fmt -l std tools examples` prints nothing, and `varemara vet std/... tools/...` finds nothing.
-3. `std/README.md`: the rows of the packages `vare/...`. Version `0.8.1`; tags; publish.
+3. `std/README.md`: the rows of the packages `vare/...`. Version `0.8.3`; tags; publish.
 **Tests:** all tests; `go test ./internal/frontcompat`.
+
+## M56: Local memory checks
+
+**Task 3 of 6.** Requires 42.9. Implement the checks once in Varemara in `tools/vet/checks`. Use the typed program from `vare/load` and `vare/types`. All steps through M57 and the checks of M59 use the fixture and suppression rules of 42.9. Each positive fixture has a clean neighbour. Assert the check, primary position and earlier sites, and verify that no other findings appear. Build the fixtures with both backends without running invalid programs.
+
+### 56.1 Origins of local values
+**Goal:** the checks share one account of where a value came from.
+**Read:** SPEC §5, §7, §11.2–4, §25.2, §27.3. Read `internal/types/alloc.go` and its Varemara counterpart.
+**Files:** `tools/vet/checks/{memory,viewfree,lostmemory}.vare`, tests and `testdata` under that package.
+**Tasks:** use resolved objects and built-ins. Record a fresh allocation identity, source position, allocator if known, local storage, base or offset and unknown state. Start with simple straight-line assignments. Forget uncertain facts at unsupported statements. Refine the existing `viewfree` check in place. Keep `lostmemory` available for dropped results.
+**Tests:** `free(&local)`, a slice literal, `free(data[1:])` on known allocated storage, `free(data[:n])` at its base, empty strings, zero-size allocations, shadowing and a user-defined function sharing a built-in name. Test that an unknown offset alone produces no finding.
+
+### 56.2 Direct release and subsequent access
+**Goal:** detect definite local errors before running the program.
+**Read:** SPEC §7, §9.6, §11, §27.3, `internal/lower/{alloc,defer,errlife}.go`.
+**Files:** `tools/vet/checks/{checks,memory,doublefree,useafterfree,wrongallocator}.vare`, tests and fixtures.
+**Tasks:** register the three checks. For a known block, record a release and diagnose a second release or a later access. Model a pending direct deferred free at the exit of a straight-line block. Track explicit versus captured context allocators. Only assert mismatch when the two allocators are provably different. Respect arena no-ops, nil and values that become empty. Give each operation a single primary finding.
+**Tests:** two frees of a pointer, reading and writing after free, deferred plus explicit free, replacement by a fresh allocation, two names for one allocator, distinct trackers, `context.allocator` changed after defer, an empty map after free and a moved error. An access before deferred cleanup stays clean.
+
+### 56.3 Indirect returns and command integration
+**Goal:** close the simple gap left by `returnedAddress` and make all local checks usable from the command.
+**Read:** SPEC §11.2, §25.2, §27.3, step 42.9.
+**Files:** `tools/vet/checks/{checks,stackescape,memory}.vare`, `tools/vet/main.vare`, `internal/frontcompat`, tests, fixtures and guides.
+**Tasks:** follow a local binding to a returned address, literal or slice of a local array. Check a result released by a pending defer. Preserve direct compiler errors. Verify selection, suppressions with reasons, stable ordering, exit status, and one recorded `Found` per finding. Document the first checks, their limits and version `0.8.4`.
+**Tests:** `x := 42` then `p := &x` then `return p`, a returned local array view, a returned parameter, a live heap result and a result freed on block exit. Run `varemara vet -checks doublefree,useafterfree,viewfree,stackescape,wrongallocator,lostmemory std/... tools/...` and the full 42.9 checks. Inspect every finding. Fix bugs or narrow unsound rules with regression tests.
+
+## M57: Control flow and aliases
+
+**Task 4 of 6.** Extend the analysis of M56. The compiler's evaluation and cleanup rules decide the result in every fixture.
+
+### 57.1 Follow copies and views
+**Goal:** relate the release of one name to the use of another.
+**Read:** SPEC §5, §7, §9.6, §11.2, §27.3, steps 56.1–3.
+**Files:** `tools/vet/checks/memory.vare`, alias analysis, tests and fixtures in that package.
+**Tasks:** map bindings to allocation identities. Track alias chains, re-slicing, constant offsets, reassignments and parallel assignments using the old right-hand sides. Keep the storage lifetime separate from the variable's current contents. Preserve the earlier allocation and release sites in findings. Invalidate affected facts conservatively on unknown writes.
+**Tests:** the example in §27.3, a pointer alias after rebinding the first name, a slice used after freeing its base, a swap, a copied map after freeing the original and a fresh allocation assigned to the same name.
+
+### 57.2 Branches and loops
+**Goal:** report only facts proved at the operation.
+**Read:** SPEC §7, §9, §27.3 and the transfer rules of 57.1.
+**Files:** `tools/vet/checks` control-flow graph, analysis, tests and fixtures.
+**Tasks:** construct per-function basic blocks and edges for branches, short circuiting, switches, loops and early exits. Mark unreachable edges. Iterate to a fixed point with finite states. At joins keep agreement and discard uncertainty. Distinguish repeated allocation on a loop back edge from reusing one block. Split known two-result allocation success from failure. Deduplicate findings after convergence.
+**Tests:** both arms free, one arm frees, a terminating arm, repeated loop allocation, a block released outside the loop, zero iterations, short circuit and failed allocation. Assert termination and identical output across repeated runs.
+
+### 57.3 Block cleanup on every exit
+**Goal:** model actual cleanup order on success and failure.
+**Read:** SPEC §7, §9.6, §11, §27.3. Compare `internal/lower/{defer,errlife}.go` with `docs/AI_GUIDE.md`.
+**Files:** `tools/vet/checks` graph, cleanup analysis and fixtures.
+**Tasks:** add cleanup edges in last-in-first-out order for the scopes left by each exit. Evaluate results before cleanup. Distinguish captured arguments and allocator from a saved place for a variable holding a dynamic array, map or error. Do not introduce a second release for an error already moved or cleared.
+**Tests:** nested blocks, fallthrough, break, continue, return, `fail`, failing `try`, two deferred releases, reassignment after defer, a growing dynamic array, a map created after defer and a moved error. Check a valid loop with one cleanup per iteration.
+
+### 57.4 Allocator lifetimes and limits
+**Goal:** recognize a known reset without treating unknown code as evidence.
+**Read:** SPEC §11.4, §12, §14, §27.3, §27.6.
+**Files:** `tools/vet/checks`, `internal/frontcompat`, test fixtures and guides.
+**Tasks:** connect allocations to known arena identities. Invalidate their views on reset, bulk release and destruction. Treat dynamic dispatch, captured aliases, unsafe writes and thread handoff conservatively. Preserve independent facts. Run the entire tool over the library, tools and examples. Record accepted and rejected findings with reasons, analysis time and peak memory for 59.5. Version `0.8.5`.
+**Tests:** two independent arenas, a view after reset, a fresh block after reset, individual arena free, a call through an unresolved interface and a closure that can rebind a pointer. Verify §27.3 command examples, the clean corpus of 42.9 and no change to ordinary build diagnostics.
+
+## M58: Allocator-aware sanitizing
+
+**Task 5 of 6.** Keep `-sanitize` on the hosted C backend. Each negative test runs as a child separately from the clean test matrix. Require the sanitizer category and evidence of the intended access. Never compare unstable addresses or the whole sanitizer log.
+
+### 58.1 C hooks and isolated test runner
+**Goal:** make a range inaccessible and restore it under ASan.
+**Read:** SPEC §11.4, §16.1–3, §27.4. Inspect `internal/build/cc.go`, `internal/cgen/cgen.go` and `internal/testutil/runprog.go`.
+**Files:** `internal/cgen`, `internal/build`, `std/runtime`, `internal/e2e`, isolated programs under `testdata` outside `run` and `vtest`.
+**Tasks:** provide internal poison and unpoison operations using the sanitizer interface with gcc and clang. Reduce them to no operations elsewhere. Handle empty, unaligned and partial ranges without poisoning live neighbours. Keep build modes separate in the cache. Add a bounded subprocess harness that distinguishes an unavailable toolchain from an unexpected clean exit.
+**Tests:** a deliberate stale read in a controlled range, a legal read after restoration, unaligned live neighbours and zero length. Inspect ordinary and thread-sanitized builds for absent ASan references. Verify native and freestanding builds. Preserve existing ASan and UBSan tests.
+
+### 58.2 Arena reset and temporary storage
+**Goal:** catch stale use inside the retained first chunk.
+**Read:** SPEC §11.1, §11.4, §27.4, step 58.1.
+**Files:** `std/runtime/arena.vare`, `std/mem/arena.vare`, tests and isolated programs.
+**Tasks:** cover reset and `FreeAll`, including `context.temp`. Keep metadata accessible. Unpoison before legitimate zeroing, copy, growth, reuse and return to the backing allocator. Keep individual arena free a no-op. Test real chunk reuse rather than relying on an extra chunk freed by the heap.
+**Tests:** an invalid read and write before reuse, multiple resets, a retained chunk plus extra chunks, valid zeroed reuse, growth, resize failure, destruction and nested arenas. Record which source operation triggered each expected report.
+
+### 58.3 Scoped checking of pools and fixed buffers
+**Goal:** detect invalid use without poisoning a caller's buffer after the caller takes it back.
+**Read:** SPEC §11.4, §27.4, `std/mem/{pool,fixed,fallback}.vare`.
+**Files:** those allocators, tests, isolated programs, SPEC §11.4 and guides.
+**Tasks:** add and document paired opt-in begin and end operations on a fresh pool or fixed allocator. Require exclusive use of the buffer until end. End restores access to the whole borrowed range on every exit through a matching defer. Keep the ordinary constructors usable without the opt-in. Cover pool release, reuse and `FreeAll`, fixed last-block free, shrink and reset. Restore pool link bytes before the allocator reads them. Respect the fixed allocator's non-last free rule.
+**Tests:** stale block, stale tail and stale view after reset, adjacent live blocks, pool link traversal, alignment, zero filling, failed resize, fallback, early return and direct caller reuse of both stack and heap buffers after end.
+
+### 58.4 Join a sanitizer failure to Varemara routes
+**Goal:** show where a block was allocated, released and accessed in the same report (§27.4).
+**Read:** SPEC §8, §12, §16.3, §27.1–4, steps 54.2, 55.2 and 58.1.
+**Files:** `internal/cgen`, `internal/lower`, `std/runtime`, `std/mem/history.vare`, `std/testing` and isolated sanitizer tests.
+**Tasks:** enable correlation only for sanitized C tests with history. Keep a bounded, independently readable snapshot of retired ranges, sites and routes. Associate instrumented Varemara accesses with the current thread's source position and route. Match the sanitizer's fault address only to an unambiguous lifetime, including offsets within it. Invalidate stale snapshots on reuse. Use the supported sanitizer reporting interface or collect evidence before the access and combine it with the original report in the parent. Never acquire the tracker's lock, allocate through it or dereference freed storage while handling a fault. Keep sanitizer output and exit status intact. Document limitations per toolchain.
+**Tests:** isolate direct stale reads, writes through a view, a release and access on different synchronized threads, eviction, address reuse, absent sites and an untracked C allocation. Check the three actual routes and sites where known, no false attribution elsewhere, and an unchanged ASan diagnostic without history. Include a clean control and a timeout to detect reporting deadlocks.
+
+### 58.5 Compatibility and costs
+**Goal:** show which cases the sanitizer detects and which it cannot.
+**Read:** SPEC §16.3, §27.4, §27.6, steps 58.1–4.
+**Files:** `internal/e2e`, `internal/testutil`, guides, release notes and version.
+**Tasks:** exercise sanitized C with and without history. Confirm no dependency in other modes and no added calls in normal allocation paths. Document diagnostics, opt-in scope, partial coverage and reuse limits. Record cost on the same input as 55.3. Version `0.8.6`.
+**Tests:** run the clean matrix and isolated failures under both available C compilers, the native comparison and separate thread tests. Preserve the actual sanitizer reports in the proof. A skipped mode is listed as unverified.
+
+## M59: Ownership contracts
+
+**Task 6 of 6.** Extend `vet` without changing assignment, call semantics or ABI. The final review informs a later language decision.
+
+### 59.1 Parse and resolve contracts
+**Goal:** §27.5 comments identify real parameters and results.
+**Read:** SPEC §6, §9.6, §25.1–2, §27.5. Read steps 42.3, 42.7 and 42.9.
+**Files:** `tools/vet/checks/{checks,ownership}.vare`, fixtures, `std/vare/load` and printer tests.
+**Tasks:** retain declaration comments through loading and formatting. Resolve names against signatures and result indices against declared results. Index summaries by resolved declaration, including methods and imports. Diagnose invalid contracts at their comment. Discard invalid summaries. Register `ownership` with the existing check selection and reporting machinery.
+**Tests:** the four §27.5 examples, formatted twice, imported declarations, duplicate and conflicting clauses, unsupported types, unnamed parameters, bad indices, unknown borrowed source, an ordinary comment and an unannotated package. Ordinary compiler output stays unchanged.
+
+### 59.2 Check the callee
+**Goal:** find a callee breaking its declared promise.
+**Read:** SPEC §9.6, §27.3, §27.5, steps 57.1–4 and 59.1.
+**Files:** `tools/vet/checks` contract and flow analysis, tests and fixtures.
+**Tasks:** seed borrowed and owned parameters. Follow copies and views. Check releases, retention in longer-lived storage, transfers and each result's origin against the summary. Distinguish a borrow of one parameter from a borrow of another. Verify cleanup or transfer on exits where responsibility is provably lost. Preserve unknown facts where retention cannot be determined.
+**Tests:** release of a borrowed alias, storing it in a global, legal mutation, returning a declared view, returning a different borrow, an owned result backed by local storage, ownership passed on and cleanup through both success and failure.
+
+### 59.3 Check the caller and pilot the library
+**Goal:** apply summaries across packages and keep the checks useful for ports from Go.
+**Read:** SPEC §11, §17.1, §27.5, `docs/AI_GUIDE.md` on owned results and views.
+**Files:** `tools/vet/checks`, imported fixtures, selected declarations and tests in `std/strings` and `std/bytes`, guides.
+**Tasks:** on resolved calls transfer owned arguments and invalidate their aliases on both exits. Defer transfer until a deferred call executes. Give owned results new responsibility and tie borrowed results to the source lifetime. Refine `lostmemory` and `viewfree` without duplicate reports. Audit actual implementations before annotating one owned result and one borrowed view in the library. Document conditional or deep ownership that the comments cannot express. Keep unresolved calls conservative.
+**Tests:** `Create`, `Inspect`, `Tail` and `Destroy` across packages, a use through a copied alias after transfer, dropping a result, passing a borrow to an owner, a deferred transfer, a failed call and a correctly released result. Run `vet` over the real pilot and the clean corpus. Verify runtime ownership under tracking and sanitizers.
+
+### 59.4 Audit unannotated parameters and results
+**Goal:** `varemara vet -checks missingownership dir/...` inventories missing ownership decisions without changing the default checks.
+**Read:** SPEC §25.2, §27.5, steps 42.9 and 59.1–3.
+**Files:** `tools/vet/checks/{checks,ownership,missingownership}.vare`, tests and fixtures, `tools/vet/main.vare`, `internal/frontcompat`, the guides and command help.
+**Tasks:**
+1. Separate checks available by name from those enabled by default. Share one slot eligibility function and resolved contract table with `ownership`. Enumerate every selected declaration, including those with no comment. Keep imported summaries separate from the declarations to report. Deduplicate generic instantiations and overlapping patterns by source declaration.
+2. Report each missing slot per §27.5. Preserve source order, reasons for suppressions, recorded outcomes and exit status. Support `-checks missingownership,ownership`. Keep omission findings out of default runs and the default set later used in M45. Never insert an inferred annotation.
+3. Audit `std/strings`, `std/bytes` and then `std/...`. Record commands, eligible counts, valid clauses, gaps and reviewed exclusions in the proof. A gap list is the expected output of an incomplete audit. Keep the default library run clean. In both guides show the partial and complete `CopyInto` signatures, output before and after, and how to select one package.
+**Tests:** unannotated, partial and complete contracts, a fully unannotated package, grouped parameters, results sharing a type, methods, named types, generic instantiations, unsupported slots, invalid clauses, imports inside and outside the selected set, overlapping patterns, a reasoned suppression and one missing its reason. Check exact locations and counts, status 1 before and 0 after annotation, one `Found` per finding, deterministic repeated output and no omissions in the default output.
+
+### 59.5 Review the evidence and decide what remains
+**Goal:** give the owner a measured recommendation about a general borrow checker.
+**Read:** SPEC §27.6, proofs of 55.3, 57.4, 58.5 and 59.3–4.
+**Files:** `docs/{GUIDE,AI_GUIDE,QUESTIONS,RELEASES}.md`, version and the proof for this step.
+**Tasks:** make a table of the six historical regressions and new cases. For each, record the responsible layer, what detects it, what misses it and why. Use reduced failing fixtures where practical. Label untested claims. Compare false alarms, time and memory with the same workload and commands. Include the audit baseline and distinguish a missing annotation from a proven violation. Explain the cost to existing code of more contracts, stronger static checks or mandatory borrowing. Record the recommendation and remaining decisions in `QUESTIONS.md`. Leave a language redesign for separate approval. Version `0.8.7`. Resume at 43.1.
+**Tests:** run documented examples, the memory regression corpus, the checks of 42.9 and the full definition of done. Verify each claim of detection against its recorded test, including negative controls and allocation failures.
 
 ## M43: Debuggers and profiles
 
@@ -2778,8 +2983,204 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 **Tasks:**
 1. `pprof.WriteHeapProfile(w io.Writer, t *mem.Tracking) cant`: for every block that the tracking allocator still holds, its size and the route that allocated it, in the format of `pprof`.
 2. `varemara test -memprofile <file>`: the program of the tests gives each test a tracking allocator of its own and fails a test that leaves a block (step 8.2). With the flag it keeps, for every test, the size and the route of the blocks that were still held when the test ended, and writes all of them when the tests end. So the file shows what the tests leaked; without a leak it has no sample. `tools/prof` prints bytes in place of seconds for such a file.
-3. A section "Profiles and debuggers" in `docs/GUIDE.md`. Version `0.8.2`; tags; publish.
+3. A section "Profiles and debuggers" in `docs/GUIDE.md`. Version `0.8.8`; tags; publish.
 **Tests:** a program that keeps memory from two places and writes its own profile with `WriteHeapProfile`: both rows are there with their sizes; a package of tests with a test that leaks, under `-memprofile`; all tests.
+
+## M60: Possible routes
+
+**Before 60.1.** Read SPEC §28 in full and steps 42.1, 42.7–9 and 55.1–2. Follow the Rules, including the memory regression convention. Work on one numbered step per session. Use the same small fixtures throughout these milestones. Steps 60.1 to 61.5 exercise internal interfaces. Step 62.1 exposes the public command. The reporting tool lives in `tools/coverage` and uses `std/vare/...`. Keep test builds and runtime instrumentation with the compiler and library. M27 statement coverage and M44 dependencies are still ahead. Each milestone's last step updates release notes and the version.
+
+### 60.1 Define the inventory and the example that the ledger misses
+**Goal:** make the four counting units of §28.1 executable as tests.
+**Read:** SPEC §6, §8.5–6, §15, §16.1, §28.1. Inspect `std/testing/ledger.vare` and `internal/routes/{graph,tree}.go`.
+**Files:** `tools/coverage/internal/model`, `tools/embed.go`, shared fixtures under `testdata/coverage`, `internal/frontcompat`.
+**Tasks:** define structural keys, sites, status and per-kind counts. Make a tiny module with two callers of one failure and two callers of one event. Give one caller a test that asserts the route and another a test that only executes it. Include a third caller never exercised, leading to the same tags. Hand-write the exact expected inventory and evidence before implementing the searches.
+**Tests:** ordinary tests pass the tag ledger while the fixture has route gaps. Count the helper's own route as well. Cover identical names across packages, repeated sites, a method, a literal and generic instances. Moving a declaration by one line changes its location only.
+
+### 60.2 Error routes and ownership of tags
+**Goal:** enumerate all selected error declarations and propagation paths.
+**Read:** SPEC §9, §16.1, §28.1–2, `internal/routes/tree.go` and its M42 port.
+**Files:** `internal/routes`, `std/vare/{routes,load}`, `tools/coverage/internal/inventory`, `internal/frontcompat`.
+**Tasks:** expose a structured visitor with declaration identities, call sites, terminal sites and search status. Keep both front ends in sync. Use production files and the selected package patterns. Include packages with no tests. Follow actual passing edges through `try`, `fail e`, assignments, named returns and resolved indirect calls. Preserve identity through invisible steps. Share the existing search rules. Never parse a printed tree to manufacture identities.
+**Tests:** compare finite paths with `cant -routes` root by root. Cover wrapping with a different tag, a caught error, direct and indirect returns, `resume`, an import outside the selected set, private declarations and a package with no tests. Existing command goldens stay unchanged.
+
+### 60.3 Outcome routes and dynamic edges
+**Goal:** enumerate outcomes even where a callee's errors are handled.
+**Read:** SPEC §8.3–6, §10, §16.1, §28.1–2.
+**Files:** both route packages, `tools/coverage/internal/inventory`, fixtures and comparison tests.
+**Tasks:** walk the outcome graph using `GrowsRoutes` rules. Retain the declaring tag even when its function is invisible. Resolve known alternatives and identify uncertain targets, dynamic branch names, thread callbacks and resumed places. Keep possible sites separate from observed ones.
+**Tests:** compare with `grows -routes` for direct, interface and function-value calls. Exercise constant and computed branches, invisible functions, a thread, multiple saved places, two declarations with the same tag spelling and a function that grows without propagating errors.
+
+### 60.4 Bound analysis and report uncertainty
+**Goal:** no infinite traversal or silently inflated percentages.
+**Read:** SPEC §16.1, §28.2, steps 60.1–3.
+**Files:** route packages, inventory and model packages, `internal/frontcompat`, graph stress tests.
+**Tasks:** enforce route and traversal budgets before materializing large results. Detect cycles on the current path. Deduplicate identities independently of display strings. Store root, kind, site and reason for each limitation. Aggregate statuses without contaminating unaffected categories. Record peak memory, traversal count and command for a dense graph. Version `0.8.9`.
+**Tests:** self and mutual recursion, a shared diamond, exact limit and limit plus one, exhausted search budget, unresolved dispatch, empty inventory, bounded and repeatable output. Compare both front ends and confirm ordinary `cant` and `grows` failures retain their tags.
+
+## M61: Test evidence
+
+### 61.1 Instrumented tests and attribution
+**Goal:** identify the test responsible for each observation without changing the tested program.
+**Read:** SPEC §8, §12, §15, §16.2–3, §21, §28.3, steps 55.1–2.
+**Files:** `cmd/varemara/test.go`, `internal/build`, `internal/lower`, `std/runtime`, `std/testing/testing.vare`, `std/thread`, `internal/e2e`.
+**Tasks:** implement an internal test build option, distinct cache entry and private per-package evidence channel independent of stdout. Define a versioned stream with build and package identity, test start and finish, identifiers, sites, status, dropped-record counters and completion marker. Bound storage and synchronize workers outside user allocators. Carry test identity into threads and nested cases. Preserve the environment and cleanup on failure.
+**Tests:** normal and external test packages, duplicate case names, nested failure, `Fatalf`, filtered tests, setup outside tests, late worker, interrupted stream, forced exhaustion, cache alternation and a noisy test. No evidence may migrate into the next test. Run native, C and a separate thread-sanitized fixture.
+
+### 61.2 Observe errors and actual propagation
+**Goal:** credit an executed route only when that error leaves its root.
+**Read:** SPEC §8.5, §9.2–8, §28.3. Inspect `internal/lower/{fail,errlife,defer}.go`, `std/runtime/{error,match,route}.vare`.
+**Files:** those packages, shared lowering and backend tests, `testdata/coverage`.
+**Tasks:** record creation before reader trimming. Link a local error to its origin through a move, clone, return and propagation. Observe actual exits after deferred work that can change results. Keep lifetimes distinct when addresses are reused. Do not copy metadata. Distinguish reduced and imported errors. Preserve the normal ABI and output.
+**Tests:** two callers and one tag, caught versus propagated failures, retry then success, replacement by a new error, an error passed to a helper, reduced error under allocation failure, JSON import, recursive calls and same-address reuse. Compare exact executed sets across backends.
+
+### 61.3 Observe live events
+**Goal:** credit real leaf creation and preserve its provenance.
+**Read:** SPEC §8.3–5, §10, §12, §28.3.
+**Files:** `internal/lower/grow.go`, `std/runtime/route.vare`, `std/destiny/{grow,path,tree,filter,loaded}.vare`, fixtures.
+**Tasks:** observe a successful append under the correct fate root. Retain sufficient origin data for live copies. Distinguish loaded recordings. Handle repeated leaves, filters, threads, branches and resumed places. Keep nil-fate semantics and tree locking intact. A disabled recording produces no executed event.
+**Tests:** a metadata expression with a visible side effect under nil fate, nested roots, a copied tree after the original is freed, repeated identical leaves, a loaded dump, a worker and a delayed resume. Verify byte-identical ordinary dumps and zero additional user allocations.
+
+### 61.4 Distinguish explicit checks from execution
+**Goal:** know exactly which test verified each path.
+**Read:** SPEC §8.5, §15, §28.3, `std/testing/ledger.vare` and `runtime.MarkOutcome`.
+**Files:** `std/runtime/match.vare`, `std/destiny/{read,leaf,ask,filter}.vare`, `internal/lower`, `std/testing`, fixtures.
+**Tasks:** preserve the existing marks independently. Capture the effective test call site and actual matched object for each qualifying query. Carry successful matches through route cases of error switches and each §15 tree query. Credit full root-to-tag chains and explicitly named suffixes. Keep assertions from internal production handling out. Record matching leaves individually even when one query returns several.
+**Tests:** true and false matches, partial method names, a bare tag, a shorter suffix, `HasRoute`, route and tag switches, `Find`, `Only`, `Ends`, a test helper and a production helper. Include two tests with identical text but different objects. Confirm the ledger gives the same answer with probes on and off.
+
+### 61.5 Merge evidence and inventory
+**Goal:** every credited assertion has an execution of the same identity and origin.
+**Read:** SPEC §28.1–3 and proofs of 60.4 and 61.1–4.
+**Files:** `tools/coverage/internal/{evidence,model}`, test driver, `internal/e2e`.
+**Tasks:** validate records against the binary and inventory. Keep passing observations and failing or ambiguous evidence separate. Merge unique keys, sites and test names in stable order. Retain unmatched paths with reasons. Respect final parent status. Compute per-function, per-package and overall counts from sets. Version `0.8.10`.
+**Tests:** check the hand-written fixture of 60.1, a test failing after a successful assertion, partial data, incompatible or truncated streams, shuffled order, duplicate events and two packages exercising the same dependency. Assert `asserted <= executed <= possible` for each counted row and no invented coverage for unresolved observations.
+
+## M62: Coverage reports
+
+### 62.1 Public command and one test run
+**Goal:** `varemara coverage ./...` prints the four counts and both percentages.
+**Read:** SPEC §15, §16.1, §25, §28.4, steps 42.1, 61.1 and 61.5.
+**Files:** `cmd/varemara/tool.go`, `tools/{embed.go,README.md}`, `tools/coverage/main.vare`, runner and text renderer, CLI tests.
+**Tasks:** register the embedded tool. Use the running compiler's path and library from step 42.1 for instrumented tests. Discover each selected package once. Handle flags for backend, compiler, sanitizers, test filter and route limit. Preserve test, ledger, leak and lock failures. Route tool and child diagnostics independently from report data. Implement aggregate and package summaries with exact counts and display-only rounding.
+**Tests:** current directory, subtree, no tests, no routes, unknown package, invalid flags, build failure, failed test, untested tag, lock mismatch, filtered run, large counts and repeated invocations. Prove one test run per package with a side-effect counter.
+
+### 62.2 Detailed gaps and test attribution
+**Goal:** give a developer a missing path and the exact code to test.
+**Read:** SPEC §28.1–4.
+**Files:** `tools/coverage/internal/{model,text}`, command and golden tests.
+**Tasks:** add function summaries, `-func`, `-errors`, `-outcomes`, `-missing` and `-unasserted`. Show sites, test and subtest names, successful check positions, uncertain candidates and unmatched executions. Keep display filters separate from counted sets. Include limitations in summaries.
+**Tests:** golden output for each flag and meaningful combinations, ambiguous and unknown functions, partial searches, repeated sites, different packages with the same display names and the three statuses of §28.4. Compare totals before and after filtering.
+
+### 62.3 Stable JSON for agents and CI
+**Goal:** consumers can recover every count and inspect evidence without parsing the terminal.
+**Read:** SPEC §28.4–6, `std/encoding/json` ownership rules.
+**Files:** `tools/coverage/internal/report`, `tools/coverage/testdata`, `docs/ROUTE_COVERAGE.md`, CLI tests.
+**Tasks:** pin field names, types, enums, ordering, nullability and identity encoding for schema 1. Include the run configuration, revision when available and deterministic source digest. Implement `-json FILE` and `-json -`, temporary output with safe replacement and a checked reader for later comparison. Reserve policy and comparison fields. Document a complete example and release all decoded storage.
+**Tests:** round-trip and independent decoding, byte-stability under shuffled evidence, stdout with noisy tests, empty and partial runs, malformed input, unknown version, duplicate identities, bad counts, failed write and absence of absolute paths or user values.
+
+### 62.4 Offline interactive HTML
+**Goal:** go from a low percentage to the exact untested route or assertion site without a server.
+**Read:** SPEC §28.4–5, §17.1 and the HTML template guidance in `docs/AI_GUIDE.md`.
+**Files:** `tools/coverage/internal/html`, embedded assets, fixture and CLI tests.
+**Tasks:** generate a self-contained `-html FILE` from the same model. Add expandable package, function, route, test and site details, search, filters, readable status labels, incomplete-data notices and keyboard controls. Make the summary usable with scripts off. Embed all assets locally and escape data for each context. Reject output collisions before running tests.
+**Tests:** compare HTML counts with JSON and terminal output. Check escaping of markup, quotes, Unicode and script terminators. Exercise filters, navigation, focus, narrow and wide layouts offline in a browser. Record the checks and any unavailable browser in the proof. Request JSON and HTML together and show the tests ran once.
+
+### 62.5 Tool outcomes, examples and integration
+**Goal:** the public command works from the embedded distribution.
+**Read:** SPEC §17.5, §25, §28.4–5, §28.7.
+**Files:** `tools/coverage`, `tools/embed.go`, `examples`, `docs/{GUIDE,AI_GUIDE,ROUTE_COVERAGE}.md`, README and end-to-end tests.
+**Tasks:** grow outcomes for packages analysed and reports written. Support the tool recording rules without recursively instrumenting the reporter or exposing user payloads. Add a runnable error example and an event example showing an explicit tree, worker join and cleanup. Document how to turn an executed but unasserted route into a checked one. Version `0.8.11`.
+**Tests:** run from a clean cache outside the checkout, replay tool outcomes with `destiny`, compare both backends and all formats, run the examples before and after adding assertions, and verify ordinary tests, `cant`, `grows` and `destiny` goldens.
+
+## M63: Coverage policy
+
+### 63.1 Exact thresholds
+**Goal:** CI can require asserted route coverage by kind.
+**Read:** SPEC §28.2, §28.4 and §28.6.
+**Files:** `tools/coverage/internal/policy`, CLI, renderers and tests.
+**Tasks:** parse `-min-errors` and `-min-outcomes` as exact decimals. Use checked integer arithmetic for comparisons. Apply each policy to its full selected set independent of display filters. Print required, actual, missing and incomplete reasons in all formats. Keep reports on nonzero exits.
+**Tests:** 0, 100, exact equality, 2/3 against 66.67, malformed decimals, overflow, one empty kind, filtered and partial runs, an unrelated incomplete category, failed tests and combined thresholds. Verify exit codes and diagnostic precedence.
+
+### 63.2 Compare commits without changing the checkout
+**Goal:** compare a previous JSON artifact with the current source.
+**Read:** SPEC §28.5–6, steps 60.1 and 62.3.
+**Files:** `tools/coverage/internal/{policy,report}`, fixtures for two revisions and tests.
+**Tasks:** implement `-baseline FILE`. Validate schema, configuration, integrity and scope. Preserve the old artifact. Diff identities and exact fractions for all rows, with package and function drill-down. Separate removed, added, newly exercised, newly checked and lost paths. Surface incompatible or unavailable observations.
+**Tests:** two saved revisions, changed line numbers only, renamed and removed routes, a new package inside a pattern, one lost assertion offset by a gain, empty rows, mismatched build options, an edited baseline and a baseline colliding with an output path.
+
+### 63.3 Regression gates and diagnostic parity
+**Goal:** one lost assertion remains visible even if the global percentage improves.
+**Read:** SPEC §28.5–7.
+**Files:** command, policy and the three renderers, CLI and tool recording tests.
+**Tasks:** add `-fail-on-regression`, per-kind policy outcomes, deltas and links to the affected rows in HTML. Apply §28.6 independently to surviving items and aggregate coverage. Keep the report-only comparison useful without a gate. Document a CI workflow saving one revision's JSON and comparing a later one.
+**Tests:** unchanged, improved and decreased coverage, including equal displayed fractions with different exact values, incomplete baselines, missing baseline flag, combined policies, a failing ledger and report I/O failure. Check all three outputs and the status code together.
+
+### 63.4 Cross-backend validation and costs
+**Goal:** quantify the cost and limits before the library audit.
+**Read:** SPEC §28, steps 58.5 and 62.5.
+**Files:** `internal/e2e`, `internal/frontcompat`, `scripts`, `docs/{GUIDE,AI_GUIDE,ROUTE_COVERAGE}.md`.
+**Tasks:** compare normalized identities, evidence and statuses across native, gcc, clang and sanitizer modes. Measure ordinary and instrumented time, memory, binary and artifact size for small, dense, recursive and threaded fixtures. Verify the instrumentation is absent in ordinary output. Document unsupported and uncertain cases and all command examples, including CI. Version `0.8.12`.
+**Tests:** run the complete fixture matrix with clean controls, hot and cold caches and deliberate overflow. Check unchanged ledger, lock, profiles and memory diagnostics. Recheck coexistence with statement counters when step 27.8 adds them.
+
+## M64: Standard library audit and repairs
+
+**Final application of both toolsets.** Finish steps 54.1–59.5 in their order in this file and 60.1–63.4 first. Read SPEC §27, §28 and the memory regression convention. These steps require running the commands, changing the affected library code and tests, and verifying the fixes. A plan or a list of findings alone leaves the milestone unfinished. Split a large step by package using rule 9. Keep a single checklist across sessions so packages cannot disappear between batches.
+
+### 64.1 Inventory and baseline
+**Goal:** account for every standard library package before repairs.
+**Read:** SPEC §15, §16.1, §17, §28.8. Inspect `std/README.md`, `std/vare.mod`, the embed list, `internal/e2e/vtest_test.go`, `internal/testutil` and the current build constraints.
+**Files:** `scripts/audit-std.sh`, `scripts/README.md`, `docs/STD_AUDIT.md`, harness tests and step proofs.
+**Tasks:**
+1. Discover packages from source independently of the test runner. Reconcile this set with the loader and embedded library. Include internal packages, packages without tests, target-specific files and packages with test exclusions. Keep fixtures separate. Record revision, compiler, host, target, C compilers, available sanitizers, commands, limits, timeout and exit status per package and mode.
+2. Build the compiler from the checkout. Run ordinary tests, the history and sanitizer matrix of 64.2, both vet selections of 64.3 and the full coverage sweep of 64.4, including sanitized C for comparison in 64.5. Keep independent checks running after a failure. Preserve raw results in separate revision and mode directories outside `std`. Use the repository timeouts and process cleanup rules. Keep a concise index and counts in the proof.
+3. Give every issue a package, source location, evidence, responsible layer, next step and state. Reconcile discovered, run, skipped, failed, untested and unsupported sets explicitly. Never overwrite this baseline with a later run.
+**Tests:** exercise the script on temporary packages with a skipped mode, no tests, one failure followed by a passing package, an unavailable sanitizer and a forced timeout. Omit a package report on purpose and check the reconciliation fails. Then produce the real baseline.
+
+### 64.2 Fix memory and concurrency defects
+**Goal:** repair every reproducible memory or race failure and protect against recurrence.
+**Read:** SPEC §9.6, §11–12, §27, §28.8 and the 64.1 findings. Review `PORT.md` and ownership rules for each affected package.
+**Files:** affected `std` packages and tests, compiler or runtime where responsible, `testdata/coverage`, `testdata/run`, isolated sanitizer fixtures and audit record.
+**Tasks:** run the following matrix from the checkout with the just-built compiler. Run each sanitized C build both with the history option shown below and without that option. Use individual package reruns for diagnosis. Run thread sanitization separately on every threaded package, including newly discovered ones missing their `tsan` marker. Check the marker list against actual worker, timer and callback use.
+
+```sh
+varemara test -backend native std/...
+varemara test -backend c -cc gcc std/...
+varemara test -backend c -cc clang std/...
+varemara test -backend native -mem-history 1024 std/...
+varemara test -sanitize -cc gcc -mem-history 1024 std/...
+varemara test -sanitize -cc clang -mem-history 1024 std/...
+varemara test -sanitize-threads "$threaded_package"
+```
+
+For each problem first preserve a failing reproducer. Inspect allocation, release and access sites. Test the correct allocator, copied handles, views after resize or reset, repeated cleanup, partial initialization, `try`, `fail`, deferred cleanup and cross-thread lifetime as applicable. Sweep allocation failures with `mem.NewFailing` on affected fallible operations. Fix the underlying cause and repeat all applicable modes. Where a package has no direct tests, add focused tests or a checked integration fixture exercising its behaviour.
+**Tests:** verify a failing and a clean neighbour for every fix. Rerun the isolated stale-access controls of M58 and the six regressions of 55.3. Require expected live counts, no invalid releases and no unhandled sanitizer reports. Keep failure logs and rerun results, including unavailable modes.
+
+### 64.3 Complete the ownership review across the library
+**Goal:** turn inferred assumptions into reviewed library contracts and correct callers.
+**Read:** SPEC §17.1, §27.3, §27.5–6, §28.8 and the 59.4 inventory.
+**Files:** `std/**/*.vare`, associated tests and `PORT.md` files, ownership fixtures, guides and audit record.
+**Tasks:** run `varemara vet std/...` and `varemara vet -checks missingownership,ownership std/...`. Review annotated slots as well as missing ones, including unexported methods and cross-package calls. Trace allocation, borrowing, retention and release on success and failure. Fix invalid callers, actual lifetime errors, misleading documentation and incorrect contracts. Add supported annotations. Document the lifetime of nested storage, conditional ownership, receivers and other unexpressible cases with a concrete test and reason. Keep the raw gaps visible. Do not blanket-suppress warnings.
+**Tests:** rerun both commands. Reconcile every original finding, added declaration and remaining gap. Check callers of changed APIs under tracking and sanitizers. Pair each checker correction with a fixture distinguishing a false alarm from a real violation. Confirm annotations alone do not change ordinary binary behaviour.
+
+### 64.4 Close missing error and outcome paths
+**Goal:** test and explicitly assert every feasible route exposed by the audit.
+**Read:** SPEC §8–10, §15, §17.5, §28.1–4, §28.8. Review the 64.1 JSON and affected packages' ledger and lock files.
+**Files:** affected library implementations, ordinary and external tests, `varemara_outcomes_test.vare` where present, focused integration fixtures and audit record.
+**Tasks:**
+1. Run `varemara coverage -missing -json native.json -html native.html std/...` on the native host and repeat explicitly with `-backend c -cc gcc` and `-backend c -cc clang` using distinct destinations. Inspect `-errors`, `-outcomes`, `-unasserted` and `-func` views. Reconcile all four rows by package, including untested declarations, unmatched observations, recursion and search limits. Compare equivalent backend evidence.
+2. For each executed but unasserted route add a successful explicit full-route check and verify the behaviour behind it. For each never-executed feasible route construct a deterministic input, failing allocator, local fixture or controlled dependency to exercise it first. Use a real tree and correct fate root for events. Exercise both callers when a tag is shared. Test failure and success, exact error route, emitted and absent outcomes, relevant values and cleanup. Avoid internet dependencies. Never synthesize coverage by loading a recording.
+3. Investigate surprises in library bodies, declarations and the coverage tool. Fix the responsible layer. Recheck dense roots using `cant -routes` or `grows -routes` for one root and rerun package coverage with a recorded higher `-limit` where practical. Keep unresolved entries visible. Record why a statically possible path cannot occur when that conclusion can be demonstrated. Never weaken a tag, lock, assertion or denominator to make the report green.
+**Tests:** show each new test changes its intended item's evidence from missing to asserted. In a temporary fixture remove the assertion and confirm it returns to executed-only. Run ordinary tests, ledger and lock checks and repeat the affected coverage and sanitizer runs.
+
+### 64.5 Final full-library rerun and handoff
+**Goal:** verify the repaired standard library from one revision and preserve evidence for future releases.
+**Read:** SPEC §27.6, §28.6–8, steps 64.1–4 and the repository definition of done.
+**Files:** final fixes and tests in affected packages, `scripts/audit-std.sh`, `docs/{STD_AUDIT,ROUTE_COVERAGE,RELEASES}.md`, version and proof.
+**Tasks:**
+1. Repeat the complete 64.1 inventory, ordinary tests, both history and sanitizer builds, separate thread runs, default vet, explicit ownership audit and all coverage reports on the repaired tree. Run coverage with sanitized C too, using the same options for the initial and final reports. Record exact commands and revision. Any further fix triggers a fresh final run. Preserve baseline, final JSON, HTML, logs and a per-package summary without machine-local paths in the published documents.
+2. Compare like-for-like artifacts with `-baseline` and, on complete comparable runs, `-fail-on-regression`. Check losses even when overall percentages rise. For incomplete runs compare observed evidence and explain why a gate could not pass. List counts of possible, executed and asserted errors and outcomes at tag and route level, all regressions, remaining unknowns, ownership exceptions and skipped configurations. Keep unsupported checks distinct from passes.
+3. Apply §28.8 acceptance criteria. Fix remaining reproducible failures before closing. Record any concrete blocker and its affected scope. Do not claim universal memory safety or 100% verification from a partial report. Keep a reproducible final baseline for subsequent library changes. Version `0.8.13`. Continue with 44.1.
+**Tests:** check that every discovered package has a final entry and every old finding a disposition backed by a test or documented limitation. Run the full repository checks. Demonstrate on a temporary fixture that an injected ownership mistake, bad free, lost error assertion and lost event assertion each fail their corresponding check. Remove the fixture from the audited input.
 
 ## M44: Dependencies
 
@@ -2941,12 +3342,12 @@ The owner asked for these milestones on 2026-12-12 (SPEC O30 to O31). SPEC §22 
 **Tasks:** mark every rule of §8 to §12 by the method of step 27.1, and give the items and rows of §4 to §12 that are no rule their `<!--no rule-->`. A rule that the two libraries decide (CLAUDE.md, "Port, don't invent") is still a rule of the spec and gets its mark.
 **Tests:** those of step 27.1; a test that every list item and table row of the marked sections has a mark or the word that leaves it out (`<!--no rule-->` for a reason or an example).
 
-### 27.3 Marks for §13 to §17, §21, §22 and §24 to §26, and the packages of the library
+### 27.3 Marks for §13 to §17, §21, §22 and §24 to §28, and the packages of the library
 **Goal:** the list is complete.
-**Read:** SPEC §13 to §17, §21, §22, §24 to §26; `std/README.md`.
+**Read:** SPEC §13 to §17, §21, §22, §24 to §28 and `std/README.md`.
 **Files:** `docs/SPEC.md`, `cmd/reqtrace/library.go`, `docs/qualification/requirements.tsv`.
 **Tasks:**
-1. Mark the remaining sections. The rules of §16 about the commands and of §22 are `front` unless they are about what a built program does. The steps of M53 and of M37 to M45 moved the rules of §24 and §26 into the sections where they belong, without identifiers (those milestones stand before this one): they are marked with their sections, by the steps 27.1 to 27.3. What is still a rule in §24 or §26 is marked there. The rules of §25 about the tools are `front`. §23 is marked by the steps that build its targets (step 34.6 on).
+1. Mark the remaining sections. The rules of §16 about the commands and of §22 are `front` unless they are about what a built program does. The steps of M53 and of M37 to M45 moved the rules of §24 and §26 into the sections where they belong, without identifiers (those milestones stand before this one): they are marked with their sections, by the steps 27.1 to 27.3. What is still a rule in §24 or §26 is marked there. The rules of §25 about the tools are `front`. Include §27. Mark the `vet` and command rules `front`, shared tracking behaviour `both` and ASan-specific behaviour `c`. For §28 mark inventory, reports and policy `front`, execution and assertion evidence `both`. Use the tests of M60 to M64. §23 is marked by the steps that build its targets (step 34.6 on).
 2. A rule `VL-nnnn` for every package in the table of `std/README.md`, the packages of M37 to M45 included (`reflect`, `math/cmplx`, the packages of M41, `runtime/pprof`, `vare/...`), numbered in the order of the table, kept in a column of that table: "does what Go's package does, but for what `PORT.md` lists". A package that Go does not have (`runtime`, `mem`, `thread`, `c`, `simd`, `cpu` and the others that the table shows without a Go package) has the text "does what SPEC says" with the section of the spec that describes it. `reqtrace list` reads them from there.
 **Tests:** every package of `std` that a program can import has its `VL-` rule, and every `VL-` rule a package.
 
@@ -3001,6 +3402,7 @@ The owner asked for these milestones on 2026-12-12 (SPEC O30 to O31). SPEC §22 
 2. The runtime writes the profile when the program ends, also after a panic and after `os.Exit`: to the file that the variable `VAREMARA_COVER_FILE` of the environment names, and nowhere without it. `-coverprofile <file>` is a flag of `run` and `test`, which start the program with that variable. `-covermode` takes only `statement` in this step. The format is text, a line for a counter, sorted, without a time.
 3. `varemara test -cover` prints `coverage: 87.5% of statements` before the last line of a package. `varemara cover <file>...` adds profiles up and prints the shares for each file; `-func` for each function; `-uncovered` the statements that did not run.
 4. `-cover` is part of the key of the cache. The runtime's own functions for the counters are not counted.
+5. Check coexistence with M60 to M64. Run the route fixtures and standard library audit after enabling statement coverage. Preserve separate counters, cache entries, denominators and reports for `cover` and `coverage`.
 **Tests:** a program with a branch that is not taken, with the profile as a golden file, the same byte for byte with both backends; a program that panics still writes its profile; two profiles added up; the diagnostics and the error tags of `cover` with their routes.
 
 ### 27.9 `-covermode decision`
