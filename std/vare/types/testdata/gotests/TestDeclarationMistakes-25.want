@@ -18,6 +18,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestDeclarationMistakes-25.vare:4:20: tag A is declared and never used

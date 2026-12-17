@@ -44,6 +44,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00012:0009	2.7	e
 ---

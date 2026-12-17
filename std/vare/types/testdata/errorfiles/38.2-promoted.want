@@ -947,6 +947,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/38.2-promoted.vare:25:16: cannot use Meter{…} (value of type Meter) as Adder value in variable declaration: Meter does not implement Adder (method Add has pointer receiver)

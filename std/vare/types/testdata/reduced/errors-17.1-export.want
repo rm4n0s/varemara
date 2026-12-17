@@ -36,6 +36,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-17.1-export.vare:11:2: undefined: tick

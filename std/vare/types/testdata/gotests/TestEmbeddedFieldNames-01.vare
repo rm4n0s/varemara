@@ -1,0 +1,23 @@
+package p
+
+type Base struct{ n int }
+
+type Box[T any] struct{ v T }
+
+type Embedded struct {
+	Base
+	Box[int]
+	x int
+}
+
+type Named struct {
+	Base Base
+	x    int
+}
+
+type Embedded2 struct {
+	Base
+	x int
+}
+
+type Pointer struct{ *Base }

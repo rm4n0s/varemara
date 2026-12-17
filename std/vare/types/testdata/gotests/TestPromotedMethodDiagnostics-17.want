@@ -69,6 +69,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestPromotedMethodDiagnostics-17.vare:22:17: t.Missing undefined (type T has no field or method Missing)

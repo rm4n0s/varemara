@@ -109,6 +109,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00027:0009	complex(h2())	_
 ---

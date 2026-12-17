@@ -6,8 +6,12 @@
 package types
 
 import (
+	"mem"
+	"strconv"
 	"strings"
 	"vare/ast"
+	"vare/scanner"
+	"vare/token"
 )
 
 // asVector returns the vector type that t is or is made of, or nil.
@@ -80,4 +84,825 @@ func vectorConversion(V, T Type) string {
 		how = appendTo(how, context.temp, cat("To", t.name, "() converts each element"))
 	}
 	return strings.Join(how, ", ", context.temp)
+}
+
+// The vectors of the package simd (SPEC §5.4): twenty vector types, the
+// eight types of their masks, and what can be done with them. The language
+// has no way to declare such a type, so the compiler puts the names into the
+// scope of the package when it checks it, as it does for unsafe: the types,
+// and the functions "simd.LoadU8x16" and the others. The methods of a vector
+// are in no scope: they are found through the type of the value, as what an
+// error is asked (errmethods.go).
+
+// SimdPath is the import path of the package with the vector types.
+const SimdPath = "simd"
+
+// A Vector is a fixed number of numbers that the processor works on
+// together: 128 or 256 bits. There is one Vector for each type, so two are
+// the same type when they are the same pointer.
+type Vector struct {
+	elem *Basic
+	n    int
+	name string // "F32x4"
+	mask *Mask  // what a comparison of two gives
+}
+
+// Elem returns the type of the elements of v.
+func (v *Vector) Elem() *Basic { return v.elem }
+
+// Len returns the number of elements of v.
+func (v *Vector) Len() int { return v.n }
+
+// Name returns the name of v in the package simd.
+func (v *Vector) Name() string { return v.name }
+
+// Mask returns the type of the mask that a comparison of two vectors of the
+// type v gives.
+func (v *Vector) Mask() *Mask { return v.mask }
+
+// Underlying returns v.
+func (v *Vector) Underlying() Type { return v }
+
+// String returns the name of v with its package.
+func (v *Vector) String(a mem.Allocator) string { return strings.Concat(a, "simd.", v.name) }
+
+// bits returns the size of an element in bits.
+func (v *Vector) bits() int { return v.mask.bits }
+
+// size returns the size of the vector in bytes.
+func (v *Vector) size() int { return v.mask.bits / 8 * v.n }
+
+// A Mask says yes or no for each element of a vector. It has the layout of
+// a vector of as many unsigned integers, each with all its bits set or none.
+// There is one Mask for each type, as for a Vector.
+type Mask struct {
+	bits, n int
+	name    string // "Mask32x4"
+}
+
+// Bits returns the number of bits of an element of m.
+func (m *Mask) Bits() int { return m.bits }
+
+// Len returns the number of elements of m.
+func (m *Mask) Len() int { return m.n }
+
+// Elem returns the type of the elements of m as they lie in memory: an
+// integer without a sign.
+func (m *Mask) Elem() *Basic {
+	for _, e := range vectorElems {
+		if e.bits == m.bits && e.name[0] == 'U' {
+			return Typ[e.kind]
+		}
+	}
+	return Typ[Invalid]
+}
+
+// Name returns the name of m in the package simd.
+func (m *Mask) Name() string { return m.name }
+
+// Underlying returns m.
+func (m *Mask) Underlying() Type { return m }
+
+// String returns the name of m with its package.
+func (m *Mask) String(a mem.Allocator) string { return strings.Concat(a, "simd.", m.name) }
+
+// vectorElems has the types that an element can have, in the order of SPEC
+// §5.4, with the letters that the name of the vector starts with.
+var vectorElems = [...]struct {
+	name string
+	kind BasicKind
+	bits int
+}{
+
+	{"I8", Int8, 8}, {"I16", Int16, 16}, {"I32", Int32, 32}, {"I64", Int64, 64},
+	{"U8", Uint8, 8}, {"U16", Uint16, 16}, {"U32", Uint32, 32}, {"U64", Uint64, 64},
+	{"F32", Float32, 32}, {"F64", Float64, 64},
+}
+
+// vectorTypes has every vector type and maskTypes every mask: the ones of
+// 128 bits, then the ones of 256.
+var vectorTypes, maskTypes = newVectors()
+
+func newVectors() ([]*Vector, []*Mask) {
+	var vectors []*Vector
+	var masks []*Mask
+	for _, size := range []int{128, 256} {
+		of := make(map[int]*Mask, context.temp)
+		for bits := 8; bits <= 64; bits *= 2 {
+			m := ptr(context.allocator, Mask{bits: bits, n: size / bits})
+			m.name = strings.Concat(context.allocator, "Mask", strconv.Itoa(bits, context.temp), "x", strconv.Itoa(m.n, context.temp))
+			of[bits] = m
+			masks = appendTo(masks, context.allocator, m)
+		}
+		for _, e := range vectorElems {
+			n := size / e.bits
+			vectors = appendTo(vectors, context.allocator, ptr(context.allocator, Vector{elem: Typ[e.kind], n: n, name: strings.Concat(context.allocator, e.name, "x", strconv.Itoa(n, context.temp)), mask: of[e.bits]}))
+		}
+	}
+	return vectors, masks
+}
+
+// Vectors returns the vector types, those of 128 bits first.
+func Vectors() []*Vector { return joined(context.allocator, nil, vectorTypes) }
+
+// Masks returns the types of the masks, those for 128 bits first.
+func Masks() []*Mask { return joined(context.allocator, nil, maskTypes) }
+
+// vectorNamed returns the vector type with the name given, or nil.
+func vectorNamed(name string) *Vector {
+	for _, v := range vectorTypes {
+		if v.name == name {
+			return v
+		}
+	}
+	return nil
+}
+
+// vectorOf returns the vector type with n elements of the kind given, or
+// nil.
+func vectorOf(kind BasicKind, n int) *Vector {
+	for _, v := range vectorTypes {
+		if v.elem.kind == kind && v.n == n {
+			return v
+		}
+	}
+	return nil
+}
+
+// resized returns the kind of the elements of twice the size of kind, or
+// with half set of half the size, or Invalid.
+func resized(kind BasicKind, half bool) BasicKind {
+	for _, chain := range [...][]BasicKind{{Int8, Int16, Int32, Int64}, {Uint8, Uint16, Uint32, Uint64}, {Float32, Float64}} {
+		for i, k := range chain {
+			switch {
+			case k != kind:
+			case half && i > 0:
+				return chain[i-1]
+			case !half && i+1 < len(chain):
+				return chain[i+1]
+			}
+		}
+	}
+	return Invalid
+}
+
+// A VectorOp is what a function or a method of the package simd does.
+type VectorOp int
+
+// The functions, then the methods of the vectors, then those of the masks.
+const (
+	VecSplat    VectorOp = iota + 1 // simd.Splat<T>(x)
+	VecLoad                         // simd.Load<T>(s)
+	VecLoadPart                     // simd.LoadPart<T>(s)
+	VecJoin                         // simd.Join(lo, hi)
+	VecCrypto                       // simd.AESEnc(state, key) and the others of cryptoFuncs, by their names
+
+	VecStore
+	VecStorePart
+	VecEq
+	VecNe
+	VecLt
+	VecLe
+	VecGt
+	VecGe
+	VecMin
+	VecMax
+	VecAbs
+	VecSqrt
+	VecAddSat
+	VecSubSat
+	VecSum
+	VecMinOf
+	VecMaxOf
+	VecLookup
+	VecPermute
+	VecLo
+	VecHi
+	VecAs // As<T>()
+	VecTo // To<T>()
+	VecWidenLo
+	VecWidenHi
+	VecNarrow
+	VecNarrowSat
+
+	MaskBits
+	MaskAny
+	MaskAll
+	MaskCount
+	MaskAnd
+	MaskOr
+	MaskNot
+	MaskSelect
+)
+
+// A VectorFunc is a function of the package simd or a method of a vector or
+// of a mask, with its types worked out for one vector type.
+type VectorFunc struct {
+	op     VectorOp
+	name   string
+	recv   Type   // a *Vector or a *Mask, or nil for a function
+	params []Type // without the receiver; for Join and Select, whose types come from the arguments, nil
+	least  int    // how many arguments a call must give
+	result Type   // nil for a method without a result
+
+	needs CPUSet // for VecCrypto: the function that calls it has //vare:cpu with one of them
+}
+
+// Op returns what the function does.
+func (f *VectorFunc) Op() VectorOp { return f.op }
+
+// Name returns the name of the function or of the method.
+func (f *VectorFunc) Name() string { return f.name }
+
+// Needs returns, for an instruction for cryptography, the features of which
+// the function that calls it has one, and 0 for everything else.
+func (f *VectorFunc) Needs() CPUSet { return f.needs }
+
+// Params returns the types of the parameters, without the receiver; nothing
+// for simd.Join and for Select, whose arguments say their types themselves.
+func (f *VectorFunc) Params() []Type { return f.params }
+
+// Pure reports whether the function changes no memory.
+func (f *VectorFunc) Pure() bool { return f.op != VecStore && f.op != VecStorePart }
+
+// methodOp returns what the method with the name given does, for the methods whose names
+// are the same for every type; false for another name. (Go has a map; a package of the
+// library builds no table when a program starts.)
+func methodOp(name string) (VectorOp, bool) {
+	switch name {
+	case "Store":
+		return VecStore, true
+	case "StorePart":
+		return VecStorePart, true
+	case "Eq":
+		return VecEq, true
+	case "Ne":
+		return VecNe, true
+	case "Lt":
+		return VecLt, true
+	case "Le":
+		return VecLe, true
+	case "Gt":
+		return VecGt, true
+	case "Ge":
+		return VecGe, true
+	case "Min":
+		return VecMin, true
+	case "Max":
+		return VecMax, true
+	case "Abs":
+		return VecAbs, true
+	case "Sqrt":
+		return VecSqrt, true
+	case "AddSat":
+		return VecAddSat, true
+	case "SubSat":
+		return VecSubSat, true
+	case "Sum":
+		return VecSum, true
+	case "MinOf":
+		return VecMinOf, true
+	case "MaxOf":
+		return VecMaxOf, true
+	case "Lookup":
+		return VecLookup, true
+	case "Permute":
+		return VecPermute, true
+	case "Lo":
+		return VecLo, true
+	case "Hi":
+		return VecHi, true
+	case "WidenLo":
+		return VecWidenLo, true
+	case "WidenHi":
+		return VecWidenHi, true
+	case "Narrow":
+		return VecNarrow, true
+	case "NarrowSat":
+		return VecNarrowSat, true
+	case "Bits":
+		return MaskBits, true
+	case "Any":
+		return MaskAny, true
+	case "All":
+		return MaskAll, true
+	case "Count":
+		return MaskCount, true
+	case "And":
+		return MaskAnd, true
+	case "Or":
+		return MaskOr, true
+	case "Not":
+		return MaskNot, true
+	case "Select":
+		return MaskSelect, true
+	}
+	return 0, false
+}
+
+// vectorMethod returns the method of the vector or mask type t with the name
+// given. When t has none, the text says which types have it, or is empty for
+// a name that no type has a method of.
+func vectorMethod(t Type, name string) (*VectorFunc, string) {
+	op, ok := methodOp(name)
+	if m, isMask := t.(*Mask); isMask {
+		switch {
+		case ok && op >= MaskBits:
+			return maskMethod(m, op, name), ""
+		case ok || convertsTo(name) != nil:
+			return nil, cat(name, " is for vectors")
+		}
+		return nil, ""
+	}
+	v := t.(*Vector)
+	if !ok {
+		return conversionMethod(v, name)
+	}
+	if op >= MaskBits {
+		return nil, cat(name, " is for masks")
+	}
+
+	f := ptr(context.allocator, VectorFunc{op: op, name: name, recv: v, result: v})
+	isInt := v.elem.info&IsInteger != 0
+	switch op {
+	case VecStore, VecStorePart:
+		f.params, f.result = one[Type](context.allocator, NewSlice(v.elem, context.allocator)), nil
+	case VecEq, VecNe, VecLt, VecLe, VecGt, VecGe:
+		f.params, f.result = one[Type](context.allocator, v), v.mask
+	case VecMin, VecMax:
+		f.params = one[Type](context.allocator, v)
+	case VecAbs:
+		if v.elem.info&IsUnsigned != 0 {
+			return nil, "Abs is for vectors of signed integers and of floats"
+		}
+	case VecSqrt:
+		if isInt {
+			return nil, "Sqrt is for vectors of floats"
+		}
+	case VecAddSat, VecSubSat:
+		if !isInt || v.bits() > 16 {
+			return nil, cat(name, " is for vectors of integers of 8 and 16 bits")
+		}
+		f.params = one[Type](context.allocator, v)
+	case VecSum, VecMinOf, VecMaxOf:
+		f.result = v.elem
+	case VecLookup:
+		if v.elem.kind != Uint8 {
+			return nil, "Lookup is for U8x16 and U8x32"
+		}
+		f.params = one[Type](context.allocator, v)
+	case VecPermute:
+		for range v.n {
+			f.params = appendTo(f.params, context.allocator, Type(Typ[Int]))
+		}
+	case VecLo, VecHi:
+		if v.size() != 32 {
+			return nil, cat(name, " is for vectors of 256 bits")
+		}
+		f.result = vectorOf(v.elem.kind, v.n/2)
+	case VecWidenLo, VecWidenHi:
+		kind := resized(v.elem.kind, false)
+		if kind == Invalid {
+			return nil, cat(name, " is for elements of 8, 16 and 32 bits")
+		}
+		f.result = vectorOf(kind, v.n/2)
+	case VecNarrow, VecNarrowSat:
+		kind := resized(v.elem.kind, true)
+		switch {
+		case op == VecNarrowSat && (!isInt || kind == Invalid):
+			return nil, "NarrowSat is for vectors of integers of 16, 32 and 64 bits"
+		case kind == Invalid:
+			return nil, "Narrow is for vectors of integers of 16, 32 and 64 bits and of float64"
+		}
+		f.result = vectorOf(kind, v.n*2)
+		f.params = one[Type](context.allocator, v)
+		return f, "" // the argument may be left out
+	}
+	f.least = len(f.params)
+	return f, ""
+}
+
+// convertsTo returns the vector type T of the name of a method "As<T>" or
+// "To<T>", or nil for another name.
+func convertsTo(name string) *Vector {
+	if len(name) < 3 || name[:2] != "As" && name[:2] != "To" {
+		return nil
+	}
+	return vectorNamed(name[2:])
+}
+
+// conversionMethod returns the method "As<T>" or "To<T>" of v, as
+// vectorMethod does.
+func conversionMethod(v *Vector, name string) (*VectorFunc, string) {
+	to := convertsTo(name)
+	if to == nil {
+		return nil, ""
+	}
+	f := ptr(context.allocator, VectorFunc{op: VecAs, name: name, recv: v, result: to})
+	if name[:2] == "To" {
+		f.op = VecTo
+	}
+	switch {
+	case to == v:
+		return nil, "it is one"
+	case f.op == VecAs && to.size() != v.size():
+		return nil, cat(name, " is for vectors of ", strconv.Itoa(to.size()*8, context.temp), " bits")
+	case f.op == VecTo && to.n != v.n:
+		return nil, cat(name, " is for vectors of ", strconv.Itoa(to.n, context.temp), " elements")
+	}
+	return f, ""
+}
+
+// maskMethod returns the method of the mask type m that op says.
+func maskMethod(m *Mask, op VectorOp, name string) *VectorFunc {
+	f := ptr(context.allocator, VectorFunc{op: op, name: name, recv: m, result: m})
+	switch op {
+	case MaskBits:
+		// The unsigned type with a bit for each element.
+		kind := Uint8
+		for _, e := range vectorElems {
+			if e.bits == m.n && e.name[0] == 'U' {
+				kind = e.kind
+			}
+		}
+		f.result = Typ[kind]
+	case MaskAny, MaskAll:
+		f.result = Typ[Bool]
+	case MaskCount:
+		f.result = Typ[Int]
+	case MaskAnd, MaskOr:
+		f.params = one[Type](context.allocator, m)
+		f.least = 1
+	case MaskSelect:
+		f.least, f.result = 2, nil // the type of the two vectors
+	}
+	return f
+}
+
+// cryptoFuncs has the instructions for cryptography (SPEC §5.4, P38): one
+// for each name, with args vectors of the type elem and, with choice, a
+// constant from 0 to 3 after them.
+var cryptoFuncs = [...]struct {
+	name   string
+	elem   BasicKind
+	n      int
+	args   int
+	choice bool
+	needs  CPUSet
+}{
+
+	{"AESEnc", Uint8, 16, 2, false, cpuAES},
+	{"AESEncLast", Uint8, 16, 2, false, cpuAES},
+	{"AESDec", Uint8, 16, 2, false, cpuAES},
+	{"AESDecLast", Uint8, 16, 2, false, cpuAES},
+	{"CLMul", Uint64, 2, 2, true, cpuPCLMUL | cpuPMULL},
+	{"SHA1Rounds4", Uint32, 4, 2, true, cpuSHA},
+	{"SHA1NextE", Uint32, 4, 2, false, cpuSHA},
+	{"SHA1Msg1", Uint32, 4, 2, false, cpuSHA},
+	{"SHA1Msg2", Uint32, 4, 2, false, cpuSHA},
+	{"SHA256Rounds2", Uint32, 4, 3, false, cpuSHA},
+	{"SHA256Msg1", Uint32, 4, 2, false, cpuSHA},
+	{"SHA256Msg2", Uint32, 4, 2, false, cpuSHA},
+}
+
+// declareVectors puts the names that the compiler knows into the scope of
+// the package simd.
+func declareVectors(pkg *Package) {
+	def := func(f *VectorFunc) {
+		f.least = len(f.params)
+		if f.op == VecJoin {
+			f.least = 2
+		}
+		pkg.scope.Insert(ptr(context.allocator, Builtin{object: object{pkg: pkg, name: f.name, typ: Typ[Invalid], col: black}, id: builtinVector, vec: f}))
+	}
+	for _, v := range vectorTypes {
+		pkg.scope.Insert(NewTypeName(scanner.NoPos, pkg, v.name, v))
+		a := context.allocator
+		def(ptr(a, VectorFunc{op: VecSplat, name: strings.Concat(a, "Splat", v.name), params: one[Type](a, v.elem), result: v}))
+		def(ptr(a, VectorFunc{op: VecLoad, name: strings.Concat(a, "Load", v.name), params: one[Type](a, NewSlice(v.elem, a)), result: v}))
+		def(ptr(a, VectorFunc{op: VecLoadPart, name: strings.Concat(a, "LoadPart", v.name), params: one[Type](a, NewSlice(v.elem, a)), result: v}))
+	}
+	for _, m := range maskTypes {
+		pkg.scope.Insert(NewTypeName(scanner.NoPos, pkg, m.name, m))
+	}
+	def(ptr(context.allocator, VectorFunc{op: VecJoin, name: "Join"}))
+	for _, c := range cryptoFuncs {
+		f := ptr(context.allocator, VectorFunc{op: VecCrypto, name: c.name, needs: c.needs})
+		v := vectorOf(c.elem, c.n)
+		f.result = v
+		for range c.args {
+			f.params = appendTo(f.params, context.allocator, Type(v))
+		}
+		if c.choice {
+			f.params = appendTo(f.params, context.allocator, Type(Typ[Int]))
+		}
+		def(f)
+	}
+}
+
+// needsFeature reports the call e of an instruction for cryptography in a
+// function that may not use it.
+func (check *Checker) needsFeature(e *ast.CallExpr, f *VectorFunc) {
+	if check.sig != nil && check.decl != nil && CPUFeatures(check.decl.fdecl)&f.needs != 0 {
+		return
+	}
+	check.errorf(e.Pos(), "simd.%s needs //vare:cpu %s on the function that calls it", f.name, strings.Join(f.needs.Names(), " or ", context.temp))
+}
+
+// choice checks an argument that says which form of an instruction is meant:
+// a constant from 0 to 3, which is a part of the instruction.
+func (check *Checker) choice(a *operand, f *VectorFunc) bool {
+	if a.mode != constant_ {
+		check.errorf(a.Pos(), invalidArg+"%s of simd.%s must be constant, from 0 to 3", a.expr, f.name)
+		return false
+	}
+	if i := constInt64(a); i < 0 || i > 3 {
+		check.errorf(a.Pos(), invalidArg+"%s of simd.%s is not from 0 to 3", a.val, f.name)
+		return false
+	}
+	return true
+}
+
+// vectorSelector checks "x.sel" for a vector or a mask x, or a pointer to
+// one, whose type is t: a method, which can only be called.
+func (check *Checker) vectorSelector(x *operand, e *ast.SelectorExpr, t Type) {
+	sel := e.Sel.Name
+	f, why := vectorMethod(t, sel)
+	if f == nil {
+		if why != "" {
+			check.errorf(e.Sel.Pos(), "%s has no method %s (%s)", t, sel, why)
+		} else {
+			check.errorf(e.Sel.Pos(), "%s.%s undefined (type %s has no field or method %s)", e.X, sel, x.typ, sel)
+		}
+		x.mode = invalid
+		return
+	}
+	// The lowering finds the method through the name.
+	check.recordUse(e.Sel, ptr(context.allocator, Builtin{object: object{name: sel, typ: Typ[Invalid], col: black}, id: builtinVector, vec: f}))
+	x.mode = builtin
+	x.id = builtinVector
+	x.vec = f
+}
+
+// vectorCall checks the call e of the function or the method f of the
+// package simd. x is the result. It says what the call is as a statement.
+func (check *Checker) vectorCall(x *operand, e *ast.CallExpr, f *VectorFunc) exprKind {
+	x.mode = invalid
+	x.expr = e
+	check.hasCall = true
+	kind := expression
+	name := cat("simd.", f.name)
+	if f.recv != nil {
+		name = f.name
+	}
+	if f.recv != nil && f.result == nil && f.op != MaskSelect {
+		kind = statement
+	}
+
+	most := max(f.least, len(f.params))
+	if e.Ellipsis.IsValid() {
+		check.use(e.Args...)
+		check.errorf(e.Ellipsis, invalidOp+"invalid use of ... with %s", name)
+		return kind
+	}
+	if n := len(e.Args); n < f.least || n > most {
+		check.use(e.Args...)
+		qualifier, pos := "not enough", e.Rparen
+		if n > most {
+			qualifier, pos = "too many", e.Args[most].Pos()
+		}
+		check.errorf(pos, "%s arguments for %s (expected %d, found %d)", qualifier, name, most, n)
+		return kind
+	}
+
+	if f.op == VecCrypto {
+		check.needsFeature(e, f)
+	}
+	switch f.op {
+	case VecJoin, MaskSelect:
+		check.vectorPair(x, e, f, name)
+		return kind
+	case VecPermute:
+		ok := true
+		n := int64(len(f.params))
+		for _, arg := range e.Args {
+			ok = check.permuteIndex(arg, n) && ok
+		}
+		if !ok {
+			return kind
+		}
+	default:
+		ok := true
+		for i, arg := range e.Args {
+			var a operand
+			check.expr(&a, arg)
+			check.assignment(&a, f.params[i], cat("argument to ", name))
+			ok = ok && a.mode != invalid
+			if ok && f.op == VecCrypto && f.params[i] == Type(Typ[Int]) {
+				ok = check.choice(&a, f)
+			}
+		}
+		if !ok {
+			return kind
+		}
+	}
+	if f.result == nil {
+		x.mode = novalue
+		x.typ = Typ[Invalid]
+		return kind
+	}
+	x.mode = value
+	x.typ = f.result
+	return kind
+}
+
+// permuteIndex checks an argument of Permute: a constant that is the index
+// of one of the n elements.
+func (check *Checker) permuteIndex(arg ast.Expr, n int64) bool {
+	var a operand
+	check.expr(&a, arg)
+	if !check.isValidIndex(&a, "index") {
+		return false
+	}
+	if a.mode != constant_ {
+		check.errorf(a.Pos(), invalidArg+"index %s of Permute must be constant (Lookup takes the indexes from a vector)", a.expr)
+		return false
+	}
+	if i := constInt64(&a); i < 0 || i >= n {
+		check.errorf(a.Pos(), invalidArg+"index %s out of bounds [0:%d]", a.val, n)
+		return false
+	}
+	check.assignment(&a, Typ[Int], "argument to Permute")
+	return a.mode != invalid
+}
+
+// vectorPair checks a call of simd.Join or of the method Select, which takes
+// two vectors of one type.
+func (check *Checker) vectorPair(x *operand, e *ast.CallExpr, f *VectorFunc, name string) {
+	var a, b operand
+	check.expr(&a, e.Args[0])
+	check.expr(&b, e.Args[1])
+	if a.mode == invalid || b.mode == invalid {
+		return
+	}
+	for _, arg := range []*operand{&a, &b} {
+		if asVector(arg.typ) == nil {
+			check.errorf(arg.Pos(), invalidArg+"%s for %s: it takes two vectors of one type", arg, name)
+			return
+		}
+	}
+	if !Identical(a.typ, b.typ) {
+		check.errorf(b.Pos(), invalidArg+"%s takes two vectors of one type; found %s and %s", name, a.typ, b.typ)
+		return
+	}
+	v := asVector(a.typ)
+	if f.op == VecJoin {
+		whole := vectorOf(v.elem.kind, v.n*2)
+		if whole == nil || v.size() != 16 {
+			check.errorf(a.Pos(), invalidArg+"%s for simd.Join: it joins two vectors of 128 bits", &a)
+			return
+		}
+		x.mode = value
+		x.typ = whole
+		return
+	}
+	if m := f.recv.(*Mask); v.mask != m {
+		check.errorf(a.Pos(), invalidArg+"%s for Select of a %s: the vectors have %d elements of %d bits", &a, m, m.n, m.bits)
+		return
+	}
+	x.mode = value
+	x.typ = a.typ
+}
+
+// vectorLit checks the elements of a literal of the vector type v, written
+// as base: all of them, or none.
+func (check *Checker) vectorLit(e *ast.CompositeLit, base Type, v *Vector) {
+	for _, elt := range e.Elts {
+		if kv, _ := elt.(*ast.KeyValueExpr); kv != nil {
+			check.errorf(kv.Pos(), "a literal of %s has no indexes: it has all the elements, or none", base)
+			check.useElts(e.Elts)
+			return
+		}
+	}
+	for _, elt := range e.Elts {
+		var x operand
+		check.expr(&x, elt)
+		check.assignment(&x, v.elem, "vector literal")
+	}
+	if n := len(e.Elts); n != 0 && n != v.n {
+		check.errorf(e.Rbrace, "a literal of %s has %d elements or none; found %d", base, v.n, n)
+	}
+}
+
+// vectorUnary checks "op x" for a vector or a mask x.
+func (check *Checker) vectorUnary(x *operand, op token.Kind) {
+	v := asVector(x.typ)
+	switch {
+	case v == nil:
+		check.errorf(x.Pos(), invalidOp+"operator %s not defined on %s (a mask has the methods And, Or and Not)", op.String(context.temp), x)
+	case op == token.Sub:
+		x.mode = value
+		return
+	case op == token.Xor:
+		if v.elem.info&IsInteger != 0 {
+			x.mode = value
+			return
+		}
+		check.errorf(x.Pos(), invalidOp+"operator ^ not defined on %s (it is for vectors of integers)", x)
+	default:
+		check.errorf(x.Pos(), invalidOp+"operator %s not defined on %s", op.String(context.temp), x)
+	}
+	x.mode = invalid
+}
+
+// vectorMethodOf returns, for a comparison operator, the method of a vector that compares,
+// and "" for another operator.
+func vectorMethodOf(op token.Kind) string {
+	switch op {
+	case token.Eql:
+		return "Eq"
+	case token.Neq:
+		return "Ne"
+	case token.Lss:
+		return "Lt"
+	case token.Leq:
+		return "Le"
+	case token.Gtr:
+		return "Gt"
+	case token.Geq:
+		return "Ge"
+	}
+	return ""
+}
+
+// vectorBinary checks "x op y" where x or y is a vector or a mask, and op is
+// no shift. text is the operation as the source has it, and pos where it
+// stands. The result is in x.
+func (check *Checker) vectorBinary(x, y *operand, op token.Kind, pos scanner.Pos, text string) {
+	failed := func(format string, args ...any) {
+		check.errorf(pos, invalidOp+"%s (%s)", text, check.sprintf(format, args...))
+		x.mode = invalid
+	}
+	v, w := asVector(x.typ), asVector(y.typ)
+	switch {
+	case !isValid(x.typ) || !isValid(y.typ):
+		x.mode = invalid
+		return
+	case asMask(x.typ) != nil || asMask(y.typ) != nil:
+		if !Identical(x.typ, y.typ) {
+			failed("mismatched types %s and %s", check.nilOrType(x), check.nilOrType(y))
+			return
+		}
+		failed("a mask has no operators: it has the methods And, Or, Not and Select")
+		return
+	case v == nil || w == nil:
+		other, vec := x, w
+		if w == nil {
+			other, vec = y, v
+		}
+		if isNumeric(other.typ) {
+			failed("no operator takes a vector and a number: use simd.Splat%s(%s)", vec.name, ExprString(other.expr, context.temp))
+			return
+		}
+		failed("mismatched types %s and %s", check.nilOrType(x), check.nilOrType(y))
+		return
+	case !Identical(x.typ, y.typ):
+		failed("mismatched types %s and %s", x.typ, y.typ)
+		return
+	}
+
+	isInt := v.elem.info&IsInteger != 0
+	switch op {
+	case token.Add, token.Sub, token.Mul:
+	case token.Quo:
+		if isInt {
+			failed("integer vectors have no division")
+			return
+		}
+	case token.Rem:
+		if isInt {
+			failed("integer vectors have no division")
+		} else {
+			failed("operator %% not defined on %s", x.typ)
+		}
+		return
+	case token.And, token.Or, token.Xor, token.AndNot:
+		if !isInt {
+			failed("operator %s is for vectors of integers; %s is of floats", op.String(context.temp), x.typ)
+			return
+		}
+	default:
+		if method := vectorMethodOf(op); method != "" {
+			left := ExprString(x.expr, context.temp)
+			switch unparenExpr(x.expr).(type) {
+			case *ast.BinaryExpr, *ast.UnaryExpr, *ast.StarExpr:
+				left = cat("(", left, ")")
+			}
+			failed("vectors are compared element by element: %s.%s(%s) gives a mask", left, method, ExprString(y.expr, context.temp))
+			return
+		}
+		failed("operator %s not defined on %s", op.String(context.temp), x.typ)
+		return
+	}
+	x.mode = value
 }

@@ -102,6 +102,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/37.1-clear.vare:7:8: not enough arguments for clear (expected 1, found 0)

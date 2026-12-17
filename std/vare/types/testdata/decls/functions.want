@@ -33,6 +33,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/functions.vare:4:6: missing function body (a function without a body needs //vare:extern)

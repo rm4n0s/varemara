@@ -136,6 +136,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00033:0006	w == v	_
 00034:0006	w != v	_

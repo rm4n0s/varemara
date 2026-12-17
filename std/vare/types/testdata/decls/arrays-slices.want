@@ -173,6 +173,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00022:0006	a[1:6]	_
 00023:0006	a[3:2]	_

@@ -276,6 +276,8 @@ slicelits
 implicits
 captures
 00052:0009	
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-5.2-defer.vare:26:9: cannot return the address of x: x is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new

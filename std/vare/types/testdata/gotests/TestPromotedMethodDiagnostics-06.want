@@ -70,6 +70,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00025:0012	T{…}	_
 ---

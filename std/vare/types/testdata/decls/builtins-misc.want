@@ -449,6 +449,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00029:0006	min(1, 2, 3)	_
 00030:0006	max(1.5, 2)	_

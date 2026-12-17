@@ -1,0 +1,43 @@
+package a
+
+type Word = string
+
+type Any interface{}
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Push(v T) { s.items[0] = v }
+func (s Stack[E]) Top() E    { return s.items[0] }
+func (s Stack[T]) Sum() T    { return s.items[0] + s.items[1] }
+func (s Stack[T]) Half() T   { return s.items[0] / 2 }
+
+type Pair[K comparable, V any] struct {
+	Key   K
+	Value V
+}
+
+func (p Pair[K, V]) Swap() Pair[V, K] { return Pair[V, K]{p.Value, p.Key} }
+
+type Never[T any] struct{ v T }
+
+func (n Never[T]) Wrong() int { return nothing }
+
+var (
+	a Stack[int]
+	b Stack[int]
+	c Stack[Word]
+	d Stack[string]
+	e Stack[Stack[int]]
+	f Pair[string, int]
+	g Pair[int, string]
+	h Stack[bool]
+)
+
+func use() {
+	a.Push(1)
+	_ = b.Sum()
+	_ = c.Top()
+	_ = f.Swap()
+	var held Any = h
+	_ = held
+}

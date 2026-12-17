@@ -17,6 +17,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00006:0015	init.Stopped	r
 ---

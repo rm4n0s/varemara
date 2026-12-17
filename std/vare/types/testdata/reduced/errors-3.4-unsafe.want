@@ -301,6 +301,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-3.4-unsafe.vare:13:9: undefined: unsafe

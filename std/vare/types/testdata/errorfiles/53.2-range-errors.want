@@ -110,6 +110,8 @@ slicelits
 00008:0010	[]error{…}	[1]error
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/53.2-range-errors.vare:13:9: cannot assign to err in a range clause: the element still holds the error (use := and store a Clone)

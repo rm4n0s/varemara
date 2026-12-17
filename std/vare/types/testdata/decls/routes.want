@@ -303,6 +303,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00022:0013	plain	_
 00023:0013	broken	_

@@ -1,0 +1,123 @@
+// Generic functions (step 42.7): the type arguments written, worked out from the arguments, and
+// from the constraints; the constraints that a type argument must meet; the body checked for
+// each set of type arguments.
+package p
+
+type Number interface {
+	~int | ~int64 | ~float64
+}
+
+type Celsius float64
+
+type Stringer interface{ String() string }
+
+type Name string
+
+func (n Name) String() string { return string(n) }
+
+func Max[T Number](a, b T) T {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func Map[T, U any](s []T, f func(T) U) []U {
+	var out [dynamic]U
+	for _, v := range s {
+		out = append(out, f(v))
+	}
+	return out[:]
+}
+
+func Filter[S ~[]E, E any](s S, keep func(E) bool) S {
+	var out S
+	for _, v := range s {
+		if keep(v) {
+			out = out[:len(out)]
+		}
+	}
+	return out
+}
+
+func Index[S ~[]E, E comparable](s S, x E) int {
+	for i, v := range s {
+		if v == x {
+			return i
+		}
+	}
+	return -1
+}
+
+func Keys[M ~map[K]V, K comparable, V any](m M) [dynamic]K {
+	var keys [dynamic]K
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
+func Show[T Stringer](v T) string { return v.String() }
+
+func Pair[K comparable, V any](k K, v V) (K, V) { return k, v }
+
+func Sum[T Number](xs ...T) T {
+	var total T
+	for _, x := range xs {
+		total += x
+	}
+	return total
+}
+
+func Zero[T any]() T {
+	var z T
+	return z
+}
+
+func Convert[To, From Number](v From) To { return To(v) }
+
+func Apply[T any](v T, fs ...func(T) T) T {
+	for _, f := range fs {
+		v = f(v)
+	}
+	return v
+}
+
+func Again[T Number](n int, v T) T {
+	if n == 0 {
+		return v
+	}
+	return Again(n-1, v+v)
+}
+
+type Names []string
+
+func uses() {
+	_ = Max(1, 2)
+	_ = Max(1.5, 2)
+	_ = Max(Celsius(1), 2)
+	_ = Max[int64](3, 4)
+	_ = Max[float64](3, 4)
+	_ = Map([]int{1, 2}, func(i int) string { return "" })
+	_ = Map[int, bool]([]int{1}, func(i int) bool { return i > 0 })
+	_ = Filter(Names{"a"}, func(s string) bool { return s != "" })
+	_ = Index([]string{"a"}, "a")
+	_ = Index(Names{"a"}, "b")
+	_ = Keys(map[string]int{"a": 1})
+	_ = Show(Name("n"))
+	k, v := Pair("a", 1)
+	_, _ = k, v
+	_ = Sum(1, 2, 3)
+	_ = Sum[float64]()
+	_ = Zero[int]()
+	_ = Zero[Names]()
+	_ = Convert[float64](3)
+	_ = Convert[int](Celsius(2))
+	_ = Apply(1, func(i int) int { return i }, func(i int) int { return i + 1 })
+	_ = Again(3, 1)
+	f := Max[int]
+	g := Max[int]
+	_, _ = f(1, 2), g(3, 4)
+	h := Map[string, int]
+	_ = h
+}

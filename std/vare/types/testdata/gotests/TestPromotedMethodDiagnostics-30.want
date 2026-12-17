@@ -1,0 +1,110 @@
+package p 8 names
+A	type A	p.A = struct{}
+B	type B	p.B = struct{}
+Box	type Box	generic type Box
+Fld	type Fld	p.Fld = struct{M int}
+IM	type IM	p.IM = interface{M() int}
+T	type T	p.T = struct{p.Box[int]}
+W	type W	p.W = struct{p.A}
+f	function f	func(t p.T) int
+recorded: 19 defs, 24 uses, 39 types, 8 scopes, 0 initializers
+types
+00003:0008	struct{}	type	struct{}
+00005:0007	A	type	p.A
+00005:0014	int	type	int
+00005:0027	0	const 0	int
+00006:0007	A	type	p.A
+00006:0014	int	type	int
+00006:0027	0	const 0	int
+00008:0008	struct{}	type	struct{}
+00010:0007	B	type	p.B
+00010:0014	int	type	int
+00010:0027	0	const 0	int
+00012:0010	struct{M int}	type	struct{M int}
+00012:0020	int	type	int
+00014:0008	struct{A}	type	struct{p.A}
+00014:0016	A	type	p.A
+00016:0007	W	type	p.W
+00016:0014	string	type	string
+00016:0030	""	const ""	string
+00018:0009	interface{M() int}	type	interface{M() int}
+00018:0021	func() int	type	func() int
+00018:0024	int	type	int
+00020:0012	any	type	any
+00020:0017	struct{x X}	type	struct{x int}
+00020:0027	X	type	int
+00022:0009	Box	type	generic type Box
+00022:0009	Box[X]	type	p.Box[int]
+00022:0013	X	type	int
+00022:0023	X	type	int
+00022:0034	b	var	p.Box[int]
+00022:0034	b.x	var	int
+00024:0008	struct{Box[int]}	type	struct{p.Box[int]}
+00024:0016	Box	type	generic type Box
+00024:0016	Box[int]	type	p.Box[int]
+00024:0020	int	type	int
+00026:0010	T	type	p.T
+00026:0013	int	type	int
+00026:0026	t	var	p.T
+00026:0026	t.Get	value	func() int
+00026:0026	t.Get()	value	int
+defs
+00001:0009	p	-
+00003:0006	A	type A	p.A
+00005:0010	M	function M	func() int
+00006:0010	F	function F	func() int
+00008:0006	B	type B	p.B
+00010:0010	M	function M	func() int
+00012:0006	Fld	type Fld	p.Fld
+00012:0018	M	field M	int
+00014:0006	W	type W	p.W
+00016:0010	M	function M	func() string
+00018:0006	IM	type IM	p.IM
+00018:0020	M	function M	func() int
+00020:0006	Box	type Box	generic type Box
+00020:0025	x	field x	int
+00022:0007	b	variable b	p.Box[int]
+00022:0017	Get	function Get	invalid type
+00024:0006	T	type T	p.T
+00026:0006	f	function f	func(t p.T) int
+00026:0008	t	variable t	p.T
+uses
+00005:0007	A	type A	00003:0006
+00005:0014	int	type int	-
+00006:0007	A	type A	00003:0006
+00006:0014	int	type int	-
+00010:0007	B	type B	00008:0006
+00010:0014	int	type int	-
+00012:0020	int	type int	-
+00014:0016	A	type A	00003:0006
+00016:0007	W	type W	00014:0006
+00016:0014	string	type string	-
+00018:0024	int	type int	-
+00020:0012	any	type any	-
+00020:0027	X	type X	00020:0010
+00022:0009	Box	type Box	00020:0006
+00022:0013	X	type X	00022:0013
+00022:0023	X	type X	00022:0013
+00022:0034	b	variable b	00022:0007
+00022:0036	x	field x	00020:0025
+00024:0016	Box	type Box	00020:0006
+00024:0020	int	type int	-
+00026:0010	T	type T	00024:0006
+00026:0013	int	type int	-
+00026:0026	t	variable t	00026:0008
+00026:0028	Get	function Get	00022:0017
+selections
+00022:0034	b.x	field	x	p.Box[int]	0	[0]	false	-
+00026:0026	t.Get	method	Get	p.T	0	[0]	false	p.Box[int]
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Box	type
+Box	instance	p.Box[int]	struct{x int}
+Box	method	Get	func() int
+initorder
+---
+exit 0

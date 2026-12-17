@@ -411,6 +411,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00028:0006	float64(i)	_
 00029:0006	int(f)	_

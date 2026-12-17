@@ -111,6 +111,8 @@ slicelits
 00014:0024	{…}	[3]int
 implicits
 captures
+instances
+generics
 initorder
 00008:0014	[]int{…}	global
 ---

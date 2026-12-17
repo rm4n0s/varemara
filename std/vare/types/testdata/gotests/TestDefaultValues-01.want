@@ -42,6 +42,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00006:0012	start()	base
 00004:0013	scaled(1)	first

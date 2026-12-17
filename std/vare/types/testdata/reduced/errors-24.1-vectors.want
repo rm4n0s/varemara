@@ -732,6 +732,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-24.1-vectors.vare:6:11: undefined: simd

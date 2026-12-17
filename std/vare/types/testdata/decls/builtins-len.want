@@ -240,6 +240,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00030:0013	len(i)	_
 00031:0013	len(p)	_

@@ -501,6 +501,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-38.2-promoted.vare:24:4: m.Add undefined (type Meter has no field or method Add)

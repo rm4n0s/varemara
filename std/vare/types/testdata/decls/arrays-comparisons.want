@@ -141,6 +141,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00023:0006	a == c	_
 00024:0006	s == t	_

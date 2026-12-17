@@ -1,10 +1,14 @@
 // Ported to Varemara from internal/types/instantiate.go of the compiler: step 42.5
 // part B has instanceIdent, which the check of a type needs; the rest of the file
-// is ported in step 42.7.
+// is from step 42.7.
 
 package types
 
-import "vare/ast"
+import (
+	"strings"
+	"vare/ast"
+	"vare/scanner"
+)
 
 // instanceIdent returns the identifier that names the generic function in
 // "f[T]" and "pkg.f[T]".
@@ -16,4 +20,285 @@ func instanceIdent(e ast.Expr) *ast.Ident {
 		return e.Sel
 	}
 	return nil
+}
+
+// maxInstanceDepth is how deep instances may make instances: a generic
+// function that uses itself with a larger type each time never ends.
+const maxInstanceDepth = 100
+
+// instantiate checks "f[T1, T2]" for the generic function fn: x holds f,
+// and becomes the instance as a value of its function type.
+func (check *Checker) instantiate(x *operand, e *ast.IndexExpr, fn *Func) {
+	x.mode = invalid
+	g := fn.generic
+	if g == nil {
+		return
+	}
+	check.addDeclDep(fn)
+
+	// The type arguments, in the place that writes them.
+	targs := make([]Type, len(e.Indices), context.allocator)
+	ok := true
+	for i, arg := range e.Indices {
+		targs[i] = check.typ(arg)
+		if iface, isIface := targs[i].Underlying().(*Interface); isIface && constraintOnly(iface) {
+			// A constraint is no type of a value.
+			check.errorf(arg.Pos(), "%s", check.constraintOnlyMessage(targs[i], iface))
+			targs[i] = Typ[Invalid]
+		}
+		ok = ok && isValid(targs[i])
+	}
+	if len(targs) > len(g.names) {
+		check.errorf(e.Lbrack, "got %d type arguments but %s has %d type parameters", len(targs), fn.name, len(g.names))
+		return
+	}
+	if !ok {
+		return
+	}
+	if written := len(targs); written < len(g.names) {
+		// The first type arguments, where nothing is called: the others
+		// are known only when a constraint says what they are made of
+		// ("Index[[]int]" for "[S ~[]E, E comparable]").
+		for i := written; i < len(g.names); i++ {
+			targs = appendTo(targs, context.allocator, nil)
+		}
+		if !check.inferRest(fn, targs, e.Rbrack) {
+			return
+		}
+	}
+
+	inst := check.instanceOf(fn, targs, e.Pos())
+	if inst == nil {
+		return
+	}
+	// Each use is told whether its type arguments fit, at the argument.
+	for i, c := range inst.inst.constraints {
+		pos := e.Rbrack
+		if i < len(e.Indices) {
+			pos = e.Indices[i].Pos()
+		}
+		if c != nil && !check.satisfies(pos, targs[i], c) {
+			ok = false
+		}
+	}
+	sig := inst.Signature()
+	if !ok || sig == nil {
+		return
+	}
+	if id := instanceIdent(e.X); id != nil {
+		check.info.Instances[id] = inst
+	}
+	x.mode = value
+	x.typ = sig
+}
+
+// instanceOf returns the instance of fn with the type arguments given,
+// which it makes at the first use: the signature at once, and the body
+// after the declarations of the package (P31). It returns nil after a
+// diagnostic at pos.
+func (check *Checker) instanceOf(fn *Func, targs []Type, pos scanner.Pos) *Func {
+	g := fn.generic
+	for _, inst := range g.instances {
+		same := true
+		for i, t := range inst.inst.TypeArgs {
+			if !Identical(t, targs[i]) {
+				same = false
+				break
+			}
+		}
+		if same {
+			return inst
+		}
+	}
+
+	depth := check.depth() + 1
+	if depth > maxInstanceDepth {
+		check.tooDeep(pos, fn.name)
+		return nil
+	}
+
+	decl := ast.Clone(g.decl)
+	inst := NewFunc(fn.pos, fn.pkg, fn.name, nil)
+	inst.hasBody = decl.Body != nil
+	inst.inst = ptr(context.allocator, Instance{Origin: fn, TypeArgs: targs, Decl: decl})
+	inst.inst.ctx = ptr(context.allocator, instCtx{
+		fn:       inst,
+		usedAt:   pos,
+		depth:    depth,
+		outer:    check.inst,
+		reported: g.reported,
+	})
+	ctx := inst.inst.ctx
+	g.instances = appendTo(g.instances, context.allocator, inst)
+
+	// The copy is checked as a part of the package that declares the
+	// function: its names are looked up there, and its fields that are
+	// not exported can be named.
+	c := check
+	var d *declInfo
+	if fn.pkg == check.pkg {
+		d = g.info
+	} else {
+		c = check.sub(fn.pkg)
+	}
+	inst.inst.Info = c.info
+
+	// Each type parameter is another name of its type argument.
+	scope := NewScope(g.file, decl.Pos(), decl.End(), "type parameters")
+	for i, name := range g.names {
+		if name.Name == "_" || scope.Lookup(name.Name) != nil {
+			continue // reported at the declaration
+		}
+		tn := NewTypeName(name.Pos(), fn.pkg, name.Name, typeArg(targs[i]))
+		tn.alias = true
+		tn.tparam = true
+		scope.Insert(tn)
+	}
+
+	var sig *Signature
+	c.inInstance(ctx, func() {
+		saved, savedCall := c.checkContext, c.hasCall
+		c.checkContext = checkContext{decl: d, scope: scope}
+		i := 0
+		for _, field := range decl.TypeParams.List {
+			constraint := c.constraintType(field.Type)
+			for range field.Names {
+				if i < len(targs) {
+					inst.inst.constraints = appendTo(inst.inst.constraints, context.allocator, constraint)
+				}
+				i++
+			}
+		}
+		sig = c.funcType(nil, decl.Type)
+		c.ownTags(sig, fn.tags, fn.grows_)
+		inst.tags = fn.tags
+		inst.grows_ = fn.grows_
+		inst.typ = sig
+		inst.col = black
+		c.defaultValues(inst, sig)
+		c.checkContext, c.hasCall = saved, savedCall
+	})
+
+	// A type argument that does not fit is reported where it is written,
+	// by whoever uses the instance; what the body then does with it is
+	// not worth a second message.
+	fits := true
+	for i, constraint := range inst.inst.constraints {
+		if constraint != nil && c.unsatisfied(targs[i], constraint) != "" {
+			fits = false
+		}
+	}
+	check.later(ptr(context.allocator, instanceBody{c: c, ctx: ctx, d: d, g: g, decl: decl, sig: sig, fits: fits}))
+	return inst
+}
+
+// An instanceBody is the check of the body of a copy of a generic function, which waits
+// until every declaration of the package has its type. (Go keeps a closure.)
+type instanceBody struct {
+	c    *Checker // the checker of the package of the function
+	ctx  *instCtx
+	d    *declInfo
+	g    *generic
+	decl *ast.FuncDecl
+	sig  *Signature
+	fits bool // the type arguments fit their constraints
+}
+
+func (b *instanceBody) run(check *Checker) {
+	c := b.c
+	c.inInstance(b.ctx, func() {
+		if b.decl.Body != nil && b.fits {
+			if b.d == nil {
+				b.d = ptr(context.allocator, declInfo{file: b.g.file, fdecl: b.decl})
+			}
+			c.genericBody(b.d, b.sig, b.decl.Body)
+			c.unusedTags(b.sig)
+		}
+	})
+	if c != check {
+		c.processDelayed()
+		c.recordUntyped()
+	}
+}
+
+// genericBody checks the body of a copy of a generic function, or of a
+// method of a generic type.
+func (check *Checker) genericBody(decl *declInfo, sig *Signature, body *ast.BlockStmt) {
+	saved := check.generic
+	check.generic = true
+	check.funcBody(decl, sig, body)
+	check.generic = saved
+}
+
+// sub returns a checker for a piece of the package pkg, which was checked
+// before: the instance of one of its generic functions. It writes its
+// diagnostics where check does, and keeps what it finds out in an Info of
+// its own.
+func (check *Checker) sub(pkg *Package) *Checker {
+	a := context.allocator
+	return ptr(a, Checker{
+		conf:     check.conf,
+		set:      check.set,
+		diags:    check.diags,
+		pkg:      pkg,
+		info:     newInfo(),
+		wordSize: check.wordSize,
+		objMap:   make(map[Object]*declInfo, a),
+		untyped:  make(map[ast.Expr]exprInfo, a),
+		isPanic:  make(map[*ast.CallExpr]bool, a),
+
+		defaultCalls:    make(map[*Func][]*Func, a),
+		lits:            make(map[*Scope]*ast.FuncLit, a),
+		methodsResolved: true,
+		inst:            check.inst,
+	})
+}
+
+// inInstance runs f while the checker is inside the instance ctx: a
+// diagnostic then names the instance and where it was first used.
+func (check *Checker) inInstance(ctx *instCtx, f func()) {
+	saved := check.inst
+	check.inst = ctx
+	f()
+	check.inst = saved
+}
+
+// depth returns how many instances deep the checker is: 0 outside every
+// instance.
+func (check *Checker) depth() int {
+	if check.inst == nil {
+		return 0
+	}
+	return check.inst.depth
+}
+
+// tooDeep reports that the instances of the generic function or type
+// name stand inside one another without an end. The diagnostic names the
+// outermost of them, the one that the program wrote: the innermost has a
+// hundred type arguments inside one another.
+func (check *Checker) tooDeep(pos scanner.Pos, name string) {
+	first := check.inst
+	for first.outer != nil {
+		first = first.outer
+	}
+	// Said once for the place, as every mistake inside an instance is.
+	msg := check.sprintf("%s is used with type arguments that never stop growing: more than %d instances inside one another", name, maxInstanceDepth)
+	key := instDiag{pos, strings.Clone(msg, context.allocator)} // the map keeps it
+	if check.inst.reported[key] {
+		return
+	}
+	check.inst.reported[key] = true
+	check.diags.Add(pos, "%s (the first is %s, used at %s)", msg, first.nameText(check.qualifier), check.posString(first.usedAt))
+}
+
+// instanceNote is what a diagnostic inside the instance being checked
+// ends with: "(in Max[int], used at a.vare:10:5)".
+func (check *Checker) instanceNote() string {
+	return cat(" (in ", check.inst.nameText(check.qualifier), ", used at ", check.posString(check.inst.usedAt), ")")
+}
+
+// inferRest works out the type arguments that "f[A]" does not write,
+// where f is not called: only the constraints can say them.
+func (check *Checker) inferRest(fn *Func, targs []Type, pos scanner.Pos) bool {
+	return check.infer(fn, targs, nil, false, pos)
 }

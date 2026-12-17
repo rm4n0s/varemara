@@ -262,6 +262,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/2.5-more.vare:17:6: nothing() (no value) used as value

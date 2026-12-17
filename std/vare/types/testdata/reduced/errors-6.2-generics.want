@@ -397,6 +397,8 @@ implicits
 captures
 00046:0019	
 00047:0021	
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-6.2-generics.vare:14:10: undefined: Sum

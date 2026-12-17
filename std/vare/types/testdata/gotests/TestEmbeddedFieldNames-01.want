@@ -1,0 +1,68 @@
+package p 6 names
+Base	type Base	p.Base = struct{n int}
+Box	type Box	generic type Box
+Embedded	type Embedded	p.Embedded = struct{p.Base; p.Box[int]; x int}
+Embedded2	type Embedded2	p.Embedded2 = struct{p.Base; x int}
+Named	type Named	p.Named = struct{Base p.Base; x int}
+Pointer	type Pointer	p.Pointer = struct{*p.Base}
+recorded: 13 defs, 12 uses, 20 types, 1 scopes, 0 initializers
+types
+00003:0011	struct{n int}	type	struct{n int}
+00003:0021	int	type	int
+00005:0012	any	type	any
+00005:0017	struct{v T}	type	struct{v int}
+00005:0027	T	type	int
+00007:0015	struct{Base; Box[int]; x int}	type	struct{p.Base; p.Box[int]; x int}
+00008:0002	Base	type	p.Base
+00009:0002	Box	type	generic type Box
+00009:0002	Box[int]	type	p.Box[int]
+00009:0006	int	type	int
+00010:0004	int	type	int
+00013:0012	struct{Base Base; x int}	type	struct{Base p.Base; x int}
+00014:0007	Base	type	p.Base
+00015:0007	int	type	int
+00018:0016	struct{Base; x int}	type	struct{p.Base; x int}
+00019:0002	Base	type	p.Base
+00020:0004	int	type	int
+00023:0014	struct{*Base}	type	struct{*p.Base}
+00023:0022	*Base	type	*p.Base
+00023:0023	Base	type	p.Base
+defs
+00001:0009	p	-
+00003:0006	Base	type Base	p.Base
+00003:0019	n	field n	int
+00005:0006	Box	type Box	generic type Box
+00005:0025	v	field v	int
+00007:0006	Embedded	type Embedded	p.Embedded
+00010:0002	x	field x	int
+00013:0006	Named	type Named	p.Named
+00014:0002	Base	field Base	p.Base
+00015:0002	x	field x	int
+00018:0006	Embedded2	type Embedded2	p.Embedded2
+00020:0002	x	field x	int
+00023:0006	Pointer	type Pointer	p.Pointer
+uses
+00003:0021	int	type int	-
+00005:0012	any	type any	-
+00005:0027	T	type T	00005:0010
+00008:0002	Base	type Base	00003:0006
+00009:0002	Box	type Box	00005:0006
+00009:0006	int	type int	-
+00010:0004	int	type int	-
+00014:0007	Base	type Base	00003:0006
+00015:0007	int	type int	-
+00019:0002	Base	type Base	00003:0006
+00020:0004	int	type int	-
+00023:0023	Base	type Base	00003:0006
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Box	type
+Box	instance	p.Box[int]	struct{v int}
+initorder
+---
+exit 0

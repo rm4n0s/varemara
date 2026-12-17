@@ -66,6 +66,8 @@ implicits
 00015:0002	v	p.Shape
 00019:0002	v	p.Shape
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestTypeSwitchVariables-01.vare:18:5: duplicate case *Rect in type switch (previous case at testdata/gotests/TestTypeSwitchVariables-01.vare:11:7)

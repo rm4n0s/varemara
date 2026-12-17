@@ -71,6 +71,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestPromotedMethodDiagnostics-23.vare:22:19: t.M undefined (type **T has no field or method M: a pointer to a pointer is not followed)

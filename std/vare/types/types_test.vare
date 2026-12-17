@@ -398,13 +398,22 @@ func TestNamedTypesBuilt(t *testing.T) {
 	// the methods of an instance are made at the first ask.
 	made := 0
 	inst := newNamed(p, "I", Typ[Int])
-	inst.lazy = func() {
-		made++
-		inst.methods = appendTo(inst.methods, context.allocator, f)
-	}
+	inst.lazy = &countedMethods{&made, f}
 	if inst.NumMethods() != 1 || inst.NumMethods() != 1 || made != 1 {
 		t.Errorf("the lazy methods were made %d times", made)
 	}
+}
+
+// A countedMethods is the lazy methods of the instance of TestNamedTypes: it counts how many
+// times they were made.
+type countedMethods struct {
+	made *int
+	f    *Func
+}
+
+func (c *countedMethods) makeMethods(t *Named) {
+	*c.made++
+	t.methods = appendTo(t.methods, context.allocator, c.f)
 }
 
 func TestInterfaceMethods(t *testing.T) {

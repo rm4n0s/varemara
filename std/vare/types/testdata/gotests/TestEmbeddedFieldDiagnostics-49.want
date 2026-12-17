@@ -1,0 +1,73 @@
+package p 10 names
+A	type A	p.A = struct{x int; a int}
+B	type B	p.B = struct{x int; b int}
+Box	type Box	generic type Box
+I	type I	p.I = interface{M()}
+Ptr	type Ptr	p.Ptr = *p.A
+T	type T	p.T = struct{p.U; p.V}
+U	type U	p.U = struct{p.A}
+V	type V	p.V = struct{p.B}
+Wrap	type Wrap	generic type Wrap
+f	function f	func(t p.T) int
+recorded: 17 defs, 10 uses, 18 types, 3 scopes, 0 initializers
+types
+00003:0008	struct{x, a int}	type	struct{x int; a int}
+00003:0021	int	type	int
+00004:0008	struct{x, b int}	type	struct{x int; b int}
+00004:0021	int	type	int
+00005:0008	interface{M()}	type	interface{M()}
+00005:0020	func()	type	func()
+00006:0010	*A	type	*p.A
+00006:0011	A	type	p.A
+00010:0008	struct{U; V}	type	struct{p.U; p.V}
+00011:0002	U	type	p.U
+00012:0002	V	type	p.V
+00014:0008	struct{A}	type	struct{p.A}
+00014:0016	A	type	p.A
+00015:0008	struct{B}	type	struct{p.B}
+00015:0016	B	type	p.B
+00017:0010	T	type	p.T
+00017:0013	int	type	int
+00017:0026	t	var	p.T
+defs
+00001:0009	p	-
+00003:0006	A	type A	p.A
+00003:0016	x	field x	int
+00003:0019	a	field a	int
+00004:0006	B	type B	p.B
+00004:0016	x	field x	int
+00004:0019	b	field b	int
+00005:0006	I	type I	p.I
+00005:0019	M	function M	func()
+00006:0006	Ptr	type Ptr	p.Ptr
+00007:0006	Box	type Box	generic type Box
+00008:0006	Wrap	type Wrap	generic type Wrap
+00010:0006	T	type T	p.T
+00014:0006	U	type U	p.U
+00015:0006	V	type V	p.V
+00017:0006	f	function f	func(t p.T) int
+00017:0008	t	variable t	p.T
+uses
+00003:0021	int	type int	-
+00004:0021	int	type int	-
+00006:0011	A	type A	00003:0006
+00011:0002	U	type U	00014:0006
+00012:0002	V	type V	00015:0006
+00014:0016	A	type A	00003:0006
+00015:0016	B	type B	00004:0006
+00017:0010	T	type T	00010:0006
+00017:0013	int	type int	-
+00017:0026	t	variable t	00017:0008
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Box	type
+Wrap	type
+initorder
+---
+testdata/gotests/TestEmbeddedFieldDiagnostics-49.vare:17:28: ambiguous selector t.x
+exit 1

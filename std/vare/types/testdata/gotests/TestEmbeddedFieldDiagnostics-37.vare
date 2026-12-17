@@ -1,0 +1,17 @@
+package p
+
+type A struct{ x, a int }
+type B struct{ x, b int }
+type I interface{ M() }
+type Ptr *A
+type Box[T any] struct{ v T }
+type Wrap[T any] struct{ w T }
+
+//vare:packed
+type P struct {
+	tag uint8
+	a   int
+}
+type T struct{ P }
+
+func f(t *T) *int { return &t.a }

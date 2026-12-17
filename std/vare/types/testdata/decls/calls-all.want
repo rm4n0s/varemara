@@ -262,6 +262,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00026:0010	add(1)	_
 00027:0010	add()	_

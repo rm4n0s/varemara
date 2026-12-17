@@ -192,6 +192,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/3.4-extern.vare:38:6: missing function body (a function without a body needs //vare:extern)

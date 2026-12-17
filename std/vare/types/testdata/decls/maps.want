@@ -455,6 +455,8 @@ slicelits
 00031:0031	{…}	[1]string
 implicits
 captures
+instances
+generics
 initorder
 00025:0006	map[string]int{…}	_
 00026:0006	map[string]int{…}	_

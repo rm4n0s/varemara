@@ -1,0 +1,156 @@
+package main 16 names
+counter	type counter	main.counter = struct{n int}
+digits	function digits	func()
+handler	function handler	func(frame unsafe.Pointer) int64
+list	function list	func(n ...int32)
+main	function main	func()
+nothing	function nothing	func()
+open	function open	func(n int32) int32 cant Closed
+ordinary	function ordinary	func()
+pair	function pair	func() (int32, int32)
+ready	function ready	func() bool
+some	function some	generic function some
+start	function start	func()
+text	function text	func(s string)
+tick	function tick	func(n int32)
+two	function two	func()
+use	function use	func()
+recorded: 33 defs, 34 uses, 41 types, 18 scopes, 0 initializers
+types
+00007:0013	int32	type	int32
+00010:0020	unsafe.Pointer	type	unsafe.Pointer
+00010:0036	int64	type	int64
+00010:0051	0	const 0	int64
+00022:0013	int32	type	int32
+00022:0020	int32	type	int32
+00023:0005	n	var	int32
+00023:0005	n == 0	value	bool
+00023:0010	0	const 0	int32
+00024:0015	"it is closed"	const "it is closed"	string
+00026:0009	n	var	int32
+00030:0016	int32	type	int32
+00033:0013	string	type	string
+00036:0014	int32	type	int32
+00036:0021	int32	type	int32
+00036:0037	1	const 1	int32
+00036:0040	2	const 2	int32
+00039:0014	bool	type	bool
+00039:0028	true	const true	bool
+00047:0014	struct{n int}	type	struct{n int}
+00047:0024	int	type	int
+00050:0009	*counter	type	*main.counter
+00050:0010	counter	type	main.counter
+00055:0002	tick	value	func(n int32)
+00055:0002	tick(1)	void	()
+00055:0007	1	const 1	int32
+00056:0007	tick	value	func(n int32)
+00057:0006	unsafe.FuncAddr	builtin	invalid type
+00057:0006	unsafe.FuncAddr(tick)	value	unsafe.Pointer
+00057:0022	tick	value	func(n int32)
+00058:0006	unsafe.FuncAddr	builtin	invalid type
+00058:0006	unsafe.FuncAddr(handler)	value	unsafe.Pointer
+00058:0022	handler	value	func(frame unsafe.Pointer) int64
+00059:0006	unsafe.FuncAddr	builtin	invalid type
+00059:0022	ordinary	value	func()
+00060:0006	unsafe.FuncAddr	builtin	invalid type
+00060:0022	1	const 1	untyped int
+00061:0006	unsafe.FuncAddr	builtin	invalid type
+00062:0006	f	var	func(n int32)
+00065:0015	use	value	func()
+00065:0015	use()	void	()
+defs
+00002:0009	main	-
+00007:0006	tick	function tick	func(n int32)
+00007:0011	n	variable n	int32
+00010:0006	handler	function handler	func(frame unsafe.Pointer) int64
+00010:0014	frame	variable frame	unsafe.Pointer
+00013:0006	two	function two	func()
+00016:0006	digits	function digits	func()
+00019:0006	start	function start	func()
+00022:0006	open	function open	func(n int32) int32 cant Closed
+00022:0011	n	variable n	int32
+00022:0031	Closed	tag Closed	tag
+00030:0006	list	function list	func(n ...int32)
+00030:0011	n	variable n	[]int32
+00033:0006	text	function text	func(s string)
+00033:0011	s	variable s	string
+00036:0006	pair	function pair	func() (int32, int32)
+00039:0006	ready	function ready	func() bool
+00042:0006	some	function some	generic function some
+00045:0006	nothing	function nothing	func()
+00047:0006	counter	type counter	main.counter
+00047:0022	n	field n	int
+00050:0007	c	variable c	*main.counter
+00050:0019	add	function add	func()
+00052:0006	ordinary	function ordinary	func()
+00054:0006	use	function use	func()
+00056:0002	f	variable f	func(n int32)
+00057:0002	_	-
+00058:0002	_	-
+00059:0002	_	-
+00060:0002	_	-
+00061:0002	_	-
+00062:0002	_	-
+00065:0006	main	function main	func()
+uses
+00007:0013	int32	type int32	-
+00010:0020	unsafe	package unsafe	00004:0008
+00010:0027	Pointer	type Pointer	-
+00010:0036	int64	type int64	-
+00022:0013	int32	type int32	-
+00022:0020	int32	type int32	-
+00023:0005	n	variable n	00022:0011
+00024:0008	Closed	tag Closed	00022:0031
+00026:0009	n	variable n	00022:0011
+00030:0016	int32	type int32	-
+00033:0013	string	type string	-
+00036:0014	int32	type int32	-
+00036:0021	int32	type int32	-
+00039:0014	bool	type bool	-
+00039:0028	true	constant true	-
+00047:0024	int	type int	-
+00050:0010	counter	type counter	00047:0006
+00055:0002	tick	function tick	00007:0006
+00056:0007	tick	function tick	00007:0006
+00057:0006	unsafe	package unsafe	00004:0008
+00057:0013	FuncAddr	builtin FuncAddr	-
+00057:0022	tick	function tick	00007:0006
+00058:0006	unsafe	package unsafe	00004:0008
+00058:0013	FuncAddr	builtin FuncAddr	-
+00058:0022	handler	function handler	00010:0006
+00059:0006	unsafe	package unsafe	00004:0008
+00059:0013	FuncAddr	builtin FuncAddr	-
+00059:0022	ordinary	function ordinary	00052:0006
+00060:0006	unsafe	package unsafe	00004:0008
+00060:0013	FuncAddr	builtin FuncAddr	-
+00061:0006	unsafe	package unsafe	00004:0008
+00061:0013	FuncAddr	builtin FuncAddr	-
+00062:0006	f	variable f	00056:0002
+00065:0015	use	function use	00054:0006
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+some	func	T
+initorder
+---
+../../../testdata/errors/17.1-export.vare:13:6: //vare:export takes one name, the name of the function in C; found 2
+../../../testdata/errors/17.1-export.vare:16:6: //vare:export 2x: 2x is not a name of C
+../../../testdata/errors/17.1-export.vare:19:6: //vare:export main: the function main of C is the start of the program, which the compiler writes
+../../../testdata/errors/17.1-export.vare:22:6: the //vare:export function open cannot have cant: whoever calls it knows nothing of errors, so it handles them (SPEC §13.2)
+../../../testdata/errors/17.1-export.vare:30:6: the //vare:export function list has a ... parameter: C passes those in another way
+../../../testdata/errors/17.1-export.vare:33:11: a parameter of the //vare:export function text has the type string: a function of C takes and returns only numbers and pointers (SPEC P23)
+../../../testdata/errors/17.1-export.vare:36:21: the //vare:export function pair has 2 results: a function of C returns one value
+../../../testdata/errors/17.1-export.vare:39:14: a result of the //vare:export function ready has the type bool: a function of C takes and returns only numbers and pointers (SPEC P23)
+../../../testdata/errors/17.1-export.vare:42:6: the generic function some cannot have //vare:export: C knows no type parameters
+../../../testdata/errors/17.1-export.vare:45:6: missing function body (a function without a body needs //vare:extern)
+../../../testdata/errors/17.1-export.vare:50:19: the method add cannot have //vare:export: C knows no methods
+../../../testdata/errors/17.1-export.vare:55:2: tick has //vare:export: it is there for C and for assembly, and cannot be called or used as a value here (SPEC §13.2); move what it does into another function, and call that from both
+../../../testdata/errors/17.1-export.vare:56:7: tick has //vare:export: it is there for C and for assembly, and cannot be called or used as a value here (SPEC §13.2); move what it does into another function, and call that from both
+../../../testdata/errors/17.1-export.vare:59:22: invalid argument: ordinary (value of type func()) for unsafe.FuncAddr: it takes the name of a function with //vare:export or //vare:extern
+../../../testdata/errors/17.1-export.vare:60:22: invalid argument: 1 (untyped int constant) for unsafe.FuncAddr: it takes the name of a function with //vare:export or //vare:extern
+../../../testdata/errors/17.1-export.vare:61:22: not enough arguments for FuncAddr (expected 1, found 0)
+exit 1

@@ -1,0 +1,78 @@
+// The mistakes of generic functions (step 42.7): the declaration, the type arguments, the
+// calls that cannot be worked out, and a body that is wrong for some type arguments only.
+package p
+
+type Number interface{ ~int | ~float64 }
+
+type Reader interface{ Read() int }
+
+type File struct{}
+
+func (File) Read() int { return 0 }
+
+func Max[T Number](a, b T) T {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func Two[T any](a, b T) T { return a }
+
+func Need[T Reader](v T) int { return v.Read() }
+
+func Cmp[T comparable](a, b T) bool { return a == b }
+
+func Plus[T any](a, b T) T { return a + b } // not for every type
+
+func Fine[T Number](a, b T) T { return a + b }
+
+func Make[To, From any](v From) To { var z To; return z }
+
+func Under[_ any](x int) {}
+
+func Dup[T, T any](x int) {}
+
+func NoBody[T any](x T)
+
+//vare:extern
+func Extern[T any](x T)
+
+//vare:caller
+func Caller[T any](x T) {}
+
+//vare:cpu avx2
+func CPU[T any](x T) {}
+
+type Gen[T any] struct{ v T }
+
+func uses() {
+	_ = Max("a", "b")
+	_ = Max(1, "a")
+	_ = Max(1, 2.5)
+	_ = Max[int, int](1, 2)
+	_ = Max[string]
+	_ = Two(1, "a")
+	_ = Two(nil, nil)
+	_ = Two()
+	_ = Need(1)
+	_ = Need(File{})
+	_ = Need(&File{})
+	_ = Cmp([]int{}, []int{})
+	_ = Cmp(func() {}, nil)
+	_ = Plus(1, 2)
+	_ = Plus("a", "b")
+	_ = Make(1)
+	_ = Make[string](1)
+	_ = Max
+	_ = Max[int]()
+	_ = Fine(1, 2.5)
+	var f func(int, int) int = Max
+	_ = f
+	_ = Under[int](1)
+	_ = Gen
+	var g Gen
+	_ = g
+	_ = Fine[Number]
+	_ = Fine[any]
+}

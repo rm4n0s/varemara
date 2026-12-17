@@ -635,6 +635,8 @@ implicits
 00205:0002	w	p.B
 00207:0002	w	p.A
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/stmts-assert.vare:13:6: invalid operation: n (variable of type int) is not an interface

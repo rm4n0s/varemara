@@ -1,0 +1,279 @@
+package p 9 names
+Alloc	function Alloc	generic function Alloc
+Conv	function Conv	generic function Conv
+Elem	function Elem	generic function Elem
+Embeds	type Embeds	generic type Embeds
+EmbedsPointer	type EmbedsPointer	generic type EmbedsPointer
+Holds	type Holds	generic type Holds
+Index	function Index	generic function Index
+Len	function Len	generic function Len
+uses	function uses	func()
+recorded: 45 defs, 68 uses, 118 types, 8 scopes, 0 initializers
+types
+00004:0015	any	type	any
+00004:0020	struct{T; x int}	type	struct{int; x int}
+00005:0002	T	type	int
+00006:0004	int	type	int
+00013:0014	any	type	any
+00013:0019	struct{a [4]T; s []T; m map[string]T; f(T) T; p *T; d [dynamic]T}	type	struct{a [4]int; s []int; m map[string]int; f func(int) int; p *int; d [dynamic]int}
+00014:0004	[4]T	type	[4]int
+00014:0005	4	const 4	untyped int
+00014:0007	T	type	int
+00015:0004	[]T	type	[]int
+00015:0006	T	type	int
+00016:0004	map[string]T	type	map[string]int
+00016:0008	string	type	string
+00016:0015	T	type	int
+00017:0004	func(T) T	type	func(int) int
+00017:0009	T	type	int
+00017:0012	T	type	int
+00018:0004	*T	type	*int
+00018:0005	T	type	int
+00019:0004	[dynamic]T	type	[dynamic]int
+00019:0013	T	type	int
+00022:0014	any	type	any
+00022:0021	int	type	int
+00022:0026	[]T	type	[]int
+00022:0028	T	type	int
+00023:0008	[dynamic]T	type	[dynamic]int
+00023:0017	T	type	int
+00024:0006	s	var	[dynamic]int
+00025:0010	[3]T	type	[3]int
+00025:0011	3	const 3	untyped int
+00025:0013	T	type	int
+00026:0006	arr	var	[3]int
+00027:0009	make	builtin	invalid type
+00027:0009	make([]T, n)	value	[]int
+00027:0014	[]T	type	[]int
+00027:0016	T	type	int
+00027:0019	n	var	int
+00030:0014	any	type	any
+00030:0021	[3]T	type	[3]int
+00030:0022	3	const 3	untyped int
+00030:0024	T	type	int
+00030:0029	[]T	type	[]int
+00030:0031	T	type	int
+00030:0036	map[string]T	type	map[string]int
+00030:0040	string	type	string
+00030:0047	T	type	int
+00030:0050	T	type	int
+00031:0006	x	var	[3]int
+00031:0006	x[0]	var	int
+00031:0008	0	const 0	int
+00032:0006	s	var	[]int
+00032:0006	s[1:]	value	[]int
+00032:0008	1	const 1	int
+00033:0006	m	var	map[string]int
+00033:0006	m["a"]	value	int
+00033:0008	"a"	const "a"	string
+00034:0009	x	var	[3]int
+00034:0009	x[2]	var	int
+00034:0011	2	const 2	int
+00037:0014	int	type	int
+00037:0021	T	type	int
+00037:0024	int	type	int
+00037:0037	int	type	int
+00037:0037	int(v)	value	int
+00037:0041	v	var	int
+00039:0013	string	type	string
+00039:0023	[]byte	type	[]byte
+00039:0025	byte	type	byte
+00039:0033	T	type	string
+00039:0036	int	type	int
+00039:0049	len	builtin	invalid type
+00039:0049	len(v)	value	int
+00039:0053	v	var	string
+00041:0013	any	type	any
+00041:0020	T	type	int
+00042:0006	v	var	int
+00043:0006	v	var	int
+00043:0008	0	const 0	untyped int
+00044:0006	len	builtin	invalid type
+00044:0010	v	var	int
+00045:0006	T	type	int
+00045:0006	T(1)	const 1	int
+00045:0008	1	const 1	int
+00046:0008	interface{}	type	any
+00046:0022	v	var	int
+00047:0006	i	var	any
+00047:0006	i.(T)	value	int
+00047:0009	T	type	int
+00051:0006	Alloc	value	generic function Alloc
+00051:0006	Alloc[int]	value	func(n int) []int
+00051:0006	Alloc[int](1)	value	[]int
+00051:0012	int	type	int
+00051:0017	1	const 1	int
+00052:0006	Index	value	func(x [3]int, s []int, m map[string]int) int
+00052:0006	Index([3]int{…}, nil, nil)	value	int
+00052:0012	[3]int	type	[3]int
+00052:0012	[3]int{…}	value	[3]int
+00052:0013	3	const 3	untyped int
+00052:0015	int	type	int
+00052:0022	nil	nil	untyped nil
+00052:0027	nil	nil	untyped nil
+00053:0006	Conv	value	func(v int) int
+00053:0006	Conv(1)	value	int
+00053:0011	1	const 1	int
+00054:0006	Len	value	func(v string) int
+00054:0006	Len("a")	value	int
+00054:0010	"a"	const "a"	string
+00055:0002	Elem	value	func(v int)
+00055:0002	Elem(1)	void	()
+00055:0007	1	const 1	int
+00056:0008	Embeds	type	generic type Embeds
+00056:0008	Embeds[int]	type	p.Embeds[int]
+00056:0015	int	type	int
+00057:0006	e	var	p.Embeds[int]
+00058:0008	Holds	type	generic type Holds
+00058:0008	Holds[int]	type	p.Holds[int]
+00058:0014	int	type	int
+00059:0006	h	var	p.Holds[int]
+defs
+00002:0009	p	-
+00004:0006	Embeds	type Embeds	generic type Embeds
+00006:0002	x	field x	int
+00009:0006	EmbedsPointer	type EmbedsPointer	generic type EmbedsPointer
+00013:0006	Holds	type Holds	generic type Holds
+00014:0002	a	field a	[4]int
+00015:0002	s	field s	[]int
+00016:0002	m	field m	map[string]int
+00017:0002	f	field f	func(int) int
+00018:0002	p	field p	*int
+00019:0002	d	field d	[dynamic]int
+00022:0006	Alloc	function Alloc	generic function Alloc
+00022:0019	n	variable n	int
+00023:0006	s	variable s	[dynamic]int
+00024:0002	_	-
+00025:0006	arr	variable arr	[3]int
+00026:0002	_	-
+00030:0006	Index	function Index	generic function Index
+00030:0019	x	variable x	[3]int
+00030:0027	s	variable s	[]int
+00030:0034	m	variable m	map[string]int
+00031:0002	_	-
+00032:0002	_	-
+00033:0002	_	-
+00037:0006	Conv	function Conv	generic function Conv
+00037:0019	v	variable v	int
+00039:0006	Len	function Len	generic function Len
+00039:0031	v	variable v	string
+00041:0006	Elem	function Elem	generic function Elem
+00041:0018	v	variable v	int
+00042:0002	_	-
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00046:0006	i	variable i	any
+00047:0002	_	-
+00050:0006	uses	function uses	func()
+00051:0002	_	-
+00052:0002	_	-
+00053:0002	_	-
+00054:0002	_	-
+00056:0006	e	variable e	p.Embeds[int]
+00057:0002	_	-
+00058:0006	h	variable h	p.Holds[int]
+00059:0002	_	-
+uses
+00004:0015	any	type any	-
+00005:0002	T	type T	00004:0013
+00006:0004	int	type int	-
+00013:0014	any	type any	-
+00014:0007	T	type T	00013:0012
+00015:0006	T	type T	00013:0012
+00016:0008	string	type string	-
+00016:0015	T	type T	00013:0012
+00017:0009	T	type T	00013:0012
+00017:0012	T	type T	00013:0012
+00018:0005	T	type T	00013:0012
+00019:0013	T	type T	00013:0012
+00022:0014	any	type any	-
+00022:0021	int	type int	-
+00022:0028	T	type T	00022:0012
+00023:0017	T	type T	00022:0012
+00024:0006	s	variable s	00023:0006
+00025:0013	T	type T	00022:0012
+00026:0006	arr	variable arr	00025:0006
+00027:0009	make	builtin make	-
+00027:0016	T	type T	00022:0012
+00027:0019	n	variable n	00022:0019
+00030:0014	any	type any	-
+00030:0024	T	type T	00030:0012
+00030:0031	T	type T	00030:0012
+00030:0040	string	type string	-
+00030:0047	T	type T	00030:0012
+00030:0050	T	type T	00030:0012
+00031:0006	x	variable x	00030:0019
+00032:0006	s	variable s	00030:0027
+00033:0006	m	variable m	00030:0034
+00034:0009	x	variable x	00030:0019
+00037:0014	int	type int	-
+00037:0021	T	type T	00037:0011
+00037:0024	int	type int	-
+00037:0037	int	type int	-
+00037:0041	v	variable v	00037:0019
+00039:0013	string	type string	-
+00039:0025	byte	type byte	-
+00039:0033	T	type T	00039:0010
+00039:0036	int	type int	-
+00039:0049	len	builtin len	-
+00039:0053	v	variable v	00039:0031
+00041:0013	any	type any	-
+00041:0020	T	type T	00041:0011
+00042:0006	v	variable v	00041:0018
+00043:0006	v	variable v	00041:0018
+00044:0006	len	builtin len	-
+00044:0010	v	variable v	00041:0018
+00045:0006	T	type T	00041:0011
+00046:0022	v	variable v	00041:0018
+00047:0006	i	variable i	00046:0006
+00047:0009	T	type T	00041:0011
+00051:0006	Alloc	function Alloc	00022:0006
+00051:0012	int	type int	-
+00052:0006	Index	function Index	00030:0006
+00052:0015	int	type int	-
+00052:0022	nil	nil	-
+00052:0027	nil	nil	-
+00053:0006	Conv	function Conv	00037:0006
+00054:0006	Len	function Len	00039:0006
+00055:0002	Elem	function Elem	00041:0006
+00056:0008	Embeds	type Embeds	00004:0006
+00056:0015	int	type int	-
+00057:0006	e	variable e	00056:0006
+00058:0008	Holds	type Holds	00013:0006
+00058:0014	int	type int	-
+00059:0006	h	variable h	00058:0006
+selections
+routes
+slicelits
+implicits
+captures
+instances
+00051:0006	Alloc	func(n int) []int	int
+00052:0006	Index	func(x [3]int, s []int, m map[string]int) int	int
+00053:0006	Conv	func(v int) int	int
+00054:0006	Len	func(v string) int	string
+00055:0002	Elem	func(v int)	int
+generics
+Alloc	func	T
+Alloc	instance	int	func(n int) []int
+Conv	func	T
+Conv	instance	int	func(v int) int
+Elem	func	T
+Elem	instance	int	func(v int)
+Embeds	type
+Embeds	instance	p.Embeds[int]	struct{int; x int}
+EmbedsPointer	type
+Holds	type
+Holds	instance	p.Holds[int]	struct{a [4]int; s []int; m map[string]int; f func(int) int; p *int; d [dynamic]int}
+Index	func	T
+Index	instance	int	func(x [3]int, s []int, m map[string]int) int
+Len	func	T
+Len	instance	string	func(v string) int
+initorder
+---
+testdata/decls/generics-embed.vare:5:2: embedded field type cannot be a (pointer to a) type parameter (in Embeds[int], used at testdata/decls/generics-embed.vare:56:8)
+testdata/decls/generics-embed.vare:42:8: v.x undefined (type int has no field or method x) (in Elem[int], used at testdata/decls/generics-embed.vare:55:2)
+testdata/decls/generics-embed.vare:43:6: invalid operation: cannot index v (variable of type int) (in Elem[int], used at testdata/decls/generics-embed.vare:55:2)
+testdata/decls/generics-embed.vare:44:10: invalid argument: v (variable of type int) for built-in len (in Elem[int], used at testdata/decls/generics-embed.vare:55:2)
+exit 1

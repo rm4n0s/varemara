@@ -228,6 +228,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00021:0006	i == f	_
 00022:0006	i != u	_

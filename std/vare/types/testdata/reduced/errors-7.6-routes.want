@@ -276,6 +276,8 @@ slicelits
 implicits
 captures
 00014:0011	r
+instances
+generics
 initorder
 00024:0019	create->create.func1->Repo.Save	first
 ---

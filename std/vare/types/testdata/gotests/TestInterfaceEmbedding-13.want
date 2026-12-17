@@ -109,6 +109,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestInterfaceEmbedding-13.vare:35:47: cannot use x (variable of type ReadWriter) as ReadWriteCloser value in return statement: ReadWriter does not implement ReadWriteCloser (missing method Close)

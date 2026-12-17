@@ -73,6 +73,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestPromotedMethodDiagnostics-07.vare:25:28: ambiguous selector t.M

@@ -393,6 +393,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00005:0013	10	limit
 00025:0006	total(1)	_

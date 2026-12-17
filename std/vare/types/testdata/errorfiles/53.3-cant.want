@@ -1,0 +1,325 @@
+package main 10 names
+Buffer	type Buffer	main.Buffer = struct{}
+File	type File	main.File = struct{}
+Quiet	type Quiet	main.Quiet = interface{Write(p []byte) int}
+Short	type Short	main.Short = struct{}
+Sink	type Sink	main.Sink = interface{Write(p []byte) int cant}
+count	function count	func(p []byte) cant
+generic	function generic	generic function generic
+main	function main	func()
+plain	function plain	func(p []byte) int
+silent	function silent	generic function silent
+recorded: 60 defs, 87 uses, 126 types, 13 scopes, 0 initializers
+types
+00005:0011	interface{Write(p []byte) int cant}	type	interface{Write(p []byte) int cant}
+00006:0007	func(p []byte) int cant	type	func(p []byte) int cant
+00006:0010	[]byte	type	[]byte
+00006:0012	byte	type	byte
+00006:0018	int	type	int
+00009:0012	interface{Write(p []byte) int}	type	interface{Write(p []byte) int}
+00010:0007	func(p []byte) int	type	func(p []byte) int
+00010:0010	[]byte	type	[]byte
+00010:0012	byte	type	byte
+00010:0018	int	type	int
+00013:0013	struct{}	type	struct{}
+00015:0009	*Buffer	type	*main.Buffer
+00015:0010	Buffer	type	main.Buffer
+00015:0026	[]byte	type	[]byte
+00015:0028	byte	type	byte
+00015:0034	int	type	int
+00015:0047	len	builtin	invalid type
+00015:0047	len(p)	value	int
+00015:0051	p	var	[]byte
+00016:0009	*Buffer	type	*main.Buffer
+00016:0010	Buffer	type	main.Buffer
+00018:0011	struct{}	type	struct{}
+00020:0009	*File	type	*main.File
+00020:0010	File	type	main.File
+00020:0024	[]byte	type	[]byte
+00020:0026	byte	type	byte
+00020:0032	int	type	int
+00020:0050	len	builtin	invalid type
+00020:0050	len(p)	value	int
+00020:0054	p	var	[]byte
+00022:0012	struct{}	type	struct{}
+00024:0009	*Short	type	*main.Short
+00024:0010	Short	type	main.Short
+00024:0025	[]byte	type	[]byte
+00024:0027	byte	type	byte
+00026:0014	[]byte	type	[]byte
+00026:0016	byte	type	byte
+00026:0022	int	type	int
+00026:0035	len	builtin	invalid type
+00026:0035	len(p)	value	int
+00026:0039	p	var	[]byte
+00028:0014	[]byte	type	[]byte
+00028:0016	byte	type	byte
+00029:0008	Buffer	type	main.Buffer
+00030:0008	File	type	main.File
+00031:0008	Quiet	type	main.Quiet
+00031:0016	&f	value	*main.File
+00031:0017	f	var	main.File
+00032:0008	Sink	type	main.Sink
+00032:0015	&f	value	*main.File
+00032:0016	f	var	main.File
+00033:0002	q	var	main.Quiet
+00033:0006	s	var	main.Sink
+00034:0002	s	var	main.Sink
+00034:0006	&Short{…}	value	*main.Short
+00034:0007	Short	type	main.Short
+00034:0007	Short{…}	value	main.Short
+00035:0008	func([]byte) int cant	type	func([]byte) int cant
+00035:0013	[]byte	type	[]byte
+00035:0015	byte	type	byte
+00035:0021	int	type	int
+00035:0032	b	var	main.Buffer
+00035:0032	b.Write	value	func(p []byte) int
+00036:0012	q	var	main.Quiet
+00036:0015	s	var	main.Sink
+00036:0018	v	var	func([]byte) int cant
+00037:0002	try b.Write(p)	value	int
+00037:0006	b	var	main.Buffer
+00037:0006	b.Write	value	func(p []byte) int
+00037:0006	b.Write(p)	value	int
+00037:0014	p	var	[]byte
+00038:0012	b	var	main.Buffer
+00038:0012	b.Write	value	func(p []byte) int
+00038:0012	b.Write(p)	value	int
+00038:0020	p	var	[]byte
+00039:0009	b	var	main.Buffer
+00039:0009	b.Write	value	func(p []byte) int
+00039:0009	b.Write(p)	value	int
+00039:0017	p	var	[]byte
+00040:0010	b	var	main.Buffer
+00040:0010	b.Close	value	func()
+00040:0010	b.Close()	void	()
+00046:0016	Sink	type	main.Sink
+00046:0024	W	type	*main.Buffer
+00046:0029	[]byte	type	[]byte
+00046:0031	byte	type	byte
+00047:0002	try plain(p)	value	int
+00047:0006	plain	value	func(p []byte) int
+00047:0006	plain(p)	value	int
+00047:0012	p	var	[]byte
+00048:0012	plain	value	func(p []byte) int
+00048:0012	plain(p)	value	int
+00048:0018	p	var	[]byte
+00049:0011	w	var	*main.Buffer
+00049:0011	w.Write	value	func(p []byte) int
+00050:0002	try value(p)	value	int
+00050:0006	value	var	func(p []byte) int
+00050:0006	value(p)	value	int
+00050:0012	p	var	[]byte
+00051:0013	w	var	*main.Buffer
+00051:0013	w.Write	value	func(p []byte) int
+00051:0013	w.Write(p)	value	int
+00051:0021	p	var	[]byte
+00056:0015	Sink	type	main.Sink
+00056:0023	W	type	*main.Buffer
+00056:0028	[]byte	type	[]byte
+00056:0030	byte	type	byte
+00057:0002	try w.Write(p)	value	int
+00057:0006	w	var	*main.Buffer
+00057:0006	w.Write	value	func(p []byte) int
+00057:0006	w.Write(p)	value	int
+00057:0014	p	var	[]byte
+00061:0008	Buffer	type	main.Buffer
+00062:0006	count	value	func(p []byte) cant
+00062:0006	count(nil)	value	error
+00062:0012	nil	nil	untyped nil
+00063:0006	generic	value	func(w *main.Buffer, p []byte) cant
+00063:0006	generic(&b, nil)	value	error
+00063:0014	&b	value	*main.Buffer
+00063:0015	b	var	main.Buffer
+00063:0018	nil	nil	untyped nil
+00064:0002	silent	value	func(w *main.Buffer, p []byte)
+00064:0002	silent(&b, nil)	void	()
+00064:0009	&b	value	*main.Buffer
+00064:0010	b	var	main.Buffer
+00064:0013	nil	nil	untyped nil
+defs
+00003:0009	main	-
+00005:0006	Sink	type Sink	main.Sink
+00006:0002	Write	function Write	func(p []byte) int cant
+00006:0008	p	variable p	[]byte
+00009:0006	Quiet	type Quiet	main.Quiet
+00010:0002	Write	function Write	func(p []byte) int
+00010:0008	p	variable p	[]byte
+00013:0006	Buffer	type Buffer	main.Buffer
+00015:0007	b	variable b	*main.Buffer
+00015:0018	Write	function Write	func(p []byte) int
+00015:0024	p	variable p	[]byte
+00016:0007	b	variable b	*main.Buffer
+00016:0018	Close	function Close	func()
+00018:0006	File	type File	main.File
+00020:0007	f	variable f	*main.File
+00020:0016	Write	function Write	func(p []byte) int cant
+00020:0022	p	variable p	[]byte
+00022:0006	Short	type Short	main.Short
+00024:0007	s	variable s	*main.Short
+00024:0017	Write	function Write	func(p []byte)
+00024:0023	p	variable p	[]byte
+00026:0006	plain	function plain	func(p []byte) int
+00026:0012	p	variable p	[]byte
+00028:0006	count	function count	func(p []byte) cant
+00028:0012	p	variable p	[]byte
+00029:0006	b	variable b	main.Buffer
+00030:0006	f	variable f	main.File
+00031:0006	q	variable q	main.Quiet
+00032:0006	s	variable s	main.Sink
+00035:0006	v	variable v	func([]byte) int cant
+00036:0002	_	-
+00036:0005	_	-
+00036:0008	_	-
+00038:0002	n	variable n	invalid type
+00038:0005	err	variable err	invalid type
+00040:0002	cerr	variable cerr	invalid type
+00041:0002	_	-
+00041:0005	_	-
+00041:0008	_	-
+00046:0006	generic	function generic	generic function generic
+00046:0022	w	variable w	*main.Buffer
+00046:0027	p	variable p	[]byte
+00048:0002	n	variable n	invalid type
+00048:0005	err	variable err	invalid type
+00049:0002	value	variable value	func(p []byte) int
+00051:0002	a	variable a	invalid type
+00051:0005	b	variable b	invalid type
+00051:0008	c	variable c	invalid type
+00052:0002	_	-
+00052:0005	_	-
+00052:0008	_	-
+00052:0011	_	-
+00052:0014	_	-
+00056:0006	silent	function silent	generic function silent
+00056:0021	w	variable w	*main.Buffer
+00056:0026	p	variable p	[]byte
+00060:0006	main	function main	func()
+00061:0006	b	variable b	main.Buffer
+00062:0002	_	-
+00063:0002	_	-
+uses
+00006:0012	byte	type byte	-
+00006:0018	int	type int	-
+00010:0012	byte	type byte	-
+00010:0018	int	type int	-
+00015:0010	Buffer	type Buffer	00013:0006
+00015:0028	byte	type byte	-
+00015:0034	int	type int	-
+00015:0047	len	builtin len	-
+00015:0051	p	variable p	00015:0024
+00016:0010	Buffer	type Buffer	00013:0006
+00020:0010	File	type File	00018:0006
+00020:0026	byte	type byte	-
+00020:0032	int	type int	-
+00020:0050	len	builtin len	-
+00020:0054	p	variable p	00020:0022
+00024:0010	Short	type Short	00022:0006
+00024:0027	byte	type byte	-
+00026:0016	byte	type byte	-
+00026:0022	int	type int	-
+00026:0035	len	builtin len	-
+00026:0039	p	variable p	00026:0012
+00028:0016	byte	type byte	-
+00029:0008	Buffer	type Buffer	00013:0006
+00030:0008	File	type File	00018:0006
+00031:0008	Quiet	type Quiet	00009:0006
+00031:0017	f	variable f	00030:0006
+00032:0008	Sink	type Sink	00005:0006
+00032:0016	f	variable f	00030:0006
+00033:0002	q	variable q	00031:0006
+00033:0006	s	variable s	00032:0006
+00034:0002	s	variable s	00032:0006
+00034:0007	Short	type Short	00022:0006
+00035:0015	byte	type byte	-
+00035:0021	int	type int	-
+00035:0032	b	variable b	00029:0006
+00035:0034	Write	function Write	00015:0018
+00036:0012	q	variable q	00031:0006
+00036:0015	s	variable s	00032:0006
+00036:0018	v	variable v	00035:0006
+00037:0006	b	variable b	00029:0006
+00037:0008	Write	function Write	00015:0018
+00037:0014	p	variable p	00028:0012
+00038:0012	b	variable b	00029:0006
+00038:0014	Write	function Write	00015:0018
+00038:0020	p	variable p	00028:0012
+00039:0009	b	variable b	00029:0006
+00039:0011	Write	function Write	00015:0018
+00039:0017	p	variable p	00028:0012
+00040:0010	b	variable b	00029:0006
+00040:0012	Close	function Close	00016:0018
+00041:0012	n	variable n	00038:0002
+00041:0015	err	variable err	00038:0005
+00041:0020	cerr	variable cerr	00040:0002
+00046:0016	Sink	type Sink	00005:0006
+00046:0024	W	type W	00046:0014
+00046:0031	byte	type byte	-
+00047:0006	plain	function plain	00026:0006
+00047:0012	p	variable p	00046:0027
+00048:0012	plain	function plain	00026:0006
+00048:0018	p	variable p	00046:0027
+00049:0011	w	variable w	00046:0022
+00049:0013	Write	function Write	00015:0018
+00050:0006	value	variable value	00049:0002
+00050:0012	p	variable p	00046:0027
+00051:0013	w	variable w	00046:0022
+00051:0015	Write	function Write	00015:0018
+00051:0021	p	variable p	00046:0027
+00052:0018	n	variable n	00048:0002
+00052:0021	err	variable err	00048:0005
+00052:0026	a	variable a	00051:0002
+00052:0029	b	variable b	00051:0005
+00052:0032	c	variable c	00051:0008
+00056:0015	Sink	type Sink	00005:0006
+00056:0023	W	type W	00056:0013
+00056:0030	byte	type byte	-
+00057:0006	w	variable w	00056:0021
+00057:0008	Write	function Write	00015:0018
+00057:0014	p	variable p	00056:0026
+00061:0008	Buffer	type Buffer	00013:0006
+00062:0006	count	function count	00028:0006
+00062:0012	nil	nil	-
+00063:0006	generic	function generic	00046:0006
+00063:0015	b	variable b	00061:0006
+00063:0018	nil	nil	-
+00064:0002	silent	function silent	00056:0006
+00064:0010	b	variable b	00061:0006
+00064:0013	nil	nil	-
+selections
+00035:0032	b.Write	method	Write	main.Buffer	0	[]	false	main.Buffer
+00037:0006	b.Write	method	Write	main.Buffer	0	[]	false	main.Buffer
+00038:0012	b.Write	method	Write	main.Buffer	0	[]	false	main.Buffer
+00039:0009	b.Write	method	Write	main.Buffer	0	[]	false	main.Buffer
+00040:0010	b.Close	method	Close	main.Buffer	0	[]	false	main.Buffer
+00049:0011	w.Write	method	Write	*main.Buffer	0	[]	true	*main.Buffer
+00051:0013	w.Write	method	Write	*main.Buffer	0	[]	true	*main.Buffer
+00057:0006	w.Write	method	Write	*main.Buffer	0	[]	true	*main.Buffer
+routes
+slicelits
+implicits
+captures
+instances
+00063:0006	generic	func(w *main.Buffer, p []byte) cant	*main.Buffer
+00064:0002	silent	func(w *main.Buffer, p []byte)	*main.Buffer
+generics
+generic	func	W
+generic	instance	*main.Buffer	func(w *main.Buffer, p []byte) cant
+silent	func	W
+silent	instance	*main.Buffer	func(w *main.Buffer, p []byte)
+initorder
+---
+../../../testdata/errors/53.3-cant.vare:31:16: cannot use &f (value of type *File) as Quiet value in variable declaration: *File does not implement Quiet (method Write can fail (cant) and the method of the interface cannot)
+../../../testdata/errors/53.3-cant.vare:33:6: cannot use s (variable of type Sink) as Quiet value in assignment: Sink does not implement Quiet (method Write can fail (cant) and the method of the interface cannot)
+../../../testdata/errors/53.3-cant.vare:34:6: cannot use &Short{…} (value of type *Short) as Sink value in assignment: *Short does not implement Sink (wrong type for method Write: have func(p []byte), want func(p []byte) int cant)
+../../../testdata/errors/53.3-cant.vare:35:32: cannot use b.Write (value of type func(p []byte) int) as func([]byte) int cant value in variable declaration
+../../../testdata/errors/53.3-cant.vare:37:2: try of b.Write(p), which cannot fail
+../../../testdata/errors/53.3-cant.vare:38:12: assignment mismatch: 2 variables but b.Write returns 1 value
+../../../testdata/errors/53.3-cant.vare:39:9: assignment mismatch: 2 variables but b.Write returns 1 value
+../../../testdata/errors/53.3-cant.vare:40:10: b.Close() (no value) used as value
+../../../testdata/errors/53.3-cant.vare:47:2: try of plain(p), which cannot fail (in generic[*Buffer], used at ../../../testdata/errors/53.3-cant.vare:63:6)
+../../../testdata/errors/53.3-cant.vare:48:12: assignment mismatch: 2 variables but plain returns 1 value (in generic[*Buffer], used at ../../../testdata/errors/53.3-cant.vare:63:6)
+../../../testdata/errors/53.3-cant.vare:50:2: try of value(p), which cannot fail (in generic[*Buffer], used at ../../../testdata/errors/53.3-cant.vare:63:6)
+../../../testdata/errors/53.3-cant.vare:51:13: assignment mismatch: 3 variables but w.Write returns 1 value (in generic[*Buffer], used at ../../../testdata/errors/53.3-cant.vare:63:6)
+../../../testdata/errors/53.3-cant.vare:57:2: try in a function without cant: the error of w.Write has nowhere to go (SPEC §9.1) (in silent[*Buffer], used at ../../../testdata/errors/53.3-cant.vare:64:2)
+exit 1

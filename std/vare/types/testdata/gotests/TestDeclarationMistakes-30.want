@@ -1,0 +1,27 @@
+package p 2 names
+f	function f	generic function f
+v	variable v	invalid type
+recorded: 3 defs, 2 uses, 2 types, 1 scopes, 1 initializers
+types
+00005:0009	f	value	generic function f
+00005:0011	nil	nil	untyped nil
+defs
+00001:0009	p	-
+00003:0006	f	function f	generic function f
+00005:0005	v	variable v	invalid type
+uses
+00005:0009	f	function f	00003:0006
+00005:0011	nil	nil	-
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+f	func	T
+initorder
+00005:0009	f(nil)	v
+---
+testdata/gotests/TestDeclarationMistakes-30.vare:5:14: in call to f, cannot infer T (write the type arguments: f[...](...))
+exit 1

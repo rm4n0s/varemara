@@ -137,6 +137,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00014:0008	len(s)	e01
 00015:0008	len(word)	e02

@@ -1,0 +1,45 @@
+package p
+
+type T struct{ n int }
+
+func (T) Val() int  { return 0 }
+func (*T) Ptr() int { return 0 }
+
+type V interface{ Val() int }
+type P interface{ Ptr() int }
+type Both interface {
+	V
+	P
+}
+
+type S struct{ T }
+type SP struct{ *T }
+type Deep struct{ S }
+type DeepP struct{ *S }
+type DeepPP struct{ SP }
+type Named struct{ I V }
+type Box[X any] struct{ x X }
+
+func (Box[X]) Val() int  { return 0 }
+func (*Box[X]) Ptr() int { return 0 }
+
+type G struct{ Box[int] }
+type GP struct{ *Box[int] }
+
+type Num int
+
+func (Num) Val() int  { return 0 }
+func (*Num) Ptr() int { return 0 }
+
+type Names []string
+
+func (Names) Val() int { return 0 }
+
+type SN struct{ Num }
+type SNP struct{ *Num }
+type SS struct{ Names }
+type SSN struct{ SN }
+
+type Ptr *S
+
+var _ V = S{}

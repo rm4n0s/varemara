@@ -273,6 +273,8 @@ slicelits
 00030:0007	[]int{…}	[1]int
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/2.4-pointers.vare:14:7: invalid operation: cannot take address of 1 (untyped int constant)

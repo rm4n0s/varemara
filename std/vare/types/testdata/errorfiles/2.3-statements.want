@@ -263,6 +263,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/2.3-statements.vare:10:5: non-boolean condition in if statement

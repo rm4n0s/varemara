@@ -132,6 +132,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00030:0014	grid[1]	result
 ---

@@ -245,6 +245,8 @@ slicelits
 implicits
 captures
 00043:0011	
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-7.7-routes.vare:52:16: undefined step enter: the program has no function and no type with that name

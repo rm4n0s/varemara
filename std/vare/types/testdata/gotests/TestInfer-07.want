@@ -1,0 +1,106 @@
+package a 16 names
+Arr	function Arr	generic function Arr
+Celsius	type Celsius	a.Celsius = float64
+Index	function Index	generic function Index
+Keys	function Keys	generic function Keys
+Make	function Make	generic function Make
+Map	function Map	generic function Map
+Names	type Names	a.Names = []string
+Ptr	function Ptr	generic function Ptr
+Rest	function Rest	generic function Rest
+Scores	type Scores	a.Scores = map[string]int
+Two	function Two	generic function Two
+length	function length	func(s string) int
+n	variable n	int
+names	variable names	a.Names
+scores	variable scores	a.Scores
+use	function use	func()
+recorded: 19 defs, 19 uses, 27 types, 4 scopes, 0 initializers
+types
+00003:0012	[]string	type	[]string
+00003:0014	string	type	string
+00004:0014	float64	type	float64
+00005:0013	map[string]int	type	map[string]int
+00005:0017	string	type	string
+00005:0024	int	type	int
+00010:0014	map[K]V	type	map[int]bool
+00010:0018	K	type	int
+00010:0020	V	type	bool
+00010:0025	comparable	type	comparable
+00010:0039	any	type	any
+00010:0046	M	type	map[int]bool
+00010:0049	[]K	type	[]int
+00010:0051	K	type	int
+00010:0062	nil	nil	untyped nil
+00015:0015	string	type	string
+00015:0023	int	type	int
+00015:0062	0	const 0	int
+00017:0011	Names	type	a.Names
+00018:0012	Scores	type	a.Scores
+00019:0007	int	type	int
+00022:0002	Keys	value	func(m map[int]bool) []int
+00022:0002	Keys(map[int]bool{…})	value	[]int
+00022:0007	map[int]bool	type	map[int]bool
+00022:0007	map[int]bool{…}	value	map[int]bool
+00022:0011	int	type	int
+00022:0015	bool	type	bool
+defs
+00001:0009	a	-
+00003:0006	Names	type Names	a.Names
+00004:0006	Celsius	type Celsius	a.Celsius
+00005:0006	Scores	type Scores	a.Scores
+00007:0006	Two	function Two	generic function Two
+00008:0006	Map	function Map	generic function Map
+00009:0006	Index	function Index	generic function Index
+00010:0006	Keys	function Keys	generic function Keys
+00010:0044	m	variable m	map[int]bool
+00011:0006	Rest	function Rest	generic function Rest
+00012:0006	Ptr	function Ptr	generic function Ptr
+00013:0006	Arr	function Arr	generic function Arr
+00014:0006	Make	function Make	generic function Make
+00015:0006	length	function length	func(s string) int
+00015:0013	s	variable s	string
+00017:0005	names	variable names	a.Names
+00018:0005	scores	variable scores	a.Scores
+00019:0005	n	variable n	int
+00021:0006	use	function use	func()
+uses
+00003:0014	string	type string	-
+00004:0014	float64	type float64	-
+00005:0017	string	type string	-
+00005:0024	int	type int	-
+00010:0018	K	type K	00010:0023
+00010:0020	V	type V	00010:0037
+00010:0025	comparable	type comparable	-
+00010:0039	any	type any	-
+00010:0046	M	type M	00010:0011
+00010:0051	K	type K	00010:0023
+00010:0062	nil	nil	-
+00015:0015	string	type string	-
+00015:0023	int	type int	-
+00017:0011	Names	type Names	00003:0006
+00018:0012	Scores	type Scores	00005:0006
+00019:0007	int	type int	-
+00022:0002	Keys	function Keys	00010:0006
+00022:0011	int	type int	-
+00022:0015	bool	type bool	-
+selections
+routes
+slicelits
+implicits
+captures
+instances
+00022:0002	Keys	func(m map[int]bool) []int	map[int]bool, int, bool
+generics
+Arr	func	T
+Index	func	S, E
+Keys	func	M, K, V
+Keys	instance	map[int]bool, int, bool	func(m map[int]bool) []int
+Make	func	To, From
+Map	func	T, U
+Ptr	func	T
+Rest	func	T
+Two	func	T
+initorder
+---
+exit 0

@@ -29,6 +29,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/cdirectives.vare:14:5: //vare:extern not-a-name: not-a-name is not a name of C

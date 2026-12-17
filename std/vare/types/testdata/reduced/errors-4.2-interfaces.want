@@ -123,6 +123,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-4.2-interfaces.vare:39:2: duplicate method M

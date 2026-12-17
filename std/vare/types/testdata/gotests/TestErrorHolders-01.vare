@@ -1,0 +1,29 @@
+package a
+
+func broken() cant Broken { fail Broken("broken") }
+
+type MyErr error
+
+type Stack[T any] struct{ items [dynamic]T }
+
+func (s *Stack[T]) Push(pushed T) { s.items = append(s.items, pushed) }
+
+func (s *Stack[T]) Pop() T {
+	popped := s.items[0]
+	return popped
+}
+
+func use(lent error) {
+	local := broken()
+	var declared error
+	clone := lent.Clone()
+	var s Stack[error]
+	s.Push(local)
+	fromGeneric := s.Pop()
+	var taken error = s.Pop()
+	var named MyErr
+	var ints Stack[int]
+	ints.Push(1)
+	n := ints.Pop()
+	_, _, _, _, _, _ = declared, clone, fromGeneric, taken, named, n
+}

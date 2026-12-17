@@ -376,6 +376,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/stmts-decls.vare:9:11: missing init expr for b

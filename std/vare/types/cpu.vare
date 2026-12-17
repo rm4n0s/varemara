@@ -115,3 +115,14 @@ func (f CPUSet) All() CPUSet {
 
 // Has reports whether f has all of g.
 func (f CPUSet) Has(g CPUSet) bool { return f&g == g }
+
+// Names returns the names of the features of f, in the order of the bits, in context.temp.
+func (f CPUSet) Names() []string {
+	var names []string
+	for i := 0; i < cpuCount; i++ {
+		if f&(1<<CPUSet(i)) != 0 && cpuName(i) != "" {
+			names = appendTo(names, context.temp, cpuName(i))
+		}
+	}
+	return names
+}

@@ -1,0 +1,101 @@
+package a 16 names
+Arr	function Arr	generic function Arr
+Celsius	type Celsius	a.Celsius = float64
+Index	function Index	generic function Index
+Keys	function Keys	generic function Keys
+Make	function Make	generic function Make
+Map	function Map	generic function Map
+Names	type Names	a.Names = []string
+Ptr	function Ptr	generic function Ptr
+Rest	function Rest	generic function Rest
+Scores	type Scores	a.Scores = map[string]int
+Two	function Two	generic function Two
+length	function length	func(s string) int
+n	variable n	int
+names	variable names	a.Names
+scores	variable scores	a.Scores
+use	function use	func()
+recorded: 20 defs, 15 uses, 25 types, 4 scopes, 0 initializers
+types
+00003:0012	[]string	type	[]string
+00003:0014	string	type	string
+00004:0014	float64	type	float64
+00005:0013	map[string]int	type	map[string]int
+00005:0017	string	type	string
+00005:0024	int	type	int
+00013:0012	any	type	any
+00013:0019	[3]T	type	[3]int8
+00013:0020	3	const 3	untyped int
+00013:0022	T	type	int8
+00013:0027	[dynamic]T	type	[dynamic]int8
+00013:0036	T	type	int8
+00015:0015	string	type	string
+00015:0023	int	type	int
+00015:0062	0	const 0	int
+00017:0011	Names	type	a.Names
+00018:0012	Scores	type	a.Scores
+00019:0007	int	type	int
+00022:0002	Arr	value	func(a [3]int8, d [dynamic]int8)
+00022:0002	Arr([3]int8{…}, nil)	void	()
+00022:0006	[3]int8	type	[3]int8
+00022:0006	[3]int8{…}	value	[3]int8
+00022:0007	3	const 3	untyped int
+00022:0009	int8	type	int8
+00022:0017	nil	nil	untyped nil
+defs
+00001:0009	a	-
+00003:0006	Names	type Names	a.Names
+00004:0006	Celsius	type Celsius	a.Celsius
+00005:0006	Scores	type Scores	a.Scores
+00007:0006	Two	function Two	generic function Two
+00008:0006	Map	function Map	generic function Map
+00009:0006	Index	function Index	generic function Index
+00010:0006	Keys	function Keys	generic function Keys
+00011:0006	Rest	function Rest	generic function Rest
+00012:0006	Ptr	function Ptr	generic function Ptr
+00013:0006	Arr	function Arr	generic function Arr
+00013:0017	a	variable a	[3]int8
+00013:0025	d	variable d	[dynamic]int8
+00014:0006	Make	function Make	generic function Make
+00015:0006	length	function length	func(s string) int
+00015:0013	s	variable s	string
+00017:0005	names	variable names	a.Names
+00018:0005	scores	variable scores	a.Scores
+00019:0005	n	variable n	int
+00021:0006	use	function use	func()
+uses
+00003:0014	string	type string	-
+00004:0014	float64	type float64	-
+00005:0017	string	type string	-
+00005:0024	int	type int	-
+00013:0012	any	type any	-
+00013:0022	T	type T	00013:0010
+00013:0036	T	type T	00013:0010
+00015:0015	string	type string	-
+00015:0023	int	type int	-
+00017:0011	Names	type Names	00003:0006
+00018:0012	Scores	type Scores	00005:0006
+00019:0007	int	type int	-
+00022:0002	Arr	function Arr	00013:0006
+00022:0009	int8	type int8	-
+00022:0017	nil	nil	-
+selections
+routes
+slicelits
+implicits
+captures
+instances
+00022:0002	Arr	func(a [3]int8, d [dynamic]int8)	int8
+generics
+Arr	func	T
+Arr	instance	int8	func(a [3]int8, d [dynamic]int8)
+Index	func	S, E
+Keys	func	M, K, V
+Make	func	To, From
+Map	func	T, U
+Ptr	func	T
+Rest	func	T
+Two	func	T
+initorder
+---
+exit 0

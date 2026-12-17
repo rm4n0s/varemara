@@ -13,6 +13,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestClearOf-09.vare:4:18: not enough arguments for clear (expected 1, found 0)

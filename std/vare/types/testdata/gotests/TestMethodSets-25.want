@@ -1,0 +1,197 @@
+package p 20 names
+Both	type Both	p.Both = interface{p.V; p.P}
+Box	type Box	generic type Box
+Deep	type Deep	p.Deep = struct{p.S}
+DeepP	type DeepP	p.DeepP = struct{*p.S}
+DeepPP	type DeepPP	p.DeepPP = struct{p.SP}
+G	type G	p.G = struct{p.Box[int]}
+GP	type GP	p.GP = struct{*p.Box[int]}
+Named	type Named	p.Named = struct{I p.V}
+Names	type Names	p.Names = []string
+Num	type Num	p.Num = int
+P	type P	p.P = interface{Ptr() int}
+Ptr	type Ptr	p.Ptr = *p.S
+S	type S	p.S = struct{p.T}
+SN	type SN	p.SN = struct{p.Num}
+SNP	type SNP	p.SNP = struct{*p.Num}
+SP	type SP	p.SP = struct{*p.T}
+SS	type SS	p.SS = struct{p.Names}
+SSN	type SSN	p.SSN = struct{p.SN}
+T	type T	p.T = struct{n int}
+V	type V	p.V = interface{Val() int}
+recorded: 34 defs, 42 uses, 80 types, 10 scopes, 1 initializers
+types
+00003:0008	struct{n int}	type	struct{n int}
+00003:0018	int	type	int
+00005:0007	T	type	p.T
+00005:0016	int	type	int
+00005:0030	0	const 0	int
+00006:0007	*T	type	*p.T
+00006:0008	T	type	p.T
+00006:0017	int	type	int
+00006:0030	0	const 0	int
+00008:0008	interface{Val() int}	type	interface{Val() int}
+00008:0022	func() int	type	func() int
+00008:0025	int	type	int
+00009:0008	interface{Ptr() int}	type	interface{Ptr() int}
+00009:0022	func() int	type	func() int
+00009:0025	int	type	int
+00010:0011	interface{V; P}	type	interface{p.V; p.P}
+00011:0002	V	type	p.V
+00012:0002	P	type	p.P
+00015:0008	struct{T}	type	struct{p.T}
+00015:0016	T	type	p.T
+00016:0009	struct{*T}	type	struct{*p.T}
+00016:0017	*T	type	*p.T
+00016:0018	T	type	p.T
+00017:0011	struct{S}	type	struct{p.S}
+00017:0019	S	type	p.S
+00018:0012	struct{*S}	type	struct{*p.S}
+00018:0020	*S	type	*p.S
+00018:0021	S	type	p.S
+00019:0013	struct{SP}	type	struct{p.SP}
+00019:0021	SP	type	p.SP
+00020:0012	struct{I V}	type	struct{I p.V}
+00020:0022	V	type	p.V
+00021:0012	any	type	any
+00021:0017	struct{x X}	type	struct{x int}
+00021:0027	X	type	int
+00023:0007	Box	type	generic type Box
+00023:0007	Box[X]	type	p.Box[int]
+00023:0011	X	type	int
+00023:0021	int	type	int
+00024:0007	*Box[X]	type	*p.Box[int]
+00024:0008	Box	type	generic type Box
+00024:0008	Box[X]	type	p.Box[int]
+00024:0012	X	type	int
+00024:0022	int	type	int
+00026:0008	struct{Box[int]}	type	struct{p.Box[int]}
+00026:0016	Box	type	generic type Box
+00026:0016	Box[int]	type	p.Box[int]
+00026:0020	int	type	int
+00027:0009	struct{*Box[int]}	type	struct{*p.Box[int]}
+00027:0017	*Box[int]	type	*p.Box[int]
+00027:0018	Box	type	generic type Box
+00027:0018	Box[int]	type	p.Box[int]
+00027:0022	int	type	int
+00029:0010	int	type	int
+00031:0007	Num	type	p.Num
+00031:0018	int	type	int
+00031:0032	0	const 0	int
+00032:0007	*Num	type	*p.Num
+00032:0008	Num	type	p.Num
+00032:0019	int	type	int
+00032:0032	0	const 0	int
+00034:0012	[]string	type	[]string
+00034:0014	string	type	string
+00036:0007	Names	type	p.Names
+00036:0020	int	type	int
+00036:0033	0	const 0	int
+00038:0009	struct{Num}	type	struct{p.Num}
+00038:0017	Num	type	p.Num
+00039:0010	struct{*Num}	type	struct{*p.Num}
+00039:0018	*Num	type	*p.Num
+00039:0019	Num	type	p.Num
+00040:0009	struct{Names}	type	struct{p.Names}
+00040:0017	Names	type	p.Names
+00041:0010	struct{SN}	type	struct{p.SN}
+00041:0018	SN	type	p.SN
+00043:0010	*S	type	*p.S
+00043:0011	S	type	p.S
+00045:0007	P	type	p.P
+00045:0011	SN	type	p.SN
+00045:0011	SN{…}	value	p.SN
+defs
+00001:0009	p	-
+00003:0006	T	type T	p.T
+00003:0016	n	field n	int
+00005:0010	Val	function Val	func() int
+00006:0011	Ptr	function Ptr	func() int
+00008:0006	V	type V	p.V
+00008:0019	Val	function Val	func() int
+00009:0006	P	type P	p.P
+00009:0019	Ptr	function Ptr	func() int
+00010:0006	Both	type Both	p.Both
+00015:0006	S	type S	p.S
+00016:0006	SP	type SP	p.SP
+00017:0006	Deep	type Deep	p.Deep
+00018:0006	DeepP	type DeepP	p.DeepP
+00019:0006	DeepPP	type DeepPP	p.DeepPP
+00020:0006	Named	type Named	p.Named
+00020:0020	I	field I	p.V
+00021:0006	Box	type Box	generic type Box
+00021:0025	x	field x	int
+00023:0015	Val	function Val	invalid type
+00024:0016	Ptr	function Ptr	invalid type
+00026:0006	G	type G	p.G
+00027:0006	GP	type GP	p.GP
+00029:0006	Num	type Num	p.Num
+00031:0012	Val	function Val	func() int
+00032:0013	Ptr	function Ptr	func() int
+00034:0006	Names	type Names	p.Names
+00036:0014	Val	function Val	func() int
+00038:0006	SN	type SN	p.SN
+00039:0006	SNP	type SNP	p.SNP
+00040:0006	SS	type SS	p.SS
+00041:0006	SSN	type SSN	p.SSN
+00043:0006	Ptr	type Ptr	p.Ptr
+00045:0005	_	variable _	p.P
+uses
+00003:0018	int	type int	-
+00005:0007	T	type T	00003:0006
+00005:0016	int	type int	-
+00006:0008	T	type T	00003:0006
+00006:0017	int	type int	-
+00008:0025	int	type int	-
+00009:0025	int	type int	-
+00011:0002	V	type V	00008:0006
+00012:0002	P	type P	00009:0006
+00015:0016	T	type T	00003:0006
+00016:0018	T	type T	00003:0006
+00017:0019	S	type S	00015:0006
+00018:0021	S	type S	00015:0006
+00019:0021	SP	type SP	00016:0006
+00020:0022	V	type V	00008:0006
+00021:0012	any	type any	-
+00021:0027	X	type X	00021:0010
+00023:0007	Box	type Box	00021:0006
+00023:0011	X	type X	00023:0011
+00023:0021	int	type int	-
+00024:0008	Box	type Box	00021:0006
+00024:0012	X	type X	00024:0012
+00024:0022	int	type int	-
+00026:0016	Box	type Box	00021:0006
+00026:0020	int	type int	-
+00027:0018	Box	type Box	00021:0006
+00027:0022	int	type int	-
+00029:0010	int	type int	-
+00031:0007	Num	type Num	00029:0006
+00031:0018	int	type int	-
+00032:0008	Num	type Num	00029:0006
+00032:0019	int	type int	-
+00034:0014	string	type string	-
+00036:0007	Names	type Names	00034:0006
+00036:0020	int	type int	-
+00038:0017	Num	type Num	00029:0006
+00039:0019	Num	type Num	00029:0006
+00040:0017	Names	type Names	00034:0006
+00041:0018	SN	type SN	00038:0006
+00043:0011	S	type S	00015:0006
+00045:0007	P	type P	00009:0006
+00045:0011	SN	type SN	00038:0006
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Box	type
+Box	instance	p.Box[int]	struct{x int}
+Box	method	Val	func() int
+Box	method	Ptr	func() int
+initorder
+00045:0011	SN{…}	_
+---
+testdata/gotests/TestMethodSets-25.vare:45:11: cannot use SN{…} (value of type SN) as P value in variable declaration: SN does not implement P (method Ptr has pointer receiver)
+exit 1

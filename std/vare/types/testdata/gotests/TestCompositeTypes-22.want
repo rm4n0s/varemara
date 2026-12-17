@@ -132,6 +132,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00030:0014	ids[1:]	result
 ---

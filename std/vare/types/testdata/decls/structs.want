@@ -66,6 +66,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/structs.vare:7:2: a redeclared (the other declaration is at testdata/decls/structs.vare:5:2)

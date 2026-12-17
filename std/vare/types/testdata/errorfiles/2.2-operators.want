@@ -273,6 +273,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00023:0006	i + f	_
 00024:0006	i - i8	_

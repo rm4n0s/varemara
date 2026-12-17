@@ -1,0 +1,198 @@
+package main 9 names
+Box	type Box	generic type Box
+Crawler	type Crawler	main.Crawler = struct{}
+Marker	type Marker	main.Marker = interface{Mark(n int)}
+Named	type Named	generic type Named
+Namer	type Namer	main.Namer = interface{Name() string}
+Pen	type Pen	main.Pen = struct{}
+Plain	type Plain	main.Plain = struct{}
+Set	type Set	generic type Set
+main	function main	func()
+recorded: 34 defs, 43 uses, 83 types, 9 scopes, 0 initializers
+types
+00008:0014	struct{}	type	struct{}
+00011:0009	*Crawler	type	*main.Crawler
+00011:0010	Crawler	type	main.Crawler
+00011:0030	*Box[int]	type	*main.Box[int]
+00011:0031	Box	type	generic type Box
+00011:0031	Box[int]	type	main.Box[int]
+00011:0035	int	type	int
+00012:0002	1	const 1	int
+00012:0002	out	var	*main.Box[int]
+00012:0002	out.v	var	int
+00016:0009	*Crawler	type	*main.Crawler
+00016:0010	Crawler	type	main.Crawler
+00016:0027	*Named[*Crawler]	type	*main.Named[*main.Crawler]
+00016:0028	Named	type	generic type Named
+00016:0028	Named[*Crawler]	type	main.Named[*main.Crawler]
+00016:0034	*Crawler	type	*main.Crawler
+00016:0035	Crawler	type	main.Crawler
+00017:0002	println	builtin	invalid type
+00017:0002	println(to.v.Name())	void	()
+00017:0010	to	var	*main.Named[*main.Crawler]
+00017:0010	to.v	var	*main.Crawler
+00017:0010	to.v.Name	value	func() string
+00017:0010	to.v.Name()	value	string
+00020:0009	*Crawler	type	*main.Crawler
+00020:0010	Crawler	type	main.Crawler
+00020:0026	string	type	string
+00020:0042	"crawler"	const "crawler"	string
+00023:0009	*Crawler	type	*main.Crawler
+00023:0010	Crawler	type	main.Crawler
+00023:0027	*Named[Plain]	type	*main.Named[main.Plain]
+00023:0028	Named	type	generic type Named
+00023:0028	Named[Plain]	type	main.Named[main.Plain]
+00023:0034	Plain	type	main.Plain
+00026:0012	any	type	any
+00026:0017	struct{v T}	type	struct{v int}
+00026:0027	T	type	int
+00028:0012	interface{Name() string}	type	interface{Name() string}
+00029:0006	func() string	type	func() string
+00029:0009	string	type	string
+00032:0014	Namer	type	main.Namer
+00032:0014	Namer	type	main.Namer
+00032:0021	struct{v T}	type	struct{v *main.Crawler}
+00032:0021	struct{v T}	type	struct{v main.Plain}
+00032:0031	T	type	*main.Crawler
+00032:0031	T	type	main.Plain
+00034:0012	struct{}	type	struct{}
+00038:0013	interface{Mark(n int)}	type	interface{Mark(n int)}
+00039:0006	func(n int)	type	func(n int)
+00039:0009	int	type	int
+00042:0012	Marker	type	main.Marker
+00042:0020	struct{of T}	type	struct{of *main.Pen}
+00042:0031	T	type	*main.Pen
+00044:0010	struct{}	type	struct{}
+00046:0009	*Pen	type	*main.Pen
+00046:0010	Pen	type	main.Pen
+00046:0022	int	type	int
+00046:0030	*Set[*Pen]	type	*main.Set[*main.Pen]
+00046:0031	Set	type	generic type Set
+00046:0031	Set[*Pen]	type	main.Set[*main.Pen]
+00046:0035	*Pen	type	*main.Pen
+00046:0036	Pen	type	main.Pen
+00050:0007	&Crawler{…}	value	*main.Crawler
+00050:0008	Crawler	type	main.Crawler
+00050:0008	Crawler{…}	value	main.Crawler
+00051:0009	Box	type	generic type Box
+00051:0009	Box[int]	type	main.Box[int]
+00051:0009	Box[int]{…}	value	main.Box[int]
+00051:0013	int	type	int
+00052:0002	c	var	*main.Crawler
+00052:0002	c.Stream	value	func(out *main.Box[int])
+00052:0002	c.Stream(&box)	void	()
+00052:0011	&box	value	*main.Box[int]
+00052:0012	box	var	main.Box[int]
+00053:0002	c	var	*main.Crawler
+00053:0002	c.Send	value	func(to *main.Named[*main.Crawler])
+00053:0002	c.Send(&Named[*Crawler]{…})	void	()
+00053:0009	&Named[*Crawler]{…}	value	*main.Named[*main.Crawler]
+00053:0010	Named	type	generic type Named
+00053:0010	Named[*Crawler]	type	main.Named[*main.Crawler]
+00053:0010	Named[*Crawler]{…}	value	main.Named[*main.Crawler]
+00053:0016	*Crawler	type	*main.Crawler
+00053:0017	Crawler	type	main.Crawler
+00053:0029	c	var	*main.Crawler
+defs
+00006:0009	main	-
+00008:0006	Crawler	type Crawler	main.Crawler
+00011:0007	c	variable c	*main.Crawler
+00011:0019	Stream	function Stream	func(out *main.Box[int])
+00011:0026	out	variable out	*main.Box[int]
+00016:0007	c	variable c	*main.Crawler
+00016:0019	Send	function Send	func(to *main.Named[*main.Crawler])
+00016:0024	to	variable to	*main.Named[*main.Crawler]
+00020:0007	c	variable c	*main.Crawler
+00020:0019	Name	function Name	func() string
+00023:0007	c	variable c	*main.Crawler
+00023:0019	Lose	function Lose	func(to *main.Named[main.Plain])
+00023:0024	to	variable to	*main.Named[main.Plain]
+00026:0006	Box	type Box	generic type Box
+00026:0025	v	field v	int
+00028:0006	Namer	type Namer	main.Namer
+00029:0002	Name	function Name	func() string
+00032:0006	Named	type Named	generic type Named
+00032:0029	v	field v	*main.Crawler
+00032:0029	v	field v	main.Plain
+00034:0006	Plain	type Plain	main.Plain
+00038:0006	Marker	type Marker	main.Marker
+00039:0002	Mark	function Mark	func(n int)
+00039:0007	n	variable n	int
+00042:0006	Set	type Set	generic type Set
+00042:0028	of	field of	*main.Pen
+00044:0006	Pen	type Pen	main.Pen
+00046:0007	p	variable p	*main.Pen
+00046:0015	Mark	function Mark	func(n int, in *main.Set[*main.Pen])
+00046:0020	n	variable n	int
+00046:0027	in	variable in	*main.Set[*main.Pen]
+00049:0006	main	function main	func()
+00050:0002	c	variable c	*main.Crawler
+00051:0002	box	variable box	main.Box[int]
+uses
+00011:0010	Crawler	type Crawler	00008:0006
+00011:0031	Box	type Box	00026:0006
+00011:0035	int	type int	-
+00012:0002	out	variable out	00011:0026
+00012:0006	v	field v	00026:0025
+00016:0010	Crawler	type Crawler	00008:0006
+00016:0028	Named	type Named	00032:0006
+00016:0035	Crawler	type Crawler	00008:0006
+00017:0002	println	builtin println	-
+00017:0010	to	variable to	00016:0024
+00017:0013	v	field v	00032:0029
+00017:0015	Name	function Name	00020:0019
+00020:0010	Crawler	type Crawler	00008:0006
+00020:0026	string	type string	-
+00023:0010	Crawler	type Crawler	00008:0006
+00023:0028	Named	type Named	00032:0006
+00023:0034	Plain	type Plain	00034:0006
+00026:0012	any	type any	-
+00026:0027	T	type T	00026:0010
+00029:0009	string	type string	-
+00032:0014	Namer	type Namer	00028:0006
+00032:0014	Namer	type Namer	00028:0006
+00032:0031	T	type T	00032:0012
+00032:0031	T	type T	00032:0012
+00039:0009	int	type int	-
+00042:0012	Marker	type Marker	00038:0006
+00042:0031	T	type T	00042:0010
+00046:0010	Pen	type Pen	00044:0006
+00046:0022	int	type int	-
+00046:0031	Set	type Set	00042:0006
+00046:0036	Pen	type Pen	00044:0006
+00050:0008	Crawler	type Crawler	00008:0006
+00051:0009	Box	type Box	00026:0006
+00051:0013	int	type int	-
+00052:0002	c	variable c	00050:0002
+00052:0004	Stream	function Stream	00011:0019
+00052:0012	box	variable box	00051:0002
+00053:0002	c	variable c	00050:0002
+00053:0004	Send	function Send	00016:0019
+00053:0010	Named	type Named	00032:0006
+00053:0017	Crawler	type Crawler	00008:0006
+00053:0026	v	field v	00032:0029
+00053:0029	c	variable c	00050:0002
+selections
+00012:0002	out.v	field	v	*main.Box[int]	0	[0]	true	-
+00017:0010	to.v	field	v	*main.Named[*main.Crawler]	0	[0]	true	-
+00017:0010	to.v.Name	method	Name	*main.Crawler	0	[]	true	*main.Crawler
+00052:0002	c.Stream	method	Stream	*main.Crawler	0	[]	true	*main.Crawler
+00053:0002	c.Send	method	Send	*main.Crawler	0	[]	true	*main.Crawler
+routes
+slicelits
+implicits
+captures
+instances
+generics
+Box	type
+Box	instance	main.Box[int]	struct{v int}
+Named	type
+Named	instance	main.Named[*main.Crawler]	struct{v *main.Crawler}
+Named	instance	main.Named[main.Plain]	struct{v main.Plain}
+Set	type
+Set	instance	main.Set[*main.Pen]	struct{of *main.Pen}
+initorder
+---
+../../../testdata/errors/9.6-method-instances.vare:23:28: Plain does not satisfy Namer (missing method Name)
+../../../testdata/errors/9.6-method-instances.vare:46:31: *Pen does not satisfy Marker (wrong type for method Mark: have func(n int, in *main.Set[*main.Pen]), want func(n int))
+exit 1

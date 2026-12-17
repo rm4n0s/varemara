@@ -30,6 +30,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00011:0011	init->load.Missing	tag
 00013:0012	load->init.Missing	none

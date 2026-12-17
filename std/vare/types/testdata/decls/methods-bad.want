@@ -206,6 +206,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/methods-bad.vare:7:36: cannot use t.a (value of type func() int) as int value in return statement

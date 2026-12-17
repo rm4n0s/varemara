@@ -112,6 +112,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00035:0009	ReadWriteCloser.Write	_
 00036:0009	Late.Seek	_

@@ -394,6 +394,8 @@ implicits
 captures
 00078:0011	
 00082:0011	
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-7.3-fail.vare:11:20: (&Repo{…}).Save undefined (type *Repo has no field or method Save)

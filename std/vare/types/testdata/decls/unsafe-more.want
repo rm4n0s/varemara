@@ -252,6 +252,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00015:0010	unsafe.Sizeof(point{…})	size
 00016:0010	unsafe.Alignof(point{…}.y)	align

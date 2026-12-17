@@ -172,6 +172,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/directives-more.vare:11:6: //vare:cpu needs the features that the function may use: ssse3, sse4.1, sse4.2, avx, avx2, bmi2, aes, pclmul, sha, pmull, sha2

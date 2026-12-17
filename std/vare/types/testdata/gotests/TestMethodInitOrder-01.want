@@ -28,6 +28,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00007:0009	T{…}.get()	x
 ---

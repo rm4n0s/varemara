@@ -119,6 +119,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00019:0011	T{…}	_
 00021:0011	&T{…}	i

@@ -12,6 +12,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestDeclarationMistakes-18.vare:5:15: undefined: init

@@ -196,6 +196,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 00011:0013	3	n
 00012:0013	-1	neg

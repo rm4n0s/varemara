@@ -1,0 +1,72 @@
+// The mistakes of generic types (step 42.7).
+package p
+
+type Number interface{ ~int | ~float64 }
+
+type Stack[T any] struct{ items []T }
+
+func (s Stack[T]) Len() int { return len(s.items) }
+
+func (s Stack[T]) Bad() int { return nothing }
+
+func (s Stack) NoParams() {}
+
+func (s Stack[T, U]) TooMany() {}
+
+func (s Stack[int]) Named() {}
+
+func (s Stack[T]) Len() int { return 0 }
+
+func (s Stack[T]) NoBody()
+
+func (s Stack[_]) Blank() {}
+
+func (s Stack[T, T]) Twice() {}
+
+type Pair[K comparable, V any] struct {
+	k K
+	v V
+}
+
+type Alias[T any] = Stack[T]
+
+type Loop[T any] struct{ self Loop[T] }
+
+type Bounded[T Number] struct{ v T }
+
+type Dup[T, T any] struct{}
+
+type Plain int
+
+func (p Plain) Use(s Stack[int]) {}
+
+func (b Bounded[T]) Wrong() T { return b.v.missing }
+
+var (
+	a Stack
+	b Stack[int, int]
+	c Pair[[]int, int]
+	d Bounded[string]
+	e Bounded[int]
+	f Stack[Number]
+	g Stack[undefined]
+	h Plain[int]
+	j Pair[string]
+)
+
+func use() {
+	var s Stack[int]
+	s.Missing()
+	s.items = nil
+	_ = Stack[int]{1}
+	_ = Pair[int, string]{1, 2}
+	_ = Stack
+	_ = Stack[int, int](s)
+	_ = Stack[string](nil)
+	_ = Stack[undefined](s)
+	_ = Plain[int](1)
+	_ = Pair[string, int, bool](s)
+	_ = Stack[int, int].Len
+	_ = Stack[undefined].Len
+	_ = Stack[int].Missing
+}

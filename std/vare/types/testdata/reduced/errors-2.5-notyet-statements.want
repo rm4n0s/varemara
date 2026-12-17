@@ -126,6 +126,8 @@ slicelits
 00037:0006	[dynamic]int{…}	[1]int
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-2.5-notyet-statements.vare:49:9: resume needs a place, what here() returns; found place (variable of type int)

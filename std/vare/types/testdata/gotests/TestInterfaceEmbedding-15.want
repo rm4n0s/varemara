@@ -109,6 +109,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestInterfaceEmbedding-15.vare:35:8: duplicate method Read: the interface has it with two types through the interfaces it embeds (at testdata/gotests/TestInterfaceEmbedding-15.vare:37:2 and at testdata/gotests/TestInterfaceEmbedding-15.vare:3:24)

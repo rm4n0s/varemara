@@ -1,0 +1,449 @@
+package p 18 names
+CPU	function CPU	generic function CPU
+Caller	function Caller	generic function Caller
+Cmp	function Cmp	generic function Cmp
+Dup	function Dup	generic function Dup
+Extern	function Extern	generic function Extern
+File	type File	p.File = struct{}
+Fine	function Fine	generic function Fine
+Gen	type Gen	generic type Gen
+Make	function Make	generic function Make
+Max	function Max	generic function Max
+Need	function Need	generic function Need
+NoBody	function NoBody	generic function NoBody
+Number	type Number	p.Number = interface{~int | ~float64}
+Plus	function Plus	generic function Plus
+Reader	type Reader	p.Reader = interface{Read() int}
+Two	function Two	generic function Two
+Under	function Under	generic function Under
+uses	function uses	func()
+recorded: 73 defs, 112 uses, 164 types, 24 scopes, 0 initializers
+types
+00005:0013	interface{~int | ~float64}	type	interface{~int | ~float64}
+00005:0025	int	type	int
+00005:0032	float64	type	float64
+00007:0013	interface{Read() int}	type	interface{Read() int}
+00007:0028	func() int	type	func() int
+00007:0031	int	type	int
+00009:0011	struct{}	type	struct{}
+00011:0007	File	type	p.File
+00011:0020	int	type	int
+00011:0033	0	const 0	int
+00013:0012	Number	type	p.Number
+00013:0012	Number	type	p.Number
+00013:0012	Number	type	p.Number
+00013:0025	T	type	float64
+00013:0025	T	type	int
+00013:0025	T	type	string
+00013:0028	T	type	float64
+00013:0028	T	type	int
+00013:0028	T	type	string
+00014:0005	a	var	float64
+00014:0005	a	var	int
+00014:0005	a > b	value	bool
+00014:0005	a > b	value	bool
+00014:0009	b	var	float64
+00014:0009	b	var	int
+00015:0010	a	var	float64
+00015:0010	a	var	int
+00017:0009	b	var	float64
+00017:0009	b	var	int
+00022:0013	Reader	type	p.Reader
+00022:0013	Reader	type	p.Reader
+00022:0013	Reader	type	p.Reader
+00022:0023	T	type	*p.File
+00022:0023	T	type	int
+00022:0023	T	type	p.File
+00022:0026	int	type	int
+00022:0026	int	type	int
+00022:0026	int	type	int
+00022:0039	v	var	*p.File
+00022:0039	v	var	p.File
+00022:0039	v.Read	value	func() int
+00022:0039	v.Read	value	func() int
+00022:0039	v.Read()	value	int
+00022:0039	v.Read()	value	int
+00024:0012	comparable	type	comparable
+00024:0012	comparable	type	comparable
+00024:0029	T	type	[]int
+00024:0029	T	type	func()
+00024:0032	bool	type	bool
+00024:0032	bool	type	bool
+00026:0013	any	type	any
+00026:0013	any	type	any
+00026:0023	T	type	int
+00026:0023	T	type	string
+00026:0026	T	type	int
+00026:0026	T	type	string
+00026:0037	a	var	int
+00026:0037	a	var	string
+00026:0037	a + b	value	int
+00026:0041	b	var	int
+00026:0041	b	var	string
+00028:0013	Number	type	p.Number
+00028:0013	Number	type	p.Number
+00028:0026	T	type	any
+00028:0026	T	type	float64
+00028:0029	T	type	any
+00028:0029	T	type	float64
+00028:0040	a	var	float64
+00028:0040	a + b	value	float64
+00028:0044	b	var	float64
+00030:0020	any	type	any
+00030:0027	From	type	int
+00030:0033	To	type	string
+00030:0044	To	type	string
+00030:0055	z	var	string
+00032:0014	any	type	any
+00032:0021	int	type	int
+00050:0006	Max	value	generic function Max
+00050:0010	"a"	const "a"	untyped string
+00050:0015	"b"	const "b"	untyped string
+00051:0006	Max	value	generic function Max
+00051:0010	1	const 1	untyped int
+00051:0013	"a"	const "a"	untyped string
+00052:0006	Max	value	func(a float64, b float64) float64
+00052:0006	Max(1, 2.5)	value	float64
+00052:0010	1	const 1	float64
+00052:0013	2.5	const 2.5	float64
+00053:0006	Max	value	generic function Max
+00053:0010	int	type	int
+00053:0015	int	type	int
+00053:0020	1	const 1	untyped int
+00053:0023	2	const 2	untyped int
+00054:0006	Max	value	generic function Max
+00054:0010	string	type	string
+00055:0006	Two	value	generic function Two
+00055:0010	1	const 1	untyped int
+00055:0013	"a"	const "a"	untyped string
+00056:0006	Two	value	generic function Two
+00056:0010	nil	nil	untyped nil
+00056:0015	nil	nil	untyped nil
+00057:0006	Two	value	generic function Two
+00058:0006	Need	value	generic function Need
+00058:0011	1	const 1	untyped int
+00059:0006	Need	value	func(v p.File) int
+00059:0006	Need(File{…})	value	int
+00059:0011	File	type	p.File
+00059:0011	File{…}	value	p.File
+00060:0006	Need	value	func(v *p.File) int
+00060:0006	Need(&File{…})	value	int
+00060:0011	&File{…}	value	*p.File
+00060:0012	File	type	p.File
+00060:0012	File{…}	value	p.File
+00061:0006	Cmp	value	generic function Cmp
+00061:0010	[]int	type	[]int
+00061:0010	[]int{…}	value	[]int
+00061:0012	int	type	int
+00061:0019	[]int	type	[]int
+00061:0019	[]int{…}	value	[]int
+00061:0021	int	type	int
+00062:0006	Cmp	value	generic function Cmp
+00062:0010	(func() literal)	value	func()
+00062:0010	func()	type	func()
+00062:0021	nil	nil	untyped nil
+00063:0006	Plus	value	func(a int, b int) int
+00063:0006	Plus(1, 2)	value	int
+00063:0011	1	const 1	int
+00063:0014	2	const 2	int
+00064:0006	Plus	value	func(a string, b string) string
+00064:0006	Plus("a", "b")	value	string
+00064:0011	"a"	const "a"	string
+00064:0016	"b"	const "b"	string
+00065:0006	Make	value	generic function Make
+00065:0011	1	const 1	untyped int
+00066:0006	Make	value	generic function Make
+00066:0006	Make[string]	value	func(v int) string
+00066:0006	Make[string](1)	value	string
+00066:0011	string	type	string
+00066:0019	1	const 1	int
+00067:0006	Max	value	generic function Max
+00068:0006	Max	value	generic function Max
+00068:0006	Max[int]	value	func(a int, b int) int
+00068:0006	Max[int]()	value	int
+00068:0010	int	type	int
+00069:0006	Fine	value	func(a float64, b float64) float64
+00069:0006	Fine(1, 2.5)	value	float64
+00069:0011	1	const 1	float64
+00069:0014	2.5	const 2.5	float64
+00070:0008	func(int, int) int	type	func(int, int) int
+00070:0013	int	type	int
+00070:0018	int	type	int
+00070:0023	int	type	int
+00070:0029	Max	value	generic function Max
+00071:0006	f	var	func(int, int) int
+00072:0006	Under	value	generic function Under
+00072:0006	Under[int]	value	func(x int)
+00072:0006	Under[int](1)	void	()
+00072:0012	int	type	int
+00072:0017	1	const 1	int
+00073:0006	Gen	type	generic type Gen
+00074:0008	Gen	type	invalid type
+00076:0006	Fine	value	generic function Fine
+00076:0011	Number	type	p.Number
+00077:0006	Fine	value	generic function Fine
+00077:0011	any	type	any
+defs
+00003:0009	p	-
+00005:0006	Number	type Number	p.Number
+00007:0006	Reader	type Reader	p.Reader
+00007:0024	Read	function Read	func() int
+00009:0006	File	type File	p.File
+00011:0013	Read	function Read	func() int
+00013:0006	Max	function Max	generic function Max
+00013:0020	a	variable a	float64
+00013:0020	a	variable a	int
+00013:0020	a	variable a	string
+00013:0023	b	variable b	float64
+00013:0023	b	variable b	int
+00013:0023	b	variable b	string
+00020:0006	Two	function Two	generic function Two
+00022:0006	Need	function Need	generic function Need
+00022:0021	v	variable v	*p.File
+00022:0021	v	variable v	int
+00022:0021	v	variable v	p.File
+00024:0006	Cmp	function Cmp	generic function Cmp
+00024:0024	a	variable a	[]int
+00024:0024	a	variable a	func()
+00024:0027	b	variable b	[]int
+00024:0027	b	variable b	func()
+00026:0006	Plus	function Plus	generic function Plus
+00026:0018	a	variable a	int
+00026:0018	a	variable a	string
+00026:0021	b	variable b	int
+00026:0021	b	variable b	string
+00028:0006	Fine	function Fine	generic function Fine
+00028:0021	a	variable a	any
+00028:0021	a	variable a	float64
+00028:0024	b	variable b	any
+00028:0024	b	variable b	float64
+00030:0006	Make	function Make	generic function Make
+00030:0025	v	variable v	int
+00030:0042	z	variable z	string
+00032:0006	Under	function Under	generic function Under
+00032:0019	x	variable x	int
+00034:0006	Dup	function Dup	generic function Dup
+00036:0006	NoBody	function NoBody	generic function NoBody
+00039:0006	Extern	function Extern	generic function Extern
+00042:0006	Caller	function Caller	generic function Caller
+00045:0006	CPU	function CPU	generic function CPU
+00047:0006	Gen	type Gen	generic type Gen
+00049:0006	uses	function uses	func()
+00050:0002	_	-
+00051:0002	_	-
+00052:0002	_	-
+00053:0002	_	-
+00054:0002	_	-
+00055:0002	_	-
+00056:0002	_	-
+00057:0002	_	-
+00058:0002	_	-
+00059:0002	_	-
+00060:0002	_	-
+00061:0002	_	-
+00062:0002	_	-
+00063:0002	_	-
+00064:0002	_	-
+00065:0002	_	-
+00066:0002	_	-
+00067:0002	_	-
+00068:0002	_	-
+00069:0002	_	-
+00070:0006	f	variable f	func(int, int) int
+00071:0002	_	-
+00072:0002	_	-
+00073:0002	_	-
+00074:0006	g	variable g	invalid type
+00075:0002	_	-
+00076:0002	_	-
+00077:0002	_	-
+uses
+00005:0025	int	type int	-
+00005:0032	float64	type float64	-
+00007:0031	int	type int	-
+00011:0007	File	type File	00009:0006
+00011:0020	int	type int	-
+00013:0012	Number	type Number	00005:0006
+00013:0012	Number	type Number	00005:0006
+00013:0012	Number	type Number	00005:0006
+00013:0025	T	type T	00013:0010
+00013:0025	T	type T	00013:0010
+00013:0025	T	type T	00013:0010
+00013:0028	T	type T	00013:0010
+00013:0028	T	type T	00013:0010
+00013:0028	T	type T	00013:0010
+00014:0005	a	variable a	00013:0020
+00014:0005	a	variable a	00013:0020
+00014:0009	b	variable b	00013:0023
+00014:0009	b	variable b	00013:0023
+00015:0010	a	variable a	00013:0020
+00015:0010	a	variable a	00013:0020
+00017:0009	b	variable b	00013:0023
+00017:0009	b	variable b	00013:0023
+00022:0013	Reader	type Reader	00007:0006
+00022:0013	Reader	type Reader	00007:0006
+00022:0013	Reader	type Reader	00007:0006
+00022:0023	T	type T	00022:0011
+00022:0023	T	type T	00022:0011
+00022:0023	T	type T	00022:0011
+00022:0026	int	type int	-
+00022:0026	int	type int	-
+00022:0026	int	type int	-
+00022:0039	v	variable v	00022:0021
+00022:0039	v	variable v	00022:0021
+00022:0041	Read	function Read	00011:0013
+00022:0041	Read	function Read	00011:0013
+00024:0012	comparable	type comparable	-
+00024:0012	comparable	type comparable	-
+00024:0029	T	type T	00024:0010
+00024:0029	T	type T	00024:0010
+00024:0032	bool	type bool	-
+00024:0032	bool	type bool	-
+00026:0013	any	type any	-
+00026:0013	any	type any	-
+00026:0023	T	type T	00026:0011
+00026:0023	T	type T	00026:0011
+00026:0026	T	type T	00026:0011
+00026:0026	T	type T	00026:0011
+00026:0037	a	variable a	00026:0018
+00026:0037	a	variable a	00026:0018
+00026:0041	b	variable b	00026:0021
+00026:0041	b	variable b	00026:0021
+00028:0013	Number	type Number	00005:0006
+00028:0013	Number	type Number	00005:0006
+00028:0026	T	type T	00028:0011
+00028:0026	T	type T	00028:0011
+00028:0029	T	type T	00028:0011
+00028:0029	T	type T	00028:0011
+00028:0040	a	variable a	00028:0021
+00028:0044	b	variable b	00028:0024
+00030:0020	any	type any	-
+00030:0027	From	type From	00030:0015
+00030:0033	To	type To	00030:0011
+00030:0044	To	type To	00030:0011
+00030:0055	z	variable z	00030:0042
+00032:0014	any	type any	-
+00032:0021	int	type int	-
+00050:0006	Max	function Max	00013:0006
+00051:0006	Max	function Max	00013:0006
+00052:0006	Max	function Max	00013:0006
+00053:0006	Max	function Max	00013:0006
+00053:0010	int	type int	-
+00053:0015	int	type int	-
+00054:0006	Max	function Max	00013:0006
+00054:0010	string	type string	-
+00055:0006	Two	function Two	00020:0006
+00056:0006	Two	function Two	00020:0006
+00056:0010	nil	nil	-
+00056:0015	nil	nil	-
+00057:0006	Two	function Two	00020:0006
+00058:0006	Need	function Need	00022:0006
+00059:0006	Need	function Need	00022:0006
+00059:0011	File	type File	00009:0006
+00060:0006	Need	function Need	00022:0006
+00060:0012	File	type File	00009:0006
+00061:0006	Cmp	function Cmp	00024:0006
+00061:0012	int	type int	-
+00061:0021	int	type int	-
+00062:0006	Cmp	function Cmp	00024:0006
+00062:0021	nil	nil	-
+00063:0006	Plus	function Plus	00026:0006
+00064:0006	Plus	function Plus	00026:0006
+00065:0006	Make	function Make	00030:0006
+00066:0006	Make	function Make	00030:0006
+00066:0011	string	type string	-
+00067:0006	Max	function Max	00013:0006
+00068:0006	Max	function Max	00013:0006
+00068:0010	int	type int	-
+00069:0006	Fine	function Fine	00028:0006
+00070:0013	int	type int	-
+00070:0018	int	type int	-
+00070:0023	int	type int	-
+00070:0029	Max	function Max	00013:0006
+00071:0006	f	variable f	00070:0006
+00072:0006	Under	function Under	00032:0006
+00072:0012	int	type int	-
+00073:0006	Gen	type Gen	00047:0006
+00074:0008	Gen	type Gen	00047:0006
+00075:0006	g	variable g	00074:0006
+00076:0006	Fine	function Fine	00028:0006
+00076:0011	Number	type Number	00005:0006
+00077:0006	Fine	function Fine	00028:0006
+00077:0011	any	type any	-
+selections
+00022:0039	v.Read	method	Read	*p.File	0	[]	true	*p.File
+00022:0039	v.Read	method	Read	p.File	0	[]	false	p.File
+routes
+slicelits
+00061:0010	[]int{…}	[0]int
+00061:0019	[]int{…}	[0]int
+implicits
+captures
+00062:0010	
+instances
+00052:0006	Max	func(a float64, b float64) float64	float64
+00059:0006	Need	func(v p.File) int	p.File
+00060:0006	Need	func(v *p.File) int	*p.File
+00063:0006	Plus	func(a int, b int) int	int
+00064:0006	Plus	func(a string, b string) string	string
+00066:0006	Make	func(v int) string	string, int
+00068:0006	Max	func(a int, b int) int	int
+00069:0006	Fine	func(a float64, b float64) float64	float64
+00072:0006	Under	func(x int)	int
+generics
+CPU	func	T
+Caller	func	T
+Cmp	func	T
+Cmp	instance	[]int	func(a []int, b []int) bool
+Cmp	instance	func()	func(a func(), b func()) bool
+Dup	func	T, T
+Extern	func	T
+Fine	func	T
+Fine	instance	float64	func(a float64, b float64) float64
+Fine	instance	any	func(a any, b any) any
+Gen	type
+Make	func	To, From
+Make	instance	string, int	func(v int) string
+Max	func	T
+Max	instance	string	func(a string, b string) string
+Max	instance	float64	func(a float64, b float64) float64
+Max	instance	int	func(a int, b int) int
+Need	func	T
+Need	instance	int	func(v int) int
+Need	instance	p.File	func(v p.File) int
+Need	instance	*p.File	func(v *p.File) int
+NoBody	func	T
+Plus	func	T
+Plus	instance	int	func(a int, b int) int
+Plus	instance	string	func(a string, b string) string
+Two	func	T
+Under	func	_
+Under	instance	int	func(x int)
+initorder
+---
+testdata/decls/generics-bad.vare:26:39: cannot add strings at run time (use strings.Concat) (in Plus[string], used at testdata/decls/generics-bad.vare:64:6)
+testdata/decls/generics-bad.vare:32:12: a type parameter needs a name: _ cannot be given a type argument
+testdata/decls/generics-bad.vare:34:13: T redeclared in the type parameters of Dup
+testdata/decls/generics-bad.vare:36:6: missing function body
+testdata/decls/generics-bad.vare:39:6: //vare:extern is for a function without type parameters: a function of C has one type
+testdata/decls/generics-bad.vare:42:6: //vare:caller is for a function without type parameters
+testdata/decls/generics-bad.vare:50:6: string does not satisfy Number (string missing in ~int | ~float64): the type argument for T of Max, worked out from the call
+testdata/decls/generics-bad.vare:51:13: the constants 1 and "a" have no type in common for T of Max
+testdata/decls/generics-bad.vare:53:9: got 2 type arguments but Max has 1 type parameters
+testdata/decls/generics-bad.vare:54:10: string does not satisfy Number (string missing in ~int | ~float64)
+testdata/decls/generics-bad.vare:55:13: the constants 1 and "a" have no type in common for T of Two
+testdata/decls/generics-bad.vare:56:18: in call to Two, cannot infer T (write the type arguments: Two[...](...))
+testdata/decls/generics-bad.vare:57:10: in call to Two, cannot infer T (write the type arguments: Two[...](...))
+testdata/decls/generics-bad.vare:58:6: int does not satisfy Reader (missing method Read): the type argument for T of Need, worked out from the call
+testdata/decls/generics-bad.vare:61:6: []int does not satisfy comparable (slice can only be compared to nil): the type argument for T of Cmp, worked out from the call
+testdata/decls/generics-bad.vare:62:6: func() does not satisfy comparable (func can only be compared to nil): the type argument for T of Cmp, worked out from the call
+testdata/decls/generics-bad.vare:65:12: in call to Make, cannot infer To (write the type arguments: Make[...](...))
+testdata/decls/generics-bad.vare:67:6: cannot use the generic function Max without its type arguments: Max[...]
+testdata/decls/generics-bad.vare:68:15: not enough arguments in call to Max[int]: have (), want (int, int)
+testdata/decls/generics-bad.vare:70:29: cannot use the generic function Max without its type arguments: Max[...]
+testdata/decls/generics-bad.vare:72:6: Under[int](1) (no value) used as value
+testdata/decls/generics-bad.vare:73:6: Gen (type) is not an expression
+testdata/decls/generics-bad.vare:74:8: cannot use the generic type Gen without its type arguments: Gen[...]
+testdata/decls/generics-bad.vare:76:11: cannot use type Number outside a type constraint: the interface has a list of types
+testdata/decls/generics-bad.vare:77:11: any does not satisfy Number (any missing in ~int | ~float64)
+exit 1

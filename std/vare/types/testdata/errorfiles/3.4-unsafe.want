@@ -507,6 +507,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/3.4-unsafe.vare:22:21: cannot convert n (variable of type int) to type unsafe.Pointer

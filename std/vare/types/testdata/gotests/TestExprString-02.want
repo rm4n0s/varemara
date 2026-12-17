@@ -21,6 +21,8 @@ slicelits
 implicits
 captures
 00004:0009	
+instances
+generics
 initorder
 00004:0009	(func(a int) int literal)	x
 ---

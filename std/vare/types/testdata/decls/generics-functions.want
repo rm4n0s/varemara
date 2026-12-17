@@ -1,0 +1,890 @@
+package p 18 names
+Again	function Again	generic function Again
+Apply	function Apply	generic function Apply
+Celsius	type Celsius	p.Celsius = float64
+Convert	function Convert	generic function Convert
+Filter	function Filter	generic function Filter
+Index	function Index	generic function Index
+Keys	function Keys	generic function Keys
+Map	function Map	generic function Map
+Max	function Max	generic function Max
+Name	type Name	p.Name = string
+Names	type Names	p.Names = []string
+Number	type Number	p.Number = interface{~int | ~int64 | ~float64}
+Pair	function Pair	generic function Pair
+Show	function Show	generic function Show
+Stringer	type Stringer	p.Stringer = interface{String() string}
+Sum	function Sum	generic function Sum
+Zero	function Zero	generic function Zero
+uses	function uses	func()
+recorded: 117 defs, 257 uses, 414 types, 71 scopes, 0 initializers
+types
+00006:0013	interface{~int | ~int64 | ~float64}	type	interface{~int | ~int64 | ~float64}
+00007:0003	int	type	int
+00007:0010	int64	type	int64
+00007:0019	float64	type	float64
+00010:0014	float64	type	float64
+00012:0015	interface{String() string}	type	interface{String() string}
+00012:0032	func() string	type	func() string
+00012:0035	string	type	string
+00014:0011	string	type	string
+00016:0009	Name	type	p.Name
+00016:0024	string	type	string
+00016:0040	string	type	string
+00016:0040	string(n)	value	string
+00016:0047	n	var	p.Name
+00018:0012	Number	type	p.Number
+00018:0012	Number	type	p.Number
+00018:0012	Number	type	p.Number
+00018:0012	Number	type	p.Number
+00018:0025	T	type	float64
+00018:0025	T	type	int
+00018:0025	T	type	int64
+00018:0025	T	type	p.Celsius
+00018:0028	T	type	float64
+00018:0028	T	type	int
+00018:0028	T	type	int64
+00018:0028	T	type	p.Celsius
+00019:0005	a	var	float64
+00019:0005	a	var	int
+00019:0005	a	var	int64
+00019:0005	a	var	p.Celsius
+00019:0005	a > b	value	bool
+00019:0005	a > b	value	bool
+00019:0005	a > b	value	bool
+00019:0005	a > b	value	bool
+00019:0009	b	var	float64
+00019:0009	b	var	int
+00019:0009	b	var	int64
+00019:0009	b	var	p.Celsius
+00020:0010	a	var	float64
+00020:0010	a	var	int
+00020:0010	a	var	int64
+00020:0010	a	var	p.Celsius
+00022:0009	b	var	float64
+00022:0009	b	var	int
+00022:0009	b	var	int64
+00022:0009	b	var	p.Celsius
+00025:0015	any	type	any
+00025:0015	any	type	any
+00025:0015	any	type	any
+00025:0022	[]T	type	[]int
+00025:0022	[]T	type	[]int
+00025:0022	[]T	type	[]string
+00025:0024	T	type	int
+00025:0024	T	type	int
+00025:0024	T	type	string
+00025:0029	func(T) U	type	func(int) bool
+00025:0029	func(T) U	type	func(int) string
+00025:0029	func(T) U	type	func(string) int
+00025:0034	T	type	int
+00025:0034	T	type	int
+00025:0034	T	type	string
+00025:0037	U	type	bool
+00025:0037	U	type	int
+00025:0037	U	type	string
+00025:0040	[]U	type	[]bool
+00025:0040	[]U	type	[]int
+00025:0040	[]U	type	[]string
+00025:0042	U	type	bool
+00025:0042	U	type	int
+00025:0042	U	type	string
+00026:0010	[dynamic]U	type	[dynamic]bool
+00026:0010	[dynamic]U	type	[dynamic]int
+00026:0010	[dynamic]U	type	[dynamic]string
+00026:0019	U	type	bool
+00026:0019	U	type	int
+00026:0019	U	type	string
+00027:0020	s	var	[]int
+00027:0020	s	var	[]int
+00027:0020	s	var	[]string
+00028:0003	out	var	[dynamic]bool
+00028:0003	out	var	[dynamic]int
+00028:0003	out	var	[dynamic]string
+00028:0009	append	builtin	invalid type
+00028:0009	append	builtin	invalid type
+00028:0009	append	builtin	invalid type
+00028:0009	append(out, f(v))	value	[dynamic]bool
+00028:0009	append(out, f(v))	value	[dynamic]int
+00028:0009	append(out, f(v))	value	[dynamic]string
+00028:0016	out	var	[dynamic]bool
+00028:0016	out	var	[dynamic]int
+00028:0016	out	var	[dynamic]string
+00028:0021	f	var	func(int) bool
+00028:0021	f	var	func(int) string
+00028:0021	f	var	func(string) int
+00028:0021	f(v)	value	bool
+00028:0021	f(v)	value	int
+00028:0021	f(v)	value	string
+00028:0023	v	var	int
+00028:0023	v	var	int
+00028:0023	v	var	string
+00030:0009	out	var	[dynamic]bool
+00030:0009	out	var	[dynamic]int
+00030:0009	out	var	[dynamic]string
+00030:0009	out[:]	value	[]bool
+00030:0009	out[:]	value	[]int
+00030:0009	out[:]	value	[]string
+00033:0016	[]E	type	[]string
+00033:0018	E	type	string
+00033:0023	any	type	any
+00033:0030	S	type	p.Names
+00033:0038	func(E) bool	type	func(string) bool
+00033:0043	E	type	string
+00033:0046	bool	type	bool
+00033:0052	S	type	p.Names
+00034:0010	S	type	p.Names
+00035:0020	s	var	p.Names
+00036:0006	keep	var	func(string) bool
+00036:0006	keep(v)	value	bool
+00036:0011	v	var	string
+00037:0004	out	var	p.Names
+00037:0010	out	var	p.Names
+00037:0010	out[:len(out)]	value	p.Names
+00037:0015	len	builtin	invalid type
+00037:0015	len(out)	value	int
+00037:0019	out	var	p.Names
+00040:0009	out	var	p.Names
+00043:0015	[]E	type	[]string
+00043:0015	[]E	type	[]string
+00043:0017	E	type	string
+00043:0017	E	type	string
+00043:0022	comparable	type	comparable
+00043:0022	comparable	type	comparable
+00043:0036	S	type	[]string
+00043:0036	S	type	p.Names
+00043:0041	E	type	string
+00043:0041	E	type	string
+00043:0044	int	type	int
+00043:0044	int	type	int
+00044:0020	s	var	[]string
+00044:0020	s	var	p.Names
+00045:0006	v	var	string
+00045:0006	v	var	string
+00045:0006	v == x	value	bool
+00045:0006	v == x	value	bool
+00045:0011	x	var	string
+00045:0011	x	var	string
+00046:0011	i	var	int
+00046:0011	i	var	int
+00049:0009	-1	const -1	int
+00049:0009	-1	const -1	int
+00049:0010	1	const 1	untyped int
+00049:0010	1	const 1	untyped int
+00052:0014	map[K]V	type	map[string]int
+00052:0018	K	type	string
+00052:0020	V	type	int
+00052:0025	comparable	type	comparable
+00052:0039	any	type	any
+00052:0046	M	type	map[string]int
+00052:0049	[dynamic]K	type	[dynamic]string
+00052:0058	K	type	string
+00053:0011	[dynamic]K	type	[dynamic]string
+00053:0020	K	type	string
+00054:0017	m	var	map[string]int
+00055:0003	keys	var	[dynamic]string
+00055:0010	append	builtin	invalid type
+00055:0010	append(keys, k)	value	[dynamic]string
+00055:0017	keys	var	[dynamic]string
+00055:0023	k	var	string
+00057:0009	keys	var	[dynamic]string
+00060:0013	Stringer	type	p.Stringer
+00060:0025	T	type	p.Name
+00060:0028	string	type	string
+00060:0044	v	var	p.Name
+00060:0044	v.String	value	func() string
+00060:0044	v.String()	value	string
+00062:0013	comparable	type	comparable
+00062:0027	any	type	any
+00062:0034	K	type	string
+00062:0039	V	type	int
+00062:0043	K	type	string
+00062:0046	V	type	int
+00062:0058	k	var	string
+00062:0061	v	var	int
+00064:0012	Number	type	p.Number
+00064:0012	Number	type	p.Number
+00064:0026	T	type	float64
+00064:0026	T	type	int
+00064:0029	T	type	float64
+00064:0029	T	type	int
+00065:0012	T	type	float64
+00065:0012	T	type	int
+00066:0020	xs	var	[]float64
+00066:0020	xs	var	[]int
+00067:0003	total	var	float64
+00067:0003	total	var	int
+00067:0012	x	var	float64
+00067:0012	x	var	int
+00069:0009	total	var	float64
+00069:0009	total	var	int
+00072:0013	any	type	any
+00072:0013	any	type	any
+00072:0020	T	type	int
+00072:0020	T	type	p.Names
+00073:0008	T	type	int
+00073:0008	T	type	p.Names
+00074:0009	z	var	int
+00074:0009	z	var	p.Names
+00077:0023	Number	type	p.Number
+00077:0023	Number	type	p.Number
+00077:0033	From	type	int
+00077:0033	From	type	p.Celsius
+00077:0039	To	type	float64
+00077:0039	To	type	int
+00077:0051	To	type	float64
+00077:0051	To	type	int
+00077:0051	To(v)	value	float64
+00077:0051	To(v)	value	int
+00077:0054	v	var	int
+00077:0054	v	var	p.Celsius
+00079:0014	any	type	any
+00079:0021	T	type	int
+00079:0030	func(T) T	type	func(int) int
+00079:0035	T	type	int
+00079:0038	T	type	int
+00079:0041	T	type	int
+00080:0020	fs	var	[]func(int) int
+00081:0003	v	var	int
+00081:0007	f	var	func(int) int
+00081:0007	f(v)	value	int
+00081:0009	v	var	int
+00083:0009	v	var	int
+00086:0014	Number	type	p.Number
+00086:0024	int	type	int
+00086:0031	T	type	int
+00086:0034	T	type	int
+00087:0005	n	var	int
+00087:0005	n == 0	value	bool
+00087:0010	0	const 0	int
+00088:0010	v	var	int
+00090:0009	Again	value	func(n int, v int) int
+00090:0009	Again(n - 1, v + v)	value	int
+00090:0015	n	var	int
+00090:0015	n - 1	value	int
+00090:0017	1	const 1	int
+00090:0020	v	var	int
+00090:0020	v + v	value	int
+00090:0022	v	var	int
+00093:0012	[]string	type	[]string
+00093:0014	string	type	string
+00096:0006	Max	value	func(a int, b int) int
+00096:0006	Max(1, 2)	value	int
+00096:0010	1	const 1	int
+00096:0013	2	const 2	int
+00097:0006	Max	value	func(a float64, b float64) float64
+00097:0006	Max(1.5, 2)	value	float64
+00097:0010	1.5	const 1.5	float64
+00097:0015	2	const 2	float64
+00098:0006	Max	value	func(a p.Celsius, b p.Celsius) p.Celsius
+00098:0006	Max(Celsius(1), 2)	value	p.Celsius
+00098:0010	Celsius	type	p.Celsius
+00098:0010	Celsius(1)	const 1	p.Celsius
+00098:0018	1	const 1	p.Celsius
+00098:0022	2	const 2	p.Celsius
+00099:0006	Max	value	generic function Max
+00099:0006	Max[int64]	value	func(a int64, b int64) int64
+00099:0006	Max[int64](3, 4)	value	int64
+00099:0010	int64	type	int64
+00099:0017	3	const 3	int64
+00099:0020	4	const 4	int64
+00100:0006	Max	value	generic function Max
+00100:0006	Max[float64]	value	func(a float64, b float64) float64
+00100:0006	Max[float64](3, 4)	value	float64
+00100:0010	float64	type	float64
+00100:0019	3	const 3	float64
+00100:0022	4	const 4	float64
+00101:0006	Map	value	func(s []int, f func(int) string) []string
+00101:0006	Map([]int{…}, (func(i int) string literal))	value	[]string
+00101:0010	[]int	type	[]int
+00101:0010	[]int{…}	value	[]int
+00101:0012	int	type	int
+00101:0016	1	const 1	int
+00101:0019	2	const 2	int
+00101:0023	(func(i int) string literal)	value	func(i int) string
+00101:0023	func(i int) string	type	func(i int) string
+00101:0030	int	type	int
+00101:0035	string	type	string
+00101:0051	""	const ""	string
+00102:0006	Map	value	generic function Map
+00102:0006	Map[int, bool]	value	func(s []int, f func(int) bool) []bool
+00102:0006	Map[int, bool]([]int{…}, (func(i int) bool literal))	value	[]bool
+00102:0010	int	type	int
+00102:0015	bool	type	bool
+00102:0021	[]int	type	[]int
+00102:0021	[]int{…}	value	[]int
+00102:0023	int	type	int
+00102:0027	1	const 1	int
+00102:0031	(func(i int) bool literal)	value	func(i int) bool
+00102:0031	func(i int) bool	type	func(i int) bool
+00102:0038	int	type	int
+00102:0043	bool	type	bool
+00102:0057	i	var	int
+00102:0057	i > 0	value	bool
+00102:0061	0	const 0	int
+00103:0006	Filter	value	func(s p.Names, keep func(string) bool) p.Names
+00103:0006	Filter(Names{…}, (func(s string) bool literal))	value	p.Names
+00103:0013	Names	type	p.Names
+00103:0013	Names{…}	value	p.Names
+00103:0019	"a"	const "a"	string
+00103:0025	(func(s string) bool literal)	value	func(s string) bool
+00103:0025	func(s string) bool	type	func(s string) bool
+00103:0032	string	type	string
+00103:0040	bool	type	bool
+00103:0054	s	var	string
+00103:0054	s != ""	value	bool
+00103:0059	""	const ""	string
+00104:0006	Index	value	func(s []string, x string) int
+00104:0006	Index([]string{…}, "a")	value	int
+00104:0012	[]string	type	[]string
+00104:0012	[]string{…}	value	[]string
+00104:0014	string	type	string
+00104:0021	"a"	const "a"	string
+00104:0027	"a"	const "a"	string
+00105:0006	Index	value	func(s p.Names, x string) int
+00105:0006	Index(Names{…}, "b")	value	int
+00105:0012	Names	type	p.Names
+00105:0012	Names{…}	value	p.Names
+00105:0018	"a"	const "a"	string
+00105:0024	"b"	const "b"	string
+00106:0006	Keys	value	func(m map[string]int) [dynamic]string
+00106:0006	Keys(map[string]int{…})	value	[dynamic]string
+00106:0011	map[string]int	type	map[string]int
+00106:0011	map[string]int{…}	value	map[string]int
+00106:0015	string	type	string
+00106:0022	int	type	int
+00106:0026	"a"	const "a"	string
+00106:0031	1	const 1	int
+00107:0006	Show	value	func(v p.Name) string
+00107:0006	Show(Name("n"))	value	string
+00107:0011	Name	type	p.Name
+00107:0011	Name("n")	const "n"	p.Name
+00107:0016	"n"	const "n"	p.Name
+00108:0010	Pair	value	func(k string, v int) (string, int)
+00108:0010	Pair("a", 1)	value	(string, int)
+00108:0015	"a"	const "a"	string
+00108:0020	1	const 1	int
+00109:0009	k	var	string
+00109:0012	v	var	int
+00110:0006	Sum	value	func(xs ...int) int
+00110:0006	Sum(1, 2, 3)	value	int
+00110:0010	1	const 1	int
+00110:0013	2	const 2	int
+00110:0016	3	const 3	int
+00111:0006	Sum	value	generic function Sum
+00111:0006	Sum[float64]	value	func(xs ...float64) float64
+00111:0006	Sum[float64]()	value	float64
+00111:0010	float64	type	float64
+00112:0006	Zero	value	generic function Zero
+00112:0006	Zero[int]	value	func() int
+00112:0006	Zero[int]()	value	int
+00112:0011	int	type	int
+00113:0006	Zero	value	generic function Zero
+00113:0006	Zero[Names]	value	func() p.Names
+00113:0006	Zero[Names]()	value	p.Names
+00113:0011	Names	type	p.Names
+00114:0006	Convert	value	generic function Convert
+00114:0006	Convert[float64]	value	func(v int) float64
+00114:0006	Convert[float64](3)	value	float64
+00114:0014	float64	type	float64
+00114:0023	3	const 3	int
+00115:0006	Convert	value	generic function Convert
+00115:0006	Convert[int]	value	func(v p.Celsius) int
+00115:0006	Convert[int](Celsius(2))	value	int
+00115:0014	int	type	int
+00115:0019	Celsius	type	p.Celsius
+00115:0019	Celsius(2)	const 2	p.Celsius
+00115:0027	2	const 2	p.Celsius
+00116:0006	Apply	value	func(v int, fs ...func(int) int) int
+00116:0006	Apply(1, (func(i int) int literal), (func(i int) int literal))	value	int
+00116:0012	1	const 1	int
+00116:0015	(func(i int) int literal)	value	func(i int) int
+00116:0015	func(i int) int	type	func(i int) int
+00116:0022	int	type	int
+00116:0027	int	type	int
+00116:0040	i	var	int
+00116:0045	(func(i int) int literal)	value	func(i int) int
+00116:0045	func(i int) int	type	func(i int) int
+00116:0052	int	type	int
+00116:0057	int	type	int
+00116:0070	i	var	int
+00116:0070	i + 1	value	int
+00116:0074	1	const 1	int
+00117:0006	Again	value	func(n int, v int) int
+00117:0006	Again(3, 1)	value	int
+00117:0012	3	const 3	int
+00117:0015	1	const 1	int
+00118:0007	Max	value	generic function Max
+00118:0007	Max[int]	value	func(a int, b int) int
+00118:0011	int	type	int
+00119:0007	Max	value	generic function Max
+00119:0007	Max[int]	value	func(a int, b int) int
+00119:0011	int	type	int
+00120:0009	f	var	func(a int, b int) int
+00120:0009	f(1, 2)	value	int
+00120:0011	1	const 1	int
+00120:0014	2	const 2	int
+00120:0018	g	var	func(a int, b int) int
+00120:0018	g(3, 4)	value	int
+00120:0020	3	const 3	int
+00120:0023	4	const 4	int
+00121:0007	Map	value	generic function Map
+00121:0007	Map[string, int]	value	func(s []string, f func(string) int) []int
+00121:0011	string	type	string
+00121:0019	int	type	int
+00122:0006	h	var	func(s []string, f func(string) int) []int
+defs
+00004:0009	p	-
+00006:0006	Number	type Number	p.Number
+00010:0006	Celsius	type Celsius	p.Celsius
+00012:0006	Stringer	type Stringer	p.Stringer
+00012:0026	String	function String	func() string
+00014:0006	Name	type Name	p.Name
+00016:0007	n	variable n	p.Name
+00016:0015	String	function String	func() string
+00018:0006	Max	function Max	generic function Max
+00018:0020	a	variable a	float64
+00018:0020	a	variable a	int
+00018:0020	a	variable a	int64
+00018:0020	a	variable a	p.Celsius
+00018:0023	b	variable b	float64
+00018:0023	b	variable b	int
+00018:0023	b	variable b	int64
+00018:0023	b	variable b	p.Celsius
+00025:0006	Map	function Map	generic function Map
+00025:0020	s	variable s	[]int
+00025:0020	s	variable s	[]int
+00025:0020	s	variable s	[]string
+00025:0027	f	variable f	func(int) bool
+00025:0027	f	variable f	func(int) string
+00025:0027	f	variable f	func(string) int
+00026:0006	out	variable out	[dynamic]bool
+00026:0006	out	variable out	[dynamic]int
+00026:0006	out	variable out	[dynamic]string
+00027:0006	_	variable _	int
+00027:0006	_	variable _	int
+00027:0006	_	variable _	int
+00027:0009	v	variable v	int
+00027:0009	v	variable v	int
+00027:0009	v	variable v	string
+00033:0006	Filter	function Filter	generic function Filter
+00033:0028	s	variable s	p.Names
+00033:0033	keep	variable keep	func(string) bool
+00034:0006	out	variable out	p.Names
+00035:0006	_	variable _	int
+00035:0009	v	variable v	string
+00043:0006	Index	function Index	generic function Index
+00043:0034	s	variable s	[]string
+00043:0034	s	variable s	p.Names
+00043:0039	x	variable x	string
+00043:0039	x	variable x	string
+00044:0006	i	variable i	int
+00044:0006	i	variable i	int
+00044:0009	v	variable v	string
+00044:0009	v	variable v	string
+00052:0006	Keys	function Keys	generic function Keys
+00052:0044	m	variable m	map[string]int
+00053:0006	keys	variable keys	[dynamic]string
+00054:0006	k	variable k	string
+00060:0006	Show	function Show	generic function Show
+00060:0023	v	variable v	p.Name
+00062:0006	Pair	function Pair	generic function Pair
+00062:0032	k	variable k	string
+00062:0037	v	variable v	int
+00064:0006	Sum	function Sum	generic function Sum
+00064:0020	xs	variable xs	[]float64
+00064:0020	xs	variable xs	[]int
+00065:0006	total	variable total	float64
+00065:0006	total	variable total	int
+00066:0006	_	variable _	int
+00066:0006	_	variable _	int
+00066:0009	x	variable x	float64
+00066:0009	x	variable x	int
+00072:0006	Zero	function Zero	generic function Zero
+00073:0006	z	variable z	int
+00073:0006	z	variable z	p.Names
+00077:0006	Convert	function Convert	generic function Convert
+00077:0031	v	variable v	int
+00077:0031	v	variable v	p.Celsius
+00079:0006	Apply	function Apply	generic function Apply
+00079:0019	v	variable v	int
+00079:0024	fs	variable fs	[]func(int) int
+00080:0006	_	variable _	int
+00080:0009	f	variable f	func(int) int
+00086:0006	Again	function Again	generic function Again
+00086:0022	n	variable n	int
+00086:0029	v	variable v	int
+00093:0006	Names	type Names	p.Names
+00095:0006	uses	function uses	func()
+00096:0002	_	-
+00097:0002	_	-
+00098:0002	_	-
+00099:0002	_	-
+00100:0002	_	-
+00101:0002	_	-
+00101:0028	i	variable i	int
+00102:0002	_	-
+00102:0036	i	variable i	int
+00103:0002	_	-
+00103:0030	s	variable s	string
+00104:0002	_	-
+00105:0002	_	-
+00106:0002	_	-
+00107:0002	_	-
+00108:0002	k	variable k	string
+00108:0005	v	variable v	int
+00109:0002	_	-
+00109:0005	_	-
+00110:0002	_	-
+00111:0002	_	-
+00112:0002	_	-
+00113:0002	_	-
+00114:0002	_	-
+00115:0002	_	-
+00116:0002	_	-
+00116:0020	i	variable i	int
+00116:0050	i	variable i	int
+00117:0002	_	-
+00118:0002	f	variable f	func(a int, b int) int
+00119:0002	g	variable g	func(a int, b int) int
+00120:0002	_	-
+00120:0005	_	-
+00121:0002	h	variable h	func(s []string, f func(string) int) []int
+00122:0002	_	-
+uses
+00007:0003	int	type int	-
+00007:0010	int64	type int64	-
+00007:0019	float64	type float64	-
+00010:0014	float64	type float64	-
+00012:0035	string	type string	-
+00014:0011	string	type string	-
+00016:0009	Name	type Name	00014:0006
+00016:0024	string	type string	-
+00016:0040	string	type string	-
+00016:0047	n	variable n	00016:0007
+00018:0012	Number	type Number	00006:0006
+00018:0012	Number	type Number	00006:0006
+00018:0012	Number	type Number	00006:0006
+00018:0012	Number	type Number	00006:0006
+00018:0025	T	type T	00018:0010
+00018:0025	T	type T	00018:0010
+00018:0025	T	type T	00018:0010
+00018:0025	T	type T	00018:0010
+00018:0028	T	type T	00018:0010
+00018:0028	T	type T	00018:0010
+00018:0028	T	type T	00018:0010
+00018:0028	T	type T	00018:0010
+00019:0005	a	variable a	00018:0020
+00019:0005	a	variable a	00018:0020
+00019:0005	a	variable a	00018:0020
+00019:0005	a	variable a	00018:0020
+00019:0009	b	variable b	00018:0023
+00019:0009	b	variable b	00018:0023
+00019:0009	b	variable b	00018:0023
+00019:0009	b	variable b	00018:0023
+00020:0010	a	variable a	00018:0020
+00020:0010	a	variable a	00018:0020
+00020:0010	a	variable a	00018:0020
+00020:0010	a	variable a	00018:0020
+00022:0009	b	variable b	00018:0023
+00022:0009	b	variable b	00018:0023
+00022:0009	b	variable b	00018:0023
+00022:0009	b	variable b	00018:0023
+00025:0015	any	type any	-
+00025:0015	any	type any	-
+00025:0015	any	type any	-
+00025:0024	T	type T	00025:0010
+00025:0024	T	type T	00025:0010
+00025:0024	T	type T	00025:0010
+00025:0034	T	type T	00025:0010
+00025:0034	T	type T	00025:0010
+00025:0034	T	type T	00025:0010
+00025:0037	U	type U	00025:0013
+00025:0037	U	type U	00025:0013
+00025:0037	U	type U	00025:0013
+00025:0042	U	type U	00025:0013
+00025:0042	U	type U	00025:0013
+00025:0042	U	type U	00025:0013
+00026:0019	U	type U	00025:0013
+00026:0019	U	type U	00025:0013
+00026:0019	U	type U	00025:0013
+00027:0020	s	variable s	00025:0020
+00027:0020	s	variable s	00025:0020
+00027:0020	s	variable s	00025:0020
+00028:0003	out	variable out	00026:0006
+00028:0003	out	variable out	00026:0006
+00028:0003	out	variable out	00026:0006
+00028:0009	append	builtin append	-
+00028:0009	append	builtin append	-
+00028:0009	append	builtin append	-
+00028:0016	out	variable out	00026:0006
+00028:0016	out	variable out	00026:0006
+00028:0016	out	variable out	00026:0006
+00028:0021	f	variable f	00025:0027
+00028:0021	f	variable f	00025:0027
+00028:0021	f	variable f	00025:0027
+00028:0023	v	variable v	00027:0009
+00028:0023	v	variable v	00027:0009
+00028:0023	v	variable v	00027:0009
+00030:0009	out	variable out	00026:0006
+00030:0009	out	variable out	00026:0006
+00030:0009	out	variable out	00026:0006
+00033:0018	E	type E	00033:0021
+00033:0023	any	type any	-
+00033:0030	S	type S	00033:0013
+00033:0043	E	type E	00033:0021
+00033:0046	bool	type bool	-
+00033:0052	S	type S	00033:0013
+00034:0010	S	type S	00033:0013
+00035:0020	s	variable s	00033:0028
+00036:0006	keep	variable keep	00033:0033
+00036:0011	v	variable v	00035:0009
+00037:0004	out	variable out	00034:0006
+00037:0010	out	variable out	00034:0006
+00037:0015	len	builtin len	-
+00037:0019	out	variable out	00034:0006
+00040:0009	out	variable out	00034:0006
+00043:0017	E	type E	00043:0020
+00043:0017	E	type E	00043:0020
+00043:0022	comparable	type comparable	-
+00043:0022	comparable	type comparable	-
+00043:0036	S	type S	00043:0012
+00043:0036	S	type S	00043:0012
+00043:0041	E	type E	00043:0020
+00043:0041	E	type E	00043:0020
+00043:0044	int	type int	-
+00043:0044	int	type int	-
+00044:0020	s	variable s	00043:0034
+00044:0020	s	variable s	00043:0034
+00045:0006	v	variable v	00044:0009
+00045:0006	v	variable v	00044:0009
+00045:0011	x	variable x	00043:0039
+00045:0011	x	variable x	00043:0039
+00046:0011	i	variable i	00044:0006
+00046:0011	i	variable i	00044:0006
+00052:0018	K	type K	00052:0023
+00052:0020	V	type V	00052:0037
+00052:0025	comparable	type comparable	-
+00052:0039	any	type any	-
+00052:0046	M	type M	00052:0011
+00052:0058	K	type K	00052:0023
+00053:0020	K	type K	00052:0023
+00054:0017	m	variable m	00052:0044
+00055:0003	keys	variable keys	00053:0006
+00055:0010	append	builtin append	-
+00055:0017	keys	variable keys	00053:0006
+00055:0023	k	variable k	00054:0006
+00057:0009	keys	variable keys	00053:0006
+00060:0013	Stringer	type Stringer	00012:0006
+00060:0025	T	type T	00060:0011
+00060:0028	string	type string	-
+00060:0044	v	variable v	00060:0023
+00060:0046	String	function String	00016:0015
+00062:0013	comparable	type comparable	-
+00062:0027	any	type any	-
+00062:0034	K	type K	00062:0011
+00062:0039	V	type V	00062:0025
+00062:0043	K	type K	00062:0011
+00062:0046	V	type V	00062:0025
+00062:0058	k	variable k	00062:0032
+00062:0061	v	variable v	00062:0037
+00064:0012	Number	type Number	00006:0006
+00064:0012	Number	type Number	00006:0006
+00064:0026	T	type T	00064:0010
+00064:0026	T	type T	00064:0010
+00064:0029	T	type T	00064:0010
+00064:0029	T	type T	00064:0010
+00065:0012	T	type T	00064:0010
+00065:0012	T	type T	00064:0010
+00066:0020	xs	variable xs	00064:0020
+00066:0020	xs	variable xs	00064:0020
+00067:0003	total	variable total	00065:0006
+00067:0003	total	variable total	00065:0006
+00067:0012	x	variable x	00066:0009
+00067:0012	x	variable x	00066:0009
+00069:0009	total	variable total	00065:0006
+00069:0009	total	variable total	00065:0006
+00072:0013	any	type any	-
+00072:0013	any	type any	-
+00072:0020	T	type T	00072:0011
+00072:0020	T	type T	00072:0011
+00073:0008	T	type T	00072:0011
+00073:0008	T	type T	00072:0011
+00074:0009	z	variable z	00073:0006
+00074:0009	z	variable z	00073:0006
+00077:0023	Number	type Number	00006:0006
+00077:0023	Number	type Number	00006:0006
+00077:0033	From	type From	00077:0018
+00077:0033	From	type From	00077:0018
+00077:0039	To	type To	00077:0014
+00077:0039	To	type To	00077:0014
+00077:0051	To	type To	00077:0014
+00077:0051	To	type To	00077:0014
+00077:0054	v	variable v	00077:0031
+00077:0054	v	variable v	00077:0031
+00079:0014	any	type any	-
+00079:0021	T	type T	00079:0012
+00079:0035	T	type T	00079:0012
+00079:0038	T	type T	00079:0012
+00079:0041	T	type T	00079:0012
+00080:0020	fs	variable fs	00079:0024
+00081:0003	v	variable v	00079:0019
+00081:0007	f	variable f	00080:0009
+00081:0009	v	variable v	00079:0019
+00083:0009	v	variable v	00079:0019
+00086:0014	Number	type Number	00006:0006
+00086:0024	int	type int	-
+00086:0031	T	type T	00086:0012
+00086:0034	T	type T	00086:0012
+00087:0005	n	variable n	00086:0022
+00088:0010	v	variable v	00086:0029
+00090:0009	Again	function Again	00086:0006
+00090:0015	n	variable n	00086:0022
+00090:0020	v	variable v	00086:0029
+00090:0022	v	variable v	00086:0029
+00093:0014	string	type string	-
+00096:0006	Max	function Max	00018:0006
+00097:0006	Max	function Max	00018:0006
+00098:0006	Max	function Max	00018:0006
+00098:0010	Celsius	type Celsius	00010:0006
+00099:0006	Max	function Max	00018:0006
+00099:0010	int64	type int64	-
+00100:0006	Max	function Max	00018:0006
+00100:0010	float64	type float64	-
+00101:0006	Map	function Map	00025:0006
+00101:0012	int	type int	-
+00101:0030	int	type int	-
+00101:0035	string	type string	-
+00102:0006	Map	function Map	00025:0006
+00102:0010	int	type int	-
+00102:0015	bool	type bool	-
+00102:0023	int	type int	-
+00102:0038	int	type int	-
+00102:0043	bool	type bool	-
+00102:0057	i	variable i	00102:0036
+00103:0006	Filter	function Filter	00033:0006
+00103:0013	Names	type Names	00093:0006
+00103:0032	string	type string	-
+00103:0040	bool	type bool	-
+00103:0054	s	variable s	00103:0030
+00104:0006	Index	function Index	00043:0006
+00104:0014	string	type string	-
+00105:0006	Index	function Index	00043:0006
+00105:0012	Names	type Names	00093:0006
+00106:0006	Keys	function Keys	00052:0006
+00106:0015	string	type string	-
+00106:0022	int	type int	-
+00107:0006	Show	function Show	00060:0006
+00107:0011	Name	type Name	00014:0006
+00108:0010	Pair	function Pair	00062:0006
+00109:0009	k	variable k	00108:0002
+00109:0012	v	variable v	00108:0005
+00110:0006	Sum	function Sum	00064:0006
+00111:0006	Sum	function Sum	00064:0006
+00111:0010	float64	type float64	-
+00112:0006	Zero	function Zero	00072:0006
+00112:0011	int	type int	-
+00113:0006	Zero	function Zero	00072:0006
+00113:0011	Names	type Names	00093:0006
+00114:0006	Convert	function Convert	00077:0006
+00114:0014	float64	type float64	-
+00115:0006	Convert	function Convert	00077:0006
+00115:0014	int	type int	-
+00115:0019	Celsius	type Celsius	00010:0006
+00116:0006	Apply	function Apply	00079:0006
+00116:0022	int	type int	-
+00116:0027	int	type int	-
+00116:0040	i	variable i	00116:0020
+00116:0052	int	type int	-
+00116:0057	int	type int	-
+00116:0070	i	variable i	00116:0050
+00117:0006	Again	function Again	00086:0006
+00118:0007	Max	function Max	00018:0006
+00118:0011	int	type int	-
+00119:0007	Max	function Max	00018:0006
+00119:0011	int	type int	-
+00120:0009	f	variable f	00118:0002
+00120:0018	g	variable g	00119:0002
+00121:0007	Map	function Map	00025:0006
+00121:0011	string	type string	-
+00121:0019	int	type int	-
+00122:0006	h	variable h	00121:0002
+selections
+00060:0044	v.String	method	String	p.Name	0	[]	false	p.Name
+routes
+slicelits
+00101:0010	[]int{…}	[2]int
+00102:0021	[]int{…}	[1]int
+00103:0013	Names{…}	[1]string
+00104:0012	[]string{…}	[1]string
+00105:0012	Names{…}	[1]string
+implicits
+captures
+00101:0023	
+00102:0031	
+00103:0025	
+00116:0015	
+00116:0045	
+instances
+00090:0009	Again	func(n int, v int) int	int
+00096:0006	Max	func(a int, b int) int	int
+00097:0006	Max	func(a float64, b float64) float64	float64
+00098:0006	Max	func(a p.Celsius, b p.Celsius) p.Celsius	p.Celsius
+00099:0006	Max	func(a int64, b int64) int64	int64
+00100:0006	Max	func(a float64, b float64) float64	float64
+00101:0006	Map	func(s []int, f func(int) string) []string	int, string
+00102:0006	Map	func(s []int, f func(int) bool) []bool	int, bool
+00103:0006	Filter	func(s p.Names, keep func(string) bool) p.Names	p.Names, string
+00104:0006	Index	func(s []string, x string) int	[]string, string
+00105:0006	Index	func(s p.Names, x string) int	p.Names, string
+00106:0006	Keys	func(m map[string]int) [dynamic]string	map[string]int, string, int
+00107:0006	Show	func(v p.Name) string	p.Name
+00108:0010	Pair	func(k string, v int) (string, int)	string, int
+00110:0006	Sum	func(xs ...int) int	int
+00111:0006	Sum	func(xs ...float64) float64	float64
+00112:0006	Zero	func() int	int
+00113:0006	Zero	func() p.Names	p.Names
+00114:0006	Convert	func(v int) float64	float64, int
+00115:0006	Convert	func(v p.Celsius) int	int, p.Celsius
+00116:0006	Apply	func(v int, fs ...func(int) int) int	int
+00117:0006	Again	func(n int, v int) int	int
+00118:0007	Max	func(a int, b int) int	int
+00119:0007	Max	func(a int, b int) int	int
+00121:0007	Map	func(s []string, f func(string) int) []int	string, int
+generics
+Again	func	T
+Again	instance	int	func(n int, v int) int
+Apply	func	T
+Apply	instance	int	func(v int, fs ...func(int) int) int
+Convert	func	To, From
+Convert	instance	float64, int	func(v int) float64
+Convert	instance	int, p.Celsius	func(v p.Celsius) int
+Filter	func	S, E
+Filter	instance	p.Names, string	func(s p.Names, keep func(string) bool) p.Names
+Index	func	S, E
+Index	instance	[]string, string	func(s []string, x string) int
+Index	instance	p.Names, string	func(s p.Names, x string) int
+Keys	func	M, K, V
+Keys	instance	map[string]int, string, int	func(m map[string]int) [dynamic]string
+Map	func	T, U
+Map	instance	int, string	func(s []int, f func(int) string) []string
+Map	instance	int, bool	func(s []int, f func(int) bool) []bool
+Map	instance	string, int	func(s []string, f func(string) int) []int
+Max	func	T
+Max	instance	int	func(a int, b int) int
+Max	instance	float64	func(a float64, b float64) float64
+Max	instance	p.Celsius	func(a p.Celsius, b p.Celsius) p.Celsius
+Max	instance	int64	func(a int64, b int64) int64
+Pair	func	K, V
+Pair	instance	string, int	func(k string, v int) (string, int)
+Show	func	T
+Show	instance	p.Name	func(v p.Name) string
+Sum	func	T
+Sum	instance	int	func(xs ...int) int
+Sum	instance	float64	func(xs ...float64) float64
+Zero	func	T
+Zero	instance	int	func() int
+Zero	instance	p.Names	func() p.Names
+initorder
+---
+exit 0

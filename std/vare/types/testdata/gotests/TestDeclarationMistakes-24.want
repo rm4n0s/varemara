@@ -24,6 +24,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestDeclarationMistakes-24.vare:4:26: A is listed twice after cant

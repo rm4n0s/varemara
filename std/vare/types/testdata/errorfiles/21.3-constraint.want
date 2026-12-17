@@ -1,0 +1,145 @@
+package main 6 names
+both	function both	generic function both
+dog	type dog	main.dog = struct{}
+main	function main	func()
+namer	type namer	main.namer = interface{Name() string}
+show	function show	generic function show
+stone	type stone	main.stone = struct{}
+recorded: 13 defs, 37 uses, 64 types, 7 scopes, 0 initializers
+types
+00004:0012	interface{Name() string}	type	interface{Name() string}
+00004:0027	func() string	type	func() string
+00004:0030	string	type	string
+00006:0010	struct{}	type	struct{}
+00008:0009	*dog	type	*main.dog
+00008:0010	dog	type	main.dog
+00008:0022	string	type	string
+00008:0038	"dog"	const "dog"	string
+00010:0012	struct{}	type	struct{}
+00012:0013	any	type	any
+00012:0013	any	type	any
+00012:0013	any	type	any
+00012:0020	interface{*T; namer}	type	interface{main.namer; *main.dog}
+00012:0020	interface{*T; namer}	type	interface{main.namer; *main.dog}
+00012:0020	interface{*T; namer}	type	interface{main.namer; *main.stone}
+00013:0002	*T	type	*main.dog
+00013:0002	*T	type	*main.dog
+00013:0002	*T	type	*main.dog
+00013:0002	*T	type	*main.stone
+00013:0002	*T	type	*main.stone
+00013:0003	T	type	main.dog
+00013:0003	T	type	main.dog
+00013:0003	T	type	main.dog
+00013:0003	T	type	main.stone
+00013:0003	T	type	main.stone
+00014:0002	namer	type	main.namer
+00014:0002	namer	type	main.namer
+00014:0002	namer	type	main.namer
+00015:0006	T	type	main.dog
+00015:0006	T	type	main.dog
+00015:0006	T	type	main.stone
+00015:0009	string	type	string
+00015:0009	string	type	string
+00015:0009	string	type	string
+00016:0009	P	type	*main.dog
+00016:0009	P(&v)	value	*main.dog
+00016:0009	P(&v).Name	value	func() string
+00016:0009	P(&v).Name()	value	string
+00016:0011	&v	value	*main.dog
+00016:0012	v	var	main.dog
+00028:0002	println	builtin	invalid type
+00028:0002	println(show(dog{…}))	void	()
+00028:0010	show	value	func(v main.dog) string
+00028:0010	show(dog{…})	value	string
+00028:0015	dog	type	main.dog
+00028:0015	dog{…}	value	main.dog
+00029:0002	println	builtin	invalid type
+00029:0002	println(show(stone{…}))	void	()
+00029:0010	show	value	generic function show
+00029:0015	stone	type	main.stone
+00029:0015	stone{…}	value	main.stone
+00030:0002	println	builtin	invalid type
+00030:0002	println(both(1) == nil)	void	()
+00030:0010	both	value	generic function both
+00030:0015	1	const 1	untyped int
+00030:0021	nil	nil	untyped nil
+00031:0002	println	builtin	invalid type
+00031:0002	println(show[dog, *stone](dog{…}))	void	()
+00031:0010	show	value	generic function show
+00031:0015	dog	type	main.dog
+00031:0020	*stone	type	*main.stone
+00031:0021	stone	type	main.stone
+00031:0028	dog	type	main.dog
+00031:0028	dog{…}	value	main.dog
+defs
+00002:0009	main	-
+00004:0006	namer	type namer	main.namer
+00004:0023	Name	function Name	func() string
+00006:0006	dog	type dog	main.dog
+00008:0007	d	variable d	*main.dog
+00008:0015	Name	function Name	func() string
+00010:0006	stone	type stone	main.stone
+00012:0006	show	function show	generic function show
+00015:0004	v	variable v	main.dog
+00015:0004	v	variable v	main.dog
+00015:0004	v	variable v	main.stone
+00020:0006	both	function both	generic function both
+00027:0006	main	function main	func()
+uses
+00004:0030	string	type string	-
+00008:0010	dog	type dog	00006:0006
+00008:0022	string	type string	-
+00012:0013	any	type any	-
+00012:0013	any	type any	-
+00012:0013	any	type any	-
+00013:0003	T	type T	00012:0011
+00013:0003	T	type T	00012:0011
+00013:0003	T	type T	00012:0011
+00013:0003	T	type T	00012:0011
+00013:0003	T	type T	00012:0011
+00014:0002	namer	type namer	00004:0006
+00014:0002	namer	type namer	00004:0006
+00014:0002	namer	type namer	00004:0006
+00015:0006	T	type T	00012:0011
+00015:0006	T	type T	00012:0011
+00015:0006	T	type T	00012:0011
+00015:0009	string	type string	-
+00015:0009	string	type string	-
+00015:0009	string	type string	-
+00016:0009	P	type P	00012:0018
+00016:0012	v	variable v	00015:0004
+00016:0015	Name	function Name	00008:0015
+00028:0002	println	builtin println	-
+00028:0010	show	function show	00012:0006
+00028:0015	dog	type dog	00006:0006
+00029:0002	println	builtin println	-
+00029:0010	show	function show	00012:0006
+00029:0015	stone	type stone	00010:0006
+00030:0002	println	builtin println	-
+00030:0010	both	function both	00020:0006
+00030:0021	nil	nil	-
+00031:0002	println	builtin println	-
+00031:0010	show	function show	00012:0006
+00031:0015	dog	type dog	00006:0006
+00031:0021	stone	type stone	00010:0006
+00031:0028	dog	type dog	00006:0006
+selections
+00016:0009	P(&v).Name	method	Name	*main.dog	0	[]	true	*main.dog
+routes
+slicelits
+implicits
+captures
+instances
+00028:0010	show	func(v main.dog) string	main.dog, *main.dog
+generics
+both	func	T, P
+show	func	T, P
+show	instance	main.dog, *main.dog	func(v main.dog) string
+show	instance	main.stone, *main.stone	func(v main.stone) string
+show	instance	main.dog, *main.stone	func(v main.dog) string
+initorder
+---
+../../../testdata/errors/21.3-constraint.vare:29:10: *stone does not satisfy interface{*stone; namer} (missing method Name): the type argument for P of show, worked out from the call
+../../../testdata/errors/21.3-constraint.vare:30:16: in call to both, cannot infer P (write the type arguments: both[...](...))
+../../../testdata/errors/21.3-constraint.vare:31:20: *stone does not satisfy interface{*dog; namer} (missing method Name)
+exit 1

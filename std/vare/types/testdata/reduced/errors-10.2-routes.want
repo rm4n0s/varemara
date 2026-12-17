@@ -103,6 +103,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-10.2-routes.vare:20:8: g.enter undefined (type *Guard has no field or method enter)

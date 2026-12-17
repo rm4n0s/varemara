@@ -495,6 +495,8 @@ implicits
 00108:0002	v	main.Shape
 00110:0002	v	any
 captures
+instances
+generics
 initorder
 ---
 ../../../testdata/errors/4.3-assertions.vare:25:6: invalid operation: n (variable of type int) is not an interface

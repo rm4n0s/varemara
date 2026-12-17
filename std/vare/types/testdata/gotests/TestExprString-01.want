@@ -14,6 +14,8 @@ slicelits
 implicits
 captures
 00004:0011	
+instances
+generics
 initorder
 00004:0009	f((func() literal))	x
 ---

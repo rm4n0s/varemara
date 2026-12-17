@@ -1,0 +1,12 @@
+package p
+
+type A struct{ x, a int }
+type B struct{ x, b int }
+type I interface{ M() }
+type Ptr *A
+type Box[T any] struct{ v T }
+type Wrap[T any] struct{ w T }
+
+type T struct{ A }
+
+var _ = T{y: 1}

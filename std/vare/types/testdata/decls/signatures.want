@@ -104,6 +104,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/signatures.vare:4:15: x redeclared in the parameters of this function

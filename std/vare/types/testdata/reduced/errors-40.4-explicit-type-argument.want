@@ -55,6 +55,8 @@ slicelits
 00013:0021	[]string{…}	[1]string
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-40.4-explicit-type-argument.vare:11:10: undefined: same

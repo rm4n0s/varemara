@@ -1,0 +1,104 @@
+package a 16 names
+Arr	function Arr	generic function Arr
+Celsius	type Celsius	a.Celsius = float64
+Index	function Index	generic function Index
+Keys	function Keys	generic function Keys
+Make	function Make	generic function Make
+Map	function Map	generic function Map
+Names	type Names	a.Names = []string
+Ptr	function Ptr	generic function Ptr
+Rest	function Rest	generic function Rest
+Scores	type Scores	a.Scores = map[string]int
+Two	function Two	generic function Two
+length	function length	func(s string) int
+n	variable n	int
+names	variable names	a.Names
+scores	variable scores	a.Scores
+use	function use	func()
+recorded: 20 defs, 16 uses, 26 types, 4 scopes, 0 initializers
+types
+00003:0012	[]string	type	[]string
+00003:0014	string	type	string
+00004:0014	float64	type	float64
+00005:0013	map[string]int	type	map[string]int
+00005:0017	string	type	string
+00005:0024	int	type	int
+00009:0015	[]E	type	[]float64
+00009:0017	E	type	float64
+00009:0022	comparable	type	comparable
+00009:0036	S	type	[]float64
+00009:0041	E	type	float64
+00009:0044	int	type	int
+00009:0062	0	const 0	int
+00015:0015	string	type	string
+00015:0023	int	type	int
+00015:0062	0	const 0	int
+00017:0011	Names	type	a.Names
+00018:0012	Scores	type	a.Scores
+00019:0007	int	type	int
+00022:0002	Index	value	func(s []float64, x float64) int
+00022:0002	Index([]float64{…}, 2)	value	int
+00022:0008	[]float64	type	[]float64
+00022:0008	[]float64{…}	value	[]float64
+00022:0010	float64	type	float64
+00022:0018	1	const 1	float64
+00022:0022	2	const 2	float64
+defs
+00001:0009	a	-
+00003:0006	Names	type Names	a.Names
+00004:0006	Celsius	type Celsius	a.Celsius
+00005:0006	Scores	type Scores	a.Scores
+00007:0006	Two	function Two	generic function Two
+00008:0006	Map	function Map	generic function Map
+00009:0006	Index	function Index	generic function Index
+00009:0034	s	variable s	[]float64
+00009:0039	x	variable x	float64
+00010:0006	Keys	function Keys	generic function Keys
+00011:0006	Rest	function Rest	generic function Rest
+00012:0006	Ptr	function Ptr	generic function Ptr
+00013:0006	Arr	function Arr	generic function Arr
+00014:0006	Make	function Make	generic function Make
+00015:0006	length	function length	func(s string) int
+00015:0013	s	variable s	string
+00017:0005	names	variable names	a.Names
+00018:0005	scores	variable scores	a.Scores
+00019:0005	n	variable n	int
+00021:0006	use	function use	func()
+uses
+00003:0014	string	type string	-
+00004:0014	float64	type float64	-
+00005:0017	string	type string	-
+00005:0024	int	type int	-
+00009:0017	E	type E	00009:0020
+00009:0022	comparable	type comparable	-
+00009:0036	S	type S	00009:0012
+00009:0041	E	type E	00009:0020
+00009:0044	int	type int	-
+00015:0015	string	type string	-
+00015:0023	int	type int	-
+00017:0011	Names	type Names	00003:0006
+00018:0012	Scores	type Scores	00005:0006
+00019:0007	int	type int	-
+00022:0002	Index	function Index	00009:0006
+00022:0010	float64	type float64	-
+selections
+routes
+slicelits
+00022:0008	[]float64{…}	[1]float64
+implicits
+captures
+instances
+00022:0002	Index	func(s []float64, x float64) int	[]float64, float64
+generics
+Arr	func	T
+Index	func	S, E
+Index	instance	[]float64, float64	func(s []float64, x float64) int
+Keys	func	M, K, V
+Make	func	To, From
+Map	func	T, U
+Ptr	func	T
+Rest	func	T
+Two	func	T
+initorder
+---
+exit 0

@@ -69,6 +69,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/decls/names.vare:6:9: undefined: missingType

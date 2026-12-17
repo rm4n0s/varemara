@@ -54,6 +54,8 @@ slicelits
 00015:0035	[]route{…}	[1]route
 implicits
 captures
+instances
+generics
 initorder
 ---
 exit 0

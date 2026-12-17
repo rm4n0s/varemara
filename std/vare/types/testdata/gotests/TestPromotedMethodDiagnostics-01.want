@@ -77,6 +77,8 @@ routes
 slicelits
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/gotests/TestPromotedMethodDiagnostics-01.vare:25:26: invalid operation: cannot call non-function t.M (variable of type int)

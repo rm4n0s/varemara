@@ -283,6 +283,8 @@ slicelits
 00052:0010	[]tag{…}	[1]tag
 implicits
 captures
+instances
+generics
 initorder
 ---
 testdata/reduced/errors-7.8-interface-tags.vare:32:14: undefined: ReadCloser
