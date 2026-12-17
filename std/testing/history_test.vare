@@ -324,9 +324,15 @@ func leakedOnly(t *T) {
 // settle runs f as a test with a history of 4 over a heap that refuses, gives
 // its report to at, and returns whether the test failed and whether f ran.
 func settle(heap *refuser, f func(t *T), at func(got string)) (bool, bool) {
+	return settleSited(heap, false, f, at)
+}
+
+// settleSited is settle for a test that has the positions in its report
+// (the field sited) when sited is set.
+func settleSited(heap *refuser, sited bool, f func(t *T), at func(got string)) (bool, bool) {
 	watched = heap
 	ticks = 0
-	inner := T{name: "TestSettle", history: 4, heap: heap}
+	inner := T{name: "TestSettle", history: 4, heap: heap, sited: sited}
 	inner.out.init()
 	inner.guarded(f)
 	look(&inner, at)
@@ -525,6 +531,33 @@ func TestGuardedLeakRoute(t *T) {
 	base := mem.NewTracking(mem.Heap(), false)
 	heap := newRefuser(base, route, false, false)
 	failed, _ := settle(&heap, leakedOnly, func(got string) {
+		if got != noRoute {
+			t.Errorf("request %d refused: the report is\n%s\nwant\n%s", route, got, noRoute)
+		}
+	})
+	if !failed || heap.refused != 1 {
+		t.Errorf("request %d: failed %t, %d refused", route, failed, heap.refused)
+	}
+	dropKept()
+	base.Destroy()
+}
+
+// TestGuardedLeakRouteSited is TestGuardedLeakRoute for a test that has the
+// positions in its report (SPEC §27.2): a leak whose route could not be kept
+// says "unavailable" in place of the route and has no position behind it,
+// which would be the one of a route that is not there. The line is the same
+// in a program that has the positions and in one that has none.
+func TestGuardedLeakRouteSited(t *T) {
+	probeBase := mem.NewTracking(mem.Heap(), false)
+	probe := newRefuser(probeBase, -1, false, false)
+	settleSited(&probe, true, leakedOnly, none)
+	route := started + 1
+	dropKept()
+	probeBase.Destroy()
+	noRoute := "--- FAIL: TestSettle (0.00s)\n    leak: 8 bytes, unavailable\n"
+	base := mem.NewTracking(mem.Heap(), false)
+	heap := newRefuser(base, route, false, false)
+	failed, _ := settleSited(&heap, true, leakedOnly, func(got string) {
 		if got != noRoute {
 			t.Errorf("request %d refused: the report is\n%s\nwant\n%s", route, got, noRoute)
 		}
