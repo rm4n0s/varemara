@@ -28,6 +28,7 @@ type unit struct {
 	notes     *amd64.Notes
 	lineEnds  []int
 	frameEnds []int
+	varEnds   []int
 }
 
 // write generates the code of the unit.
@@ -51,6 +52,7 @@ func (u *unit) write(g *amd64.Gen, debug bool) error {
 		if debug {
 			u.lineEnds = append(u.lineEnds, len(g.Notes.Lines))
 			u.frameEnds = append(u.frameEnds, len(g.Notes.Frame))
+			u.varEnds = append(u.varEnds, len(g.Notes.Vars))
 		}
 	}
 	u.buf = g.Buf

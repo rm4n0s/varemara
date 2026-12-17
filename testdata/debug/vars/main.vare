@@ -1,0 +1,79 @@
+// A function that stops with a variable of each kind: numbers, a truth
+// value, a string, a slice, a dynamic array, a map, an interface, an error,
+// structs, a pointer, an array, a named type and a function value, for the
+// names and the types that a debugger reads (SPEC §25.5).
+package main
+
+type Point struct {
+	x, y int
+}
+
+type Shape interface {
+	Area() int
+}
+
+type Rect struct {
+	w, h int
+}
+
+func (r Rect) Area() int { return r.w * r.h }
+
+type Celsius float64
+
+type Named struct {
+	name  string
+	where Point
+	tags  []string
+}
+
+// check can't do one thing.
+func check(n int) int cant TooBig {
+	if n > 100 {
+		fail TooBig("the number is too big", n: n)
+	}
+	return n
+}
+
+func work(n int, label string, p Point, q *Point) int {
+	small := int8(-5)
+	big := uint64(1) << 40
+	ok := n > 1
+	ratio := 2.5
+	text := "hello"
+	list := []int{1, 2, 3}
+	dyn := make([dynamic]int)
+	dyn = append(dyn, 10, 20)
+	ages := make(map[string]int)
+	ages["ann"] = 31
+	ages["bob"] = 42
+	var shape Shape = Rect{3, 4}
+	var failed error
+	_, failed = check(200)
+	names := [3]string{"a", "b", "c"}
+	temp := Celsius(21.5)
+	named := Named{"n", Point{1, 2}, []string{"x", "y"}}
+	add := func(a int) int { return a + n }
+	var none []int
+	var noneMap map[string]int
+	var noShape Shape
+	z := complex(1, 2)
+	total := 0
+	{
+		inner := n * 2
+		total += inner
+	}
+	for i := 0; i < 2; i++ {
+		step := i + 1
+		total += step
+	}
+	total += add(1) + len(text) + len(list) + len(dyn) + len(ages) + len(names) + len(named.tags)
+	_, _, _, _, _, _, _, _, _ = small, big, ok, ratio, shape, failed, temp, none, noneMap
+	_, _, _ = noShape, z, label
+	_, _ = p, q
+	return total + shape.Area() + int(small)
+}
+
+func main() {
+	q := &Point{7, 8}
+	println(work(3, "go", Point{1, 2}, q))
+}

@@ -34,6 +34,9 @@ type Func struct {
 	// Frame says how the frame of the caller is found from an address of the
 	// function, by offset; the first entry is at Low.
 	Frame []FrameChange
+	// Vars are its parameters and the variables that the source declared in
+	// it, in the order of the source.
+	Vars []Var
 }
 
 // A Line is the place in the source of the instruction at an offset, and of
@@ -46,6 +49,11 @@ type Line struct {
 	// and its first statement starts: where a debugger stops when it is asked
 	// to stop in the function.
 	BodyStart bool
+	// Cold marks the code of a check that fails, which stands behind the
+	// function: no statement starts there, so a debugger does not put a
+	// breakpoint on its line there (the row is not a statement, DWARF's
+	// is_stmt), but names the line in a backtrace.
+	Cold bool
 }
 
 // A FrameRule says where the frame of the caller is while a function runs, for

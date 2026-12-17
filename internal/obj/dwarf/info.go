@@ -1,5 +1,7 @@
 package dwarf
 
+import "slices"
+
 // writeInfo returns the section .debug_info: one unit for the program, and in
 // it an entry for each function.
 func writeInfo(p *Program, funcs []Func, files *fileTable) Section {
@@ -31,11 +33,33 @@ func writeInfo(p *Program, funcs []Func, files *fileTable) Section {
 	b = appendU64(b, low)
 	b = appendULEB(b, high-low)
 
+	// The types come first. The length of an entry does not depend on where
+	// the others are, so one pass finds the places and the second writes them.
+	types := collectTypes(funcs)
+	offs := map[*Type]uint32{}
+	head := b
+	for pass := range 2 {
+		scratch := slices.Clone(head)
+		for _, t := range types {
+			offs[t] = uint32(len(scratch))
+			scratch = appendType(scratch, t, offs)
+		}
+		if pass == 1 {
+			b = scratch
+		}
+	}
+
 	for _, f := range funcs {
-		if f.File < 0 {
+		switch {
+		case f.File < 0:
 			b = appendULEB(b, abbrevAnon)
 			b = appendString(b, f.Name)
-		} else {
+		case len(f.Vars) > 0:
+			b = appendULEB(b, abbrevFuncVars)
+			b = appendString(b, f.Name)
+			b = appendULEB(b, uint64(files.index[f.File]))
+			b = appendULEB(b, uint64(f.Line))
+		default:
 			b = appendULEB(b, abbrevFunc)
 			b = appendString(b, f.Name)
 			b = appendULEB(b, uint64(files.index[f.File]))
@@ -44,6 +68,12 @@ func writeInfo(p *Program, funcs []Func, files *fileTable) Section {
 		s.Relocs = append(s.Relocs, Reloc{Offset: uint64(len(b)), Size: 8, Target: ToText})
 		b = appendU64(b, f.Low)
 		b = appendULEB(b, f.High-f.Low)
+		if len(f.Vars) > 0 && f.File >= 0 {
+			// The frame base: the address of the frame (SPEC §16.4).
+			b = append(b, 1, dwOpCallFrameCFA)
+			b = appendVars(b, &s, f.Vars, offs)
+			b = append(b, 0)
+		}
 	}
 	b = append(b, 0) // the end of the children of the unit
 

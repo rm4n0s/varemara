@@ -35,7 +35,8 @@ type linker struct {
 	debug   *Debug       // what a debugger is told, or nil for nothing
 	funcs   []dwarf.Func // for debug: the functions that have code, by address
 	files   map[string]int
-	sources []string // the files of funcs
+	sources []string                         // the files of funcs
+	dtypes  map[*lower.DebugType]*dwarf.Type // the types of the variables of funcs, each once
 }
 
 // bootPrefix is the start of the names of the sections that stand in front of

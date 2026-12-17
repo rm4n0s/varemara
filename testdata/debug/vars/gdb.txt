@@ -1,0 +1,48 @@
+break main.check
+break main.vare:63
+break main.vare:67
+break main.vare:73
+break main.Rect.Area
+break main.work.func1
+run
+info args
+backtrace
+continue
+info locals
+continue
+info locals
+print i
+print step
+continue
+print i
+continue
+info args
+info locals
+up
+print n
+print total
+print add
+down
+continue
+whatis dyn
+whatis ages
+whatis failed
+ptype shape
+ptype ages
+print list.data[1]
+print dyn.data[1]
+print named.where.y
+print *q
+print big >> 30
+print ratio * 2
+print failed
+print ages
+print named
+continue
+info args
+continue
+info args
+print r
+print r.w * r.h
+backtrace
+continue

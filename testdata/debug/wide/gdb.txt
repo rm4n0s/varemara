@@ -1,0 +1,15 @@
+break main.widen
+break main.vare:12
+run
+info args
+print v
+print v[1] + v[7]
+continue
+info locals
+print w
+print w[1]
+info address w
+info address v
+print total
+backtrace 2
+continue

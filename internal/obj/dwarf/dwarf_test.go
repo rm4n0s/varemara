@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -395,5 +396,261 @@ func TestSameBytes(t *testing.T) {
 func TestEmpty(t *testing.T) {
 	if got := Write(&Program{Name: "a"}); got != nil {
 		t.Errorf("a program without functions has sections: %v", got)
+	}
+}
+
+// varsSample is a program with one function that has parameters and
+// variables of several kinds of type, in blocks that hold each other.
+func varsSample() *Program {
+	word := &Type{Kind: TypeInt, Name: "int", Size: 8}
+	b8 := &Type{Kind: TypeUint, Name: "uint8", Size: 1}
+	str := &Type{Kind: TypeStruct, Name: "string", Size: 16, Members: []Member{
+		{"data", &Type{Kind: TypePointer, Size: 8, Elem: b8}, 0}, {"len", word, 8},
+	}}
+	node := &Type{Kind: TypeStruct, Name: "main.Node", Size: 16}
+	node.Members = []Member{{"next", &Type{Kind: TypePointer, Size: 8, Elem: node}, 0}, {"val", word, 8}}
+	celsius := &Type{Kind: TypeTypedef, Name: "main.Celsius", Size: 8, Elem: &Type{Kind: TypeFloat, Name: "float64", Size: 8}}
+	list := &Type{Kind: TypeArray, Size: 24, Elem: word, Len: 3}
+	return &Program{
+		Producer: "varemara test",
+		Name:     "m/main.vare",
+		Files:    []string{"m/main.vare"},
+		Funcs: []Func{{
+			Name: "main.work", File: 0, Line: 3, Low: 0x10, High: 0x90,
+			Lines: []Line{{Off: 0x10, File: 0, Line: 3}, {Off: 0x20, File: 0, Line: 4, BodyStart: true}},
+			Frame: []FrameChange{{0x10, RuleEntry}, {0x11, RulePushed}, {0x14, RuleFramed}},
+			Vars: []Var{
+				{Name: "n", Type: word, Param: true, Off: -8},
+				{Name: "s", Type: str, Param: true, Off: -16, Indirect: true},
+				{Name: "head", Type: node.Members[0].Type, Param: true, Off: 16},
+				{Name: "total", Type: celsius, Off: -24},
+				{Name: "x", Type: word, Off: -32, Low: 0x20, High: 0x80},
+				{Name: "y", Type: list, Off: -56, Low: 0x30, High: 0x80},
+				{Name: "z", Type: b8, Off: -57, Low: 0x40, High: 0x50},
+				{Name: "w", Type: word, Off: -64, Low: 0x40, High: 0x50},
+				{Name: "late", Type: word, Off: -72, Low: 0x60, High: 0x70},
+				{Name: "wide", Type: word, Off: -80, Wide: true, Low: 0x78, High: 0x90},
+			},
+		}},
+	}
+}
+
+// entryNames returns the tag and the name of an entry, for a test that looks
+// at the shape of the tree.
+func entryNames(e *dwarf.Entry) string {
+	name, _ := e.Val(dwarf.AttrName).(string)
+	return e.Tag.String() + " " + name
+}
+
+// TestVars reads the variables of a function: parameters first, then the
+// names that are visible everywhere, then the blocks, each inside the one
+// that holds it; the places are the expressions that the format has.
+func TestVars(t *testing.T) {
+	d := open(t, varsSample())
+	r := d.Reader()
+	var tree []string
+	var locs = map[string][]byte{}
+	depth := 0
+	for {
+		e, err := r.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e == nil {
+			break
+		}
+		if e.Tag == 0 {
+			depth--
+			continue
+		}
+		if e.Tag == dwarf.TagCompileUnit || (e.Tag == dwarf.TagSubprogram) || e.Tag == dwarf.TagFormalParameter || e.Tag == dwarf.TagVariable || e.Tag == dwarf.TagLexDwarfBlock {
+			line := strings.Repeat(" ", depth) + entryNames(e)
+			if e.Tag == dwarf.TagLexDwarfBlock {
+				line += fmt.Sprintf(" %#x-%#x", e.Val(dwarf.AttrLowpc).(uint64)-textBase, e.Val(dwarf.AttrLowpc).(uint64)-textBase+uint64(e.Val(dwarf.AttrHighpc).(int64)))
+			}
+			tree = append(tree, line)
+			if loc, ok := e.Val(dwarf.AttrLocation).([]byte); ok {
+				locs[e.Val(dwarf.AttrName).(string)] = loc
+			}
+		}
+		if e.Children {
+			depth++
+		}
+	}
+	// "late" stands in [0x60, 0x70), inside y: it is a child of the block of y.
+	want := []string{
+		"CompileUnit m/main.vare",
+		" Subprogram main.work",
+		"  FormalParameter n",
+		"  FormalParameter s",
+		"  FormalParameter head",
+		"  Variable total",
+		"  LexDwarfBlock  0x20-0x80",
+		"   Variable x",
+		"   LexDwarfBlock  0x30-0x80",
+		"    Variable y",
+		"    LexDwarfBlock  0x40-0x50",
+		"     Variable z",
+		"     Variable w",
+		"    LexDwarfBlock  0x60-0x70",
+		"     Variable late",
+		"    LexDwarfBlock  0x78-0x80",
+		"     Variable wide",
+	}
+	if !slices.Equal(tree, want) {
+		t.Errorf("the tree is\n%s\nwant\n%s", strings.Join(tree, "\n"), strings.Join(want, "\n"))
+	}
+	// The places: from the frame base (the address of the frame, rbp plus 16)
+	// unless the frame is wide, and with a dereference for an address.
+	for name, want := range map[string][]byte{
+		"n":     {dwOpFbreg, 0x68},       // -8-16 = -24
+		"s":     {dwOpFbreg, 0x60, 0x06}, // -16-16 = -32, then the dereference
+		"head":  {dwOpFbreg, 0x00},       // 16-16
+		"total": {dwOpFbreg, 0x58},       // -24-16 = -40
+		"wide":  {dwOpBreg6, 0xb0, 0x7f}, // -80 from rbp
+	} {
+		if got := locs[name]; !bytes.Equal(got, want) {
+			t.Errorf("%s is at % x, want % x", name, got, want)
+		}
+	}
+}
+
+// TestTypes reads the types of the variables back with the package of Go that
+// reads DWARF: the kinds, the names, the sizes and the members, a struct that
+// points to itself, a typedef and an array.
+func TestTypes(t *testing.T) {
+	d := open(t, varsSample())
+	r := d.Reader()
+	types := map[string]dwarf.Type{}
+	for {
+		e, err := r.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e == nil {
+			break
+		}
+		if e.Tag != dwarf.TagFormalParameter && e.Tag != dwarf.TagVariable {
+			continue
+		}
+		typ, err := d.Type(e.Val(dwarf.AttrType).(dwarf.Offset))
+		if err != nil {
+			t.Fatal(err)
+		}
+		types[e.Val(dwarf.AttrName).(string)] = typ
+	}
+	// The strings are the way that the package writes a type.
+	for name, want := range map[string]string{
+		"n":     "int",
+		"head":  "*struct main.Node",
+		"total": "main.Celsius",
+		"y":     "[3]int",
+		"z":     "uint8",
+	} {
+		got := types[name]
+		if got == nil {
+			t.Errorf("%s has no type", name)
+			continue
+		}
+		text := got.String()
+		if name == "s" {
+			st, ok := got.(*dwarf.StructType)
+			if !ok || st.StructName != "string" || st.ByteSize != 16 || len(st.Field) != 2 ||
+				st.Field[0].Name != "data" || st.Field[0].Type.String() != "*uint8" || st.Field[1].Name != "len" || st.Field[1].ByteOffset != 8 {
+				t.Errorf("s is %#v, want the struct string with data and len", got)
+			}
+			continue
+		}
+		if text != want {
+			t.Errorf("%s is %q, want %q", name, text, want)
+		}
+	}
+	node := types["head"].(*dwarf.PtrType).Type.(*dwarf.StructType)
+	if node.StructName != "main.Node" || node.ByteSize != 16 || len(node.Field) != 2 {
+		t.Fatalf("node = %+v", node)
+	}
+	if next := node.Field[0]; next.Name != "next" || next.ByteOffset != 0 || next.Type.(*dwarf.PtrType).Type != types["head"].(*dwarf.PtrType).Type {
+		t.Errorf("the first field of main.Node is %+v, which should point back to it", next)
+	}
+	if td, ok := types["total"].(*dwarf.TypedefType); !ok || td.Type.String() != "float64" || td.Size() != 8 {
+		t.Errorf("total = %#v", types["total"])
+	}
+	if a, ok := types["y"].(*dwarf.ArrayType); !ok || a.Count != 3 || a.Size() != 24 {
+		t.Errorf("y = %#v", types["y"])
+	}
+}
+
+// TestBlocks is the nesting of ranges on its own: equal ranges share a block,
+// and a range that crosses the one that holds it is cut.
+func TestBlocks(t *testing.T) {
+	v := func(name string, low, high uint64) Var { return Var{Name: name, Low: low, High: high} }
+	blocks := blocksOf([]Var{
+		v("c", 0x40, 0x50), v("a", 0x10, 0x90), v("none", 0, 0), v("b", 0x10, 0x90), v("cross", 0x40, 0xa0), v("d", 0x95, 0xa0),
+	})
+	var show func(bs []*block) string
+	show = func(bs []*block) string {
+		var s []string
+		for _, b := range bs {
+			names := ""
+			for _, v := range b.vars {
+				names += v.Name
+			}
+			s = append(s, fmt.Sprintf("%#x-%#x %s [%s]", b.low, b.high, names, show(b.inner)))
+		}
+		return strings.Join(s, ", ")
+	}
+	got := show(blocks)
+	want := "0x10-0x90 ab [0x40-0x90 cross [0x40-0x50 c []]], 0x95-0xa0 d []"
+	if got != want {
+		t.Errorf("blocks = %s, want %s", got, want)
+	}
+}
+
+// TestColdLines says that the rows of the code behind a function are not
+// statements: a debugger does not put a breakpoint of a line there, and the
+// next row that is one starts again.
+func TestColdLines(t *testing.T) {
+	p := &Program{
+		Name: "m/main.vare", Files: []string{"m/main.vare"},
+		Funcs: []Func{{
+			Name: "main.f", File: 0, Line: 1, Low: 0x10, High: 0x60,
+			Lines: []Line{
+				{Off: 0x10, File: 0, Line: 1},
+				{Off: 0x18, File: 0, Line: 2, BodyStart: true},
+				{Off: 0x40, File: 0, Line: 2, Cold: true},
+				{Off: 0x50, File: 0, Line: 9, Cold: true},
+			},
+			Frame: []FrameChange{{0x10, RuleEntry}},
+		}},
+	}
+	d := open(t, p)
+	unit, err := d.Reader().Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := d.LineReader(unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		addr uint64
+		line int
+		stmt bool
+	}
+	var got []row
+	for {
+		var e dwarf.LineEntry
+		if err := lines.Next(&e); err == io.EOF {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if !e.EndSequence {
+			got = append(got, row{e.Address - textBase, e.Line, e.IsStmt})
+		}
+	}
+	want := []row{{0x10, 1, true}, {0x18, 2, true}, {0x40, 2, false}, {0x50, 9, false}}
+	if !slices.Equal(got, want) {
+		t.Errorf("rows = %v, want %v", got, want)
 	}
 }

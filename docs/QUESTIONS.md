@@ -6683,3 +6683,107 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** The row marked `prologue_end` is the first statement that has a position other than that of the name of the function, so a stop is on the first line of the body, after the frame of the route is set up (`main.total` stops at `t := 0`, not at `func total(...) {`). A function with no statement of the source (a method wrapper for an interface, a function of the compiler) has the row where its prologue ends, on the line of its name. The wrapper of a method with a value receiver that an interface calls has the name of the method, so `break main.Rect.Area` has two locations, the wrapper and the method, as `testdata/debug/methods` shows.
 
 **If you choose otherwise.** Give the wrappers a name of their own (`main.Rect.Area-wrapper`, as Go writes `-fm` for a method value), which makes one location for each break.
+
+## 727. Where the lowering notes the variables, and why their types come last (2026-12-17, step 43.2)
+
+**The question.** The lowered form has no names of the source and its types are those of a machine: a slice has no element, a map is one pointer, `int` and `int64` are one type. A debugger needs the name, the type of the source and the place where a name is visible, and the task puts the places of the variables in `internal/native`. Where is the information kept, and may asking for it change the program?
+
+**What I chose.** The lowering keeps it, because only it has the checker's objects: `lower.Options.Debug` (set by `build` for a native build with debug information, and for no other) gives each `Local` that the source declared a `Local.Debug` (`VarDebug`: the name, the type as a `DebugType`, the part of the source where the name is visible, and whether it is a parameter). The native backend turns the notes into places and ranges of code (`amd64.VarNote`), and `internal/obj/dwarf` writes them; no backend reads `Debug` for anything else. The type of each variable is described when the lowering is done (`finishDebug`), and the structs that this asks for, for types that nothing else of the program uses (the element of a slice that is only ever sliced), are taken out of `Program.Types` again: a program with the option and one without it have the same dump (`TestDebugChangesNothing`, for all 20 programs of `testdata/lower`), and the code of a native program is the same bytes with and without the debug information.
+
+**If you choose otherwise.** Describe the types in the native backend from the checker's types (it then depends on `internal/types`, which the backends do not), or keep a table of types in the `Program` that both backends could use (the C backend would then write `-g` types itself).
+
+## 728. Where a name is visible (2026-12-17, step 43.2)
+
+**The question.** DWARF has the range of addresses of the block that a variable lives in, or a list of locations. The lowered form has no blocks: its statements are in lists and the code of two lists is not marked.
+
+**What I chose.** A variable is visible from the first statement of the source whose position is at or behind the end of its declaration (the checker's `ScopeStart`, which is what `go/types` calls `scopePos`) to the first statement whose position is behind the end of its block (the end of the scope, and for a name declared directly in the body of a function the end of the body, which `finishFunc` knows: the scope of a function ends where its signature does). A block is a `DW_TAG_lexical_block` with that range, and blocks that hold each other are nested (names with one range share a block, a range that crosses the one around it is cut to it). The first statement is found among the rows that the generator already noted for the lines, so the range is exact for code that follows the source and approximate in two places: the condition and the post statement of a `for` have no row of their own, so a name declared in the header is visible from the first statement of the body (a stop on the header line shows the names of the block around it), and the code that a `defer` writes at an exit has the position of the `defer` statement and is inside the range of whatever block holds it. A name whose scope has no statement of the source has no entry, and the code of the checks that stands behind a function is in no block (a stop at a panic shows the arguments and the names of the whole body but not the ones of inner blocks).
+
+**If you choose otherwise.** Have the lowering mark the first and the last statement of each scope (`lower.Scope` with pointers to statements) and the generator note their offsets: exact, but a field and a walk in every lowering of a block. Or `DW_AT_location` lists with the range of the first write to the last read, which is smaller and needs an analysis that the backend does not do.
+
+## 729. The place of a variable (2026-12-17, step 43.2)
+
+**The question.** A variable lives in the frame for the whole run of the function, but the frame base moves in the prologue and the epilogue, and a wide frame (aligned to 32 bytes) has no fixed distance from the address of the frame.
+
+**What I chose.** The subprogram has `DW_AT_frame_base` `DW_OP_call_frame_cfa`, and a variable is `DW_OP_fbreg (off - 16)` (the address of the frame is `rbp + 16`), plus `DW_OP_deref` for a parameter that is passed by its address. The table of frames of step 43.1 gives the address of the frame for every instruction, so a debugger that stops in a prologue or before a `ret` still finds a parameter. A wide function has `DW_OP_breg6 off` (from `rbp`, which is rounded and no longer the address of the frame minus 16), which is right from the instruction behind its prologue on; a stop inside the prologue of a wide function shows its parameters wrong. A variable that is not yet written holds what the frame had (a variable that may be read before it is written is made zero in the prologue, the others are not): a debugger shows it from the end of its declaration, which is where it is written. No location list, no register.
+
+**If you choose otherwise.** A location list for the wide functions (an expression for the prologue, one for the body) costs a section `.debug_loclists` and a relocation for it, in the object files too.
+
+## 730. The types of §21 as structs, and the names that a debugger can use (2026-12-17, step 43.2)
+
+**The question.** SPEC §21 gives a string, a slice, a dynamic array, an interface, a map and an error layouts that DWARF has no types for. Which names, which members, and what does a debugger make of the names?
+
+**What I chose.** Structs named as the source writes the type (`string`, `[]int`, `[dynamic]int`, `map[string]int`, `error`, `main.Shape` for an interface with a name, which is a typedef of a struct named by the interface type), with the members of §21 and the names that the library gives them: `data`, `len`, `cap`, `alloc`; `tab`, `data`; `code`, `env`; `re`, `im`. A map is a struct of one pointer, `m`, to a header (`map[K]V.header`) that has the fields of `runtime.Map` with `entries` typed as a pointer to `map[K]V.entry` (`seq`, `key`, `value`, at the offsets of `lower.MapEntry`), so that the printer needs no knowledge but the debug information; an error is a struct of one pointer, `rec`, to `runtime.ErrorRecord` (`Site`, `Alloc`, `NSteps`, `NMeta`), `Site` to `runtime.Site` and `Tag` to `runtime.Tag`. `runtime.Type` and `runtime.Itab` are described as far as the printers read them (the name of the type, the type of the interface value); they are prefixes of the real structs, which have more members. A name with a dot is not a name that gdb's expression parser reads (`print sizeof(main.Point)` is an error, `ptype struct main.Point` works), and the printers use `gdb.lookup_type("struct " + name)`. A type with a name that is not a struct is a typedef of its underlying type.
+
+**If you choose otherwise.** Names with no dots (`main_Point`, as the C backend writes them), which gdb parses, and no package in the name; or `DW_TAG_namespace` for each package, which gdb and lldb both show as `main::Point`.
+
+## 731. Values in interfaces (2026-12-17, step 43.2)
+
+**The question.** An interface holds `tab` and `data`. The type that it holds is in `tab.Typ.Name` (a string), but a debugger has no way from that string to a DWARF type, and `data` points to the value for a struct and holds the value itself for some other types (SPEC §21 does not say which).
+
+**What I chose.** The printer shows `(main.Rect) {w = 3, h = 4}` when `gdb` has a struct with that name and `data` is taken as its address, and `(main.Rect) 0x7ffe...` otherwise (a type with no variable in the program has no entry; a type that is not a struct is not looked for). nil is `nil`. The value of a pointer type or a number in an interface is shown as the address: it is not found by the name.
+
+**If you choose otherwise.** Describe, for each type that goes into an interface, how `data` holds it (a field in `runtime.Type`, which has `Kind`, `Size` and `Methods`), or write a DWARF entry for every type that the program has a `runtime.Type` for, not only those of variables. Both change the layouts of §21 or the size of every program.
+
+## 732. What an error shows (2026-12-17, step 43.2)
+
+**The question.** An error has its tag, its message, a route of steps and metadata (§9). What does a debugger show?
+
+**What I chose.** `check.TooBig: "the number is too big"`: the tag as a route names it (the function, a dot, the tag), a colon, the message of the fail statement. The route and the metadata are in the record, and `print *failed.rec` shows them as the raw struct, with the pointers; the printer does not walk the steps and the metadata (their layout is in `runtime/error.vare` and follows the record: `NSteps` steps, `NMeta` keys, `NMeta` values), because a person who needs them asks the program (`err.Route()`, which a debugger can call in `gdb` if the program is running). The reduced error (the address of a `Site` with its lowest bit set, §9.4) is shown the same way.
+
+**If you choose otherwise.** Show the metadata too (`TooBig: "the number is too big" {n: 200}`): the printer walks `NMeta` keys and values with the kinds of `runtime.Value`.
+
+## 733. What is not shown (2026-12-17, step 43.2)
+
+**The question.** Which names of the source have no entry?
+
+**What I chose.** (a) The variables that a function literal takes from the function around it: the literal reaches them through a pointer in its environment, which the lowering makes with no variable of the source; `main.work.func1` shows its own parameters and variables only (a stop in the function around it shows them all). (b) The receiver of the function that an interface calls: the wrapper of a method with a value receiver (QUESTIONS 726) is a function that the compiler wrote with no source variable, so the first of the two stops of `break main.Rect.Area` shows `No arguments` and the second shows `r`. (c) Unnamed results, parameters named `_`, and the names of the compiler. (d) The variables of a package (globals): they are not a part of this step's text ("each parameter and variable of a function").
+
+**If you choose otherwise.** (a) A `DW_OP_deref`-expression through the environment for each captured name, which needs the lowering to say where in `env` each stands. (b) Give the wrapper the receiver of the method as a parameter that is a pointer. (d) A `DW_TAG_variable` for each global with `DW_OP_addr`, which needs a relocation against the data section.
+
+## 734. The code of the checks is no statement (2026-12-17, step 43.2)
+
+**The question.** Step 43.1 gave the code of a check that fails, which stands behind its function, the line of the statement that it checks. `break file:line` of a line that has a check then had two places in `gdb` (the statement and the check), and a stop at the line stopped in the check only when the check failed.
+
+**What I chose.** The rows of that code are marked as no statement (`is_stmt` off), so `gdb` has one place for the line and a backtrace still names the line of a check that panics. `lldb` does not look at `is_stmt` and has two places (`Breakpoint 2: 2 locations`), the first of which is the statement. Step 43.1 did not say, and this is its choice changed: `TestDebugColdLines` (native and in `dwarf`) test it.
+
+**If you choose otherwise.** Drop the mark (one line, `Cold` of `dwarf.Line`), and `gdb` has two places for those lines again.
+
+## 735. How `lldb` and `gdb` show strings (2026-12-17, step 43.2)
+
+**The question.** A string is `data *uint8` and `len`. `lldb` and `gdb` without a printer take the pointer to a byte for a C string and print up to the first zero byte, and the strings of a Varemara program are not terminated: the text of the next string follows (`label = {data = "go\nVAREMARA_PRINT_FD", len = 2}`).
+
+**What I chose.** The pointer is a pointer to `uint8`, as the layout says, and the printer of `gdb` shows the text by its length; `lldb` has no printers here (a script in Python for `lldb` is not a part of the task: "files of `gdb` commands and of `lldb` commands"), so the golden file of `lldb` sets `frame-format` without the arguments and names the variables that it prints, and prints none that is a string. A printer for `lldb` (`type summary add`, which can read `len`) is the way to show them, in `scripts/lldb/`.
+
+**If you choose otherwise.** Write `scripts/lldb/varemara.py` with a summary for the types `string`, `[]T` and the like, and a golden file that has strings.
+
+## 736. The goldens of the debuggers, and what is compared (2026-12-17, step 43.2)
+
+**The question.** The goldens of `gdb` and `lldb` are the text of one version of each; `info address` prints an offset from `rbp` and `lldb` an offset in a function (`main.work + 1637`).
+
+**What I chose.** `want.txt` is the output of GNU gdb 18.1 and `want-lldb.txt` of lldb 23.1.6 (Fedora 45), as for 43.1 (QUESTIONS 725): the addresses, the numbers of processes and the offsets in a function (`+ 1637 at`) are taken out; the offsets from `rbp` in `info address` stay (they are the frame that the generator makes, and a change of it should be read). Both tests are skipped with a message that names the tool when it is missing, and `-update` writes them again, after which they are read.
+
+**If you choose otherwise.** One golden file for each version of each debugger, or a test that reads only the lines that name a variable and its value.
+
+## 737. The size of the debug information (2026-12-17, step 43.2)
+
+**The question.** `build` writes debug information by default, and the variables and the types make a build larger and slower: what does it cost? (Step 43.3 measures it.)
+
+**What I chose.** Nothing to avoid it: the entries are written with their names inline (`DW_FORM_string`, no `.debug_str`), each type once, and a function that has no variable has the entry of step 43.1. The six reference programs, `-no-debug` and a default build (bytes): `println(42)` 30,584 and 44,848 (43.1 had 40,456); `fmt.Println(42)` 335,816 and 439,816 (402,608); `testdata/run/23.1-slog` 861,976 and 1,112,728 (1,031,320); `20.9-mime` 932,088 and 1,196,216 (1,104,672); `21.12-x509` 2,652,648 and 3,436,944 (3,058,520); `examples/http` 6,044,856 and 7,700,040 (7,063,832). The time and the peak memory of building `examples/http` are the same with and without (2.5 s, 421 MB and 433 MB).
+
+**If you choose otherwise.** `.debug_str` with the names once (about a quarter smaller), or `-g1`-like information (lines only) for `build` and the full one with `-debug`.
+
+## 738. Types with the same name (2026-12-17, step 43.2)
+
+**The question.** Two types of a program can have one name: a type declared inside a function, in two functions; an instance of a generic type with type arguments of two packages that have the same name.
+
+**What I chose.** A type with a name is one type for each declaration (the checker's `Named`), so the two have two entries with one name; a type that has no name of its own (a pointer, a slice, an array, a map, an anonymous struct, a function type) is one entry for each way the source writes it, so `[]main.T` of two different local types `T` would be one entry. The first one that a variable reaches wins; a debugger shows the name and the members, which is right for the first and wrong for the second. No program of the tests has the case.
+
+**If you choose otherwise.** Key the types without a name by the checker's type and not by its text (a map from `types.Type` that uses `types.Identical`, which is slower: a quadratic search, or a hash of the type that the checker has).
+
+## 739. The names of the parameters of a function type, and of types in the library (2026-12-17, step 43.2)
+
+**The question.** `types.TypeString` writes a function type with the names of its parameters as the source has them (`func(a int) int`), and a type of the library as its package's name (`mem.Allocator`, `time.Duration`).
+
+**What I chose.** The name of the type of a variable is written as the source writes it, names of parameters included, since that is what the person who wrote the declaration sees (`add = {code = ..., env = ...}` has the type `func(a int) int`); and the package is the name of the package, not its import path (`main.Point`, `mem.Allocator`), which is how the source and a route name it; two packages with the same name are the case of QUESTIONS 738.
+
+**If you choose otherwise.** `types.ReflectString` (as `%T` prints: `func(int) int`, `main.Point`), which is what the runtime descriptions have, so a program that prints `%T` and a debugger agree.

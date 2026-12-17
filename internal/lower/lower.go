@@ -62,6 +62,11 @@ type Options struct {
 	// It is set for the program of a test that keeps a history and is built
 	// with -sanitize, and for no other.
 	Correlate bool
+	// Debug keeps, beside each parameter and variable that the source
+	// declares, what a debugger needs: its name, its type and where in the
+	// source it is visible (SPEC §25.5, Local.Debug). The program is the same
+	// with it and without it.
+	Debug bool
 
 	// CPU is what the program may assume of the processor besides what all of
 	// its target have (SPEC §5.4, -cpu), with everything that comes with it.
@@ -176,6 +181,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 	l.start()
 	l.unused()
 	l.orderFuncs()
+	l.finishDebug()
 	if l.err != nil {
 		return nil, l.err
 	}
@@ -221,6 +227,7 @@ type lowerer struct {
 	printFloat   *Func            // strconv.printFloat, once a float was printed (print.go)
 	writeJSON    *Func            // errjson.write, once the JSON of an error was asked for (errjson.go)
 	iface        ifaceState       // the descriptions of types and the Itabs
+	dbg          debugState       // the types that the debug information describes (debug.go)
 
 	// The package being lowered.
 	path   string // its import path
@@ -1028,6 +1035,7 @@ func (l *lowerer) declareParams(sig *types.Signature, first int) {
 		p := fn.Params[first]
 		p.Name = l.localName(orName(p.Name, "recv"))
 		l.vars[recv] = p
+		l.debugVar(p, recv, debugParam)
 		first++
 	}
 	n := sig.Params().Len()
@@ -1037,6 +1045,7 @@ func (l *lowerer) declareParams(sig *types.Signature, first int) {
 		// a name of its own.
 		p.Name = l.localName(orName(p.Name, "arg"))
 		l.vars[sig.Params().At(i)] = p
+		l.debugVar(p, sig.Params().At(i), debugParam)
 	}
 	res := sig.Results()
 	if res.Len() > 1 || (sig.Cant() && res.Len() > 0) {
@@ -1051,6 +1060,7 @@ func (l *lowerer) declareParams(sig *types.Signature, first int) {
 			v := res.At(i)
 			local := l.newLocal(orName(v.Name(), "res"), l.typ(v.Type()))
 			l.vars[v] = local
+			l.debugVar(local, v, debugResult)
 			l.results = append(l.results, local)
 		}
 	}
@@ -1068,6 +1078,7 @@ func orName(name, other string) string {
 // lowered form says so with a Panic, because its statements do not show
 // it (a switch whose clauses all return is a row of Ifs).
 func (l *lowerer) finishFunc(body *ast.BlockStmt) {
+	l.debugBody(body.End())
 	if ends(l.fn.Body) {
 		return
 	}

@@ -55,6 +55,12 @@ func (o *object) Parent() *Scope { return o.parent }
 // Pos returns the position of the declaration of the name.
 func (o *object) Pos() source.Pos { return o.pos }
 
+// ScopeStart returns the position from which the name is visible in the
+// function that declares it: the end of its declaration, which is where a
+// debugger starts to show it (SPEC §25.5). It is NoPos for an object that was
+// not declared in a function.
+func (o *object) ScopeStart() source.Pos { return o.scopeFrom }
+
 // Pkg returns the package of the object.
 func (o *object) Pkg() *Package { return o.pkg }
 

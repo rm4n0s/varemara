@@ -408,6 +408,7 @@ func (l *lowerer) localFor(v *types.Var) *Local {
 	}
 	local := l.newLocal(orName(v.Name(), "v"), l.typ(v.Type()))
 	l.vars[v] = local
+	l.debugVar(local, v, debugLocal)
 	return local
 }
 

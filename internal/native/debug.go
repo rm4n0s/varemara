@@ -31,15 +31,16 @@ func (l *linker) note(u *unit, i int, f *lower.Func, at int) {
 	}
 	lo, hi := 0, u.lineEnds[i]
 	flo, fhi := 0, u.frameEnds[i]
+	vlo, vhi := 0, u.varEnds[i]
 	if i > 0 {
-		lo, flo = u.lineEnds[i-1], u.frameEnds[i-1]
+		lo, flo, vlo = u.lineEnds[i-1], u.frameEnds[i-1], u.varEnds[i-1]
 	}
 	for _, n := range u.notes.Lines[lo:hi] {
 		file, line := l.debug.Position(n.Pos)
 		if file == "" {
 			continue
 		}
-		row := dwarf.Line{Off: uint64(at + n.Off), File: l.file(file), Line: line, BodyStart: n.BodyStart}
+		row := dwarf.Line{Off: uint64(at + n.Off), File: l.file(file), Line: line, BodyStart: n.BodyStart, Cold: n.Cold}
 		// Two statements at the same place are the second one, and a
 		// statement on the line of the one before it adds nothing, but for
 		// the one where the prologue ends.
@@ -50,7 +51,7 @@ func (l *linker) note(u *unit, i int, f *lower.Func, at int) {
 				row.BodyStart = row.BodyStart || prev.BodyStart
 				*prev = row
 				continue
-			case prev.File == row.File && prev.Line == row.Line && !row.BodyStart:
+			case prev.File == row.File && prev.Line == row.Line && !row.BodyStart && prev.Cold == row.Cold:
 				continue
 			}
 		}
@@ -59,7 +60,55 @@ func (l *linker) note(u *unit, i int, f *lower.Func, at int) {
 	for _, n := range u.notes.Frame[flo:fhi] {
 		out.Frame = append(out.Frame, dwarf.FrameChange{Off: uint64(at + n.Off), Rule: n.Rule})
 	}
+	for _, n := range u.notes.Vars[vlo:vhi] {
+		v := dwarf.Var{
+			Name: n.Debug.Name, Type: l.debugType(n.Debug.Type), Param: n.Debug.Param,
+			Off: int64(n.Off), Indirect: n.Indirect, Wide: n.Wide,
+		}
+		if n.High > n.Low {
+			v.Low, v.High = uint64(at+n.Low), uint64(at+n.High)
+		}
+		out.Vars = append(out.Vars, v)
+	}
 	l.funcs = append(l.funcs, out)
+}
+
+// debugType returns the type of the debug information that stands for t.
+func (l *linker) debugType(t *lower.DebugType) *dwarf.Type {
+	if t == nil {
+		return nil
+	}
+	if d := l.dtypes[t]; d != nil {
+		return d
+	}
+	if l.dtypes == nil {
+		l.dtypes = map[*lower.DebugType]*dwarf.Type{}
+	}
+	d := &dwarf.Type{Name: t.Name, Size: t.Size, Len: t.Len}
+	l.dtypes[t] = d // a type that holds itself through a pointer
+	switch t.Kind {
+	case lower.DebugBool:
+		d.Kind = dwarf.TypeBool
+	case lower.DebugInt:
+		d.Kind = dwarf.TypeInt
+	case lower.DebugUint:
+		d.Kind = dwarf.TypeUint
+	case lower.DebugFloat:
+		d.Kind = dwarf.TypeFloat
+	case lower.DebugPointer:
+		d.Kind = dwarf.TypePointer
+	case lower.DebugStruct:
+		d.Kind = dwarf.TypeStruct
+	case lower.DebugArray:
+		d.Kind = dwarf.TypeArray
+	case lower.DebugTypedef:
+		d.Kind = dwarf.TypeTypedef
+	}
+	d.Elem = l.debugType(t.Elem)
+	for _, f := range t.Fields {
+		d.Members = append(d.Members, dwarf.Member{Name: f.Name, Type: l.debugType(f.Type), Off: f.Off})
+	}
+	return d
 }
 
 // file returns the number of a file of the source in the table of the program.

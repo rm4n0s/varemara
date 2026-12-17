@@ -68,6 +68,13 @@ func TestDebugVerify(t *testing.T) {
 				if err != nil {
 					t.Errorf("llvm-dwarfdump --verify: %v\n%s", err, tail(out))
 				}
+				// A warning is a finding too: an entry that says that it has
+				// children and has none, and the like. In a program that has
+				// the unit of the compiler alone: the unit that gcc writes for
+				// a file of C has warnings of its own.
+				if bytes.Contains(out, []byte("unit: 1 / 1,")) && bytes.Contains(out, []byte("warning:")) {
+					t.Errorf("llvm-dwarfdump --verify has warnings:\n%s", tail(out))
+				}
 			})
 		}
 	})
@@ -130,6 +137,10 @@ func TestDebugGDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	printers, err := filepath.Abs("../../scripts/gdb/varemara.py")
+	if err != nil {
+		t.Fatal(err)
+	}
 	compiler := testutil.BuildCompiler(t)
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -143,10 +154,16 @@ func TestDebugGDB(t *testing.T) {
 				t.Fatal(err)
 			}
 			program := testutil.BuildProgram(t, compiler, dir, "-debug", "-backend", "native")
-			cmd := exec.Command("timeout", "-k", "5", "120", gdb, "-q", "-batch", "-nx",
+			args := []string{"-k", "5", "120", gdb, "-q", "-batch", "-nx",
 				"-ex", "set pagination off", "-ex", "set confirm off", "-ex", "set width 0", "-ex", "set height 0",
-				"-ex", "set style enabled off", "-ex", "set disable-randomization on",
-				"-x", filepath.Join(dir, "gdb.txt"), program)
+				"-ex", "set style enabled off", "-ex", "set disable-randomization on"}
+			// A program with a file "printers" is read with the printers of
+			// scripts/gdb/varemara.py (step 43.2).
+			if _, err := os.Stat(filepath.Join(dir, "printers")); err == nil {
+				args = append(args, "-ex", "source "+printers)
+			}
+			args = append(args, "-x", filepath.Join(dir, "gdb.txt"), program)
+			cmd := exec.Command("timeout", args...)
 			// The files are named by their place in the module, and gdb finds
 			// them from the root of it.
 			cmd.Dir = dir
@@ -159,20 +176,84 @@ func TestDebugGDB(t *testing.T) {
 			got := gdbAddress.ReplaceAll(out.Bytes(), []byte("0xADDR"))
 			got = gdbProcess.ReplaceAll(got, []byte("process PID"))
 			got = bytes.ReplaceAll(got, []byte(program), []byte("PROGRAM"))
-			want := filepath.Join(dir, "want.txt")
-			if *update {
-				if err := os.WriteFile(want, got, 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			wantText, err := os.ReadFile(want)
+			compareGolden(t, filepath.Join(dir, "want.txt"), got)
+		})
+	}
+}
+
+// compareGolden compares what a debugger said with the golden file, which
+// -update writes again.
+func compareGolden(t *testing.T, want string, got []byte) {
+	t.Helper()
+	if *update {
+		if err := os.WriteFile(want, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantText, err := os.ReadFile(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, wantText) {
+		t.Errorf("the debugger says\n%s\nwant\n%s", got, wantText)
+	}
+}
+
+var (
+	lldbProcess = regexp.MustCompile(`Process \d+`)
+	lldbOffset  = regexp.MustCompile(` \+ \d+ at `)
+)
+
+// TestDebugLLDB runs lldb on the programs of testdata/debug that have a file
+// lldb.txt, with its commands: it reads the same sections, and shows the
+// names and the types of the variables as C structs. The golden file is
+// want-lldb.txt, after the addresses and the number of the process are taken
+// out.
+func TestDebugLLDB(t *testing.T) {
+	lldb := needTool(t, "lldb")
+	if !testutil.Native() {
+		t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
+	}
+	entries, err := os.ReadDir(debugDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := testutil.BuildCompiler(t)
+	found := false
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(debugDir, name, "lldb.txt")); err != nil {
+			continue
+		}
+		found = true
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, err := filepath.Abs(filepath.Join(debugDir, name))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(got, wantText) {
-				t.Errorf("gdb says\n%s\nwant\n%s", got, wantText)
+			program := testutil.BuildProgram(t, compiler, dir, "-debug", "-backend", "native")
+			cmd := exec.Command("timeout", "-k", "5", "120", lldb, "--batch", "--no-lldbinit", "-s", filepath.Join(dir, "lldb.txt"), program)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "LC_ALL=C", "NO_COLOR=1")
+			var out bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("lldb: %v\n%s", err, out.String())
 			}
+			got := bytes.ReplaceAll(out.Bytes(), []byte(program), []byte("PROGRAM"))
+			got = bytes.ReplaceAll(got, []byte(filepath.Join(dir, "lldb.txt")), []byte("lldb.txt"))
+			got = gdbAddress.ReplaceAll(got, []byte("0xADDR"))
+			got = lldbProcess.ReplaceAll(got, []byte("Process PID"))
+			got = lldbOffset.ReplaceAll(got, []byte(" + OFFSET at "))
+			compareGolden(t, filepath.Join(dir, "want-lldb.txt"), got)
 		})
+	}
+	if !found {
+		t.Fatal("no program of testdata/debug has a file lldb.txt")
 	}
 }
 

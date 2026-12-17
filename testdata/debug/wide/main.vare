@@ -1,0 +1,19 @@
+// A function whose frame is aligned to 32 bytes, because it holds a vector of
+// 256 bits: its parameters and variables are found from rbp, not from the
+// address of the frame (SPEC §16.4, §25.5).
+package main
+
+import "simd"
+
+func widen(a int, v simd.I32x8, b int) int {
+	total := a + b
+	w := v
+	w[1] += int32(total)
+	return int(w.Sum()) + total
+}
+
+func main() {
+	var v simd.I32x8
+	v[0], v[1], v[7] = 1, 2, 3
+	println(widen(10, v, 20))
+}

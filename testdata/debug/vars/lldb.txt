@@ -1,0 +1,15 @@
+settings set frame-format "frame #${frame.index}: ${frame.pc} ${function.name-without-args} at ${line.file.basename}:${line.number}\n"
+settings set thread-stop-format "thread #${thread.index}: stop reason = ${thread.stop-reason}\n"
+breakpoint set --file main.vare --line 63
+breakpoint set --file main.vare --line 73
+breakpoint set --name main.check
+run
+frame variable
+bt 3
+continue
+frame variable inner total n small big ok ratio temp z p none noneMap noShape
+frame variable list dyn
+continue
+frame variable total shape.tab failed ages
+bt 3
+continue

@@ -126,6 +126,11 @@ type Local struct {
 	Name string
 	Type Type
 	Temp bool // made by the lowering, and not changed again once the statements that give it its value have run
+
+	// Debug is what a debugger is told of a parameter or a variable that the
+	// source declared. It is only made with Options.Debug, and no backend
+	// writes anything of it but the debug information (SPEC §25.5).
+	Debug *VarDebug
 }
 
 // A Global is a variable of the program that lives as long as it runs.

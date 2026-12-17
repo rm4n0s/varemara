@@ -189,6 +189,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Files: fileNames(pkgs, res.Set)}
 	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD, opts.CPU.All(), runtime.GOARCH
+	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 		lowerOpts.Sites = opts.MemSites

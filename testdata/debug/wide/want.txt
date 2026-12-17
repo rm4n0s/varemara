@@ -1,0 +1,29 @@
+Breakpoint 1 at 0xADDR: file main.vare, line 9.
+Breakpoint 2 at 0xADDR: file main.vare, line 12.
+
+Breakpoint 1, main.widen (a=10, v=..., b=20) at main.vare:9
+9		total := a + b
+a = 10
+v = {1, 2, 0, 0, 0, 0, 0, 3}
+b = 20
+$1 = {1, 2, 0, 0, 0, 0, 0, 3}
+$2 = 5
+
+Breakpoint 2, main.widen (a=10, v=..., b=20) at main.vare:12
+12		return int(w.Sum()) + total
+w = {1, 32, 0, 0, 0, 0, 0, 3}
+total = 30
+$3 = {1, 32, 0, 0, 0, 0, 0, 3}
+$4 = 32
+Symbol "w" is a complex DWARF expression:
+     0: DW_OP_breg6 -96 [$rbp]
+.
+Symbol "v" is a complex DWARF expression:
+     0: DW_OP_breg6 -32 [$rbp]
+     2: DW_OP_deref
+.
+$5 = 30
+#0  main.widen (a=10, v=..., b=20) at main.vare:12
+#1  0xADDR in main.main () at main.vare:18
+66
+[Inferior 1 (process PID) exited normally]

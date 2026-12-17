@@ -229,3 +229,103 @@ func TestDebugCFlags(t *testing.T) {
 		}
 	}
 }
+
+// varsModule writes a module whose function has a parameter and variables in
+// blocks, and returns the directory of its program.
+func varsModule(t *testing.T, dir string) string {
+	t.Helper()
+	write(t, dir, ModFile, "module mod\n")
+	write(t, dir, "main.vare", `package main
+
+type Point struct{ x, y int }
+
+func area(p Point, scale int) int {
+	total := p.x * p.y
+	if scale > 1 {
+		extra := total * scale
+		total += extra
+	}
+	return total
+}
+
+func main() {
+	println(area(Point{3, 4}, 2))
+}
+`)
+	return dir
+}
+
+// TestDebugVars builds a program with debug information and reads the
+// variables of one function back with the package of Go that reads DWARF: the
+// names, the types, the blocks that hold the names of an inner block, and the
+// place of each, which depends on nothing outside the function.
+func TestDebugVars(t *testing.T) {
+	nativeOnly(t)
+	app := varsModule(t, t.TempDir())
+	program, _ := cachedBuild(t, Options{Dir: app, Debug: true})
+	f, err := elf.NewFile(bytes.NewReader(program))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.DWARF()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := d.Reader()
+	var tree []string
+	inArea, depth := false, 0
+	for {
+		e, err := r.Next()
+		if err != nil || e == nil {
+			break
+		}
+		if e.Tag == 0 {
+			depth--
+			continue
+		}
+		if e.Tag == dwarf.TagSubprogram {
+			inArea = e.Val(dwarf.AttrName) == "main.area"
+			depth = 0
+		}
+		if inArea {
+			name, _ := e.Val(dwarf.AttrName).(string)
+			line := strings.Repeat(" ", depth) + e.Tag.String() + " " + name
+			if e.Tag == dwarf.TagFormalParameter || e.Tag == dwarf.TagVariable {
+				typ, err := d.Type(e.Val(dwarf.AttrType).(dwarf.Offset))
+				if err != nil {
+					t.Fatal(err)
+				}
+				line += " " + typ.String()
+				if loc, ok := e.Val(dwarf.AttrLocation).([]byte); !ok || len(loc) == 0 || loc[0] != 0x91 {
+					t.Errorf("%s has the place % x, want one from the frame base", name, loc)
+				}
+			}
+			tree = append(tree, line)
+		}
+		if e.Children {
+			depth++
+		}
+	}
+	want := []string{
+		"Subprogram main.area",
+		" FormalParameter p struct main.Point",
+		" FormalParameter scale int",
+		" LexDwarfBlock ",
+		"  Variable total int",
+		"  LexDwarfBlock ",
+		"   Variable extra int",
+	}
+	if len(tree) != len(want) {
+		t.Fatalf("the function has\n%s\nwant\n%s", strings.Join(tree, "\n"), strings.Join(want, "\n"))
+	}
+	for i := range want {
+		if tree[i] != want[i] {
+			t.Errorf("entry %d is %q, want %q", i, tree[i], want[i])
+		}
+	}
+	// Without debug information the program has none of it.
+	plain, _ := cachedBuild(t, Options{Dir: app})
+	if len(debugSections(t, plain)) != 0 {
+		t.Error("a build without debug information has sections")
+	}
+}

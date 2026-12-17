@@ -54,6 +54,7 @@ type Gen struct {
 	blocks      []bool // see scan
 	labels      []openLabel
 	cold        []coldPanic
+	coldNow     bool // the code being written is a check that stands behind the function
 
 	frame    int32 // the bytes of the frame that are given out, below rbp
 	maxFrame int32
@@ -163,12 +164,12 @@ func signed(t lower.Type) bool {
 // do yet.
 func (g *Gen) Func(f *lower.Func) error {
 	start, fixups := len(g.Buf.Code), len(g.Buf.Fixups)
-	lines, frame := g.Notes.mark()
+	lines, frame, vars := g.Notes.mark()
 	g.wide, g.needWide = false, false
 	g.write(f)
 	if g.needWide {
 		g.Buf.Code, g.Buf.Fixups = g.Buf.Code[:start], g.Buf.Fixups[:fixups]
-		g.Notes.cut(lines, frame)
+		g.Notes.cut(lines, frame, vars)
 		g.Buf.DropLabels()
 		g.wide, g.needWide = true, false
 		g.write(f)
@@ -187,6 +188,10 @@ func (g *Gen) Func(f *lower.Func) error {
 func (g *Gen) write(f *lower.Func) {
 	g.fn = f
 	g.missing = ""
+	firstLine := 0
+	if g.Notes != nil {
+		firstLine = len(g.Notes.Lines)
+	}
 	g.setCPU(f)
 	g.frame, g.maxFrame, g.out, g.sret = 0, 0, 0, 0
 	g.labels = g.labels[:0]
@@ -247,15 +252,18 @@ func (g *Gen) write(f *lower.Func) {
 		// A function without a statement of the source, as one that the
 		// compiler wrote is: the body starts where the prologue ends, and is
 		// on the line of the name.
-		g.Notes.Lines = append(g.Notes.Lines, LineNote{bodyAt, f.Pos, true})
+		g.Notes.Lines = append(g.Notes.Lines, LineNote{Off: bodyAt, Pos: f.Pos, BodyStart: true})
 	}
 	if n := len(f.Body); n == 0 || !leaves(f.Body[n-1]) {
 		g.leave()
 	}
+	g.noteVars(f, firstLine, b.Len())
 	for i := 0; i < len(g.cold); i++ {
 		b.Bind(g.cold[i].at)
+		g.coldNow = true
 		g.note(g.cold[i].panic.Pos())
 		g.panicNow(g.cold[i].panic)
+		g.coldNow = false
 	}
 	size := (g.maxFrame + g.out + 15) &^ 15
 	if g.wide {
@@ -466,6 +474,24 @@ const TagNativeNotYet = "NativeNotYet"
 type Notes struct {
 	Lines []LineNote
 	Frame []FrameNote
+	Vars  []VarNote
+}
+
+// A VarNote says where a parameter or a variable of the source lives, and
+// where in the code its name is visible (SPEC §25.5).
+type VarNote struct {
+	Debug *lower.VarDebug
+	// Off is where its place in the frame is, from rbp. Indirect says that the
+	// place holds the address of the value, as for a parameter that is a
+	// struct (SPEC §16.4).
+	Off      int32
+	Indirect bool
+	// Wide says that the frame of the function is aligned to 32 bytes: its
+	// places are known from rbp only, not from the address of the frame.
+	Wide bool
+	// Low and High are the first byte of the code where the name is visible
+	// and the one behind its last, or both 0 for the whole function.
+	Low, High int
 }
 
 // A LineNote says that the instruction at Off starts a statement of the source
@@ -474,6 +500,8 @@ type LineNote struct {
 	Off       int
 	Pos       varesource.Pos
 	BodyStart bool
+	// Cold marks the code of a check that stands behind the function.
+	Cold bool
 }
 
 // A FrameNote says that the rule holds from Off on.
@@ -483,17 +511,69 @@ type FrameNote struct {
 }
 
 // mark returns how much there is of each note now. It is safe on nil.
-func (n *Notes) mark() (lines, frame int) {
+func (n *Notes) mark() (lines, frame, vars int) {
 	if n == nil {
-		return 0, 0
+		return 0, 0, 0
 	}
-	return len(n.Lines), len(n.Frame)
+	return len(n.Lines), len(n.Frame), len(n.Vars)
 }
 
 // cut forgets the notes after the marks: the code that they were for is gone.
-func (n *Notes) cut(lines, frame int) {
+func (n *Notes) cut(lines, frame, vars int) {
 	if n != nil {
-		n.Lines, n.Frame = n.Lines[:lines], n.Frame[:frame]
+		n.Lines, n.Frame, n.Vars = n.Lines[:lines], n.Frame[:frame], n.Vars[:vars]
+	}
+}
+
+// noteVars notes the places of the parameters and the variables that the
+// source declared, once the function is written: bodyEnd is the end of its
+// code, not counting the checks that stand behind it, and firstLine is where
+// the places of its statements start among the notes. A name is visible where
+// the statements of its scope are: from the first one that stands at or
+// after its declaration to the first one behind the end of its block, and the
+// code that the compiler wrote between them. A name whose scope has no
+// statement is not noted: nothing can stop there.
+func (g *Gen) noteVars(f *lower.Func, firstLine, bodyEnd int) {
+	if g.Notes == nil {
+		return
+	}
+	lines := g.Notes.Lines[firstLine:]
+	note := func(l *lower.Local) {
+		d := l.Debug
+		s := g.locals[l]
+		if d == nil || s == nil || lower.Sizeof(l.Type) == 0 {
+			return
+		}
+		n := VarNote{Debug: d, Off: s.off, Indirect: s.byAddr, Wide: g.wide}
+		if d.From.IsValid() {
+			first := -1
+			for i, line := range lines {
+				if line.Pos >= d.From && line.Pos <= d.To && line.Off < bodyEnd {
+					first = i
+					break
+				}
+			}
+			if first < 0 {
+				return
+			}
+			n.Low, n.High = lines[first].Off, bodyEnd
+			for _, line := range lines[first+1:] {
+				if line.Pos > d.To {
+					n.High = min(line.Off, bodyEnd)
+					break
+				}
+			}
+			if n.High <= n.Low {
+				return
+			}
+		}
+		g.Notes.Vars = append(g.Notes.Vars, n)
+	}
+	for _, l := range f.Params {
+		note(l)
+	}
+	for _, l := range f.Locals {
+		note(l)
 	}
 }
 
@@ -504,7 +584,7 @@ func (g *Gen) note(pos varesource.Pos) {
 	if g.Notes == nil || !pos.IsValid() {
 		return
 	}
-	g.Notes.Lines = append(g.Notes.Lines, LineNote{g.Buf.Len(), pos, g.bodyPending})
+	g.Notes.Lines = append(g.Notes.Lines, LineNote{Off: g.Buf.Len(), Pos: pos, BodyStart: g.bodyPending, Cold: g.coldNow})
 	g.bodyPending = false
 }
 

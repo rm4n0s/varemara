@@ -1,0 +1,111 @@
+(lldb) target create "PROGRAM"
+Current executable set to 'PROGRAM' (x86_64).
+(lldb) command source -s 0 'lldb.txt'
+Executing commands in 'lldb.txt'.
+(lldb) settings set frame-format "frame #${frame.index}: ${frame.pc} ${function.name-without-args} at ${line.file.basename}:${line.number}\n"
+(lldb) settings set thread-stop-format "thread #${thread.index}: stop reason = ${thread.stop-reason}\n"
+(lldb) breakpoint set --file main.vare --line 63
+Breakpoint 1: where = program`main.work + OFFSET at main.vare:63, address = 0xADDR
+(lldb) breakpoint set --file main.vare --line 73
+Breakpoint 2: 2 locations.
+(lldb) breakpoint set --name main.check
+Breakpoint 3: where = program`main.check + OFFSET at main.vare:31, address = 0xADDR
+(lldb) run
+Process PID launched: 'PROGRAM' (x86_64)
+Process PID stopped
+* thread #1: stop reason = breakpoint 3.1
+       frame #0: 0xADDR main.check at main.vare:31
+   28  	
+   29  	// check can't do one thing.
+   30  	func check(n int) int cant TooBig {
+-> 31  		if n > 100 {
+   32  			fail TooBig("the number is too big", n: n)
+   33  		}
+   34  		return n
+(lldb) frame variable
+(long) n = 200
+(lldb) bt 3
+* thread #1: stop reason = breakpoint 3.1
+   * frame #0: 0xADDR main.check at main.vare:31
+     frame #1: 0xADDR main.work at main.vare:51
+     frame #2: 0xADDR main.main at main.vare:78
+(lldb) continue
+Process PID resuming
+Process PID stopped
+* thread #1: stop reason = breakpoint 1.1
+       frame #0: 0xADDR main.work at main.vare:63
+   60  		total := 0
+   61  		{
+   62  			inner := n * 2
+-> 63  			total += inner
+   64  		}
+   65  		for i := 0; i < 2; i++ {
+   66  			step := i + 1
+(lldb) frame variable inner total n small big ok ratio temp z p none noneMap noShape
+(long) inner = 6
+(long) total = 0
+(long) n = 3
+(char) small = '\xfb'
+(unsigned long) big = 1099511627776
+(bool) ok = true
+(double) ratio = 2.5
+(main.Celsius) temp = 21.5
+(complex128) z = (re = 1, im = 2)
+(main.Point) p = (x = 1, y = 2)
+([]int) none = {
+  data = 0xADDR
+  len = 0
+  cap = 0
+}
+(map[string]int) noneMap = {
+  m = NULL
+}
+(main.Shape) noShape = {
+  tab = NULL
+  data = 0xADDR
+}
+(lldb) frame variable list dyn
+([]int) list = {
+  data = 0xADDR
+  len = 3
+  cap = 3
+}
+([dynamic]int) dyn = {
+  data = 0xADDR
+  len = 2
+  cap = 4
+  alloc = {
+    tab = 0xADDR
+    data = 0xADDR
+  }
+}
+(lldb) continue
+Process PID resuming
+Process PID stopped
+* thread #1: stop reason = breakpoint 2.1
+       frame #0: 0xADDR main.work at main.vare:73
+   70  		_, _, _, _, _, _, _, _, _ = small, big, ok, ratio, shape, failed, temp, none, noneMap
+   71  		_, _, _ = noShape, z, label
+   72  		_, _ = p, q
+-> 73  		return total + shape.Area() + int(small)
+   74  	}
+   75  	
+   76  	func main() {
+(lldb) frame variable total shape.tab failed ages
+(long) total = 30
+(runtime.Itab *) shape.tab = 0xADDR
+(error) failed = {
+  rec = 0xADDR
+}
+(map[string]int) ages = {
+  m = 0xADDR
+}
+(lldb) bt 3
+* thread #1: stop reason = breakpoint 2.1
+   * frame #0: 0xADDR main.work at main.vare:73
+     frame #1: 0xADDR main.main at main.vare:78
+     frame #2: 0xADDR runtime.runMain at start_hosted.vare:37
+(lldb) continue
+37
+Process PID resuming
+Process PID exited with status = 0 (0xADDR)

@@ -4,26 +4,57 @@ import "encoding/binary"
 
 // The numbers of the format, with the names that the standard gives them.
 const (
-	dwTagCompileUnit = 0x11
-	dwTagSubprogram  = 0x2e
+	dwTagArray        = 0x01
+	dwTagFormalParam  = 0x05
+	dwTagLexicalBlock = 0x0b
+	dwTagMember       = 0x0d
+	dwTagPointer      = 0x0f
+	dwTagCompileUnit  = 0x11
+	dwTagStruct       = 0x13
+	dwTagTypedef      = 0x16
+	dwTagSubrange     = 0x21
+	dwTagBase         = 0x24
+	dwTagSubprogram   = 0x2e
+	dwTagVariable     = 0x34
 
 	dwChildrenNo  = 0
 	dwChildrenYes = 1
 
-	dwAtName     = 0x03
-	dwAtStmtList = 0x10
-	dwAtLowPC    = 0x11
-	dwAtHighPC   = 0x12
-	dwAtLanguage = 0x13
-	dwAtProducer = 0x25
-	dwAtDeclFile = 0x3a
-	dwAtDeclLine = 0x3b
-	dwFormAddr   = 0x01
-	dwFormData1  = 0x0b
-	dwFormData2  = 0x05
-	dwFormString = 0x08
-	dwFormUdata  = 0x0f
-	dwFormSecOff = 0x17
+	dwAtLocation  = 0x02
+	dwAtName      = 0x03
+	dwAtByteSize  = 0x0b
+	dwAtStmtList  = 0x10
+	dwAtLowPC     = 0x11
+	dwAtHighPC    = 0x12
+	dwAtLanguage  = 0x13
+	dwAtProducer  = 0x25
+	dwAtCount     = 0x37
+	dwAtMemberLoc = 0x38
+	dwAtDeclFile  = 0x3a
+	dwAtDeclLine  = 0x3b
+	dwAtEncoding  = 0x3e
+	dwAtFrameBase = 0x40
+	dwAtType      = 0x49
+	dwFormAddr    = 0x01
+	dwFormData1   = 0x0b
+	dwFormData2   = 0x05
+	dwFormString  = 0x08
+	dwFormUdata   = 0x0f
+	dwFormSecOff  = 0x17
+	dwFormRef4    = 0x13
+	dwFormExprloc = 0x18
+
+	// The encodings of a base type.
+	dwAteBoolean  = 0x02
+	dwAteFloat    = 0x04
+	dwAteSigned   = 0x05
+	dwAteUnsigned = 0x07
+
+	// The operations of the expressions that say where a variable is.
+	dwOpDeref        = 0x06
+	dwOpBreg6        = 0x76 // rbp plus a number
+	dwOpFbreg        = 0x91 // the frame base plus a number
+	dwOpCallFrameCFA = 0x9c // the address of the frame of the caller (SPEC §16.4)
 
 	dwUtCompile = 0x01
 )
@@ -68,6 +99,63 @@ var abbrevs = [...]abbrev{
 		{dwAtLowPC, dwFormAddr},
 		{dwAtHighPC, dwFormUdata},
 	}},
+	abbrevFuncVars - 1: {dwTagSubprogram, dwChildrenYes, []attrSpec{
+		{dwAtName, dwFormString},
+		{dwAtDeclFile, dwFormUdata},
+		{dwAtDeclLine, dwFormUdata},
+		{dwAtLowPC, dwFormAddr},
+		{dwAtHighPC, dwFormUdata},
+		{dwAtFrameBase, dwFormExprloc},
+	}},
+	abbrevBase - 1: {dwTagBase, dwChildrenNo, []attrSpec{
+		{dwAtName, dwFormString},
+		{dwAtEncoding, dwFormData1},
+		{dwAtByteSize, dwFormData1},
+	}},
+	abbrevPointer - 1: {dwTagPointer, dwChildrenNo, []attrSpec{
+		{dwAtByteSize, dwFormData1},
+		{dwAtType, dwFormRef4},
+	}},
+	abbrevPointerVoid - 1: {dwTagPointer, dwChildrenNo, []attrSpec{
+		{dwAtByteSize, dwFormData1},
+	}},
+	abbrevStruct - 1: {dwTagStruct, dwChildrenYes, []attrSpec{
+		{dwAtName, dwFormString},
+		{dwAtByteSize, dwFormUdata},
+	}},
+	abbrevMember - 1: {dwTagMember, dwChildrenNo, []attrSpec{
+		{dwAtName, dwFormString},
+		{dwAtType, dwFormRef4},
+		{dwAtMemberLoc, dwFormUdata},
+	}},
+	abbrevArray - 1: {dwTagArray, dwChildrenYes, []attrSpec{
+		{dwAtType, dwFormRef4},
+	}},
+	abbrevSubrange - 1: {dwTagSubrange, dwChildrenNo, []attrSpec{
+		{dwAtCount, dwFormUdata},
+	}},
+	abbrevTypedef - 1: {dwTagTypedef, dwChildrenNo, []attrSpec{
+		{dwAtName, dwFormString},
+		{dwAtType, dwFormRef4},
+	}},
+	abbrevParam - 1: {dwTagFormalParam, dwChildrenNo, []attrSpec{
+		{dwAtName, dwFormString},
+		{dwAtType, dwFormRef4},
+		{dwAtLocation, dwFormExprloc},
+	}},
+	abbrevVar - 1: {dwTagVariable, dwChildrenNo, []attrSpec{
+		{dwAtName, dwFormString},
+		{dwAtType, dwFormRef4},
+		{dwAtLocation, dwFormExprloc},
+	}},
+	abbrevBlock - 1: {dwTagLexicalBlock, dwChildrenYes, []attrSpec{
+		{dwAtLowPC, dwFormAddr},
+		{dwAtHighPC, dwFormUdata},
+	}},
+	abbrevStructEmpty - 1: {dwTagStruct, dwChildrenNo, []attrSpec{
+		{dwAtName, dwFormString},
+		{dwAtByteSize, dwFormUdata},
+	}},
 }
 
 // The codes of the abbreviations.
@@ -75,6 +163,20 @@ const (
 	abbrevUnit = 1 // the compile unit
 	abbrevFunc = 2 // a function with its place in the source
 	abbrevAnon = 3 // a function that the compiler wrote, with no place
+
+	abbrevFuncVars    = 4  // a function with its place and with parameters or variables
+	abbrevBase        = 5  // a number or a truth value
+	abbrevPointer     = 6  // a pointer to a type
+	abbrevPointerVoid = 7  // a pointer to nothing
+	abbrevStruct      = 8  // a struct, with its members
+	abbrevMember      = 9  // a member of a struct
+	abbrevArray       = 10 // an array, with its subrange
+	abbrevSubrange    = 11 // the number of elements of an array
+	abbrevTypedef     = 12 // a type with a name of its own
+	abbrevParam       = 13 // a parameter of a function
+	abbrevVar         = 14 // a variable of a function
+	abbrevBlock       = 15 // a block of a function, with the variables that are visible in it
+	abbrevStructEmpty = 16 // a struct without members
 )
 
 // writeAbbrev returns the section .debug_abbrev.

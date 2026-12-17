@@ -6,6 +6,7 @@ const (
 	lnsAdvancePC      = 2
 	lnsAdvanceLine    = 3
 	lnsSetFile        = 4
+	lnsNegateStmt     = 6
 	lnsSetPrologueEnd = 10
 
 	lneEndSequence = 1
@@ -75,6 +76,7 @@ func writeLines(funcs []Func, files *fileTable) Section {
 func appendSequence(b []byte, s *Section, f Func, files *fileTable) []byte {
 	// The registers of the machine of the table, as a sequence starts.
 	addr, file, line := f.Low, 1, 1
+	stmt := true
 
 	b = append(b, 0, 9, lneSetAddress)
 	s.Relocs = append(s.Relocs, Reloc{Offset: uint64(len(b)), Size: 8, Target: ToText})
@@ -85,6 +87,10 @@ func appendSequence(b []byte, s *Section, f Func, files *fileTable) []byte {
 			b = append(b, lnsSetFile)
 			b = appendULEB(b, uint64(place))
 			file = place
+		}
+		if l.Cold == stmt {
+			b = append(b, lnsNegateStmt)
+			stmt = !stmt
 		}
 		if l.BodyStart {
 			b = append(b, lnsSetPrologueEnd)

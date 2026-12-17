@@ -51,7 +51,7 @@ func debugged(t *testing.T, src string, workers int) *debugResult {
 	var prog *lower.Program
 	if diags.Len() == 0 {
 		var err error
-		if prog, err = lower.Lower([]lower.Package{{Path: "main", Result: res}}, set, &diags, lower.Options{}); err != nil {
+		if prog, err = lower.Lower([]lower.Package{{Path: "main", Result: res}}, set, &diags, lower.Options{Debug: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -187,5 +187,96 @@ func TestDebugWorkers(t *testing.T) {
 	}
 	if sections := dwarf.Write(want); len(sections) != 4 {
 		t.Errorf("%d sections", len(sections))
+	}
+}
+
+// lineAt returns the text of the line of the source that the function has at
+// the offset: the one of the last row at or before it.
+func (r *debugResult) lineAt(f dwarf.Func, off uint64) string {
+	text := ""
+	for _, l := range f.Lines {
+		if l.Off <= off {
+			text = r.text(l.Line)
+		}
+	}
+	return text
+}
+
+// TestDebugVars says where the parameters and the variables of a function are:
+// a parameter for the whole function, a variable from the statement behind its
+// declaration to the first one behind its block, each with its place in the
+// frame and its type.
+func TestDebugVars(t *testing.T) {
+	r := debugged(t, debugSource, 2)
+	middle := r.fn(t, "main.middle")
+	vars := map[string]dwarf.Var{}
+	var order []string
+	for _, v := range middle.Vars {
+		vars[v.Name] = v
+		order = append(order, v.Name)
+	}
+	if want := []string{"n", "total", "i"}; !reflect.DeepEqual(order, want) {
+		t.Fatalf("the variables are %v, want %v", order, want)
+	}
+	n, total, i := vars["n"], vars["total"], vars["i"]
+	if !n.Param || n.Low != 0 || n.High != 0 || n.Type.Name != "int" || n.Type.Size != 8 || n.Indirect || n.Wide {
+		t.Errorf("n = %+v", n)
+	}
+	if total.Param || total.Type != n.Type {
+		t.Errorf("total = %+v: it is no parameter, and it has the type of n", total)
+	}
+	// total is visible from the loop, the statement behind its declaration, to
+	// the end. i is visible from the first statement behind its declaration,
+	// which is in the body of the loop (the condition has no row of its own),
+	// to the one behind the loop.
+	if got := r.lineAt(middle, total.Low); got != "for i := 0; i < n; i++ {" {
+		t.Errorf("total starts at %q", got)
+	}
+	if total.High != middle.High && total.High <= total.Low {
+		t.Errorf("total ends at %#x, the function at %#x", total.High, middle.High)
+	}
+	if got := r.lineAt(middle, i.Low); got != "total += table[i]" {
+		t.Errorf("i starts at %q", got)
+	}
+	if got := r.lineAt(middle, i.High); got != "if total > 100 {" {
+		t.Errorf("i ends at %q, the statement behind the loop", got)
+	}
+	if i.High <= i.Low || i.High > total.High {
+		t.Errorf("i is visible from %#x to %#x, and total to %#x", i.Low, i.High, total.High)
+	}
+	// Every name has a place of its own in the frame, below rbp for a
+	// variable and above it for what came on the stack, never twice.
+	seen := map[int64]string{}
+	for _, v := range middle.Vars {
+		if other, ok := seen[v.Off]; ok {
+			t.Errorf("%s and %s are both at %d", v.Name, other, v.Off)
+		}
+		seen[v.Off] = v.Name
+		if v.Off >= 0 || v.Off < -64 {
+			t.Errorf("%s is at %d from rbp", v.Name, v.Off)
+		}
+	}
+	if len(r.fn(t, "main.empty").Vars) != 0 {
+		t.Error("a function without names has some")
+	}
+}
+
+// TestDebugColdLines says that the checks that stand behind a function have
+// rows that are marked, and that no statement row is behind one.
+func TestDebugColdLines(t *testing.T) {
+	r := debugged(t, debugSource, 2)
+	middle := r.fn(t, "main.middle")
+	cold := 0
+	for i, l := range middle.Lines {
+		if l.Cold {
+			cold++
+			continue
+		}
+		if cold > 0 {
+			t.Errorf("the row %d is a statement, behind the checks", i)
+		}
+	}
+	if cold == 0 {
+		t.Error("middle indexes an array, and has no row for its check")
 	}
 }

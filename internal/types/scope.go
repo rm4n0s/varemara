@@ -55,6 +55,11 @@ func (s *Scope) Pos() source.Pos { return s.pos }
 // End returns the position after the scope.
 func (s *Scope) End() source.Pos { return s.end }
 
+// IsFunc reports whether s is the scope of a function: its receiver, its
+// parameters, its results and the names declared directly in its body. Its
+// extent is that of the signature, not of the body.
+func (s *Scope) IsFunc() bool { return s.isFunc }
+
 // Lookup returns the object that name stands for in s itself, or nil.
 func (s *Scope) Lookup(name string) Object { return s.elems[name] }
 
