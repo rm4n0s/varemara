@@ -204,3 +204,59 @@ func TestMemHistoryEveryPackage(t *testing.T) {
 		t.Errorf("exit code %d, stdout:\n%sstderr:\n%s", code, stdout.String(), stderr.String())
 	}
 }
+
+// TestMemHistoryProgramChecks: the program of the tests checks its own
+// -mem-history, for a caller that does not come through the command (the
+// command refuses the same before it builds anything, TestMemHistoryErrors):
+// a count that is no count and a count with -no-leak-check end it at once,
+// with a line that says why, the usual "FAIL" lines and the exit code 1, and
+// no test runs. The arguments are given to the program as the command gives
+// them, without its own check.
+func TestMemHistoryProgramChecks(t *testing.T) {
+	const bad = "testing: -mem-history takes a decimal integer from 0 to 2147483647\n"
+	const unguarded = "testing: -mem-history needs the leak check: it cannot be used with -no-leak-check\n"
+	const end = "FAIL\nFAIL\t54.3-history-small\n"
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"a word", []string{"-mem-history", "many"}, bad + end},
+		{"above the largest", []string{"-mem-history", "2147483648"}, bad + end},
+		{"a sign", []string{"-mem-history", "-1"}, bad + end},
+		{"empty", []string{"-mem-history", ""}, bad + end},
+		{"with -no-leak-check", []string{"-mem-history", "4", "-no-leak-check"}, unguarded + end},
+		{"-no-leak-check first", []string{"-no-leak-check", "-mem-history", "4"}, unguarded + end},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts, _, err := buildFlags("test", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts.Test = true
+			opts.Dir = vtestData + "54.3-history-small"
+			var stdout, stderr bytes.Buffer
+			code, err := testPackage(opts, tt.args, false, &stdout, &stderr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if code != 1 || stdout.String() != tt.want || stderr.Len() != 0 {
+				t.Errorf("exit code %d, stdout:\n%sstderr:\n%swant exit code 1 and stdout:\n%s", code, stdout.String(), stderr.String(), tt.want)
+			}
+		})
+	}
+	t.Run("a count and the leak check run the tests", func(t *testing.T) {
+		opts, _, err := buildFlags("test", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts.Test = true
+		opts.Dir = vtestData + "54.3-history-small"
+		var stdout, stderr bytes.Buffer
+		code, err := testPackage(opts, []string{"-mem-history", "2", "-run", "TestTruncated"}, false, &stdout, &stderr)
+		if err != nil || code != 1 || !strings.HasPrefix(stdout.String(), "--- FAIL: TestTruncated") {
+			t.Errorf("exit code %d, %v, stdout:\n%s", code, err, stdout.String())
+		}
+	})
+}
