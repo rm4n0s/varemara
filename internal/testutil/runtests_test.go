@@ -49,6 +49,8 @@ func TestTimeLimit(t *testing.T) {
 		{"../../std/net/http/internal/httpcommon", "600"},
 		{"../../std/net/http/cookiejar", "600"},
 		{"../../std/encoding/xml", "600"},
+		{"../../std/html/template", "600"},
+		{"../../std/text/template", "300"},
 		{"../../std/net/http/httptrace", "300"},
 		{"../../std/image/png", "300"},
 		{"../../std/internal/http2", "300"},

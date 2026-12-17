@@ -60,13 +60,18 @@ func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 // of the five minutes in the runs of the suite under load (load average 14 to
 // 16, M41 review): internal/http2 (300 s, killed, with gcc and the sanitizers;
 // 156 s alone), net/http/cookiejar (224 s), net/http/internal/httpcommon
-// (197 s) and encoding/xml (213 s, clang with the thread sanitizer).
+// (197 s) and encoding/xml (213 s, clang with the thread sanitizer). The second
+// full run of the M41 review killed four variants of html/template at 300 s (load
+// average about 25 on 16 processors). Alone, with a load average of 4 to 10, its
+// variants take 30 to 146 s (clang with the thread sanitizer 146 s, gcc with the
+// sanitizers 133 and 139 s, 115 and 119 s with clang): about half of the limit,
+// which a load of twice the processors doubles.
 func timeLimit(dir string) string {
 	dir = filepath.ToSlash(filepath.Clean(dir))
 	for _, large := range []string{
 		"std/net/http", "std/net/http/httptest", "std/net/http/httputil", "examples/http",
 		"std/net/http/internal/http2", "std/net/http/internal/httpcommon", "std/net/http/cookiejar",
-		"std/encoding/xml",
+		"std/encoding/xml", "std/html/template",
 	} {
 		if strings.HasSuffix(dir, "/"+large) {
 			return "600"
