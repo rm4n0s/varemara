@@ -1,0 +1,55 @@
+// Indexing, slicing and the literals of arrays and slices (index, bad), written where a program
+// can have them without a body: the values of the variables of a package.
+package p
+
+type Point struct{ X, Y int }
+
+const limit = 3
+
+var arr func() [3]int
+var sl func() []int
+
+var (
+	a   [3]int
+	a5  [5]int
+	s   []int
+	pa  *[3]int
+	pa5 *[5]int
+	i   int
+	f   float64
+	str string
+	p   Point
+	ps  *[]int
+	u8  uint8
+	i64 int64
+	d   [dynamic]int
+	m   map[string]int
+)
+
+// Mistakes of an index.
+var (
+	_ = a[3]
+	_ = a[limit]
+	_ = pa[5]
+	_ = a[-1]
+	_ = s[-1]
+	_ = a[1.5]
+	_ = a["x"]
+	_ = a[f]
+	_ = s[str]
+	_ = s[nil]
+	_ = s[1<<70]
+	_ = i[0]
+	_ = p[0]
+	_ = f[i]
+	_ = ps[0]
+	_ = nil[0]
+	_ = a[0, 1]
+	_ = a[undefined]
+	_ = m[1]
+	_ = m["k"] + m[str]
+	_ = str[1] + str[i]
+	_ = "const"[2]
+	_ = "const"[9]
+	_ [a[1] + 2]int
+)

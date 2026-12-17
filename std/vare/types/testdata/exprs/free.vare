@@ -1,0 +1,64 @@
+// free and freeAll: what each takes (the programs of this directory are checked without
+// the package runtime).
+package p
+
+type Vec struct{ X, Y float64 }
+
+var (
+	i    int
+	n    int
+	s    string
+	cs   = "const"
+	p    *int
+	pv   *Vec
+	sl   []int
+	d    [dynamic]int
+	m    map[string]int
+	fn   func()
+	fi   func(int) int
+	e    error
+	pl   place
+	arr  [3]int
+	u    uintptr
+	up   func() uintptr
+	a    any
+	pair [dynamic]string
+)
+
+var (
+	f01 = free(p)
+	f02 = free(pv)
+	f03 = free(sl)
+	f04 = free(s)
+	f05 = free(cs)
+	f06 = free(d)
+	f07 = free(m)
+	f08 = free(fn)
+	f09 = free(e)
+	f10 = free(pl)
+	f11 = free(nil)
+	f12 = free(i)
+	f13 = free(arr)
+	f14 = free(a)
+	f15 = free()
+	f16 = free(p, p)
+	f17 = free(d, p)
+	f18 = free(m, p)
+	f19 = free(fn, p)
+	f20 = free(e, p)
+	f21 = free(pl, p)
+	f22 = free(sl, p)
+	f23 = free(p, 1, 2)
+	f24 = free(undefined)
+	f25 = free(new(int))
+	f26 = free(make([]int, 3))
+	f27 = free(make([dynamic]int))
+	f28 = free(make(map[string]int))
+	f29 = free(&i)
+	f30 = free(u)
+	f31 = free(sl...)
+	f32 = freeAll()
+	f33 = freeAll(p)
+	f34 = freeAll(p, p)
+	f35 = freeAll(1)
+)

@@ -1,0 +1,106 @@
+// Pointers, arrays, slices and structs: the rows of TestCompositeTypes of
+// internal/types/composite_test.go (the functions are variables of a function type, since
+// the statements of a body wait for part B of step 42.6), one variable for each.
+package p
+
+type Point struct{ X, Y int }
+type Line struct {
+	From, To Point
+	Name     string
+}
+type IDs []int
+
+var mk func() Point
+var mkp func() *Point
+var mka func() [3]int
+var mks func() []int
+
+var (
+	i    int
+	pt   Point
+	pp   *Point
+	ln   Line
+	pl   *Line
+	arr  [3]int
+	parr *[3]int
+	sl   []int
+	ids  IDs
+	grid [2][3]Point
+	pts  []Point
+	ptrs []*Point
+)
+
+var e000 = &i
+var e001 = &pt
+var e002 = *pp
+var e003 = *&i
+var e004 = &*pp
+var e005 = &Point{1, 2}
+var e006 = &arr
+var e007 = &arr[0]
+var e008 = &pt.X
+var e009 = &sl
+var e010 = pt.X
+var e011 = pp.Y
+var e012 = ln.From
+var e013 = ln.From.X
+var e014 = pl.To.Y
+var e015 = (*pl).Name
+var e016 = mk().X
+var e017 = mkp().X
+var e018 = Point{1, 2}.X
+var e019 = (&pt).X
+var e020 = arr[0]
+var e021 = arr[i]
+var e022 = parr[1]
+var e023 = sl[i]
+var e024 = ids[0]
+var e025 = mka()[0]
+var e026 = mks()[0]
+var e027 = grid[1]
+var e028 = grid[1][2]
+var e029 = grid[1][2].X
+var e030 = pts[0].Y
+var e031 = ptrs[0].Y
+var e032 = [3]int{1, 2, 3}[1]
+var e033 = []int{1, 2, 3}[1]
+var e034 = arr[:]
+var e035 = arr[1:2]
+var e036 = parr[1:]
+var e037 = sl[1:]
+var e038 = sl[:i:i]
+var e039 = ids[1:]
+var e040 = grid[:]
+var e041 = grid[0][1:]
+var e042 = Point{}
+var e043 = Line{From: Point{1, 2}}
+var e044 = [3]int{}
+var e045 = [...]int{1, 2, 3, 4}
+var e046 = [...]int{9: 1}
+var e047 = [...]string{}
+var e048 = []int{1, 2}
+var e049 = []Point{{1, 2}}
+var e050 = []*Point{{1, 2}}
+var e051 = [][]int{{1}, {2}}
+var e052 = IDs{1, 2}
+var e053 = struct{ a int }{1}
+var e054 = len(arr)
+var e055 = cap(arr)
+var e056 = len(parr)
+var e057 = len(grid[0])
+var e058 = len(grid)
+var e059 = len([...]int{1, 2})
+var e060 = len(arr) * 2
+var e061 = len(mka())
+var e062 = len(grid[mks()[0]])
+var e063 = len(sl)
+var e064 = cap(sl)
+var e065 = len(ids)
+var e066 = len(arr[:])
+var e067 = len(pts[0:1])
+var e068 = copy(sl, ids)
+var e069 = pt == pt
+var e070 = arr == [3]int{}
+var e071 = pp == nil
+var e072 = sl != nil
+var e073 = pp == &pt

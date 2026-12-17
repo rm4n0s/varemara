@@ -1,0 +1,17 @@
+package p 6 names
+Celsius	type Celsius	p.Celsius = float64
+global	variable global	int
+limit	constant limit	untyped int
+none	variable none	func()
+one	variable one	func() int
+two	variable two	func() (int, string)
+recorded: 14 defs, 8 uses, 15 types, 4 scopes, 7 initializers
+---
+testdata/decls/assign-declare.vare:16:10: cannot use "x" (untyped string constant) as int value in variable declaration
+testdata/decls/assign-declare.vare:17:13: extra init expr 2
+testdata/decls/assign-declare.vare:18:10: none() (no value) used as value
+testdata/decls/assign-declare.vare:19:10: use of untyped nil in variable declaration
+testdata/decls/assign-declare.vare:20:10: undefined: l
+testdata/decls/assign-declare.vare:21:10: undefined: a
+testdata/decls/assign-declare.vare:22:10: undefined: o
+exit 1

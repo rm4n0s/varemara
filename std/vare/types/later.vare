@@ -51,16 +51,6 @@ type VectorFunc struct {
 	name string
 }
 
-// A lentKind says why a variable only looks at an error (errlife.go, step 42.6).
-type lentKind uint8
-
-const (
-	lentParam      lentKind = iota + 1 // a parameter: the caller holds the error
-	lentRange                          // the variable of a range: the element holds it
-	lentTypeSwitch                     // the variable of a type switch: the interface holds it
-	lentAssertion                      // the variable of "err, ok := v.(error)": the interface holds it
-)
-
 // A Generic is the type of a generic function (typeparam.go, step 42.7).
 type Generic struct {
 	fn *Func
@@ -107,9 +97,24 @@ func (g *GenericType) Obj() *TypeName { return g.obj }
 
 // genericType is the declaration of a generic type (generictype.go, step 42.7).
 type genericType struct {
-	decl      *ast.TypeSpec
-	names     []*ast.Ident
-	instances []*Named
+	decl       *ast.TypeSpec
+	info       *declInfo
+	file       *Scope
+	names      []*ast.Ident
+	directives []*ast.Directive
+	methods    []*genericMethod
+	instances  []*Named
+	reported   map[instDiag]bool
+}
+
+// A genericMethod is a method of a generic type as it was declared (generictype.go,
+// step 42.7).
+type genericMethod struct {
+	decl   *ast.FuncDecl
+	info   *declInfo
+	file   *Scope
+	tags   []*TagName // the tags after cant, for every instance of the method
+	grows_ []*TagName // and those after grows
 }
 
 // A TypeInstance is what makes a named type an instance of a generic
@@ -174,11 +179,6 @@ type instCtx struct {
 	reported map[instDiag]bool         // the diagnostics shown so far, for all instances of one generic declaration
 }
 
-// A SourceRoute is a route that the source names (route.go, step 42.6).
-type SourceRoute struct {
-	Pos scanner.Pos
-}
-
 // A label is a label of a function (stmt.go, step 42.6).
 type label struct {
 	name string
@@ -203,7 +203,3 @@ func (f *Func) IsGeneric() bool { return f.generic != nil }
 // IsGeneric reports whether the type has type parameters (generictype.go, step
 // 42.7).
 func (t *TypeName) IsGeneric() bool { return t.generic != nil }
-
-// invalidArg starts the message of an argument that its function does not
-// take (index.go, step 42.6).
-const invalidArg = "invalid argument: "

@@ -1,0 +1,22 @@
+package p 18 names
+Point	type Point	p.Point = struct{X int; Y int}
+a	variable a	[3]int
+a5	variable a5	[5]int
+arr	variable arr	func() [3]int
+d	variable d	[dynamic]int
+f	variable f	float64
+i	variable i	int
+i64	variable i64	int64
+limit	constant limit	untyped int
+m	variable m	map[string]int
+p	variable p	p.Point
+pa	variable pa	*[3]int
+pa5	variable pa5	*[5]int
+ps	variable ps	*[]int
+s	variable s	[]int
+sl	variable sl	func() []int
+str	variable str	string
+u8	variable u8	uint8
+recorded: 40 defs, 54 uses, 166 types, 3 scopes, 17 initializers
+---
+exit 0

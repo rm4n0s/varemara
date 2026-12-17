@@ -1,0 +1,28 @@
+T	const	int16	7
+F	const	float64	2.5
+S	const	p.Name	"x"
+N	const	untyped int	10
+c000	const	untyped int	1
+c001	const	untyped int	3
+c002	const	untyped int	7
+c003	const	untyped int	-1
+c004	const	untyped float	1
+c005	const	untyped float	2.5
+c006	const	untyped rune	97
+c007	const	untyped float	1.5
+c008	const	untyped string	"apple"
+c009	const	untyped string	"b"
+c010	const	untyped int	633825300114114700748351602688
+c011	const	int8	100
+c012	const	float32	2.5
+c013	const	uint8	200
+c014	const	int16	7
+c015	const	int16	7
+c016	const	int16	7
+c017	const	float64	2.5
+c018	const	float64	1
+c019	const	p.Name	"b"
+c020	const	untyped int	10
+c021	const	untyped int	5
+c022	const	int	2
+---

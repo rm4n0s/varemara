@@ -13,6 +13,7 @@ import (
 	"sort"
 	"vare/ast"
 	"vare/scanner"
+	"vare/token"
 )
 
 // notPorted ends the program: a program that reaches a function that a later
@@ -31,79 +32,6 @@ func (check *Checker) addMethod(obj *Func, fdecl *ast.FuncDecl, sig *Signature) 
 func (check *Checker) receiver(scope *Scope, recv *ast.FieldList) *Var {
 	notPorted("Checker.receiver (method.go, step 42.7)")
 	return nil
-}
-
-// assignError reports the wrong number of values of an assignment (assign.go,
-// step 42.6).
-func (check *Checker) assignError(rhs []ast.Expr, l, r int) {
-	notPorted("Checker.assignError (assign.go, step 42.6)")
-}
-
-// assignment checks that x can be assigned to a variable of type T (assign.go,
-// step 42.6).
-func (check *Checker) assignment(x *operand, T Type, where string) {
-	notPorted("Checker.assignment (assign.go, step 42.6)")
-}
-
-// initVars gives the variables lhs the values rhs (assign.go, step 42.6).
-func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.ReturnStmt) {
-	notPorted("Checker.initVars (assign.go, step 42.6)")
-}
-
-// takeError notes how many places a call on the right of an assignment has on
-// its left (cant.go, step 42.6).
-func (check *Checker) takeError(e ast.Expr, places int) {
-	notPorted("Checker.takeError (cant.go, step 42.6)")
-}
-
-// convertUntyped gives the untyped x the type target (expr.go, step 42.6).
-func (check *Checker) convertUntyped(x *operand, target Type) {
-	notPorted("Checker.convertUntyped (expr.go, step 42.6)")
-}
-
-// expr checks the expression e, which must be a single value (expr.go, step
-// 42.6).
-func (check *Checker) expr(x *operand, e ast.Expr) {
-	notPorted("Checker.expr (expr.go, step 42.6)")
-}
-
-// exprFor checks e where a value of type T is expected, which a route is
-// (lit.go, step 42.6).
-func (check *Checker) exprFor(x *operand, e ast.Expr, T Type) {
-	notPorted("Checker.exprFor (lit.go, step 42.6)")
-}
-
-// exprList checks the arguments of a call (call.go, step 42.6).
-func (check *Checker) exprList(list []ast.Expr) []*operand {
-	notPorted("Checker.exprList (call.go, step 42.6)")
-	return nil
-}
-
-// multiExpr checks a call that may have several results (call.go, step 42.6).
-func (check *Checker) multiExpr(e ast.Expr) []*operand {
-	notPorted("Checker.multiExpr (call.go, step 42.6)")
-	return nil
-}
-
-// exprOrType checks e, which may be a value or a type (expr.go, step 42.6).
-func (check *Checker) exprOrType(x *operand, e ast.Expr) {
-	notPorted("Checker.exprOrType (expr.go, step 42.6)")
-}
-
-// rawExpr checks e (expr.go, step 42.6).
-func (check *Checker) rawExpr(x *operand, e ast.Expr) {
-	notPorted("Checker.rawExpr (expr.go, step 42.6)")
-}
-
-// selector checks "x.f" (selector.go, step 42.6).
-func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
-	notPorted("Checker.selector (selector.go, step 42.6)")
-}
-
-// use checks the expressions of a call that is a mistake, so that their names
-// count as used (call.go, step 42.6).
-func (check *Checker) use(args ...ast.Expr) {
-	notPorted("Checker.use (call.go, step 42.6)")
 }
 
 // funcBody checks the body of a function with the signature sig (stmt.go, step
@@ -247,13 +175,6 @@ func (check *Checker) instanceNote() string {
 	return ""
 }
 
-// embeddedField makes the field of an embedded type of a struct
-// (embed.go, step 42.7).
-func (check *Checker) embeddedField(e ast.Expr, typ Type) *Var {
-	notPorted("Checker.embeddedField (embed.go, step 42.7)")
-	return nil
-}
-
 // interfaceMethods works out the methods of an interface that embeds others
 // (interface.go, step 42.7).
 func (check *Checker) interfaceMethods(ityp *Interface, pos scanner.Pos) {
@@ -294,4 +215,129 @@ func (check *Checker) unusedImports() {
 // package simd (vector.go, step 42.7).
 func declareVectors(pkg *Package) {
 	notPorted("declareVectors (vector.go, step 42.7)")
+}
+
+// ----------------------------------------------------------------------------
+// Functions of step 42.6 that other files of step 42.6 call, and of step 42.7.
+
+// Checker.returnedInterface (interface.go, step 42.7).
+func (check *Checker) returnedInterface(x *operand, from, to Type) {
+	notPorted("Checker.returnedInterface (interface.go, step 42.7)")
+}
+
+// Checker.funcAddr (directive.go, step 42.7).
+func (check *Checker) funcAddr(x *operand, e *ast.CallExpr) {
+	notPorted("Checker.funcAddr (directive.go, step 42.7)")
+}
+
+// Checker.typeAssertion (assert.go, step 42.6 part B).
+func (check *Checker) typeAssertion(x *operand, e *ast.TypeAssertExpr) {
+	notPorted("Checker.typeAssertion (assert.go, step 42.6 part B)")
+}
+
+// Checker.funcLit (funclit.go, step 42.6 part B).
+func (check *Checker) funcLit(x *operand, e *ast.FuncLit) {
+	notPorted("Checker.funcLit (funclit.go, step 42.6 part B)")
+}
+
+// Checker.vectorUnary (vector.go, step 42.7).
+func (check *Checker) vectorUnary(x *operand, op token.Kind) {
+	notPorted("Checker.vectorUnary (vector.go, step 42.7)")
+}
+
+// Checker.vectorBinary (vector.go, step 42.7).
+func (check *Checker) vectorBinary(x, y *operand, op token.Kind, pos scanner.Pos, text string) {
+	notPorted("Checker.vectorBinary (vector.go, step 42.7)")
+}
+
+// Checker.vectorCall (vector.go, step 42.7).
+func (check *Checker) vectorCall(x *operand, e *ast.CallExpr, f *VectorFunc) exprKind {
+	notPorted("Checker.vectorCall (vector.go, step 42.7)")
+	return statement
+}
+
+// implements reports whether the type v has the methods of the interface t, and
+// says why not (interface.go, step 42.7). This one does the work for an interface
+// that has no method and no list of types, which every type implements, and panics
+// for any other.
+func (check *Checker) implements(v Type, t Type) (bool, string) {
+	ti, _ := t.Underlying().(*Interface)
+	if ti == nil {
+		return false, ""
+	}
+	if ti.Empty() {
+		return true, ""
+	}
+	notPorted("Checker.implements (interface.go, step 42.7): an interface with methods")
+	return true, ""
+}
+
+// useMethods notes that a value of the type t goes into an interface at pos, which
+// makes the methods of an instance of a generic type used (generictype.go, step
+// 42.7). No instance of a generic type exists before that step (genericTypeDecl
+// panics), so this one has nothing to do.
+func (check *Checker) useMethods(t Type, pos scanner.Pos) {}
+
+// Checker.genericCall (infer.go, step 42.7).
+func (check *Checker) genericCall(x *operand, e *ast.CallExpr, fn *Func, name ast.Expr, written []ast.Expr) exprKind {
+	notPorted("Checker.genericCall (infer.go, step 42.7)")
+	return statement
+}
+
+// Checker.typeArgs (generictype.go, step 42.7).
+func (check *Checker) typeArgs(list []ast.Expr) []Type {
+	notPorted("Checker.typeArgs (generictype.go, step 42.7)")
+	return nil
+}
+
+// Checker.typeInstance (generictype.go, step 42.7).
+func (check *Checker) typeInstance(tn *TypeName, targs []Type, pos scanner.Pos) *Named {
+	notPorted("Checker.typeInstance (generictype.go, step 42.7)")
+	return nil
+}
+
+// Checker.instantiate (instantiate.go, step 42.7).
+func (check *Checker) instantiate(x *operand, e *ast.IndexExpr, fn *Func) {
+	notPorted("Checker.instantiate (instantiate.go, step 42.7)")
+}
+
+// Checker.vectorLit (vector.go, step 42.7).
+func (check *Checker) vectorLit(e *ast.CompositeLit, base Type, v *Vector) {
+	notPorted("Checker.vectorLit (vector.go, step 42.7)")
+}
+
+// Checker.qualified (import.go, step 42.7).
+func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
+	notPorted("Checker.qualified (import.go, step 42.7)")
+}
+
+// Checker.methodSelector (method.go, step 42.7).
+func (check *Checker) methodSelector(x *operand, e *ast.SelectorExpr, hit memberHit) {
+	notPorted("Checker.methodSelector (method.go, step 42.7)")
+}
+
+// Checker.vectorSelector (vector.go, step 42.7).
+func (check *Checker) vectorSelector(x *operand, e *ast.SelectorExpr, t Type) {
+	notPorted("Checker.vectorSelector (vector.go, step 42.7)")
+}
+
+// Checker.stmtList (stmt.go, step 42.6 part B).
+func (check *Checker) stmtList(ctxt stmtContext, list []ast.Stmt) {
+	notPorted("Checker.stmtList (stmt.go, step 42.6 part B)")
+}
+
+// resolveMethods makes the signatures of the methods of the package (method.go, step
+// 42.7). A package that has no method has nothing for it to do, and this one does that;
+// a package that has one stops with the panic.
+func (check *Checker) resolveMethods() {
+	if len(check.methodList) != 0 {
+		notPorted("Checker.resolveMethods (method.go, step 42.7): a method")
+	}
+}
+
+// vectorMethod returns the method of the vector or mask type t with the name given,
+// and the type of its receiver (vector.go, step 42.7).
+func vectorMethod(t Type, name string) (*VectorFunc, string) {
+	notPorted("vectorMethod (vector.go, step 42.7)")
+	return nil, ""
 }

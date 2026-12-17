@@ -1,0 +1,31 @@
+package p 6 names
+Point	type Point	p.Point = struct{X int; Y int}
+arr	variable arr	func() [3]int
+i	variable i	int
+limit	constant limit	untyped int
+s	variable s	string
+sl	variable sl	func() []int
+recorded: 33 defs, 35 uses, 157 types, 3 scopes, 24 initializers
+---
+testdata/decls/arrays-literals.vare:18:26: index 2 is out of bounds (>= 2)
+testdata/decls/arrays-literals.vare:19:20: invalid argument: index 5 out of bounds [0:2]
+testdata/decls/arrays-literals.vare:20:26: duplicate index 1 in array or slice literal
+testdata/decls/arrays-literals.vare:21:28: duplicate index 1 in array or slice literal
+testdata/decls/arrays-literals.vare:22:19: index i must be integer constant
+testdata/decls/arrays-literals.vare:23:19: invalid argument: index -1 (constant of type int) must not be negative
+testdata/decls/arrays-literals.vare:24:19: cannot convert "a" (untyped string constant) to type int
+testdata/decls/arrays-literals.vare:25:19: 1.5 (untyped float constant) truncated to int
+testdata/decls/arrays-literals.vare:26:22: cannot use "a" (untyped string constant) as int value in array or slice literal
+testdata/decls/arrays-literals.vare:27:26: cannot use i (variable of type int) as string value in array or slice literal
+testdata/decls/arrays-literals.vare:28:28: too many values in struct literal of type Point
+testdata/decls/arrays-literals.vare:29:22: unknown field Z in struct literal of type Point
+testdata/decls/arrays-literals.vare:30:24: too few values in struct literal of type Point
+testdata/decls/arrays-literals.vare:31:19: invalid composite literal element type int
+testdata/decls/arrays-literals.vare:32:22: cannot use "a" (untyped string constant) as int value in array or slice literal
+testdata/decls/arrays-literals.vare:33:28: invalid argument: index 5 out of bounds [0:2]
+testdata/decls/arrays-literals.vare:34:33: index 3 is out of bounds (>= 3)
+testdata/decls/arrays-literals.vare:35:15: undefined: undefined
+testdata/decls/arrays-literals.vare:36:13: cannot use [3]int{…} (value of type [3]int) as [2]int value in variable declaration
+testdata/decls/arrays-literals.vare:37:13: cannot use [3]int{…} (value of type [3]int) as []int value in variable declaration
+testdata/decls/arrays-literals.vare:38:13: cannot use []int{…} (value of type []int) as [3]int value in variable declaration
+exit 1

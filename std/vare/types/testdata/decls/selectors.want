@@ -1,0 +1,42 @@
+package p 22 names
+A	type A	p.A = struct{X int}
+Alias	type Alias	p.Base = struct{ID int; Name string}
+B	type B	p.B = struct{X int}
+Base	type Base	p.Base = struct{ID int; Name string}
+Both	type Both	p.Both = struct{p.A; p.B}
+Cycle	type Cycle	p.Cycle = struct{*p.Cycle; N int}
+Deep	type Deep	p.Deep = struct{p.Both}
+Holder	type Holder	p.Holder = struct{p.Base; p.Plain}
+Mid	type Mid	p.Mid = struct{p.Base; Level int}
+Plain	type Plain	p.Plain = int
+Top	type Top	p.Top = struct{*p.Mid; Name string; Tags []string}
+arr	variable arr	[3]p.Top
+b	variable b	p.Base
+both	variable both	p.Both
+cyc	variable cyc	p.Cycle
+deep	variable deep	p.Deep
+h	variable h	p.Holder
+i	variable i	int
+m	variable m	p.Mid
+ppt	variable ppt	**p.Top
+pt	variable pt	*p.Top
+t	variable t	p.Top
+recorded: 68 defs, 103 uses, 126 types, 1 scopes, 36 initializers
+---
+testdata/decls/selectors.vare:80:11: ambiguous selector both.X
+testdata/decls/selectors.vare:81:11: ambiguous selector deep.X
+testdata/decls/selectors.vare:84:10: ppt.ID undefined (type **Top has no field or method ID: a pointer to a pointer is not followed)
+testdata/decls/selectors.vare:85:10: ppt.Mid undefined (type **Top has no field or method Mid: a pointer to a pointer is not followed)
+testdata/decls/selectors.vare:86:8: t.Missing undefined (type Top has no field or method Missing)
+testdata/decls/selectors.vare:87:12: t.Mid.Missing undefined (type *Mid has no field or method Missing)
+testdata/decls/selectors.vare:88:8: t.name undefined (type Top has no field or method name)
+testdata/decls/selectors.vare:89:8: i.X undefined (type int has no field or method X)
+testdata/decls/selectors.vare:90:10: invalid operation: nil has no field or method X
+testdata/decls/selectors.vare:91:6: undefined: undefined
+testdata/decls/selectors.vare:92:8: cannot refer to blank field or method
+testdata/decls/selectors.vare:93:6: len (built-in) must be called
+testdata/decls/selectors.vare:94:11: Base.ID undefined (type Base has no method ID)
+testdata/decls/selectors.vare:96:10: cyc.Missing undefined (type Cycle has no field or method Missing)
+testdata/decls/selectors.vare:97:8: h.Missing undefined (type Holder has no field or method Missing)
+testdata/decls/selectors.vare:98:14: h.Plain.X undefined (type Plain has no field or method X)
+exit 1

@@ -1,0 +1,83 @@
+i	var	int	-	-	
+n	var	int	-	-	
+s	var	string	-	-	
+cs	var	string	constant	string	"const"
+p	var	*int	-	-	
+pv	var	*p.Vec	-	-	
+sl	var	[]int	-	-	
+d	var	[dynamic]int	-	-	
+m	var	map[string]int	-	-	
+fn	var	func()	-	-	
+fi	var	func(int) int	-	-	
+e	var	error	-	-	
+pl	var	place	-	-	
+arr	var	[3]int	-	-	
+u	var	uintptr	-	-	
+up	var	func() uintptr	-	-	
+a	var	any	-	-	
+pair	var	[dynamic]string	-	-	
+f36	var	func()	value	func()	
+f37	var	func(int) int	value	func(int) int	
+f38	var	invalid type	-	-	
+f39	var	invalid type	-	-	
+f40	var	invalid type	-	-	
+f41	var	invalid type	-	-	
+f42	var	invalid type	-	-	
+f43	var	invalid type	-	-	
+f44	var	place	value	place	
+f45	var	invalid type	-	-	
+f46	var	invalid type	-	-	
+f47	var	invalid type	-	-	
+f48	var	invalid type	-	-	
+f49	var	invalid type	-	-	
+f50	var	invalid type	-	-	
+f51	var	invalid type	-	-	
+f52	var	invalid type	-	-	
+f53	var	invalid type	-	-	
+f54	var	*int	value	(*int, bool)	
+f54ok	var	bool	-	-	
+f55	var	place	value	(place, bool)	
+f55ok	var	bool	-	-	
+f56	var	func()	value	(func(), bool)	
+f56ok	var	bool	-	-	
+f57	var	[]int	value	([]int, bool)	
+f57ok	var	bool	-	-	
+f58	var	invalid type	novalue	()	
+f58ok	var	invalid type	-	-	
+f59	var	*int	value	(*int, bool)	
+f59ok	var	bool	-	-	
+f60	var	invalid type	-	-	
+f61	var	invalid type	-	-	
+f62	var	invalid type	-	-	
+f63	var	invalid type	-	-	
+f64	var	invalid type	-	-	
+f65	var	invalid type	-	-	
+f66	var	invalid type	-	-	
+f67	var	invalid type	-	-	
+f68	var	invalid type	-	-	
+---
+a.vare:31:21: invalid argument: i (variable of type int) for built-in clone: clone copies what a function value uses of the place that made it
+a.vare:32:21: invalid argument: nil for built-in clone: clone copies what a function value uses of the place that made it
+a.vare:33:21: not enough arguments for clone (expected 1 to 2, found 0)
+a.vare:34:29: too many arguments for clone (expected 1 to 2, found 3)
+a.vare:35:25: an allocator for clone needs the package runtime, which this package is checked without
+a.vare:36:21: undefined: undefined
+a.vare:38:20: an allocator for here needs the package runtime, which this package is checked without
+a.vare:39:23: too many arguments for here (expected 0 to 1, found 2)
+a.vare:40:19: invalid argument: here() (value of type place) for built-in len
+a.vare:41:24: an allocator for new needs the package runtime, which this package is checked without
+a.vare:42:24: an allocator for new needs the package runtime, which this package is checked without
+a.vare:43:30: an allocator for make needs the package runtime, which this package is checked without
+a.vare:44:33: an allocator for make needs the package runtime, which this package is checked without
+a.vare:45:36: an allocator for make needs the package runtime, which this package is checked without
+a.vare:46:34: an allocator for make needs the package runtime, which this package is checked without
+a.vare:51:15: free(p) (no value) used as value
+a.vare:53:15: context is not a value: use one of its fields, context.allocator, context.temp, context.fate and context.cancel (SPEC §11.1)
+a.vare:54:15: context.allocator needs the package runtime, which this package is checked without
+a.vare:55:15: context.temp needs the package runtime, which this package is checked without
+a.vare:56:15: context.fate needs the package destiny of the standard library, which this package is checked without
+a.vare:57:15: context.cancel needs the package cancel of the standard library, which this package is checked without
+a.vare:58:23: context has no field other: its fields are context.allocator, context.temp, context.fate and context.cancel (SPEC §11.1)
+a.vare:59:15: context.allocator needs the package runtime, which this package is checked without
+a.vare:60:16: context is not a value: use one of its fields, context.allocator, context.temp, context.fate and context.cancel (SPEC §11.1)
+a.vare:61:19: context is not a value: use one of its fields, context.allocator, context.temp, context.fate and context.cancel (SPEC §11.1)

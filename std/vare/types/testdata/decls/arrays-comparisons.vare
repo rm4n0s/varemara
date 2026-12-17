@@ -1,0 +1,38 @@
+// 2.4-arrays.vare: the statements of the function comparisons of testdata/errors, written as the initial
+// values of the variables of a package (what a program can have without a body).
+package p
+
+type Point struct{ X, Y int }
+
+const limit = 3
+
+var arr func() [3]int
+var sl func() []int
+
+var (
+	a  [3]int
+	b  [3]int
+	c  [4]int
+	s  []int
+	t  []int
+	fs [2]func()
+	ss [2][]int
+)
+
+var (
+	_ = a == c
+	_ = s == t
+	_ = a == s
+	_ = a < b
+	_ = a == nil
+	_ = fs == fs
+	_ = ss == ss
+	_ = a + b
+	_ = s + t
+	_ = a == b
+	_ = s == nil
+	_ = c
+	_ = a
+	_ = nil
+	_ = nil
+)

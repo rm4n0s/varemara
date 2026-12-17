@@ -1,0 +1,174 @@
+N	const	untyped int	10
+C	const	complex128	(1 + 2i)
+C64	const	complex64	(3 + -1i)
+K	const	int8	100
+z	var	complex128	-	-	
+w	var	complex128	-	-	
+z64	var	complex64	-	-	
+cx	var	p.Cx	-	-	
+f	var	float64	-	-	
+f32	var	float32	-	-	
+ff	var	p.F	-	-	
+i	var	int	-	-	
+u	var	uint	-	-	
+p	var	*complex128	-	-	
+b	var	bool	-	-	
+fl	var	p.Flag	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	const	invalid type	unknown
+_	const	invalid type	unknown
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	const	invalid type	unknown
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	complex128	variable	float64	
+_	var	float64	variable	complex128	
+_	var	complex64	variable	complex128	
+_	var	float64	constant	untyped complex	(0 + 2i)
+_	var	int	constant	untyped complex	(1 + 2i)
+_	const	float32	unknown
+_	var	complex64	constant	untyped complex	(0 + 1e+39i)
+_	var	complex128	constant	untyped string	"a"
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	const	invalid type	unknown
+_	var	invalid type	-	-	
+_	const	invalid type	unknown
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	const	invalid type	unknown
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	const	invalid type	unknown
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	int	variable	int	
+_	var	int	variable	int	
+_	var	[?]int	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	const	invalid type	unknown
+_	const	invalid type	unknown
+_	const	invalid type	unknown
+_	const	invalid type	unknown
+_	const	invalid type	unknown
+_	var	complex128	value	complex128	
+_	const	invalid type	unknown
+_	const	invalid type	unknown
+_	const	complex64	(-3e+38 + 0i)
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	const	int	unknown
+_	const	float32	unknown
+_	var	complex128	value	complex64	
+_	var	complex64	value	complex128	
+_	var	complex128	value	complex128	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	float64	value	float64	
+_	var	float64	value	float64	
+_	var	invalid type	-	-	
+_	var	complex128	value	float64	
+_	var	float64	value	float32	
+_	var	float32	value	float64	
+_	var	invalid type	builtin	invalid type	
+_	var	invalid type	builtin	invalid type	
+_	var	invalid type	-	-	
+---
+a.vare:29:9: invalid operation: z < w (operator < not defined on complex128: complex numbers have no order; compare their parts with real and imag)
+a.vare:30:9: invalid operation: z >= 1 (operator >= not defined on complex128: complex numbers have no order; compare their parts with real and imag)
+a.vare:32:11: invalid operation: 1i < 2i (operator < not defined on untyped complex: complex numbers have no order; compare their parts with real and imag)
+a.vare:33:11: invalid operation: 1 + 2i > 3 (operator > not defined on untyped complex: complex numbers have no order; compare their parts with real and imag)
+a.vare:35:9: invalid operation: z64 <= z64 (operator <= not defined on complex64: complex numbers have no order; compare their parts with real and imag)
+a.vare:36:9: invalid operation: cx > cx (operator > not defined on Cx: complex numbers have no order; compare their parts with real and imag)
+a.vare:37:13: invalid argument: z (variable of type complex128) cannot be ordered: complex numbers have no order
+a.vare:39:15: invalid argument: 1i (untyped complex constant (0 + 1i)) cannot be ordered: complex numbers have no order
+a.vare:41:17: cannot convert z (variable of type complex128) to type float64: a complex number has no float value; use real(z) or imag(z)
+a.vare:42:17: cannot convert z64 (variable of type complex64) to type float32: a complex number has no float value; use real(z64) or imag(z64)
+a.vare:43:13: cannot convert z (variable of type complex128) to type int: a complex number has no integer value; use real(z) or imag(z)
+a.vare:44:11: cannot convert z (variable of type complex128) to type F: a complex number has no float value; use real(z) or imag(z)
+a.vare:45:20: cannot convert f (variable of type float64) to type complex128: use complex(f, 0)
+a.vare:46:19: cannot convert f32 (variable of type float32) to type complex64: use complex(f32, 0)
+a.vare:47:20: cannot convert i (variable of type int) to type complex128: use complex(float64(i), 0)
+a.vare:48:16: cannot convert z (variable of type complex128) to type string
+a.vare:49:20: cannot convert "a" (untyped string constant) to type complex128
+a.vare:50:20: cannot convert true (untyped bool constant) to type complex128
+a.vare:51:17: cannot convert 1 + 2i (untyped complex constant (1 + 2i)) to type float64: its imaginary part is not 0
+a.vare:52:17: cannot convert C (constant (1 + 2i) of type complex128) to type float64: its imaginary part is not 0
+a.vare:53:13: cannot convert 2i (untyped complex constant (0 + 2i)) to type int: its imaginary part is not 0
+a.vare:54:15: cannot convert 1 + 1i (untyped complex constant (1 + 1i)) to type uint8: its imaginary part is not 0
+a.vare:55:19: cannot convert 1e39 (untyped float constant 1e+39) to type complex64
+a.vare:56:19: cannot convert 1e39i (untyped complex constant (0 + 1e+39i)) to type complex64
+a.vare:57:17: cannot convert 1e39 + 0i (untyped complex constant (1e+39 + 0i)) to type float32
+a.vare:58:23: cannot convert z (variable of type complex128) to type *complex128
+a.vare:59:20: cannot use f (variable of type float64) as complex128 value in variable declaration
+a.vare:60:17: cannot use z (variable of type complex128) as float64 value in variable declaration
+a.vare:61:19: cannot use z (variable of type complex128) as complex64 value in variable declaration
+a.vare:62:17: cannot use 2i (untyped complex constant (0 + 2i)) as float64 value in variable declaration (truncated)
+a.vare:63:13: cannot use 1 + 2i (untyped complex constant (1 + 2i)) as int value in variable declaration (truncated)
+a.vare:65:19: cannot use 1i (untyped complex constant (0 + 1i)) as float32 value in constant declaration (truncated)
+a.vare:67:19: cannot use 1e39i (untyped complex constant (0 + 1e+39i)) as complex64 value in variable declaration (overflows)
+a.vare:68:20: cannot use "a" (untyped string constant) as complex128 value in variable declaration
+a.vare:69:9: invalid operation: z + f (mismatched types complex128 and float64)
+a.vare:70:9: invalid operation: z + z64 (mismatched types complex128 and complex64)
+a.vare:71:9: invalid operation: z * i (mismatched types complex128 and int)
+a.vare:72:9: invalid operation: cx + z (mismatched types Cx and complex128)
+a.vare:73:13: 2i (untyped complex constant (0 + 2i)) truncated to float64
+a.vare:74:13: 1i (untyped complex constant (0 + 1i)) truncated to int
+a.vare:75:15: 1e39i (untyped complex constant (0 + 1e+39i)) overflows complex64
+a.vare:77:11: invalid operation: C + C64 (mismatched types complex128 and complex64)
+a.vare:79:9: invalid operation: operator % not defined on z (variable of type complex128)
+a.vare:81:11: invalid operation: operator % not defined on 1i (untyped complex constant (0 + 1i))
+a.vare:83:9: invalid operation: operator & not defined on z (variable of type complex128)
+a.vare:84:9: invalid operation: operator | not defined on z (variable of type complex128)
+a.vare:85:9: invalid operation: operator ^ not defined on z (variable of type complex128)
+a.vare:86:9: invalid operation: operator &^ not defined on z (variable of type complex128)
+a.vare:87:10: invalid operation: operator ^ not defined on z (variable of type complex128)
+a.vare:89:12: invalid operation: operator ^ not defined on 1i (untyped complex constant (0 + 1i))
+too many errors

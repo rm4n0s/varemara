@@ -1,0 +1,22 @@
+package p 6 names
+Celsius	type Celsius	p.Celsius = float64
+global	variable global	int
+limit	constant limit	untyped int
+none	variable none	func()
+one	variable one	func() int
+two	variable two	func() (int, string)
+recorded: 26 defs, 11 uses, 26 types, 4 scopes, 19 initializers
+---
+testdata/decls/assign-all.vare:17:6: undefined: s
+testdata/decls/assign-all.vare:19:6: undefined: a
+testdata/decls/assign-all.vare:20:9: extra init expr 2
+testdata/decls/assign-all.vare:21:6: assignment mismatch: 1 variable but two returns 2 values
+testdata/decls/assign-all.vare:22:6: none() (no value) used as value
+testdata/decls/assign-all.vare:24:6: undefined: a
+testdata/decls/assign-all.vare:26:6: use of untyped nil in variable declaration
+testdata/decls/assign-all.vare:30:6: use of untyped nil in variable declaration
+testdata/decls/assign-all.vare:31:6: none() (no value) used as value
+testdata/decls/assign-all.vare:32:6: int (type) is not an expression
+testdata/decls/assign-all.vare:33:6: cannot use _ as value
+testdata/decls/assign-all.vare:34:6: undefined: a
+exit 1

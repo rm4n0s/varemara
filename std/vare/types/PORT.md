@@ -1,72 +1,72 @@
-# `vare/types`, ported (in three parts, steps 42.5, 42.6 and 42.7)
+# `vare/types`, ported (in steps 42.5, 42.6 and 42.7, five commits)
 
 Source: `internal/types` of this repository (the compiler's Go package, 62 files without the tests), and for the constants Go 1.27.3, `reference/go/src/go/constant` (`value.go`, `kind_string.go`, `value_test.go`), BSD 3-Clause, see `third_party/go/LICENSE` and `NOTICE`. It is a port of the project's own code, not of Go's library, which has no package to compare with: `cmd/portcheck` has nothing to say about it (`std/README.md`). What holds it to the original is `internal/frontcompat` (see "What holds the two to each other").
 
-The checker of Varemara: the names of a program and the types of its expressions (SPEC §5 to §12). It is ported in the steps 42.5, 42.6 and 42.7, **each file whole in the step that most of it belongs to** (the plan's rule, with the exceptions below), and step 42.5 is done in two commits, **part A** (the leaves: the types, the objects, the scopes, the universe, the sizes, the strings of expressions and the constants) and **part B** (the checking of declarations: `Check`, the declarations of constants, variables, types and functions, the types as the source writes them, the order of initialization). **This commit is part B.** The table below has a row for every Go file: the Varemara file, and `done` or the step that ports it. A file of a later step may be ported **in part** here (the row says `partly` and names what is done): the functions that the files of part B call and that are small and need nothing else (`ident`, `capture`, `unparenExpr`, the functions that make the tags of a function...) are written in the file of the same name, and the later step adds the rest of the file to it. What part B calls of a later file and has not got is in `notyet.vare` (below).
+The checker of Varemara: the names of a program and the types of its expressions (SPEC §5 to §12). It is ported in the steps 42.5, 42.6 and 42.7, **each file whole in the step that most of it belongs to** (the plan's rule, with the exceptions below). Step 42.5 was two commits, **part A** (the leaves: the types, the objects, the scopes, the universe, the sizes, the strings of expressions and the constants) and **part B** (the checking of declarations: `Check`, the declarations of constants, variables, types and functions, the types as the source writes them, the order of initialization), and step 42.6 is two too (QUESTIONS 650): **part A** (the checking of expressions: operators, calls, conversions, builtins, literals, selectors, indexes, maps, allocation, routes, the search through embedded fields) and **part B** (statements, `return`, `fail`, `grow`, function literals, type assertions and type switches). **This commit is part A of step 42.6.** The table below has a row for every Go file: the Varemara file, and `done` or the step that ports it. A file of a later step may be ported **in part** here (the row says `partly` and names what is done): the functions that the files of part B call and that are small and need nothing else (`ident`, `capture`, `unparenExpr`, the functions that make the tags of a function...) are written in the file of the same name, and the later step adds the rest of the file to it. What part B calls of a later file and has not got is in `notyet.vare` (below).
 
 ## The files
 
 | Go's file | Lines | Here | Done |
 |---|---|---|---|
-| `alloc.go` | 479 | `alloc.vare` | 42.6 |
-| `assert.go` | 271 | `assert.vare` | 42.6 |
-| `assign.go` | 559 | `assign.vare` | partly (part B): `isCall`; the rest is 42.6 |
-| `branch.go` | 92 | `branch.vare` | partly (part B): `callsBranch`; the rest is 42.6 |
-| `builtins.go` | 464 | `builtins.vare` | 42.6 |
-| `call.go` | 661 | `call.vare` | partly (part B): `paramsOf`, `noDefaults`, `defaultValues`, `defaultCycles`; the rest is 42.6 |
-| `cant.go` | 143 | `cant.vare` | 42.6 |
+| `alloc.go` | 479 | `alloc.vare` | 42.6 part A (done; `deferStmt` and the returned addresses are in it, and are part B's to call) |
+| `assert.go` | 271 | `assert.vare` | partly (42.6 part A): `commaOk`, `isCommaOk`; the rest is 42.6 part B |
+| `assign.go` | 559 | `assign.vare` | 42.6 part A (done) |
+| `branch.go` | 92 | `branch.vare` | partly: `callsBranch` (42.5 part B), `givesNames` (42.6 part A); the rest is 42.6 part B |
+| `builtins.go` | 464 | `builtins.vare` | 42.6 part A (done) |
+| `call.go` | 661 | `call.vare` | 42.6 part A (done) |
+| `cant.go` | 143 | `cant.vare` | 42.6 part A (done) |
 | `cdecl.go` | 89 | `cdecl.vare` | part B (done) |
 | `check.go` | 484 | `check.vare` | part B (done) |
 | `complex.go` | 185 | `complex.vare` | part B (done) |
-| `composite.go` | 162 | `composite.vare` | 42.6 |
+| `composite.go` | 162 | `composite.vare` | 42.6 part A (done) |
 | `const.go` | 288 | `const.vare` | part B (done) |
 | `constraint.go` | 97 | `constraint.vare` | partly: `needsComparable` is done; the methods of the Checker are 42.7 |
 | `context.go` | 120 | `context.vare` | part B (done) |
 | `decl.go` | 694 | `decl.vare` | part B (done) |
 | `directive.go` | 278 | `directive.vare` | partly (part B): `directive`, `notExported`, `isCValue`, `isCName`, `packageDirectives`; the rest is 42.7 |
 | `doc.go` | 3 | `doc.vare` | done |
-| `dynamic.go` | 200 | `dynamic.vare` | 42.6 |
-| `embed.go` | 140 | `embed.vare` | partly (part B): `pathStep` and `Selection.steps`; the rest is 42.7 |
-| `errlife.go` | 172 | `errlife.vare` | partly (part B): `asserted`; the rest is 42.6 |
-| `errmethods.go` | 118 | `errmethods.vare` | 42.6 |
-| `expr.go` | 1056 | `expr.vare` | partly (part B): `lookup`, `lookupScope`, `ident`; the rest is 42.6 |
+| `dynamic.go` | 200 | `dynamic.vare` | 42.6 part A (done) |
+| `embed.go` | 140 | `embed.vare` | 42.6 part A (done; the rest of the file, with `embeddedField` and `promotedName`, was 42.7's in the table of part B) |
+| `errlife.go` | 172 | `errlife.vare` | 42.6 part A (done) |
+| `errmethods.go` | 118 | `errmethods.vare` | 42.6 part A (done) |
+| `expr.go` | 1056 | `expr.vare` | 42.6 part A (done) |
 | `exprstring.go` | 225 | `exprstring.vare` | done |
-| `fail.go` | 162 | `fail.vare` | 42.6 |
-| `funclit.go` | 172 | `funclit.vare` | partly (part B): `capture`; the rest is 42.6 |
+| `fail.go` | 162 | `fail.vare` | 42.6 part B |
+| `funclit.go` | 172 | `funclit.vare` | partly: `capture` (42.5 part B), `funcScope` and `methodExpr` (42.6 part A); the rest is 42.6 part B |
 | `generictype.go` | 588 | `generictype.vare` | 42.7 |
-| `grow.go` | 63 | `grow.vare` | partly (part B): `DestinyPath`, `fateType`; the rest is 42.6 |
+| `grow.go` | 63 | `grow.vare` | partly (42.5 part B): `DestinyPath`, `fateType`; the rest is 42.6 part B |
 | `ifacetag.go` | 52 | `ifacetag.vare` | part B (done: all of it; it was 42.7's in the table of part A, 52 lines that the check of a declaration calls) |
-| `import.go` | 217 | `import.vare` | 42.7 |
-| `index.go` | 273 | `index.vare` | 42.6 |
-| `infer.go` | 521 | `infer.vare` | 42.7 |
+| `import.go` | 217 | `import.vare` | partly (42.6 part A): `hidden`; the rest is 42.7 |
+| `index.go` | 273 | `index.vare` | 42.6 part A (done) |
+| `infer.go` | 521 | `infer.vare` | partly (42.6 part A): `genericCallee`; the rest is 42.7 |
 | `initorder.go` | 211 | `initorder.vare` | part B (done) |
 | `instantiate.go` | 284 | `instantiate.vare` | partly (part B): `instanceIdent`; the rest is 42.7 |
 | `interface.go` | 218 | `interface.vare` | 42.7 |
-| `lit.go` | 270 | `lit.vare` | 42.6 |
-| `map.go` | 145 | `map.vare` | 42.6 |
+| `lit.go` | 270 | `lit.vare` | 42.6 part A (done) |
+| `map.go` | 145 | `map.vare` | 42.6 part A (done) |
 | `method.go` | 216 | `method.vare` | 42.7 |
-| `methodset.go` | 271 | `methodset.vare` | 42.7 |
+| `methodset.go` | 271 | `methodset.vare` | 42.6 part A (done; it was 42.7's: the search of a field needs it) |
 | `object.go` | 303 | `object.vare` | done |
 | `operand.go` | 135 | `operand.vare` | part B (done) |
-| `place.go` | 53 | `place.vare` | 42.6 |
+| `place.go` | 53 | `place.vare` | 42.6 part A (done; its `resumeStmt` calls `stmtList`, which is part B's) |
 | `reflect.go` | 154 | `reflect.vare` | 42.7 |
-| `return.go` | 141 | `return.vare` | partly (part B): `unparenExpr`; the rest is 42.6 |
-| `route.go` | 627 | `route.vare` | 42.6 |
+| `return.go` | 141 | `return.vare` | partly (42.5 part B): `unparenExpr`; the rest is 42.6 part B |
+| `route.go` | 627 | `route.vare` | 42.6 part A (done) |
 | `scope.go` | 125 | `scope.vare` | done |
-| `selector.go` | 194 | `selector.vare` | partly (part B): the type `Selection` and its accessors; the rest is 42.6 |
+| `selector.go` | 194 | `selector.vare` | 42.6 part A (done) |
 | `sizes.go` | 162 | `sizes.vare` | done |
-| `stmt.go` | 719 | `notyet.vare` | partly (part B): `trimTrailingEmptyStmts`, `usage` and `funcBody` for a body without statements, written in `notyet.vare`; the file is 42.6 |
-| `string.go` | 148 | `string.vare` | 42.6 |
+| `stmt.go` | 719 | `stmt.vare` | partly (42.6 part A): `stmtContext` and its constants, `openScope`, `closeScope`, and in `notyet.vare` `trimTrailingEmptyStmts`, `usage`, `funcBody` for a body without statements; the file is 42.6 part B |
+| `string.go` | 148 | `string.vare` | 42.6 part A (done) |
 | `struct.go` | 115 | `struct.vare` | part B (done) |
-| `tag.go` | 324 | `tag.vare` | partly (part B): `TagName`, `newTags`, `newOutcomes`, `ownTags`, `stepName`, `unusedTags` and `hasTag` (which is `route.go`'s); the rest is 42.6 |
+| `tag.go` | 324 | `tag.vare` | 42.6 part A (done) |
 | `typeparam.go` | 180 | `typeparam.vare` | 42.7 |
 | `types.go` | 1150 | `types.vare` | done (all of it) |
 | `typeset.go` | 151 | `typeset.vare` | partly: `term`, `isUnion`, `constraintOnly`, `allUnions`, `unionString` and `writeUnion` are done; `union`, `inUnion`, `notInUnion` (the Checker) are 42.7 |
 | `typexpr.go` | 530 | `typexpr.vare` | part B (done) |
 | `universe.go` | 191 | `universe.vare` | done |
-| `vector.go` | 824 | `vector.vare` | 42.7 |
+| `vector.go` | 824 | `vector.vare` | partly (42.6 part A): `asVector`, `asMask`, `pointedVector`, `isVectorElem`, `isElemOfVector`, `vectorConversion`; the rest is 42.7 |
 
-Totals in lines of Go (without the tests): part A 2407, part B 2851 and the parts of the files of later steps that part B has (about 700 lines: `ifacetag.go` 52, and the beginnings of `tag.go`, `call.go`, `expr.go`, `directive.go`, `selector.go`, `embed.go`, `stmt.go`, `funclit.go`, `return.go`, `assign.go`, `branch.go`, `errlife.go`, `grow.go`, `instantiate.go` and `route.go`'s `hasTag`), step 42.6 7668 and step 42.7 3943 less what is already done. QUESTIONS 640 has the reason for the split by file and the places where it differs from the plan; QUESTIONS 642 the partial files.
+Totals in lines of Go (without the tests): step 42.5 part A 2407 and part B 2851, step 42.6 7668 (part A about 5,300, part B the rest), step 42.7 3943 less what is already done. QUESTIONS 640 has the reason for the split of step 42.5, QUESTIONS 642 the partial files and QUESTIONS 650 the split of step 42.6 and the files that moved between the steps (`methodset.go`, the rest of `embed.go` and the pure helpers of `vector.go`, which an expression needs).
 
 `typeset.go` and `constraint.go` are ported in **two parts**: the functions that have no Checker (`needsComparable`, `constraintOnly`, `allUnions`, `unionString`, `writeUnion`, `isUnion` and the type `term`) are here, because `types.vare` calls them (the identity of interfaces, `Interface.Empty`); the methods of the Checker (`union`, `inUnion`, `notInUnion`, `constraintType`, `satisfies`, `unsatisfied`) come in step 42.7 into the same two files.
 
@@ -77,37 +77,36 @@ Totals in lines of Go (without the tests): part A 2407, part B 2851 and the part
 | Declared in `later.vare` | Go's file | Step |
 |---|---|---|
 | `Vector`, `Mask`, `VectorFunc`, `SimdPath` | `vector.go` | 42.7 |
-| `lentKind` and its constants | `errlife.go` | 42.6 |
-| `SourceRoute` | `route.go` | 42.6 |
-| `label`, `labelScope` | `stmt.go` | 42.6 |
-| `invalidArg` | `index.go` | 42.6 |
+| `label`, `labelScope` | `stmt.go` | 42.6 part B |
 | `Generic`, `generic`, `Instance`, `instCtx`, `instDiag`, `Func.IsGeneric` | `typeparam.go` | 42.7 |
-| `GenericType`, `genericType`, `TypeInstance`, `TypeName.IsGeneric` | `generictype.go` | 42.7 |
+| `GenericType`, `genericType`, `genericMethod`, `TypeInstance`, `TypeName.IsGeneric` | `generictype.go` | 42.7 |
 | `Config`, `importUse` | `import.go` | 42.7 |
 
-`notyet.vare` is not a file of Go's package either. It has the functions of the Checker that the files of part B call and that a later step ports, **each written with a body that panics with `not ported yet: <name> (<file>, step <step>)`** (the plan's rule), but for the ones that the checker needs for a package that has nothing for them to do, which do that and panic for the rest. Step 42.7 leaves none. A program that reaches one of them stops with that panic and exit code 2, so what the checker of this step can check is a package of declarations: types, variables without a value, functions with an empty body, and the directives of C (`testdata/decls`).
+(`lentKind`, `SourceRoute`, `invalidArg` and `memberHit` went to their own files with part A of step 42.6.)
+
+`notyet.vare` is not a file of Go's package either. It has the functions of the Checker that the files of the ported steps call and that a later step ports, **each written with a body that panics with `not ported yet: <name> (<file>, step <step>)`** (the plan's rule), but for the ones that the checker needs for a package that has nothing for them to do, which do that and panic for the rest. Step 42.7 leaves none. A program that reaches one of them stops with that panic and exit code 2. After part A of step 42.6 the checker checks a package of declarations with every expression that is not one of the rows below: constants, variables with values, array lengths, default values, literals, selectors, indexes, calls, conversions and builtins; `testdata/decls` and `testdata/exprs` are such programs.
 
 | Function | Go's file | Step | Panics when |
 |---|---|---|---|
+| `funcBody`, `stmtList` | `stmt.go` | 42.6 part B | the body has a statement (`funcBody` does what the real one does for an empty body: the check of `missing return` and of the variables that were declared and not used); `stmtList` always (a `resume` block, a literal of a function) |
+| `typeAssertion` | `assert.go` | 42.6 part B | always: `x.(T)` |
+| `funcLit` | `funclit.go` | 42.6 part B | always: a function literal |
+| `returnedInterface` | `interface.go` | 42.6 part B | never in a program without a statement: it is called by `return` only |
 | `addMethod`, `receiver` | `method.go` | 42.7 | always: a method |
-| `assignError`, `assignment`, `initVars` | `assign.go` | 42.6 | always: a variable or a constant with a value |
-| `takeError` | `cant.go` | 42.6 | always: a variable with a call as its value |
-| `convertUntyped`, `expr`, `exprOrType`, `rawExpr` | `expr.go` | 42.6 | always: an array length, a constant, a value |
-| `exprFor` | `lit.go` | 42.6 | always: a variable with a value |
-| `exprList`, `multiExpr`, `use` | `call.go` | 42.6 | always |
-| `selector` | `selector.go` | 42.6 | always: `pkg.T` as a type |
-| `funcBody` | `stmt.go` | 42.6 | the body has a statement; for an empty body it does what the real one does (the check of `missing return` and of the variables that were declared and not used) |
-| `cpuDecl`, `externDecl`, `exportDecl`, `callerDecl` | `directive.go` | 42.7 | always: a function with that directive |
+| `resolveMethods` | `method.go` | 42.7 | a package that has a method; for a package without one it does what the real one does (nothing) |
+| `implements` | `interface.go` | 42.7 | the interface has a method or a list of types; for an empty interface it says yes, as the real one does |
+| `useMethods` | `generictype.go` | 42.7 | never: it notes the instance of a generic type, and no instance exists before 42.7 (so it does nothing) |
 | `genericDecl` | `typeparam.go` | 42.7 | always: a function with type parameters |
 | `genericReceiver` | `generictype.go` | 42.7 | for a method; answers no for a function |
-| `genericTypeDecl`, `instanceType` | `generictype.go` | 42.7 | always: a generic type, and `T[int]` as a type |
-| `genericTypeOf` | `generictype.go` | 42.7 | never: it is ported; no type is generic until `genericTypeDecl` is |
+| `genericTypeDecl`, `instanceType`, `typeArgs`, `typeInstance` | `generictype.go` | 42.7 | always: a generic type, `T[int]` as a type, the type arguments of a call |
+| `genericCall`, `instantiate` | `infer.go`, `instantiate.go` | 42.7 | always: the call of a generic function, `f[int]` |
 | `instanceNote` | `instantiate.go` | 42.7 | always, and unreachable: `check.inst` is nil until 42.7 |
-| `embeddedField` | `embed.go` | 42.7 | always: an embedded field |
 | `interfaceMethods`, `union` | `interface.go`, `typeset.go` | 42.7 | always: an interface that embeds another, and a list of types |
-| `importDecl` | `import.go` | 42.7 | always: an import |
+| `importDecl`, `qualified` | `import.go` | 42.7 | always: an import, `pkg.Name` |
 | `importConflicts`, `unusedImports` | `import.go` | 42.7 | never, while no import gets by `importDecl` |
-| `declareVectors` | `vector.go` | 42.7 | always: the package `simd` itself |
+| `methodSelector` | `method.go` | 42.7 | always: `x.m` that names a method |
+| `cpuDecl`, `externDecl`, `exportDecl`, `callerDecl`, `funcAddr` | `directive.go` | 42.7 | always: a function with that directive, `unsafe.FuncAddr` |
+| `declareVectors`, `vectorUnary`, `vectorBinary`, `vectorCall`, `vectorLit`, `vectorSelector`, `vectorMethod` | `vector.go` | 42.7 | always: the package `simd` and every use of a vector or a mask |
 
 `Package.NoStep` is set by `packageDirectives`, and `Func.Tags`, `Func.Outcomes`, `Var.Lent` and the like are fields that part B fills in.
 
@@ -154,14 +153,14 @@ Totals in lines of Go (without the tests): part A 2407, part B 2851 and the part
 | `Check` | `Check(files []*ast.File, set *scanner.Set, diags *scanner.Diagnostics, a mem.Allocator = context.allocator) *Result` | checks the files as one package that imports nothing; a mistake of the program is a diagnostic in `diags`; **allocates everything that the check makes in `a`** (the package, its objects, types, scopes, `Info` and the tables of the checker), which the caller frees all at once by freeing the arena that `a` is |
 | `Config`, `Config.Check` | `Config{Path, Name string; Imports map[string]*Package; Runtime *Package; Std bool}`; `(conf *Config) Check(files, set, diags, a = context.allocator) *Result` | the same with the packages that the files may import; `Config` is declared in `later.vare` (step 42.7 has its file) |
 | `Result` | `Pkg *Package`, `Info *Info`, `Files() []*ast.File` | |
-| `Info` | `Types map[ast.Expr]TypeAndValue`, `Defs`, `Uses map[*ast.Ident]Object`, `Scopes map[ast.Node]*Scope`, `Selections`, `SliceLits`, `Captures`, `Implicits`, `PrintsFloat`, `WritesErrorJSON`, `ErrorCalls`, `Instances`, `Routes`, `InitOrder []*Initializer`; `TypeOf(e ast.Expr) Type`, `ObjectOf(id *ast.Ident) Object` | the maps are blocks of `a`; the ones that part B does not fill (`Selections`, `SliceLits`, `Implicits`, `ErrorCalls`, `Instances`, `Routes`) are empty |
+| `Info` | `Types map[ast.Expr]TypeAndValue`, `Defs`, `Uses map[*ast.Ident]Object`, `Scopes map[ast.Node]*Scope`, `Selections`, `SliceLits`, `Captures`, `Implicits`, `PrintsFloat`, `WritesErrorJSON`, `ErrorCalls`, `Instances`, `Routes`, `InitOrder []*Initializer`; `TypeOf(e ast.Expr) Type`, `ObjectOf(id *ast.Ident) Object` | the maps are blocks of `a`; `Selections`, `Routes`, `SliceLits`, `Captures`, `Implicits`, `ErrorCalls`, `PrintsFloat` and `WritesErrorJSON` are filled by the check of expressions (42.6 part A); `Instances` is empty until 42.7 |
 | `TypeAndValue` | `Type Type`, `Value constant.Value`; `IsVoid`, `IsType`, `IsBuiltin`, `IsValue`, `IsNil`, `IsConst`, `Addressable` | |
 | `Initializer` | `Lhs []*Var`, `Rhs ast.Expr` | |
 | `Comparable` | `(t Type) bool` | whether `==` is defined on the type |
 | `CDirective` | `Pos scanner.Pos`, `Args string`; `Package.LinkDirectives()`, `Package.Includes()` | |
-| `Selection` | `Recv()`, `Obj()`, `Method()`, `MethodExpr()`, `Index()`, `Path()`, `Indirect()` | made by the check of a selector (42.6); `Info.Selections` is empty until then |
+| `Selection` | `Recv()`, `Obj()`, `Method()`, `MethodExpr()`, `Index()`, `Path()`, `Indirect()` | made by the check of a selector (42.6 part A) |
 | `TagName` | `Owner() string`, `Lit() *ast.FuncLit`, `Outcome() bool`, `Interface() (*Interface, string)`, `String(a)` | a tag after `cant` or `grows`; it is an `Object` |
-| `SourceRoute` | declared in `later.vare` | step 42.6 |
+| `SourceRoute` | `Text(a mem.Allocator = context.allocator) string`, the steps of a route | a route literal as the source writes it (`route.vare`); the text is a block of `a` (QUESTIONS 653) |
 
 ## Changed
 
@@ -211,18 +210,32 @@ Part B:
 | the field `Checker.delayed []func()` | `[]delayedCheck` | |
 | the order of the keys of a Go map in `for p := range n.pred` | the order of the map of Varemara | the results do not depend on it: the algorithm sorts or takes the least |
 
+Part A of step 42.6:
+
+| Go | Here | Why |
+|---|---|---|
+| `check.later(func() {...})` of the check of an embedded field (`embed.go`) | the `delayedCheck` type `embeddedFieldCheck` | a closure is valid while its function runs (QUESTIONS 643) |
+| `NewTuple(vars...)` kept the list | `NewTuple` copies the list into `a` | a variadic list is made in the frame of the caller (QUESTIONS 652) |
+| `MakeString(r.Text())`, `MakeString(string(rune))` | the text is made in `context.allocator` (`SourceRoute.Text(a)`, `strings.FromBytes(..., context.allocator)`) | `MakeString` keeps its argument and `Info` keeps the constant (QUESTIONS 653) |
+| `errorMethodID`'s table (a map from names to ids) | a `switch` on the name | a package-level map is not a constant in the language |
+| `slices.Clone(path)`, `append(path[:len(path):len(path)], i)`, `slices.Insert` in `methodset.go` and `embed.go` | `copyPath` and `pathWith` (`methodset.vare`) with the allocator of the context | no `slices` package here, and the list is kept by a `Selection` |
+| `&Selection{...}`, `&operand{...}`, `&exprInfo{...}` | `ptr(context.allocator, T{...})` | the address of a literal is that of a variable of the function |
+| the fields `cant` and `grows` of `Signature` and `Func`, read in `cant.go` and `call.go` | `cant_` and `grows_` | keywords |
+| `go/constant`'s `MakeFromLiteral` with `0b101i` and `0o17i` | the fix of QUESTIONS 651 in `internal/constant` | the constants of part A of step 42.5 did not read the prefixes `0b` and `0o` of an imaginary literal |
+
 New, unexported (not in Go): `memory.vare` (`sliceHeader`, `grown`, `appendTo`, `appendAll`, `joined`, `ptr`, `cat`, `one`), `notyet.vare` (the functions that panic, `notPorted`), `later.vare` (above), `sizes.free` (it does nothing: the list is memory of `context.temp`).
 
 ## Left out
 
 | What | Why |
 |---|---|
-| The tests of `internal/types` that check programs with expressions: `decl_test.go` (`TestDeclarationOrder`, `TestFuncSignatures`, `TestVariables`, `TestDeclarationMistakes`, `TestInfo`, `TestIsResult`), `const_test.go`, `complex_test.go`, `context_test.go`, `sizes_test.go`, `print_test.go`, the rest of `types_test.go` (`TestScope` and `TestUniverse` are part A's own tests), `expr_test.go` and the tests of the files of steps 42.6 and 42.7 | they call `Check` on programs that need `expr`, `stmt`, `assign` and the rest of step 42.6, or methods and imports (step 42.7), which stop with `not ported yet`; each is ported with the file that it needs, and step 42.8 runs the whole of them |
+| The tests of `internal/types` that check programs with expressions: `decl_test.go` (`TestDeclarationOrder`, `TestFuncSignatures`, `TestVariables`, `TestDeclarationMistakes`, `TestInfo`, `TestIsResult`), `const_test.go`, `complex_test.go`, `context_test.go`, `sizes_test.go`, `print_test.go`, the rest of `types_test.go` (`TestScope` and `TestUniverse` are part A's own tests), the tests of the files of steps 42.6 part B and 42.7 | they call `Check` on programs that need `stmt`, `return`, `fail`, `grow`, a function literal or a type assertion (42.6 part B), or methods, imports, generics and vectors (42.7), which stop with `not ported yet`; each is ported with the file that it needs, and step 42.8 runs the whole of them |
+| The tests of `internal/types` for the files of part A of step 42.6 that are programs with a body (`TestSelectionsAndSliceLits`, `TestRangeVariables`, `TestStringExpressions` with `unsafe`, `TestAllocWithoutRuntime`, and the parts of `call_test.go`, `cant_test.go`, `embed_test.go`, `dynamic_test.go` and `alloc_test.go` that have statements) | a body with a statement stops with `not ported yet` until part B; the tables of expressions are ported as the programs of `testdata/exprs` and `testdata/decls` (QUESTIONS 654), the rest with part B |
 | `TestPackageClause` | its program has `var a = 1`; the test `TestPackageNames` has the same cases with declarations of types |
 | In the tests that are ported (`gotests_test.vare`): the cases with an array length (`[4]byte`, `[2 * N]int`, `[N][2]bool`, `[4]int` and the like), with a default value (`Split(s string, sep string = ",")`) and with an embedded interface (`interface{ Closer; Flush() }`): 5 of the 42 of `TestTypeString`, 7 of the 62 of `TestIdentical`, 1 of the 13 of `TestIdentityKey` | an array length is a constant expression, a default value an expression, and an embedded interface needs `interfaceMethods` (step 42.7) |
 | The programs of `testdata/errors` that have an import, an expression, a method or a body with statements | the checker of this step stops with `not ported yet`; `testdata/files.txt` lists the two that it can check, and step 42.8 checks every one |
 
-Every other name of the Go files of part B is here.
+Every other name of the Go files of parts A and B of steps 42.5 and 42.6 is here.
 
 ## Errors and their tags
 
@@ -237,11 +250,14 @@ Go's code never frees: the collector does. Here every block that the types, the 
 - `Scope.Insert` makes the table of the scope at the first object, `Scope.Names` the list, `NewScope` the scope and the growth of the list of the children of its parent, in `a`.
 - A `Named`'s `lazy` function and the function value `Qualifier` are the caller's.
 - Part B: `Check` and `Config.Check` set `context.allocator = a` and the whole check makes its blocks there: the package, the objects, the scopes, `Info` and its maps, the declarations (`declInfo`), the `delayedCheck`s, the lists of the checker. What lives for one call is in `context.temp`: the `seen` sets of a struct, of the parameters, of the tags; the dependency graph of `initOrder`; the path of `validType`; the text of a message (`sprintf`, `TypeString`, `ExprString`, `posString`, `cat`). A check that finds no mistake writes no message, but makes the sets: **the caller frees `context.temp` when the check is done**. The constants that an operation makes (`internal/constant`) are blocks of the allocator of the context too.
-- `TestEverythingIsOfTheAllocator`: a counting allocator over an arena is the allocator of the context; the work of the test makes at least 20 requests, and the framework finds nothing left that the arena does not hold. `TestOutOfMemory` and `internal/e2e.TestTypesOutOfMemory` refuse each of the 63 requests of the same work in turn (and each of the 263 of the constants').
+- Part A of step 42.6: what `Info` keeps (the types and values of `Types`, the `Selection`s, the `SourceRoute`s, the paths of a selection, the text of a constant) is in `context.allocator`; what a check needs for one call (the message, the lookup of a name, the list of the arguments of a call, the `seen` sets) is in `context.temp`. A function that builds text with a `strings.Builder` sets `context.allocator = context.temp` while it does. `SourceRoute.Text(a)` and the strings of constants are blocks of the allocator of the check (QUESTIONS 653); `NewTuple` copies its list (QUESTIONS 652). A closure of a check is a function value that lives while the function that made it runs (QUESTIONS 643), and the list of values of an interface in a loop shares one place (QUESTIONS 645).
+- `TestEverythingIsOfTheAllocator`: a counting allocator over an arena is the allocator of the context; the work of the test makes at least 20 requests, and the framework finds nothing left that the arena does not hold. `TestOutOfMemory` and `internal/e2e.TestTypesOutOfMemory` refuse each of the 65 requests of the same work in turn (and each of the 263 of the constants').
 
 ## SIMD
 
 The functions of this package whose work is a loop over bytes or numbers, and the answer for each: none has a version. Part A's: `writeType`, `writeIdentityKey`, `identical` and `Sizeof` go over the nodes of a type, a pointer at a time; `Scope.Names` over the names of a table (a sort of strings); `ExprString` over a tree; `basicSize`, `roundUp` and `Offsetsof` over the few fields of a struct; `Bytes` and `MakeFromBytes` of the constants over the words of a number; the float of `internal/constant` is a number of at most 512 bits, whose work is in `math/big`. Part B's: `collectObjects`, `packageObjects`, `objDecl`, `typInternal`, `structType`, `collectParams`, `validType`, `isComparable` and `initOrder` go over the declarations, the fields and the nodes of a type, a pointer and a map lookup at a time; `isHeader` and `isCName` over the few bytes of a name; `representableConst` over the words of one constant. Nothing here runs over a long run of bytes.
+
+Part A of step 42.6: `binary`, `comparison`, `shift`, `matchTypes`, `implicitTypeAndValue` and `updateExprType` (an operation on one or two operands; a constant is one number of `internal/constant`), `compositeLit`, `indexedElts`, `structLit` and `mapLit` (the elements of a literal, one at a time, each with its own check and message), `callFunc`, `argList`, `exprList` and `defaultArgs` (the arguments of one call), `builtinCall` and the builtins (`min`, `max`, `len`, `copy`: a few operands), `lookupMember` (the fields of a struct and of the types that it embeds, depth by depth: a name against a name), `namedStep` and `routeStep` (the few names of a route), `commaOk`, `takeError`, `errlife` (one expression) and the conversion of a constant (`string(65)` encodes one rune). The checking of expressions is a walk over a tree with a lookup in a table or a list of a few elements at each node. None has a version; `docs/SIMD.md` has the paragraph.
 
 ## Tests
 
@@ -249,10 +265,12 @@ The Go package has no unit test of its leaves: its 30 test files check whole pac
 
 Written for part A, in `types_test.vare` (12 tests): `TestUniverse`, `TestBasicTypes`, `TestTypeStrings` (31 types as `TypeString` and `ReflectString` write them, with the qualifiers), `TestIdentical` (36 pairs, with and without the tags of the fields, and `IdentityKey`), `TestNamedTypesBuilt`, `TestInterfaceMethods`, `TestSizes` (32 types, the offsets and the type that holds itself), `TestScopes`, `TestObjects`, `TestExprString` (Go's, with the parser in place of `checkSource`), `TestEverythingIsOfTheAllocator`, `TestOutOfMemory`. The constants (`internal/constant`) have Go's `value_test.go`, `TestGolden` (11,093 cases that `go/constant` computes), `TestEverythingIsOfTheAllocator` and `TestOutOfMemory`.
 
-Written for part B, in `check_test.vare` (33 tests): `TestDecls` (the 10 programs of `testdata/decls`, each against its golden file: the diagnostics, line for line, the names of the package with their types, and how many things the checker recorded), `TestPackageNames` (4 cases: the clauses of the files, `_test` files and a name declared in two files), `TestCollectObjects` (what is collected from constants in groups, shared values, types, functions, `init` and methods, and the scope that they get), `TestArity` (names and values that do not match), `TestInitConstAndVar` and `TestDeclarations` (`initConst`, `initVar`, `constDecl`, `varDecl` and `addDeclDep` for what they do before an expression is needed), `TestCollectParams` (defaults and `...`, the scope of the function), `TestNoDefaults`, `TestUsage` (the variables that were declared and never used), `TestJoined`, `TestDeclare`, `TestStepName`, `TestOverflowRounds`, `TestDefaultCycles`, `TestCallsBranch`, `TestFuncTags` (the tags of a function and its signature), `TestIdent` (an identifier for every kind of object, the dependencies it adds, the captures of a literal), `TestContextFields` (the five fields of the context and the packages they come from), `TestValidCycle` and `TestCycleError` (which cycles of declarations are allowed, and their messages), `TestValidType` (types that hold themselves through structs, arrays, pointers, slices, maps and another package), `TestErrorf` (`sprintf` with every kind of argument, `errpos`, `posString`, `notExported`, `skip`, `notYet` and the untyped expressions), `TestHasNilComparable` (19 types), `TestLookupFunc`, `TestCDirectives` (the links and includes of a package, `isHeader`, `isCName`, `isCValue`), `TestRepresentable` (43 constants against the types: the code and the value that `go/constant` and the compiler give, the three causes of the messages, float32 rounding), `TestOverflow` (14 cases), `TestOperandString` (16 operands), `TestTypeAndValue`, `TestInfo`, `TestInitOrder` (12 programs: the order, the functions that connect, a diamond, cycles of 1, 2 and 3 and through a function, with their messages), `TestInitOrderShared` (`var a, b = f()`), `TestPackedStruct` (14 places and the promoted methods), `TestCheckEverythingIsOfTheAllocator` (a counting allocator over an arena; the framework finds nothing left that the arena does not hold) and `TestCheckOutOfMemory` (the failing allocator: `internal/e2e.TestTypesOutOfMemory/check` refuses each of the 1,328 requests of the check of two packages natively and, in four places, with gcc and its sanitizers). The expected values of `TestRepresentable`, `TestInitOrder`, `TestValidType`, `TestCycleError` and `TestOperandString` were checked against `internal/types` itself (a throw-away Go test that wrote them).
+Written for part B, in `check_test.vare` (33 tests): `TestDecls` (the 10 programs of `testdata/decls`, each against its golden file: the diagnostics, line for line, the names of the package with their types, and how many things the checker recorded), `TestPackageNames` (4 cases: the clauses of the files, `_test` files and a name declared in two files), `TestCollectObjects` (what is collected from constants in groups, shared values, types, functions, `init` and methods, and the scope that they get), `TestArity` (names and values that do not match), `TestInitConstAndVar` and `TestDeclarations` (`initConst`, `initVar`, `constDecl`, `varDecl` and `addDeclDep` for what they do before an expression is needed), `TestCollectParams` (defaults and `...`, the scope of the function), `TestNoDefaults`, `TestUsage` (the variables that were declared and never used), `TestJoined`, `TestDeclare`, `TestStepName`, `TestOverflowRounds`, `TestDefaultCycles`, `TestCallsBranch`, `TestFuncTags` (the tags of a function and its signature), `TestIdent` (an identifier for every kind of object, the dependencies it adds, the captures of a literal), `TestContextFields` (the five fields of the context and the packages they come from), `TestValidCycle` and `TestCycleError` (which cycles of declarations are allowed, and their messages), `TestValidType` (types that hold themselves through structs, arrays, pointers, slices, maps and another package), `TestErrorf` (`sprintf` with every kind of argument, `errpos`, `posString`, `notExported`, `skip`, `notYet` and the untyped expressions), `TestHasNilComparable` (19 types), `TestLookupFunc`, `TestCDirectives` (the links and includes of a package, `isHeader`, `isCName`, `isCValue`), `TestRepresentable` (43 constants against the types: the code and the value that `go/constant` and the compiler give, the three causes of the messages, float32 rounding), `TestOverflow` (14 cases), `TestOperandString` (16 operands), `TestTypeAndValue`, `TestInfo`, `TestInitOrder` (12 programs: the order, the functions that connect, a diamond, cycles of 1, 2 and 3 and through a function, with their messages), `TestInitOrderShared` (`var a, b = f()`), `TestPackedStruct` (14 places and the promoted methods), `TestCheckEverythingIsOfTheAllocator` (a counting allocator over an arena; the framework finds nothing left that the arena does not hold) and `TestCheckOutOfMemory` (the failing allocator: `internal/e2e.TestTypesOutOfMemory/check` refuses each of the requests of the check of two packages natively (1,328 in part B of step 42.5, 6,631 since the expressions of `checkWork` in 42.6 part A) and, in four places, with gcc and its sanitizers). The expected values of `TestRepresentable`, `TestInitOrder`, `TestValidType`, `TestCycleError` and `TestOperandString` were checked against `internal/types` itself (a throw-away Go test that wrote them).
+
+Part A of step 42.6, in `expr_test.vare` (3 tests) and `check_test.vare` (`checkWork`, which the sweeps run, has the calls, maps, routes and `min` and `max` now): `TestExpressions` (the 92 constant expressions of `expr_test.go` with their types and values), `TestOperandTypes` (19 expressions with the type of their operands) and `TestExprTables` (the 14 programs of `testdata/exprs`, about 6,800 declarations, each against its golden file: the kind, the type and the value that the checker recorded, and the diagnostics). `TestDecls` has 38 programs now (28 are new in part A: indexes, slices, literals, calls, assignments, arrays, builtins, maps, pointers, structs, tags, selectors, allocation, routes and defaults). `internal/constant`'s `value_test.vare` has 19 imaginary literals more (the prefixes `0b` and `0o`, exponents `p` and `e`; QUESTIONS 651). The expected values of `testdata/exprs` were written by a throw-away Go test in `internal/types` (the checker of the compiler is the oracle), and those of `testdata/decls` by `go test ./internal/frontcompat -run TestTypesDecls -update-decls`.
 
 ## What holds the two to each other
 
 `internal/frontcompat.TestTypesLeaves` runs `dump universe` (the names of the universe and of the package unsafe with what each is and its type, and the kind, name, properties, size and alignment of every basic type) and `dump exprs` (`ExprString` of every expression of a file, in the order of `ast.Inspect`, with its position), over every file of the repository that parses, and compares them with the same text made with `internal/types` (the program `tools/internal/dump`). `internal/frontcompat.TestConstantGolden` writes (`-update-constant`) and checks the file `internal/constant/testdata/ops.txt`, which is what `go/constant` of the Go that built the compiler computes for 39 literals, 13 floats, every operation on every pair that is defined, the comparisons, the unary operations and the shifts. The checking of whole programs is compared in the later steps (`dev check -types`, step 42.7; `internal/frontcompat/{types_test,errors_test}.go`, step 42.8).
 
-Part B: `internal/frontcompat.TestTypesDecls` writes (`-update-decls`) and checks the golden files of `testdata/decls`: each is what `internal/types` finds out about the program (the names with their types and what the checker recorded, made in the test) and what `varemara dev check` prints for it (the diagnostics and the exit code); the test then runs `dump check` (the program `tools/internal/dump`, which checks the files with `vare/types`) and requires the same bytes. `TestTypesErrorFiles` does the same for the programs of `testdata/errors` that `testdata/files.txt` lists (the diagnostics are the compiler's, line for line); the list never gets shorter, and step 42.8 checks every program without it. `TestDecls` of this package reads the same golden files.
+Part B: `internal/frontcompat.TestTypesDecls` writes (`-update-decls`) and checks the golden files of `testdata/decls`: each is what `internal/types` finds out about the program (the names with their types and what the checker recorded, made in the test) and what `varemara dev check` prints for it (the diagnostics and the exit code); the test then runs `dump check` (the program `tools/internal/dump`, which checks the files with `vare/types`) and requires the same bytes. `TestTypesErrorFiles` does the same for the programs of `testdata/errors` that `testdata/files.txt` lists (8 programs now, 6 of them new in 42.6 part A) (the diagnostics are the compiler's, line for line); the list never gets shorter, and step 42.8 checks every program without it. `TestDecls` of this package reads the same golden files.

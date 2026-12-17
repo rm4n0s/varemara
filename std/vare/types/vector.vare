@@ -1,0 +1,83 @@
+// Ported to Varemara from internal/types/vector.go of the compiler: step 42.6 part A has the
+// functions that an expression calls and that need nothing of the rest (asVector, asMask,
+// pointedVector, isVectorElem, isElemOfVector, vectorConversion); the rest of the file is
+// ported in step 42.7.
+
+package types
+
+import (
+	"strings"
+	"vare/ast"
+)
+
+// asVector returns the vector type that t is or is made of, or nil.
+func asVector(t Type) *Vector {
+	if t == nil {
+		return nil
+	}
+	v, _ := t.Underlying().(*Vector)
+	return v
+}
+
+// asMask returns the mask type that t is or is made of, or nil.
+func asMask(t Type) *Mask {
+	if t == nil {
+		return nil
+	}
+	m, _ := t.Underlying().(*Mask)
+	return m
+}
+
+// pointedVector returns the vector or mask type that a value of the type t
+// has the methods of: t itself, or what the pointer t points to. A type
+// that a program declares has its own methods alone, as in Go.
+func pointedVector(t Type) Type {
+	if p, ok := t.(*Pointer); ok {
+		t = p.base
+	}
+	switch t.(type) {
+	case *Vector, *Mask:
+		return t
+	}
+	return nil
+}
+
+// isVectorElem reports whether e is "v[i]" for a variable v that is a
+// vector: an element, which can be assigned to and has no address.
+func (check *Checker) isVectorElem(e ast.Expr) bool {
+	ix, _ := unparenExpr(e).(*ast.IndexExpr)
+	if ix == nil {
+		return false
+	}
+	tv, ok := check.info.Types[ix.X]
+	return ok && tv.mode == variable && asVector(tv.Type) != nil
+}
+
+// isElemOfVector reports whether e is "v[i]" for a vector v, a variable or
+// not.
+func (check *Checker) isElemOfVector(e ast.Expr) bool {
+	ix, _ := unparenExpr(e).(*ast.IndexExpr)
+	return ix != nil && asVector(check.info.Types[ix.X].Type) != nil
+}
+
+// vectorConversion says why a vector or a mask of the type V does not
+// convert to T, or returns "" when neither is one.
+func vectorConversion(V, T Type) string {
+	v, t := asVector(V), asVector(T)
+	switch {
+	case v == nil && t == nil:
+		return ""
+	case v == nil && isNumeric(V):
+		return cat("use simd.Splat", t.name)
+	case v == nil || t == nil:
+		return ""
+	}
+	var how []string
+	if t.size() == v.size() {
+		how = appendTo(how, context.temp, cat("As", t.name, "() has the same bits"))
+	}
+	if t.n == v.n {
+		how = appendTo(how, context.temp, cat("To", t.name, "() converts each element"))
+	}
+	return strings.Join(how, ", ", context.temp)
+}

@@ -1,0 +1,42 @@
+package p 11 names
+both	function both	func(n int) cant Dead grows Damaged, Died
+broken	function broken	func() cant Dead, Gone
+e	variable e	error
+err	variable err	error
+heal	function heal	func() grows Healed
+i	variable i	int
+ok	variable ok	bool
+plain	function plain	func()
+r	variable r	route
+s	variable s	string
+tg	variable tg	tag
+recorded: 72 defs, 85 uses, 133 types, 5 scopes, 48 initializers
+---
+testdata/decls/tags-errors.vare:7:20: tag Dead is declared and never used
+testdata/decls/tags-errors.vare:7:26: tag Gone is declared and never used
+testdata/decls/tags-errors.vare:8:23: tag Dead is declared and never used
+testdata/decls/tags-errors.vare:8:34: tag Damaged is declared and never used
+testdata/decls/tags-errors.vare:8:43: tag Died is declared and never used
+testdata/decls/tags-errors.vare:9:19: tag Healed is declared and never used
+testdata/decls/tags-errors.vare:25:17: broken has no tag Other: its cant list has Dead, Gone
+testdata/decls/tags-errors.vare:28:15: both has no tag Healed: its cant list has Dead, and its grows list has Damaged, Died
+testdata/decls/tags-errors.vare:30:15: heal has no tag Dead: its grows list has Healed
+testdata/decls/tags-errors.vare:31:16: plain.Dead undefined (type func() has no field or method Dead)
+testdata/decls/tags-errors.vare:33:10: cannot use broken.Dead (value of type tag) as int value in variable declaration
+testdata/decls/tags-errors.vare:36:10: invalid operation: broken.Dead < both.Dead (operator < not defined on tag)
+testdata/decls/tags-errors.vare:45:15: e.Other undefined (type error has no field or method Other)
+testdata/decls/tags-errors.vare:46:7: s is not a type
+testdata/decls/tags-errors.vare:47:13: cannot use e.Tag (value of type tag) as int value in variable declaration
+testdata/decls/tags-errors.vare:48:23: cannot add strings at run time (use strings.Concat)
+testdata/decls/tags-errors.vare:50:22: invalid operation: e.Tag == nil (mismatched types tag and untyped nil)
+testdata/decls/tags-errors.vare:52:13: invalid operation: e == err (an error can only be compared to nil: compare err.Tag)
+testdata/decls/tags-errors.vare:54:13: e.Int (built-in) must be called
+testdata/decls/tags-errors.vare:55:13: assignment mismatch: 1 variable but e.Int returns 2 values
+testdata/decls/tags-errors.vare:65:24: cannot use "a" (untyped string constant) as route value in argument to the HasRoute of an error
+testdata/decls/tags-errors.vare:66:24: not enough arguments for the HasRoute of an error (expected 1, found 0)
+testdata/decls/tags-errors.vare:70:19: not enough arguments for the Int of an error (expected 1, found 0)
+testdata/decls/tags-errors.vare:71:19: cannot use 1 (untyped int constant) as string value in argument to the Int of an error
+testdata/decls/tags-errors.vare:72:24: too many arguments for the Int of an error (expected 1, found 2)
+testdata/decls/tags-errors.vare:73:20: too many arguments for the Keys of an error (expected 0, found 3)
+testdata/decls/tags-errors.vare:74:20: too many arguments for the Full of an error (expected 0, found 1)
+exit 1

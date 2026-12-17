@@ -1,0 +1,46 @@
+word	const	untyped string	"hello"
+s	var	string	-	-	
+name	var	p.Name	-	-	
+buf	var	[4]byte	-	-	
+e01	var	int	value	int	
+e02	var	int	constant	int	5
+e03	var	int	value	int	
+e04	var	byte	value	byte	
+e05	var	byte	value	byte	
+e06	var	byte	value	byte	
+e07	var	string	value	string	
+e08	var	string	value	string	
+e09	var	p.Name	value	p.Name	
+e10	var	string	value	string	
+e13	var	int	value	int	
+e14	var	int	constant	int	4
+e15	var	string	constant	string	"x"
+e16	var	string	constant	string	"A"
+e17	var	p.Name	constant	p.Name	"nm"
+e18	var	string	constant	string	"hellohello"
+e19	var	invalid type	-	-	
+e20	var	bool	value	bool	
+e21	var	bool	value	bool	
+e22	var	invalid type	-	-	
+e23	var	byte	value	byte	
+e24	var	int	constant	int	9
+e25	var	string	value	string	
+e26	var	string	value	string	
+e27	var	byte	value	byte	
+e28	var	byte	value	byte	
+e29	var	int	constant	int	2
+e30	var	byte	value	byte	
+e31	var	byte	value	byte	
+e32	var	string	value	string	
+e33	var	invalid type	-	-	
+e34	var	string	constant	string	"A"
+e35	var	string	constant	string	"�"
+e36	var	string	constant	string	"�"
+e37	var	p.Name	constant	p.Name	"a"
+---
+a.vare:31:13: invalid operation: s == name (mismatched types string and Name)
+a.vare:34:10: cannot add strings at run time (use strings.Concat)
+a.vare:42:13: invalid argument: index 9 out of bounds [0:5]
+a.vare:43:13: invalid argument: index -1 (constant of type int) must not be negative
+a.vare:44:15: invalid slice indices: 2 < 3
+a.vare:45:14: invalid operation: 3-index slice of string

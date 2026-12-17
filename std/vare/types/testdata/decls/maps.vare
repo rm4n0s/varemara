@@ -1,0 +1,72 @@
+// Maps: literals, indexing, make and delete, written where a program can have them
+// without a body: the initial values of the variables of a package.
+package p
+
+type Key struct{ a, b int }
+type Name string
+
+var (
+	i    int
+	s    string
+	f    float64
+	m    map[string]int
+	mk   map[Key][]string
+	mi   map[any]int
+	mf   map[float64]string
+	mn   map[Name]bool
+	ms   []int
+	fm   map[func()]int
+	sm   map[[]int]int
+	delf func(map[string]int, string)
+)
+
+// A literal of a map.
+var (
+	_ = map[string]int{"a": 1, "b": 2}
+	_ = map[string]int{"a": 1, "a": 2}
+	_ = map[string]int{1: 1}
+	_ = map[string]int{"a": "b"}
+	_ = map[string]int{"a"}
+	_ = map[string]int{s: i, s: 2}
+	_ = map[Key][]string{{1, 2}: {"a"}, {3, 4}: nil}
+	_ = map[Key]int{{1, 2}: 1, {1, 2}: 2}
+	_ = map[any]int{1: 1, "a": 2, 1.5: 3, 1: 4}
+	_ = map[any]int{1: 1, 1.0: 2}
+	_ = map[float64]string{1: "a", 1.0: "b", 2.5: "c"}
+	_ = map[Name]bool{"x": true, Name("x"): false}
+	_ = map[[]int]int{}
+	_ = map[func()]int{}
+	_ = map[string]int{}
+	_ = map[int8]int{200: 1}
+)
+
+// An element of a map.
+var (
+	_           = m["a"]
+	_           = m[1]
+	_           = m[s] + m["b"]
+	_           = mk[Key{1, 2}]
+	_           = mk[Key{1, 2, 3}]
+	_           = mi[1] + mi["a"] + mi[nil]
+	_           = mf[1] + mf[i]
+	_           = mn["x"]
+	_           = mn[i]
+	_       int = mn["x"]
+	_, _        = m["a"]
+	_, _, _     = m["a"]
+)
+
+// make, delete and clear of maps.
+var (
+	_ = make(map[string]int)
+	_ = make(map[string]int, 10)
+	_ = make(map[string]int, 1, 2, 3)
+	_ = make(map[[]int]int)
+	_ = delete(m, "a")
+	_ = delete(m)
+	_ = delete(m, 1)
+	_ = delete(ms, 1)
+	_ = delete(i, 1)
+	_ = delete(m, "a", "b")
+	_ = delete(nil, 1)
+)

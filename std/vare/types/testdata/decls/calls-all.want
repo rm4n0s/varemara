@@ -1,0 +1,50 @@
+package p 12 names
+Celsius	type Celsius	p.Celsius = float64
+add	variable add	func(a int, b int) int
+f	variable f	float64
+fn	variable fn	func(int) bool
+i	variable i	int
+mixed	variable mixed	func(n int, s string)
+none	variable none	func()
+notFn	variable notFn	int
+one	variable one	func() int
+s	variable s	string
+two	variable two	func() (int, string)
+warm	variable warm	func(c p.Celsius) p.Celsius
+recorded: 51 defs, 64 uses, 127 types, 8 scopes, 33 initializers
+---
+testdata/decls/calls-all.vare:26:14: not enough arguments in call to add: have (number), want (int, int)
+testdata/decls/calls-all.vare:27:14: not enough arguments in call to add: have (), want (int, int)
+testdata/decls/calls-all.vare:28:20: too many arguments in call to add: have (number, number, number), want (int, int)
+testdata/decls/calls-all.vare:29:17: cannot use s (variable of type string) as int value in argument
+testdata/decls/calls-all.vare:30:14: cannot use "a" (untyped string constant) as int value in argument
+testdata/decls/calls-all.vare:31:14: cannot use 1.5 (untyped float constant) as int value in argument (truncated)
+testdata/decls/calls-all.vare:32:14: cannot use f (variable of type float64) as int value in argument
+testdata/decls/calls-all.vare:33:14: cannot use two() (value of type string) as int value in argument
+testdata/decls/calls-all.vare:34:14: not enough arguments in call to add: have (int), want (int, int)
+testdata/decls/calls-all.vare:35:17: multiple-value two() (value of type (int, string)) in single-value context
+testdata/decls/calls-all.vare:36:14: none() (no value) used as value
+testdata/decls/calls-all.vare:37:14: none() (no value) used as value
+testdata/decls/calls-all.vare:38:17: cannot use nil as int value in argument
+testdata/decls/calls-all.vare:39:14: int (type) is not an expression
+testdata/decls/calls-all.vare:40:17: undefined: undefined
+testdata/decls/calls-all.vare:41:10: mixed(two()) (no value) used as value
+testdata/decls/calls-all.vare:42:10: mixed(s, "x") (no value) used as value
+testdata/decls/calls-all.vare:42:16: cannot use s (variable of type string) as int value in argument
+testdata/decls/calls-all.vare:43:15: cannot use f (variable of type float64) as Celsius value in argument
+testdata/decls/calls-all.vare:45:10: none(1) (no value) used as value
+testdata/decls/calls-all.vare:45:15: too many arguments in call to none: have (number), want ()
+testdata/decls/calls-all.vare:46:16: too many arguments in call to fn: have (number, number), want (int)
+testdata/decls/calls-all.vare:47:13: cannot use "a" (untyped string constant) as int value in argument
+testdata/decls/calls-all.vare:48:10: invalid operation: cannot call non-function notFn (variable of type int)
+testdata/decls/calls-all.vare:49:10: invalid operation: cannot call non-function i (variable of type int)
+testdata/decls/calls-all.vare:50:10: invalid operation: cannot call non-function one() (value of type int)
+testdata/decls/calls-all.vare:51:10: invalid operation: cannot call non-function nil
+testdata/decls/calls-all.vare:52:10: undefined: undefined
+testdata/decls/calls-all.vare:53:18: have (...) in call to non-variadic add
+testdata/decls/calls-all.vare:54:18: none() (no value) used as value
+testdata/decls/calls-all.vare:55:10: multiple-value two() (value of type (int, string)) in single-value context
+testdata/decls/calls-all.vare:56:11: multiple-value two() (value of type (int, string)) in single-value context
+testdata/decls/calls-all.vare:57:10: assignment mismatch: 1 variable but two returns 2 values
+testdata/decls/calls-all.vare:58:10: undefined: x
+exit 1

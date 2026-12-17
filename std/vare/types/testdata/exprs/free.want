@@ -1,0 +1,89 @@
+i	var	int	-	-	
+n	var	int	-	-	
+s	var	string	-	-	
+cs	var	string	constant	string	"const"
+p	var	*int	-	-	
+pv	var	*p.Vec	-	-	
+sl	var	[]int	-	-	
+d	var	[dynamic]int	-	-	
+m	var	map[string]int	-	-	
+fn	var	func()	-	-	
+fi	var	func(int) int	-	-	
+e	var	error	-	-	
+pl	var	place	-	-	
+arr	var	[3]int	-	-	
+u	var	uintptr	-	-	
+up	var	func() uintptr	-	-	
+a	var	any	-	-	
+pair	var	[dynamic]string	-	-	
+f01	var	invalid type	novalue	()	
+f02	var	invalid type	novalue	()	
+f03	var	invalid type	novalue	()	
+f04	var	invalid type	novalue	()	
+f05	var	invalid type	novalue	()	
+f06	var	invalid type	novalue	()	
+f07	var	invalid type	novalue	()	
+f08	var	invalid type	novalue	()	
+f09	var	invalid type	novalue	()	
+f10	var	invalid type	novalue	()	
+f11	var	invalid type	novalue	()	
+f12	var	invalid type	-	-	
+f13	var	invalid type	-	-	
+f14	var	invalid type	-	-	
+f15	var	invalid type	-	-	
+f16	var	invalid type	-	-	
+f17	var	invalid type	-	-	
+f18	var	invalid type	-	-	
+f19	var	invalid type	-	-	
+f20	var	invalid type	-	-	
+f21	var	invalid type	-	-	
+f22	var	invalid type	-	-	
+f23	var	invalid type	-	-	
+f24	var	invalid type	-	-	
+f25	var	invalid type	novalue	()	
+f26	var	invalid type	novalue	()	
+f27	var	invalid type	-	-	
+f28	var	invalid type	novalue	()	
+f29	var	invalid type	novalue	()	
+f30	var	invalid type	-	-	
+f31	var	invalid type	-	-	
+f32	var	invalid type	-	-	
+f33	var	invalid type	-	-	
+f34	var	invalid type	-	-	
+f35	var	invalid type	-	-	
+---
+a.vare:29:8: free(p) (no value) used as value
+a.vare:30:8: free(pv) (no value) used as value
+a.vare:31:8: free(sl) (no value) used as value
+a.vare:32:8: free(s) (no value) used as value
+a.vare:33:8: free(cs) (no value) used as value
+a.vare:34:8: free(d) (no value) used as value
+a.vare:35:8: free(m) (no value) used as value
+a.vare:36:8: free(fn) (no value) used as value
+a.vare:37:8: free(e) (no value) used as value
+a.vare:38:8: free(pl) (no value) used as value
+a.vare:39:8: free(nil) (no value) used as value
+a.vare:40:13: invalid argument: i (variable of type int) for built-in free: free takes a pointer from new, a slice from make, a string, a dynamic array, a map, a cloned function, a place or an error
+a.vare:41:13: invalid argument: arr (variable of type [3]int) for built-in free: free takes a pointer from new, a slice from make, a string, a dynamic array, a map, a cloned function, a place or an error
+a.vare:42:13: invalid argument: a (variable of type any) for built-in free: free takes a pointer from new, a slice from make, a string, a dynamic array, a map, a cloned function, a place or an error
+a.vare:43:13: not enough arguments for free (expected 1 to 2, found 0)
+a.vare:44:16: an allocator for free needs the package runtime, which this package is checked without
+a.vare:45:16: invalid argument: free of the dynamic array d takes no allocator: the array holds the one that gave it its memory
+a.vare:46:16: invalid argument: free of the map m takes no allocator: the map holds the one that gave it its memory
+a.vare:47:17: invalid argument: free of the function fn takes no allocator: a clone holds the one that gave it its memory
+a.vare:48:16: invalid argument: free of the error e takes no allocator: the error holds the one that gave it its memory
+a.vare:49:17: invalid argument: free of the place pl takes no allocator: the place holds the one that gave it its memory
+a.vare:50:17: an allocator for free needs the package runtime, which this package is checked without
+a.vare:51:19: too many arguments for free (expected 1 to 2, found 3)
+a.vare:52:13: undefined: undefined
+a.vare:53:8: free(new(int)) (no value) used as value
+a.vare:54:8: free(make([]int, 3)) (no value) used as value
+a.vare:55:13: invalid argument: make([dynamic]int) (value of type [dynamic]int) for built-in free: free leaves a dynamic array empty, so it needs a variable or a field
+a.vare:56:8: free(make(map[string]int)) (no value) used as value
+a.vare:57:8: free(&i) (no value) used as value
+a.vare:58:13: invalid argument: u (variable of type uintptr) for built-in free: free takes a pointer from new, a slice from make, a string, a dynamic array, a map, a cloned function, a place or an error
+a.vare:59:15: invalid operation: invalid use of ... with built-in free
+a.vare:60:16: not enough arguments for freeAll (expected 1, found 0)
+a.vare:61:16: an allocator for freeAll needs the package runtime, which this package is checked without
+a.vare:62:19: too many arguments for freeAll (expected 1, found 2)
+a.vare:63:16: an allocator for freeAll needs the package runtime, which this package is checked without

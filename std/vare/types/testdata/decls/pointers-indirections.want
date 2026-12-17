@@ -1,0 +1,28 @@
+package p 10 names
+Point	type Point	p.Point = struct{X int; Y int}
+a	variable a	int
+arr	variable arr	func() [3]int
+limit	constant limit	untyped int
+one	variable one	func() int
+p	variable p	*int
+pp	variable pp	**int
+pt	variable pt	func() p.Point
+ptr	variable ptr	func() *p.Point
+s	variable s	[]int
+recorded: 34 defs, 34 uses, 61 types, 5 scopes, 21 initializers
+---
+testdata/decls/pointers-indirections.vare:19:2: pt redeclared in this block (the other declaration is at testdata/decls/pointers-indirections.vare:10:5)
+testdata/decls/pointers-indirections.vare:23:7: invalid operation: cannot indirect a (variable of type int)
+testdata/decls/pointers-indirections.vare:24:7: invalid operation: cannot indirect 1 (untyped int constant)
+testdata/decls/pointers-indirections.vare:25:7: invalid operation: cannot indirect s (variable of type []int)
+testdata/decls/pointers-indirections.vare:26:7: invalid operation: cannot indirect pt (variable of type func() Point)
+testdata/decls/pointers-indirections.vare:27:7: invalid operation: cannot indirect nil
+testdata/decls/pointers-indirections.vare:28:7: invalid operation: cannot indirect *p (variable of type int)
+testdata/decls/pointers-indirections.vare:29:7: invalid operation: cannot indirect one() (value of type int)
+testdata/decls/pointers-indirections.vare:30:7: len (built-in) must be called
+testdata/decls/pointers-indirections.vare:37:6: invalid operation: p + 1 (mismatched types *int and untyped int)
+testdata/decls/pointers-indirections.vare:38:6: invalid operation: operator + not defined on p (variable of type *int)
+testdata/decls/pointers-indirections.vare:39:6: invalid operation: p < p (operator < not defined on pointer)
+testdata/decls/pointers-indirections.vare:40:11: invalid operation: p == a (mismatched types *int and int)
+testdata/decls/pointers-indirections.vare:41:11: invalid operation: p == &pt (mismatched types *int and *func() Point)
+exit 1

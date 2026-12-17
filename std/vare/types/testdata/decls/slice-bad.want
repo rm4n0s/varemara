@@ -1,0 +1,39 @@
+package p 18 names
+Point	type Point	p.Point = struct{X int; Y int}
+a	variable a	[3]int
+a5	variable a5	[5]int
+arr	variable arr	func() [3]int
+d	variable d	[dynamic]int
+f	variable f	float64
+i	variable i	int
+i64	variable i64	int64
+limit	constant limit	untyped int
+m	variable m	map[string]int
+p	variable p	p.Point
+pa	variable pa	*[3]int
+pa5	variable pa5	*[5]int
+ps	variable ps	*[]int
+s	variable s	[]int
+sl	variable sl	func() []int
+str	variable str	string
+u8	variable u8	uint8
+recorded: 38 defs, 37 uses, 96 types, 3 scopes, 17 initializers
+---
+testdata/decls/slice-bad.vare:31:19: invalid argument: index 6 out of bounds [0:4]
+testdata/decls/slice-bad.vare:32:20: invalid slice indices: 2 < 3
+testdata/decls/slice-bad.vare:33:19: invalid slice indices: 2 < 3
+testdata/decls/slice-bad.vare:34:22: invalid slice indices: 2 < 3
+testdata/decls/slice-bad.vare:35:20: invalid slice indices: 2 < 4
+testdata/decls/slice-bad.vare:36:18: invalid argument: index -1 (constant of type int) must not be negative
+testdata/decls/slice-bad.vare:37:19: invalid argument: index f (variable of type float64) must be integer
+testdata/decls/slice-bad.vare:38:19: cannot convert "x" (untyped string constant) to type int
+testdata/decls/slice-bad.vare:39:21: invalid argument: index 9 out of bounds [0:6]
+testdata/decls/slice-bad.vare:40:15: cannot slice i (variable of type int)
+testdata/decls/slice-bad.vare:41:15: cannot slice p (variable of type Point)
+testdata/decls/slice-bad.vare:42:15: cannot slice nil
+testdata/decls/slice-bad.vare:43:15: invalid operation: arr() (value of type [3]int) (slice of unaddressable value)
+testdata/decls/slice-bad.vare:44:15: invalid operation: [3]int{…} (value of type [3]int) (slice of unaddressable value)
+testdata/decls/slice-bad.vare:45:23: invalid operation: 3-index slice of string
+testdata/decls/slice-bad.vare:46:15: cannot slice m (variable of type map[string]int)
+testdata/decls/slice-bad.vare:47:15: cannot use a5[:] (value of type []int) as []string value in variable declaration
+exit 1

@@ -1,0 +1,59 @@
+// 2.3-calls.vare: the statements of the function calls of testdata/errors, written as the initial
+// values of the variables of a package (what a program can have without a body).
+package p
+
+type Celsius float64
+
+var none func()
+var one func() int
+var two func() (int, string)
+var add func(a, b int) int
+var mixed func(n int, s string)
+var warm func(c Celsius) Celsius
+
+var fn func(int) bool
+var notFn int
+
+// A function with results must end with a terminating statement.
+
+var (
+	i int
+	s string
+	f float64
+)
+
+var (
+	_     = add(1)
+	_     = add()
+	_     = add(1, 2, 3)
+	_     = add(1, s)
+	_     = add("a", 2)
+	_     = add(1.5, 2)
+	_     = add(f, i)
+	_     = add(two())
+	_     = add(one())
+	_     = add(1, two())
+	_     = add(none(), 1)
+	_     = add(none())
+	_     = add(1, nil)
+	_     = add(int, 1)
+	_     = add(i, undefined)
+	_     = mixed(two())
+	_     = mixed(s, "x")
+	_     = warm(f)
+	_     = warm(1.5)
+	_     = none(1)
+	_     = fn(1, 2)
+	_     = fn("a")
+	_     = notFn()
+	_     = i()
+	_     = one()()
+	_     = nil()
+	_     = undefined()
+	_     = add(1, i...)
+	_     = one() + none()
+	_     = two() + 1
+	_     = -two()
+	_ int = two()
+	_     = x
+)

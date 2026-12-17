@@ -1,0 +1,49 @@
+package p 11 names
+Point	type Point	p.Point = struct{X int; Y int}
+d	variable d	[dynamic]int
+ds	variable ds	[dynamic]string
+f	variable f	float64
+fn	variable fn	func()
+i	variable i	int
+m	variable m	map[string]int
+n	variable n	int
+pt	variable pt	*p.Point
+s	variable s	string
+sl	variable sl	[]int
+recorded: 70 defs, 129 uses, 220 types, 2 scopes, 52 initializers
+---
+testdata/decls/allocation.vare:25:32: i is not a type
+testdata/decls/allocation.vare:26:32: not enough arguments for new (expected 1 to 2, found 0)
+testdata/decls/allocation.vare:27:42: too many arguments for new (expected 1 to 2, found 3)
+testdata/decls/allocation.vare:28:32: undefined: undefined
+testdata/decls/allocation.vare:33:28: invalid operation: make([]int) expects 2 to 4 arguments (the type, the length, then a capacity, an allocator or both); found 1
+testdata/decls/allocation.vare:34:40: invalid argument: length -1 (constant of type int) must not be negative
+testdata/decls/allocation.vare:35:40: invalid argument: length and capacity swapped
+testdata/decls/allocation.vare:36:40: cannot convert "a" (untyped string constant) to type int
+testdata/decls/allocation.vare:37:40: 1.5 (untyped float constant) truncated to int
+testdata/decls/allocation.vare:38:40: invalid argument: length f (variable of type float64) must be integer
+testdata/decls/allocation.vare:43:47: invalid argument: length and capacity swapped
+testdata/decls/allocation.vare:44:33: invalid argument: cannot make int: make makes a slice, a dynamic array or a map
+testdata/decls/allocation.vare:45:33: invalid argument: cannot make Point: make makes a slice, a dynamic array or a map
+testdata/decls/allocation.vare:46:33: invalid argument: cannot make [3]int: make makes a slice, a dynamic array or a map
+testdata/decls/allocation.vare:47:33: not enough arguments for make (expected 2 to 4, found 0)
+testdata/decls/allocation.vare:48:33: i is not a type
+testdata/decls/allocation.vare:51:28: assignment mismatch: 3 variables but new returns 1 value
+testdata/decls/allocation.vare:52:28: cannot use new(int) (value of type *int) as int value in variable declaration
+testdata/decls/allocation.vare:54:28: cannot use new(int) (value of type *int) as *Point value in variable declaration
+testdata/decls/allocation.vare:56:28: cannot use make([dynamic]int, 2) (value of type [dynamic]int) as [dynamic]string value in variable declaration
+testdata/decls/allocation.vare:64:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/decls/allocation.vare:65:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/decls/allocation.vare:66:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/decls/allocation.vare:66:16: cannot use "a" (untyped string constant) as int value in argument to append
+testdata/decls/allocation.vare:67:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/decls/allocation.vare:68:13: invalid argument: sl (variable of type []int) for built-in append: a slice is a view and does not grow; append grows a dynamic array, a [dynamic]T (SPEC §5)
+testdata/decls/allocation.vare:69:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/decls/allocation.vare:69:17: invalid argument: d (variable of type [dynamic]int) for built-in append: its elements are int, and those of ds are string
+testdata/decls/allocation.vare:70:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/decls/allocation.vare:71:13: not enough arguments for append (expected 1 or more, found 0)
+testdata/decls/allocation.vare:72:13: invalid argument: i (variable of type int) for built-in append: append grows a dynamic array, a [dynamic]T
+testdata/decls/allocation.vare:73:13: invalid argument: nil for built-in append: append grows a dynamic array, a [dynamic]T
+testdata/decls/allocation.vare:74:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/decls/allocation.vare:77:6: clear(d) (no value) used as value
+exit 1

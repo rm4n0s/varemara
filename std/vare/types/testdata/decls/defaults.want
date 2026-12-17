@@ -1,0 +1,67 @@
+package p 20 names
+anyOf	function anyOf	func(x any, s []int)
+bad1	function bad1	func(a int, b int)
+bad2	function bad2	func(a int)
+bad3	function bad3	func(a int)
+bad4	function bad4	func(a int)
+bad5	function bad5	func(a ...int)
+bad6	function bad6	func(a string)
+f	variable f	float64
+i	variable i	int
+ints	variable ints	[]int
+limit	variable limit	int
+many	function many	func(first string, rest ...int)
+names	function names	func(a float64, b float64)
+nested	function nested	func(a int, b int) int
+run	variable run	func(a int, b string) int
+s	variable s	string
+sum	function sum	func(a int, b int, c int) int
+three	function three	func(a int, b int, c string)
+total	function total	func(a int, b int) int
+two	function two	func(a int, b int)
+recorded: 85 defs, 90 uses, 190 types, 16 scopes, 38 initializers
+---
+testdata/decls/defaults.vare:12:55: missing return
+testdata/decls/defaults.vare:13:55: missing return
+testdata/decls/defaults.vare:14:55: missing return
+testdata/decls/defaults.vare:21:30: a function type has no default values: only the parameters of a declared function or method have them (SPEC §6)
+testdata/decls/defaults.vare:27:12: not enough arguments in call to total: have (), want (int, int)
+testdata/decls/defaults.vare:28:18: too many arguments in call to total: have (number, number, number), want (int, int)
+testdata/decls/defaults.vare:29:12: cannot use s (variable of type string) as int value in argument
+testdata/decls/defaults.vare:30:15: cannot use s (variable of type string) as int value in argument
+testdata/decls/defaults.vare:34:19: too many arguments in call to sum: have (number, number, number, number), want (int, int, int)
+testdata/decls/defaults.vare:35:10: not enough arguments in call to sum: have (), want (int, int, int)
+testdata/decls/defaults.vare:39:19: too many arguments in call to nested: have (number, number, number), want (int, int)
+testdata/decls/defaults.vare:40:10: not enough arguments in call to run: have (number), want (int, string)
+testdata/decls/defaults.vare:42:10: not enough arguments in call to run: have (), want (int, string)
+testdata/decls/defaults.vare:43:13: cannot use 2 (untyped int constant) as string value in argument
+testdata/decls/defaults.vare:44:6: many("a") (no value) used as value
+testdata/decls/defaults.vare:45:6: many("a", 1, 2) (no value) used as value
+testdata/decls/defaults.vare:46:6: many("a", ints...) (no value) used as value
+testdata/decls/defaults.vare:47:6: many("a", 1, ints...) (no value) used as value
+testdata/decls/defaults.vare:47:19: too many arguments in call to many: have (string, number, []int), want (string, ...int)
+testdata/decls/defaults.vare:48:6: many(ints...) (no value) used as value
+testdata/decls/defaults.vare:48:11: not enough arguments in call to many: have ([]int), want (string, ...int)
+testdata/decls/defaults.vare:49:6: many() (no value) used as value
+testdata/decls/defaults.vare:49:11: not enough arguments in call to many: have (), want (string, ...int)
+testdata/decls/defaults.vare:50:6: many("a", "b") (no value) used as value
+testdata/decls/defaults.vare:50:16: cannot use "b" (untyped string constant) as int value in argument
+testdata/decls/defaults.vare:51:6: many(s, i) (no value) used as value
+testdata/decls/defaults.vare:52:6: many(s, f) (no value) used as value
+testdata/decls/defaults.vare:52:14: cannot use f (variable of type float64) as int value in argument
+testdata/decls/defaults.vare:53:6: many(1) (no value) used as value
+testdata/decls/defaults.vare:53:11: cannot use 1 (untyped int constant) as string value in argument
+testdata/decls/defaults.vare:54:6: two(1) (no value) used as value
+testdata/decls/defaults.vare:55:6: three(1) (no value) used as value
+testdata/decls/defaults.vare:56:6: names(1) (no value) used as value
+testdata/decls/defaults.vare:57:6: anyOf() (no value) used as value
+testdata/decls/defaults.vare:58:6: anyOf(1, ints) (no value) used as value
+testdata/decls/defaults.vare:59:6: anyOf("s") (no value) used as value
+testdata/decls/defaults.vare:60:13: have (...) in call to non-variadic total
+testdata/decls/defaults.vare:61:16: have (...) in call to non-variadic total
+testdata/decls/defaults.vare:64:22: a parameter without a default value follows one with a default value
+testdata/decls/defaults.vare:65:19: cannot use f (variable of type float64) as int value in default value
+testdata/decls/defaults.vare:66:19: cannot use "s" (untyped string constant) as int value in default value
+testdata/decls/defaults.vare:68:10: a function with a ... parameter has no default values
+testdata/decls/defaults.vare:69:22: cannot use total(1) (value of type int) as string value in default value
+exit 1

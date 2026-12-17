@@ -1,0 +1,55 @@
+a	var	[dynamic]int	-	-	
+v	var	[dynamic]p.Vec	-	-	
+names	var	p.Names	-	-	
+i	var	int	-	-	
+j	var	int	-	-	
+e01	var	int	variable	int	
+e02	var	float64	variable	float64	
+e03	var	*p.Vec	value	*p.Vec	
+e04	var	[]int	value	[]int	
+e05	var	[]int	value	[]int	
+e06	var	[]string	value	[]string	
+e07	var	int	value	int	
+e08	var	int	value	int	
+e09	var	bool	value	bool	
+e10	var	bool	value	bool	
+e11	var	int	value	int	
+e12	var	[dynamic]p.Vec	value	[dynamic]p.Vec	
+e13	var	[dynamic]int	value	[dynamic]int	
+e14	var	[dynamic]int	value	[dynamic]int	
+e15	var	*int	value	*int	
+e16	var	invalid type	-	-	
+e17	var	p.Vec	variable	p.Vec	
+e18	var	[dynamic]int	value	[dynamic]int	
+e19	var	int	variable	int	
+n	var	p.Names	value	(p.Names, bool)	
+ok	var	bool	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+_	var	invalid type	-	-	
+---
+a.vare:33:17: cannot add strings at run time (use strings.Concat)
+a.vare:42:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+a.vare:43:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+a.vare:44:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+a.vare:45:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+a.vare:46:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+a.vare:47:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+a.vare:48:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+a.vare:49:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+a.vare:49:16: cannot use "x" (untyped string constant) as int value in argument to append
+a.vare:50:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+a.vare:50:20: cannot use 1 (untyped int constant) as string value in argument to append
+a.vare:51:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+a.vare:51:16: invalid argument: names (variable of type Names) for built-in append: its elements are string, and those of a are int
+a.vare:52:13: invalid argument: i (variable of type int) for built-in append: append grows a dynamic array, a [dynamic]T
+a.vare:53:13: not enough arguments for append (expected 1 or more, found 0)

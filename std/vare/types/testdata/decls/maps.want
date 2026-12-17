@@ -1,0 +1,45 @@
+package p 14 names
+Key	type Key	p.Key = struct{a int; b int}
+Name	type Name	p.Name = string
+delf	variable delf	func(map[string]int, string)
+f	variable f	float64
+fm	variable fm	map[func()]int
+i	variable i	int
+m	variable m	map[string]int
+mf	variable mf	map[float64]string
+mi	variable mi	map[any]int
+mk	variable mk	map[p.Key][]string
+mn	variable mn	map[p.Name]bool
+ms	variable ms	[]int
+s	variable s	string
+sm	variable sm	map[[]int]int
+recorded: 59 defs, 109 uses, 264 types, 4 scopes, 39 initializers
+---
+testdata/decls/maps.vare:18:11: invalid map key type func()
+testdata/decls/maps.vare:19:11: invalid map key type []int
+testdata/decls/maps.vare:26:29: duplicate key "a" in map literal
+testdata/decls/maps.vare:27:21: cannot use 1 (untyped int constant) as string value in map literal
+testdata/decls/maps.vare:28:26: cannot use "b" (untyped string constant) as int value in map literal
+testdata/decls/maps.vare:29:21: missing key in map literal
+testdata/decls/maps.vare:33:40: duplicate key 1 in map literal
+testdata/decls/maps.vare:35:33: duplicate key 1.0 in map literal
+testdata/decls/maps.vare:36:31: duplicate key Name("x") in map literal
+testdata/decls/maps.vare:37:10: invalid map key type []int
+testdata/decls/maps.vare:38:10: invalid map key type func()
+testdata/decls/maps.vare:40:19: cannot use 200 (untyped int constant) as int8 value in map literal (overflows)
+testdata/decls/maps.vare:46:18: cannot use 1 (untyped int constant) as string value in map index
+testdata/decls/maps.vare:49:29: too many values in struct literal of type Key
+testdata/decls/maps.vare:51:27: cannot use i (variable of type int) as float64 value in map index
+testdata/decls/maps.vare:53:19: cannot use i (variable of type int) as Name value in map index
+testdata/decls/maps.vare:54:16: cannot use mn["x"] (value of type bool) as int value in variable declaration
+testdata/decls/maps.vare:56:16: assignment mismatch: 3 variables but 1 value
+testdata/decls/maps.vare:63:6: invalid operation: make(map[string]int, 1, 2, 3) expects 1 to 3 arguments (the type, then a number of entries and an allocator); found 4
+testdata/decls/maps.vare:64:15: invalid map key type []int
+testdata/decls/maps.vare:65:6: delete(m, "a") (no value) used as value
+testdata/decls/maps.vare:66:14: not enough arguments for delete (expected 2, found 1)
+testdata/decls/maps.vare:67:16: cannot use 1 (untyped int constant) as string value in argument to delete
+testdata/decls/maps.vare:68:13: invalid argument: ms (variable of type []int) for built-in delete: delete takes a map and a key
+testdata/decls/maps.vare:69:13: invalid argument: i (variable of type int) for built-in delete: delete takes a map and a key
+testdata/decls/maps.vare:70:21: too many arguments for delete (expected 2, found 3)
+testdata/decls/maps.vare:71:13: invalid argument: nil for built-in delete: delete takes a map and a key
+exit 1

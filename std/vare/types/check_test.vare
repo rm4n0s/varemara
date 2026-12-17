@@ -1933,6 +1933,26 @@ func checkWork(t *testing.T) {
 	if c := checkFiles(t, []string{"b.vare"}, []string{strings.FromBytes(bad, context.temp)}); c.diags.Len() < 10 {
 		t.Errorf("signatures.vare: %d diagnostics, want more than 10", c.diags.Len())
 	}
+	// Expressions (step 42.6): the values of variables that have none and many mistakes.
+	for _, p := range []struct {
+		name  string
+		most  int // the most diagnostics, or -1 for any; the least is the fewest
+		least int
+	}{
+		{"testdata/decls/calls-fine.vare", 0, 0},
+		{"testdata/decls/maps.vare", -1, 10},
+		{"testdata/decls/routes.vare", -1, 10},
+		{"testdata/exprs/minmax.vare", -1, 0},
+	} {
+		src, err := os.ReadFile(p.name)
+		if err != nil {
+			t.Fatalf("%s: %v", p.name, err)
+		}
+		c := checkFiles(t, []string{"c.vare"}, []string{strings.FromBytes(src, context.temp)})
+		if n := c.diags.Len(); n < p.least || p.most >= 0 && n > p.most {
+			t.Errorf("%s: %d diagnostics, want %d to %d", p.name, n, p.least, p.most)
+		}
+	}
 }
 
 // TestCheckOutOfMemory is the test of the failing allocator (SPEC §27.6) for the check of

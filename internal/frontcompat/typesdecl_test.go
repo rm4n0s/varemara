@@ -77,7 +77,8 @@ func declsGolden(compiler string, env []string, name string) (string, error) {
 	return fmt.Sprintf("%s---\n%sexit %d\n", stdout, out.stderr, out.exit), nil
 }
 
-// TestTypesDecls compares the checking of declarations of vare/types (step 42.5, part B)
+// TestTypesDecls compares the checking of declarations of vare/types (step 42.5, part B; with
+// the expressions that they have, step 42.6 part A)
 // with the compiler's. Each program of std/vare/types/testdata/decls has a golden file, which
 // is what the compiler makes of it (the diagnostics of "varemara dev check", and what
 // internal/types found out); the test writes it with -update-decls and otherwise
@@ -90,7 +91,7 @@ func TestTypesDecls(t *testing.T) {
 	dump := buildDump(t, compiler, env)
 
 	files, err := filepath.Glob(filepath.Join(typesPackage, "testdata", "decls", "*.vare"))
-	if err != nil || len(files) < 10 {
+	if err != nil || len(files) < 30 {
 		t.Fatalf("%d programs under testdata/decls (%v)", len(files), err)
 	}
 	for _, path := range files {
@@ -127,10 +128,11 @@ func TestTypesDecls(t *testing.T) {
 
 // TestTypesErrorFiles compares the diagnostics of the checker of Varemara with the
 // compiler's for the programs of testdata/errors that std/vare/types/testdata/files.txt
-// lists: those that the checker of this step can check (step 42.5 part B; the checker
-// stops with "not ported yet" for a program that has an import, an expression, or a body
-// with statements, until steps 42.6 and 42.7 port what they need). The list is never
-// empty, never gets shorter, and step 42.8 checks every program without it.
+// lists: those that the checker of this step can check (step 42.6 part A; the checker
+// stops with "not ported yet" for a program that has an import, a method, a body with
+// statements or a function literal, until part B of step 42.6 and step 42.7 port what they
+// need). The list is never empty, never gets shorter, and step 42.8 checks every program
+// without it.
 func TestTypesErrorFiles(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
@@ -146,8 +148,8 @@ func TestTypesErrorFiles(t *testing.T) {
 			files = append(files, line)
 		}
 	}
-	if len(files) < 2 {
-		t.Fatalf("the list has %d programs: it never gets shorter than the 2 of step 42.5", len(files))
+	if len(files) < 8 {
+		t.Fatalf("the list has %d programs: it never gets shorter than the 8 of step 42.6 part A", len(files))
 	}
 	if !slices.IsSorted(files) || len(slices.Compact(slices.Clone(files))) != len(files) {
 		t.Errorf("the list is not sorted and without repeats")

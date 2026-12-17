@@ -1,0 +1,23 @@
+package p 9 names
+Point	type Point	p.Point = struct{X int; Y int}
+a	variable a	int
+arr	variable arr	func() [3]int
+limit	constant limit	untyped int
+one	variable one	func() int
+p	variable p	p.Point
+pt	variable pt	func() p.Point
+ptr	variable ptr	func() *p.Point
+s	variable s	[]int
+recorded: 31 defs, 29 uses, 74 types, 5 scopes, 19 initializers
+---
+testdata/decls/pointers-addresses.vare:21:7: invalid operation: cannot take address of 1 (untyped int constant)
+testdata/decls/pointers-addresses.vare:22:7: invalid operation: cannot take address of limit (untyped int constant 10)
+testdata/decls/pointers-addresses.vare:23:7: invalid operation: cannot take address of one() (value of type int)
+testdata/decls/pointers-addresses.vare:24:7: invalid operation: cannot take address of (a + 1) (value of type int)
+testdata/decls/pointers-addresses.vare:26:7: invalid operation: cannot take address of nil
+testdata/decls/pointers-addresses.vare:27:7: int (type) is not an expression
+testdata/decls/pointers-addresses.vare:28:7: invalid operation: cannot take address of pt().X (value of type int)
+testdata/decls/pointers-addresses.vare:29:7: invalid operation: cannot take address of arr()[0] (value of type int)
+testdata/decls/pointers-addresses.vare:30:7: invalid operation: cannot take address of s[1:] (value of type []int)
+testdata/decls/pointers-addresses.vare:31:8: invalid operation: cannot take address of &a (value of type *int)
+exit 1

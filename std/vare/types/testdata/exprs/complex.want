@@ -1,0 +1,192 @@
+N	const	untyped int	10
+C	const	complex128	(1 + 2i)
+C64	const	complex64	(3 + -1i)
+K	const	int8	100
+z	var	complex128	-	-	
+w	var	complex128	-	-	
+z64	var	complex64	-	-	
+cx	var	p.Cx	-	-	
+f	var	float64	-	-	
+f32	var	float32	-	-	
+ff	var	p.F	-	-	
+i	var	int	-	-	
+u	var	uint	-	-	
+p	var	*complex128	-	-	
+b	var	bool	-	-	
+fl	var	p.Flag	-	-	
+e000	var	complex128	constant	complex128	(0 + 1i)
+e001	var	complex128	constant	complex128	(0 + 0i)
+e002	var	complex128	constant	complex128	(0 + 2.5i)
+e003	var	complex128	constant	complex128	(0 + 0.5i)
+e004	var	complex128	constant	complex128	(0 + 1000i)
+e005	var	complex128	constant	complex128	(0 + 0.01i)
+e006	var	complex128	constant	complex128	(0 + 0.25i)
+e007	var	complex128	constant	complex128	(0 + 3i)
+e008	var	complex128	constant	complex128	(0 + 5i)
+e009	var	complex128	constant	complex128	(0 + 3i)
+e010	var	complex128	constant	complex128	(0 + 15i)
+e011	var	complex128	constant	complex128	(0 + 31i)
+e012	var	complex128	constant	complex128	(0 + 123i)
+e013	var	complex128	constant	complex128	(0 + 89i)
+e014	var	complex128	constant	complex128	(0 + 89.5i)
+e015	var	complex128	constant	complex128	(0 + 1000i)
+e016	var	complex128	constant	complex128	(0 + 1i)
+e017	var	complex128	constant	complex128	(0 + 2i)
+e018	var	complex128	constant	complex128	(1 + 2i)
+e019	var	complex128	constant	complex128	(1 + -2i)
+e020	var	complex128	constant	complex128	(0 + -2i)
+e021	var	complex128	constant	complex128	(0 + 2i)
+e022	var	complex128	constant	complex128	(-1 + 0i)
+e023	var	complex128	constant	complex128	(5 + 5i)
+e024	var	complex128	constant	complex128	(0.1 + 0.7i)
+e025	var	complex128	constant	complex128	(0.5 + 1i)
+e026	var	complex128	constant	complex128	(0 + -1i)
+e027	var	complex128	constant	complex128	(0 + 2i)
+e028	var	float64	constant	float64	99.5
+e029	var	complex128	constant	complex128	(97 + 1i)
+e030	var	complex128	constant	complex128	(1.5 + 0i)
+e031	var	complex128	constant	complex128	(10 + 1i)
+e032	var	complex128	constant	complex128	(2 + 2i)
+e033	var	complex128	constant	complex128	(-3 + 4i)
+e034	var	complex128	constant	complex128	(1 + 0i)
+e035	var	complex128	constant	complex128	(0 + 0i)
+e036	var	complex128	constant	complex128	(-1 + -2i)
+e037	var	complex64	constant	complex64	(6 + -2i)
+e038	var	complex64	constant	complex64	(3 + 0i)
+e039	var	complex64	constant	complex64	(-1 + 0i)
+e040	var	bool	constant	bool	true
+e041	var	bool	constant	bool	false
+e042	var	bool	constant	bool	false
+e043	var	bool	constant	bool	true
+e044	var	bool	constant	bool	true
+e045	var	complex128	constant	complex128	(1 + 2i)
+e046	var	complex128	constant	complex128	(1.5 + -2i)
+e047	var	complex128	constant	complex128	(97 + 0i)
+e048	var	complex128	constant	complex128	(0 + 1i)
+e049	var	complex128	constant	complex128	(0 + 0i)
+e050	var	complex64	constant	complex64	(1 + 2i)
+e051	var	complex128	constant	complex128	(1 + 2.5i)
+e052	var	float64	constant	float64	1
+e053	var	float64	constant	float64	2
+e054	var	float64	constant	float64	3
+e055	var	float64	constant	float64	0
+e056	var	float64	constant	float64	2.5
+e057	var	float64	constant	float64	0
+e058	var	float64	constant	float64	97
+e059	var	float64	constant	float64	1
+e060	var	float64	constant	float64	2
+e061	var	float32	constant	float32	3
+e062	var	float32	constant	float32	-1
+e063	var	float64	constant	float64	1
+e064	var	float64	constant	float64	1
+e065	var	float64	constant	float64	1.2
+e066	var	float64	constant	float64	0
+e067	var	complex128	constant	complex128	(1 + 2i)
+e068	var	complex64	constant	complex64	(0.1 + 0.2i)
+e069	var	bool	constant	bool	false
+e070	var	bool	constant	bool	true
+e071	var	bool	constant	bool	true
+e072	var	p.Cx	constant	p.Cx	(1 + 2i)
+e073	var	p.Cx	constant	p.Cx	(3 + -1i)
+e074	var	complex128	constant	complex128	(6 + -2i)
+e075	var	complex64	constant	complex64	(1e+38 + 0i)
+e076	var	float64	constant	float64	1
+e077	var	float32	constant	float32	2.5
+e078	var	int	constant	int	3
+e079	var	int8	constant	int8	100
+e080	var	float64	constant	float64	1
+e081	var	float64	constant	float64	1
+e082	var	p.F	constant	p.F	1
+e083	var	float64	value	float64	
+e084	var	int	value	int	
+e085	var	complex128	value	complex128	
+e086	var	complex128	value	complex128	
+e087	var	complex128	value	complex128	
+e088	var	complex128	value	complex128	
+e089	var	complex128	value	complex128	
+e090	var	complex128	value	complex128	
+e091	var	complex128	value	complex128	
+e092	var	complex128	value	complex128	
+e093	var	complex128	value	complex128	
+e094	var	complex128	value	complex128	
+e095	var	complex128	value	complex128	
+e096	var	complex128	value	complex128	
+e097	var	complex128	value	complex128	
+e098	var	complex64	value	complex64	
+e099	var	complex64	value	complex64	
+e100	var	p.Cx	value	p.Cx	
+e101	var	p.Cx	value	p.Cx	
+e102	var	p.Cx	value	p.Cx	
+e103	var	complex128	value	complex128	
+e104	var	complex128	value	complex128	
+e105	var	complex128	value	complex128	
+e106	var	bool	value	bool	
+e107	var	bool	value	bool	
+e108	var	bool	value	bool	
+e109	var	bool	value	bool	
+e110	var	bool	value	bool	
+e111	var	bool	value	bool	
+e112	var	p.Flag	value	p.Flag	
+e113	var	complex128	value	complex128	
+e114	var	complex64	value	complex64	
+e115	var	complex128	value	complex128	
+e116	var	complex128	value	complex128	
+e117	var	complex64	value	complex64	
+e118	var	complex64	value	complex64	
+e119	var	complex128	value	complex128	
+e120	var	complex128	value	complex128	
+e121	var	complex64	value	complex64	
+e122	var	float64	value	float64	
+e123	var	float64	value	float64	
+e124	var	float32	value	float32	
+e125	var	float32	value	float32	
+e126	var	float64	value	float64	
+e127	var	float64	value	float64	
+e128	var	float32	value	float32	
+e129	var	float64	value	float64	
+e130	var	complex128	value	complex128	
+e131	var	float64	value	float64	
+e132	var	complex64	value	complex64	
+e133	var	complex128	value	complex128	
+e134	var	complex128	value	complex128	
+e135	var	p.Cx	value	p.Cx	
+e136	var	complex128	value	complex128	
+e137	var	p.Cx64	value	p.Cx64	
+e138	var	p.Cx64	value	p.Cx64	
+e139	var	complex64	value	complex64	
+e140	var	complex128	constant	complex128	(2 + 0i)
+e141	var	complex64	constant	complex64	(2.5 + 0i)
+e142	var	complex128	constant	complex128	(97 + 0i)
+e143	var	complex128	constant	complex128	(100 + 0i)
+e144	var	any	value	any	
+c000	const	untyped complex	(0 + 1i)
+c001	const	untyped complex	(1 + 2.5i)
+c002	const	untyped complex	(0 + 97i)
+c003	const	untyped complex	(-1 + 0i)
+c004	const	untyped complex	(0 + -1i)
+c005	const	untyped float	1.5
+c006	const	untyped float	6
+c007	const	untyped complex	(-2 + 1i)
+c008	const	untyped bool	true
+c009	const	untyped int	8
+c010	const	untyped complex	(99 + 0i)
+c011	const	complex128	(0 + 1i)
+c012	const	complex64	(1 + 2i)
+c013	const	complex128	(1 + 0i)
+c014	const	complex128	(2.5 + 0i)
+c015	const	complex128	(97 + 0i)
+c016	const	complex64	(1 + 2i)
+c017	const	complex128	(3 + 0i)
+c018	const	p.Cx	(0 + 1i)
+c019	const	float64	1
+c020	const	float64	1
+c021	const	float32	2.5
+c022	const	int	2
+c023	const	int	3
+c024	const	byte	200
+c025	const	complex128	(2 + 0i)
+c026	const	complex128	(0 + 1i)
+c027	const	complex128	(-1 + 0i)
+c028	const	float64	1.5
+c029	const	float32	2.5
+---

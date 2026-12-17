@@ -1,0 +1,10 @@
+// Ported to Varemara from internal/types/import.go of the compiler: step 42.6 part A has
+// hidden, which the check of a field calls; the rest of the file is ported in step 42.7.
+
+package types
+
+// hidden reports whether the field f belongs to another package and is
+// not exported: the package being checked cannot name it (SPEC §4.1).
+func (check *Checker) hidden(f *Var) bool {
+	return f.pkg != nil && f.pkg != check.pkg && !f.Exported()
+}

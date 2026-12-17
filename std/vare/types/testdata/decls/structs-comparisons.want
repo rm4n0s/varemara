@@ -1,0 +1,25 @@
+package p 12 names
+Celsius	type Celsius	p.Celsius = float64
+Line	type Line	p.Line = struct{From p.Point; To p.Point; Name string}
+Point	type Point	p.Point = struct{X int; Y int}
+WithSlice	type WithSlice	p.WithSlice = struct{items []int; n int}
+l	variable l	p.Line
+m	variable m	map[p.WithSlice]int
+p	variable p	p.Point
+pp	variable pp	*p.Point
+pt	variable pt	func() p.Point
+q	variable q	p.Point
+v	variable v	p.WithSlice
+w	variable w	p.WithSlice
+recorded: 31 defs, 36 uses, 49 types, 2 scopes, 11 initializers
+---
+testdata/decls/structs-comparisons.vare:21:11: invalid map key type WithSlice
+testdata/decls/structs-comparisons.vare:33:6: invalid operation: w == v (struct containing []int cannot be compared)
+testdata/decls/structs-comparisons.vare:34:6: invalid operation: w != v (struct containing []int cannot be compared)
+testdata/decls/structs-comparisons.vare:35:11: invalid operation: p == l (mismatched types Point and Line)
+testdata/decls/structs-comparisons.vare:36:11: invalid operation: p == pp (mismatched types Point and *Point)
+testdata/decls/structs-comparisons.vare:37:6: invalid operation: p < q (operator < not defined on struct)
+testdata/decls/structs-comparisons.vare:38:11: invalid operation: p == nil (mismatched types Point and untyped nil)
+testdata/decls/structs-comparisons.vare:39:6: invalid operation: operator + not defined on p (variable of type Point)
+testdata/decls/structs-comparisons.vare:40:6: invalid operation: p == 1 (mismatched types Point and untyped int)
+exit 1

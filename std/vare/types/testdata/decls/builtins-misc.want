@@ -1,0 +1,46 @@
+package p 17 names
+Celsius	type Celsius	p.Celsius = float64
+arr	variable arr	[4]int
+b	variable b	bool
+c	variable c	p.Celsius
+c128	variable c128	complex128
+c64	variable c64	complex64
+d	variable d	[dynamic]int
+f	variable f	float64
+f32	variable f32	float32
+i	variable i	int
+i8	variable i8	int8
+m	variable m	map[string]int
+none	variable none	func()
+pair	variable pair	func() (int, int)
+s	variable s	string
+sl	variable sl	[]int
+t	variable t	string
+recorded: 69 defs, 131 uses, 224 types, 3 scopes, 40 initializers
+---
+testdata/decls/builtins-misc.vare:32:13: invalid argument: mismatched types int (previous argument) and int8 (type of i8)
+testdata/decls/builtins-misc.vare:33:13: invalid argument: mismatched types int (previous argument) and float64 (type of f)
+testdata/decls/builtins-misc.vare:37:13: invalid argument: mismatched types Celsius (previous argument) and float64 (type of f)
+testdata/decls/builtins-misc.vare:38:10: invalid argument: b (variable of type bool) cannot be ordered
+testdata/decls/builtins-misc.vare:39:10: invalid argument: c64 (variable of type complex64) cannot be ordered: complex numbers have no order
+testdata/decls/builtins-misc.vare:40:10: not enough arguments for min (expected 1, found 0)
+testdata/decls/builtins-misc.vare:41:11: invalid operation: invalid use of ... with built-in min
+testdata/decls/builtins-misc.vare:42:10: invalid argument: nil cannot be ordered
+testdata/decls/builtins-misc.vare:44:10: none() (no value) used as value
+testdata/decls/builtins-misc.vare:45:13: invalid argument: mismatched types untyped int (previous argument) and untyped string (type of "a")
+testdata/decls/builtins-misc.vare:49:5: array length max(i, 1) (value of type int) must be constant
+testdata/decls/builtins-misc.vare:57:14: invalid operation: complex(f, f32) (mismatched types float64 and float32)
+testdata/decls/builtins-misc.vare:58:14: invalid argument: arguments have type int, expected floating-point
+testdata/decls/builtins-misc.vare:60:15: not enough arguments for complex (expected 2, found 1)
+testdata/decls/builtins-misc.vare:61:20: too many arguments for complex (expected 2, found 3)
+testdata/decls/builtins-misc.vare:65:11: invalid argument: argument has type float64, expected complex type
+testdata/decls/builtins-misc.vare:66:11: invalid argument: argument has type string, expected complex type
+testdata/decls/builtins-misc.vare:67:11: not enough arguments for real (expected 1, found 0)
+testdata/decls/builtins-misc.vare:78:5: array length len(m) (value of type int) must be constant
+testdata/decls/builtins-misc.vare:79:5: array length len(sl) (value of type int) must be constant
+testdata/decls/builtins-misc.vare:81:10: invalid argument: m (variable of type map[string]int) for built-in cap
+testdata/decls/builtins-misc.vare:84:10: invalid argument: s (variable of type string) for built-in cap
+testdata/decls/builtins-misc.vare:89:6: clear(m) (no value) used as value
+testdata/decls/builtins-misc.vare:90:12: invalid argument: cannot clear i (variable of type int): argument must be a map, a slice or a dynamic array
+testdata/decls/builtins-misc.vare:91:12: not enough arguments for clear (expected 1, found 0)
+exit 1

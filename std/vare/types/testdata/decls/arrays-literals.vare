@@ -1,0 +1,42 @@
+// 2.4-arrays.vare: the statements of the function literals of testdata/errors, written as the initial
+// values of the variables of a package (what a program can have without a body).
+package p
+
+type Point struct{ X, Y int }
+
+const limit = 3
+
+var arr func() [3]int
+var sl func() []int
+
+var (
+	i int
+	s string
+)
+
+var (
+	_        = [2]int{1, 2, 3}
+	_        = [2]int{5: 1}
+	_        = [3]int{1: 1, 1: 2}
+	_        = []int{0: 1, 2, 1: 3}
+	_        = []int{i: 1}
+	_        = []int{-1: 1}
+	_        = []int{"a": 1}
+	_        = []int{1.5: 1}
+	_        = []int{1, "a"}
+	_        = [2]string{s, i}
+	_        = []Point{{1, 2, 3}}
+	_        = []Point{{Z: 1}}
+	_        = []*Point{{1}}
+	_        = []int{{1}}
+	_        = [][]int{{"a"}}
+	_        = [...]int{1, 2}[5]
+	_        = [limit]int{1, 2, 3, 4}
+	_        = []undefined{1}
+	_ [2]int = [3]int{}
+	_ []int  = [3]int{}
+	_ [3]int = []int{}
+	_        = [...]int{}
+	_        = []int{9: 1}
+	_        = [3][]Point{{{1, 2}}, {}}
+)

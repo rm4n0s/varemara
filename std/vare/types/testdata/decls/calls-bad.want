@@ -1,0 +1,53 @@
+package p 14 names
+Celsius	type Celsius	p.Celsius = float64
+add	variable add	func(a int, b int) int
+defaults	function defaults	func(a int, b string, c ...int)
+f	variable f	float64
+fn	variable fn	func(int) bool
+i	variable i	int
+mixed	function mixed	func(n int, s string)
+none	function none	func()
+notFn	variable notFn	int
+nothing	variable nothing	func()
+one	variable one	func() int
+s	variable s	string
+two	variable two	func() (int, string)
+warm	variable warm	func(c p.Celsius) p.Celsius
+recorded: 56 defs, 66 uses, 126 types, 10 scopes, 33 initializers
+---
+testdata/decls/calls-bad.vare:9:14: a function with a ... parameter has no default values
+testdata/decls/calls-bad.vare:25:14: not enough arguments in call to add: have (number), want (int, int)
+testdata/decls/calls-bad.vare:26:14: not enough arguments in call to add: have (), want (int, int)
+testdata/decls/calls-bad.vare:27:20: too many arguments in call to add: have (number, number, number), want (int, int)
+testdata/decls/calls-bad.vare:28:17: cannot use s (variable of type string) as int value in argument
+testdata/decls/calls-bad.vare:29:14: cannot use "a" (untyped string constant) as int value in argument
+testdata/decls/calls-bad.vare:30:14: cannot use 1.5 (untyped float constant) as int value in argument (truncated)
+testdata/decls/calls-bad.vare:31:14: cannot use f (variable of type float64) as int value in argument
+testdata/decls/calls-bad.vare:32:14: cannot use two() (value of type string) as int value in argument
+testdata/decls/calls-bad.vare:33:14: not enough arguments in call to add: have (int), want (int, int)
+testdata/decls/calls-bad.vare:34:17: multiple-value two() (value of type (int, string)) in single-value context
+testdata/decls/calls-bad.vare:35:14: none() (no value) used as value
+testdata/decls/calls-bad.vare:36:14: none() (no value) used as value
+testdata/decls/calls-bad.vare:37:17: cannot use nil as int value in argument
+testdata/decls/calls-bad.vare:38:14: int (type) is not an expression
+testdata/decls/calls-bad.vare:39:17: undefined: undefined
+testdata/decls/calls-bad.vare:40:15: cannot use f (variable of type float64) as Celsius value in argument
+testdata/decls/calls-bad.vare:41:16: too many arguments in call to fn: have (number, number), want (int)
+testdata/decls/calls-bad.vare:42:13: cannot use "a" (untyped string constant) as int value in argument
+testdata/decls/calls-bad.vare:43:10: invalid operation: cannot call non-function notFn (variable of type int)
+testdata/decls/calls-bad.vare:44:10: invalid operation: cannot call non-function i (variable of type int)
+testdata/decls/calls-bad.vare:45:10: invalid operation: cannot call non-function 1 (untyped int constant)
+testdata/decls/calls-bad.vare:46:10: invalid operation: cannot call non-function one() (value of type int)
+testdata/decls/calls-bad.vare:47:10: invalid operation: cannot call non-function nil
+testdata/decls/calls-bad.vare:48:10: undefined: undefined
+testdata/decls/calls-bad.vare:49:18: have (...) in call to non-variadic add
+testdata/decls/calls-bad.vare:50:18: none() (no value) used as value
+testdata/decls/calls-bad.vare:51:10: multiple-value two() (value of type (int, string)) in single-value context
+testdata/decls/calls-bad.vare:52:11: multiple-value two() (value of type (int, string)) in single-value context
+testdata/decls/calls-bad.vare:53:10: assignment mismatch: 1 variable but two returns 2 values
+testdata/decls/calls-bad.vare:54:10: nothing(1) (no value) used as value
+testdata/decls/calls-bad.vare:54:18: too many arguments in call to nothing: have (number), want ()
+testdata/decls/calls-bad.vare:55:10: mixed(two()) (no value) used as value
+testdata/decls/calls-bad.vare:56:10: defaults() (no value) used as value
+testdata/decls/calls-bad.vare:56:19: not enough arguments in call to defaults: have (), want (int, string, ...int)
+exit 1

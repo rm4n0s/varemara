@@ -1,0 +1,26 @@
+package p 11 names
+Point	type Point	p.Point = struct{X int; Y int}
+a	variable a	[3]int
+arr	variable arr	func() [3]int
+b	variable b	[3]int
+c	variable c	[4]int
+fs	variable fs	[2]func()
+limit	constant limit	untyped int
+s	variable s	[]int
+sl	variable sl	func() []int
+ss	variable ss	[2][]int
+t	variable t	[]int
+recorded: 29 defs, 35 uses, 58 types, 4 scopes, 15 initializers
+---
+testdata/decls/arrays-comparisons.vare:23:11: invalid operation: a == c (mismatched types [3]int and [4]int)
+testdata/decls/arrays-comparisons.vare:24:6: invalid operation: s == t (slice can only be compared to nil)
+testdata/decls/arrays-comparisons.vare:25:11: invalid operation: a == s (mismatched types [3]int and []int)
+testdata/decls/arrays-comparisons.vare:26:6: invalid operation: a < b (operator < not defined on array)
+testdata/decls/arrays-comparisons.vare:27:11: invalid operation: a == nil (mismatched types [3]int and untyped nil)
+testdata/decls/arrays-comparisons.vare:28:6: invalid operation: fs == fs ([2]func() cannot be compared)
+testdata/decls/arrays-comparisons.vare:29:6: invalid operation: ss == ss ([2][]int cannot be compared)
+testdata/decls/arrays-comparisons.vare:30:6: invalid operation: operator + not defined on a (variable of type [3]int)
+testdata/decls/arrays-comparisons.vare:31:6: invalid operation: operator + not defined on s (variable of type []int)
+testdata/decls/arrays-comparisons.vare:36:6: use of untyped nil in variable declaration
+testdata/decls/arrays-comparisons.vare:37:6: use of untyped nil in variable declaration
+exit 1

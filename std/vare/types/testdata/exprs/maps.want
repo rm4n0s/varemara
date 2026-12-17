@@ -1,0 +1,32 @@
+m	var	map[p.Point]float64	-	-	
+index	var	p.Index	-	-	
+empty	var	map[string]bool	nil	untyped nil	
+k	var	p.Point	-	-	
+s	var	string	-	-	
+e01	var	float64	value	float64	
+e02	var	[]p.Point	value	[]p.Point	
+e03	var	int	variable	int	
+e04	var	int	value	int	
+e05	var	bool	value	bool	
+e06	var	p.Index	value	p.Index	
+e07	var	map[p.Point]string	value	map[p.Point]string	
+e08	var	[]p.Point	value	[]p.Point	
+e09	var	[]p.Point	value	[]p.Point	
+e10	var	int	value	int	
+e11	var	bool	value	bool	
+e12	var	p.Index	value	p.Index	
+e13	var	map[string]int	value	map[string]int	
+e14	var	map[string]map[string]int	value	map[string]map[string]int	
+e15	var	map[int]string	value	map[int]string	
+e16	var	int	value	int	
+e17	var	map[p.Point]bool	value	map[p.Point]bool	
+e18	var	*map[p.Point]float64	value	*map[p.Point]float64	
+e19	var	map[p.Point]float64	variable	map[p.Point]float64	
+e20	var	float64	value	float64	
+v	var	float64	value	(float64, bool)	
+ok	var	bool	-	-	
+list	var	[]p.Point	value	([]p.Point, bool)	
+found	var	bool	-	-	
+cnt	var	bool	value	(bool, bool)	
+has	var	bool	-	-	
+---

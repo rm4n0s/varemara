@@ -1,0 +1,786 @@
+word	const	untyped string	"const"
+i	var	int	-	-	
+u	var	uint	-	-	
+i8	var	int8	-	-	
+u8	var	uint8	-	-	
+arr	var	[3]int	-	-	
+pa	var	*[3]int	-	-	
+sl	var	[]int	-	-	
+s	var	string	-	-	
+str	var	string	constant	string	"const"
+d	var	[dynamic]int	-	-	
+m	var	map[string]int	-	-	
+f32	var	float32	-	-	
+f64	var	float64	-	-	
+c64	var	complex64	-	-	
+e0000	var	byte	value	byte	
+e0001	var	byte	value	byte	
+e0002	var	int	variable	int	
+e0003	var	int	variable	int	
+e0004	var	byte	value	byte	
+e0005	var	int	variable	int	
+e0006	var	byte	value	byte	
+e0007	var	byte	value	byte	
+e0008	var	int	variable	int	
+e0009	var	int	variable	int	
+e0010	var	byte	value	byte	
+e0011	var	int	variable	int	
+e0012	var	byte	value	byte	
+e0013	var	byte	value	byte	
+e0014	var	int	variable	int	
+e0015	var	int	variable	int	
+e0016	var	byte	value	byte	
+e0017	var	int	variable	int	
+e0018	var	byte	value	byte	
+e0019	var	byte	value	byte	
+e0020	var	int	variable	int	
+e0021	var	int	variable	int	
+e0022	var	byte	value	byte	
+e0023	var	int	variable	int	
+e0024	var	byte	value	byte	
+e0025	var	byte	value	byte	
+e0026	var	int	variable	int	
+e0027	var	int	variable	int	
+e0028	var	byte	value	byte	
+e0029	var	int	variable	int	
+e0030	var	byte	value	byte	
+e0031	var	byte	value	byte	
+e0032	var	int	variable	int	
+e0033	var	int	variable	int	
+e0034	var	byte	value	byte	
+e0035	var	int	variable	int	
+e0036	var	byte	value	byte	
+e0037	var	byte	value	byte	
+e0038	var	int	variable	int	
+e0039	var	int	variable	int	
+e0040	var	byte	value	byte	
+e0041	var	int	variable	int	
+e0042	var	byte	value	byte	
+e0043	var	byte	value	byte	
+e0044	var	int	variable	int	
+e0045	var	int	variable	int	
+e0046	var	byte	value	byte	
+e0047	var	int	variable	int	
+e0048	var	string	value	string	
+e0049	var	[]int	value	[]int	
+e0050	var	[]int	value	[]int	
+e0051	var	string	value	string	
+e0052	var	[]int	value	[]int	
+e0053	var	[]int	value	[]int	
+e0054	var	string	value	string	
+e0055	var	[]int	value	[]int	
+e0056	var	[]int	value	[]int	
+e0057	var	string	value	string	
+e0058	var	[]int	value	[]int	
+e0059	var	[]int	value	[]int	
+e0060	var	string	value	string	
+e0061	var	[]int	value	[]int	
+e0062	var	[]int	value	[]int	
+e0063	var	string	value	string	
+e0064	var	[]int	value	[]int	
+e0065	var	[]int	value	[]int	
+e0066	var	string	value	string	
+e0067	var	[]int	value	[]int	
+e0068	var	[]int	value	[]int	
+e0069	var	string	value	string	
+e0070	var	[]int	value	[]int	
+e0071	var	[]int	value	[]int	
+e0072	var	string	value	string	
+e0073	var	[]int	value	[]int	
+e0074	var	[]int	value	[]int	
+e0075	var	string	value	string	
+e0076	var	[]int	value	[]int	
+e0077	var	[]int	value	[]int	
+e0078	var	string	value	string	
+e0079	var	[]int	value	[]int	
+e0080	var	[]int	value	[]int	
+e0081	var	string	value	string	
+e0082	var	[]int	value	[]int	
+e0083	var	[]int	value	[]int	
+e0084	var	string	value	string	
+e0085	var	[]int	value	[]int	
+e0086	var	[]int	value	[]int	
+e0087	var	string	value	string	
+e0088	var	[]int	value	[]int	
+e0089	var	[]int	value	[]int	
+e0090	var	string	value	string	
+e0091	var	[]int	value	[]int	
+e0092	var	[]int	value	[]int	
+e0093	var	string	value	string	
+e0094	var	[]int	value	[]int	
+e0095	var	[]int	value	[]int	
+e0096	var	string	value	string	
+e0097	var	[]int	value	[]int	
+e0098	var	[]int	value	[]int	
+e0099	var	string	value	string	
+e0100	var	[]int	value	[]int	
+e0101	var	[]int	value	[]int	
+e0102	var	string	value	string	
+e0103	var	[]int	value	[]int	
+e0104	var	[]int	value	[]int	
+e0105	var	string	value	string	
+e0106	var	[]int	value	[]int	
+e0107	var	[]int	value	[]int	
+e0108	var	string	value	string	
+e0109	var	[]int	value	[]int	
+e0110	var	[]int	value	[]int	
+e0111	var	string	value	string	
+e0112	var	[]int	value	[]int	
+e0113	var	[]int	value	[]int	
+e0114	var	string	value	string	
+e0115	var	[]int	value	[]int	
+e0116	var	[]int	value	[]int	
+e0117	var	string	value	string	
+e0118	var	[]int	value	[]int	
+e0119	var	[]int	value	[]int	
+e0120	var	string	value	string	
+e0121	var	[]int	value	[]int	
+e0122	var	[]int	value	[]int	
+e0123	var	string	value	string	
+e0124	var	[]int	value	[]int	
+e0125	var	[]int	value	[]int	
+e0126	var	string	value	string	
+e0127	var	[]int	value	[]int	
+e0128	var	[]int	value	[]int	
+e0129	var	string	value	string	
+e0130	var	[]int	value	[]int	
+e0131	var	[]int	value	[]int	
+e0132	var	string	value	string	
+e0133	var	[]int	value	[]int	
+e0134	var	[]int	value	[]int	
+e0135	var	string	value	string	
+e0136	var	[]int	value	[]int	
+e0137	var	[]int	value	[]int	
+e0138	var	string	value	string	
+e0139	var	[]int	value	[]int	
+e0140	var	[]int	value	[]int	
+e0141	var	string	value	string	
+e0142	var	[]int	value	[]int	
+e0143	var	[]int	value	[]int	
+e0144	var	string	value	string	
+e0145	var	[]int	value	[]int	
+e0146	var	[]int	value	[]int	
+e0147	var	string	value	string	
+e0148	var	[]int	value	[]int	
+e0149	var	[]int	value	[]int	
+e0150	var	string	value	string	
+e0151	var	[]int	value	[]int	
+e0152	var	[]int	value	[]int	
+e0153	var	string	value	string	
+e0154	var	[]int	value	[]int	
+e0155	var	[]int	value	[]int	
+e0156	var	string	value	string	
+e0157	var	[]int	value	[]int	
+e0158	var	[]int	value	[]int	
+e0159	var	string	value	string	
+e0160	var	[]int	value	[]int	
+e0161	var	[]int	value	[]int	
+e0162	var	string	value	string	
+e0163	var	[]int	value	[]int	
+e0164	var	[]int	value	[]int	
+e0165	var	string	value	string	
+e0166	var	[]int	value	[]int	
+e0167	var	[]int	value	[]int	
+e0168	var	string	value	string	
+e0169	var	[]int	value	[]int	
+e0170	var	[]int	value	[]int	
+e0171	var	string	value	string	
+e0172	var	[]int	value	[]int	
+e0173	var	[]int	value	[]int	
+e0174	var	string	value	string	
+e0175	var	[]int	value	[]int	
+e0176	var	[]int	value	[]int	
+e0177	var	string	value	string	
+e0178	var	[]int	value	[]int	
+e0179	var	[]int	value	[]int	
+e0180	var	string	value	string	
+e0181	var	[]int	value	[]int	
+e0182	var	[]int	value	[]int	
+e0183	var	string	value	string	
+e0184	var	[]int	value	[]int	
+e0185	var	[]int	value	[]int	
+e0186	var	string	value	string	
+e0187	var	[]int	value	[]int	
+e0188	var	[]int	value	[]int	
+e0189	var	string	value	string	
+e0190	var	[]int	value	[]int	
+e0191	var	[]int	value	[]int	
+e0192	var	string	value	string	
+e0193	var	[]int	value	[]int	
+e0194	var	[]int	value	[]int	
+e0195	var	[]int	value	[]int	
+e0196	var	[]int	value	[]int	
+e0197	var	[]int	value	[]int	
+e0198	var	[]int	value	[]int	
+e0199	var	[]int	value	[]int	
+e0200	var	[]int	value	[]int	
+e0201	var	[]int	value	[]int	
+e0202	var	[]int	value	[]int	
+e0203	var	[]int	value	[]int	
+e0204	var	[]int	value	[]int	
+e0205	var	[]int	value	[]int	
+e0206	var	[]int	value	[]int	
+e0207	var	[]int	value	[]int	
+e0208	var	[]int	value	[]int	
+e0209	var	[]int	value	[]int	
+e0210	var	[]int	value	[]int	
+e0211	var	[]int	value	[]int	
+e0212	var	[]int	value	[]int	
+e0213	var	[]int	value	[]int	
+e0214	var	[]int	value	[]int	
+e0215	var	[]int	value	[]int	
+e0216	var	int	constant	int	4611686018427387904
+e0217	var	int	constant	int	1
+e0218	var	int	constant	int	4611686018427387904
+e0219	var	uint	value	uint	
+e0220	var	int8	value	int8	
+e0221	var	invalid type	-	-	
+e0222	var	invalid type	-	-	
+e0223	var	int	constant	int	2
+e0224	var	int	constant	untyped int	9223372036854775808
+e0225	var	int	constant	int	1
+e0226	var	int	constant	untyped int	9223372036854775808
+e0227	var	uint	value	uint	
+e0228	var	int8	value	int8	
+e0229	var	invalid type	-	-	
+e0230	var	invalid type	-	-	
+e0231	var	int	constant	int	2
+e0232	var	int	constant	untyped int	18446744073709551616
+e0233	var	int	constant	int	1
+e0234	var	int	constant	untyped int	18446744073709551616
+e0235	var	uint	value	uint	
+e0236	var	int8	value	int8	
+e0237	var	invalid type	-	-	
+e0238	var	invalid type	-	-	
+e0239	var	int	constant	int	2
+e0240	var	int	constant	untyped int	36893488147419103232
+e0241	var	int	constant	int	1
+e0242	var	int	constant	untyped int	36893488147419103232
+e0243	var	uint	value	uint	
+e0244	var	int8	value	int8	
+e0245	var	invalid type	-	-	
+e0246	var	invalid type	-	-	
+e0247	var	int	constant	int	2
+e0248	var	int	constant	untyped int	1267650600228229401496703205376
+e0249	var	int	constant	int	1
+e0250	var	int	constant	untyped int	1267650600228229401496703205376
+e0251	var	uint	value	uint	
+e0252	var	int8	value	int8	
+e0253	var	invalid type	-	-	
+e0254	var	invalid type	-	-	
+e0255	var	int	constant	int	2
+e0256	var	int	constant	int	unknown
+e0257	var	int	constant	int	unknown
+e0258	var	int	constant	int	unknown
+e0259	var	uint	value	uint	
+e0260	var	int8	value	int8	
+e0261	var	invalid type	-	-	
+e0262	var	invalid type	-	-	
+e0263	var	int	constant	int	unknown
+e0264	var	int	constant	int	unknown
+e0265	var	int	constant	int	unknown
+e0266	var	int	constant	int	unknown
+e0267	var	uint	value	uint	
+e0268	var	int8	value	int8	
+e0269	var	invalid type	-	-	
+e0270	var	invalid type	-	-	
+e0271	var	int	constant	int	unknown
+e0272	var	int	constant	int	unknown
+e0273	var	int	constant	int	unknown
+e0274	var	int	constant	int	unknown
+e0275	var	uint	value	uint	
+e0276	var	int8	value	int8	
+e0277	var	invalid type	-	-	
+e0278	var	invalid type	-	-	
+e0279	var	int	constant	int	unknown
+e0280	var	int	constant	int	unknown
+e0281	var	int	constant	int	unknown
+e0282	var	int	constant	int	unknown
+e0283	var	uint	value	uint	
+e0284	var	int8	value	int8	
+e0285	var	invalid type	-	-	
+e0286	var	invalid type	-	-	
+e0287	var	int	constant	int	unknown
+e0288	var	invalid type	-	-	
+e0289	var	invalid type	-	-	
+e0290	var	invalid type	-	-	
+e0291	var	uint	value	uint	
+e0292	var	int8	value	int8	
+e0293	var	invalid type	-	-	
+e0294	var	invalid type	-	-	
+e0295	var	invalid type	-	-	
+e0296	var	invalid type	-	-	
+e0297	var	invalid type	-	-	
+e0298	var	invalid type	-	-	
+e0299	var	uint	value	uint	
+e0300	var	int8	value	int8	
+e0301	var	invalid type	-	-	
+e0302	var	invalid type	-	-	
+e0303	var	invalid type	-	-	
+e0304	var	invalid type	-	-	
+e0305	var	invalid type	-	-	
+e0306	var	invalid type	-	-	
+e0307	var	invalid type	-	-	
+e0308	var	invalid type	-	-	
+e0309	var	int	constant	int	1
+e0310	var	uint	value	uint	
+e0311	var	invalid type	-	-	
+e0312	var	invalid type	-	-	
+e0313	var	rune	constant	rune	97
+e0314	var	int	constant	int	2
+e0315	var	uint	value	uint	
+e0316	var	invalid type	-	-	
+e0317	var	invalid type	-	-	
+e0318	var	rune	constant	rune	194
+e0319	var	invalid type	-	-	
+e0320	var	invalid type	-	-	
+e0321	var	invalid type	-	-	
+e0322	var	invalid type	-	-	
+e0323	var	invalid type	-	-	
+e0324	var	int	constant	int	unknown
+e0325	var	uint	value	uint	
+e0326	var	invalid type	-	-	
+e0327	var	invalid type	-	-	
+e0328	var	rune	constant	rune	unknown
+e0329	var	invalid type	-	-	
+e0330	var	invalid type	-	-	
+e0331	var	invalid type	-	-	
+e0332	var	invalid type	-	-	
+e0333	var	invalid type	-	-	
+e0334	var	invalid type	-	-	
+e0335	var	invalid type	-	-	
+e0336	var	invalid type	-	-	
+e0337	var	invalid type	-	-	
+e0338	var	invalid type	-	-	
+e0339	var	invalid type	-	-	
+e0340	var	invalid type	-	-	
+e0341	var	invalid type	-	-	
+e0342	var	invalid type	-	-	
+e0343	var	invalid type	-	-	
+e0344	var	int	value	int	
+e0345	var	uint	value	uint	
+e0346	var	invalid type	-	-	
+e0347	var	invalid type	-	-	
+e0348	var	rune	value	rune	
+e0349	var	int	value	int	
+e0350	var	uint	value	uint	
+e0351	var	invalid type	-	-	
+e0352	var	invalid type	-	-	
+e0353	var	rune	value	rune	
+e0354	var	invalid type	-	-	
+e0355	var	invalid type	-	-	
+e0356	var	invalid type	-	-	
+e0357	var	invalid type	-	-	
+e0358	var	invalid type	-	-	
+e0359	var	int	value	int	
+e0360	var	uint	value	uint	
+e0361	var	invalid type	-	-	
+e0362	var	invalid type	-	-	
+e0363	var	rune	value	rune	
+e0364	var	int	value	int	
+e0365	var	uint	value	uint	
+e0366	var	invalid type	-	-	
+e0367	var	invalid type	-	-	
+e0368	var	rune	value	rune	
+e0369	var	int	constant	int	2
+e0370	var	uint	value	uint	
+e0371	var	invalid type	-	-	
+e0372	var	invalid type	-	-	
+e0373	var	rune	constant	rune	194
+e0374	var	int	constant	int	8
+e0375	var	uint	value	uint	
+e0376	var	invalid type	-	-	
+e0377	var	invalid type	-	-	
+e0378	var	rune	constant	rune	776
+e0379	var	int	constant	untyped int	36893488147419103232
+e0380	var	uint	value	uint	
+e0381	var	invalid type	-	-	
+e0382	var	invalid type	-	-	
+e0383	var	rune	constant	untyped rune	3578668350299653013504
+e0384	var	invalid type	-	-	
+e0385	var	invalid type	-	-	
+e0386	var	invalid type	-	-	
+e0387	var	invalid type	-	-	
+e0388	var	invalid type	-	-	
+e0389	var	int8	constant	int8	127
+e0390	var	invalid type	-	-	
+e0391	var	int8	constant	int8	-127
+e0392	var	int8	constant	int8	-128
+e0393	var	invalid type	-	-	
+e0394	var	invalid type	-	-	
+e0395	var	invalid type	-	-	
+e0396	var	invalid type	-	-	
+e0397	var	invalid type	-	-	
+e0398	var	invalid type	-	-	
+e0399	var	int8	constant	int8	-128
+e0400	var	int8	constant	int8	-127
+e0401	var	invalid type	-	-	
+e0402	var	int8	constant	int8	127
+e0403	var	invalid type	-	-	
+e0404	var	invalid type	-	-	
+e0405	var	invalid type	-	-	
+e0406	var	invalid type	-	-	
+e0407	var	invalid type	-	-	
+e0408	var	invalid type	-	-	
+e0409	var	invalid type	-	-	
+e0410	var	invalid type	-	-	
+e0411	var	invalid type	-	-	
+e0412	var	invalid type	-	-	
+e0413	var	invalid type	-	-	
+e0414	var	int8	constant	int8	127
+e0415	var	invalid type	-	-	
+e0416	var	int8	constant	int8	-127
+e0417	var	int8	constant	int8	-128
+e0418	var	invalid type	-	-	
+e0419	var	uint8	constant	uint8	255
+e0420	var	invalid type	-	-	
+e0421	var	invalid type	-	-	
+e0422	var	uint8	constant	uint8	0
+e0423	var	invalid type	-	-	
+e0424	var	invalid type	-	-	
+e0425	var	invalid type	-	-	
+e0426	var	invalid type	-	-	
+e0427	var	invalid type	-	-	
+e0428	var	invalid type	-	-	
+e0429	var	invalid type	-	-	
+e0430	var	invalid type	-	-	
+e0431	var	invalid type	-	-	
+e0432	var	invalid type	-	-	
+e0433	var	invalid type	-	-	
+e0434	var	uint8	constant	uint8	0
+e0435	var	uint8	constant	uint8	1
+e0436	var	uint8	constant	uint8	0
+e0437	var	uint8	constant	uint8	255
+e0438	var	uint8	constant	uint8	0
+e0439	var	int16	constant	int16	32767
+e0440	var	invalid type	-	-	
+e0441	var	int16	constant	int16	-32767
+e0442	var	int16	constant	int16	-32768
+e0443	var	invalid type	-	-	
+e0444	var	invalid type	-	-	
+e0445	var	invalid type	-	-	
+e0446	var	invalid type	-	-	
+e0447	var	invalid type	-	-	
+e0448	var	invalid type	-	-	
+e0449	var	int16	constant	int16	-32768
+e0450	var	int16	constant	int16	-32767
+e0451	var	invalid type	-	-	
+e0452	var	int16	constant	int16	32767
+e0453	var	invalid type	-	-	
+e0454	var	invalid type	-	-	
+e0455	var	invalid type	-	-	
+e0456	var	invalid type	-	-	
+e0457	var	invalid type	-	-	
+e0458	var	invalid type	-	-	
+e0459	var	uint16	constant	uint16	65535
+e0460	var	invalid type	-	-	
+e0461	var	invalid type	-	-	
+e0462	var	uint16	constant	uint16	0
+e0463	var	invalid type	-	-	
+e0464	var	invalid type	-	-	
+e0465	var	invalid type	-	-	
+e0466	var	invalid type	-	-	
+e0467	var	invalid type	-	-	
+e0468	var	invalid type	-	-	
+e0469	var	int32	constant	int32	2147483647
+e0470	var	invalid type	-	-	
+e0471	var	int32	constant	int32	-2147483647
+e0472	var	int32	constant	int32	-2147483648
+e0473	var	invalid type	-	-	
+e0474	var	invalid type	-	-	
+e0475	var	invalid type	-	-	
+e0476	var	invalid type	-	-	
+e0477	var	invalid type	-	-	
+e0478	var	invalid type	-	-	
+e0479	var	int32	constant	int32	-2147483648
+e0480	var	int32	constant	int32	-2147483647
+e0481	var	invalid type	-	-	
+e0482	var	int32	constant	int32	2147483647
+e0483	var	invalid type	-	-	
+e0484	var	invalid type	-	-	
+e0485	var	invalid type	-	-	
+e0486	var	invalid type	-	-	
+e0487	var	invalid type	-	-	
+e0488	var	invalid type	-	-	
+e0489	var	uint32	constant	uint32	4294967295
+e0490	var	invalid type	-	-	
+e0491	var	invalid type	-	-	
+e0492	var	uint32	constant	uint32	0
+e0493	var	invalid type	-	-	
+e0494	var	invalid type	-	-	
+e0495	var	invalid type	-	-	
+e0496	var	invalid type	-	-	
+e0497	var	invalid type	-	-	
+e0498	var	invalid type	-	-	
+e0499	var	int64	constant	int64	9223372036854775807
+e0500	var	invalid type	-	-	
+e0501	var	int64	constant	int64	-9223372036854775807
+e0502	var	int64	constant	int64	-9223372036854775808
+e0503	var	invalid type	-	-	
+e0504	var	invalid type	-	-	
+e0505	var	invalid type	-	-	
+e0506	var	invalid type	-	-	
+e0507	var	invalid type	-	-	
+e0508	var	invalid type	-	-	
+e0509	var	int64	constant	int64	-9223372036854775808
+e0510	var	int64	constant	int64	-9223372036854775807
+e0511	var	invalid type	-	-	
+e0512	var	int64	constant	int64	9223372036854775807
+e0513	var	invalid type	-	-	
+e0514	var	invalid type	-	-	
+e0515	var	invalid type	-	-	
+e0516	var	invalid type	-	-	
+e0517	var	invalid type	-	-	
+e0518	var	invalid type	-	-	
+e0519	var	uint64	constant	uint64	18446744073709551615
+e0520	var	invalid type	-	-	
+e0521	var	invalid type	-	-	
+e0522	var	uint64	constant	uint64	0
+e0523	var	invalid type	-	-	
+e0524	var	invalid type	-	-	
+e0525	var	invalid type	-	-	
+e0526	var	invalid type	-	-	
+e0527	var	invalid type	-	-	
+e0528	var	invalid type	-	-	
+e0529	var	uint	constant	uint	18446744073709551615
+e0530	var	invalid type	-	-	
+e0531	var	invalid type	-	-	
+e0532	var	uint	constant	uint	0
+e0533	var	invalid type	-	-	
+e0534	var	invalid type	-	-	
+e0535	var	invalid type	-	-	
+e0536	var	invalid type	-	-	
+e0537	var	invalid type	-	-	
+e0538	var	invalid type	-	-	
+e0539	var	uintptr	constant	uintptr	18446744073709551615
+e0540	var	invalid type	-	-	
+e0541	var	invalid type	-	-	
+e0542	var	uintptr	constant	uintptr	0
+e0543	var	invalid type	-	-	
+e0544	var	invalid type	-	-	
+e0545	var	invalid type	-	-	
+e0546	var	invalid type	-	-	
+e0547	var	invalid type	-	-	
+e0548	var	invalid type	-	-	
+e0549	var	float32	constant	float32	3.40282e+38
+e0550	var	float32	constant	float32	3.40282e+38
+e0551	var	float32	constant	float32	-3.40282e+38
+e0552	var	invalid type	-	-	
+e0553	var	invalid type	-	-	
+e0554	var	invalid type	-	-	
+e0555	var	invalid type	-	-	
+e0556	var	invalid type	-	-	
+e0557	var	invalid type	-	-	
+e0558	var	invalid type	-	-	
+e0559	var	invalid type	-	-	
+e0560	var	invalid type	-	-	
+e0561	var	invalid type	-	-	
+e0562	var	invalid type	-	-	
+e0563	var	invalid type	-	-	
+e0564	var	float32	constant	float32	0
+e0565	var	float32	constant	float32	1
+e0566	var	float32	constant	float32	0
+e0567	var	invalid type	-	-	
+e0568	var	float32	constant	float32	0
+e0569	var	float32	constant	float32	1.4013e-45
+e0570	var	float32	constant	float32	1
+e0571	var	float32	constant	float32	-1.4013e-45
+e0572	var	invalid type	-	-	
+e0573	var	float32	constant	float32	2.8026e-45
+e0574	var	float64	constant	float64	1.79769e+308
+e0575	var	float64	constant	float64	1.79769e+308
+e0576	var	float64	constant	float64	-1.79769e+308
+e0577	var	invalid type	-	-	
+e0578	var	invalid type	-	-	
+e0579	var	invalid type	-	-	
+e0580	var	invalid type	-	-	
+e0581	var	invalid type	-	-	
+e0582	var	invalid type	-	-	
+e0583	var	invalid type	-	-	
+e0584	var	float64	constant	float64	0
+e0585	var	float64	constant	float64	1
+e0586	var	float64	constant	float64	0
+e0587	var	invalid type	-	-	
+e0588	var	float64	constant	float64	0
+e0589	var	float64	constant	float64	4.94066e-324
+e0590	var	float64	constant	float64	1
+e0591	var	float64	constant	float64	-4.94066e-324
+e0592	var	invalid type	-	-	
+e0593	var	float64	constant	float64	9.88131e-324
+e0594	var	complex64	constant	complex64	(0 + 3.4e+38i)
+e0595	var	complex64	constant	complex64	(1 + 3.4e+38i)
+e0596	var	complex64	constant	complex64	(0 + -3.4e+38i)
+e0597	var	invalid type	-	-	
+e0598	var	invalid type	-	-	
+e0599	var	invalid type	-	-	
+e0600	var	invalid type	-	-	
+e0601	var	invalid type	-	-	
+e0602	var	invalid type	-	-	
+e0603	var	invalid type	-	-	
+e0604	var	complex64	constant	complex64	(3.4e+38 + 3.4e+38i)
+e0605	var	complex64	constant	complex64	(3.4e+38 + 3.4e+38i)
+e0606	var	complex64	constant	complex64	(-3.4e+38 + -3.4e+38i)
+e0607	var	invalid type	-	-	
+e0608	var	invalid type	-	-	
+e0609	var	rune	constant	rune	97
+e0610	var	rune	constant	rune	98
+e0611	var	rune	constant	rune	-97
+e0612	var	rune	constant	rune	-98
+e0613	var	rune	constant	rune	194
+e0614	var	rune	constant	rune	1114111
+e0615	var	rune	constant	rune	1114112
+e0616	var	rune	constant	rune	-1114111
+e0617	var	rune	constant	rune	-1114112
+e0618	var	rune	constant	rune	2228222
+e0619	var	rune	constant	rune	1114112
+e0620	var	rune	constant	rune	1114113
+e0621	var	rune	constant	rune	-1114112
+e0622	var	rune	constant	rune	-1114113
+e0623	var	rune	constant	rune	2228224
+e0624	var	byte	constant	byte	97
+e0625	var	byte	constant	byte	98
+e0626	var	invalid type	-	-	
+e0627	var	byte	constant	byte	158
+e0628	var	byte	constant	byte	194
+e0629	var	byte	constant	byte	255
+e0630	var	invalid type	-	-	
+e0631	var	invalid type	-	-	
+e0632	var	byte	constant	byte	0
+e0633	var	invalid type	-	-	
+e0634	var	invalid type	-	-	
+e0635	var	invalid type	-	-	
+e0636	var	invalid type	-	-	
+e0637	var	invalid type	-	-	
+e0638	var	invalid type	-	-	
+e0639	var	[0]int	value	[0]int	
+e0640	var	[0]int	value	[0]int	
+e0641	var	[0]int	value	[0]int	
+e0642	var	[0]int	value	[0]int	
+e0643	var	[0]int	value	[0]int	
+e0644	var	[0]int	value	[0]int	
+e0645	var	[0]int	value	[0]int	
+e0646	var	[0]int	value	[0]int	
+e0647	var	[0]int	value	[0]int	
+e0648	var	int	constant	int	0
+e0649	var	int	constant	int	0
+e0650	var	[1]int	value	[1]int	
+e0651	var	[1]int	value	[1]int	
+e0652	var	[1]int	value	[1]int	
+e0653	var	[1]int	value	[1]int	
+e0654	var	[1]int	value	[1]int	
+e0655	var	[1]int	value	[1]int	
+e0656	var	[1]int	value	[1]int	
+e0657	var	[1]int	value	[1]int	
+e0658	var	[1]int	value	[1]int	
+e0659	var	int	constant	int	1
+e0660	var	int	constant	int	1
+e0661	var	[2]int	value	[2]int	
+e0662	var	[2]int	value	[2]int	
+e0663	var	[2]int	value	[2]int	
+e0664	var	[2]int	value	[2]int	
+e0665	var	[2]int	value	[2]int	
+e0666	var	[2]int	value	[2]int	
+e0667	var	[2]int	value	[2]int	
+e0668	var	[2]int	value	[2]int	
+e0669	var	[2]int	value	[2]int	
+e0670	var	int	constant	int	2
+e0671	var	int	constant	int	2
+e0672	var	[3]int	value	[3]int	
+e0673	var	[3]int	value	[3]int	
+e0674	var	[3]int	value	[3]int	
+e0675	var	[3]int	value	[3]int	
+e0676	var	[3]int	value	[3]int	
+e0677	var	[3]int	value	[3]int	
+e0678	var	[3]int	value	[3]int	
+e0679	var	[3]int	value	[3]int	
+e0680	var	[3]int	value	[3]int	
+e0681	var	int	constant	int	3
+e0682	var	int	constant	int	3
+e0683	var	[4]int	value	[4]int	
+e0684	var	[4]int	value	[4]int	
+e0685	var	[4]int	value	[4]int	
+e0686	var	[4]int	value	[4]int	
+e0687	var	[4]int	value	[4]int	
+e0688	var	[4]int	value	[4]int	
+e0689	var	[4]int	value	[4]int	
+e0690	var	[4]int	value	[4]int	
+e0691	var	[4]int	value	[4]int	
+e0692	var	int	constant	int	4
+e0693	var	int	constant	int	4
+e0694	var	int	constant	int	5
+e0695	var	int	value	int	
+e0696	var	int	constant	int	10
+e0697	var	int	constant	int	0
+e0698	var	int	constant	int	2
+e0699	var	int	constant	int	3
+e0700	var	int	constant	int	3
+e0701	var	int	constant	int	3
+e0702	var	int	value	int	
+e0703	var	int	value	int	
+e0704	var	int	value	int	
+e0705	var	int	value	int	
+e0706	var	int	value	int	
+e0707	var	int	value	int	
+e0708	var	string	constant	string	"ab"
+e0709	var	string	constant	string	"constconst"
+e0710	var	invalid type	-	-	
+e0711	var	invalid type	-	-	
+e0712	var	invalid type	-	-	
+e0713	var	bool	constant	bool	true
+e0714	var	bool	value	bool	
+e0715	var	bool	value	bool	
+e0716	var	bool	constant	bool	true
+e0717	var	bool	constant	bool	true
+e0718	var	bool	constant	bool	false
+---
+a.vare:48:14: invalid argument: index 3 out of bounds [0:3]
+a.vare:49:13: invalid argument: index 3 out of bounds [0:3]
+a.vare:54:14: invalid argument: index 4 out of bounds [0:3]
+a.vare:55:13: invalid argument: index 4 out of bounds [0:3]
+a.vare:58:15: invalid argument: index 5 out of bounds [0:5]
+a.vare:59:18: invalid argument: index 5 out of bounds [0:5]
+a.vare:60:14: invalid argument: index 5 out of bounds [0:3]
+a.vare:61:13: invalid argument: index 5 out of bounds [0:3]
+a.vare:64:15: invalid argument: index 6 out of bounds [0:5]
+a.vare:65:18: invalid argument: index 6 out of bounds [0:5]
+a.vare:66:14: invalid argument: index 6 out of bounds [0:3]
+a.vare:67:13: invalid argument: index 6 out of bounds [0:3]
+a.vare:70:15: invalid argument: index -1 (constant of type int) must not be negative
+a.vare:71:18: invalid argument: index -1 (constant of type int) must not be negative
+a.vare:72:14: invalid argument: index -1 (constant of type int) must not be negative
+a.vare:73:13: invalid argument: index -1 (constant of type int) must not be negative
+a.vare:74:12: invalid argument: index -1 (constant of type int) must not be negative
+a.vare:75:13: invalid argument: index -1 (constant of type int) must not be negative
+a.vare:89:16: invalid argument: index 4 out of bounds [0:4]
+a.vare:92:16: invalid argument: index 5 out of bounds [0:4]
+a.vare:94:17: invalid argument: index 6 out of bounds [0:6]
+a.vare:95:16: invalid argument: index 6 out of bounds [0:4]
+a.vare:97:17: invalid slice indices: 0 < 1
+a.vare:98:16: invalid slice indices: 0 < 1
+a.vare:99:15: invalid slice indices: 0 < 1
+a.vare:110:16: invalid argument: index 4 out of bounds [0:4]
+a.vare:113:16: invalid argument: index 5 out of bounds [0:4]
+a.vare:115:17: invalid argument: index 6 out of bounds [0:6]
+a.vare:116:16: invalid argument: index 6 out of bounds [0:4]
+a.vare:118:17: invalid slice indices: 0 < 2
+a.vare:119:16: invalid slice indices: 0 < 2
+a.vare:120:15: invalid slice indices: 0 < 2
+a.vare:121:17: invalid slice indices: 1 < 2
+a.vare:122:16: invalid slice indices: 1 < 2
+a.vare:123:15: invalid slice indices: 1 < 2
+a.vare:131:16: invalid argument: index 4 out of bounds [0:4]
+a.vare:134:16: invalid argument: index 5 out of bounds [0:4]
+a.vare:136:17: invalid argument: index 6 out of bounds [0:6]
+a.vare:137:16: invalid argument: index 6 out of bounds [0:4]
+a.vare:139:17: invalid slice indices: 0 < 3
+a.vare:140:16: invalid slice indices: 0 < 3
+a.vare:141:15: invalid slice indices: 0 < 3
+a.vare:142:17: invalid slice indices: 1 < 3
+a.vare:143:16: invalid slice indices: 1 < 3
+a.vare:144:15: invalid slice indices: 1 < 3
+a.vare:145:17: invalid slice indices: 2 < 3
+a.vare:146:16: invalid slice indices: 2 < 3
+a.vare:147:15: invalid slice indices: 2 < 3
+a.vare:152:16: invalid argument: index 4 out of bounds [0:4]
+a.vare:155:16: invalid argument: index 5 out of bounds [0:4]
+too many errors

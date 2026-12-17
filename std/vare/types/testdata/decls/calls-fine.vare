@@ -1,0 +1,30 @@
+// Calls that have no mistake, written where a program can have them without a body: the
+// initial values of the variables of a package.
+package p
+
+type Celsius float64
+
+func mixed(n int, s string) {}
+
+var (
+	one  func() int
+	two  func() (int, string)
+	add  func(a, b int) int
+	warm func(c Celsius) Celsius
+	fn   func(int) bool
+	more func(first string, rest ...int) int
+	i    int
+	s    string
+	f    float64
+	ints []int
+	ok   = fn(1)
+	a, b = two()
+	c    = add(one(), 2)
+	d    = warm(1.5)
+	e    = more("x")
+	g    = more("x", 1, 2, 3)
+	h    = more("x", ints...)
+	j, k = two()
+	l    = len(ints) + add(i, i)
+	_, _ = two()
+)

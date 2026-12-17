@@ -1,0 +1,78 @@
+// new, make, free, clone and the dynamic arrays, written where a program can have them
+// without a body: the initial values of the variables of a package.
+package p
+
+type Point struct{ X, Y int }
+
+var (
+	i  int
+	n  int
+	f  float64
+	s  string
+	d  [dynamic]int
+	ds [dynamic]string
+	sl []int
+	m  map[string]int
+	pt *Point
+	fn func()
+)
+
+// new and make.
+var (
+	_                       = new(int)
+	_                       = new(Point)
+	_                       = new([4]Point)
+	_                       = new(i)
+	_                       = new()
+	_                       = new(int, int, int)
+	_                       = new(undefined)
+	_                       = new(map[string]int)
+	_                       = make([]int, 3)
+	_                       = make([]int, n)
+	_                       = make([]int, 3, 5)
+	_                       = make([]int)
+	_                       = make([]int, -1)
+	_                       = make([]int, 5, 3)
+	_                       = make([]int, "a")
+	_                       = make([]int, 1.5)
+	_                       = make([]int, f)
+	_                       = make(map[string]int, 5)
+	_                       = make([dynamic]int)
+	_                       = make([dynamic]int, 3)
+	_                       = make([dynamic]int, 3, 8)
+	_                       = make([dynamic]int, 8, 3)
+	_                       = make(int)
+	_                       = make(Point)
+	_                       = make([3]int)
+	_                       = make()
+	_                       = make(i)
+	_, _                    = new(int)
+	_, _                    = make([]int, 3)
+	_, _, _                 = new(int)
+	_       int             = new(int)
+	_       *int            = new(int)
+	_       *Point          = new(int)
+	_       [dynamic]int    = make([dynamic]int, 2)
+	_       [dynamic]string = make([dynamic]int, 2)
+)
+
+// The dynamic array.
+var (
+	_ = len(d) + cap(d)
+	_ = d[0] + d[n]
+	_ = d[1:]
+	_ = append(d, 1)
+	_ = append(d, 1, 2, 3)
+	_ = append(d, "a")
+	_ = append(d, sl...)
+	_ = append(sl, 1)
+	_ = append(ds, d...)
+	_ = append(d)
+	_ = append()
+	_ = append(i, 1)
+	_ = append(nil, 1)
+	_ = append(d, d...)
+	_ = copy(d, sl)
+	_ = copy(sl, d)
+	_ = clear(d)
+)

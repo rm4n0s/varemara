@@ -1,0 +1,111 @@
+N	const	untyped int	10
+K	const	int8	100
+i	var	int	-	-	
+j	var	int	-	-	
+i8	var	int8	-	-	
+i64	var	int64	-	-	
+u	var	uint	-	-	
+u8	var	uint8	-	-	
+f	var	float64	-	-	
+f32	var	float32	-	-	
+s	var	string	-	-	
+b	var	bool	-	-	
+c	var	p.Celsius	-	-	
+id	var	p.ID	-	-	
+fl	var	p.Flag	-	-	
+name	var	p.Name	-	-	
+r	var	rune	-	-	
+p	var	*int	-	-	
+e000	var	int	value	int	
+e001	var	int	value	int	
+e002	var	int	value	int	
+e003	var	int	value	int	
+e004	var	int8	value	int8	
+e005	var	int8	value	int8	
+e006	var	uint8	value	uint8	
+e007	var	uint	value	uint	
+e008	var	int64	value	int64	
+e009	var	int8	value	int8	
+e010	var	int	value	int	
+e011	var	float64	value	float64	
+e012	var	float64	value	float64	
+e013	var	float64	value	float64	
+e014	var	float32	value	float32	
+e015	var	p.Celsius	value	p.Celsius	
+e016	var	p.Celsius	value	p.Celsius	
+e017	var	p.ID	value	p.ID	
+e018	var	p.ID	value	p.ID	
+e019	var	rune	value	rune	
+e020	var	rune	value	rune	
+e021	var	int	value	int	
+e022	var	float64	value	float64	
+e023	var	uint8	value	uint8	
+e024	var	p.Celsius	value	p.Celsius	
+e025	var	int	value	int	
+e026	var	int	variable	int	
+e027	var	float64	variable	float64	
+e028	var	int	value	int	
+e029	var	float64	value	float64	
+e030	var	int8	value	int8	
+e031	var	float64	value	float64	
+e032	var	bool	value	bool	
+e033	var	bool	value	bool	
+e034	var	bool	value	bool	
+e035	var	bool	value	bool	
+e036	var	bool	value	bool	
+e037	var	bool	value	bool	
+e038	var	bool	value	bool	
+e039	var	bool	value	bool	
+e040	var	bool	value	bool	
+e041	var	bool	value	bool	
+e042	var	bool	value	bool	
+e043	var	bool	value	bool	
+e044	var	bool	value	bool	
+e045	var	bool	value	bool	
+e046	var	bool	value	bool	
+e047	var	bool	value	bool	
+e048	var	bool	value	bool	
+e049	var	bool	value	bool	
+e050	var	p.Flag	value	p.Flag	
+e051	var	p.Flag	value	p.Flag	
+e052	var	p.Flag	value	p.Flag	
+e053	var	bool	value	bool	
+e054	var	float64	value	float64	
+e055	var	int	value	int	
+e056	var	int8	value	int8	
+e057	var	float64	value	float64	
+e058	var	p.Celsius	value	p.Celsius	
+e059	var	float64	value	float64	
+e060	var	p.ID	value	p.ID	
+e061	var	int	value	int	
+e062	var	p.Name	value	p.Name	
+e063	var	string	value	string	
+e064	var	p.Flag	value	p.Flag	
+e065	var	uint8	value	uint8	
+e066	var	int64	value	int64	
+e067	var	float32	value	float32	
+e068	var	*p.ID	value	*p.ID	
+e069	var	any	value	any	
+e070	var	any	value	any	
+e071	var	uintptr	value	uintptr	
+e072	var	rune	value	rune	
+e073	var	byte	value	byte	
+e074	var	int	constant	int	1
+e075	var	float64	constant	float64	1.5
+e076	var	rune	constant	rune	97
+e077	var	string	constant	string	"s"
+e078	var	bool	constant	bool	true
+e079	var	bool	constant	bool	true
+e080	var	int	constant	int	10
+e081	var	float64	constant	float64	25
+e082	var	int8	constant	int8	100
+e083	var	int8	constant	int8	33
+e084	var	int	constant	int	8
+e085	var	rune	constant	rune	98
+e086	var	string	constant	string	"ab"
+e087	var	int64	constant	int64	10
+e088	var	p.Celsius	constant	p.Celsius	2.5
+e089	var	string	constant	string	"x"
+e090	var	float32	constant	float32	0.333333
+e091	var	p.ID	constant	p.ID	11
+---
