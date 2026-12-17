@@ -130,11 +130,27 @@ func TestResponseControllerSetFutureWriteDeadline(t *testing.T) { run(t, testRes
 
 func testResponseControllerSetFutureWriteDeadline(t *testing.T, mode testMode) {
 	ended := uint32(0)
+	// gotHeaders is Go's startwritec: the client has the response headers, or has
+	// failed to get them. The deadline is not set before that. A handler that has
+	// set no header does not wait in Flush for its headers to be written (Go's
+	// writeHeaders waits only for a header map), and the deadline of a millisecond
+	// of an HTTP/2 stream is an RST_STREAM that the writer sends before the headers
+	// that are still queued, which it then drops: the client has no response
+	// (QUESTIONS 681; TestServerWriteDeadlineOvertakesFlushedHeaders).
+	gotHeaders := uint32(0)
 	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		ctl := NewResponseController(w)
 		w.WriteHeader(200)
 		if err := ctl.Flush(); err != nil {
 			t.Errorf("ctl.Flush() = %v, want nil", err)
+		}
+		// Not before the client reads the response headers (a limit of 20 s, so
+		// that a client that never does ends the test and does not hang it).
+		for range 4000 {
+			if atomic.LoadUint32(&gotHeaders) == 1 {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
 		if err := ctl.SetWriteDeadline(time.Now().Add(1 * time.Millisecond)); err != nil {
 			t.Errorf("ctl.SetWriteDeadline() = %v, want nil", err)
@@ -154,6 +170,7 @@ func testResponseControllerSetFutureWriteDeadline(t *testing.T, mode testMode) {
 	}))
 	defer cs.Free()
 	res, err := cs.c.Get(cs.url)
+	atomic.StoreUint32(&gotHeaders, 1)
 	if err != nil {
 		t.Fatalf("unexpected connection error: %v", err)
 	}

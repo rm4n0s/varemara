@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"thread"
 	"time"
@@ -1186,5 +1187,69 @@ func TestFakeNetReadBufferSize(t *testing.T) {
 	_ = srv.SetWriteDeadline(time.Time{})
 	if n, err := srv.Write(bs("0123456789")); err != nil || n != 10 {
 		t.Fatalf("write: n = %d, err = %v; want 10, nil", n, err)
+	}
+}
+
+// TestServerWriteDeadlineOvertakesFlushedHeaders: a handler that has set no header of
+// its own has no header map, and the Flush of its headers does not wait for them to
+// be written (writeHeaders waits only when it has a map to protect; Go's does the
+// same). The stream's write deadline then is a control frame, RST_STREAM, which the
+// scheduler writes before the frame of a stream; when it is written the stream is
+// closed and the headers that were still queued are dropped, so the client has a
+// reset and no response. It is what ended TestResponseControllerSetFutureWriteDeadline
+// of net/http for HTTP/2 now and then in the fifth full run of the M41 review
+// (QUESTIONS 681), which Go's test avoids by setting the deadline when the client
+// has the headers. The writer is made busy with the connection that holds nothing
+// (setReadBufferSize(0)) and a PING that the server answers, so that the headers are
+// queued behind a write that does not end until the test reads.
+func TestServerWriteDeadlineOvertakesFlushedHeaders(t *testing.T) {
+	flushed := uint32(0)
+	st := newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		w.WriteHeader(200)
+		_ = w.FlushError()
+		w.SetWriteDeadline(time.Now().Add(time.Millisecond))
+		atomic.StoreUint32(&flushed, 1)
+	}, nil)
+	defer st.Close()
+	st.greet()
+
+	st.setReadBufferSize(0)
+	st.writePing(false, pingTag)
+	// The answer to the PING is in the buffer of the server, and the flush of that
+	// buffer is the write that blocks.
+	if !waitCondition(readTimeout, time.Millisecond, func() bool {
+		return st.onServe(func(sc *serverConn) int64 {
+			if sc.writingFrame && !sc.needsFrameFlush {
+				return 1
+			}
+			return 0
+		}) == 1
+	}) {
+		t.Fatal("the writer of the server is not blocked in the write of the answer to the PING")
+	}
+	st.writeHeaders(HeadersFrameParam{
+		StreamID:      1,
+		BlockFragment: st.encodeHeader(),
+		EndStream:     true,
+		EndHeaders:    true,
+	})
+	if !waitCondition(readTimeout, time.Millisecond, func() bool { return atomic.LoadUint32(&flushed) == 1 }) {
+		t.Fatal("the handler did not get past the flush: it waited for the headers to be written")
+	}
+	// The deadline passes and its RST_STREAM is queued behind the write that blocks:
+	// the control frame is the first thing that the scheduler gives it.
+	if !waitCondition(readTimeout, time.Millisecond, func() bool {
+		return st.onServe(func(sc *serverConn) int64 { return int64(sc.queuedControlFrames) }) >= 1
+	}) {
+		t.Fatal("the write deadline did not reset the stream")
+	}
+	st.setReadBufferSize(unlimitedReadBuffer)
+	f := st.readFrame()
+	if pf, ok := f.(*PingFrame); !ok || !pf.IsAck() {
+		t.Fatalf("got %v, want the answer to the PING", f)
+	}
+	st.wantRSTStream(1, ErrCodeInternal)
+	if f := st.readFrameIdle(100 * time.Millisecond); f != nil {
+		t.Errorf("got %v after the RST_STREAM: the headers that were queued must be dropped", summarizeFrame(f, context.temp))
 	}
 }
