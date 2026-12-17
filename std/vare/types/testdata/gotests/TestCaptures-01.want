@@ -1,0 +1,143 @@
+package p 3 names
+f	function f	func(param int) (result int)
+global	variable global	int
+v	variable v	func() int
+recorded: 25 defs, 33 uses, 62 types, 10 scopes, 1 initializers
+types
+00004:0012	int	type	int
+00006:0014	int	type	int
+00006:0027	int	type	int
+00007:0011	1	const 1	int
+00008:0011	2	const 2	int
+00009:0006	other	var	int
+00010:0007	(func() int literal)	value	func() int
+00010:0007	func() int	type	func() int
+00010:0014	int	type	int
+00010:0027	42	const 42	int
+00011:0007	(func(n int) int literal)	value	func(n int) int
+00011:0007	func(n int) int	type	func(n int) int
+00011:0014	int	type	int
+00011:0019	int	type	int
+00012:0010	n	var	int
+00012:0010	n + global	value	int
+00012:0014	global	var	int
+00013:0010	own	var	int
+00013:0010	own + local	value	int
+00013:0010	own + local + param	value	int
+00013:0010	own + local + param + local	value	int
+00013:0016	local	var	int
+00013:0024	param	var	int
+00013:0032	local	var	int
+00015:0007	(func() literal)	value	func()
+00015:0007	func()	type	func()
+00016:0003	result	var	int
+00016:0012	param	var	int
+00017:0008	(func() int literal)	value	func() int
+00017:0008	func() int	type	func() int
+00017:0015	int	type	int
+00018:0013	local	var	int
+00019:0009	(func() int literal)	value	func() int
+00019:0009	func() int	type	func() int
+00019:0016	int	type	int
+00019:0029	inner	var	int
+00019:0029	inner + other	value	int
+00019:0037	other	var	int
+00020:0011	e	var	func() int
+00020:0011	e()	value	int
+00022:0007	d	var	func() int
+00024:0012	(func(local int) int literal)	value	func(local int) int
+00024:0012	func(local int) int	type	func(local int) int
+00024:0023	int	type	int
+00024:0028	int	type	int
+00024:0041	local	var	int
+00025:0015	a	var	func() int
+00025:0018	b	var	func(n int) int
+00025:0021	c	var	func()
+00025:0024	shadow	var	func(local int) int
+00026:0009	0	const 0	int
+00029:0009	(func() int literal)	value	func() int
+00029:0009	func() int	type	func() int
+00029:0016	int	type	int
+00030:0007	1	const 1	int
+00031:0009	(func() int literal)	value	func() int
+00031:0009	(func() int literal)()	value	int
+00031:0009	func() int	type	func() int
+00031:0016	int	type	int
+00031:0029	x	var	int
+00031:0029	x + global	value	int
+00031:0033	global	var	int
+defs
+00002:0009	p	-
+00004:0005	global	variable global	int
+00006:0006	f	function f	func(param int) (result int)
+00006:0008	param	variable param	int
+00006:0020	result	variable result	int
+00007:0002	local	variable local	int
+00008:0002	other	variable other	int
+00009:0002	_	-
+00010:0002	a	variable a	func() int
+00011:0002	b	variable b	func(n int) int
+00011:0012	n	variable n	int
+00012:0003	own	variable own	int
+00015:0002	c	variable c	func()
+00017:0003	d	variable d	func() int
+00018:0004	inner	variable inner	int
+00019:0004	e	variable e	func() int
+00022:0003	_	-
+00024:0002	shadow	variable shadow	func(local int) int
+00024:0017	local	variable local	int
+00025:0002	_	-
+00025:0005	_	-
+00025:0008	_	-
+00025:0011	_	-
+00029:0005	v	variable v	func() int
+00030:0002	x	variable x	int
+uses
+00004:0012	int	type int	-
+00006:0014	int	type int	-
+00006:0027	int	type int	-
+00009:0006	other	variable other	00008:0002
+00010:0014	int	type int	-
+00011:0014	int	type int	-
+00011:0019	int	type int	-
+00012:0010	n	variable n	00011:0012
+00012:0014	global	variable global	00004:0005
+00013:0010	own	variable own	00012:0003
+00013:0016	local	variable local	00007:0002
+00013:0024	param	variable param	00006:0008
+00013:0032	local	variable local	00007:0002
+00016:0003	result	variable result	00006:0020
+00016:0012	param	variable param	00006:0008
+00017:0015	int	type int	-
+00018:0013	local	variable local	00007:0002
+00019:0016	int	type int	-
+00019:0029	inner	variable inner	00018:0004
+00019:0037	other	variable other	00008:0002
+00020:0011	e	variable e	00019:0004
+00022:0007	d	variable d	00017:0003
+00024:0023	int	type int	-
+00024:0028	int	type int	-
+00024:0041	local	variable local	00024:0017
+00025:0015	a	variable a	00010:0002
+00025:0018	b	variable b	00011:0002
+00025:0021	c	variable c	00015:0002
+00025:0024	shadow	variable shadow	00024:0002
+00029:0016	int	type int	-
+00031:0016	int	type int	-
+00031:0029	x	variable x	00030:0002
+00031:0033	global	variable global	00004:0005
+selections
+routes
+slicelits
+implicits
+captures
+00010:0007	
+00011:0007	local param
+00015:0007	result param local other
+00017:0008	local other
+00019:0009	inner other
+00024:0012	
+00029:0009	
+00031:0009	x
+---
+exit 0

@@ -1,0 +1,778 @@
+package p 8 names
+Point	type Point	p.Point = struct{X int; Y int}
+arr	function arr	func() [3]int
+comparisons	function comparisons	func(a [3]int, b [3]int, c [4]int, s []int, t []int, fs [2]func(), ss [2][]int)
+indexes	function indexes	func(a [3]int, s []int, pa *[3]int, i int, f float64, str string, p p.Point, ps *[]int)
+limit	constant limit	untyped int
+literals	function literals	func(i int, s string)
+sl	function sl	func() []int
+sliceExprs	function sliceExprs	func(a [5]int, s []int, pa *[5]int, i int, f float64, p p.Point)
+recorded: 117 defs, 157 uses, 416 types, 8 scopes, 0 initializers
+types
+00004:0012	struct{X, Y int}	type	struct{X int; Y int}
+00004:0025	int	type	int
+00006:0015	3	const 3	untyped int
+00008:0012	[3]int	type	[3]int
+00008:0013	3	const 3	untyped int
+00008:0015	int	type	int
+00008:0028	[3]int	type	[3]int
+00008:0028	[3]int{…}	value	[3]int
+00008:0029	3	const 3	untyped int
+00008:0031	int	type	int
+00009:0011	[]int	type	[]int
+00009:0013	int	type	int
+00009:0028	nil	nil	untyped nil
+00011:0016	[3]int	type	[3]int
+00011:0017	3	const 3	untyped int
+00011:0019	int	type	int
+00011:0026	[]int	type	[]int
+00011:0028	int	type	int
+00011:0036	*[3]int	type	*[3]int
+00011:0037	[3]int	type	[3]int
+00011:0038	3	const 3	untyped int
+00011:0040	int	type	int
+00011:0047	int	type	int
+00011:0054	float64	type	float64
+00011:0067	string	type	string
+00011:0077	Point	type	p.Point
+00011:0087	*[]int	type	*[]int
+00011:0088	[]int	type	[]int
+00011:0090	int	type	int
+00012:0006	a	var	[3]int
+00012:0006	a[3]	var	int
+00012:0008	3	const 3	int
+00013:0006	a	var	[3]int
+00013:0006	a[limit]	var	int
+00013:0008	limit	const 3	int
+00014:0006	pa	var	*[3]int
+00014:0006	pa[5]	var	int
+00014:0009	5	const 5	int
+00015:0006	a	var	[3]int
+00015:0006	a[-1]	var	int
+00015:0008	-1	const -1	int
+00015:0009	1	const 1	untyped int
+00016:0006	s	var	[]int
+00016:0006	s[-1]	var	int
+00016:0008	-1	const -1	int
+00016:0009	1	const 1	untyped int
+00017:0006	a	var	[3]int
+00017:0006	a[1.5]	var	int
+00017:0008	1.5	const 1.5	untyped float
+00018:0006	a	var	[3]int
+00018:0006	a["x"]	var	int
+00018:0008	"x"	const "x"	untyped string
+00019:0006	a	var	[3]int
+00019:0006	a[f]	var	int
+00019:0008	f	var	float64
+00020:0006	s	var	[]int
+00020:0006	s[str]	var	int
+00020:0008	str	var	string
+00021:0006	s	var	[]int
+00021:0006	s[nil]	var	int
+00021:0008	nil	nil	untyped nil
+00022:0006	s	var	[]int
+00022:0006	s[1 << 70]	var	int
+00022:0008	1	const 1	untyped int
+00022:0008	1 << 70	const 1180591620717411303424	untyped int
+00022:0013	70	const 70	untyped int
+00023:0006	i	var	int
+00023:0008	0	const 0	untyped int
+00024:0006	p	var	p.Point
+00024:0008	0	const 0	untyped int
+00025:0006	f	var	float64
+00025:0008	i	var	int
+00026:0006	ps	var	*[]int
+00026:0009	0	const 0	untyped int
+00027:0006	nil	nil	untyped nil
+00027:0010	0	const 0	untyped int
+00028:0006	a	var	[3]int
+00028:0008	0	const 0	untyped int
+00028:0011	1	const 1	untyped int
+00029:0006	a	var	[3]int
+00029:0006	a[undefined]	var	int
+00030:0002	a	var	[3]int
+00030:0002	a[0]	var	int
+00030:0004	0	const 0	int
+00030:0009	"s"	const "s"	untyped string
+00031:0002	s	var	[]int
+00031:0002	s[i]	var	int
+00031:0004	i	var	int
+00031:0009	f	var	float64
+00032:0002	arr	value	func() [3]int
+00032:0002	arr()	value	[3]int
+00032:0002	arr()[0]	value	int
+00032:0008	0	const 0	int
+00032:0013	1	const 1	untyped int
+00033:0002	sl	value	func() []int
+00033:0002	sl()	value	[]int
+00033:0002	sl()[0]	var	int
+00033:0007	0	const 0	int
+00033:0012	1	const 1	int
+00034:0006	a	var	[3]int
+00034:0006	a[2]	var	int
+00034:0006	a[2] + s[100]	value	int
+00034:0006	a[2] + s[100] + pa[0]	value	int
+00034:0006	a[2] + s[100] + pa[0] + a[i]	value	int
+00034:0006	a[2] + s[100] + pa[0] + a[i] + s[2.0]	value	int
+00034:0006	a[2] + s[100] + pa[0] + a[i] + s[2.0] + (*ps)[0]	value	int
+00034:0008	2	const 2	int
+00034:0013	s	var	[]int
+00034:0013	s[100]	var	int
+00034:0015	100	const 100	int
+00034:0022	pa	var	*[3]int
+00034:0022	pa[0]	var	int
+00034:0025	0	const 0	int
+00034:0030	a	var	[3]int
+00034:0030	a[i]	var	int
+00034:0032	i	var	int
+00034:0037	s	var	[]int
+00034:0037	s[2.0]	var	int
+00034:0039	2.0	const 2	int
+00034:0046	(*ps)	var	[]int
+00034:0046	(*ps)[0]	var	int
+00034:0047	*ps	var	[]int
+00034:0048	ps	var	*[]int
+00034:0052	0	const 0	int
+00035:0009	uint8	type	uint8
+00036:0010	int64	type	int64
+00037:0006	a	var	[3]int
+00037:0006	a[u8]	var	int
+00037:0006	a[u8] + s[i64]	value	int
+00037:0008	u8	var	uint8
+00037:0014	s	var	[]int
+00037:0014	s[i64]	var	int
+00037:0016	i64	var	int64
+00040:0019	[5]int	type	[5]int
+00040:0020	5	const 5	untyped int
+00040:0022	int	type	int
+00040:0029	[]int	type	[]int
+00040:0031	int	type	int
+00040:0039	*[5]int	type	*[5]int
+00040:0040	[5]int	type	[5]int
+00040:0041	5	const 5	untyped int
+00040:0043	int	type	int
+00040:0050	int	type	int
+00040:0057	float64	type	float64
+00040:0068	Point	type	p.Point
+00041:0006	a	var	[5]int
+00041:0006	a[1:6]	value	[]int
+00041:0008	1	const 1	int
+00041:0010	6	const 6	int
+00042:0006	a	var	[5]int
+00042:0006	a[3:2]	value	[]int
+00042:0008	3	const 3	int
+00042:0010	2	const 2	int
+00043:0006	s	var	[]int
+00043:0006	s[3:2]	value	[]int
+00043:0008	3	const 3	int
+00043:0010	2	const 2	int
+00044:0006	a	var	[5]int
+00044:0006	a[1:3:2]	value	[]int
+00044:0008	1	const 1	int
+00044:0010	3	const 3	int
+00044:0012	2	const 2	int
+00045:0006	a	var	[5]int
+00045:0006	a[4:2:5]	value	[]int
+00045:0008	4	const 4	int
+00045:0010	2	const 2	int
+00045:0012	5	const 5	int
+00046:0006	a	var	[5]int
+00046:0006	a[-1:]	value	[]int
+00046:0008	-1	const -1	int
+00046:0009	1	const 1	untyped int
+00047:0006	a	var	[5]int
+00047:0006	a[:f]	value	[]int
+00047:0009	f	var	float64
+00048:0006	a	var	[5]int
+00048:0006	a[:"x"]	value	[]int
+00048:0009	"x"	const "x"	untyped string
+00049:0006	pa	var	*[5]int
+00049:0006	pa[2:9]	value	[]int
+00049:0009	2	const 2	int
+00049:0011	9	const 9	int
+00050:0006	i	var	int
+00050:0008	1	const 1	untyped int
+00051:0006	p	var	p.Point
+00052:0006	nil	nil	untyped nil
+00053:0006	arr	value	func() [3]int
+00053:0006	arr()	value	[3]int
+00054:0006	[3]int	type	[3]int
+00054:0006	[3]int{…}	value	[3]int
+00054:0007	3	const 3	untyped int
+00054:0009	int	type	int
+00055:0010	[]string	type	[]string
+00055:0012	string	type	string
+00056:0002	out	var	[]string
+00056:0008	a	var	[5]int
+00056:0008	a[:]	value	[]int
+00057:0006	out	var	[]string
+00058:0006	sl	value	func() []int
+00058:0006	sl()	value	[]int
+00058:0006	sl()[1:]	value	[]int
+00058:0011	1	const 1	int
+00059:0006	a	var	[5]int
+00059:0006	a[i:]	value	[]int
+00059:0008	i	var	int
+00060:0006	a	var	[5]int
+00060:0006	a[:5:5]	value	[]int
+00060:0009	5	const 5	int
+00060:0011	5	const 5	int
+00061:0006	s	var	[]int
+00061:0006	s[5:10:20]	value	[]int
+00061:0008	5	const 5	int
+00061:0010	10	const 10	int
+00061:0013	20	const 20	int
+00062:0006	pa	var	*[5]int
+00062:0006	pa[0:0]	value	[]int
+00062:0009	0	const 0	int
+00062:0011	0	const 0	int
+00065:0017	int	type	int
+00065:0024	string	type	string
+00066:0006	[2]int	type	[2]int
+00066:0006	[2]int{…}	value	[2]int
+00066:0007	2	const 2	untyped int
+00066:0009	int	type	int
+00066:0013	1	const 1	int
+00066:0016	2	const 2	int
+00066:0019	3	const 3	int
+00067:0006	[2]int	type	[2]int
+00067:0006	[2]int{…}	value	[2]int
+00067:0007	2	const 2	untyped int
+00067:0009	int	type	int
+00067:0013	5	const 5	int
+00067:0016	1	const 1	int
+00068:0006	[3]int	type	[3]int
+00068:0006	[3]int{…}	value	[3]int
+00068:0007	3	const 3	untyped int
+00068:0009	int	type	int
+00068:0013	1	const 1	int
+00068:0016	1	const 1	int
+00068:0019	1	const 1	int
+00068:0022	2	const 2	int
+00069:0006	[]int	type	[]int
+00069:0006	[]int{…}	value	[]int
+00069:0008	int	type	int
+00069:0012	0	const 0	int
+00069:0015	1	const 1	int
+00069:0018	2	const 2	int
+00069:0021	1	const 1	int
+00069:0024	3	const 3	int
+00070:0006	[]int	type	[]int
+00070:0006	[]int{…}	value	[]int
+00070:0008	int	type	int
+00070:0012	i	var	int
+00070:0015	1	const 1	int
+00071:0006	[]int	type	[]int
+00071:0006	[]int{…}	value	[]int
+00071:0008	int	type	int
+00071:0012	-1	const -1	int
+00071:0013	1	const 1	untyped int
+00071:0016	1	const 1	int
+00072:0006	[]int	type	[]int
+00072:0006	[]int{…}	value	[]int
+00072:0008	int	type	int
+00072:0012	"a"	const "a"	untyped string
+00072:0017	1	const 1	int
+00073:0006	[]int	type	[]int
+00073:0006	[]int{…}	value	[]int
+00073:0008	int	type	int
+00073:0012	1.5	const 1.5	untyped float
+00073:0017	1	const 1	int
+00074:0006	[]int	type	[]int
+00074:0006	[]int{…}	value	[]int
+00074:0008	int	type	int
+00074:0012	1	const 1	int
+00074:0015	"a"	const "a"	untyped string
+00075:0006	[2]string	type	[2]string
+00075:0006	[2]string{…}	value	[2]string
+00075:0007	2	const 2	untyped int
+00075:0009	string	type	string
+00075:0016	s	var	string
+00075:0019	i	var	int
+00076:0006	[]Point	type	[]p.Point
+00076:0006	[]Point{…}	value	[]p.Point
+00076:0008	Point	type	p.Point
+00076:0014	{…}	value	p.Point
+00076:0015	1	const 1	int
+00076:0018	2	const 2	int
+00076:0021	3	const 3	untyped int
+00077:0006	[]Point	type	[]p.Point
+00077:0006	[]Point{…}	value	[]p.Point
+00077:0008	Point	type	p.Point
+00077:0014	{…}	value	p.Point
+00077:0018	1	const 1	untyped int
+00078:0006	[]*Point	type	[]*p.Point
+00078:0006	[]*Point{…}	value	[]*p.Point
+00078:0008	*Point	type	*p.Point
+00078:0009	Point	type	p.Point
+00078:0015	{…}	value	*p.Point
+00078:0016	1	const 1	int
+00079:0006	[]int	type	[]int
+00079:0006	[]int{…}	value	[]int
+00079:0008	int	type	int
+00079:0013	1	const 1	untyped int
+00080:0006	[][]int	type	[][]int
+00080:0006	[][]int{…}	value	[][]int
+00080:0008	[]int	type	[]int
+00080:0010	int	type	int
+00080:0014	{…}	value	[]int
+00080:0015	"a"	const "a"	untyped string
+00081:0006	[...]int	type	[2]int
+00081:0006	[...]int{…}	value	[2]int
+00081:0006	[...]int{…}[5]	value	int
+00081:0011	int	type	int
+00081:0015	1	const 1	int
+00081:0018	2	const 2	int
+00081:0021	5	const 5	int
+00082:0006	[limit]int	type	[3]int
+00082:0006	[limit]int{…}	value	[3]int
+00082:0007	limit	const 3	untyped int
+00082:0013	int	type	int
+00082:0017	1	const 1	int
+00082:0020	2	const 2	int
+00082:0023	3	const 3	int
+00082:0026	4	const 4	int
+00083:0006	[]undefined	type	[]invalid type
+00083:0006	[]undefined{…}	value	[]invalid type
+00083:0008	undefined	type	invalid type
+00083:0018	1	const 1	invalid type
+00084:0008	[...]int	type	invalid type
+00084:0013	int	type	int
+00085:0008	[2]int	type	[2]int
+00085:0009	2	const 2	untyped int
+00085:0011	int	type	int
+00085:0017	[3]int	type	[3]int
+00085:0017	[3]int{…}	value	[3]int
+00085:0018	3	const 3	untyped int
+00085:0020	int	type	int
+00086:0008	[]int	type	[]int
+00086:0010	int	type	int
+00086:0016	[3]int	type	[3]int
+00086:0016	[3]int{…}	value	[3]int
+00086:0017	3	const 3	untyped int
+00086:0019	int	type	int
+00087:0008	[3]int	type	[3]int
+00087:0009	3	const 3	untyped int
+00087:0011	int	type	int
+00087:0017	[]int	type	[]int
+00087:0017	[]int{…}	value	[]int
+00087:0019	int	type	int
+00088:0018	b	var	[2]int
+00088:0021	c	var	[]int
+00088:0024	d	var	[3]int
+00089:0006	[...]int	type	[0]int
+00089:0006	[...]int{…}	value	[0]int
+00089:0011	int	type	int
+00090:0006	[]int	type	[]int
+00090:0006	[]int{…}	value	[]int
+00090:0008	int	type	int
+00090:0012	9	const 9	int
+00090:0015	1	const 1	int
+00091:0006	[3][]Point	type	[3][]p.Point
+00091:0006	[3][]Point{…}	value	[3][]p.Point
+00091:0007	3	const 3	untyped int
+00091:0009	[]Point	type	[]p.Point
+00091:0011	Point	type	p.Point
+00091:0017	{…}	value	[]p.Point
+00091:0018	{…}	value	p.Point
+00091:0019	1	const 1	int
+00091:0022	2	const 2	int
+00091:0027	{…}	value	[]p.Point
+00094:0023	[3]int	type	[3]int
+00094:0024	3	const 3	untyped int
+00094:0026	int	type	int
+00094:0033	[4]int	type	[4]int
+00094:0034	4	const 4	untyped int
+00094:0036	int	type	int
+00094:0046	[]int	type	[]int
+00094:0048	int	type	int
+00094:0056	[2]func()	type	[2]func()
+00094:0057	2	const 2	untyped int
+00094:0059	func()	type	func()
+00094:0070	[2][]int	type	[2][]int
+00094:0071	2	const 2	untyped int
+00094:0073	[]int	type	[]int
+00094:0075	int	type	int
+00095:0006	a	var	[3]int
+00095:0011	c	var	[4]int
+00096:0006	s	var	[]int
+00096:0011	t	var	[]int
+00097:0006	a	var	[3]int
+00097:0011	s	var	[]int
+00098:0006	a	var	[3]int
+00098:0010	b	var	[3]int
+00099:0006	a	var	[3]int
+00099:0011	nil	nil	untyped nil
+00100:0006	fs	var	[2]func()
+00100:0012	fs	var	[2]func()
+00101:0006	ss	var	[2][]int
+00101:0012	ss	var	[2][]int
+00102:0006	a	var	[3]int
+00102:0010	b	var	[3]int
+00103:0006	s	var	[]int
+00103:0010	t	var	[]int
+00104:0006	a	var	[3]int
+00104:0006	a == b	value	bool
+00104:0011	b	var	[3]int
+00105:0006	s	var	[]int
+00105:0006	s == nil	value	bool
+00105:0011	nil	nil	untyped nil
+00106:0002	a	var	[3]int
+00106:0006	c	var	[4]int
+00107:0002	s	var	[]int
+00107:0006	a	var	[3]int
+00108:0002	a	var	[3]int
+00108:0006	nil	nil	untyped nil
+00109:0002	s	var	[]int
+00109:0006	nil	nil	untyped nil
+defs
+00002:0009	p	-
+00004:0006	Point	type Point	p.Point
+00004:0020	X	field X	int
+00004:0023	Y	field Y	int
+00006:0007	limit	constant limit	untyped int
+00008:0006	arr	function arr	func() [3]int
+00009:0006	sl	function sl	func() []int
+00011:0006	indexes	function indexes	func(a [3]int, s []int, pa *[3]int, i int, f float64, str string, p p.Point, ps *[]int)
+00011:0014	a	variable a	[3]int
+00011:0024	s	variable s	[]int
+00011:0033	pa	variable pa	*[3]int
+00011:0045	i	variable i	int
+00011:0052	f	variable f	float64
+00011:0063	str	variable str	string
+00011:0075	p	variable p	p.Point
+00011:0084	ps	variable ps	*[]int
+00012:0002	_	-
+00013:0002	_	-
+00014:0002	_	-
+00015:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00021:0002	_	-
+00022:0002	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00034:0002	_	-
+00035:0006	u8	variable u8	uint8
+00036:0006	i64	variable i64	int64
+00037:0002	_	-
+00040:0006	sliceExprs	function sliceExprs	func(a [5]int, s []int, pa *[5]int, i int, f float64, p p.Point)
+00040:0017	a	variable a	[5]int
+00040:0027	s	variable s	[]int
+00040:0036	pa	variable pa	*[5]int
+00040:0048	i	variable i	int
+00040:0055	f	variable f	float64
+00040:0066	p	variable p	p.Point
+00041:0002	_	-
+00042:0002	_	-
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00046:0002	_	-
+00047:0002	_	-
+00048:0002	_	-
+00049:0002	_	-
+00050:0002	_	-
+00051:0002	_	-
+00052:0002	_	-
+00053:0002	_	-
+00054:0002	_	-
+00055:0006	out	variable out	[]string
+00057:0002	_	-
+00058:0002	_	-
+00059:0002	_	-
+00060:0002	_	-
+00061:0002	_	-
+00062:0002	_	-
+00065:0006	literals	function literals	func(i int, s string)
+00065:0015	i	variable i	int
+00065:0022	s	variable s	string
+00066:0002	_	-
+00067:0002	_	-
+00068:0002	_	-
+00069:0002	_	-
+00070:0002	_	-
+00071:0002	_	-
+00072:0002	_	-
+00073:0002	_	-
+00074:0002	_	-
+00075:0002	_	-
+00076:0002	_	-
+00077:0002	_	-
+00078:0002	_	-
+00079:0002	_	-
+00080:0002	_	-
+00081:0002	_	-
+00082:0002	_	-
+00083:0002	_	-
+00084:0006	a	variable a	invalid type
+00085:0006	b	variable b	[2]int
+00086:0006	c	variable c	[]int
+00087:0006	d	variable d	[3]int
+00088:0002	_	-
+00088:0005	_	-
+00088:0008	_	-
+00088:0011	_	-
+00089:0002	_	-
+00090:0002	_	-
+00091:0002	_	-
+00094:0006	comparisons	function comparisons	func(a [3]int, b [3]int, c [4]int, s []int, t []int, fs [2]func(), ss [2][]int)
+00094:0018	a	variable a	[3]int
+00094:0021	b	variable b	[3]int
+00094:0031	c	variable c	[4]int
+00094:0041	s	variable s	[]int
+00094:0044	t	variable t	[]int
+00094:0053	fs	variable fs	[2]func()
+00094:0067	ss	variable ss	[2][]int
+00095:0002	_	-
+00096:0002	_	-
+00097:0002	_	-
+00098:0002	_	-
+00099:0002	_	-
+00100:0002	_	-
+00101:0002	_	-
+00102:0002	_	-
+00103:0002	_	-
+00104:0002	_	-
+00105:0002	_	-
+uses
+00004:0025	int	type int	-
+00008:0015	int	type int	-
+00008:0031	int	type int	-
+00009:0013	int	type int	-
+00009:0028	nil	nil	-
+00011:0019	int	type int	-
+00011:0028	int	type int	-
+00011:0040	int	type int	-
+00011:0047	int	type int	-
+00011:0054	float64	type float64	-
+00011:0067	string	type string	-
+00011:0077	Point	type Point	00004:0006
+00011:0090	int	type int	-
+00012:0006	a	variable a	00011:0014
+00013:0006	a	variable a	00011:0014
+00013:0008	limit	constant limit	00006:0007
+00014:0006	pa	variable pa	00011:0033
+00015:0006	a	variable a	00011:0014
+00016:0006	s	variable s	00011:0024
+00017:0006	a	variable a	00011:0014
+00018:0006	a	variable a	00011:0014
+00019:0006	a	variable a	00011:0014
+00019:0008	f	variable f	00011:0052
+00020:0006	s	variable s	00011:0024
+00020:0008	str	variable str	00011:0063
+00021:0006	s	variable s	00011:0024
+00021:0008	nil	nil	-
+00022:0006	s	variable s	00011:0024
+00023:0006	i	variable i	00011:0045
+00024:0006	p	variable p	00011:0075
+00025:0006	f	variable f	00011:0052
+00025:0008	i	variable i	00011:0045
+00026:0006	ps	variable ps	00011:0084
+00027:0006	nil	nil	-
+00028:0006	a	variable a	00011:0014
+00029:0006	a	variable a	00011:0014
+00030:0002	a	variable a	00011:0014
+00031:0002	s	variable s	00011:0024
+00031:0004	i	variable i	00011:0045
+00031:0009	f	variable f	00011:0052
+00032:0002	arr	function arr	00008:0006
+00033:0002	sl	function sl	00009:0006
+00034:0006	a	variable a	00011:0014
+00034:0013	s	variable s	00011:0024
+00034:0022	pa	variable pa	00011:0033
+00034:0030	a	variable a	00011:0014
+00034:0032	i	variable i	00011:0045
+00034:0037	s	variable s	00011:0024
+00034:0048	ps	variable ps	00011:0084
+00035:0009	uint8	type uint8	-
+00036:0010	int64	type int64	-
+00037:0006	a	variable a	00011:0014
+00037:0008	u8	variable u8	00035:0006
+00037:0014	s	variable s	00011:0024
+00037:0016	i64	variable i64	00036:0006
+00040:0022	int	type int	-
+00040:0031	int	type int	-
+00040:0043	int	type int	-
+00040:0050	int	type int	-
+00040:0057	float64	type float64	-
+00040:0068	Point	type Point	00004:0006
+00041:0006	a	variable a	00040:0017
+00042:0006	a	variable a	00040:0017
+00043:0006	s	variable s	00040:0027
+00044:0006	a	variable a	00040:0017
+00045:0006	a	variable a	00040:0017
+00046:0006	a	variable a	00040:0017
+00047:0006	a	variable a	00040:0017
+00047:0009	f	variable f	00040:0055
+00048:0006	a	variable a	00040:0017
+00049:0006	pa	variable pa	00040:0036
+00050:0006	i	variable i	00040:0048
+00051:0006	p	variable p	00040:0066
+00052:0006	nil	nil	-
+00053:0006	arr	function arr	00008:0006
+00054:0009	int	type int	-
+00055:0012	string	type string	-
+00056:0002	out	variable out	00055:0006
+00056:0008	a	variable a	00040:0017
+00057:0006	out	variable out	00055:0006
+00058:0006	sl	function sl	00009:0006
+00059:0006	a	variable a	00040:0017
+00059:0008	i	variable i	00040:0048
+00060:0006	a	variable a	00040:0017
+00061:0006	s	variable s	00040:0027
+00062:0006	pa	variable pa	00040:0036
+00065:0017	int	type int	-
+00065:0024	string	type string	-
+00066:0009	int	type int	-
+00067:0009	int	type int	-
+00068:0009	int	type int	-
+00069:0008	int	type int	-
+00070:0008	int	type int	-
+00070:0012	i	variable i	00065:0015
+00071:0008	int	type int	-
+00072:0008	int	type int	-
+00073:0008	int	type int	-
+00074:0008	int	type int	-
+00075:0009	string	type string	-
+00075:0016	s	variable s	00065:0022
+00075:0019	i	variable i	00065:0015
+00076:0008	Point	type Point	00004:0006
+00077:0008	Point	type Point	00004:0006
+00078:0009	Point	type Point	00004:0006
+00079:0008	int	type int	-
+00080:0010	int	type int	-
+00081:0011	int	type int	-
+00082:0007	limit	constant limit	00006:0007
+00082:0013	int	type int	-
+00084:0013	int	type int	-
+00085:0011	int	type int	-
+00085:0020	int	type int	-
+00086:0010	int	type int	-
+00086:0019	int	type int	-
+00087:0011	int	type int	-
+00087:0019	int	type int	-
+00088:0015	a	variable a	00084:0006
+00088:0018	b	variable b	00085:0006
+00088:0021	c	variable c	00086:0006
+00088:0024	d	variable d	00087:0006
+00089:0011	int	type int	-
+00090:0008	int	type int	-
+00091:0011	Point	type Point	00004:0006
+00094:0026	int	type int	-
+00094:0036	int	type int	-
+00094:0048	int	type int	-
+00094:0075	int	type int	-
+00095:0006	a	variable a	00094:0018
+00095:0011	c	variable c	00094:0031
+00096:0006	s	variable s	00094:0041
+00096:0011	t	variable t	00094:0044
+00097:0006	a	variable a	00094:0018
+00097:0011	s	variable s	00094:0041
+00098:0006	a	variable a	00094:0018
+00098:0010	b	variable b	00094:0021
+00099:0006	a	variable a	00094:0018
+00099:0011	nil	nil	-
+00100:0006	fs	variable fs	00094:0053
+00100:0012	fs	variable fs	00094:0053
+00101:0006	ss	variable ss	00094:0067
+00101:0012	ss	variable ss	00094:0067
+00102:0006	a	variable a	00094:0018
+00102:0010	b	variable b	00094:0021
+00103:0006	s	variable s	00094:0041
+00103:0010	t	variable t	00094:0044
+00104:0006	a	variable a	00094:0018
+00104:0011	b	variable b	00094:0021
+00105:0006	s	variable s	00094:0041
+00105:0011	nil	nil	-
+00106:0002	a	variable a	00094:0018
+00106:0006	c	variable c	00094:0031
+00107:0002	s	variable s	00094:0041
+00107:0006	a	variable a	00094:0018
+00108:0002	a	variable a	00094:0018
+00108:0006	nil	nil	-
+00109:0002	s	variable s	00094:0041
+00109:0006	nil	nil	-
+selections
+routes
+slicelits
+00069:0006	[]int{…}	[2]int
+00070:0006	[]int{…}	[1]int
+00071:0006	[]int{…}	[1]int
+00072:0006	[]int{…}	[1]int
+00073:0006	[]int{…}	[1]int
+00074:0006	[]int{…}	[2]int
+00076:0006	[]Point{…}	[1]p.Point
+00077:0006	[]Point{…}	[1]p.Point
+00078:0006	[]*Point{…}	[1]*p.Point
+00079:0006	[]int{…}	[1]int
+00080:0006	[][]int{…}	[1][]int
+00080:0014	{…}	[1]int
+00083:0006	[]undefined{…}	[1]invalid type
+00087:0017	[]int{…}	[0]int
+00090:0006	[]int{…}	[10]int
+00091:0017	{…}	[1]p.Point
+00091:0027	{…}	[0]p.Point
+implicits
+captures
+---
+../../../testdata/errors/2.4-arrays.vare:12:8: invalid argument: index 3 out of bounds [0:3]
+../../../testdata/errors/2.4-arrays.vare:13:8: invalid argument: index 3 out of bounds [0:3]
+../../../testdata/errors/2.4-arrays.vare:14:9: invalid argument: index 5 out of bounds [0:3]
+../../../testdata/errors/2.4-arrays.vare:15:8: invalid argument: index -1 (constant of type int) must not be negative
+../../../testdata/errors/2.4-arrays.vare:16:8: invalid argument: index -1 (constant of type int) must not be negative
+../../../testdata/errors/2.4-arrays.vare:17:8: 1.5 (untyped float constant) truncated to int
+../../../testdata/errors/2.4-arrays.vare:18:8: cannot convert "x" (untyped string constant) to type int
+../../../testdata/errors/2.4-arrays.vare:19:8: invalid argument: index f (variable of type float64) must be integer
+../../../testdata/errors/2.4-arrays.vare:20:8: invalid argument: index str (variable of type string) must be integer
+../../../testdata/errors/2.4-arrays.vare:21:8: cannot convert nil to type int
+../../../testdata/errors/2.4-arrays.vare:22:8: 1 << 70 (untyped int constant 1180591620717411303424) overflows int
+../../../testdata/errors/2.4-arrays.vare:23:6: invalid operation: cannot index i (variable of type int)
+../../../testdata/errors/2.4-arrays.vare:24:6: invalid operation: cannot index p (variable of type Point)
+../../../testdata/errors/2.4-arrays.vare:25:6: invalid operation: cannot index f (variable of type float64)
+../../../testdata/errors/2.4-arrays.vare:26:6: invalid operation: cannot index ps (variable of type *[]int)
+../../../testdata/errors/2.4-arrays.vare:27:6: invalid operation: cannot index nil
+../../../testdata/errors/2.4-arrays.vare:28:11: invalid operation: more than one index
+../../../testdata/errors/2.4-arrays.vare:29:8: undefined: undefined
+../../../testdata/errors/2.4-arrays.vare:30:9: cannot use "s" (untyped string constant) as int value in assignment
+../../../testdata/errors/2.4-arrays.vare:31:9: cannot use f (variable of type float64) as int value in assignment
+../../../testdata/errors/2.4-arrays.vare:32:2: cannot assign to arr()[0] (neither addressable nor a map index expression)
+../../../testdata/errors/2.4-arrays.vare:41:10: invalid argument: index 6 out of bounds [0:6]
+../../../testdata/errors/2.4-arrays.vare:42:10: invalid slice indices: 2 < 3
+../../../testdata/errors/2.4-arrays.vare:43:10: invalid slice indices: 2 < 3
+../../../testdata/errors/2.4-arrays.vare:44:12: invalid slice indices: 2 < 3
+../../../testdata/errors/2.4-arrays.vare:45:10: invalid slice indices: 2 < 4
+../../../testdata/errors/2.4-arrays.vare:46:8: invalid argument: index -1 (constant of type int) must not be negative
+../../../testdata/errors/2.4-arrays.vare:47:9: invalid argument: index f (variable of type float64) must be integer
+../../../testdata/errors/2.4-arrays.vare:48:9: cannot convert "x" (untyped string constant) to type int
+../../../testdata/errors/2.4-arrays.vare:49:11: invalid argument: index 9 out of bounds [0:6]
+../../../testdata/errors/2.4-arrays.vare:50:6: cannot slice i (variable of type int)
+../../../testdata/errors/2.4-arrays.vare:51:6: cannot slice p (variable of type Point)
+../../../testdata/errors/2.4-arrays.vare:52:6: cannot slice nil
+../../../testdata/errors/2.4-arrays.vare:53:6: invalid operation: arr() (value of type [3]int) (slice of unaddressable value)
+../../../testdata/errors/2.4-arrays.vare:54:6: invalid operation: [3]int{…} (value of type [3]int) (slice of unaddressable value)
+../../../testdata/errors/2.4-arrays.vare:56:8: cannot use a[:] (value of type []int) as []string value in assignment
+../../../testdata/errors/2.4-arrays.vare:66:19: index 2 is out of bounds (>= 2)
+../../../testdata/errors/2.4-arrays.vare:67:13: invalid argument: index 5 out of bounds [0:2]
+../../../testdata/errors/2.4-arrays.vare:68:19: duplicate index 1 in array or slice literal
+../../../testdata/errors/2.4-arrays.vare:69:21: duplicate index 1 in array or slice literal
+../../../testdata/errors/2.4-arrays.vare:70:12: index i must be integer constant
+../../../testdata/errors/2.4-arrays.vare:71:12: invalid argument: index -1 (constant of type int) must not be negative
+../../../testdata/errors/2.4-arrays.vare:72:12: cannot convert "a" (untyped string constant) to type int
+../../../testdata/errors/2.4-arrays.vare:73:12: 1.5 (untyped float constant) truncated to int
+../../../testdata/errors/2.4-arrays.vare:74:15: cannot use "a" (untyped string constant) as int value in array or slice literal
+../../../testdata/errors/2.4-arrays.vare:75:19: cannot use i (variable of type int) as string value in array or slice literal
+../../../testdata/errors/2.4-arrays.vare:76:21: too many values in struct literal of type Point
+../../../testdata/errors/2.4-arrays.vare:77:15: unknown field Z in struct literal of type Point
+../../../testdata/errors/2.4-arrays.vare:78:17: too few values in struct literal of type Point
+../../../testdata/errors/2.4-arrays.vare:79:12: invalid composite literal element type int
+too many errors
+exit 1

@@ -14,6 +14,447 @@ ms	variable ms	[]int
 s	variable s	string
 sm	variable sm	map[[]int]int
 recorded: 59 defs, 109 uses, 264 types, 4 scopes, 39 initializers
+types
+00005:0010	struct{a, b int}	type	struct{a int; b int}
+00005:0023	int	type	int
+00006:0011	string	type	string
+00009:0007	int	type	int
+00010:0007	string	type	string
+00011:0007	float64	type	float64
+00012:0007	map[string]int	type	map[string]int
+00012:0011	string	type	string
+00012:0018	int	type	int
+00013:0007	map[Key][]string	type	map[p.Key][]string
+00013:0011	Key	type	p.Key
+00013:0015	[]string	type	[]string
+00013:0017	string	type	string
+00014:0007	map[any]int	type	map[any]int
+00014:0011	any	type	any
+00014:0015	int	type	int
+00015:0007	map[float64]string	type	map[float64]string
+00015:0011	float64	type	float64
+00015:0019	string	type	string
+00016:0007	map[Name]bool	type	map[p.Name]bool
+00016:0011	Name	type	p.Name
+00016:0016	bool	type	bool
+00017:0007	[]int	type	[]int
+00017:0009	int	type	int
+00018:0007	map[func()]int	type	map[func()]int
+00018:0011	func()	type	func()
+00018:0018	int	type	int
+00019:0007	map[[]int]int	type	map[[]int]int
+00019:0011	[]int	type	[]int
+00019:0013	int	type	int
+00019:0017	int	type	int
+00020:0007	func(map[string]int, string)	type	func(map[string]int, string)
+00020:0012	map[string]int	type	map[string]int
+00020:0016	string	type	string
+00020:0023	int	type	int
+00020:0028	string	type	string
+00025:0006	map[string]int	type	map[string]int
+00025:0006	map[string]int{…}	value	map[string]int
+00025:0010	string	type	string
+00025:0017	int	type	int
+00025:0021	"a"	const "a"	string
+00025:0026	1	const 1	int
+00025:0029	"b"	const "b"	string
+00025:0034	2	const 2	int
+00026:0006	map[string]int	type	map[string]int
+00026:0006	map[string]int{…}	value	map[string]int
+00026:0010	string	type	string
+00026:0017	int	type	int
+00026:0021	"a"	const "a"	string
+00026:0026	1	const 1	int
+00026:0029	"a"	const "a"	string
+00026:0034	2	const 2	int
+00027:0006	map[string]int	type	map[string]int
+00027:0006	map[string]int{…}	value	map[string]int
+00027:0010	string	type	string
+00027:0017	int	type	int
+00027:0021	1	const 1	untyped int
+00027:0024	1	const 1	int
+00028:0006	map[string]int	type	map[string]int
+00028:0006	map[string]int{…}	value	map[string]int
+00028:0010	string	type	string
+00028:0017	int	type	int
+00028:0021	"a"	const "a"	string
+00028:0026	"b"	const "b"	untyped string
+00029:0006	map[string]int	type	map[string]int
+00029:0006	map[string]int{…}	value	map[string]int
+00029:0010	string	type	string
+00029:0017	int	type	int
+00029:0021	"a"	const "a"	untyped string
+00030:0006	map[string]int	type	map[string]int
+00030:0006	map[string]int{…}	value	map[string]int
+00030:0010	string	type	string
+00030:0017	int	type	int
+00030:0021	s	var	string
+00030:0024	i	var	int
+00030:0027	s	var	string
+00030:0030	2	const 2	int
+00031:0006	map[Key][]string	type	map[p.Key][]string
+00031:0006	map[Key][]string{…}	value	map[p.Key][]string
+00031:0010	Key	type	p.Key
+00031:0014	[]string	type	[]string
+00031:0016	string	type	string
+00031:0023	{…}	value	p.Key
+00031:0024	1	const 1	int
+00031:0027	2	const 2	int
+00031:0031	{…}	value	[]string
+00031:0032	"a"	const "a"	string
+00031:0038	{…}	value	p.Key
+00031:0039	3	const 3	int
+00031:0042	4	const 4	int
+00031:0046	nil	nil	untyped nil
+00032:0006	map[Key]int	type	map[p.Key]int
+00032:0006	map[Key]int{…}	value	map[p.Key]int
+00032:0010	Key	type	p.Key
+00032:0014	int	type	int
+00032:0018	{…}	value	p.Key
+00032:0019	1	const 1	int
+00032:0022	2	const 2	int
+00032:0026	1	const 1	int
+00032:0029	{…}	value	p.Key
+00032:0030	1	const 1	int
+00032:0033	2	const 2	int
+00032:0037	2	const 2	int
+00033:0006	map[any]int	type	map[any]int
+00033:0006	map[any]int{…}	value	map[any]int
+00033:0010	any	type	any
+00033:0014	int	type	int
+00033:0018	1	const 1	int
+00033:0021	1	const 1	int
+00033:0024	"a"	const "a"	string
+00033:0029	2	const 2	int
+00033:0032	1.5	const 1.5	float64
+00033:0037	3	const 3	int
+00033:0040	1	const 1	int
+00033:0043	4	const 4	int
+00034:0006	map[any]int	type	map[any]int
+00034:0006	map[any]int{…}	value	map[any]int
+00034:0010	any	type	any
+00034:0014	int	type	int
+00034:0018	1	const 1	int
+00034:0021	1	const 1	int
+00034:0024	1.0	const 1	float64
+00034:0029	2	const 2	int
+00035:0006	map[float64]string	type	map[float64]string
+00035:0006	map[float64]string{…}	value	map[float64]string
+00035:0010	float64	type	float64
+00035:0018	string	type	string
+00035:0025	1	const 1	float64
+00035:0028	"a"	const "a"	string
+00035:0033	1.0	const 1	float64
+00035:0038	"b"	const "b"	string
+00035:0043	2.5	const 2.5	float64
+00035:0048	"c"	const "c"	string
+00036:0006	map[Name]bool	type	map[p.Name]bool
+00036:0006	map[Name]bool{…}	value	map[p.Name]bool
+00036:0010	Name	type	p.Name
+00036:0015	bool	type	bool
+00036:0020	"x"	const "x"	p.Name
+00036:0025	true	const true	bool
+00036:0031	Name	type	p.Name
+00036:0031	Name("x")	const "x"	p.Name
+00036:0036	"x"	const "x"	p.Name
+00036:0042	false	const false	bool
+00037:0006	map[[]int]int	type	map[[]int]int
+00037:0006	map[[]int]int{…}	value	map[[]int]int
+00037:0010	[]int	type	[]int
+00037:0012	int	type	int
+00037:0016	int	type	int
+00038:0006	map[func()]int	type	map[func()]int
+00038:0006	map[func()]int{…}	value	map[func()]int
+00038:0010	func()	type	func()
+00038:0017	int	type	int
+00039:0006	map[string]int	type	map[string]int
+00039:0006	map[string]int{…}	value	map[string]int
+00039:0010	string	type	string
+00039:0017	int	type	int
+00040:0006	map[int8]int	type	map[int8]int
+00040:0006	map[int8]int{…}	value	map[int8]int
+00040:0010	int8	type	int8
+00040:0015	int	type	int
+00040:0019	200	const 200	untyped int
+00040:0024	1	const 1	int
+00045:0016	m	var	map[string]int
+00045:0016	m["a"]	value	int
+00045:0018	"a"	const "a"	string
+00046:0016	m	var	map[string]int
+00046:0018	1	const 1	untyped int
+00047:0016	m	var	map[string]int
+00047:0016	m[s]	value	int
+00047:0016	m[s] + m["b"]	value	int
+00047:0018	s	var	string
+00047:0023	m	var	map[string]int
+00047:0023	m["b"]	value	int
+00047:0025	"b"	const "b"	string
+00048:0016	mk	var	map[p.Key][]string
+00048:0016	mk[Key{…}]	value	[]string
+00048:0019	Key	type	p.Key
+00048:0019	Key{…}	value	p.Key
+00048:0023	1	const 1	int
+00048:0026	2	const 2	int
+00049:0016	mk	var	map[p.Key][]string
+00049:0016	mk[Key{…}]	value	[]string
+00049:0019	Key	type	p.Key
+00049:0019	Key{…}	value	p.Key
+00049:0023	1	const 1	int
+00049:0026	2	const 2	int
+00049:0029	3	const 3	untyped int
+00050:0016	mi	var	map[any]int
+00050:0016	mi[1]	value	int
+00050:0016	mi[1] + mi["a"]	value	int
+00050:0016	mi[1] + mi["a"] + mi[nil]	value	int
+00050:0019	1	const 1	int
+00050:0024	mi	var	map[any]int
+00050:0024	mi["a"]	value	int
+00050:0027	"a"	const "a"	string
+00050:0034	mi	var	map[any]int
+00050:0034	mi[nil]	value	int
+00050:0037	nil	nil	untyped nil
+00051:0016	mf	var	map[float64]string
+00051:0016	mf[1]	value	string
+00051:0019	1	const 1	float64
+00051:0024	mf	var	map[float64]string
+00051:0027	i	var	int
+00052:0016	mn	var	map[p.Name]bool
+00052:0016	mn["x"]	value	bool
+00052:0019	"x"	const "x"	p.Name
+00053:0016	mn	var	map[p.Name]bool
+00053:0019	i	var	int
+00054:0010	int	type	int
+00054:0016	mn	var	map[p.Name]bool
+00054:0016	mn["x"]	value	bool
+00054:0019	"x"	const "x"	p.Name
+00055:0016	m	var	map[string]int
+00055:0016	m["a"]	value	(int, bool)
+00055:0018	"a"	const "a"	string
+00056:0016	m	var	map[string]int
+00056:0016	m["a"]	value	int
+00056:0018	"a"	const "a"	string
+00061:0006	make	builtin	invalid type
+00061:0006	make(map[string]int)	value	map[string]int
+00061:0011	map[string]int	type	map[string]int
+00061:0015	string	type	string
+00061:0022	int	type	int
+00062:0006	make	builtin	invalid type
+00062:0006	make(map[string]int, 10)	value	map[string]int
+00062:0011	map[string]int	type	map[string]int
+00062:0015	string	type	string
+00062:0022	int	type	int
+00062:0027	10	const 10	int
+00063:0006	make	builtin	invalid type
+00063:0011	map[string]int	type	map[string]int
+00063:0015	string	type	string
+00063:0022	int	type	int
+00063:0027	1	const 1	untyped int
+00063:0030	2	const 2	untyped int
+00063:0033	3	const 3	untyped int
+00064:0006	make	builtin	invalid type
+00064:0006	make(map[[]int]int)	value	map[[]int]int
+00064:0011	map[[]int]int	type	map[[]int]int
+00064:0015	[]int	type	[]int
+00064:0017	int	type	int
+00064:0021	int	type	int
+00065:0006	delete	builtin	invalid type
+00065:0006	delete(m, "a")	void	()
+00065:0013	m	var	map[string]int
+00065:0016	"a"	const "a"	string
+00066:0006	delete	builtin	invalid type
+00066:0013	m	var	map[string]int
+00067:0006	delete	builtin	invalid type
+00067:0013	m	var	map[string]int
+00067:0016	1	const 1	untyped int
+00068:0006	delete	builtin	invalid type
+00068:0013	ms	var	[]int
+00068:0017	1	const 1	untyped int
+00069:0006	delete	builtin	invalid type
+00069:0013	i	var	int
+00069:0016	1	const 1	untyped int
+00070:0006	delete	builtin	invalid type
+00070:0013	m	var	map[string]int
+00070:0016	"a"	const "a"	untyped string
+00070:0021	"b"	const "b"	untyped string
+00071:0006	delete	builtin	invalid type
+00071:0013	nil	nil	untyped nil
+00071:0018	1	const 1	untyped int
+defs
+00003:0009	p	-
+00005:0006	Key	type Key	p.Key
+00005:0018	a	field a	int
+00005:0021	b	field b	int
+00006:0006	Name	type Name	p.Name
+00009:0002	i	variable i	int
+00010:0002	s	variable s	string
+00011:0002	f	variable f	float64
+00012:0002	m	variable m	map[string]int
+00013:0002	mk	variable mk	map[p.Key][]string
+00014:0002	mi	variable mi	map[any]int
+00015:0002	mf	variable mf	map[float64]string
+00016:0002	mn	variable mn	map[p.Name]bool
+00017:0002	ms	variable ms	[]int
+00018:0002	fm	variable fm	map[func()]int
+00019:0002	sm	variable sm	map[[]int]int
+00020:0002	delf	variable delf	func(map[string]int, string)
+00025:0002	_	variable _	map[string]int
+00026:0002	_	variable _	map[string]int
+00027:0002	_	variable _	map[string]int
+00028:0002	_	variable _	map[string]int
+00029:0002	_	variable _	map[string]int
+00030:0002	_	variable _	map[string]int
+00031:0002	_	variable _	map[p.Key][]string
+00032:0002	_	variable _	map[p.Key]int
+00033:0002	_	variable _	map[any]int
+00034:0002	_	variable _	map[any]int
+00035:0002	_	variable _	map[float64]string
+00036:0002	_	variable _	map[p.Name]bool
+00037:0002	_	variable _	map[[]int]int
+00038:0002	_	variable _	map[func()]int
+00039:0002	_	variable _	map[string]int
+00040:0002	_	variable _	map[int8]int
+00045:0002	_	variable _	int
+00046:0002	_	variable _	invalid type
+00047:0002	_	variable _	int
+00048:0002	_	variable _	[]string
+00049:0002	_	variable _	[]string
+00050:0002	_	variable _	int
+00051:0002	_	variable _	invalid type
+00052:0002	_	variable _	bool
+00053:0002	_	variable _	invalid type
+00054:0002	_	variable _	int
+00055:0002	_	variable _	int
+00055:0005	_	variable _	bool
+00056:0002	_	variable _	invalid type
+00056:0005	_	variable _	invalid type
+00056:0008	_	variable _	invalid type
+00061:0002	_	variable _	map[string]int
+00062:0002	_	variable _	map[string]int
+00063:0002	_	variable _	invalid type
+00064:0002	_	variable _	map[[]int]int
+00065:0002	_	variable _	invalid type
+00066:0002	_	variable _	invalid type
+00067:0002	_	variable _	invalid type
+00068:0002	_	variable _	invalid type
+00069:0002	_	variable _	invalid type
+00070:0002	_	variable _	invalid type
+00071:0002	_	variable _	invalid type
+uses
+00005:0023	int	type int	-
+00006:0011	string	type string	-
+00009:0007	int	type int	-
+00010:0007	string	type string	-
+00011:0007	float64	type float64	-
+00012:0011	string	type string	-
+00012:0018	int	type int	-
+00013:0011	Key	type Key	00005:0006
+00013:0017	string	type string	-
+00014:0011	any	type any	-
+00014:0015	int	type int	-
+00015:0011	float64	type float64	-
+00015:0019	string	type string	-
+00016:0011	Name	type Name	00006:0006
+00016:0016	bool	type bool	-
+00017:0009	int	type int	-
+00018:0018	int	type int	-
+00019:0013	int	type int	-
+00019:0017	int	type int	-
+00020:0016	string	type string	-
+00020:0023	int	type int	-
+00020:0028	string	type string	-
+00025:0010	string	type string	-
+00025:0017	int	type int	-
+00026:0010	string	type string	-
+00026:0017	int	type int	-
+00027:0010	string	type string	-
+00027:0017	int	type int	-
+00028:0010	string	type string	-
+00028:0017	int	type int	-
+00029:0010	string	type string	-
+00029:0017	int	type int	-
+00030:0010	string	type string	-
+00030:0017	int	type int	-
+00030:0021	s	variable s	00010:0002
+00030:0024	i	variable i	00009:0002
+00030:0027	s	variable s	00010:0002
+00031:0010	Key	type Key	00005:0006
+00031:0016	string	type string	-
+00031:0046	nil	nil	-
+00032:0010	Key	type Key	00005:0006
+00032:0014	int	type int	-
+00033:0010	any	type any	-
+00033:0014	int	type int	-
+00034:0010	any	type any	-
+00034:0014	int	type int	-
+00035:0010	float64	type float64	-
+00035:0018	string	type string	-
+00036:0010	Name	type Name	00006:0006
+00036:0015	bool	type bool	-
+00036:0025	true	constant true	-
+00036:0031	Name	type Name	00006:0006
+00036:0042	false	constant false	-
+00037:0012	int	type int	-
+00037:0016	int	type int	-
+00038:0017	int	type int	-
+00039:0010	string	type string	-
+00039:0017	int	type int	-
+00040:0010	int8	type int8	-
+00040:0015	int	type int	-
+00045:0016	m	variable m	00012:0002
+00046:0016	m	variable m	00012:0002
+00047:0016	m	variable m	00012:0002
+00047:0018	s	variable s	00010:0002
+00047:0023	m	variable m	00012:0002
+00048:0016	mk	variable mk	00013:0002
+00048:0019	Key	type Key	00005:0006
+00049:0016	mk	variable mk	00013:0002
+00049:0019	Key	type Key	00005:0006
+00050:0016	mi	variable mi	00014:0002
+00050:0024	mi	variable mi	00014:0002
+00050:0034	mi	variable mi	00014:0002
+00050:0037	nil	nil	-
+00051:0016	mf	variable mf	00015:0002
+00051:0024	mf	variable mf	00015:0002
+00051:0027	i	variable i	00009:0002
+00052:0016	mn	variable mn	00016:0002
+00053:0016	mn	variable mn	00016:0002
+00053:0019	i	variable i	00009:0002
+00054:0010	int	type int	-
+00054:0016	mn	variable mn	00016:0002
+00055:0016	m	variable m	00012:0002
+00056:0016	m	variable m	00012:0002
+00061:0006	make	builtin make	-
+00061:0015	string	type string	-
+00061:0022	int	type int	-
+00062:0006	make	builtin make	-
+00062:0015	string	type string	-
+00062:0022	int	type int	-
+00063:0006	make	builtin make	-
+00063:0015	string	type string	-
+00063:0022	int	type int	-
+00064:0006	make	builtin make	-
+00064:0017	int	type int	-
+00064:0021	int	type int	-
+00065:0006	delete	builtin delete	-
+00065:0013	m	variable m	00012:0002
+00066:0006	delete	builtin delete	-
+00066:0013	m	variable m	00012:0002
+00067:0006	delete	builtin delete	-
+00067:0013	m	variable m	00012:0002
+00068:0006	delete	builtin delete	-
+00068:0013	ms	variable ms	00017:0002
+00069:0006	delete	builtin delete	-
+00069:0013	i	variable i	00009:0002
+00070:0006	delete	builtin delete	-
+00070:0013	m	variable m	00012:0002
+00071:0006	delete	builtin delete	-
+00071:0013	nil	nil	-
+selections
+routes
+slicelits
+00031:0031	{…}	[1]string
+implicits
+captures
 ---
 testdata/decls/maps.vare:18:11: invalid map key type func()
 testdata/decls/maps.vare:19:11: invalid map key type []int

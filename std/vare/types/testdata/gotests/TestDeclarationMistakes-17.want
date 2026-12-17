@@ -1,0 +1,37 @@
+package p 1 names
+f	function f	func()
+recorded: 5 defs, 8 uses, 10 types, 2 scopes, 0 initializers
+types
+00004:0018	place	type	place
+00004:0031	int	type	int
+00004:0036	p	var	place
+00004:0039	n	var	int
+00004:0043	here	builtin	invalid type
+00004:0043	here()	value	(place, bool)
+00004:0051	free	builtin	invalid type
+00004:0051	free(p)	void	()
+00004:0056	p	var	place
+00004:0064	n	var	int
+defs
+00002:0009	p	-
+00004:0006	f	function f	func()
+00004:0016	p	variable p	place
+00004:0029	n	variable n	int
+00004:0060	_	-
+uses
+00004:0018	place	type place	-
+00004:0031	int	type int	-
+00004:0036	p	variable p	00004:0016
+00004:0039	n	variable n	00004:0029
+00004:0043	here	builtin here	-
+00004:0051	free	builtin free	-
+00004:0056	p	variable p	00004:0016
+00004:0064	n	variable n	00004:0029
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-17.vare:4:43: cannot use here() (untyped bool value) as int value in assignment
+exit 1

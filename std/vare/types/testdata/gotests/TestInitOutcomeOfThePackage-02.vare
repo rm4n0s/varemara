@@ -1,0 +1,6 @@
+// A program of the Go test TestInitOutcomeOfThePackage: where no route is expected (internal/types), checked with the golden file next to it.
+package p
+
+func init() grows Started { grow Started(n: 1) }
+
+var n = init.Started

@@ -1,0 +1,251 @@
+package main 18 names
+File	type File	main.File = struct{}
+Quiet	type Quiet	main.Quiet = struct{}
+Reader	type Reader	main.Reader = interface{Read(n int) int cant}
+atStart	variable atStart	int
+compare	function compare	func(e1 error, e2 error) bool
+fine	variable fine	int
+lost	variable lost	int
+main	function main	func()
+missing	function missing	func() int cant
+named	function named	func() (n int, s string) cant
+none	function none	func() cant
+notCant	function notCant	func() int
+one	function one	func() int cant
+plain	function plain	func() int
+startErr	variable startErr	error
+takes	function takes	func(a int, b int) int
+two	function two	func() (int, string) cant
+types2	function types2	func()
+recorded: 51 defs, 63 uses, 91 types, 16 scopes, 3 initializers
+types
+00007:0013	interface{Read(n int) int cant}	type	interface{Read(n int) int cant}
+00008:0006	func(n int) int cant	type	func(n int) int cant
+00008:0009	int	type	int
+00008:0014	int	type	int
+00011:0011	struct{}	type	struct{}
+00013:0012	struct{}	type	struct{}
+00016:0012	int	type	int
+00016:0046	1	const 1	int
+00017:0013	int	type	int
+00017:0018	string	type	string
+00017:0046	1	const 1	int
+00017:0049	"a"	const "a"	string
+00018:0014	int	type	int
+00018:0046	1	const 1	int
+00019:0017	int	type	int
+00019:0024	string	type	string
+00020:0017	int	type	int
+00020:0022	int	type	int
+00020:0046	a	var	int
+00020:0046	a + b	value	int
+00020:0050	b	var	int
+00023:0016	int	type	int
+00027:0016	int	type	int
+00028:0007	try one()	value	int
+00028:0011	one	value	func() int cant
+00028:0011	one()	value	int
+00029:0009	x	var	int
+00032:0015	try one()	value	int
+00032:0019	one	value	func() int cant
+00032:0019	one()	value	int
+00035:0022	one	value	func() int cant
+00035:0022	one()	value	(int, error)
+00036:0012	one	value	func() int cant
+00036:0012	one()	value	int
+00042:0021	error	type	error
+00042:0028	bool	type	bool
+00043:0006	e1	var	error
+00043:0006	e1 == nil	value	bool
+00043:0012	nil	nil	untyped nil
+00044:0006	nil	nil	untyped nil
+00044:0006	nil != e2	value	bool
+00044:0013	e2	var	error
+00045:0006	e1	var	error
+00045:0012	e2	var	error
+00046:0006	e1	var	error
+00046:0012	e2	var	error
+00047:0006	e1	var	error
+00047:0011	e2	var	error
+00048:0011	map[error]int	type	map[error]int
+00048:0015	error	type	error
+00048:0021	int	type	int
+00049:0012	struct{e error}	type	struct{e error}
+00049:0022	error	type	error
+00050:0006	Pair	type	main.Pair
+00050:0006	Pair{…}	value	main.Pair
+00050:0016	Pair	type	main.Pair
+00050:0016	Pair{…}	value	main.Pair
+00051:0011	e1	var	error
+00051:0015	e2	var	error
+00052:0009	e1	var	error
+00053:0007	e2	var	error
+00054:0007	nil	nil	untyped nil
+00056:0011	error	type	error
+00057:0002	zero	var	error
+00057:0009	nil	nil	untyped nil
+00058:0002	zero	var	error
+00058:0009	0	const 0	untyped int
+00059:0006	keys	var	map[error]int
+00060:0009	zero	var	error
+00060:0009	zero == nil	value	bool
+00060:0017	nil	nil	untyped nil
+00064:0014	nil	nil	untyped nil
+00064:0019	File	type	main.File
+00064:0019	File{…}	value	main.File
+00065:0013	nil	nil	untyped nil
+00066:0015	nil	nil	untyped nil
+00066:0020	File	type	main.File
+00066:0020	File{…}	value	main.File
+00068:0006	compare	value	func(e1 error, e2 error) bool
+00068:0006	compare(nil, nil)	value	bool
+00068:0014	nil	nil	untyped nil
+00068:0019	nil	nil	untyped nil
+00069:0021	notCant	value	func() int
+00069:0021	notCant()	value	int
+00069:0032	atStart	var	int
+00069:0041	fine	var	int
+00069:0047	startErr	var	error
+00069:0057	lost	var	int
+00069:0063	missing	value	func() int cant
+00070:0012	named	value	func() (n int, s string) cant
+00070:0012	named()	value	(n int, s string, error)
+defs
+00005:0009	main	-
+00007:0006	Reader	type Reader	main.Reader
+00008:0002	Read	function Read	func(n int) int cant
+00008:0007	n	variable n	int
+00011:0006	File	type File	main.File
+00013:0006	Quiet	type Quiet	main.Quiet
+00015:0006	none	function none	func() cant
+00016:0006	one	function one	func() int cant
+00017:0006	two	function two	func() (int, string) cant
+00018:0006	plain	function plain	func() int
+00019:0006	named	function named	func() (n int, s string) cant
+00019:0015	n	variable n	int
+00019:0022	s	variable s	string
+00020:0006	takes	function takes	func(a int, b int) int
+00020:0012	a	variable a	int
+00020:0015	b	variable b	int
+00023:0006	missing	function missing	func() int cant
+00027:0006	notCant	function notCant	func() int
+00028:0002	x	variable x	int
+00032:0005	atStart	variable atStart	int
+00035:0005	fine	variable fine	int
+00035:0011	startErr	variable startErr	error
+00036:0005	lost	variable lost	int
+00038:0006	types2	function types2	func()
+00042:0006	compare	function compare	func(e1 error, e2 error) bool
+00042:0014	e1	variable e1	error
+00042:0018	e2	variable e2	error
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00046:0002	_	-
+00047:0002	_	-
+00048:0006	keys	variable keys	map[error]int
+00049:0007	Pair	type Pair	main.Pair
+00049:0020	e	field e	error
+00050:0002	_	-
+00051:0002	_	-
+00056:0006	zero	variable zero	error
+00059:0002	_	-
+00063:0006	main	function main	func()
+00065:0002	_	-
+00068:0002	_	-
+00069:0002	_	-
+00069:0005	_	-
+00069:0008	_	-
+00069:0011	_	-
+00069:0014	_	-
+00069:0017	_	-
+00070:0002	_	-
+00070:0005	_	-
+00070:0008	_	-
+uses
+00008:0009	int	type int	-
+00008:0014	int	type int	-
+00016:0012	int	type int	-
+00017:0013	int	type int	-
+00017:0018	string	type string	-
+00018:0014	int	type int	-
+00019:0017	int	type int	-
+00019:0024	string	type string	-
+00020:0017	int	type int	-
+00020:0022	int	type int	-
+00020:0046	a	variable a	00020:0012
+00020:0050	b	variable b	00020:0015
+00023:0016	int	type int	-
+00027:0016	int	type int	-
+00028:0011	one	function one	00016:0006
+00029:0009	x	variable x	00028:0002
+00032:0019	one	function one	00016:0006
+00035:0022	one	function one	00016:0006
+00036:0012	one	function one	00016:0006
+00042:0021	error	type error	-
+00042:0028	bool	type bool	-
+00043:0006	e1	variable e1	00042:0014
+00043:0012	nil	nil	-
+00044:0006	nil	nil	-
+00044:0013	e2	variable e2	00042:0018
+00045:0006	e1	variable e1	00042:0014
+00045:0012	e2	variable e2	00042:0018
+00046:0006	e1	variable e1	00042:0014
+00046:0012	e2	variable e2	00042:0018
+00047:0006	e1	variable e1	00042:0014
+00047:0011	e2	variable e2	00042:0018
+00048:0015	error	type error	-
+00048:0021	int	type int	-
+00049:0022	error	type error	-
+00050:0006	Pair	type Pair	00049:0007
+00050:0016	Pair	type Pair	00049:0007
+00051:0011	e1	variable e1	00042:0014
+00051:0015	e2	variable e2	00042:0018
+00052:0009	e1	variable e1	00042:0014
+00053:0007	e2	variable e2	00042:0018
+00054:0007	nil	nil	-
+00056:0011	error	type error	-
+00057:0002	zero	variable zero	00056:0006
+00057:0009	nil	nil	-
+00058:0002	zero	variable zero	00056:0006
+00059:0006	keys	variable keys	00048:0006
+00060:0009	zero	variable zero	00056:0006
+00060:0017	nil	nil	-
+00064:0014	nil	nil	-
+00064:0019	File	type File	00011:0006
+00065:0013	nil	nil	-
+00066:0015	nil	nil	-
+00066:0020	File	type File	00011:0006
+00068:0006	compare	function compare	00042:0006
+00068:0014	nil	nil	-
+00068:0019	nil	nil	-
+00069:0021	notCant	function notCant	00027:0006
+00069:0032	atStart	variable atStart	00032:0005
+00069:0041	fine	variable fine	00035:0005
+00069:0047	startErr	variable startErr	00035:0011
+00069:0057	lost	variable lost	00036:0005
+00069:0063	missing	function missing	00023:0006
+00070:0012	named	function named	00019:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-7.2-cant.vare:23:26: missing return
+testdata/reduced/errors-7.2-cant.vare:28:7: try in a function without cant: the error of one has nowhere to go (SPEC §9.1)
+testdata/reduced/errors-7.2-cant.vare:32:15: try in a function without cant: the error of one has nowhere to go (SPEC §9.1)
+testdata/reduced/errors-7.2-cant.vare:36:12: the error of one is not used (use try, or assign it)
+testdata/reduced/errors-7.2-cant.vare:45:6: invalid operation: e1 == e2 (an error can only be compared to nil: compare err.Tag)
+testdata/reduced/errors-7.2-cant.vare:46:6: invalid operation: e1 != e2 (an error can only be compared to nil: compare err.Tag)
+testdata/reduced/errors-7.2-cant.vare:47:6: invalid operation: e1 < e2 (operator < not defined on error)
+testdata/reduced/errors-7.2-cant.vare:48:15: invalid map key type error
+testdata/reduced/errors-7.2-cant.vare:50:6: invalid operation: Pair{…} == Pair{…} (struct containing error cannot be compared)
+testdata/reduced/errors-7.2-cant.vare:51:6: undefined: same
+testdata/reduced/errors-7.2-cant.vare:53:7: invalid case e2 in switch on e1 (an error can only be compared to nil: compare err.Tag)
+testdata/reduced/errors-7.2-cant.vare:58:9: cannot use 0 (untyped int constant) as error value in assignment
+testdata/reduced/errors-7.2-cant.vare:64:9: undefined: uses
+testdata/reduced/errors-7.2-cant.vare:65:6: undefined: takes2
+testdata/reduced/errors-7.2-cant.vare:66:9: undefined: tries
+testdata/reduced/errors-7.2-cant.vare:67:2: undefined: types
+exit 1

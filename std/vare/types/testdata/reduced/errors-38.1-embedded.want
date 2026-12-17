@@ -1,0 +1,438 @@
+package p 28 names
+A	type A	p.A = struct{x int; a int}
+B	type B	p.B = struct{x int; b int}
+Both	type Both	p.Both = struct{p.A; p.B}
+C	type C	p.C = struct{x int}
+Clash	type Clash	p.Clash = struct{p.A}
+Deep	type Deep	p.Deep = struct{p.Both; p.C}
+I	type I	p.I = interface{M()}
+Iface	type Iface	p.Iface = struct{p.I}
+Indirect	type Indirect	p.Indirect = struct{*p.Indirect}
+Int	type Int	p.Int = struct{int}
+Meter	type Meter	p.Meter = struct{p.A; Unit string}
+NamedPtr	type NamedPtr	p.NamedPtr = struct{p.Ptr}
+Package	type Package	p.Package = struct{invalid type}
+Ptr	type Ptr	p.Ptr = *p.A
+Ptr1	type Ptr1	p.Ptr1 = struct{*p.A}
+PtrInt	type PtrInt	p.PtrInt = struct{*int}
+PtrToIface	type PtrToIface	p.PtrToIface = struct{*p.I}
+PtrToPtr	type PtrToPtr	p.PtrToPtr = struct{*p.Ptr}
+Raw	type Raw	p.Raw = struct{invalid type}
+Same	type Same	p.Same = struct{p.A}
+Self	type Self	p.Self = invalid type
+Unsafe	type Unsafe	p.Unsafe = struct{uintptr}
+Val1	type Val1	p.Val1 = struct{flag bool; p.A}
+Wins	type Wins	p.Wins = struct{p.A; p.B; x string}
+literals	function literals	func()
+loops	function loops	func(i p.Indirect)
+names	function names	func(b p.Both, d p.Deep, w p.Wins, p *p.Both, pp **p.Both)
+offsets	function offsets	func(p p.Ptr1, v p.Val1)
+recorded: 78 defs, 104 uses, 165 types, 6 scopes, 0 initializers
+types
+00008:0008	struct{x, a int}	type	struct{x int; a int}
+00008:0021	int	type	int
+00009:0008	struct{x, b int}	type	struct{x int; b int}
+00009:0021	int	type	int
+00010:0008	struct{x int}	type	struct{x int}
+00010:0018	int	type	int
+00012:0008	interface{M()}	type	interface{M()}
+00012:0020	func()	type	func()
+00014:0010	*A	type	*p.A
+00014:0011	A	type	p.A
+00016:0011	struct{A; B}	type	struct{p.A; p.B}
+00017:0002	A	type	p.A
+00018:0002	B	type	p.B
+00021:0011	struct{Both; C}	type	struct{p.Both; p.C}
+00022:0002	Both	type	p.Both
+00023:0002	C	type	p.C
+00026:0011	struct{A; B; x string}	type	struct{p.A; p.B; x string}
+00027:0002	A	type	p.A
+00028:0002	B	type	p.B
+00029:0004	string	type	string
+00032:0014	Both	type	p.Both
+00032:0022	Deep	type	p.Deep
+00032:0030	Wins	type	p.Wins
+00032:0038	*Both	type	*p.Both
+00032:0039	Both	type	p.Both
+00032:0048	**Both	type	**p.Both
+00032:0049	*Both	type	*p.Both
+00032:0050	Both	type	p.Both
+00033:0006	b	var	p.Both
+00034:0006	b	var	p.Both
+00034:0006	b.a	var	int
+00035:0006	b	var	p.Both
+00035:0006	b.b	var	int
+00036:0002	b	var	p.Both
+00036:0008	1	const 1	untyped int
+00037:0006	p	var	*p.Both
+00038:0006	d	var	p.Deep
+00038:0006	d.x	var	int
+00039:0006	d	var	p.Deep
+00039:0006	d.a	var	int
+00040:0006	len	builtin	invalid type
+00040:0006	len(w.x)	value	int
+00040:0010	w	var	p.Wins
+00040:0010	w.x	var	string
+00041:0006	w	var	p.Wins
+00041:0006	w.a	var	int
+00042:0002	w	var	p.Wins
+00042:0002	w.x	var	string
+00042:0008	1	const 1	untyped int
+00043:0006	pp	var	**p.Both
+00044:0006	b	var	p.Both
+00044:0006	b.A	var	p.A
+00044:0006	b.A.x	var	int
+00045:0006	b	var	p.Both
+00045:0006	b.B	var	p.B
+00045:0006	b.B.x	var	int
+00046:0006	b	var	p.Both
+00050:0015	struct{*Ptr}	type	struct{*p.Ptr}
+00050:0023	*Ptr	type	*p.Ptr
+00050:0024	Ptr	type	p.Ptr
+00051:0015	struct{Ptr}	type	struct{p.Ptr}
+00051:0023	Ptr	type	p.Ptr
+00052:0017	struct{*I}	type	struct{*p.I}
+00052:0025	*I	type	*p.I
+00052:0026	I	type	p.I
+00053:0012	struct{I}	type	struct{p.I}
+00053:0020	I	type	p.I
+00054:0010	struct{int}	type	struct{int}
+00054:0018	int	type	int
+00055:0013	struct{*int}	type	struct{*int}
+00055:0021	*int	type	*int
+00055:0022	int	type	int
+00056:0013	struct{uintptr}	type	struct{uintptr}
+00056:0021	uintptr	type	uintptr
+00057:0010	struct{unsafe.Pointer}	type	struct{invalid type}
+00057:0018	unsafe.Pointer	type	invalid type
+00059:0007	Generic[int]	type	invalid type
+00060:0007	GenericPtr[int]	type	invalid type
+00062:0011	struct{A; A}	type	struct{p.A}
+00063:0002	A	type	p.A
+00064:0002	A	type	p.A
+00067:0012	struct{A; A int}	type	struct{p.A}
+00068:0002	A	type	p.A
+00069:0004	int	type	int
+00072:0014	struct{Box[int]; Box[string]}	type	struct{invalid type}
+00073:0002	Box[int]	type	invalid type
+00074:0002	Box[string]	type	invalid type
+00077:0011	struct{Self}	type	struct{p.Self}
+00078:0002	Self	type	p.Self
+00081:0015	struct{*Indirect}	type	struct{*p.Indirect}
+00081:0023	*Indirect	type	*p.Indirect
+00081:0024	Indirect	type	p.Indirect
+00083:0014	Indirect	type	p.Indirect
+00084:0006	i	var	p.Indirect
+00084:0006	i.Indirect	var	*p.Indirect
+00085:0006	i	var	p.Indirect
+00085:0006	i.Indirect	var	*p.Indirect
+00085:0006	i.Indirect.Indirect	var	*p.Indirect
+00085:0006	i.Indirect.Indirect.Indirect	var	*p.Indirect
+00089:0012	struct{A; Unit string}	type	struct{p.A; Unit string}
+00090:0002	A	type	p.A
+00091:0007	string	type	string
+00095:0006	Meter	type	p.Meter
+00095:0006	Meter{…}	value	p.Meter
+00095:0015	A	type	p.A
+00095:0015	A{…}	value	p.A
+00095:0020	1	const 1	int
+00095:0030	"kWh"	const "kWh"	string
+00096:0006	Meter	type	p.Meter
+00096:0006	Meter{…}	value	p.Meter
+00096:0012	A	type	p.A
+00096:0012	A{…}	value	p.A
+00096:0017	1	const 1	int
+00096:0021	"kWh"	const "kWh"	string
+00097:0006	Meter	type	p.Meter
+00097:0006	Meter{…}	value	p.Meter
+00097:0015	1	const 1	untyped int
+00098:0006	Meter	type	p.Meter
+00098:0006	Meter{…}	value	p.Meter
+00098:0015	1	const 1	untyped int
+00099:0006	Meter	type	p.Meter
+00099:0006	Meter{…}	value	p.Meter
+00099:0015	1	const 1	untyped int
+00100:0006	Meter	type	p.Meter
+00100:0006	Meter{…}	value	p.Meter
+00100:0012	A	type	p.A
+00100:0012	A{…}	value	p.A
+00101:0006	Meter	type	p.Meter
+00101:0006	Meter{…}	value	p.Meter
+00101:0015	A	type	p.A
+00101:0015	A{…}	value	p.A
+00101:0023	A	type	p.A
+00101:0023	A{…}	value	p.A
+00102:0006	Meter	type	p.Meter
+00102:0006	Meter{…}	value	p.Meter
+00102:0021	1	const 1	untyped int
+00103:0006	Meter	type	p.Meter
+00103:0006	Meter{…}	value	p.Meter
+00103:0012	A	type	p.A
+00103:0012	A{…}	value	p.A
+00103:0017	""	const ""	string
+00103:0021	A	type	p.A
+00103:0021	A{…}	value	p.A
+00104:0006	Meter	type	p.Meter
+00104:0006	Meter{…}	value	p.Meter
+00104:0015	A	type	p.A
+00104:0015	A{…}	value	p.A
+00104:0020	"kWh"	const "kWh"	untyped string
+00109:0011	struct{*A}	type	struct{*p.A}
+00109:0019	*A	type	*p.A
+00109:0020	A	type	p.A
+00111:0011	struct{flag bool; A}	type	struct{flag bool; p.A}
+00112:0007	bool	type	bool
+00113:0002	A	type	p.A
+00116:0016	Ptr1	type	p.Ptr1
+00116:0024	Val1	type	p.Val1
+00117:0022	v	var	p.Val1
+00117:0022	v.a	var	int
+00118:0022	v	var	p.Val1
+00118:0022	v.A	var	p.A
+00119:0022	p	var	p.Ptr1
+00119:0022	p.A	var	*p.A
+00120:0022	p	var	p.Ptr1
+00120:0022	p.a	var	int
+00121:0022	v	var	p.Val1
+defs
+00006:0009	p	-
+00008:0006	A	type A	p.A
+00008:0016	x	field x	int
+00008:0019	a	field a	int
+00009:0006	B	type B	p.B
+00009:0016	x	field x	int
+00009:0019	b	field b	int
+00010:0006	C	type C	p.C
+00010:0016	x	field x	int
+00012:0006	I	type I	p.I
+00012:0019	M	function M	func()
+00014:0006	Ptr	type Ptr	p.Ptr
+00016:0006	Both	type Both	p.Both
+00021:0006	Deep	type Deep	p.Deep
+00026:0006	Wins	type Wins	p.Wins
+00029:0002	x	field x	string
+00032:0006	names	function names	func(b p.Both, d p.Deep, w p.Wins, p *p.Both, pp **p.Both)
+00032:0012	b	variable b	p.Both
+00032:0020	d	variable d	p.Deep
+00032:0028	w	variable w	p.Wins
+00032:0036	p	variable p	*p.Both
+00032:0045	pp	variable pp	**p.Both
+00033:0002	_	-
+00034:0002	_	-
+00035:0002	_	-
+00037:0002	_	-
+00038:0002	_	-
+00039:0002	_	-
+00040:0002	_	-
+00041:0002	_	-
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00046:0002	_	-
+00050:0006	PtrToPtr	type PtrToPtr	p.PtrToPtr
+00051:0006	NamedPtr	type NamedPtr	p.NamedPtr
+00052:0006	PtrToIface	type PtrToIface	p.PtrToIface
+00053:0006	Iface	type Iface	p.Iface
+00054:0006	Int	type Int	p.Int
+00055:0006	PtrInt	type PtrInt	p.PtrInt
+00056:0006	Unsafe	type Unsafe	p.Unsafe
+00057:0006	Raw	type Raw	p.Raw
+00059:0005	_	variable _	invalid type
+00060:0005	_	variable _	invalid type
+00062:0006	Same	type Same	p.Same
+00067:0006	Clash	type Clash	p.Clash
+00069:0002	A	field A	int
+00072:0006	Package	type Package	p.Package
+00077:0006	Self	type Self	p.Self
+00081:0006	Indirect	type Indirect	p.Indirect
+00083:0006	loops	function loops	func(i p.Indirect)
+00083:0012	i	variable i	p.Indirect
+00084:0002	_	-
+00085:0002	_	-
+00089:0006	Meter	type Meter	p.Meter
+00091:0002	Unit	field Unit	string
+00094:0006	literals	function literals	func()
+00095:0002	_	-
+00096:0002	_	-
+00097:0002	_	-
+00098:0002	_	-
+00099:0002	_	-
+00100:0002	_	-
+00101:0002	_	-
+00102:0002	_	-
+00103:0002	_	-
+00104:0002	_	-
+00109:0006	Ptr1	type Ptr1	p.Ptr1
+00111:0006	Val1	type Val1	p.Val1
+00112:0002	flag	field flag	bool
+00116:0006	offsets	function offsets	func(p p.Ptr1, v p.Val1)
+00116:0014	p	variable p	p.Ptr1
+00116:0022	v	variable v	p.Val1
+00117:0002	_	-
+00118:0002	_	-
+00119:0002	_	-
+00120:0002	_	-
+00121:0002	_	-
+uses
+00008:0021	int	type int	-
+00009:0021	int	type int	-
+00010:0018	int	type int	-
+00014:0011	A	type A	00008:0006
+00017:0002	A	type A	00008:0006
+00018:0002	B	type B	00009:0006
+00022:0002	Both	type Both	00016:0006
+00023:0002	C	type C	00010:0006
+00027:0002	A	type A	00008:0006
+00028:0002	B	type B	00009:0006
+00029:0004	string	type string	-
+00032:0014	Both	type Both	00016:0006
+00032:0022	Deep	type Deep	00021:0006
+00032:0030	Wins	type Wins	00026:0006
+00032:0039	Both	type Both	00016:0006
+00032:0050	Both	type Both	00016:0006
+00033:0006	b	variable b	00032:0012
+00034:0006	b	variable b	00032:0012
+00034:0008	a	field a	00008:0019
+00035:0006	b	variable b	00032:0012
+00035:0008	b	field b	00009:0019
+00036:0002	b	variable b	00032:0012
+00037:0006	p	variable p	00032:0036
+00038:0006	d	variable d	00032:0020
+00038:0008	x	field x	00010:0016
+00039:0006	d	variable d	00032:0020
+00039:0008	a	field a	00008:0019
+00040:0006	len	builtin len	-
+00040:0010	w	variable w	00032:0028
+00040:0012	x	field x	00029:0002
+00041:0006	w	variable w	00032:0028
+00041:0008	a	field a	00008:0019
+00042:0002	w	variable w	00032:0028
+00042:0004	x	field x	00029:0002
+00043:0006	pp	variable pp	00032:0045
+00044:0006	b	variable b	00032:0012
+00044:0008	A	field A	00017:0002
+00044:0010	x	field x	00008:0016
+00045:0006	b	variable b	00032:0012
+00045:0008	B	field B	00018:0002
+00045:0010	x	field x	00009:0016
+00046:0006	b	variable b	00032:0012
+00050:0024	Ptr	type Ptr	00014:0006
+00051:0023	Ptr	type Ptr	00014:0006
+00052:0026	I	type I	00012:0006
+00053:0020	I	type I	00012:0006
+00054:0018	int	type int	-
+00055:0022	int	type int	-
+00056:0021	uintptr	type uintptr	-
+00063:0002	A	type A	00008:0006
+00064:0002	A	type A	00008:0006
+00068:0002	A	type A	00008:0006
+00069:0004	int	type int	-
+00078:0002	Self	type Self	00077:0006
+00081:0024	Indirect	type Indirect	00081:0006
+00083:0014	Indirect	type Indirect	00081:0006
+00084:0006	i	variable i	00083:0012
+00084:0008	Indirect	field Indirect	00081:0024
+00085:0006	i	variable i	00083:0012
+00085:0008	Indirect	field Indirect	00081:0024
+00085:0017	Indirect	field Indirect	00081:0024
+00085:0026	Indirect	field Indirect	00081:0024
+00090:0002	A	type A	00008:0006
+00091:0007	string	type string	-
+00095:0006	Meter	type Meter	00089:0006
+00095:0012	A	field A	00090:0002
+00095:0015	A	type A	00008:0006
+00095:0017	x	field x	00008:0016
+00095:0024	Unit	field Unit	00091:0002
+00096:0006	Meter	type Meter	00089:0006
+00096:0012	A	type A	00008:0006
+00096:0014	x	field x	00008:0016
+00097:0006	Meter	type Meter	00089:0006
+00098:0006	Meter	type Meter	00089:0006
+00099:0006	Meter	type Meter	00089:0006
+00099:0012	A	field A	00090:0002
+00100:0006	Meter	type Meter	00089:0006
+00100:0012	A	type A	00008:0006
+00101:0006	Meter	type Meter	00089:0006
+00101:0012	A	field A	00090:0002
+00101:0015	A	type A	00008:0006
+00101:0020	A	field A	00090:0002
+00101:0023	A	type A	00008:0006
+00102:0006	Meter	type Meter	00089:0006
+00103:0006	Meter	type Meter	00089:0006
+00103:0012	A	type A	00008:0006
+00103:0021	A	type A	00008:0006
+00104:0006	Meter	type Meter	00089:0006
+00104:0012	A	field A	00090:0002
+00104:0015	A	type A	00008:0006
+00109:0020	A	type A	00008:0006
+00112:0007	bool	type bool	-
+00113:0002	A	type A	00008:0006
+00116:0016	Ptr1	type Ptr1	00109:0006
+00116:0024	Val1	type Val1	00111:0006
+00117:0022	v	variable v	00116:0022
+00117:0024	a	field a	00008:0019
+00118:0022	v	variable v	00116:0022
+00118:0024	A	field A	00113:0002
+00119:0022	p	variable p	00116:0014
+00119:0024	A	field A	00109:0020
+00120:0022	p	variable p	00116:0014
+00120:0024	a	field a	00008:0019
+00121:0022	v	variable v	00116:0022
+selections
+00034:0006	b.a	field	a	p.Both	1	[0 1]	false	-
+00035:0006	b.b	field	b	p.Both	1	[1 1]	false	-
+00038:0006	d.x	field	x	p.Deep	0	[1 0]	false	-
+00039:0006	d.a	field	a	p.Deep	1	[0 0 1]	false	-
+00040:0010	w.x	field	x	p.Wins	2	[2]	false	-
+00041:0006	w.a	field	a	p.Wins	1	[0 1]	false	-
+00042:0002	w.x	field	x	p.Wins	2	[2]	false	-
+00044:0006	b.A	field	A	p.Both	0	[0]	false	-
+00044:0006	b.A.x	field	x	p.A	0	[0]	false	-
+00045:0006	b.B	field	B	p.Both	1	[1]	false	-
+00045:0006	b.B.x	field	x	p.B	0	[0]	false	-
+00084:0006	i.Indirect	field	Indirect	p.Indirect	0	[0]	false	-
+00085:0006	i.Indirect	field	Indirect	p.Indirect	0	[0]	false	-
+00085:0006	i.Indirect.Indirect	field	Indirect	*p.Indirect	0	[0]	true	-
+00085:0006	i.Indirect.Indirect.Indirect	field	Indirect	*p.Indirect	0	[0]	true	-
+00117:0022	v.a	field	a	p.Val1	1	[1 1]	false	-
+00118:0022	v.A	field	A	p.Val1	1	[1]	false	-
+00119:0022	p.A	field	A	p.Ptr1	0	[0]	false	-
+00120:0022	p.a	field	a	p.Ptr1	1	[0 1]	true	-
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-38.1-embedded.vare:33:8: ambiguous selector b.x
+testdata/reduced/errors-38.1-embedded.vare:36:4: ambiguous selector b.x
+testdata/reduced/errors-38.1-embedded.vare:37:8: ambiguous selector p.x
+testdata/reduced/errors-38.1-embedded.vare:42:8: cannot use 1 (untyped int constant) as string value in assignment
+testdata/reduced/errors-38.1-embedded.vare:43:9: pp.a undefined (type **Both has no field or method a: a pointer to a pointer is not followed)
+testdata/reduced/errors-38.1-embedded.vare:46:8: b.missing undefined (type Both has no field or method missing)
+testdata/reduced/errors-38.1-embedded.vare:50:23: embedded field type cannot be a pointer
+testdata/reduced/errors-38.1-embedded.vare:51:23: embedded field type cannot be a pointer
+testdata/reduced/errors-38.1-embedded.vare:52:25: embedded field type cannot be a pointer to an interface
+testdata/reduced/errors-38.1-embedded.vare:57:18: undefined: unsafe
+testdata/reduced/errors-38.1-embedded.vare:59:7: undefined: Generic
+testdata/reduced/errors-38.1-embedded.vare:60:7: undefined: GenericPtr
+testdata/reduced/errors-38.1-embedded.vare:64:2: A redeclared (the other declaration is at testdata/reduced/errors-38.1-embedded.vare:63:2)
+testdata/reduced/errors-38.1-embedded.vare:69:2: A redeclared (the other declaration is at testdata/reduced/errors-38.1-embedded.vare:68:2)
+testdata/reduced/errors-38.1-embedded.vare:73:2: undefined: Box
+testdata/reduced/errors-38.1-embedded.vare:74:2: Box redeclared (the other declaration is at testdata/reduced/errors-38.1-embedded.vare:73:2)
+testdata/reduced/errors-38.1-embedded.vare:74:2: undefined: Box
+testdata/reduced/errors-38.1-embedded.vare:77:6: invalid recursive type: Self refers to itself
+testdata/reduced/errors-38.1-embedded.vare:97:12: cannot use promoted field A.x in struct literal of type Meter
+testdata/reduced/errors-38.1-embedded.vare:98:12: cannot use promoted field A.a in struct literal of type Meter
+testdata/reduced/errors-38.1-embedded.vare:99:15: cannot use 1 (untyped int constant) as A value in struct literal
+testdata/reduced/errors-38.1-embedded.vare:100:15: too few values in struct literal of type Meter
+testdata/reduced/errors-38.1-embedded.vare:101:20: duplicate field name A in struct literal
+testdata/reduced/errors-38.1-embedded.vare:102:12: unknown field nothing in struct literal of type Meter
+testdata/reduced/errors-38.1-embedded.vare:103:21: too many values in struct literal of type Meter
+testdata/reduced/errors-38.1-embedded.vare:104:20: mixture of field:value and value elements in struct literal
+testdata/reduced/errors-38.1-embedded.vare:117:6: undefined: unsafe
+testdata/reduced/errors-38.1-embedded.vare:118:6: undefined: unsafe
+testdata/reduced/errors-38.1-embedded.vare:119:6: undefined: unsafe
+testdata/reduced/errors-38.1-embedded.vare:120:6: undefined: unsafe
+testdata/reduced/errors-38.1-embedded.vare:121:6: undefined: unsafe
+testdata/reduced/errors-38.1-embedded.vare:121:24: v.nothing undefined (type Val1 has no field or method nothing)
+exit 1

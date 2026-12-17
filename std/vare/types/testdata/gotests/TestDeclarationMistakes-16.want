@@ -1,0 +1,29 @@
+package p 1 names
+f	function f	func() bool
+recorded: 4 defs, 5 uses, 7 types, 2 scopes, 0 initializers
+types
+00004:0010	bool	type	bool
+00004:0026	here	builtin	invalid type
+00004:0026	here()	value	(place, bool)
+00004:0034	free	builtin	invalid type
+00004:0034	free(p)	void	()
+00004:0039	p	var	place
+00004:0050	ok	var	bool
+defs
+00002:0009	p	-
+00004:0006	f	function f	func() bool
+00004:0017	p	variable p	place
+00004:0020	ok	variable ok	bool
+uses
+00004:0010	bool	type bool	-
+00004:0026	here	builtin here	-
+00004:0034	free	builtin free	-
+00004:0039	p	variable p	00004:0017
+00004:0050	ok	variable ok	00004:0020
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

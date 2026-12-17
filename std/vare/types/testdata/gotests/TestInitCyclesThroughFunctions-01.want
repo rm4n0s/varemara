@@ -1,0 +1,27 @@
+package p 2 names
+a	variable a	int
+f	function f	func() int
+recorded: 3 defs, 3 uses, 6 types, 2 scopes, 1 initializers
+types
+00004:0009	f	value	func() int
+00004:0009	f()	value	int
+00006:0010	int	type	int
+00006:0016	a	var	int
+00006:0020	1	const 1	int
+00006:0030	2	const 2	int
+defs
+00002:0009	p	-
+00004:0005	a	variable a	int
+00006:0006	f	function f	func() int
+uses
+00004:0009	f	function f	00006:0006
+00006:0010	int	type int	-
+00006:0016	a	variable a	00004:0005
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestInitCyclesThroughFunctions-01.vare:4:5: initialization cycle for a: a refers to f, f refers to a
+exit 1

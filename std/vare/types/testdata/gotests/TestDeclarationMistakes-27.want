@@ -1,0 +1,19 @@
+package p 1 names
+f	function f	func() (a int)
+recorded: 3 defs, 1 uses, 1 types, 2 scopes, 0 initializers
+types
+00004:0016	int	type	int
+defs
+00002:0009	p	-
+00004:0006	f	function f	func() (a int)
+00004:0011	a	variable a	int
+uses
+00004:0016	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-27.vare:4:13: can only use ... with the last parameter of a function
+exit 1

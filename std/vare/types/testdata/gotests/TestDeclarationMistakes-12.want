@@ -1,0 +1,17 @@
+package p 1 names
+g	function g	func() grows Done
+recorded: 3 defs, 1 uses, 0 types, 2 scopes, 0 initializers
+types
+defs
+00002:0009	p	-
+00004:0006	g	function g	func() grows Done
+00004:0016	Done	tag Done	tag
+uses
+00004:0028	Done	tag Done	00004:0016
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

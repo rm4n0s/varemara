@@ -1,0 +1,24 @@
+package p 1 names
+g	function g	func(v any) cant
+recorded: 3 defs, 3 uses, 4 types, 2 scopes, 0 initializers
+types
+00004:0010	any	type	any
+00004:0027	v	var	any
+00004:0027	v.(error)	value	error
+00004:0030	error	type	error
+defs
+00002:0009	p	-
+00004:0006	g	function g	func(v any) cant
+00004:0008	v	variable v	any
+uses
+00004:0010	any	type any	-
+00004:0027	v	variable v	00004:0008
+00004:0030	error	type error	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-08.vare:4:27: cannot pass on v.(error): the interface still holds the error (use v.(error).Clone())
+exit 1

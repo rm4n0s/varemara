@@ -1,0 +1,4 @@
+// A program of the Go test TestDeclarationMistakes: variadic result (internal/types), checked with the golden file next to it.
+package p
+
+func f() (a ...int) { return }

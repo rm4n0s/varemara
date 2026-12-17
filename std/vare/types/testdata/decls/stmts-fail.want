@@ -1,0 +1,407 @@
+package p 26 names
+Repo	type Repo	p.Repo = struct{n int}
+alsoUnused	function alsoUnused	func() cant Lost
+bare	function bare	func() cant
+bareLiteral	function bareLiteral	func()
+both	function both	func() cant Broken grows Fixed
+bothLists	function bothLists	func() cant First grows Second
+cannot	function cannot	func()
+clashParam	function clashParam	func(name string) cant name
+fails	function fails	func(r *p.Repo, n int, s string, f float64, t tag, p *int, list []int) cant Bad, Worse
+failsErrors	function failsErrors	func(e error, n int) cant Wrapped
+failsNoCant	function failsNoCant	func(e error)
+growsInCant	function growsInCant	func() cant Only
+growsNever	function growsNever	func() grows Unused
+growsOutcomes	function growsOutcomes	func() grows Seen, Done
+growsOuter	function growsOuter	func() grows Outer
+growsPlain	function growsPlain	func()
+main	function main	func()
+named	constant named	untyped string
+onlyGrows	function onlyGrows	func() cant grows Out
+outer	function outer	func() cant Outer
+passes	function passes	func() cant
+plain	function plain	func() int
+plain2	function plain2	func() int cant Gone
+retLent	function retLent	func(e error) error
+twice	function twice	func() cant A
+unused	function unused	func(n int) cant Used, Never, Either
+recorded: 73 defs, 101 uses, 142 types, 32 scopes, 0 initializers
+types
+00005:0011	struct{n int}	type	struct{n int}
+00005:0021	int	type	int
+00007:0015	"a constant with a name"	const "a constant with a name"	untyped string
+00009:0014	int	type	int
+00009:0027	1	const 1	int
+00012:0006	try plain2()	value	int
+00012:0010	plain2	value	func() int cant Gone
+00012:0010	plain2()	value	int
+00015:0015	int	type	int
+00016:0012	"gone"	const "gone"	string
+00020:0009	"a"	const "a"	string
+00023:0022	string	type	string
+00024:0012	"n"	const "n"	string
+00027:0015	int	type	int
+00028:0005	n	var	int
+00028:0005	n > 0	value	bool
+00028:0009	0	const 0	int
+00029:0013	"u"	const "u"	string
+00031:0014	"e"	const "e"	string
+00036:0014	*Repo	type	*p.Repo
+00036:0015	Repo	type	p.Repo
+00036:0023	int	type	int
+00036:0030	string	type	string
+00036:0040	float64	type	float64
+00036:0051	tag	type	tag
+00036:0058	*int	type	*int
+00036:0059	int	type	int
+00036:0069	[]int	type	[]int
+00036:0071	int	type	int
+00037:0011	"a constant message"	const "a constant message"	string
+00037:0036	n	var	int
+00037:0042	s	var	string
+00037:0048	f	var	float64
+00037:0054	t	var	tag
+00037:0061	n	var	int
+00037:0061	n > 0	value	bool
+00037:0065	0	const 0	int
+00037:0073	Worse	value	tag
+00037:0083	'x'	const 120	rune
+00037:0091	uint8	type	uint8
+00037:0091	uint8(n)	value	uint8
+00037:0097	n	var	int
+00037:0107	0.5	const 0.5	float64
+00038:0014	"not mine"	const "not mine"	string
+00039:0015	"unknown"	const "unknown"	string
+00041:0011	s	var	string
+00042:0011	"number "	const "number "	string
+00042:0023	s	var	string
+00043:0011	5	const 5	untyped int
+00044:0011	named	const "a constant with a name"	string
+00045:0011	"two "	const "two "	untyped string
+00045:0011	"two " + "parts"	const "two parts"	string
+00045:0020	"parts"	const "parts"	untyped string
+00046:0011	named	const "a constant with a name"	string
+00046:0018	n	var	int
+00047:0011	"twice"	const "twice"	string
+00047:0023	1	const 1	int
+00047:0029	s	var	string
+00047:0035	2	const 2	int
+00048:0011	"a pointer"	const "a pointer"	string
+00048:0027	p	var	*int
+00049:0011	"a slice"	const "a slice"	string
+00049:0028	list	var	[]int
+00050:0011	"a struct"	const "a struct"	string
+00050:0026	*r	var	p.Repo
+00050:0027	r	var	*p.Repo
+00051:0011	"nil"	const "nil"	string
+00051:0021	nil	nil	untyped nil
+00052:0011	"an error"	const "an error"	string
+00052:0026	passes	value	func() cant
+00053:0011	"undefined"	const "undefined"	string
+00055:0011	"untyped"	const "untyped"	string
+00055:0025	1	const 1	untyped int
+00055:0025	1 << 3	const 8	int
+00055:0030	3	const 3	untyped int
+00055:0038	1.5	const 1.5	float64
+00055:0048	"x"	const "x"	string
+00056:0013	"w"	const "w"	string
+00060:0011	"no cant"	const "no cant"	string
+00064:0011	"no tags"	const "no tags"	string
+00068:0011	(func() cant Inner literal)	value	func() cant Inner
+00068:0011	func() cant Inner	type	func() cant Inner
+00069:0014	"not mine"	const "not mine"	string
+00070:0014	"mine"	const "mine"	string
+00072:0011	(func() literal)	value	func()
+00072:0011	func()	type	func()
+00073:0014	"no cant"	const "no cant"	string
+00075:0006	inner	var	func() cant Inner
+00075:0006	inner()	value	error
+00076:0002	quiet	var	func()
+00076:0002	quiet()	void	()
+00077:0006	Outer	value	tag
+00077:0006	Outer == Outer	value	bool
+00077:0015	Outer	value	tag
+00078:0013	"mine"	const "mine"	string
+00081:0020	error	type	error
+00081:0029	int	type	int
+00082:0007	e	var	error
+00083:0007	nil	nil	untyped nil
+00084:0007	n	var	int
+00085:0007	plain2	value	func() int cant Gone
+00085:0007	plain2()	value	(int, error)
+00086:0007	plain	value	func() int
+00086:0007	plain()	value	int
+00087:0007	plain2	value	func() int cant Gone
+00088:0015	e	var	error
+00089:0015	"a"	const "a"	untyped string
+00089:0015	"a" + "b"	const "ab"	string
+00089:0021	"b"	const "b"	untyped string
+00090:0015	"m"	const "m"	string
+00090:0023	n	var	int
+00090:0029	e	var	error
+00093:0020	error	type	error
+00094:0007	e	var	error
+00098:0015	1	const 1	int
+00098:0021	2	const 2	int
+00099:0017	nil	nil	untyped nil
+00101:0015	1	const 1	int
+00101:0022	true	const true	bool
+00101:0031	1.5	const 1.5	float64
+00101:0039	"text"	const "text"	string
+00112:0011	(func() literal)	value	func()
+00112:0011	func()	type	func()
+00115:0002	inner	var	func()
+00115:0002	inner()	void	()
+00116:0009	(func() grows Inner literal)	value	func() grows Inner
+00116:0009	func() grows Inner	type	func() grows Inner
+00119:0002	own	var	func() grows Inner
+00119:0002	own()	void	()
+00125:0013	"no"	const "no"	string
+00126:0014	"yes"	const "yes"	string
+00133:0007	(func() cant literal)	value	func() cant
+00133:0007	func() cant	type	func() cant
+00134:0012	"a literal without tags"	const "a literal without tags"	string
+00136:0006	f	var	func() cant
+00141:0012	"only"	const "only"	string
+00145:0013	"third"	const "third"	string
+00147:0013	"first"	const "first"	string
+00152:0012	"nothing"	const "nothing"	string
+00156:0016	error	type	error
+00156:0023	error	type	error
+00157:0009	e	var	error
+defs
+00003:0009	p	-
+00005:0006	Repo	type Repo	p.Repo
+00005:0019	n	field n	int
+00007:0007	named	constant named	untyped string
+00009:0006	plain	function plain	func() int
+00011:0006	passes	function passes	func() cant
+00012:0002	_	-
+00015:0006	plain2	function plain2	func() int cant Gone
+00015:0024	Gone	tag Gone	tag
+00019:0006	twice	function twice	func() cant A
+00019:0019	A	tag A	tag
+00023:0006	clashParam	function clashParam	func(name string) cant name
+00023:0017	name	variable name	string
+00023:0035	name	tag name	tag
+00027:0006	unused	function unused	func(n int) cant Used, Never, Either
+00027:0013	n	variable n	int
+00027:0025	Used	tag Used	tag
+00027:0031	Never	tag Never	tag
+00027:0038	Either	tag Either	tag
+00034:0006	alsoUnused	function alsoUnused	func() cant Lost
+00034:0024	Lost	tag Lost	tag
+00036:0006	fails	function fails	func(r *p.Repo, n int, s string, f float64, t tag, p *int, list []int) cant Bad, Worse
+00036:0012	r	variable r	*p.Repo
+00036:0021	n	variable n	int
+00036:0028	s	variable s	string
+00036:0038	f	variable f	float64
+00036:0049	t	variable t	tag
+00036:0056	p	variable p	*int
+00036:0064	list	variable list	[]int
+00036:0081	Bad	tag Bad	tag
+00036:0086	Worse	tag Worse	tag
+00059:0006	cannot	function cannot	func()
+00063:0006	bare	function bare	func() cant
+00067:0006	outer	function outer	func() cant Outer
+00067:0019	Outer	tag Outer	tag
+00068:0002	inner	variable inner	func() cant Inner
+00068:0023	Inner	tag Inner	tag
+00072:0002	quiet	variable quiet	func()
+00075:0002	_	-
+00077:0002	_	-
+00081:0006	failsErrors	function failsErrors	func(e error, n int) cant Wrapped
+00081:0018	e	variable e	error
+00081:0027	n	variable n	int
+00081:0039	Wrapped	tag Wrapped	tag
+00093:0006	failsNoCant	function failsNoCant	func(e error)
+00093:0018	e	variable e	error
+00097:0006	growsOutcomes	function growsOutcomes	func() grows Seen, Done
+00097:0028	Seen	tag Seen	tag
+00097:0034	Done	tag Done	tag
+00106:0006	growsPlain	function growsPlain	func()
+00110:0006	growsOuter	function growsOuter	func() grows Outer
+00110:0025	Outer	tag Outer	tag
+00112:0002	inner	variable inner	func()
+00116:0002	own	variable own	func() grows Inner
+00116:0022	Inner	tag Inner	tag
+00122:0006	both	function both	func() cant Broken grows Fixed
+00122:0018	Broken	tag Broken	tag
+00122:0031	Fixed	tag Fixed	tag
+00129:0006	growsNever	function growsNever	func() grows Unused
+00129:0025	Unused	tag Unused	tag
+00132:0006	bareLiteral	function bareLiteral	func()
+00133:0002	f	variable f	func() cant
+00136:0002	_	-
+00139:0006	growsInCant	function growsInCant	func() cant Only
+00139:0025	Only	tag Only	tag
+00144:0006	bothLists	function bothLists	func() cant First grows Second
+00144:0023	First	tag First	tag
+00144:0035	Second	tag Second	tag
+00151:0006	onlyGrows	function onlyGrows	func() cant grows Out
+00151:0029	Out	tag Out	tag
+00156:0006	retLent	function retLent	func(e error) error
+00156:0014	e	variable e	error
+00160:0006	main	function main	func()
+uses
+00005:0021	int	type int	-
+00009:0014	int	type int	-
+00012:0010	plain2	function plain2	00015:0006
+00015:0015	int	type int	-
+00016:0007	Gone	tag Gone	00015:0024
+00020:0007	A	tag A	00019:0019
+00023:0022	string	type string	-
+00024:0007	name	tag name	00023:0035
+00027:0015	int	type int	-
+00028:0005	n	variable n	00027:0013
+00029:0008	Used	tag Used	00027:0025
+00031:0007	Either	tag Either	00027:0038
+00036:0015	Repo	type Repo	00005:0006
+00036:0023	int	type int	-
+00036:0030	string	type string	-
+00036:0040	float64	type float64	-
+00036:0051	tag	type tag	-
+00036:0059	int	type int	-
+00036:0071	int	type int	-
+00037:0007	Bad	tag Bad	00036:0081
+00037:0036	n	variable n	00036:0021
+00037:0042	s	variable s	00036:0028
+00037:0048	f	variable f	00036:0038
+00037:0054	t	variable t	00036:0049
+00037:0061	n	variable n	00036:0021
+00037:0073	Worse	tag Worse	00036:0086
+00037:0091	uint8	type uint8	-
+00037:0097	n	variable n	00036:0021
+00040:0007	Bad	tag Bad	00036:0081
+00041:0007	Bad	tag Bad	00036:0081
+00041:0011	s	variable s	00036:0028
+00042:0007	Bad	tag Bad	00036:0081
+00042:0023	s	variable s	00036:0028
+00043:0007	Bad	tag Bad	00036:0081
+00044:0007	Bad	tag Bad	00036:0081
+00044:0011	named	constant named	00007:0007
+00045:0007	Bad	tag Bad	00036:0081
+00046:0007	Bad	tag Bad	00036:0081
+00046:0011	named	constant named	00007:0007
+00046:0018	n	variable n	00036:0021
+00047:0007	Bad	tag Bad	00036:0081
+00047:0029	s	variable s	00036:0028
+00048:0007	Bad	tag Bad	00036:0081
+00048:0027	p	variable p	00036:0056
+00049:0007	Bad	tag Bad	00036:0081
+00049:0028	list	variable list	00036:0064
+00050:0007	Bad	tag Bad	00036:0081
+00050:0027	r	variable r	00036:0012
+00051:0007	Bad	tag Bad	00036:0081
+00051:0021	nil	nil	-
+00052:0007	Bad	tag Bad	00036:0081
+00052:0026	passes	function passes	00011:0006
+00053:0007	Bad	tag Bad	00036:0081
+00054:0007	Bad	tag Bad	00036:0081
+00055:0007	Bad	tag Bad	00036:0081
+00056:0007	Worse	tag Worse	00036:0086
+00070:0008	Inner	tag Inner	00068:0023
+00075:0006	inner	variable inner	00068:0002
+00076:0002	quiet	variable quiet	00072:0002
+00077:0006	Outer	tag Outer	00067:0019
+00077:0015	Outer	tag Outer	00067:0019
+00078:0007	Outer	tag Outer	00067:0019
+00081:0020	error	type error	-
+00081:0029	int	type int	-
+00082:0007	e	variable e	00081:0018
+00083:0007	nil	nil	-
+00084:0007	n	variable n	00081:0027
+00085:0007	plain2	function plain2	00015:0006
+00086:0007	plain	function plain	00009:0006
+00087:0007	plain2	function plain2	00015:0006
+00088:0007	Wrapped	tag Wrapped	00081:0039
+00088:0015	e	variable e	00081:0018
+00089:0007	Wrapped	tag Wrapped	00081:0039
+00090:0007	Wrapped	tag Wrapped	00081:0039
+00090:0023	n	variable n	00081:0027
+00090:0029	e	variable e	00081:0018
+00093:0020	error	type error	-
+00094:0007	e	variable e	00093:0018
+00098:0007	Seen	tag Seen	00097:0028
+00099:0007	Seen	tag Seen	00097:0028
+00099:0017	nil	nil	-
+00100:0007	Seen	tag Seen	00097:0028
+00101:0007	Seen	tag Seen	00097:0028
+00101:0022	true	constant true	-
+00103:0007	Done	tag Done	00097:0034
+00111:0007	Outer	tag Outer	00110:0025
+00115:0002	inner	variable inner	00112:0002
+00117:0008	Inner	tag Inner	00116:0022
+00119:0002	own	variable own	00116:0002
+00123:0007	Broken	tag Broken	00122:0018
+00124:0007	Fixed	tag Fixed	00122:0031
+00125:0007	Fixed	tag Fixed	00122:0031
+00126:0007	Broken	tag Broken	00122:0018
+00136:0006	f	variable f	00133:0002
+00141:0007	Only	tag Only	00139:0025
+00147:0007	First	tag First	00144:0023
+00148:0007	Second	tag Second	00144:0035
+00153:0007	Out	tag Out	00151:0029
+00156:0016	error	type error	-
+00156:0023	error	type error	-
+00157:0009	e	variable e	00156:0014
+selections
+routes
+slicelits
+implicits
+captures
+00068:0011	
+00072:0011	
+00112:0011	
+00116:0009	
+00133:0007	
+---
+testdata/decls/stmts-fail.vare:19:22: A is listed twice after cant
+testdata/decls/stmts-fail.vare:23:35: the tag name has the name of a parameter (declared at testdata/decls/stmts-fail.vare:23:17)
+testdata/decls/stmts-fail.vare:27:31: tag Never is declared and never used
+testdata/decls/stmts-fail.vare:34:24: tag Lost is declared and never used
+testdata/decls/stmts-fail.vare:38:7: fail: Exists is not in the cant list of fails
+testdata/decls/stmts-fail.vare:39:7: fail: Missing is not in the cant list of fails
+testdata/decls/stmts-fail.vare:40:10: fail needs a message: Bad("what could not be done")
+testdata/decls/stmts-fail.vare:41:11: the message of fail is a constant string: what changes goes into the metadata, as key: value (SPEC §9.2)
+testdata/decls/stmts-fail.vare:42:21: cannot add strings at run time (use strings.Concat)
+testdata/decls/stmts-fail.vare:43:11: the message of fail is a constant string: what changes goes into the metadata, as key: value (SPEC §9.2)
+testdata/decls/stmts-fail.vare:46:18: after the message of fail come pairs, key: value
+testdata/decls/stmts-fail.vare:47:32: the key n is given twice
+testdata/decls/stmts-fail.vare:48:27: the value of p is a *int: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/decls/stmts-fail.vare:49:28: the value of list is a []int: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/decls/stmts-fail.vare:50:26: the value of r is a Repo: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/decls/stmts-fail.vare:51:21: the value of v is nil: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/decls/stmts-fail.vare:52:26: the value of e is a func() cant: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/decls/stmts-fail.vare:53:27: undefined: nothing
+testdata/decls/stmts-fail.vare:54:11: undefined: undefinedConst
+testdata/decls/stmts-fail.vare:60:2: fail in a function without cant: the function cannot fail (SPEC §9.1)
+testdata/decls/stmts-fail.vare:64:7: fail: Bad is not in the cant list of bare, which has no tags: a bare cant passes on what its calls can't do
+testdata/decls/stmts-fail.vare:69:8: fail: Outer is not in the cant list of this function literal
+testdata/decls/stmts-fail.vare:73:3: fail in a function without cant: the function cannot fail (SPEC §9.1)
+testdata/decls/stmts-fail.vare:82:7: cannot pass on e: a parameter is lent: the caller still holds the error (use e.Clone())
+testdata/decls/stmts-fail.vare:83:7: fail of nil does nothing: fail passes on an error, or makes one with a tag, fail Tag("message")
+testdata/decls/stmts-fail.vare:84:7: cannot fail with n (variable of type int): fail passes on an error, or makes one with a tag, fail Tag("message")
+testdata/decls/stmts-fail.vare:85:7: fail passes on one error: plain2() has results (use try)
+testdata/decls/stmts-fail.vare:86:7: cannot fail with plain() (value of type int): fail passes on an error, or makes one with a tag, fail Tag("message")
+testdata/decls/stmts-fail.vare:87:7: cannot fail with plain2 (value of type func() int cant Gone): fail passes on an error, or makes one with a tag, fail Tag("message")
+testdata/decls/stmts-fail.vare:88:15: the message of fail is a constant string: what changes goes into the metadata, as key: value (SPEC §9.2)
+testdata/decls/stmts-fail.vare:90:29: the value of e is a error: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/decls/stmts-fail.vare:94:2: fail in a function without cant: the function cannot fail (SPEC §9.1)
+testdata/decls/stmts-fail.vare:94:7: cannot pass on e: a parameter is lent: the caller still holds the error (use e.Clone())
+testdata/decls/stmts-fail.vare:98:18: the key a is given twice
+testdata/decls/stmts-fail.vare:99:17: the value of orc is nil: a value of the metadata is a bool, an integer, a float, a string or a tag
+testdata/decls/stmts-fail.vare:100:17: undefined: missing
+testdata/decls/stmts-fail.vare:102:7: grow: Nothing is not in the grows list of growsOutcomes
+testdata/decls/stmts-fail.vare:107:7: grow: Done is not in a grows list: the function that grows an outcome declares it, func f() grows Done (SPEC §10.1)
+testdata/decls/stmts-fail.vare:113:8: grow: Outer is not in a grows list: the function that grows an outcome declares it, func f() grows Outer (SPEC §10.1)
+testdata/decls/stmts-fail.vare:123:7: grow: Broken is in the cant list of both: grow adds an outcome, a tag of the grows list
+testdata/decls/stmts-fail.vare:125:7: fail: Fixed is an outcome, in the grows list of both: fail makes an error, with a tag of the cant list
+testdata/decls/stmts-fail.vare:129:25: tag Unused is declared and never used
+testdata/decls/stmts-fail.vare:134:8: fail: Bad is not in the cant list of this function literal, which has no tags: a bare cant passes on what its calls can't do
+testdata/decls/stmts-fail.vare:140:7: grow: Other is not in a grows list: the function that grows an outcome declares it, func f() grows Other (SPEC §10.1)
+testdata/decls/stmts-fail.vare:145:7: fail: Third is not in the cant list of bothLists
+testdata/decls/stmts-fail.vare:146:7: grow: Fourth is not in the grows list of bothLists
+testdata/decls/stmts-fail.vare:152:7: fail: Nope is not in the cant list of onlyGrows, which has no tags: a bare cant passes on what its calls can't do
+testdata/decls/stmts-fail.vare:157:9: cannot return e: a parameter is lent: the caller still holds the error (use e.Clone())
+exit 1

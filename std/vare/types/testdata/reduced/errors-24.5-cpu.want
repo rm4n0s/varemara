@@ -1,0 +1,79 @@
+package main 8 names
+T	type T	main.T = struct{}
+counter	variable counter	int
+first	variable first	invalid type
+grouped	variable grouped	int
+limit	constant limit	untyped int
+locals	function locals	func()
+main	function main	func()
+wide	type wide	main.wide = struct{}
+recorded: 18 defs, 6 uses, 17 types, 5 scopes, 2 initializers
+types
+00007:0008	struct{}	type	struct{}
+00010:0011	struct{}	type	struct{}
+00013:0013	int	type	int
+00017:0012	1	const 1	int
+00021:0015	4	const 4	untyped int
+00025:0012	struct{a, b int}	type	struct{a int; b int}
+00025:0025	int	type	int
+00027:0008	int	type	int
+00029:0012	1	const 1	untyped int
+00030:0012	pair	type	main.pair
+00030:0012	pair{…}	value	main.pair
+00030:0020	n	var	int
+00030:0023	k	const 1	int
+00033:0025	simd.U8x16	type	invalid type
+00033:0039	simd.U8x16	type	invalid type
+00037:0008	simd.F32x8	type	invalid type
+00039:0010	"avx2"	const "avx2"	untyped string
+defs
+00005:0009	main	-
+00007:0006	T	type T	main.T
+00010:0006	wide	type wide	main.wide
+00013:0005	counter	variable counter	int
+00017:0002	grouped	variable grouped	int
+00021:0007	limit	constant limit	untyped int
+00023:0006	locals	function locals	func()
+00025:0007	pair	type pair	main.pair
+00025:0020	a	field a	int
+00025:0023	b	field b	int
+00027:0006	n	variable n	int
+00029:0008	k	constant k	untyped int
+00030:0002	_	-
+00030:0005	_	-
+00030:0008	_	-
+00033:0005	first	variable first	invalid type
+00035:0006	main	function main	func()
+00040:0002	_	-
+uses
+00013:0013	int	type int	-
+00025:0025	int	type int	-
+00027:0008	int	type int	-
+00030:0012	pair	type pair	00025:0007
+00030:0020	n	variable n	00027:0006
+00030:0023	k	constant k	00029:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-24.5-cpu.vare:10:6: //vare:cpu is for a function or a method
+testdata/reduced/errors-24.5-cpu.vare:13:5: //vare:cpu is for a function or a method
+testdata/reduced/errors-24.5-cpu.vare:17:2: //vare:cpu is for a function or a method
+testdata/reduced/errors-24.5-cpu.vare:21:7: //vare:cpu is for a function or a method
+testdata/reduced/errors-24.5-cpu.vare:25:7: //vare:cpu is for a function or a method
+testdata/reduced/errors-24.5-cpu.vare:27:6: //vare:cpu is for a function or a method
+testdata/reduced/errors-24.5-cpu.vare:29:8: //vare:cpu is for a function or a method
+testdata/reduced/errors-24.5-cpu.vare:33:13: undefined: simd
+testdata/reduced/errors-24.5-cpu.vare:33:25: undefined: simd
+testdata/reduced/errors-24.5-cpu.vare:33:39: undefined: simd
+testdata/reduced/errors-24.5-cpu.vare:36:5: undefined: cpu
+testdata/reduced/errors-24.5-cpu.vare:36:13: undefined: cpu
+testdata/reduced/errors-24.5-cpu.vare:36:24: undefined: cpu
+testdata/reduced/errors-24.5-cpu.vare:37:3: undefined: good
+testdata/reduced/errors-24.5-cpu.vare:37:8: undefined: simd
+testdata/reduced/errors-24.5-cpu.vare:39:2: undefined: cpu
+testdata/reduced/errors-24.5-cpu.vare:40:6: undefined: cpu
+testdata/reduced/errors-24.5-cpu.vare:41:2: undefined: all
+exit 1

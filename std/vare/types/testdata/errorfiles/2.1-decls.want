@@ -1,0 +1,177 @@
+package decls 32 names
+List	type List	decls.List = struct{next *decls.List; all []decls.List}
+R	type R	decls.R = invalid type
+R1	type R1	decls.R1 = invalid type
+R2	type R2	decls.R2 = invalid type
+RA	type RA	decls.RA = invalid type
+T	type T	decls.T = int
+a	variable a	int
+b	variable b	invalid type
+c	variable c	invalid type
+c1	constant c1	invalid type
+c2	constant c2	invalid type
+c3	constant c3	invalid type
+d	variable d	int
+e	variable e	int
+f	variable f	int
+g	constant g	untyped int
+h	constant h	invalid type
+i	constant i	untyped int
+j	constant j	untyped int
+k	constant k	untyped int
+l	constant l	untyped int
+m	constant m	untyped int
+n	constant n	invalid type
+o	variable o	invalid type
+one	function one	func() int
+p	variable p	invalid type
+two	function two	func() (int, int)
+usesViaFunc	function usesViaFunc	func() int
+viaFunc	variable viaFunc	int
+x1	variable x1	invalid type
+x2	variable x2	invalid type
+x3	variable x3	invalid type
+recorded: 40 defs, 31 uses, 44 types, 5 scopes, 9 initializers
+types
+00005:0007	int	type	int
+00006:0007	string	type	string
+00009:0008	int	type	int
+00011:0011	1	const 1	untyped int
+00016:0012	1	const 1	untyped int
+00017:0009	1	const 1	int
+00018:0012	two	value	func() (int, int)
+00018:0012	two()	value	(int, int)
+00020:0014	1	const 1	untyped int
+00023:0009	1	const 1	untyped int
+00023:0012	2	const 2	untyped int
+00028:0013	int	type	int
+00028:0018	int	type	int
+00028:0032	1	const 1	int
+00028:0035	2	const 2	int
+00030:0012	one	value	func() int
+00030:0012	one()	value	int
+00032:0012	int	type	int
+00032:0025	1	const 1	int
+00045:0015	usesViaFunc	value	func() int
+00045:0015	usesViaFunc()	value	int
+00047:0020	int	type	int
+00047:0033	viaFunc	var	int
+00049:0008	struct{r R}	type	struct{r decls.R}
+00050:0004	R	type	decls.R
+00053:0009	struct{r R2}	type	struct{r decls.R2}
+00054:0004	R2	type	decls.R2
+00057:0009	struct{r [2]R1}	type	struct{r [2]decls.R1}
+00058:0004	[2]R1	type	[2]decls.R1
+00058:0005	2	const 2	untyped int
+00058:0007	R1	type	decls.R1
+00061:0009	[2]RA	type	[2]decls.RA
+00061:0010	2	const 2	untyped int
+00061:0012	RA	type	decls.RA
+00064:0011	struct{next *List; all []List}	type	struct{next *decls.List; all []decls.List}
+00065:0007	*List	type	*decls.List
+00065:0008	List	type	decls.List
+00066:0007	[]List	type	[]decls.List
+00066:0009	List	type	decls.List
+00069:0009	e	var	int
+00069:0009	e + f	value	int
+00069:0013	f	var	int
+00069:0035	viaFunc	var	int
+00070:0007	List	type	decls.List
+defs
+00002:0009	decls	-
+00005:0005	a	variable a	int
+00009:0006	T	type T	decls.T
+00016:0005	b	variable b	invalid type
+00016:0008	c	variable c	invalid type
+00017:0005	d	variable d	int
+00018:0005	e	variable e	int
+00018:0008	f	variable f	int
+00020:0007	g	constant g	untyped int
+00020:0010	h	constant h	invalid type
+00023:0002	i	constant i	untyped int
+00023:0005	j	constant j	untyped int
+00024:0002	k	constant k	untyped int
+00025:0002	l	constant l	untyped int
+00025:0005	m	constant m	untyped int
+00025:0008	n	constant n	invalid type
+00028:0006	two	function two	func() (int, int)
+00030:0005	o	variable o	invalid type
+00030:0008	p	variable p	invalid type
+00032:0006	one	function one	func() int
+00035:0005	x1	variable x1	invalid type
+00037:0005	x2	variable x2	invalid type
+00038:0005	x3	variable x3	invalid type
+00040:0007	c1	constant c1	invalid type
+00042:0007	c2	constant c2	invalid type
+00043:0007	c3	constant c3	invalid type
+00045:0005	viaFunc	variable viaFunc	int
+00047:0006	usesViaFunc	function usesViaFunc	func() int
+00049:0006	R	type R	decls.R
+00050:0002	r	field r	decls.R
+00053:0006	R1	type R1	decls.R1
+00054:0002	r	field r	decls.R2
+00057:0006	R2	type R2	decls.R2
+00058:0002	r	field r	[2]decls.R1
+00061:0006	RA	type RA	decls.RA
+00064:0006	List	type List	decls.List
+00065:0002	next	field next	*decls.List
+00066:0002	all	field all	[]decls.List
+00069:0005	_	variable _	invalid type
+00070:0005	_	variable _	decls.List
+uses
+00005:0007	int	type int	-
+00006:0007	string	type string	-
+00009:0008	int	type int	-
+00018:0012	two	function two	00028:0006
+00028:0013	int	type int	-
+00028:0018	int	type int	-
+00030:0012	one	function one	00032:0006
+00032:0012	int	type int	-
+00035:0010	x1	variable x1	00035:0005
+00037:0010	x3	variable x3	00038:0005
+00038:0010	x2	variable x2	00037:0005
+00040:0012	c1	constant c1	00040:0007
+00042:0012	c3	constant c3	00043:0007
+00043:0012	c2	constant c2	00042:0007
+00045:0015	usesViaFunc	function usesViaFunc	00047:0006
+00047:0020	int	type int	-
+00047:0033	viaFunc	variable viaFunc	00045:0005
+00050:0004	R	type R	00049:0006
+00054:0004	R2	type R2	00057:0006
+00058:0007	R1	type R1	00053:0006
+00061:0012	RA	type RA	00061:0006
+00065:0008	List	type List	00064:0006
+00066:0009	List	type List	00064:0006
+00069:0009	e	variable e	00018:0005
+00069:0013	f	variable f	00018:0008
+00069:0017	o	variable o	00030:0005
+00069:0021	p	variable p	00030:0008
+00069:0025	x2	variable x2	00037:0005
+00069:0030	x3	variable x3	00038:0005
+00069:0035	viaFunc	variable viaFunc	00045:0005
+00070:0007	List	type List	00064:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.1-decls.vare:6:5: a redeclared in this block (the other declaration is at ../../../testdata/errors/2.1-decls.vare:5:5)
+../../../testdata/errors/2.1-decls.vare:7:6: a redeclared in this block (the other declaration is at ../../../testdata/errors/2.1-decls.vare:5:5)
+../../../testdata/errors/2.1-decls.vare:11:7: T redeclared in this block (the other declaration is at ../../../testdata/errors/2.1-decls.vare:9:6)
+../../../testdata/errors/2.1-decls.vare:13:5: cannot declare init - must be func
+../../../testdata/errors/2.1-decls.vare:16:12: assignment mismatch: 2 variables but 1 value
+../../../testdata/errors/2.1-decls.vare:17:12: extra init expr 2
+../../../testdata/errors/2.1-decls.vare:20:10: missing init expr for h
+../../../testdata/errors/2.1-decls.vare:24:2: extra init expr at ../../../testdata/errors/2.1-decls.vare:23:12
+../../../testdata/errors/2.1-decls.vare:25:8: missing init expr for n
+../../../testdata/errors/2.1-decls.vare:30:12: assignment mismatch: 2 variables but one returns 1 value
+../../../testdata/errors/2.1-decls.vare:35:5: initialization cycle: x1 refers to itself
+../../../testdata/errors/2.1-decls.vare:37:5: initialization cycle for x2: x2 refers to x3, x3 refers to x2
+../../../testdata/errors/2.1-decls.vare:40:7: initialization cycle: c1 refers to itself
+../../../testdata/errors/2.1-decls.vare:42:7: initialization cycle for c2: c2 refers to c3, c3 refers to c2
+../../../testdata/errors/2.1-decls.vare:45:5: initialization cycle for viaFunc: viaFunc refers to usesViaFunc, usesViaFunc refers to viaFunc
+../../../testdata/errors/2.1-decls.vare:49:6: invalid recursive type: R refers to itself
+../../../testdata/errors/2.1-decls.vare:53:6: invalid recursive type R1: R1 refers to R2, R2 refers to R1
+../../../testdata/errors/2.1-decls.vare:61:6: invalid recursive type: RA refers to itself
+exit 1

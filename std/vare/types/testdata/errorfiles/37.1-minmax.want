@@ -1,0 +1,224 @@
+package main 4 names
+f	function f	func(p main.point, s []int, b bool, m main.meters, n int, x float64, t string, a any)
+main	function main	func()
+meters	type meters	main.meters = int
+point	type point	main.point = struct{x int; y int}
+recorded: 35 defs, 63 uses, 87 types, 3 scopes, 0 initializers
+types
+00004:0012	struct{x, y int}	type	struct{x int; y int}
+00004:0025	int	type	int
+00006:0013	int	type	int
+00008:0010	point	type	main.point
+00008:0019	[]int	type	[]int
+00008:0021	int	type	int
+00008:0028	bool	type	bool
+00008:0036	meters	type	main.meters
+00008:0046	int	type	int
+00008:0053	float64	type	float64
+00008:0064	string	type	string
+00008:0074	any	type	any
+00009:0006	min	builtin	invalid type
+00010:0006	max	builtin	invalid type
+00011:0006	min	builtin	invalid type
+00011:0010	p	var	main.point
+00012:0006	max	builtin	invalid type
+00012:0010	n	var	int
+00012:0013	p	var	main.point
+00013:0006	min	builtin	invalid type
+00013:0010	s	var	[]int
+00013:0013	s	var	[]int
+00014:0006	min	builtin	invalid type
+00014:0010	b	var	bool
+00014:0013	b	var	bool
+00015:0006	max	builtin	invalid type
+00015:0010	true	const true	untyped bool
+00016:0006	min	builtin	invalid type
+00016:0010	a	var	any
+00016:0013	a	var	any
+00017:0006	min	builtin	invalid type
+00017:0010	nil	nil	untyped nil
+00018:0006	min	builtin	invalid type
+00018:0010	&n	value	*int
+00018:0011	n	var	int
+00019:0006	min	builtin	invalid type
+00019:0010	m	var	main.meters
+00019:0013	n	var	int
+00020:0006	max	builtin	invalid type
+00020:0010	n	var	int
+00020:0013	x	var	float64
+00021:0006	min	builtin	invalid type
+00021:0010	n	var	int
+00021:0013	1.5	const 1.5	untyped float
+00022:0006	max	builtin	invalid type
+00022:0010	n	var	int
+00022:0013	t	var	string
+00023:0006	min	builtin	invalid type
+00023:0010	1	const 1	untyped int
+00023:0013	"a"	const "a"	untyped string
+00024:0006	min	builtin	invalid type
+00024:0010	s	var	[]int
+00025:0006	max	builtin	invalid type
+00025:0010	int8	type	int8
+00025:0010	int8(1)	const 1	int8
+00025:0015	1	const 1	int8
+00025:0019	1000	const 1000	untyped int
+00026:0002	min	builtin	invalid type
+00026:0002	min(n, 1)	value	int
+00026:0006	n	var	int
+00026:0009	1	const 1	int
+00027:0002	max	builtin	invalid type
+00027:0002	max(1, 2)	const 2	untyped int
+00027:0006	1	const 1	untyped int
+00027:0009	2	const 2	untyped int
+00028:0008	min	builtin	invalid type
+00028:0008	min(n, 1)	value	int
+00028:0012	n	var	int
+00028:0015	1	const 1	int
+00029:0007	min	builtin	invalid type
+00030:0008	[min(n, 2)]int	type	[?]int
+00030:0009	min	builtin	invalid type
+00030:0009	min(n, 2)	value	int
+00030:0013	n	var	int
+00030:0016	2	const 2	int
+00030:0019	int	type	int
+00031:0008	uint8	type	uint8
+00031:0016	max	builtin	invalid type
+00031:0016	max(1, 300)	const 300	untyped int
+00031:0020	1	const 1	untyped int
+00031:0023	300	const 300	untyped int
+00032:0002	println	builtin	invalid type
+00032:0002	println(g, k[0], u)	void	()
+00032:0013	k	var	[?]int
+00032:0013	k[0]	var	int
+00032:0015	0	const 0	int
+00032:0019	u	var	uint8
+defs
+00002:0009	main	-
+00004:0006	point	type point	main.point
+00004:0020	x	field x	int
+00004:0023	y	field y	int
+00006:0006	meters	type meters	main.meters
+00008:0006	f	function f	func(p main.point, s []int, b bool, m main.meters, n int, x float64, t string, a any)
+00008:0008	p	variable p	main.point
+00008:0017	s	variable s	[]int
+00008:0026	b	variable b	bool
+00008:0034	m	variable m	main.meters
+00008:0044	n	variable n	int
+00008:0051	x	variable x	float64
+00008:0062	t	variable t	string
+00008:0072	a	variable a	any
+00009:0002	_	-
+00010:0002	_	-
+00011:0002	_	-
+00012:0002	_	-
+00013:0002	_	-
+00014:0002	_	-
+00015:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00021:0002	_	-
+00022:0002	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00029:0002	g	variable g	invalid type
+00030:0006	k	variable k	[?]int
+00031:0006	u	variable u	uint8
+00035:0006	main	function main	func()
+uses
+00004:0025	int	type int	-
+00006:0013	int	type int	-
+00008:0010	point	type point	00004:0006
+00008:0021	int	type int	-
+00008:0028	bool	type bool	-
+00008:0036	meters	type meters	00006:0006
+00008:0046	int	type int	-
+00008:0053	float64	type float64	-
+00008:0064	string	type string	-
+00008:0074	any	type any	-
+00009:0006	min	builtin min	-
+00010:0006	max	builtin max	-
+00011:0006	min	builtin min	-
+00011:0010	p	variable p	00008:0008
+00012:0006	max	builtin max	-
+00012:0010	n	variable n	00008:0044
+00012:0013	p	variable p	00008:0008
+00013:0006	min	builtin min	-
+00013:0010	s	variable s	00008:0017
+00013:0013	s	variable s	00008:0017
+00014:0006	min	builtin min	-
+00014:0010	b	variable b	00008:0026
+00014:0013	b	variable b	00008:0026
+00015:0006	max	builtin max	-
+00015:0010	true	constant true	-
+00016:0006	min	builtin min	-
+00016:0010	a	variable a	00008:0072
+00016:0013	a	variable a	00008:0072
+00017:0006	min	builtin min	-
+00017:0010	nil	nil	-
+00018:0006	min	builtin min	-
+00018:0011	n	variable n	00008:0044
+00019:0006	min	builtin min	-
+00019:0010	m	variable m	00008:0034
+00019:0013	n	variable n	00008:0044
+00020:0006	max	builtin max	-
+00020:0010	n	variable n	00008:0044
+00020:0013	x	variable x	00008:0051
+00021:0006	min	builtin min	-
+00021:0010	n	variable n	00008:0044
+00022:0006	max	builtin max	-
+00022:0010	n	variable n	00008:0044
+00022:0013	t	variable t	00008:0062
+00023:0006	min	builtin min	-
+00024:0006	min	builtin min	-
+00024:0010	s	variable s	00008:0017
+00025:0006	max	builtin max	-
+00025:0010	int8	type int8	-
+00026:0002	min	builtin min	-
+00026:0006	n	variable n	00008:0044
+00027:0002	max	builtin max	-
+00028:0008	min	builtin min	-
+00028:0012	n	variable n	00008:0044
+00029:0007	min	builtin min	-
+00030:0009	min	builtin min	-
+00030:0013	n	variable n	00008:0044
+00030:0019	int	type int	-
+00031:0008	uint8	type uint8	-
+00031:0016	max	builtin max	-
+00032:0002	println	builtin println	-
+00032:0010	g	variable g	00029:0002
+00032:0013	k	variable k	00030:0006
+00032:0019	u	variable u	00031:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/37.1-minmax.vare:9:10: not enough arguments for min (expected 1, found 0)
+../../../testdata/errors/37.1-minmax.vare:10:10: not enough arguments for max (expected 1, found 0)
+../../../testdata/errors/37.1-minmax.vare:11:10: invalid argument: p (variable of type point) cannot be ordered
+../../../testdata/errors/37.1-minmax.vare:12:13: invalid argument: p (variable of type point) cannot be ordered
+../../../testdata/errors/37.1-minmax.vare:13:10: invalid argument: s (variable of type []int) cannot be ordered
+../../../testdata/errors/37.1-minmax.vare:14:10: invalid argument: b (variable of type bool) cannot be ordered
+../../../testdata/errors/37.1-minmax.vare:15:10: invalid argument: true (untyped bool constant) cannot be ordered
+../../../testdata/errors/37.1-minmax.vare:16:10: invalid argument: a (variable of type any) cannot be ordered
+../../../testdata/errors/37.1-minmax.vare:17:10: invalid argument: nil cannot be ordered
+../../../testdata/errors/37.1-minmax.vare:18:10: invalid argument: &n (value of type *int) cannot be ordered
+../../../testdata/errors/37.1-minmax.vare:19:13: invalid argument: mismatched types meters (previous argument) and int (type of n)
+../../../testdata/errors/37.1-minmax.vare:20:13: invalid argument: mismatched types int (previous argument) and float64 (type of x)
+../../../testdata/errors/37.1-minmax.vare:21:13: 1.5 (untyped float constant) truncated to int
+../../../testdata/errors/37.1-minmax.vare:22:13: invalid argument: mismatched types int (previous argument) and string (type of t)
+../../../testdata/errors/37.1-minmax.vare:23:13: invalid argument: mismatched types untyped int (previous argument) and untyped string (type of "a")
+../../../testdata/errors/37.1-minmax.vare:24:11: invalid operation: invalid use of ... with built-in min
+../../../testdata/errors/37.1-minmax.vare:25:19: 1000 (untyped int constant) overflows int8
+../../../testdata/errors/37.1-minmax.vare:26:2: min(n, 1) (value of type int) is not used
+../../../testdata/errors/37.1-minmax.vare:27:2: max(1, 2) (untyped int constant 2) is not used
+../../../testdata/errors/37.1-minmax.vare:28:8: defer discards result of min(n, 1) (value of type int)
+../../../testdata/errors/37.1-minmax.vare:29:7: min (built-in) must be called
+../../../testdata/errors/37.1-minmax.vare:30:9: array length min(n, 2) (value of type int) must be constant
+../../../testdata/errors/37.1-minmax.vare:31:16: cannot use max(1, 300) (untyped int constant 300) as uint8 value in variable declaration (overflows)
+exit 1

@@ -1,0 +1,60 @@
+// A name of a function where a route is expected is a route of one step (SPEC §8.6), and the
+// cases of a switch on an error: tags, routes and nil.
+package p
+
+func load() cant NoFile, Bad { fail NoFile("x") }
+func save() cant Denied      { fail Denied("x") }
+func plain()                 {}
+func grower() grows Done     { grow Done() }
+
+var r1 route = load
+var r2 route = plain
+var r3 route = load.NoFile
+var r4 route = save->load
+var r5 route = nothing
+var r6 route = 5
+var r7 route = load.Missing
+var r8 route = grower.Done
+var r9 route = plain.Tag
+
+func use(r route) {}
+
+func calls() {
+	use(load)
+	use(plain)
+	use(load.NoFile)
+	use(save->load.Bad)
+	use(nothing)
+	use(func1)
+	use(calls.func1)
+	var local route = save
+	local = load
+	_ = local
+}
+
+func switches(e error) {
+	switch e {
+	case load:
+	case load.NoFile:
+	case save:
+	case load.NoFile:
+	case load:
+	case func1:
+	case calls.func2:
+	case nil:
+	case nil:
+	case plain:
+	case grower.Done:
+	case undefined:
+	case 5:
+	case "s":
+	case save->load.Bad:
+	case save->load:
+	}
+	switch e {
+	case Bad:
+	case Bad, NoFile:
+	}
+}
+
+func main() {}

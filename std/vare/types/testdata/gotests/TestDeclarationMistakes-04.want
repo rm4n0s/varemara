@@ -1,0 +1,23 @@
+package p 1 names
+f	function f	func(name string)
+recorded: 3 defs, 4 uses, 3 types, 2 scopes, 0 initializers
+types
+00004:0013	string	type	string
+00004:0030	"a"	const "a"	string
+00004:0043	name	var	string
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(name string)
+00004:0008	name	variable name	string
+uses
+00004:0013	string	type string	-
+00004:0023	branch	builtin branch	-
+00004:0036	branch	builtin branch	-
+00004:0043	name	variable name	00004:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

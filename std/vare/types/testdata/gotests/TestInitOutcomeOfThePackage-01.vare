@@ -1,0 +1,6 @@
+// A program of the Go test TestInitOutcomeOfThePackage: no such outcome (internal/types), checked with the golden file next to it.
+package p
+
+func init() grows Started { grow Started(n: 1) }
+
+var r route = init.Stopped

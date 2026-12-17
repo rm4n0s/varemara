@@ -1,0 +1,122 @@
+// What the checker of this step can check of testdata/errors/38.1-embedded.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// Embedded fields (SPEC §24.3): what may stand in a field without a name, the
+// name that two fields of one depth have, and the places where a promoted
+// field cannot be named.
+package p
+
+type A struct{ x, a int }
+type B struct{ x, b int }
+type C struct{ x int }
+
+type I interface{ M() }
+
+type Ptr *A
+
+type Both struct { // x is at depth 1 twice
+	A
+	B
+}
+
+type Deep struct { // the x of C is at depth 1, those of A and B at depth 2
+	Both
+	C
+}
+
+type Wins struct { // x of depth 0 wins over the two of depth 1
+	A
+	B
+	x string
+}
+
+func names(b Both, d Deep, w Wins, p *Both, pp **Both) {
+	_ = b.x      // ERROR "ambiguous selector b.x"
+	_ = b.a      // fine
+	_ = b.b      // fine
+	b.x = 1      // ERROR "ambiguous selector b.x"
+	_ = p.x      // ERROR "ambiguous selector p.x"
+	_ = d.x      // fine: the one of C is the nearest
+	_ = d.a      // fine
+	_ = len(w.x) // fine: the string
+	_ = w.a      // fine
+	w.x = 1      // ERROR "cannot use 1 (untyped int constant) as string value in assignment"
+	_ = pp.a     // ERROR "pp.a undefined (type **Both has no field or method a: a pointer to a pointer is not followed)"
+	_ = b.A.x
+	_ = b.B.x
+	_ = b.missing // ERROR "b.missing undefined (type Both has no field or method missing)"
+}
+
+// What may stand there.
+type PtrToPtr struct{ *Ptr }      // ERROR "embedded field type cannot be a pointer"
+type NamedPtr struct{ Ptr }       // ERROR "embedded field type cannot be a pointer"
+type PtrToIface struct{ *I }      // ERROR "embedded field type cannot be a pointer to an interface"
+type Iface struct{ I }            // an interface is fine
+type Int struct{ int }            // so is a type of the language
+type PtrInt struct{ *int }        // and a pointer to one
+type Unsafe struct{ uintptr }     // fine
+type Raw struct{ unsafe.Pointer } // ERROR "embedded field type cannot be unsafe.Pointer"
+
+var _ Generic[int]
+var _ GenericPtr[int]
+
+type Same struct { // two fields have the name A
+	A
+	A // ERROR "A redeclared"
+}
+
+type Clash struct {
+	A
+	A int // ERROR "A redeclared"
+}
+
+type Package struct {
+	Box[int]
+	Box[string] // ERROR "Box redeclared"
+}
+
+type Self struct { // ERROR "invalid recursive type: Self refers to itself"
+	Self // a type that holds itself
+}
+
+type Indirect struct{ *Indirect } // a pointer to itself is fine
+
+func loops(i Indirect) {
+	_ = i.Indirect
+	_ = i.Indirect.Indirect.Indirect
+}
+
+// A literal names the field, and only a field of its own.
+type Meter struct {
+	A
+	Unit string
+}
+
+func literals() {
+	_ = Meter{A: A{x: 1}, Unit: "kWh"}
+	_ = Meter{A{x: 1}, "kWh"}
+	_ = Meter{x: 1}           // ERROR "cannot use promoted field A.x in struct literal of type Meter"
+	_ = Meter{a: 1}           // ERROR "cannot use promoted field A.a in struct literal of type Meter"
+	_ = Meter{A: 1}           // ERROR "cannot use 1 (untyped int constant) as A value in struct literal"
+	_ = Meter{A{}}            // ERROR "too few values in struct literal of type Meter"
+	_ = Meter{A: A{}, A: A{}} // ERROR "duplicate field name A in struct literal"
+	_ = Meter{nothing: 1}     // ERROR "unknown field nothing in struct literal of type Meter"
+	_ = Meter{A{}, "", A{}}   // ERROR "too many values in struct literal of type Meter"
+	_ = Meter{A: A{}, "kWh"}  // ERROR "mixture of field:value and value elements in struct literal"
+}
+
+// The offset of a field of an embedded struct is the sum along the path, which
+// follows no pointer.
+type Ptr1 struct{ *A }
+
+type Val1 struct {
+	flag bool
+	A
+}
+
+func offsets(p Ptr1, v Val1) {
+	_ = unsafe.Offsetof(v.a)
+	_ = unsafe.Offsetof(v.A)
+	_ = unsafe.Offsetof(p.A)
+	_ = unsafe.Offsetof(p.a)       // ERROR "field a is embedded via a pointer in p"
+	_ = unsafe.Offsetof(v.nothing) // ERROR "v.nothing undefined"
+}

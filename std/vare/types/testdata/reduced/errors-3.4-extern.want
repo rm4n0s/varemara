@@ -1,0 +1,51 @@
+package p 5 names
+code	type code	p.code = int32
+handle	type handle	p.handle = invalid type
+missing	function missing	func()
+point	type point	p.point = struct{x int; y int}
+use	function use	func()
+recorded: 12 defs, 4 uses, 12 types, 3 scopes, 0 initializers
+types
+00007:0012	struct{x, y int}	type	struct{x int; y int}
+00007:0025	int	type	int
+00009:0013	unsafe.Pointer	type	invalid type
+00011:0011	int32	type	int32
+00019:0010	1	const 1	untyped int
+00019:0013	2	const 2	untyped int
+00020:0010	"one"	const "one"	untyped string
+00021:0008	int	type	int
+00021:0018	-1	const -1	untyped int
+00021:0019	1	const 1	untyped int
+00022:0006	n	var	int
+00023:0008	1	const 1	untyped int
+defs
+00005:0009	p	-
+00007:0006	point	type point	p.point
+00007:0020	x	field x	int
+00007:0023	y	field y	int
+00009:0006	handle	type handle	p.handle
+00011:0006	code	type code	p.code
+00015:0006	missing	function missing	func()
+00018:0006	use	function use	func()
+00019:0002	_	-
+00020:0002	_	-
+00021:0006	n	variable n	int
+00022:0002	_	-
+uses
+00007:0025	int	type int	-
+00011:0011	int32	type int32	-
+00021:0008	int	type int	-
+00022:0006	n	variable n	00021:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-3.4-extern.vare:9:13: undefined: unsafe
+testdata/reduced/errors-3.4-extern.vare:15:6: missing function body (a function without a body needs //vare:extern)
+testdata/reduced/errors-3.4-extern.vare:19:6: undefined: abs
+testdata/reduced/errors-3.4-extern.vare:20:6: undefined: abs
+testdata/reduced/errors-3.4-extern.vare:21:14: undefined: abs
+testdata/reduced/errors-3.4-extern.vare:23:2: undefined: abort
+exit 1

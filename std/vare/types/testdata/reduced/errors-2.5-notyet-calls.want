@@ -1,0 +1,140 @@
+package notyet 11 names
+Count	type Count	notyet.Count = int
+Reader	type Reader	notyet.Reader = interface{Read() int}
+T	type T	notyet.T = struct{a int}
+arr	variable arr	[4]int
+calls	function calls	func(r notyet.Reader, t notyet.T, p *notyet.T)
+canFail	function canFail	func() cant NotFound
+defaults	function defaults	func(a int)
+dyn	variable dyn	[dynamic]int
+mp	variable mp	map[string]int
+str	variable str	string
+variadic	function variadic	func(a ...int)
+recorded: 32 defs, 28 uses, 45 types, 6 scopes, 0 initializers
+types
+00008:0009	[dynamic]int	type	[dynamic]int
+00008:0018	int	type	int
+00010:0008	map[string]int	type	map[string]int
+00010:0012	string	type	string
+00010:0019	int	type	int
+00012:0009	string	type	string
+00014:0009	[4]int	type	[4]int
+00014:0010	4	const 4	untyped int
+00014:0012	int	type	int
+00016:0008	struct{a int}	type	struct{a int}
+00016:0018	int	type	int
+00018:0012	int	type	int
+00020:0013	interface{Read() int}	type	interface{Read() int}
+00021:0006	func() int	type	func() int
+00021:0009	int	type	int
+00025:0016	"nothing here"	const "nothing here"	string
+00028:0020	int	type	int
+00030:0017	int	type	int
+00030:0023	1	const 1	int
+00032:0014	Reader	type	notyet.Reader
+00032:0024	T	type	notyet.T
+00032:0029	*T	type	*notyet.T
+00032:0030	T	type	notyet.T
+00033:0002	canFail	value	func() cant NotFound
+00034:0002	variadic	value	func(a ...int)
+00034:0002	variadic(1, 2)	void	()
+00034:0011	1	const 1	int
+00034:0014	2	const 2	int
+00035:0002	defaults	value	func(a int)
+00035:0002	defaults()	void	()
+00036:0006	t	var	notyet.T
+00037:0006	r	var	notyet.Reader
+00038:0002	p	var	*notyet.T
+00038:0008	1	const 1	untyped int
+00039:0006	T	type	notyet.T
+00042:0009	int	type	int
+00042:0014	1	const 1	untyped int
+00043:0006	variadic	value	func(a ...int)
+00043:0015	int	type	int
+00044:0006	Count	type	notyet.Count
+00044:0012	int	type	int
+00044:0017	1	const 1	untyped int
+00045:0006	G[int]	type	invalid type
+00046:0008	G[int]	type	invalid type
+00047:0008	m.Allocator	type	invalid type
+defs
+00006:0009	notyet	-
+00008:0005	dyn	variable dyn	[dynamic]int
+00010:0005	mp	variable mp	map[string]int
+00012:0005	str	variable str	string
+00014:0005	arr	variable arr	[4]int
+00016:0006	T	type T	notyet.T
+00016:0016	a	field a	int
+00018:0006	Count	type Count	notyet.Count
+00020:0006	Reader	type Reader	notyet.Reader
+00021:0002	Read	function Read	func() int
+00024:0006	canFail	function canFail	func() cant NotFound
+00024:0021	NotFound	tag NotFound	tag
+00028:0006	variadic	function variadic	func(a ...int)
+00028:0015	a	variable a	[]int
+00030:0006	defaults	function defaults	func(a int)
+00030:0015	a	variable a	int
+00032:0006	calls	function calls	func(r notyet.Reader, t notyet.T, p *notyet.T)
+00032:0012	r	variable r	notyet.Reader
+00032:0022	t	variable t	notyet.T
+00032:0027	p	variable p	*notyet.T
+00036:0002	_	-
+00037:0002	_	-
+00039:0002	_	-
+00041:0002	_	-
+00042:0002	_	-
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00046:0006	g	variable g	invalid type
+00047:0006	a	variable a	invalid type
+00048:0002	_	-
+00048:0005	_	-
+uses
+00008:0018	int	type int	-
+00010:0012	string	type string	-
+00010:0019	int	type int	-
+00012:0009	string	type string	-
+00014:0012	int	type int	-
+00016:0018	int	type int	-
+00018:0012	int	type int	-
+00021:0009	int	type int	-
+00025:0007	NotFound	tag NotFound	00024:0021
+00028:0020	int	type int	-
+00030:0017	int	type int	-
+00032:0014	Reader	type Reader	00020:0006
+00032:0024	T	type T	00016:0006
+00032:0030	T	type T	00016:0006
+00033:0002	canFail	function canFail	00024:0006
+00034:0002	variadic	function variadic	00028:0006
+00035:0002	defaults	function defaults	00030:0006
+00036:0006	t	variable t	00032:0022
+00037:0006	r	variable r	00032:0012
+00038:0002	p	variable p	00032:0027
+00039:0006	T	type T	00016:0006
+00042:0009	int	type int	-
+00043:0006	variadic	function variadic	00028:0006
+00043:0015	int	type int	-
+00044:0006	Count	type Count	00018:0006
+00044:0012	int	type int	-
+00048:0009	g	variable g	00046:0006
+00048:0012	a	variable a	00047:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-2.5-notyet-calls.vare:33:2: the error of canFail is not used (use try, or assign it)
+testdata/reduced/errors-2.5-notyet-calls.vare:36:8: t.M undefined (type T has no field or method M)
+testdata/reduced/errors-2.5-notyet-calls.vare:38:4: p.Set undefined (type *T has no field or method Set)
+testdata/reduced/errors-2.5-notyet-calls.vare:39:8: T.M undefined (type T has no method M)
+testdata/reduced/errors-2.5-notyet-calls.vare:40:2: undefined: fmtx
+testdata/reduced/errors-2.5-notyet-calls.vare:41:6: undefined: fmtx
+testdata/reduced/errors-2.5-notyet-calls.vare:42:6: undefined: gf
+testdata/reduced/errors-2.5-notyet-calls.vare:43:14: invalid operation: variadic (value of type func(a ...int)) is not a generic function: it takes no type arguments
+testdata/reduced/errors-2.5-notyet-calls.vare:44:11: Count is not a generic type: it takes no type arguments
+testdata/reduced/errors-2.5-notyet-calls.vare:45:6: undefined: G
+testdata/reduced/errors-2.5-notyet-calls.vare:46:8: undefined: G
+testdata/reduced/errors-2.5-notyet-calls.vare:47:8: undefined: m
+exit 1

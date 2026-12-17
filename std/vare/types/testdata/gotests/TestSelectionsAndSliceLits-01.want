@@ -1,0 +1,115 @@
+package p 5 names
+Line	type Line	p.Line = struct{From p.Point; To p.Point}
+Point	type Point	p.Point = struct{X int; Y int}
+f	function f	func(l p.Line) int
+global	variable global	[]int
+pl	variable pl	*p.Line
+recorded: 19 defs, 20 uses, 49 types, 2 scopes, 1 initializers
+types
+00004:0012	struct{X, Y int}	type	struct{X int; Y int}
+00004:0025	int	type	int
+00005:0011	struct{From, To Point}	type	struct{From p.Point; To p.Point}
+00005:0028	Point	type	p.Point
+00007:0008	*Line	type	*p.Line
+00007:0009	Line	type	p.Line
+00008:0014	[]int	type	[]int
+00008:0014	[]int{…}	value	[]int
+00008:0016	int	type	int
+00008:0020	1	const 1	int
+00008:0023	2	const 2	int
+00008:0026	3	const 3	int
+00010:0010	Line	type	p.Line
+00010:0016	int	type	int
+00011:0007	l	var	p.Line
+00011:0007	l.To	var	p.Point
+00011:0007	l.To.Y	var	int
+00012:0007	pl	var	*p.Line
+00012:0007	pl.From	var	p.Point
+00012:0007	pl.From.X	var	int
+00013:0007	[]Point	type	[]p.Point
+00013:0007	[]Point{…}	value	[]p.Point
+00013:0009	Point	type	p.Point
+00013:0015	{…}	value	p.Point
+00013:0016	1	const 1	int
+00013:0019	2	const 2	int
+00013:0023	5	const 5	int
+00013:0026	{…}	value	p.Point
+00014:0007	[][]int	type	[][]int
+00014:0007	[][]int{…}	value	[][]int
+00014:0009	[]int	type	[]int
+00014:0011	int	type	int
+00014:0015	{…}	value	[]int
+00014:0016	1	const 1	int
+00014:0020	{…}	value	[]int
+00014:0024	{…}	value	[]int
+00014:0025	2	const 2	int
+00014:0028	3	const 3	int
+00014:0031	4	const 4	int
+00015:0007	[2]int	type	[2]int
+00015:0007	[2]int{…}	value	[2]int
+00015:0008	2	const 2	untyped int
+00015:0010	int	type	int
+00016:0012	s	var	[]p.Point
+00016:0015	t	var	[][]int
+00016:0018	u	var	[2]int
+00017:0009	a	var	int
+00017:0009	a + b	value	int
+00017:0013	b	var	int
+defs
+00002:0009	p	-
+00004:0006	Point	type Point	p.Point
+00004:0020	X	field X	int
+00004:0023	Y	field Y	int
+00005:0006	Line	type Line	p.Line
+00005:0019	From	field From	p.Point
+00005:0025	To	field To	p.Point
+00007:0005	pl	variable pl	*p.Line
+00008:0005	global	variable global	[]int
+00010:0006	f	function f	func(l p.Line) int
+00010:0008	l	variable l	p.Line
+00011:0002	a	variable a	int
+00012:0002	b	variable b	int
+00013:0002	s	variable s	[]p.Point
+00014:0002	t	variable t	[][]int
+00015:0002	u	variable u	[2]int
+00016:0002	_	-
+00016:0005	_	-
+00016:0008	_	-
+uses
+00004:0025	int	type int	-
+00005:0028	Point	type Point	00004:0006
+00007:0009	Line	type Line	00005:0006
+00008:0016	int	type int	-
+00010:0010	Line	type Line	00005:0006
+00010:0016	int	type int	-
+00011:0007	l	variable l	00010:0008
+00011:0009	To	field To	00005:0025
+00011:0012	Y	field Y	00004:0023
+00012:0007	pl	variable pl	00007:0005
+00012:0010	From	field From	00005:0019
+00012:0015	X	field X	00004:0020
+00013:0009	Point	type Point	00004:0006
+00014:0011	int	type int	-
+00015:0010	int	type int	-
+00016:0012	s	variable s	00013:0002
+00016:0015	t	variable t	00014:0002
+00016:0018	u	variable u	00015:0002
+00017:0009	a	variable a	00011:0002
+00017:0013	b	variable b	00012:0002
+selections
+00011:0007	l.To	field	To	p.Line	1	[1]	false	-
+00011:0007	l.To.Y	field	Y	p.Point	1	[1]	false	-
+00012:0007	pl.From	field	From	*p.Line	0	[0]	true	-
+00012:0007	pl.From.X	field	X	p.Point	0	[0]	false	-
+routes
+slicelits
+00008:0014	[]int{…}	[3]int
+00013:0007	[]Point{…}	[6]p.Point
+00014:0007	[][]int{…}	[3][]int
+00014:0015	{…}	[1]int
+00014:0020	{…}	[0]int
+00014:0024	{…}	[3]int
+implicits
+captures
+---
+exit 0

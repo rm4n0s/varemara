@@ -1,0 +1,18 @@
+// A program of the Go test TestSelectionsAndSliceLits (internal/types), checked with the golden file next to it.
+package p
+
+type Point struct{ X, Y int }
+type Line struct{ From, To Point }
+
+var pl *Line
+var global = []int{1, 2, 3}
+
+func f(l Line) int {
+	a := l.To.Y
+	b := pl.From.X
+	s := []Point{{1, 2}, 5: {}}
+	t := [][]int{{1}, {}, {2, 3, 4}}
+	u := [2]int{}
+	_, _, _ = s, t, u
+	return a + b
+}

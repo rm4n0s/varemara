@@ -1,0 +1,42 @@
+package main 5 names
+Half	type Half	main.Half = struct{}
+Vec	type Vec	main.Vec = struct{X float64; Y float64}
+alloc	function alloc	func() invalid type
+one	function one	func() int
+two	function two	func() (int, int)
+recorded: 8 defs, 5 uses, 11 types, 4 scopes, 0 initializers
+types
+00006:0010	struct{X, Y float64}	type	struct{X float64; Y float64}
+00006:0023	float64	type	float64
+00009:0011	struct{}	type	struct{}
+00011:0012	int	type	int
+00011:0037	1	const 1	int
+00012:0013	int	type	int
+00012:0018	int	type	int
+00012:0037	1	const 1	int
+00012:0040	2	const 2	int
+00013:0014	mem.Allocator	type	invalid type
+00013:0037	nil	nil	untyped nil
+defs
+00004:0009	main	-
+00006:0006	Vec	type Vec	main.Vec
+00006:0018	X	field X	float64
+00006:0021	Y	field Y	float64
+00009:0006	Half	type Half	main.Half
+00011:0006	one	function one	func() int
+00012:0006	two	function two	func() (int, int)
+00013:0006	alloc	function alloc	func() invalid type
+uses
+00006:0023	float64	type float64	-
+00011:0012	int	type int	-
+00012:0013	int	type int	-
+00012:0018	int	type int	-
+00013:0037	nil	nil	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-5.2-free.vare:13:14: undefined: mem
+exit 1

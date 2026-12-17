@@ -1,0 +1,160 @@
+// The fail and grow statements: the tags that a function has, the message, and the pairs of
+// metadata. (A method, an import and a generic function wait for step 42.7.)
+package p
+
+type Repo struct{ n int }
+
+const named = "a constant with a name"
+
+func plain() int { return 1 }
+
+func passes() cant {
+	_ = try plain2()
+}
+
+func plain2() int cant Gone {
+	fail Gone("gone")
+}
+
+func twice() cant A, A {
+	fail A("a")
+}
+
+func clashParam(name string) cant name {
+	fail name("n")
+}
+
+func unused(n int) cant Used, Never, Either {
+	if n > 0 {
+		fail Used("u")
+	}
+	fail Either("e")
+}
+
+func alsoUnused() cant Lost {}
+
+func fails(r *Repo, n int, s string, f float64, t tag, p *int, list []int) cant Bad, Worse {
+	fail Bad("a constant message", n: n, s: s, f: f, t: t, ok: n > 0, own: Worse, c: 'x', u: uint8(n), half: 0.5)
+	fail Exists("not mine")
+	fail Missing("unknown")
+	fail Bad()
+	fail Bad(s)
+	fail Bad("number " + s)
+	fail Bad(5)
+	fail Bad(named)
+	fail Bad("two " + "parts")
+	fail Bad(named, n)
+	fail Bad("twice", n: 1, s: s, n: 2)
+	fail Bad("a pointer", p: p)
+	fail Bad("a slice", list: list)
+	fail Bad("a struct", r: *r)
+	fail Bad("nil", v: nil)
+	fail Bad("an error", e: passes)
+	fail Bad("undefined", v: nothing)
+	fail Bad(undefinedConst)
+	fail Bad("untyped", k: 1 << 3, big: 1.5, str: "x")
+	fail Worse("w")
+}
+
+func cannot() {
+	fail Bad("no cant")
+}
+
+func bare() cant {
+	fail Bad("no tags")
+}
+
+func outer() cant Outer {
+	inner := func() cant Inner {
+		fail Outer("not mine")
+		fail Inner("mine")
+	}
+	quiet := func() {
+		fail Outer("no cant")
+	}
+	_ = inner()
+	quiet()
+	_ = Outer == Outer
+	fail Outer("mine")
+}
+
+func failsErrors(e error, n int) cant Wrapped {
+	fail e
+	fail nil
+	fail n
+	fail plain2()
+	fail plain()
+	fail plain2
+	fail Wrapped(e)
+	fail Wrapped("a" + "b")
+	fail Wrapped("m", n: n, e: e)
+}
+
+func failsNoCant(e error) {
+	fail e
+}
+
+func growsOutcomes() grows Seen, Done {
+	grow Seen(a: 1, a: 2)
+	grow Seen(orc: nil)
+	grow Seen(orc: missing)
+	grow Seen(n: 1, ok: true, x: 1.5, s: "text")
+	grow Nothing()
+	grow Done()
+}
+
+func growsPlain() {
+	grow Done()
+}
+
+func growsOuter() grows Outer {
+	grow Outer()
+	inner := func() {
+		grow Outer()
+	}
+	inner()
+	own := func() grows Inner {
+		grow Inner()
+	}
+	own()
+}
+
+func both() cant Broken grows Fixed {
+	grow Broken()
+	grow Fixed()
+	fail Fixed("no")
+	fail Broken("yes")
+}
+
+func growsNever() grows Unused {
+}
+
+func bareLiteral() {
+	f := func() cant {
+		fail Bad("a literal without tags")
+	}
+	_ = f
+}
+
+func growsInCant() cant Only {
+	grow Other()
+	fail Only("only")
+}
+
+func bothLists() cant First grows Second {
+	fail Third("third")
+	grow Fourth()
+	fail First("first")
+	grow Second()
+}
+
+func onlyGrows() cant grows Out {
+	fail Nope("nothing")
+	grow Out()
+}
+
+func retLent(e error) error {
+	return e
+}
+
+func main() {}

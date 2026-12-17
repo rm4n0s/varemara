@@ -1,0 +1,10 @@
+// A program of the Go test TestDefaultValues (internal/types), checked with the golden file next to it.
+package p
+
+var first = scaled(1)
+
+var base = start()
+
+func start() int { return 100 }
+
+func scaled(n int, plus int = base) int { return n + plus }

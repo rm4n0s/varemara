@@ -1,0 +1,45 @@
+// What the checker of this step can check of testdata/errors/5.5-mem.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker says about the allocators of the package mem (step
+// 5.5, SPEC §11.4). An allocator over a buffer is a value, and it is its
+// address that has the methods of mem.Allocator: Allocator() returns it.
+package main
+
+var buf [64]byte
+
+func arguments() {
+	a := mem.NewArena()                   // ERROR "not enough arguments in call to mem.NewArena: have (), want (uintptr, mem.Allocator)"
+	b := mem.NewArena(mem.Heap())         // ERROR "cannot use mem.Heap() (value of type mem.Allocator) as uintptr value in argument"
+	c := mem.NewArena(1*mem.KB, 2, 3)     // ERROR "too many arguments in call to mem.NewArena"
+	d := mem.NewPool(buf[:])              // ERROR "not enough arguments in call to mem.NewPool: have ([]byte), want ([]byte, uintptr, uintptr)"
+	e := mem.NewPool(buf, 16)             // ERROR "cannot use buf (variable of type [64]byte) as []byte value in argument"
+	f := mem.NewFixed()                   // ERROR "not enough arguments in call to mem.NewFixed"
+	g := mem.NewFixed(buf[:], 16)         // ERROR "too many arguments in call to mem.NewFixed"
+	h := mem.NewFailing(mem.Heap())       // ERROR "cannot use mem.Heap() (value of type mem.Allocator) as int value in argument"
+	k := mem.NewFailing(3, 4)             // ERROR "int does not implement mem.Allocator (missing method Alloc)"
+	m := mem.NewStackFallback(mem.Heap()) // ERROR "cannot use mem.Heap() (value of type mem.Allocator) as []byte value in argument"
+	n := mem.Pages(4096)                  // ERROR "too many arguments in call to mem.Pages"
+	o := mem.Pages().PageSize()           // ERROR "mem.Pages().PageSize undefined (type mem.Allocator has no method PageSize)"
+	p := mem.Heap().Used()                // ERROR "mem.Heap().Used undefined (type mem.Allocator has no method Used)"
+	var q mem.Pool = mem.NewFixed(buf[:]) // ERROR "cannot use mem.NewFixed(buf[:]) (value of type mem.Fixed) as mem.Pool value in variable declaration"
+	var r int = mem.PageSize()            // ERROR "cannot use mem.PageSize() (value of type uintptr) as int value in variable declaration"
+	println(a, b, c, d.Blocks(), e.Blocks(), f.Used(), g.Used(), h.Refused(), k.Refused(), m.Used(), n, o, p, q.Blocks(), r)
+}
+
+func constants() {
+	mem.KB = 1000 // ERROR "cannot assign to mem.KB"
+	var small [mem.KB]byte
+	var none [mem.KB - 1*mem.KB]byte
+	var wrong [mem.KB - mem.MB]byte // ERROR "invalid array length"
+	var tiny int8 = mem.KB          // ERROR "cannot use mem.KB (untyped int constant 1024) as int8 value in variable declaration (overflows)"
+	var size uintptr = 64 * mem.GB
+	var ratio float64 = mem.MB / mem.KB
+	println(len(small), len(none), len(wrong), tiny, size, ratio, mem.kb) // ERROR "undefined: mem.kb"
+}
+
+func main() {
+	values()
+	pointers()
+	arguments()
+	constants()
+}

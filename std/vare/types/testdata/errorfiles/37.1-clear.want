@@ -1,0 +1,118 @@
+package main 3 names
+f	function f	func(arr [3]int, p *[3]int, n int, s string, v []int, m map[int]int)
+main	function main	func()
+point	type point	main.point = struct{x int}
+recorded: 13 defs, 34 uses, 44 types, 3 scopes, 0 initializers
+types
+00004:0012	struct{x int}	type	struct{x int}
+00004:0022	int	type	int
+00006:0012	[3]int	type	[3]int
+00006:0013	3	const 3	untyped int
+00006:0015	int	type	int
+00006:0022	*[3]int	type	*[3]int
+00006:0023	[3]int	type	[3]int
+00006:0024	3	const 3	untyped int
+00006:0026	int	type	int
+00006:0033	int	type	int
+00006:0040	string	type	string
+00006:0050	[]int	type	[]int
+00006:0052	int	type	int
+00006:0059	map[int]int	type	map[int]int
+00006:0063	int	type	int
+00006:0067	int	type	int
+00007:0002	clear	builtin	invalid type
+00008:0002	clear	builtin	invalid type
+00008:0008	v	var	[]int
+00008:0011	v	var	[]int
+00009:0002	clear	builtin	invalid type
+00009:0008	arr	var	[3]int
+00010:0002	clear	builtin	invalid type
+00010:0008	p	var	*[3]int
+00011:0002	clear	builtin	invalid type
+00011:0008	n	var	int
+00012:0002	clear	builtin	invalid type
+00012:0008	s	var	string
+00013:0002	clear	builtin	invalid type
+00013:0008	nil	nil	untyped nil
+00014:0002	clear	builtin	invalid type
+00014:0008	point	type	main.point
+00014:0008	point{…}	value	main.point
+00014:0014	1	const 1	int
+00015:0002	clear	builtin	invalid type
+00015:0008	v	var	[]int
+00016:0007	clear	builtin	invalid type
+00016:0007	clear(v)	void	()
+00016:0013	v	var	[]int
+00017:0007	clear	builtin	invalid type
+00018:0002	clear	builtin	invalid type
+00019:0002	println	builtin	invalid type
+00019:0002	println(x, c, m)	void	()
+00019:0016	m	var	map[int]int
+defs
+00002:0009	main	-
+00004:0006	point	type point	main.point
+00004:0020	x	field x	int
+00006:0006	f	function f	func(arr [3]int, p *[3]int, n int, s string, v []int, m map[int]int)
+00006:0008	arr	variable arr	[3]int
+00006:0020	p	variable p	*[3]int
+00006:0031	n	variable n	int
+00006:0038	s	variable s	string
+00006:0048	v	variable v	[]int
+00006:0057	m	variable m	map[int]int
+00016:0002	x	variable x	invalid type
+00017:0002	c	variable c	invalid type
+00022:0006	main	function main	func()
+uses
+00004:0022	int	type int	-
+00006:0015	int	type int	-
+00006:0026	int	type int	-
+00006:0033	int	type int	-
+00006:0040	string	type string	-
+00006:0052	int	type int	-
+00006:0063	int	type int	-
+00006:0067	int	type int	-
+00007:0002	clear	builtin clear	-
+00008:0002	clear	builtin clear	-
+00008:0008	v	variable v	00006:0048
+00008:0011	v	variable v	00006:0048
+00009:0002	clear	builtin clear	-
+00009:0008	arr	variable arr	00006:0008
+00010:0002	clear	builtin clear	-
+00010:0008	p	variable p	00006:0020
+00011:0002	clear	builtin clear	-
+00011:0008	n	variable n	00006:0031
+00012:0002	clear	builtin clear	-
+00012:0008	s	variable s	00006:0038
+00013:0002	clear	builtin clear	-
+00013:0008	nil	nil	-
+00014:0002	clear	builtin clear	-
+00014:0008	point	type point	00004:0006
+00015:0002	clear	builtin clear	-
+00015:0008	v	variable v	00006:0048
+00016:0007	clear	builtin clear	-
+00016:0013	v	variable v	00006:0048
+00017:0007	clear	builtin clear	-
+00018:0002	clear	builtin clear	-
+00019:0002	println	builtin println	-
+00019:0010	x	variable x	00016:0002
+00019:0013	c	variable c	00017:0002
+00019:0016	m	variable m	00006:0057
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/37.1-clear.vare:7:8: not enough arguments for clear (expected 1, found 0)
+../../../testdata/errors/37.1-clear.vare:8:11: too many arguments for clear (expected 1, found 2)
+../../../testdata/errors/37.1-clear.vare:9:8: invalid argument: cannot clear arr (variable of type [3]int): argument must be a map, a slice or a dynamic array
+../../../testdata/errors/37.1-clear.vare:10:8: invalid argument: cannot clear p (variable of type *[3]int): argument must be a map, a slice or a dynamic array
+../../../testdata/errors/37.1-clear.vare:11:8: invalid argument: cannot clear n (variable of type int): argument must be a map, a slice or a dynamic array
+../../../testdata/errors/37.1-clear.vare:12:8: invalid argument: cannot clear s (variable of type string): argument must be a map, a slice or a dynamic array
+../../../testdata/errors/37.1-clear.vare:13:8: invalid argument: cannot clear nil: argument must be a map, a slice or a dynamic array
+../../../testdata/errors/37.1-clear.vare:14:8: invalid argument: cannot clear point{…} (value of type point): argument must be a map, a slice or a dynamic array
+../../../testdata/errors/37.1-clear.vare:15:9: invalid operation: invalid use of ... with built-in clear
+../../../testdata/errors/37.1-clear.vare:16:7: clear(v) (no value) used as value
+../../../testdata/errors/37.1-clear.vare:17:7: clear (built-in) must be called
+../../../testdata/errors/37.1-clear.vare:18:8: undefined: missing
+exit 1

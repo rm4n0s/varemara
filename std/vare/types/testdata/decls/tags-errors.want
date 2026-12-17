@@ -11,6 +11,304 @@ r	variable r	route
 s	variable s	string
 tg	variable tg	tag
 recorded: 72 defs, 85 uses, 133 types, 5 scopes, 48 initializers
+types
+00008:0013	int	type	int
+00012:0006	error	type	error
+00013:0006	error	type	error
+00014:0006	string	type	string
+00015:0006	int	type	int
+00016:0006	route	type	route
+00017:0006	tag	type	tag
+00018:0006	bool	type	bool
+00023:0010	broken.Dead	value	tag
+00024:0010	broken.Gone	value	tag
+00026:0010	both.Dead	value	tag
+00027:0010	both.Damaged	value	tag
+00029:0010	heal.Healed	value	tag
+00031:0010	plain	value	func()
+00032:0004	tag	type	tag
+00032:0010	broken.Dead	value	tag
+00033:0004	int	type	int
+00033:0010	broken.Dead	value	tag
+00034:0010	broken.Dead	value	tag
+00034:0010	broken.Dead == both.Dead	value	bool
+00034:0025	both.Dead	value	tag
+00035:0010	broken.Dead	value	tag
+00035:0010	broken.Dead == e.Tag	value	bool
+00035:0025	e	var	error
+00035:0025	e.Tag	value	tag
+00036:0010	broken.Dead	value	tag
+00036:0024	both.Dead	value	tag
+00037:0010	e	var	error
+00037:0010	e.Tag	value	tag
+00037:0010	e.Tag == broken.Gone	value	bool
+00037:0019	broken.Gone	value	tag
+00038:0010	tg	var	tag
+00038:0010	tg == broken.Dead	value	bool
+00038:0016	broken.Dead	value	tag
+00043:0013	e	var	error
+00043:0013	e.Tag	value	tag
+00044:0013	e	var	error
+00044:0013	e.Message	value	string
+00045:0013	e	var	error
+00046:0007	s	type	invalid type
+00046:0013	e	var	error
+00046:0013	e.Message	value	string
+00047:0007	int	type	int
+00047:0013	e	var	error
+00047:0013	e.Tag	value	tag
+00048:0013	e	var	error
+00048:0013	e.Message	value	string
+00048:0025	"x"	const "x"	string
+00049:0013	e	var	error
+00049:0013	e.Tag	value	tag
+00049:0013	e.Tag == tg	value	bool
+00049:0022	tg	var	tag
+00050:0013	e	var	error
+00050:0013	e.Tag	value	tag
+00050:0022	nil	nil	untyped nil
+00051:0013	e	var	error
+00051:0013	e == nil	value	bool
+00051:0018	nil	nil	untyped nil
+00052:0013	e	var	error
+00052:0018	err	var	error
+00053:0013	e	var	error
+00053:0013	e != nil	value	bool
+00053:0018	nil	nil	untyped nil
+00054:0013	e	var	error
+00054:0013	e.Int	builtin	error
+00055:0013	e	var	error
+00055:0013	e.Int	builtin	error
+00055:0013	e.Int("k")	value	(int64, bool)
+00055:0019	"k"	const "k"	string
+00056:0013	e	var	error
+00056:0013	e.Int	builtin	error
+00056:0013	e.Int("k")	value	(int64, bool)
+00056:0019	"k"	const "k"	string
+00057:0013	e	var	error
+00057:0013	e.Float	builtin	error
+00057:0013	e.Float("k")	value	(float64, bool)
+00057:0021	"k"	const "k"	string
+00058:0013	e	var	error
+00058:0013	e.Bool	builtin	error
+00058:0013	e.Bool("k")	value	(bool, bool)
+00058:0020	"k"	const "k"	string
+00059:0013	e	var	error
+00059:0013	e.String	builtin	error
+00059:0013	e.String("k")	value	(string, bool)
+00059:0022	"k"	const "k"	string
+00060:0013	e	var	error
+00060:0013	e.TagOf	builtin	error
+00060:0013	e.TagOf("k")	value	(tag, bool)
+00060:0021	"k"	const "k"	string
+00061:0013	e	var	error
+00061:0013	e.Keys	builtin	error
+00061:0013	e.Keys()	value	[]string
+00062:0013	e	var	error
+00062:0013	e.Clone	builtin	error
+00062:0013	e.Clone()	value	error
+00063:0013	e	var	error
+00063:0013	e.Route	builtin	error
+00063:0013	e.Route()	value	route
+00064:0013	e	var	error
+00064:0013	e.HasRoute	builtin	error
+00064:0013	e.HasRoute(r)	value	bool
+00064:0024	r	var	route
+00065:0013	e	var	error
+00065:0013	e.HasRoute	builtin	error
+00065:0024	"a"	const "a"	untyped string
+00066:0013	e	var	error
+00066:0013	e.HasRoute	builtin	error
+00067:0013	e	var	error
+00067:0013	e.Trace	builtin	error
+00067:0013	e.Trace()	value	string
+00068:0013	e	var	error
+00068:0013	e.Full	builtin	error
+00068:0013	e.Full()	value	bool
+00069:0013	e	var	error
+00069:0013	e.Json	builtin	error
+00069:0013	e.Json()	value	[]byte
+00070:0013	e	var	error
+00070:0013	e.Int	builtin	error
+00071:0013	e	var	error
+00071:0013	e.Int	builtin	error
+00071:0019	1	const 1	untyped int
+00072:0013	e	var	error
+00072:0013	e.Int	builtin	error
+00072:0019	"k"	const "k"	untyped string
+00072:0024	"j"	const "j"	untyped string
+00073:0013	e	var	error
+00073:0013	e.Keys	builtin	error
+00073:0020	1	const 1	untyped int
+00073:0023	2	const 2	untyped int
+00073:0026	3	const 3	untyped int
+00074:0013	e	var	error
+00074:0013	e.Full	builtin	error
+00074:0020	1	const 1	untyped int
+defs
+00004:0009	p	-
+00006:0006	plain	function plain	func()
+00007:0006	broken	function broken	func() cant Dead, Gone
+00007:0020	Dead	tag Dead	tag
+00007:0026	Gone	tag Gone	tag
+00008:0006	both	function both	func(n int) cant Dead grows Damaged, Died
+00008:0011	n	variable n	int
+00008:0023	Dead	tag Dead	tag
+00008:0034	Damaged	tag Damaged	tag
+00008:0043	Died	tag Died	tag
+00009:0006	heal	function heal	func() grows Healed
+00009:0019	Healed	tag Healed	tag
+00012:0002	e	variable e	error
+00013:0002	err	variable err	error
+00014:0002	s	variable s	string
+00015:0002	i	variable i	int
+00016:0002	r	variable r	route
+00017:0002	tg	variable tg	tag
+00018:0002	ok	variable ok	bool
+00023:0002	_	variable _	tag
+00024:0002	_	variable _	tag
+00025:0002	_	variable _	invalid type
+00026:0002	_	variable _	tag
+00027:0002	_	variable _	tag
+00028:0002	_	variable _	invalid type
+00029:0002	_	variable _	tag
+00030:0002	_	variable _	invalid type
+00031:0002	_	variable _	invalid type
+00032:0002	_	variable _	tag
+00033:0002	_	variable _	int
+00034:0002	_	variable _	bool
+00035:0002	_	variable _	bool
+00036:0002	_	variable _	invalid type
+00037:0002	_	variable _	bool
+00038:0002	_	variable _	bool
+00043:0002	_	variable _	tag
+00044:0002	_	variable _	string
+00045:0002	_	variable _	invalid type
+00046:0002	_	variable _	invalid type
+00047:0002	_	variable _	int
+00048:0002	_	variable _	invalid type
+00049:0002	_	variable _	bool
+00050:0002	_	variable _	invalid type
+00051:0002	_	variable _	bool
+00052:0002	_	variable _	invalid type
+00053:0002	_	variable _	bool
+00054:0002	_	variable _	invalid type
+00055:0002	_	variable _	invalid type
+00056:0002	_	variable _	int64
+00056:0005	_	variable _	bool
+00057:0002	_	variable _	float64
+00057:0005	_	variable _	bool
+00058:0002	_	variable _	bool
+00058:0005	_	variable _	bool
+00059:0002	_	variable _	string
+00059:0005	_	variable _	bool
+00060:0002	_	variable _	tag
+00060:0005	_	variable _	bool
+00061:0002	_	variable _	[]string
+00062:0002	_	variable _	error
+00063:0002	_	variable _	route
+00064:0002	_	variable _	bool
+00065:0002	_	variable _	invalid type
+00066:0002	_	variable _	invalid type
+00067:0002	_	variable _	string
+00068:0002	_	variable _	bool
+00069:0002	_	variable _	[]byte
+00070:0002	_	variable _	invalid type
+00071:0002	_	variable _	invalid type
+00072:0002	_	variable _	invalid type
+00073:0002	_	variable _	invalid type
+00074:0002	_	variable _	invalid type
+uses
+00008:0013	int	type int	-
+00012:0006	error	type error	-
+00013:0006	error	type error	-
+00014:0006	string	type string	-
+00015:0006	int	type int	-
+00016:0006	route	type route	-
+00017:0006	tag	type tag	-
+00018:0006	bool	type bool	-
+00023:0010	broken	function broken	00007:0006
+00023:0017	Dead	tag Dead	00007:0020
+00024:0010	broken	function broken	00007:0006
+00024:0017	Gone	tag Gone	00007:0026
+00025:0010	broken	function broken	00007:0006
+00026:0010	both	function both	00008:0006
+00026:0015	Dead	tag Dead	00008:0023
+00027:0010	both	function both	00008:0006
+00027:0015	Damaged	tag Damaged	00008:0034
+00028:0010	both	function both	00008:0006
+00029:0010	heal	function heal	00009:0006
+00029:0015	Healed	tag Healed	00009:0019
+00030:0010	heal	function heal	00009:0006
+00031:0010	plain	function plain	00006:0006
+00032:0004	tag	type tag	-
+00032:0010	broken	function broken	00007:0006
+00032:0017	Dead	tag Dead	00007:0020
+00033:0004	int	type int	-
+00033:0010	broken	function broken	00007:0006
+00033:0017	Dead	tag Dead	00007:0020
+00034:0010	broken	function broken	00007:0006
+00034:0017	Dead	tag Dead	00007:0020
+00034:0025	both	function both	00008:0006
+00034:0030	Dead	tag Dead	00008:0023
+00035:0010	broken	function broken	00007:0006
+00035:0017	Dead	tag Dead	00007:0020
+00035:0025	e	variable e	00012:0002
+00036:0010	broken	function broken	00007:0006
+00036:0017	Dead	tag Dead	00007:0020
+00036:0024	both	function both	00008:0006
+00036:0029	Dead	tag Dead	00008:0023
+00037:0010	e	variable e	00012:0002
+00037:0019	broken	function broken	00007:0006
+00037:0026	Gone	tag Gone	00007:0026
+00038:0010	tg	variable tg	00017:0002
+00038:0016	broken	function broken	00007:0006
+00038:0023	Dead	tag Dead	00007:0020
+00043:0013	e	variable e	00012:0002
+00044:0013	e	variable e	00012:0002
+00045:0013	e	variable e	00012:0002
+00046:0007	s	variable s	00014:0002
+00046:0013	e	variable e	00012:0002
+00047:0007	int	type int	-
+00047:0013	e	variable e	00012:0002
+00048:0013	e	variable e	00012:0002
+00049:0013	e	variable e	00012:0002
+00049:0022	tg	variable tg	00017:0002
+00050:0013	e	variable e	00012:0002
+00050:0022	nil	nil	-
+00051:0013	e	variable e	00012:0002
+00051:0018	nil	nil	-
+00052:0013	e	variable e	00012:0002
+00052:0018	err	variable err	00013:0002
+00053:0013	e	variable e	00012:0002
+00053:0018	nil	nil	-
+00054:0013	e	variable e	00012:0002
+00055:0013	e	variable e	00012:0002
+00056:0013	e	variable e	00012:0002
+00057:0013	e	variable e	00012:0002
+00058:0013	e	variable e	00012:0002
+00059:0013	e	variable e	00012:0002
+00060:0013	e	variable e	00012:0002
+00061:0013	e	variable e	00012:0002
+00062:0013	e	variable e	00012:0002
+00063:0013	e	variable e	00012:0002
+00064:0013	e	variable e	00012:0002
+00064:0024	r	variable r	00016:0002
+00065:0013	e	variable e	00012:0002
+00066:0013	e	variable e	00012:0002
+00067:0013	e	variable e	00012:0002
+00068:0013	e	variable e	00012:0002
+00069:0013	e	variable e	00012:0002
+00070:0013	e	variable e	00012:0002
+00071:0013	e	variable e	00012:0002
+00072:0013	e	variable e	00012:0002
+00073:0013	e	variable e	00012:0002
+00074:0013	e	variable e	00012:0002
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/tags-errors.vare:7:20: tag Dead is declared and never used
 testdata/decls/tags-errors.vare:7:26: tag Gone is declared and never used

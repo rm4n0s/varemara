@@ -1,0 +1,86 @@
+// What the checker of this step can check of testdata/errors/6.3-generics.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker says about generic types and their methods (step 6.3,
+// SPEC §5.3).
+package main
+
+type Stringer interface{ String() string }
+
+type Point struct{ x, y int }
+
+type ID int
+
+type Bag struct{ items []int }
+
+type Plain struct{ n int }
+
+func main() {
+	// The type arguments are written; there are as many as parameters.
+	var a Stack              // ERROR "cannot use the generic type Stack without its type arguments: Stack[...]"
+	var b Stack[int, string] // ERROR "got 2 type arguments but Stack has 1 type parameters"
+	var c Pair[string]       // ERROR "got 1 type arguments but Pair has 2 type parameters"
+	var d Plain[int]         // ERROR "Plain is not a generic type: it takes no type arguments"
+	var e Stack[Stack]       // ERROR "cannot use the generic type Stack without its type arguments: Stack[...]"
+	var f Stack[undefined]   // ERROR "undefined: undefined"
+	var g Stack[main]        // ERROR "main is not a type"
+	x := Stack{}             // ERROR "cannot use the generic type Stack without its type arguments: Stack[...]"
+	y := Stack(a)            // ERROR "cannot use the generic type Stack without its type arguments: Stack[...]"
+	z := new(Pair)           // ERROR "cannot use the generic type Pair without its type arguments: Pair[...]"
+	_, _, _, _, _, _, _, _, _, _ = a, b, c, d, e, f, g, x, y, z
+
+	// They satisfy the constraints, at every place that names the type.
+	var h Pair[Bag, int] // ERROR "Bag does not satisfy comparable (struct containing []int cannot be compared)"
+	var i Set[[]int]     // ERROR "[]int does not satisfy comparable (slice can only be compared to nil)"
+	var j Named[Point]   // ERROR "Point does not satisfy Stringer (missing method String)"
+	var k Named[Point]   // ERROR "Point does not satisfy Stringer (missing method String)"
+	var l Named[ID]
+	var m Stack[Set[func()]]  // ERROR "func() does not satisfy comparable (func can only be compared to nil)"
+	var n Pair[string, []int] // its Swap would have a slice as the key
+	var o BadBound[int]
+	var oo OwnBound[int]
+	_, _, _, _, _, _, _, _, _ = h, i, j, k, l, m, n, o, oo
+
+	var loop Loop[int]
+	var deep Deep[int]
+	var tree Tree[Deep[bool]] // said once, for Deep[int]
+	_, _, _ = loop, deep, tree
+
+	// An instance is a type like another.
+	var s Stack[int]
+	s.Push("a")    // ERROR "cannot use "a" (untyped string constant) as int value in argument"
+	s.Push(1, 2)   // ERROR "too many arguments in call to s.Push: have (number, number), want (int)"
+	s.Missing()    // ERROR "s.Missing undefined (type Stack[int] has no field or method Missing)"
+	s.Push[int](1) // ERROR "invalid operation: s.Push (value of type func(v int)) is not a generic function: it takes no type arguments"
+	_ = s.Sum() + s.Len() + s.First()
+	_ = s.items == nil
+	var points Stack[Point]
+	points.Push(Point{})
+	_ = points.Len()
+	_ = points.Sum().x
+	var words Stack[string]
+	_ = words.Broken()
+	_ = s.Broken()
+	var chain Chain[bool]
+	_ = chain.Deeper()
+	_ = l.Name()
+	var cell Cell[string]
+	_ = cell.Get()
+	var number Cell[int]
+	var held any = number
+	held = &cell
+
+	// Two instances are two types.
+	var p Pair[string, int] = Pair[int, string]{} // ERROR "cannot use Pair[int, string]{…} (value of type Pair[int, string]) as Pair[string, int] value in variable declaration"
+	var q Stack[int] = Stack[int8]{}              // ERROR "cannot use Stack[int8]{…} (value of type Stack[int8]) as Stack[int] value in variable declaration"
+	var r Stack[int] = Stack[int]{}
+	_ = Stack[int8](r) // ERROR "cannot convert r (variable of type Stack[int]) to type Stack[int8]"
+	_, _ = p, q
+
+	// Methods and interfaces.
+	var anything any = s
+	var str Stringer = s // ERROR "cannot use s (variable of type Stack[int]) as Stringer value in variable declaration: Stack[int] does not implement Stringer (missing method String)"
+	var sizer interface{ Len() int } = s
+	var pusher interface{ Push(int) } = s // ERROR "Stack[int] does not implement interface{Push(int)} (method Push has pointer receiver)"
+	_, _ = anything.(Stack)               // ERROR "cannot use the generic type Stack without its type arguments: Stack[...]"
+	_, _, _, _ = str, sizer, pusher, held
+}

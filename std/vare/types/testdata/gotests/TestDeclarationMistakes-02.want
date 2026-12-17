@@ -1,0 +1,41 @@
+package p 1 names
+g	function g	func(v any) string
+recorded: 6 defs, 9 uses, 13 types, 4 scopes, 0 initializers
+types
+00004:0010	any	type	any
+00004:0015	string	type	string
+00005:0013	v	var	any
+00005:0013	v.(error)	value	(error, bool)
+00005:0016	error	type	error
+00006:0010	v	var	any
+00006:0010	v.(error)	value	error
+00006:0013	error	type	error
+00007:0005	ok	var	bool
+00008:0010	err	var	error
+00008:0010	err.Message	value	string
+00010:0009	e	var	error
+00010:0009	e.Message	value	string
+defs
+00002:0009	p	-
+00004:0006	g	function g	func(v any) string
+00004:0008	v	variable v	any
+00005:0002	err	variable err	error
+00005:0007	ok	variable ok	bool
+00006:0006	e	variable e	error
+uses
+00004:0010	any	type any	-
+00004:0015	string	type string	-
+00005:0013	v	variable v	00004:0008
+00005:0016	error	type error	-
+00006:0010	v	variable v	00004:0008
+00006:0013	error	type error	-
+00007:0005	ok	variable ok	00005:0007
+00008:0010	err	variable err	00005:0002
+00010:0009	e	variable e	00006:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

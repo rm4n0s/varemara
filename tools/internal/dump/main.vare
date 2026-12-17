@@ -28,6 +28,7 @@ import (
 	"io"
 	"mem"
 	"os"
+	"sort"
 	"strings"
 	"vare/ast"
 	"vare/parser"
@@ -283,6 +284,7 @@ func check(names []string, stdout, stderr io.Writer) int {
 		}
 		info := res.Info
 		out.WriteString(fmt.Sprintf("recorded: %d defs, %d uses, %d types, %d scopes, %d initializers\n", len(info.Defs), len(info.Uses), len(info.Types), len(info.Scopes), len(info.InitOrder)))
+		writeRecorded(&out, set, info)
 	}
 	if _, err := io.WriteString(stdout, out.String()); err != nil {
 		return stop(stderr, "the text cannot be written")
@@ -295,4 +297,140 @@ func check(names []string, stdout, stderr io.Writer) int {
 		return stop(stderr, "the diagnostics cannot be written")
 	}
 	return exitDiagnostics
+}
+
+// writeRecorded writes what the checker recorded, one line for each entry, sorted: the type and
+// the value of every expression, the objects that every name declares and the declaration that
+// every use refers to (the same text as the Go test of tools/internal/dump and internal/frontcompat).
+func writeRecorded(out *strings.Builder, set *scanner.Set, info *types.Info) {
+	at := func(p scanner.Pos) string {
+		q := set.Position(p)
+		return fmt.Sprintf("%05d:%04d", q.Line, q.Col)
+	}
+	typeText := func(t types.Type) string {
+		if t == nil {
+			return "-"
+		}
+		return types.TypeString(t, nil, context.temp)
+	}
+	var lines [dynamic]string
+	for e, tv := range info.Types {
+		kind := "value"
+		switch {
+		case tv.IsVoid():
+			kind = "void"
+		case tv.IsType():
+			kind = "type"
+		case tv.IsBuiltin():
+			kind = "builtin"
+		case tv.IsNil():
+			kind = "nil"
+		case tv.IsConst():
+			kind = fmt.Sprintf("const %s", tv.Value.String(context.temp))
+		case tv.Addressable():
+			kind = "var"
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s\t%s", at(e.Pos()), types.ExprString(e, context.temp), kind, typeText(tv.Type)))
+	}
+	sort.Strings(lines[:])
+	out.WriteString("types\n")
+	for _, l := range lines[:] {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = [dynamic]string{}
+	for id, obj := range info.Defs {
+		text := "-"
+		if obj != nil {
+			text = fmt.Sprintf("%s\t%s", obj.String(context.temp), typeText(obj.Type()))
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s", at(id.Pos()), id.Name, text))
+	}
+	sort.Strings(lines[:])
+	out.WriteString("defs\n")
+	for _, l := range lines[:] {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = [dynamic]string{}
+	for id, obj := range info.Uses {
+		decl := "-"
+		if obj.Pos().IsValid() {
+			decl = at(obj.Pos())
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s\t%s", at(id.Pos()), id.Name, obj.String(context.temp), decl))
+	}
+	sort.Strings(lines[:])
+	out.WriteString("uses\n")
+	for _, l := range lines[:] {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = [dynamic]string{}
+	for e, sel := range info.Selections {
+		kind, name := "field", ""
+		switch {
+		case sel.Method() != nil && sel.MethodExpr():
+			kind, name = "method expression", sel.Method().Name()
+		case sel.Method() != nil:
+			kind, name = "method", sel.Method().Name()
+		default:
+			name = sel.Obj().Name()
+		}
+		holder := "-"
+		if sel.Holder() != nil {
+			holder = typeText(sel.Holder())
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%d\t%v\t%v\t%s", at(e.Pos()), types.ExprString(e, context.temp), kind, name, typeText(sel.Recv()), sel.Index(), sel.Path(), sel.Indirect(), holder))
+	}
+	sort.Strings(lines[:])
+	out.WriteString("selections\n")
+	for _, l := range lines[:] {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = [dynamic]string{}
+	for e, r := range info.Routes {
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s", at(e.Pos()), types.ExprString(e, context.temp), r.Text(context.temp)))
+	}
+	sort.Strings(lines[:])
+	out.WriteString("routes\n")
+	for _, l := range lines[:] {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = [dynamic]string{}
+	for e, arr := range info.SliceLits {
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s", at(e.Pos()), types.ExprString(e, context.temp), typeText(arr)))
+	}
+	sort.Strings(lines[:])
+	out.WriteString("slicelits\n")
+	for _, l := range lines[:] {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = [dynamic]string{}
+	for c, v := range info.Implicits {
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%s", at(c.Pos()), v.Name(), typeText(v.Type())))
+	}
+	sort.Strings(lines[:])
+	out.WriteString("implicits\n")
+	for _, l := range lines[:] {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = [dynamic]string{}
+	for lit, vars := range info.Captures {
+		var names [dynamic]string
+		for _, v := range vars {
+			names = append(names, v.Name())
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%s", at(lit.Pos()), strings.Join(names[:], " ")))
+	}
+	sort.Strings(lines[:])
+	out.WriteString("captures\n")
+	for _, l := range lines[:] {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
 }

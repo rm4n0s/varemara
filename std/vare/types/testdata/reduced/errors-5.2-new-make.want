@@ -1,0 +1,33 @@
+package main 4 names
+Half	type Half	main.Half = struct{}
+Vec	type Vec	main.Vec = struct{X float64; Y float64}
+nothing	function nothing	func()
+two	function two	func() (int, int)
+recorded: 7 defs, 3 uses, 7 types, 3 scopes, 0 initializers
+types
+00006:0010	struct{X, Y float64}	type	struct{X float64; Y float64}
+00006:0023	float64	type	float64
+00009:0011	struct{}	type	struct{}
+00011:0013	int	type	int
+00011:0018	int	type	int
+00011:0032	1	const 1	int
+00011:0035	2	const 2	int
+defs
+00004:0009	main	-
+00006:0006	Vec	type Vec	main.Vec
+00006:0018	X	field X	float64
+00006:0021	Y	field Y	float64
+00009:0006	Half	type Half	main.Half
+00011:0006	two	function two	func() (int, int)
+00012:0006	nothing	function nothing	func()
+uses
+00006:0023	float64	type float64	-
+00011:0013	int	type int	-
+00011:0018	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

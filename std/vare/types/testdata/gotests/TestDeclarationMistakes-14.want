@@ -1,0 +1,16 @@
+package p 1 names
+g	function g	func()
+recorded: 2 defs, 0 uses, 0 types, 2 scopes, 0 initializers
+types
+defs
+00002:0009	p	-
+00004:0006	g	function g	func()
+uses
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-14.vare:4:17: grow: Done is not in a grows list: the function that grows an outcome declares it, func f() grows Done (SPEC §10.1)
+exit 1

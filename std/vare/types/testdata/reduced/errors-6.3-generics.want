@@ -1,0 +1,285 @@
+package main 6 names
+Bag	type Bag	main.Bag = struct{items []int}
+ID	type ID	main.ID = int
+Plain	type Plain	main.Plain = struct{n int}
+Point	type Point	main.Point = struct{x int; y int}
+Stringer	type Stringer	main.Stringer = interface{String() string}
+main	function main	func()
+recorded: 90 defs, 70 uses, 71 types, 5 scopes, 0 initializers
+types
+00007:0015	interface{String() string}	type	interface{String() string}
+00007:0032	func() string	type	func() string
+00007:0035	string	type	string
+00009:0012	struct{x, y int}	type	struct{x int; y int}
+00009:0025	int	type	int
+00011:0009	int	type	int
+00013:0010	struct{items []int}	type	struct{items []int}
+00013:0024	[]int	type	[]int
+00013:0026	int	type	int
+00015:0012	struct{n int}	type	struct{n int}
+00015:0022	int	type	int
+00019:0008	Stack	type	invalid type
+00020:0008	Stack[int, string]	type	invalid type
+00021:0008	Pair[string]	type	invalid type
+00022:0008	Plain	type	main.Plain
+00022:0008	Plain[int]	type	invalid type
+00023:0008	Stack[Stack]	type	invalid type
+00024:0008	Stack[undefined]	type	invalid type
+00025:0008	Stack[main]	type	invalid type
+00026:0007	Stack	type	invalid type
+00028:0007	new	builtin	invalid type
+00028:0011	Pair	type	invalid type
+00032:0008	Pair[Bag, int]	type	invalid type
+00033:0008	Set[[]int]	type	invalid type
+00034:0008	Named[Point]	type	invalid type
+00035:0008	Named[Point]	type	invalid type
+00036:0008	Named[ID]	type	invalid type
+00037:0008	Stack[Set[func()]]	type	invalid type
+00038:0008	Pair[string, []int]	type	invalid type
+00039:0008	BadBound[int]	type	invalid type
+00040:0009	OwnBound[int]	type	invalid type
+00043:0011	Loop[int]	type	invalid type
+00044:0011	Deep[int]	type	invalid type
+00045:0011	Tree[Deep[bool]]	type	invalid type
+00049:0008	Stack[int]	type	invalid type
+00050:0009	"a"	const "a"	untyped string
+00051:0009	1	const 1	untyped int
+00051:0012	2	const 2	untyped int
+00053:0009	int	type	int
+00053:0014	1	const 1	untyped int
+00055:0017	nil	nil	untyped nil
+00056:0013	Stack[Point]	type	invalid type
+00057:0014	Point	type	main.Point
+00057:0014	Point{…}	value	main.Point
+00060:0012	Stack[string]	type	invalid type
+00063:0012	Chain[bool]	type	invalid type
+00066:0011	Cell[string]	type	invalid type
+00068:0013	Cell[int]	type	invalid type
+00069:0011	any	type	any
+00070:0002	held	var	any
+00073:0008	Pair[string, int]	type	invalid type
+00073:0028	Pair[int, string]	type	invalid type
+00074:0008	Stack[int]	type	invalid type
+00074:0021	Stack[int8]	type	invalid type
+00075:0008	Stack[int]	type	invalid type
+00075:0021	Stack[int]	type	invalid type
+00076:0012	int8	type	int8
+00080:0015	any	type	any
+00081:0010	Stringer	type	main.Stringer
+00082:0012	interface{Len() int}	type	interface{Len() int}
+00082:0026	func() int	type	func() int
+00082:0029	int	type	int
+00083:0013	interface{Push(int)}	type	interface{Push(int)}
+00083:0028	func(int)	type	func(int)
+00083:0029	int	type	int
+00084:0009	anything	var	any
+00084:0019	Stack	type	invalid type
+00085:0015	str	var	main.Stringer
+00085:0020	sizer	var	interface{Len() int}
+00085:0027	pusher	var	interface{Push(int)}
+00085:0035	held	var	any
+defs
+00005:0009	main	-
+00007:0006	Stringer	type Stringer	main.Stringer
+00007:0026	String	function String	func() string
+00009:0006	Point	type Point	main.Point
+00009:0020	x	field x	int
+00009:0023	y	field y	int
+00011:0006	ID	type ID	main.ID
+00013:0006	Bag	type Bag	main.Bag
+00013:0018	items	field items	[]int
+00015:0006	Plain	type Plain	main.Plain
+00015:0020	n	field n	int
+00017:0006	main	function main	func()
+00019:0006	a	variable a	invalid type
+00020:0006	b	variable b	invalid type
+00021:0006	c	variable c	invalid type
+00022:0006	d	variable d	invalid type
+00023:0006	e	variable e	invalid type
+00024:0006	f	variable f	invalid type
+00025:0006	g	variable g	invalid type
+00026:0002	x	variable x	invalid type
+00027:0002	y	variable y	invalid type
+00028:0002	z	variable z	invalid type
+00029:0002	_	-
+00029:0005	_	-
+00029:0008	_	-
+00029:0011	_	-
+00029:0014	_	-
+00029:0017	_	-
+00029:0020	_	-
+00029:0023	_	-
+00029:0026	_	-
+00029:0029	_	-
+00032:0006	h	variable h	invalid type
+00033:0006	i	variable i	invalid type
+00034:0006	j	variable j	invalid type
+00035:0006	k	variable k	invalid type
+00036:0006	l	variable l	invalid type
+00037:0006	m	variable m	invalid type
+00038:0006	n	variable n	invalid type
+00039:0006	o	variable o	invalid type
+00040:0006	oo	variable oo	invalid type
+00041:0002	_	-
+00041:0005	_	-
+00041:0008	_	-
+00041:0011	_	-
+00041:0014	_	-
+00041:0017	_	-
+00041:0020	_	-
+00041:0023	_	-
+00041:0026	_	-
+00043:0006	loop	variable loop	invalid type
+00044:0006	deep	variable deep	invalid type
+00045:0006	tree	variable tree	invalid type
+00046:0002	_	-
+00046:0005	_	-
+00046:0008	_	-
+00049:0006	s	variable s	invalid type
+00054:0002	_	-
+00055:0002	_	-
+00056:0006	points	variable points	invalid type
+00058:0002	_	-
+00059:0002	_	-
+00060:0006	words	variable words	invalid type
+00061:0002	_	-
+00062:0002	_	-
+00063:0006	chain	variable chain	invalid type
+00064:0002	_	-
+00065:0002	_	-
+00066:0006	cell	variable cell	invalid type
+00067:0002	_	-
+00068:0006	number	variable number	invalid type
+00069:0006	held	variable held	any
+00073:0006	p	variable p	invalid type
+00074:0006	q	variable q	invalid type
+00075:0006	r	variable r	invalid type
+00076:0002	_	-
+00077:0002	_	-
+00077:0005	_	-
+00080:0006	anything	variable anything	any
+00081:0006	str	variable str	main.Stringer
+00082:0006	sizer	variable sizer	interface{Len() int}
+00082:0023	Len	function Len	func() int
+00083:0006	pusher	variable pusher	interface{Push(int)}
+00083:0024	Push	function Push	func(int)
+00084:0002	_	-
+00084:0005	_	-
+00085:0002	_	-
+00085:0005	_	-
+00085:0008	_	-
+00085:0011	_	-
+uses
+00007:0035	string	type string	-
+00009:0025	int	type int	-
+00011:0009	int	type int	-
+00013:0026	int	type int	-
+00015:0022	int	type int	-
+00022:0008	Plain	type Plain	00015:0006
+00027:0013	a	variable a	00019:0006
+00028:0007	new	builtin new	-
+00029:0033	a	variable a	00019:0006
+00029:0036	b	variable b	00020:0006
+00029:0039	c	variable c	00021:0006
+00029:0042	d	variable d	00022:0006
+00029:0045	e	variable e	00023:0006
+00029:0048	f	variable f	00024:0006
+00029:0051	g	variable g	00025:0006
+00029:0054	x	variable x	00026:0002
+00029:0057	y	variable y	00027:0002
+00029:0060	z	variable z	00028:0002
+00041:0030	h	variable h	00032:0006
+00041:0033	i	variable i	00033:0006
+00041:0036	j	variable j	00034:0006
+00041:0039	k	variable k	00035:0006
+00041:0042	l	variable l	00036:0006
+00041:0045	m	variable m	00037:0006
+00041:0048	n	variable n	00038:0006
+00041:0051	o	variable o	00039:0006
+00041:0054	oo	variable oo	00040:0006
+00046:0012	loop	variable loop	00043:0006
+00046:0018	deep	variable deep	00044:0006
+00046:0024	tree	variable tree	00045:0006
+00050:0002	s	variable s	00049:0006
+00051:0002	s	variable s	00049:0006
+00052:0002	s	variable s	00049:0006
+00053:0002	s	variable s	00049:0006
+00053:0009	int	type int	-
+00054:0006	s	variable s	00049:0006
+00054:0016	s	variable s	00049:0006
+00054:0026	s	variable s	00049:0006
+00055:0006	s	variable s	00049:0006
+00055:0017	nil	nil	-
+00057:0002	points	variable points	00056:0006
+00057:0014	Point	type Point	00009:0006
+00058:0006	points	variable points	00056:0006
+00059:0006	points	variable points	00056:0006
+00061:0006	words	variable words	00060:0006
+00062:0006	s	variable s	00049:0006
+00064:0006	chain	variable chain	00063:0006
+00065:0006	l	variable l	00036:0006
+00067:0006	cell	variable cell	00066:0006
+00069:0011	any	type any	-
+00069:0017	number	variable number	00068:0006
+00070:0002	held	variable held	00069:0006
+00070:0010	cell	variable cell	00066:0006
+00076:0012	int8	type int8	-
+00076:0018	r	variable r	00075:0006
+00077:0009	p	variable p	00073:0006
+00077:0012	q	variable q	00074:0006
+00080:0015	any	type any	-
+00080:0021	s	variable s	00049:0006
+00081:0010	Stringer	type Stringer	00007:0006
+00081:0021	s	variable s	00049:0006
+00082:0029	int	type int	-
+00082:0037	s	variable s	00049:0006
+00083:0029	int	type int	-
+00083:0038	s	variable s	00049:0006
+00084:0009	anything	variable anything	00080:0006
+00085:0015	str	variable str	00081:0006
+00085:0020	sizer	variable sizer	00082:0006
+00085:0027	pusher	variable pusher	00083:0006
+00085:0035	held	variable held	00069:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-6.3-generics.vare:19:8: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:20:8: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:21:8: undefined: Pair
+testdata/reduced/errors-6.3-generics.vare:22:13: Plain is not a generic type: it takes no type arguments
+testdata/reduced/errors-6.3-generics.vare:23:8: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:24:8: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:25:8: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:26:7: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:27:7: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:28:11: undefined: Pair
+testdata/reduced/errors-6.3-generics.vare:32:8: undefined: Pair
+testdata/reduced/errors-6.3-generics.vare:33:8: undefined: Set
+testdata/reduced/errors-6.3-generics.vare:34:8: undefined: Named
+testdata/reduced/errors-6.3-generics.vare:35:8: undefined: Named
+testdata/reduced/errors-6.3-generics.vare:36:8: undefined: Named
+testdata/reduced/errors-6.3-generics.vare:37:8: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:38:8: undefined: Pair
+testdata/reduced/errors-6.3-generics.vare:39:8: undefined: BadBound
+testdata/reduced/errors-6.3-generics.vare:40:9: undefined: OwnBound
+testdata/reduced/errors-6.3-generics.vare:43:11: undefined: Loop
+testdata/reduced/errors-6.3-generics.vare:44:11: undefined: Deep
+testdata/reduced/errors-6.3-generics.vare:45:11: undefined: Tree
+testdata/reduced/errors-6.3-generics.vare:49:8: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:56:13: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:60:12: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:63:12: undefined: Chain
+testdata/reduced/errors-6.3-generics.vare:66:11: undefined: Cell
+testdata/reduced/errors-6.3-generics.vare:68:13: undefined: Cell
+testdata/reduced/errors-6.3-generics.vare:73:8: undefined: Pair
+testdata/reduced/errors-6.3-generics.vare:73:28: undefined: Pair
+testdata/reduced/errors-6.3-generics.vare:74:8: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:74:21: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:75:8: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:75:21: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:76:6: undefined: Stack
+testdata/reduced/errors-6.3-generics.vare:84:19: undefined: Stack
+exit 1

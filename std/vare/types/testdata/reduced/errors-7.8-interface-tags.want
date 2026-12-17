@@ -1,0 +1,312 @@
+package main 10 names
+Closer	type Closer	main.Closer = interface{Close()}
+File	type File	main.File = struct{}
+Pipe	type Pipe	main.Pipe = struct{}
+Reader	type Reader	main.Reader = interface{Read(p []byte) int cant EOF, Closed}
+Writer	type Writer	main.Writer = interface{Write(p []byte) int cant Full}
+compared	function compared	func(err error, t tag) bool
+main	function main	func()
+mistakes	function mistakes	func(err error, n int) bool
+use	function use	func(t tag)
+values	function values	func(err error, r route) tag
+recorded: 49 defs, 107 uses, 107 types, 19 scopes, 0 initializers
+types
+00009:0013	interface{Read(p []byte) int cant EOF, Closed}	type	interface{Read(p []byte) int cant EOF, Closed}
+00010:0006	func(p []byte) int cant EOF, Closed	type	func(p []byte) int cant EOF, Closed
+00010:0009	[]byte	type	[]byte
+00010:0011	byte	type	byte
+00010:0017	int	type	int
+00013:0013	interface{Write(p []byte) int cant Full}	type	interface{Write(p []byte) int cant Full}
+00014:0007	func(p []byte) int cant Full	type	func(p []byte) int cant Full
+00014:0010	[]byte	type	[]byte
+00014:0012	byte	type	byte
+00014:0018	int	type	int
+00017:0013	interface{Close()}	type	interface{Close()}
+00018:0007	func()	type	func()
+00021:0011	struct{}	type	struct{}
+00025:0011	struct{}	type	struct{}
+00027:0012	tag	type	tag
+00029:0019	error	type	error
+00029:0028	tag	type	tag
+00029:0033	bool	type	bool
+00031:0008	err	var	error
+00031:0008	err.Tag	value	tag
+00031:0008	err.Tag == Reader.Read.EOF	value	untyped bool
+00031:0008	err.Tag == Reader.Read.EOF || Reader.Read.Closed != err.Tag	value	untyped bool
+00031:0008	err.Tag == Reader.Read.EOF || Reader.Read.Closed != err.Tag || t == Writer.Write.Full	value	untyped bool
+00031:0019	Reader.Read.EOF	value	tag
+00031:0038	Reader.Read.Closed	value	tag
+00031:0038	Reader.Read.Closed != err.Tag	value	untyped bool
+00031:0060	err	var	error
+00031:0060	err.Tag	value	tag
+00031:0071	t	var	tag
+00031:0071	t == Writer.Write.Full	value	untyped bool
+00031:0076	Writer.Write.Full	value	tag
+00032:0003	err	var	error
+00032:0003	err.Tag	value	tag
+00032:0037	(Reader.Read.EOF)	value	tag
+00032:0037	(Reader.Read.EOF) == t	value	untyped bool
+00032:0038	Reader.Read.EOF	value	tag
+00032:0058	t	var	tag
+00033:0009	err	var	error
+00034:0007	Reader.Read.EOF	value	tag
+00034:0024	Writer.Write.Full	value	tag
+00035:0007	File	type	main.File
+00036:0007	nil	nil	untyped nil
+00038:0009	t	var	tag
+00039:0007	Reader.Read.Closed	value	tag
+00040:0007	File	type	main.File
+00045:0017	error	type	error
+00045:0026	route	type	route
+00045:0033	tag	type	tag
+00047:0007	Reader.Read.EOF	value	tag
+00048:0008	tag	type	tag
+00048:0014	Reader.Read.EOF	value	tag
+00049:0006	Writer.Write.Full	value	tag
+00050:0002	use	value	func(t tag)
+00050:0002	use(Reader.Read.EOF)	void	()
+00050:0006	Reader.Read.EOF	value	tag
+00051:0002	println	builtin	invalid type
+00051:0002	println(Reader.Read.EOF)	void	()
+00051:0010	Reader.Read.EOF	value	tag
+00052:0010	[]tag	type	[]tag
+00052:0010	[]tag{…}	value	[]tag
+00052:0012	tag	type	tag
+00052:0016	Reader.Read.EOF	value	tag
+00053:0010	map[tag]bool	type	map[tag]bool
+00053:0010	map[tag]bool{…}	value	map[tag]bool
+00053:0014	tag	type	tag
+00053:0018	bool	type	bool
+00054:0002	seen	var	map[tag]bool
+00054:0007	Reader.Read.EOF	value	tag
+00054:0026	true	const true	untyped bool
+00055:0010	Reader.Read.EOF	value	tag
+00056:0010	tag	type	tag
+00056:0014	Reader.Read.EOF	value	tag
+00057:0002	r	var	route
+00057:0006	Reader.Read.EOF	value	tag
+00058:0009	err	var	error
+00058:0009	err.HasRoute	builtin	error
+00058:0022	Reader.Read.EOF	value	tag
+00059:0027	u	var	tag
+00059:0030	list	var	[]tag
+00059:0048	r	var	route
+00060:0009	Reader.Read.EOF	value	tag
+00063:0019	error	type	error
+00063:0028	int	type	int
+00063:0033	bool	type	bool
+00064:0006	Reader.Read.EOF	value	tag
+00064:0025	Writer.Write.Full	value	tag
+00065:0006	Reader.Read.EOF	value	tag
+00065:0025	err	var	error
+00066:0006	Reader.Read.EOF	value	tag
+00066:0025	n	var	int
+00067:0006	Reader.Read.EOF	value	tag
+00067:0024	err	var	error
+00067:0024	err.Tag	value	tag
+00068:0006	err	var	error
+00068:0006	err.Tag	value	tag
+00069:0006	err	var	error
+00069:0006	err.Tag	value	tag
+00069:0017	Reader	type	main.Reader
+00070:0006	err	var	error
+00070:0006	err.Tag	value	tag
+00070:0017	Closer	type	main.Closer
+00070:0017	Closer.Close	value	func(main.Closer)
+00071:0009	err	var	error
+00072:0007	Reader.Read.EOF	value	tag
+00073:0007	Reader.Read.EOF	value	tag
+00075:0009	err	var	error
+00075:0009	err.HasRoute	builtin	error
+defs
+00007:0009	main	-
+00009:0006	Reader	type Reader	main.Reader
+00010:0002	Read	function Read	func(p []byte) int cant EOF, Closed
+00010:0007	p	variable p	[]byte
+00010:0026	EOF	tag EOF	tag
+00010:0031	Closed	tag Closed	tag
+00013:0006	Writer	type Writer	main.Writer
+00014:0002	Write	function Write	func(p []byte) int cant Full
+00014:0008	p	variable p	[]byte
+00014:0027	Full	tag Full	tag
+00017:0006	Closer	type Closer	main.Closer
+00018:0002	Close	function Close	func()
+00021:0006	File	type File	main.File
+00025:0006	Pipe	type Pipe	main.Pipe
+00027:0006	use	function use	func(t tag)
+00027:0010	t	variable t	tag
+00029:0006	compared	function compared	func(err error, t tag) bool
+00029:0015	err	variable err	error
+00029:0026	t	variable t	tag
+00031:0002	ok	variable ok	invalid type
+00045:0006	values	function values	func(err error, r route) tag
+00045:0013	err	variable err	error
+00045:0024	r	variable r	route
+00047:0002	t	variable t	invalid type
+00048:0006	u	variable u	tag
+00049:0002	_	-
+00052:0002	list	variable list	[]tag
+00053:0002	seen	variable seen	map[tag]bool
+00055:0002	name	variable name	invalid type
+00056:0002	same	variable same	invalid type
+00058:0002	has	variable has	invalid type
+00059:0002	_	-
+00059:0005	_	-
+00059:0008	_	-
+00059:0011	_	-
+00059:0014	_	-
+00059:0017	_	-
+00059:0020	_	-
+00063:0006	mistakes	function mistakes	func(err error, n int) bool
+00063:0015	err	variable err	error
+00063:0026	n	variable n	int
+00064:0002	_	-
+00065:0002	_	-
+00066:0002	_	-
+00067:0002	_	-
+00068:0002	_	-
+00069:0002	_	-
+00070:0002	_	-
+00078:0006	main	function main	func()
+uses
+00010:0011	byte	type byte	-
+00010:0017	int	type int	-
+00014:0012	byte	type byte	-
+00014:0018	int	type int	-
+00027:0012	tag	type tag	-
+00029:0019	error	type error	-
+00029:0028	tag	type tag	-
+00029:0033	bool	type bool	-
+00031:0008	err	variable err	00029:0015
+00031:0019	Reader	type Reader	00009:0006
+00031:0031	EOF	tag EOF	00010:0026
+00031:0038	Reader	type Reader	00009:0006
+00031:0050	Closed	tag Closed	00010:0031
+00031:0060	err	variable err	00029:0015
+00031:0071	t	variable t	00029:0026
+00031:0076	Writer	type Writer	00013:0006
+00031:0089	Full	tag Full	00014:0027
+00032:0003	err	variable err	00029:0015
+00032:0038	Reader	type Reader	00009:0006
+00032:0050	EOF	tag EOF	00010:0026
+00032:0058	t	variable t	00029:0026
+00033:0009	err	variable err	00029:0015
+00034:0007	Reader	type Reader	00009:0006
+00034:0019	EOF	tag EOF	00010:0026
+00034:0024	Writer	type Writer	00013:0006
+00034:0037	Full	tag Full	00014:0027
+00035:0007	File	type File	00021:0006
+00036:0007	nil	nil	-
+00038:0009	t	variable t	00029:0026
+00039:0007	Reader	type Reader	00009:0006
+00039:0019	Closed	tag Closed	00010:0031
+00040:0007	File	type File	00021:0006
+00042:0009	ok	variable ok	00031:0002
+00045:0017	error	type error	-
+00045:0026	route	type route	-
+00045:0033	tag	type tag	-
+00047:0007	Reader	type Reader	00009:0006
+00047:0019	EOF	tag EOF	00010:0026
+00048:0008	tag	type tag	-
+00048:0014	Reader	type Reader	00009:0006
+00048:0026	EOF	tag EOF	00010:0026
+00049:0006	Writer	type Writer	00013:0006
+00049:0019	Full	tag Full	00014:0027
+00050:0002	use	function use	00027:0006
+00050:0006	Reader	type Reader	00009:0006
+00050:0018	EOF	tag EOF	00010:0026
+00051:0002	println	builtin println	-
+00051:0010	Reader	type Reader	00009:0006
+00051:0022	EOF	tag EOF	00010:0026
+00052:0012	tag	type tag	-
+00052:0016	Reader	type Reader	00009:0006
+00052:0028	EOF	tag EOF	00010:0026
+00053:0014	tag	type tag	-
+00053:0018	bool	type bool	-
+00054:0002	seen	variable seen	00053:0002
+00054:0007	Reader	type Reader	00009:0006
+00054:0019	EOF	tag EOF	00010:0026
+00054:0026	true	constant true	-
+00055:0010	Reader	type Reader	00009:0006
+00055:0022	EOF	tag EOF	00010:0026
+00056:0010	tag	type tag	-
+00056:0014	Reader	type Reader	00009:0006
+00056:0026	EOF	tag EOF	00010:0026
+00057:0002	r	variable r	00045:0024
+00057:0006	Reader	type Reader	00009:0006
+00057:0018	EOF	tag EOF	00010:0026
+00058:0009	err	variable err	00045:0013
+00058:0022	Reader	type Reader	00009:0006
+00058:0034	EOF	tag EOF	00010:0026
+00059:0024	t	variable t	00047:0002
+00059:0027	u	variable u	00048:0006
+00059:0030	list	variable list	00052:0002
+00059:0036	name	variable name	00055:0002
+00059:0042	same	variable same	00056:0002
+00059:0048	r	variable r	00045:0024
+00059:0051	has	variable has	00058:0002
+00060:0009	Reader	type Reader	00009:0006
+00060:0021	EOF	tag EOF	00010:0026
+00063:0019	error	type error	-
+00063:0028	int	type int	-
+00063:0033	bool	type bool	-
+00064:0006	Reader	type Reader	00009:0006
+00064:0018	EOF	tag EOF	00010:0026
+00064:0025	Writer	type Writer	00013:0006
+00064:0038	Full	tag Full	00014:0027
+00065:0006	Reader	type Reader	00009:0006
+00065:0018	EOF	tag EOF	00010:0026
+00065:0025	err	variable err	00063:0015
+00066:0006	Reader	type Reader	00009:0006
+00066:0018	EOF	tag EOF	00010:0026
+00066:0025	n	variable n	00063:0026
+00067:0006	Reader	type Reader	00009:0006
+00067:0018	EOF	tag EOF	00010:0026
+00067:0024	err	variable err	00063:0015
+00068:0006	err	variable err	00063:0015
+00068:0017	Reader	type Reader	00009:0006
+00069:0006	err	variable err	00063:0015
+00069:0017	Reader	type Reader	00009:0006
+00070:0006	err	variable err	00063:0015
+00070:0017	Closer	type Closer	00017:0006
+00070:0024	Close	function Close	00018:0002
+00071:0009	err	variable err	00063:0015
+00072:0007	Reader	type Reader	00009:0006
+00072:0019	EOF	tag EOF	00010:0026
+00073:0007	Reader	type Reader	00009:0006
+00073:0019	EOF	tag EOF	00010:0026
+00075:0009	err	variable err	00063:0015
+selections
+00070:0017	Closer.Close	method expression	Close	main.Closer	0	[]	false	main.Closer
+routes
+slicelits
+00052:0010	[]tag{…}	[1]tag
+implicits
+captures
+---
+testdata/reduced/errors-7.8-interface-tags.vare:32:14: undefined: ReadCloser
+testdata/reduced/errors-7.8-interface-tags.vare:35:12: File.Read undefined (type File has no method Read)
+testdata/reduced/errors-7.8-interface-tags.vare:40:12: File.Read undefined (type File has no method Read)
+testdata/reduced/errors-7.8-interface-tags.vare:47:7: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:48:14: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:49:6: Writer.Write.Full is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:50:6: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:51:10: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:52:16: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:54:7: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:55:10: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:56:14: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:57:6: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:58:22: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:60:9: Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface (compare it with a tag, or make it a case of a switch on an error)
+testdata/reduced/errors-7.8-interface-tags.vare:64:6: invalid operation: Reader.Read.EOF == Writer.Write.Full: two tags of interface methods are not compared (compare one with the tag of an error)
+testdata/reduced/errors-7.8-interface-tags.vare:65:25: invalid operation: Reader.Read.EOF == err (mismatched types tag and error)
+testdata/reduced/errors-7.8-interface-tags.vare:66:25: invalid operation: Reader.Read.EOF == n (mismatched types tag and int)
+testdata/reduced/errors-7.8-interface-tags.vare:67:6: invalid operation: Reader.Read.EOF < err.Tag (operator < not defined on tag)
+testdata/reduced/errors-7.8-interface-tags.vare:68:29: Reader.Read has no tag Missing: its cant list has EOF, Closed
+testdata/reduced/errors-7.8-interface-tags.vare:69:24: Reader.Open undefined (type Reader has no method Open)
+testdata/reduced/errors-7.8-interface-tags.vare:70:30: Closer.Close.EOF undefined (type func(Closer) has no field or method EOF)
+testdata/reduced/errors-7.8-interface-tags.vare:73:7: duplicate case Reader.Read.EOF in switch on err (first at testdata/reduced/errors-7.8-interface-tags.vare:72:7)
+testdata/reduced/errors-7.8-interface-tags.vare:75:22: undefined step Reader: the program has no function and no type with that name
+testdata/reduced/errors-7.8-interface-tags.vare:75:40: type File has no method Read
+exit 1

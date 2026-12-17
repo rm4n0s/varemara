@@ -1,0 +1,861 @@
+package main 7 names
+complex1	function complex1	func()
+complex2	function complex2	func()
+f0	function f0	func()
+imag1	function imag1	func()
+imag2	function imag2	func()
+real1	function real1	func()
+real2	function real2	func()
+recorded: 138 defs, 242 uses, 409 types, 15 scopes, 0 initializers
+types
+00011:0010	int32	type	int32
+00012:0010	float32	type	float32
+00013:0010	float64	type	float64
+00014:0010	complex64	type	complex64
+00015:0011	complex128	type	complex128
+00016:0006	complex	builtin	invalid type
+00017:0006	complex	builtin	invalid type
+00017:0014	1	const 1	untyped int
+00018:0006	complex	builtin	invalid type
+00018:0014	true	const true	untyped bool
+00018:0020	0	const 0	untyped int
+00019:0006	complex	builtin	invalid type
+00019:0014	i32	var	int32
+00019:0019	0	const 0	int32
+00020:0006	complex	builtin	invalid type
+00020:0014	"foo"	const "foo"	untyped string
+00020:0021	0	const 0	untyped int
+00021:0006	complex	builtin	invalid type
+00021:0014	c64	var	complex64
+00021:0019	0	const (0 + 0i)	complex64
+00022:0006	complex	builtin	invalid type
+00022:0014	0	const 0	untyped int
+00022:0017	true	const true	untyped bool
+00023:0006	complex	builtin	invalid type
+00023:0014	0	const 0	int32
+00023:0017	i32	var	int32
+00024:0006	complex	builtin	invalid type
+00024:0014	0	const 0	untyped int
+00024:0017	"foo"	const "foo"	untyped string
+00025:0006	complex	builtin	invalid type
+00025:0014	0	const (0 + 0i)	complex64
+00025:0017	c64	var	complex64
+00026:0006	complex	builtin	invalid type
+00026:0006	complex(f32, f32)	value	complex64
+00026:0014	f32	var	float32
+00026:0019	f32	var	float32
+00027:0006	complex	builtin	invalid type
+00027:0006	complex(f32, 1)	value	complex64
+00027:0014	f32	var	float32
+00027:0019	1	const 1	float32
+00028:0006	complex	builtin	invalid type
+00028:0006	complex(f32, 1.0)	value	complex64
+00028:0014	f32	var	float32
+00028:0019	1.0	const 1	float32
+00029:0006	complex	builtin	invalid type
+00029:0006	complex(f32, 'a')	value	complex64
+00029:0014	f32	var	float32
+00029:0019	'a'	const 97	float32
+00030:0006	complex	builtin	invalid type
+00030:0006	complex(f64, f64)	value	complex128
+00030:0014	f64	var	float64
+00030:0019	f64	var	float64
+00031:0006	complex	builtin	invalid type
+00031:0006	complex(f64, 1)	value	complex128
+00031:0014	f64	var	float64
+00031:0019	1	const 1	float64
+00032:0006	complex	builtin	invalid type
+00032:0006	complex(f64, 1.0)	value	complex128
+00032:0014	f64	var	float64
+00032:0019	1.0	const 1	float64
+00033:0006	complex	builtin	invalid type
+00033:0006	complex(f64, 'a')	value	complex128
+00033:0014	f64	var	float64
+00033:0019	'a'	const 97	float64
+00034:0006	complex	builtin	invalid type
+00034:0014	f32	var	float32
+00034:0019	f64	var	float64
+00035:0006	complex	builtin	invalid type
+00035:0014	f64	var	float64
+00035:0019	f32	var	float32
+00036:0006	complex	builtin	invalid type
+00036:0006	complex(1, 1)	const (1 + 1i)	complex128
+00036:0014	1	const 1	untyped int
+00036:0017	1	const 1	untyped int
+00037:0006	complex	builtin	invalid type
+00037:0006	complex(1, 1.1)	const (1 + 1.1i)	complex128
+00037:0014	1	const 1	untyped int
+00037:0017	1.1	const 1.1	untyped float
+00038:0006	complex	builtin	invalid type
+00038:0006	complex(1, 'a')	const (1 + 97i)	complex128
+00038:0014	1	const 1	untyped int
+00038:0017	'a'	const 97	untyped rune
+00039:0002	complex	builtin	invalid type
+00039:0002	complex(1, 2)	const (1 + 2i)	untyped complex
+00039:0010	1	const 1	untyped int
+00039:0013	2	const 2	untyped int
+00041:0008	complex64	type	complex64
+00041:0020	complex	builtin	invalid type
+00041:0020	complex(f32, f32)	value	complex64
+00041:0028	f32	var	float32
+00041:0033	f32	var	float32
+00042:0008	complex64	type	complex64
+00042:0020	complex	builtin	invalid type
+00042:0020	complex(f64, f64)	value	complex128
+00042:0028	f64	var	float64
+00042:0033	f64	var	float64
+00044:0008	complex128	type	complex128
+00044:0021	complex	builtin	invalid type
+00044:0021	complex(f32, f32)	value	complex64
+00044:0029	f32	var	float32
+00044:0034	f32	var	float32
+00045:0008	complex128	type	complex128
+00045:0021	complex	builtin	invalid type
+00045:0021	complex(f64, f64)	value	complex128
+00045:0029	f64	var	float64
+00045:0034	f64	var	float64
+00048:0010	int	type	int
+00048:0016	complex	builtin	invalid type
+00048:0016	complex(1, 0)	const 1	int
+00048:0024	1	const 1	untyped int
+00048:0027	0	const 0	untyped int
+00049:0010	float32	type	float32
+00049:0020	complex	builtin	invalid type
+00049:0020	complex(1, 0)	const 1	float32
+00049:0028	1	const 1	untyped int
+00049:0031	0	const 0	untyped int
+00050:0010	complex64	type	complex64
+00050:0022	complex	builtin	invalid type
+00050:0022	complex(1, 0)	const (1 + 0i)	complex64
+00050:0030	1	const 1	untyped int
+00050:0033	0	const 0	untyped int
+00051:0010	complex128	type	complex128
+00051:0023	complex	builtin	invalid type
+00051:0023	complex(1, 0)	const (1 + 0i)	complex128
+00051:0031	1	const 1	untyped int
+00051:0034	0	const 0	untyped int
+00052:0012	complex	builtin	invalid type
+00052:0012	complex(0i, 0i)	const (0 + 0i)	untyped complex
+00052:0020	0i	const (0 + 0i)	untyped complex
+00052:0024	0i	const (0 + 0i)	untyped complex
+00053:0012	complex	builtin	invalid type
+00053:0012	complex(0i, 0)	const (0 + 0i)	untyped complex
+00053:0020	0i	const (0 + 0i)	untyped complex
+00053:0024	0	const 0	untyped int
+00054:0010	int	type	int
+00054:0016	1.0	const 1	untyped complex
+00054:0016	1.0 + complex(1, 0i)	const 2	int
+00054:0022	complex	builtin	invalid type
+00054:0022	complex(1, 0i)	const (1 + 0i)	untyped complex
+00054:0030	1	const 1	untyped int
+00054:0033	0i	const (0 + 0i)	untyped complex
+00056:0010	int	type	int
+00056:0016	complex	builtin	invalid type
+00056:0016	complex(1.1, 0)	const (1.1 + 0i)	untyped complex
+00056:0024	1.1	const 1.1	untyped float
+00056:0029	0	const 0	untyped int
+00057:0010	float32	type	float32
+00057:0020	complex	builtin	invalid type
+00057:0020	complex(1, 2)	const (1 + 2i)	untyped complex
+00057:0028	1	const 1	untyped int
+00057:0031	2	const 2	untyped int
+00060:0008	uint	type	uint
+00061:0006	complex	builtin	invalid type
+00061:0006	complex(1 << s, 0)	value	complex128
+00061:0014	1 << s	value	float64
+00061:0017	s	var	uint
+00061:0020	0	const 0	float64
+00064:0011	float32	type	float32
+00065:0011	float64	type	float64
+00066:0010	F32	type	main.F32
+00067:0010	F64	type	main.F64
+00068:0002	c64	var	complex64
+00068:0008	complex	builtin	invalid type
+00068:0008	complex(x32, x32)	value	complex64
+00068:0016	x32	var	main.F32
+00068:0021	x32	var	main.F32
+00069:0006	complex	builtin	invalid type
+00069:0014	x32	var	main.F32
+00069:0019	f32	var	float32
+00070:0006	complex	builtin	invalid type
+00070:0014	f32	var	float32
+00070:0019	x32	var	main.F32
+00071:0002	c128	var	complex128
+00071:0009	complex	builtin	invalid type
+00071:0009	complex(x64, x64)	value	complex128
+00071:0017	x64	var	main.F64
+00071:0022	x64	var	main.F64
+00072:0006	c128	var	complex128
+00073:0006	complex	builtin	invalid type
+00073:0014	x64	var	main.F64
+00073:0019	f64	var	float64
+00074:0006	complex	builtin	invalid type
+00074:0014	f64	var	float64
+00074:0019	x64	var	main.F64
+00076:0008	[]float32	type	[]float32
+00076:0010	float32	type	float32
+00077:0006	complex	builtin	invalid type
+00077:0014	t	var	[]float32
+00081:0008	(func() (x float32) literal)	value	func() (x float32)
+00081:0008	func() (x float32)	type	func() (x float32)
+00081:0018	float32	type	float32
+00082:0008	(func() (x, y float32) literal)	value	func() (x float32, y float32)
+00082:0008	func() (x, y float32)	type	func() (x float32, y float32)
+00082:0021	float32	type	float32
+00083:0008	(func() (x, y, z float32) literal)	value	func() (x float32, y float32, z float32)
+00083:0008	func() (x, y, z float32)	type	func() (x float32, y float32, z float32)
+00083:0024	float32	type	float32
+00084:0006	complex	builtin	invalid type
+00084:0014	f0	value	func()
+00084:0014	f0()	void	()
+00085:0006	complex	builtin	invalid type
+00085:0014	f1	var	func() (x float32)
+00085:0014	f1()	value	float32
+00086:0006	complex	builtin	invalid type
+00086:0006	complex(f2())	value	complex64
+00086:0014	f2	var	func() (x float32, y float32)
+00086:0014	f2()	value	(x float32, y float32)
+00087:0006	complex	builtin	invalid type
+00087:0014	f3	var	func() (x float32, y float32, z float32)
+00087:0014	f3()	value	(x float32, y float32, z float32)
+00091:0010	float32	type	float32
+00092:0010	float64	type	float64
+00093:0010	complex64	type	complex64
+00094:0011	complex128	type	complex128
+00095:0006	imag	builtin	invalid type
+00096:0006	imag	builtin	invalid type
+00096:0011	1	const 1	untyped int
+00096:0014	2	const 2	untyped int
+00097:0006	imag	builtin	invalid type
+00097:0006	imag(10)	const 0	float64
+00097:0011	10	const 10	untyped int
+00098:0006	imag	builtin	invalid type
+00098:0006	imag(2.7182818)	const 0	float64
+00098:0011	2.7182818	const 2.71828	untyped float
+00099:0006	imag	builtin	invalid type
+00099:0011	"foo"	const "foo"	untyped string
+00100:0006	imag	builtin	invalid type
+00100:0006	imag('a')	const 0	float64
+00100:0011	'a'	const 97	untyped rune
+00101:0013	imag	builtin	invalid type
+00101:0013	imag(1 + 2i)	const 2	untyped float
+00101:0018	1	const 1	untyped complex
+00101:0018	1 + 2i	const (1 + 2i)	untyped complex
+00101:0022	2i	const (0 + 2i)	untyped complex
+00102:0002	f32	var	float32
+00102:0008	_5	const 2	float32
+00103:0002	f64	var	float64
+00103:0008	_5	const 2	float64
+00104:0013	imag	builtin	invalid type
+00104:0013	imag(0i)	const 0	untyped float
+00104:0018	0i	const (0 + 0i)	untyped complex
+00105:0002	f32	var	float32
+00105:0008	imag	builtin	invalid type
+00105:0008	imag(c64)	value	float32
+00105:0013	c64	var	complex64
+00106:0002	f64	var	float64
+00106:0008	imag	builtin	invalid type
+00106:0008	imag(c128)	value	float64
+00106:0013	c128	var	complex128
+00107:0002	f32	var	float32
+00107:0008	imag	builtin	invalid type
+00107:0008	imag(c128)	value	float64
+00107:0013	c128	var	complex128
+00108:0002	f64	var	float64
+00108:0008	imag	builtin	invalid type
+00108:0008	imag(c64)	value	float32
+00108:0013	c64	var	complex64
+00109:0002	imag	builtin	invalid type
+00109:0002	imag(c64)	value	float32
+00109:0007	c64	var	complex64
+00110:0009	f32	var	float32
+00110:0014	f64	var	float64
+00113:0011	complex64	type	complex64
+00114:0012	complex128	type	complex128
+00115:0010	C64	type	main.C64
+00116:0011	C128	type	main.C128
+00117:0002	f32	var	float32
+00117:0008	imag	builtin	invalid type
+00117:0008	imag(x64)	value	float32
+00117:0013	x64	var	main.C64
+00118:0002	f64	var	float64
+00118:0008	imag	builtin	invalid type
+00118:0008	imag(x128)	value	float64
+00118:0013	x128	var	main.C128
+00120:0008	[]complex64	type	[]complex64
+00120:0010	complex64	type	complex64
+00121:0006	imag	builtin	invalid type
+00121:0011	a	var	[]complex64
+00124:0010	byte	type	byte
+00124:0017	imag	builtin	invalid type
+00124:0017	imag(1.2 + 3i)	const 3	byte
+00124:0022	1.2	const 1.2	untyped complex
+00124:0022	1.2 + 3i	const (1.2 + 3i)	untyped complex
+00124:0028	3i	const (0 + 3i)	untyped complex
+00125:0010	complex128	type	complex128
+00125:0023	imag	builtin	invalid type
+00125:0023	imag(1.2 + 3i)	const (3 + 0i)	complex128
+00125:0028	1.2	const 1.2	untyped complex
+00125:0028	1.2 + 3i	const (1.2 + 3i)	untyped complex
+00125:0034	3i	const (0 + 3i)	untyped complex
+00128:0008	uint	type	uint
+00129:0006	imag	builtin	invalid type
+00129:0006	imag(1 << s)	value	float64
+00129:0011	1 << s	value	complex128
+00129:0016	s	var	uint
+00133:0008	(func() (x complex128) literal)	value	func() (x complex128)
+00133:0008	func() (x complex128)	type	func() (x complex128)
+00133:0018	complex128	type	complex128
+00134:0008	(func() (x, y complex128) literal)	value	func() (x complex128, y complex128)
+00134:0008	func() (x, y complex128)	type	func() (x complex128, y complex128)
+00134:0021	complex128	type	complex128
+00135:0006	imag	builtin	invalid type
+00135:0011	f0	value	func()
+00135:0011	f0()	void	()
+00136:0006	imag	builtin	invalid type
+00136:0006	imag(f1())	value	float64
+00136:0011	f1	var	func() (x complex128)
+00136:0011	f1()	value	complex128
+00137:0006	imag	builtin	invalid type
+00137:0011	f2	var	func() (x complex128, y complex128)
+00137:0011	f2()	value	(x complex128, y complex128)
+00141:0010	float32	type	float32
+00142:0010	float64	type	float64
+00143:0010	complex64	type	complex64
+00144:0011	complex128	type	complex128
+00145:0006	real	builtin	invalid type
+00146:0006	real	builtin	invalid type
+00146:0011	1	const 1	untyped int
+00146:0014	2	const 2	untyped int
+00147:0006	real	builtin	invalid type
+00147:0006	real(10)	const 10	float64
+00147:0011	10	const 10	untyped int
+00148:0006	real	builtin	invalid type
+00148:0006	real(2.7182818)	const 2.71828	float64
+00148:0011	2.7182818	const 2.71828	untyped float
+00149:0006	real	builtin	invalid type
+00149:0011	"foo"	const "foo"	untyped string
+00150:0013	real	builtin	invalid type
+00150:0013	real(1 + 2i)	const 1	untyped float
+00150:0018	1	const 1	untyped complex
+00150:0018	1 + 2i	const (1 + 2i)	untyped complex
+00150:0022	2i	const (0 + 2i)	untyped complex
+00151:0002	f32	var	float32
+00151:0008	_5	const 1	float32
+00152:0002	f64	var	float64
+00152:0008	_5	const 1	float64
+00153:0013	real	builtin	invalid type
+00153:0013	real(0i)	const 0	untyped float
+00153:0018	0i	const (0 + 0i)	untyped complex
+00154:0002	f32	var	float32
+00154:0008	real	builtin	invalid type
+00154:0008	real(c64)	value	float32
+00154:0013	c64	var	complex64
+00155:0002	f64	var	float64
+00155:0008	real	builtin	invalid type
+00155:0008	real(c128)	value	float64
+00155:0013	c128	var	complex128
+00156:0002	f32	var	float32
+00156:0008	real	builtin	invalid type
+00156:0008	real(c128)	value	float64
+00156:0013	c128	var	complex128
+00157:0002	f64	var	float64
+00157:0008	real	builtin	invalid type
+00157:0008	real(c64)	value	float32
+00157:0013	c64	var	complex64
+00158:0002	real	builtin	invalid type
+00158:0002	real(c64)	value	float32
+00158:0007	c64	var	complex64
+00161:0011	complex64	type	complex64
+00162:0012	complex128	type	complex128
+00163:0010	C64	type	main.C64
+00164:0011	C128	type	main.C128
+00165:0002	f32	var	float32
+00165:0008	imag	builtin	invalid type
+00165:0008	imag(x64)	value	float32
+00165:0013	x64	var	main.C64
+00166:0002	f64	var	float64
+00166:0008	imag	builtin	invalid type
+00166:0008	imag(x128)	value	float64
+00166:0013	x128	var	main.C128
+00167:0009	f32	var	float32
+00167:0014	f64	var	float64
+00169:0008	[]complex64	type	[]complex64
+00169:0010	complex64	type	complex64
+00170:0006	real	builtin	invalid type
+00170:0011	a	var	[]complex64
+00173:0010	byte	type	byte
+00173:0017	real	builtin	invalid type
+00173:0017	real(1 + 2.3i)	const 1	byte
+00173:0022	1	const 1	untyped complex
+00173:0022	1 + 2.3i	const (1 + 2.3i)	untyped complex
+00173:0026	2.3i	const (0 + 2.3i)	untyped complex
+00174:0010	complex128	type	complex128
+00174:0023	real	builtin	invalid type
+00174:0023	real(1 + 2.3i)	const (1 + 0i)	complex128
+00174:0028	1	const 1	untyped complex
+00174:0028	1 + 2.3i	const (1 + 2.3i)	untyped complex
+00174:0032	2.3i	const (0 + 2.3i)	untyped complex
+00177:0008	uint	type	uint
+00178:0006	real	builtin	invalid type
+00178:0006	real(1 << s)	value	float64
+00178:0011	1 << s	value	complex128
+00178:0016	s	var	uint
+00182:0008	(func() (x complex128) literal)	value	func() (x complex128)
+00182:0008	func() (x complex128)	type	func() (x complex128)
+00182:0018	complex128	type	complex128
+00183:0008	(func() (x, y complex128) literal)	value	func() (x complex128, y complex128)
+00183:0008	func() (x, y complex128)	type	func() (x complex128, y complex128)
+00183:0021	complex128	type	complex128
+00184:0006	real	builtin	invalid type
+00184:0011	f0	value	func()
+00184:0011	f0()	void	()
+00185:0006	real	builtin	invalid type
+00185:0006	real(f1())	value	float64
+00185:0011	f1	var	func() (x complex128)
+00185:0011	f1()	value	complex128
+00186:0006	real	builtin	invalid type
+00186:0011	f2	var	func() (x complex128, y complex128)
+00186:0011	f2()	value	(x complex128, y complex128)
+defs
+00006:0009	main	-
+00008:0006	f0	function f0	func()
+00010:0006	complex1	function complex1	func()
+00011:0006	i32	variable i32	int32
+00012:0006	f32	variable f32	float32
+00013:0006	f64	variable f64	float64
+00014:0006	c64	variable c64	complex64
+00015:0006	c128	variable c128	complex128
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00021:0002	_	-
+00022:0002	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00030:0002	_	-
+00031:0002	_	-
+00032:0002	_	-
+00033:0002	_	-
+00034:0002	_	-
+00035:0002	_	-
+00036:0002	_	-
+00037:0002	_	-
+00038:0002	_	-
+00041:0006	_	variable _	complex64
+00042:0006	_	variable _	complex64
+00044:0006	_	variable _	complex128
+00045:0006	_	variable _	complex128
+00048:0008	_	constant _	int
+00049:0008	_	constant _	float32
+00050:0008	_	constant _	complex64
+00051:0008	_	constant _	complex128
+00052:0008	_	constant _	untyped complex
+00053:0008	_	constant _	untyped complex
+00054:0008	_	constant _	int
+00056:0008	_	constant _	int
+00057:0008	_	constant _	float32
+00060:0006	s	variable s	uint
+00061:0002	_	-
+00064:0007	F32	type F32	main.F32
+00065:0007	F64	type F64	main.F64
+00066:0006	x32	variable x32	main.F32
+00067:0006	x64	variable x64	main.F64
+00069:0002	_	-
+00070:0002	_	-
+00072:0002	_	-
+00073:0002	_	-
+00074:0002	_	-
+00076:0006	t	variable t	[]float32
+00077:0002	_	-
+00080:0006	complex2	function complex2	func()
+00081:0002	f1	variable f1	func() (x float32)
+00081:0016	x	variable x	float32
+00082:0002	f2	variable f2	func() (x float32, y float32)
+00082:0016	x	variable x	float32
+00082:0019	y	variable y	float32
+00083:0002	f3	variable f3	func() (x float32, y float32, z float32)
+00083:0016	x	variable x	float32
+00083:0019	y	variable y	float32
+00083:0022	z	variable z	float32
+00084:0002	_	-
+00085:0002	_	-
+00086:0002	_	-
+00087:0002	_	-
+00090:0006	imag1	function imag1	func()
+00091:0006	f32	variable f32	float32
+00092:0006	f64	variable f64	float64
+00093:0006	c64	variable c64	complex64
+00094:0006	c128	variable c128	complex128
+00095:0002	_	-
+00096:0002	_	-
+00097:0002	_	-
+00098:0002	_	-
+00099:0002	_	-
+00100:0002	_	-
+00101:0008	_5	constant _5	untyped float
+00104:0008	_6	constant _6	untyped float
+00110:0002	_	-
+00110:0005	_	-
+00113:0007	C64	type C64	main.C64
+00114:0007	C128	type C128	main.C128
+00115:0006	x64	variable x64	main.C64
+00116:0006	x128	variable x128	main.C128
+00120:0006	a	variable a	[]complex64
+00121:0002	_	-
+00124:0008	_	constant _	byte
+00125:0008	_	constant _	complex128
+00128:0006	s	variable s	uint
+00129:0002	_	-
+00132:0006	imag2	function imag2	func()
+00133:0002	f1	variable f1	func() (x complex128)
+00133:0016	x	variable x	complex128
+00134:0002	f2	variable f2	func() (x complex128, y complex128)
+00134:0016	x	variable x	complex128
+00134:0019	y	variable y	complex128
+00135:0002	_	-
+00136:0002	_	-
+00137:0002	_	-
+00140:0006	real1	function real1	func()
+00141:0006	f32	variable f32	float32
+00142:0006	f64	variable f64	float64
+00143:0006	c64	variable c64	complex64
+00144:0006	c128	variable c128	complex128
+00145:0002	_	-
+00146:0002	_	-
+00147:0002	_	-
+00148:0002	_	-
+00149:0002	_	-
+00150:0008	_5	constant _5	untyped float
+00153:0008	_6	constant _6	untyped float
+00161:0007	C64	type C64	main.C64
+00162:0007	C128	type C128	main.C128
+00163:0006	x64	variable x64	main.C64
+00164:0006	x128	variable x128	main.C128
+00167:0002	_	-
+00167:0005	_	-
+00169:0006	a	variable a	[]complex64
+00170:0002	_	-
+00173:0008	_	constant _	byte
+00174:0008	_	constant _	complex128
+00177:0006	s	variable s	uint
+00178:0002	_	-
+00181:0006	real2	function real2	func()
+00182:0002	f1	variable f1	func() (x complex128)
+00182:0016	x	variable x	complex128
+00183:0002	f2	variable f2	func() (x complex128, y complex128)
+00183:0016	x	variable x	complex128
+00183:0019	y	variable y	complex128
+00184:0002	_	-
+00185:0002	_	-
+00186:0002	_	-
+uses
+00011:0010	int32	type int32	-
+00012:0010	float32	type float32	-
+00013:0010	float64	type float64	-
+00014:0010	complex64	type complex64	-
+00015:0011	complex128	type complex128	-
+00016:0006	complex	builtin complex	-
+00017:0006	complex	builtin complex	-
+00018:0006	complex	builtin complex	-
+00018:0014	true	constant true	-
+00019:0006	complex	builtin complex	-
+00019:0014	i32	variable i32	00011:0006
+00020:0006	complex	builtin complex	-
+00021:0006	complex	builtin complex	-
+00021:0014	c64	variable c64	00014:0006
+00022:0006	complex	builtin complex	-
+00022:0017	true	constant true	-
+00023:0006	complex	builtin complex	-
+00023:0017	i32	variable i32	00011:0006
+00024:0006	complex	builtin complex	-
+00025:0006	complex	builtin complex	-
+00025:0017	c64	variable c64	00014:0006
+00026:0006	complex	builtin complex	-
+00026:0014	f32	variable f32	00012:0006
+00026:0019	f32	variable f32	00012:0006
+00027:0006	complex	builtin complex	-
+00027:0014	f32	variable f32	00012:0006
+00028:0006	complex	builtin complex	-
+00028:0014	f32	variable f32	00012:0006
+00029:0006	complex	builtin complex	-
+00029:0014	f32	variable f32	00012:0006
+00030:0006	complex	builtin complex	-
+00030:0014	f64	variable f64	00013:0006
+00030:0019	f64	variable f64	00013:0006
+00031:0006	complex	builtin complex	-
+00031:0014	f64	variable f64	00013:0006
+00032:0006	complex	builtin complex	-
+00032:0014	f64	variable f64	00013:0006
+00033:0006	complex	builtin complex	-
+00033:0014	f64	variable f64	00013:0006
+00034:0006	complex	builtin complex	-
+00034:0014	f32	variable f32	00012:0006
+00034:0019	f64	variable f64	00013:0006
+00035:0006	complex	builtin complex	-
+00035:0014	f64	variable f64	00013:0006
+00035:0019	f32	variable f32	00012:0006
+00036:0006	complex	builtin complex	-
+00037:0006	complex	builtin complex	-
+00038:0006	complex	builtin complex	-
+00039:0002	complex	builtin complex	-
+00041:0008	complex64	type complex64	-
+00041:0020	complex	builtin complex	-
+00041:0028	f32	variable f32	00012:0006
+00041:0033	f32	variable f32	00012:0006
+00042:0008	complex64	type complex64	-
+00042:0020	complex	builtin complex	-
+00042:0028	f64	variable f64	00013:0006
+00042:0033	f64	variable f64	00013:0006
+00044:0008	complex128	type complex128	-
+00044:0021	complex	builtin complex	-
+00044:0029	f32	variable f32	00012:0006
+00044:0034	f32	variable f32	00012:0006
+00045:0008	complex128	type complex128	-
+00045:0021	complex	builtin complex	-
+00045:0029	f64	variable f64	00013:0006
+00045:0034	f64	variable f64	00013:0006
+00048:0010	int	type int	-
+00048:0016	complex	builtin complex	-
+00049:0010	float32	type float32	-
+00049:0020	complex	builtin complex	-
+00050:0010	complex64	type complex64	-
+00050:0022	complex	builtin complex	-
+00051:0010	complex128	type complex128	-
+00051:0023	complex	builtin complex	-
+00052:0012	complex	builtin complex	-
+00053:0012	complex	builtin complex	-
+00054:0010	int	type int	-
+00054:0022	complex	builtin complex	-
+00056:0010	int	type int	-
+00056:0016	complex	builtin complex	-
+00057:0010	float32	type float32	-
+00057:0020	complex	builtin complex	-
+00060:0008	uint	type uint	-
+00061:0006	complex	builtin complex	-
+00061:0017	s	variable s	00060:0006
+00064:0011	float32	type float32	-
+00065:0011	float64	type float64	-
+00066:0010	F32	type F32	00064:0007
+00067:0010	F64	type F64	00065:0007
+00068:0002	c64	variable c64	00014:0006
+00068:0008	complex	builtin complex	-
+00068:0016	x32	variable x32	00066:0006
+00068:0021	x32	variable x32	00066:0006
+00069:0006	complex	builtin complex	-
+00069:0014	x32	variable x32	00066:0006
+00069:0019	f32	variable f32	00012:0006
+00070:0006	complex	builtin complex	-
+00070:0014	f32	variable f32	00012:0006
+00070:0019	x32	variable x32	00066:0006
+00071:0002	c128	variable c128	00015:0006
+00071:0009	complex	builtin complex	-
+00071:0017	x64	variable x64	00067:0006
+00071:0022	x64	variable x64	00067:0006
+00072:0006	c128	variable c128	00015:0006
+00073:0006	complex	builtin complex	-
+00073:0014	x64	variable x64	00067:0006
+00073:0019	f64	variable f64	00013:0006
+00074:0006	complex	builtin complex	-
+00074:0014	f64	variable f64	00013:0006
+00074:0019	x64	variable x64	00067:0006
+00076:0010	float32	type float32	-
+00077:0006	complex	builtin complex	-
+00077:0014	t	variable t	00076:0006
+00081:0018	float32	type float32	-
+00082:0021	float32	type float32	-
+00083:0024	float32	type float32	-
+00084:0006	complex	builtin complex	-
+00084:0014	f0	function f0	00008:0006
+00085:0006	complex	builtin complex	-
+00085:0014	f1	variable f1	00081:0002
+00086:0006	complex	builtin complex	-
+00086:0014	f2	variable f2	00082:0002
+00087:0006	complex	builtin complex	-
+00087:0014	f3	variable f3	00083:0002
+00091:0010	float32	type float32	-
+00092:0010	float64	type float64	-
+00093:0010	complex64	type complex64	-
+00094:0011	complex128	type complex128	-
+00095:0006	imag	builtin imag	-
+00096:0006	imag	builtin imag	-
+00097:0006	imag	builtin imag	-
+00098:0006	imag	builtin imag	-
+00099:0006	imag	builtin imag	-
+00100:0006	imag	builtin imag	-
+00101:0013	imag	builtin imag	-
+00102:0002	f32	variable f32	00091:0006
+00102:0008	_5	constant _5	00101:0008
+00103:0002	f64	variable f64	00092:0006
+00103:0008	_5	constant _5	00101:0008
+00104:0013	imag	builtin imag	-
+00105:0002	f32	variable f32	00091:0006
+00105:0008	imag	builtin imag	-
+00105:0013	c64	variable c64	00093:0006
+00106:0002	f64	variable f64	00092:0006
+00106:0008	imag	builtin imag	-
+00106:0013	c128	variable c128	00094:0006
+00107:0002	f32	variable f32	00091:0006
+00107:0008	imag	builtin imag	-
+00107:0013	c128	variable c128	00094:0006
+00108:0002	f64	variable f64	00092:0006
+00108:0008	imag	builtin imag	-
+00108:0013	c64	variable c64	00093:0006
+00109:0002	imag	builtin imag	-
+00109:0007	c64	variable c64	00093:0006
+00110:0009	f32	variable f32	00091:0006
+00110:0014	f64	variable f64	00092:0006
+00113:0011	complex64	type complex64	-
+00114:0012	complex128	type complex128	-
+00115:0010	C64	type C64	00113:0007
+00116:0011	C128	type C128	00114:0007
+00117:0002	f32	variable f32	00091:0006
+00117:0008	imag	builtin imag	-
+00117:0013	x64	variable x64	00115:0006
+00118:0002	f64	variable f64	00092:0006
+00118:0008	imag	builtin imag	-
+00118:0013	x128	variable x128	00116:0006
+00120:0010	complex64	type complex64	-
+00121:0006	imag	builtin imag	-
+00121:0011	a	variable a	00120:0006
+00124:0010	byte	type byte	-
+00124:0017	imag	builtin imag	-
+00125:0010	complex128	type complex128	-
+00125:0023	imag	builtin imag	-
+00128:0008	uint	type uint	-
+00129:0006	imag	builtin imag	-
+00129:0016	s	variable s	00128:0006
+00133:0018	complex128	type complex128	-
+00134:0021	complex128	type complex128	-
+00135:0006	imag	builtin imag	-
+00135:0011	f0	function f0	00008:0006
+00136:0006	imag	builtin imag	-
+00136:0011	f1	variable f1	00133:0002
+00137:0006	imag	builtin imag	-
+00137:0011	f2	variable f2	00134:0002
+00141:0010	float32	type float32	-
+00142:0010	float64	type float64	-
+00143:0010	complex64	type complex64	-
+00144:0011	complex128	type complex128	-
+00145:0006	real	builtin real	-
+00146:0006	real	builtin real	-
+00147:0006	real	builtin real	-
+00148:0006	real	builtin real	-
+00149:0006	real	builtin real	-
+00150:0013	real	builtin real	-
+00151:0002	f32	variable f32	00141:0006
+00151:0008	_5	constant _5	00150:0008
+00152:0002	f64	variable f64	00142:0006
+00152:0008	_5	constant _5	00150:0008
+00153:0013	real	builtin real	-
+00154:0002	f32	variable f32	00141:0006
+00154:0008	real	builtin real	-
+00154:0013	c64	variable c64	00143:0006
+00155:0002	f64	variable f64	00142:0006
+00155:0008	real	builtin real	-
+00155:0013	c128	variable c128	00144:0006
+00156:0002	f32	variable f32	00141:0006
+00156:0008	real	builtin real	-
+00156:0013	c128	variable c128	00144:0006
+00157:0002	f64	variable f64	00142:0006
+00157:0008	real	builtin real	-
+00157:0013	c64	variable c64	00143:0006
+00158:0002	real	builtin real	-
+00158:0007	c64	variable c64	00143:0006
+00161:0011	complex64	type complex64	-
+00162:0012	complex128	type complex128	-
+00163:0010	C64	type C64	00161:0007
+00164:0011	C128	type C128	00162:0007
+00165:0002	f32	variable f32	00141:0006
+00165:0008	imag	builtin imag	-
+00165:0013	x64	variable x64	00163:0006
+00166:0002	f64	variable f64	00142:0006
+00166:0008	imag	builtin imag	-
+00166:0013	x128	variable x128	00164:0006
+00167:0009	f32	variable f32	00141:0006
+00167:0014	f64	variable f64	00142:0006
+00169:0010	complex64	type complex64	-
+00170:0006	real	builtin real	-
+00170:0011	a	variable a	00169:0006
+00173:0010	byte	type byte	-
+00173:0017	real	builtin real	-
+00174:0010	complex128	type complex128	-
+00174:0023	real	builtin real	-
+00177:0008	uint	type uint	-
+00178:0006	real	builtin real	-
+00178:0016	s	variable s	00177:0006
+00182:0018	complex128	type complex128	-
+00183:0021	complex128	type complex128	-
+00184:0006	real	builtin real	-
+00184:0011	f0	function f0	00008:0006
+00185:0006	real	builtin real	-
+00185:0011	f1	variable f1	00182:0002
+00186:0006	real	builtin real	-
+00186:0011	f2	variable f2	00183:0002
+selections
+routes
+slicelits
+implicits
+captures
+00081:0008	
+00082:0008	
+00083:0008	
+00133:0008	
+00134:0008	
+00182:0008	
+00183:0008	
+---
+../../../testdata/errors/39.1-complex-builtins.vare:16:14: not enough arguments for complex (expected 2, found 0)
+../../../testdata/errors/39.1-complex-builtins.vare:17:15: not enough arguments for complex (expected 2, found 1)
+../../../testdata/errors/39.1-complex-builtins.vare:18:14: invalid operation: complex(true, 0) (mismatched types untyped bool and untyped float)
+../../../testdata/errors/39.1-complex-builtins.vare:19:14: invalid argument: arguments have type int32, expected floating-point
+../../../testdata/errors/39.1-complex-builtins.vare:20:14: invalid operation: complex("foo", 0) (mismatched types untyped string and untyped float)
+../../../testdata/errors/39.1-complex-builtins.vare:21:14: invalid argument: arguments have type complex64, expected floating-point
+../../../testdata/errors/39.1-complex-builtins.vare:22:14: invalid operation: complex(0, true) (mismatched types untyped float and untyped bool)
+../../../testdata/errors/39.1-complex-builtins.vare:23:14: invalid argument: arguments have type int32, expected floating-point
+../../../testdata/errors/39.1-complex-builtins.vare:24:14: invalid operation: complex(0, "foo") (mismatched types untyped float and untyped string)
+../../../testdata/errors/39.1-complex-builtins.vare:25:14: invalid argument: arguments have type complex64, expected floating-point
+../../../testdata/errors/39.1-complex-builtins.vare:34:14: invalid operation: complex(f32, f64) (mismatched types float32 and float64)
+../../../testdata/errors/39.1-complex-builtins.vare:35:14: invalid operation: complex(f64, f32) (mismatched types float64 and float32)
+../../../testdata/errors/39.1-complex-builtins.vare:39:2: complex(1, 2) (untyped complex constant (1 + 2i)) is not used
+../../../testdata/errors/39.1-complex-builtins.vare:42:20: cannot use complex(f64, f64) (value of type complex128) as complex64 value in variable declaration
+../../../testdata/errors/39.1-complex-builtins.vare:44:21: cannot use complex(f32, f32) (value of type complex64) as complex128 value in variable declaration
+../../../testdata/errors/39.1-complex-builtins.vare:56:16: cannot use complex(1.1, 0) (untyped complex constant (1.1 + 0i)) as int value in constant declaration (truncated)
+../../../testdata/errors/39.1-complex-builtins.vare:57:20: cannot use complex(1, 2) (untyped complex constant (1 + 2i)) as float32 value in constant declaration (truncated)
+../../../testdata/errors/39.1-complex-builtins.vare:61:14: invalid operation: shifted operand 1 (type float64) must be integer
+../../../testdata/errors/39.1-complex-builtins.vare:69:14: invalid operation: complex(x32, f32) (mismatched types F32 and float32)
+../../../testdata/errors/39.1-complex-builtins.vare:70:14: invalid operation: complex(f32, x32) (mismatched types float32 and F32)
+../../../testdata/errors/39.1-complex-builtins.vare:73:14: invalid operation: complex(x64, f64) (mismatched types F64 and float64)
+../../../testdata/errors/39.1-complex-builtins.vare:74:14: invalid operation: complex(f64, x64) (mismatched types float64 and F64)
+../../../testdata/errors/39.1-complex-builtins.vare:77:15: invalid operation: invalid use of ... with built-in complex
+../../../testdata/errors/39.1-complex-builtins.vare:84:14: f0() (no value) used as value
+../../../testdata/errors/39.1-complex-builtins.vare:85:18: not enough arguments for complex (expected 2, found 1)
+../../../testdata/errors/39.1-complex-builtins.vare:87:14: too many arguments for complex (expected 2, found 3)
+../../../testdata/errors/39.1-complex-builtins.vare:95:11: not enough arguments for imag (expected 1, found 0)
+../../../testdata/errors/39.1-complex-builtins.vare:96:14: too many arguments for imag (expected 1, found 2)
+../../../testdata/errors/39.1-complex-builtins.vare:99:11: invalid argument: argument has type untyped string, expected complex type
+../../../testdata/errors/39.1-complex-builtins.vare:107:8: cannot use imag(c128) (value of type float64) as float32 value in assignment
+../../../testdata/errors/39.1-complex-builtins.vare:108:8: cannot use imag(c64) (value of type float32) as float64 value in assignment
+../../../testdata/errors/39.1-complex-builtins.vare:109:2: imag(c64) (value of type float32) is not used
+../../../testdata/errors/39.1-complex-builtins.vare:121:12: invalid operation: invalid use of ... with built-in imag
+../../../testdata/errors/39.1-complex-builtins.vare:129:11: invalid operation: shifted operand 1 (type complex128) must be integer
+../../../testdata/errors/39.1-complex-builtins.vare:135:11: f0() (no value) used as value
+../../../testdata/errors/39.1-complex-builtins.vare:137:11: too many arguments for imag (expected 1, found 2)
+../../../testdata/errors/39.1-complex-builtins.vare:145:11: not enough arguments for real (expected 1, found 0)
+../../../testdata/errors/39.1-complex-builtins.vare:146:14: too many arguments for real (expected 1, found 2)
+../../../testdata/errors/39.1-complex-builtins.vare:149:11: invalid argument: argument has type untyped string, expected complex type
+../../../testdata/errors/39.1-complex-builtins.vare:156:8: cannot use real(c128) (value of type float64) as float32 value in assignment
+../../../testdata/errors/39.1-complex-builtins.vare:157:8: cannot use real(c64) (value of type float32) as float64 value in assignment
+../../../testdata/errors/39.1-complex-builtins.vare:158:2: real(c64) (value of type float32) is not used
+../../../testdata/errors/39.1-complex-builtins.vare:170:12: invalid operation: invalid use of ... with built-in real
+../../../testdata/errors/39.1-complex-builtins.vare:178:11: invalid operation: shifted operand 1 (type complex128) must be integer
+../../../testdata/errors/39.1-complex-builtins.vare:184:11: f0() (no value) used as value
+../../../testdata/errors/39.1-complex-builtins.vare:186:11: too many arguments for real (expected 1, found 2)
+exit 1

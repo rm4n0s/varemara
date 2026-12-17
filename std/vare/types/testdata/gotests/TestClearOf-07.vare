@@ -1,0 +1,4 @@
+// A program of the Go test TestClearOf: dynamic array (internal/types), checked with the golden file next to it.
+package p
+
+func f(d [dynamic]string) { clear(d) }

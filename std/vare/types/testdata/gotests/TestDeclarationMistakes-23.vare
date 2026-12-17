@@ -1,0 +1,4 @@
+// A program of the Go test TestDeclarationMistakes: return of an assertion (internal/types), checked with the golden file next to it.
+package p
+
+func g(v any) error { return v.(error) }

@@ -1,0 +1,12 @@
+// A program of the Go test TestInitCyclesThroughFunctions: functions that call each othe (internal/types), checked with the golden file next to it.
+package p
+
+var a = f(3)
+
+func f(n int) int { return g(n) }
+func g(n int) int {
+	if n == 0 {
+		return 0
+	}
+	return f(n - 1)
+}

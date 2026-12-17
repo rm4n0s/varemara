@@ -1,0 +1,448 @@
+package p 17 names
+Celsius	type Celsius	p.Celsius = float64
+Flag	type Flag	p.Flag = bool
+ID	type ID	p.ID = int
+Kelvin	type Kelvin	p.Kelvin = float64
+Name	type Name	p.Name = string
+b	variable b	bool
+bs	variable bs	[]byte
+c	variable c	p.Celsius
+f	variable f	float64
+i	variable i	int
+i8	variable i8	int8
+p	variable p	*int
+pid	variable pid	*p.ID
+r	variable r	rune
+rs	variable rs	[]rune
+s	variable s	string
+u	variable u	uint
+recorded: 77 defs, 122 uses, 187 types, 1 scopes, 59 initializers
+types
+00005:0014	float64	type	float64
+00006:0013	float64	type	float64
+00007:0009	int	type	int
+00008:0011	string	type	string
+00009:0011	bool	type	bool
+00012:0006	int	type	int
+00013:0006	int8	type	int8
+00014:0006	uint	type	uint
+00015:0006	float64	type	float64
+00016:0006	string	type	string
+00017:0006	bool	type	bool
+00018:0006	Celsius	type	p.Celsius
+00019:0006	rune	type	rune
+00020:0006	[]byte	type	[]byte
+00020:0008	byte	type	byte
+00021:0006	[]rune	type	[]rune
+00021:0008	rune	type	rune
+00022:0006	*int	type	*int
+00022:0007	int	type	int
+00023:0006	*ID	type	*p.ID
+00023:0007	ID	type	p.ID
+00028:0006	float64	type	float64
+00028:0006	float64(i)	value	float64
+00028:0014	i	var	int
+00029:0006	int	type	int
+00029:0006	int(f)	value	int
+00029:0010	f	var	float64
+00030:0006	int8	type	int8
+00030:0006	int8(i)	value	int8
+00030:0011	i	var	int
+00031:0006	uint	type	uint
+00031:0006	uint(i8)	value	uint
+00031:0011	i8	var	int8
+00032:0006	uintptr	type	uintptr
+00032:0006	uintptr(u)	value	uintptr
+00032:0014	u	var	uint
+00033:0006	float32	type	float32
+00033:0006	float32(f)	value	float32
+00033:0014	f	var	float64
+00034:0006	Celsius	type	p.Celsius
+00034:0006	Celsius(f)	value	p.Celsius
+00034:0014	f	var	float64
+00035:0006	float64	type	float64
+00035:0006	float64(c)	value	float64
+00035:0014	c	var	p.Celsius
+00036:0006	Kelvin	type	p.Kelvin
+00036:0006	Kelvin(c)	value	p.Kelvin
+00036:0013	c	var	p.Celsius
+00037:0006	ID	type	p.ID
+00037:0006	ID(i)	value	p.ID
+00037:0009	i	var	int
+00038:0006	int	type	int
+00038:0006	int(ID(i))	value	int
+00038:0010	ID	type	p.ID
+00038:0010	ID(i)	value	p.ID
+00038:0013	i	var	int
+00039:0006	Name	type	p.Name
+00039:0006	Name(s)	value	p.Name
+00039:0011	s	var	string
+00040:0006	string	type	string
+00040:0006	string(Name(s))	value	string
+00040:0013	Name	type	p.Name
+00040:0013	Name(s)	value	p.Name
+00040:0018	s	var	string
+00041:0006	Flag	type	p.Flag
+00041:0006	Flag(b)	value	p.Flag
+00041:0011	b	var	bool
+00042:0006	bool	type	bool
+00042:0006	bool(Flag(b))	value	bool
+00042:0011	Flag	type	p.Flag
+00042:0011	Flag(b)	value	p.Flag
+00042:0016	b	var	bool
+00043:0006	(*ID)	type	*p.ID
+00043:0006	(*ID)(p)	value	*p.ID
+00043:0007	*ID	type	*p.ID
+00043:0008	ID	type	p.ID
+00043:0012	p	var	*int
+00044:0006	(*int)	type	*int
+00044:0006	(*int)(pid)	value	*int
+00044:0007	*int	type	*int
+00044:0008	int	type	int
+00044:0013	pid	var	*p.ID
+00045:0006	int	type	int
+00045:0006	int(i)	value	int
+00045:0010	i	var	int
+00046:0006	string	type	string
+00046:0006	string('a')	const "a"	string
+00046:0013	'a'	const 97	untyped rune
+00047:0006	string	type	string
+00047:0006	string(65)	const "A"	string
+00047:0013	65	const 65	untyped int
+00048:0006	Name	type	p.Name
+00048:0006	Name("n")	const "n"	p.Name
+00048:0011	"n"	const "n"	p.Name
+00049:0006	(*int)	type	*int
+00049:0006	(*int)(nil)	value	*int
+00049:0007	*int	type	*int
+00049:0008	int	type	int
+00049:0013	nil	nil	*int
+00050:0006	[]int	type	[]int
+00050:0006	[]int(nil)	value	[]int
+00050:0008	int	type	int
+00050:0012	nil	nil	[]int
+00051:0006	any	type	any
+00051:0006	any(1)	value	any
+00051:0010	1	const 1	int
+00052:0006	any	type	any
+00052:0006	any(s)	value	any
+00052:0010	s	var	string
+00053:0006	error	type	error
+00053:0006	error(nil)	value	error
+00053:0012	nil	nil	error
+00058:0006	int	type	int
+00058:0010	s	var	string
+00059:0006	int	type	int
+00059:0010	b	var	bool
+00060:0006	bool	type	bool
+00060:0011	i	var	int
+00061:0006	float64	type	float64
+00061:0014	s	var	string
+00062:0006	string	type	string
+00062:0013	f	var	float64
+00063:0006	Celsius	type	p.Celsius
+00063:0014	s	var	string
+00064:0006	(*int)	type	*int
+00064:0007	*int	type	*int
+00064:0008	int	type	int
+00064:0013	i	var	int
+00065:0006	int	type	int
+00065:0010	p	var	*int
+00066:0006	(*float64)	type	*float64
+00066:0007	*float64	type	*float64
+00066:0008	float64	type	float64
+00066:0017	p	var	*int
+00067:0006	int	type	int
+00067:0010	nil	nil	untyped nil
+00068:0006	string	type	string
+00068:0013	nil	nil	untyped nil
+00073:0006	string	type	string
+00073:0013	i	var	int
+00074:0006	string	type	string
+00074:0013	r	var	rune
+00075:0006	string	type	string
+00075:0013	bs	var	[]byte
+00076:0006	string	type	string
+00076:0013	rs	var	[]rune
+00077:0006	[]byte	type	[]byte
+00077:0008	byte	type	byte
+00077:0013	s	var	string
+00078:0006	[]rune	type	[]rune
+00078:0008	rune	type	rune
+00078:0013	s	var	string
+00079:0006	[]byte	type	[]byte
+00079:0008	byte	type	byte
+00079:0013	"a"	const "a"	untyped string
+00080:0006	Name	type	p.Name
+00080:0011	bs	var	[]byte
+00085:0006	int8	type	int8
+00085:0011	200	const 200	untyped int
+00086:0006	uint	type	uint
+00086:0011	-1	const -1	untyped int
+00086:0012	1	const 1	untyped int
+00087:0006	int	type	int
+00087:0010	1.5	const 1.5	untyped float
+00088:0006	float32	type	float32
+00088:0014	1e40	const 1e+40	untyped float
+00089:0006	int	type	int
+00089:0010	"1"	const "1"	untyped string
+00090:0006	bool	type	bool
+00090:0011	1	const 1	untyped int
+00091:0006	string	type	string
+00091:0013	1.5	const 1.5	untyped float
+00092:0006	ID	type	p.ID
+00092:0009	1	const 1	untyped int
+00092:0009	1 << 64	const 18446744073709551616	untyped int
+00092:0014	64	const 64	untyped int
+00097:0006	int	type	int
+00098:0006	int	type	int
+00098:0010	1	const 1	untyped int
+00098:0013	2	const 2	untyped int
+00099:0006	float64	type	float64
+00099:0014	i	var	int
+00099:0017	f	var	float64
+00100:0006	int	type	int
+00100:0010	i	var	int
+00101:0006	int	type	int
+00102:0008	i	var	int
+defs
+00003:0009	p	-
+00005:0006	Celsius	type Celsius	p.Celsius
+00006:0006	Kelvin	type Kelvin	p.Kelvin
+00007:0006	ID	type ID	p.ID
+00008:0006	Name	type Name	p.Name
+00009:0006	Flag	type Flag	p.Flag
+00012:0002	i	variable i	int
+00013:0002	i8	variable i8	int8
+00014:0002	u	variable u	uint
+00015:0002	f	variable f	float64
+00016:0002	s	variable s	string
+00017:0002	b	variable b	bool
+00018:0002	c	variable c	p.Celsius
+00019:0002	r	variable r	rune
+00020:0002	bs	variable bs	[]byte
+00021:0002	rs	variable rs	[]rune
+00022:0002	p	variable p	*int
+00023:0002	pid	variable pid	*p.ID
+00028:0002	_	variable _	float64
+00029:0002	_	variable _	int
+00030:0002	_	variable _	int8
+00031:0002	_	variable _	uint
+00032:0002	_	variable _	uintptr
+00033:0002	_	variable _	float32
+00034:0002	_	variable _	p.Celsius
+00035:0002	_	variable _	float64
+00036:0002	_	variable _	p.Kelvin
+00037:0002	_	variable _	p.ID
+00038:0002	_	variable _	int
+00039:0002	_	variable _	p.Name
+00040:0002	_	variable _	string
+00041:0002	_	variable _	p.Flag
+00042:0002	_	variable _	bool
+00043:0002	_	variable _	*p.ID
+00044:0002	_	variable _	*int
+00045:0002	_	variable _	int
+00046:0002	_	variable _	string
+00047:0002	_	variable _	string
+00048:0002	_	variable _	p.Name
+00049:0002	_	variable _	*int
+00050:0002	_	variable _	[]int
+00051:0002	_	variable _	any
+00052:0002	_	variable _	any
+00053:0002	_	variable _	error
+00058:0002	_	variable _	invalid type
+00059:0002	_	variable _	invalid type
+00060:0002	_	variable _	invalid type
+00061:0002	_	variable _	invalid type
+00062:0002	_	variable _	invalid type
+00063:0002	_	variable _	invalid type
+00064:0002	_	variable _	invalid type
+00065:0002	_	variable _	invalid type
+00066:0002	_	variable _	invalid type
+00067:0002	_	variable _	invalid type
+00068:0002	_	variable _	invalid type
+00073:0002	_	variable _	invalid type
+00074:0002	_	variable _	invalid type
+00075:0002	_	variable _	invalid type
+00076:0002	_	variable _	invalid type
+00077:0002	_	variable _	invalid type
+00078:0002	_	variable _	invalid type
+00079:0002	_	variable _	invalid type
+00080:0002	_	variable _	invalid type
+00085:0002	_	variable _	invalid type
+00086:0002	_	variable _	invalid type
+00087:0002	_	variable _	invalid type
+00088:0002	_	variable _	invalid type
+00089:0002	_	variable _	invalid type
+00090:0002	_	variable _	invalid type
+00091:0002	_	variable _	invalid type
+00092:0002	_	variable _	invalid type
+00097:0002	_	variable _	invalid type
+00098:0002	_	variable _	invalid type
+00099:0002	_	variable _	invalid type
+00100:0002	_	variable _	invalid type
+00101:0002	_	variable _	invalid type
+00102:0002	_	variable _	invalid type
+uses
+00005:0014	float64	type float64	-
+00006:0013	float64	type float64	-
+00007:0009	int	type int	-
+00008:0011	string	type string	-
+00009:0011	bool	type bool	-
+00012:0006	int	type int	-
+00013:0006	int8	type int8	-
+00014:0006	uint	type uint	-
+00015:0006	float64	type float64	-
+00016:0006	string	type string	-
+00017:0006	bool	type bool	-
+00018:0006	Celsius	type Celsius	00005:0006
+00019:0006	rune	type rune	-
+00020:0008	byte	type byte	-
+00021:0008	rune	type rune	-
+00022:0007	int	type int	-
+00023:0007	ID	type ID	00007:0006
+00028:0006	float64	type float64	-
+00028:0014	i	variable i	00012:0002
+00029:0006	int	type int	-
+00029:0010	f	variable f	00015:0002
+00030:0006	int8	type int8	-
+00030:0011	i	variable i	00012:0002
+00031:0006	uint	type uint	-
+00031:0011	i8	variable i8	00013:0002
+00032:0006	uintptr	type uintptr	-
+00032:0014	u	variable u	00014:0002
+00033:0006	float32	type float32	-
+00033:0014	f	variable f	00015:0002
+00034:0006	Celsius	type Celsius	00005:0006
+00034:0014	f	variable f	00015:0002
+00035:0006	float64	type float64	-
+00035:0014	c	variable c	00018:0002
+00036:0006	Kelvin	type Kelvin	00006:0006
+00036:0013	c	variable c	00018:0002
+00037:0006	ID	type ID	00007:0006
+00037:0009	i	variable i	00012:0002
+00038:0006	int	type int	-
+00038:0010	ID	type ID	00007:0006
+00038:0013	i	variable i	00012:0002
+00039:0006	Name	type Name	00008:0006
+00039:0011	s	variable s	00016:0002
+00040:0006	string	type string	-
+00040:0013	Name	type Name	00008:0006
+00040:0018	s	variable s	00016:0002
+00041:0006	Flag	type Flag	00009:0006
+00041:0011	b	variable b	00017:0002
+00042:0006	bool	type bool	-
+00042:0011	Flag	type Flag	00009:0006
+00042:0016	b	variable b	00017:0002
+00043:0008	ID	type ID	00007:0006
+00043:0012	p	variable p	00022:0002
+00044:0008	int	type int	-
+00044:0013	pid	variable pid	00023:0002
+00045:0006	int	type int	-
+00045:0010	i	variable i	00012:0002
+00046:0006	string	type string	-
+00047:0006	string	type string	-
+00048:0006	Name	type Name	00008:0006
+00049:0008	int	type int	-
+00049:0013	nil	nil	-
+00050:0008	int	type int	-
+00050:0012	nil	nil	-
+00051:0006	any	type any	-
+00052:0006	any	type any	-
+00052:0010	s	variable s	00016:0002
+00053:0006	error	type error	-
+00053:0012	nil	nil	-
+00058:0006	int	type int	-
+00058:0010	s	variable s	00016:0002
+00059:0006	int	type int	-
+00059:0010	b	variable b	00017:0002
+00060:0006	bool	type bool	-
+00060:0011	i	variable i	00012:0002
+00061:0006	float64	type float64	-
+00061:0014	s	variable s	00016:0002
+00062:0006	string	type string	-
+00062:0013	f	variable f	00015:0002
+00063:0006	Celsius	type Celsius	00005:0006
+00063:0014	s	variable s	00016:0002
+00064:0008	int	type int	-
+00064:0013	i	variable i	00012:0002
+00065:0006	int	type int	-
+00065:0010	p	variable p	00022:0002
+00066:0008	float64	type float64	-
+00066:0017	p	variable p	00022:0002
+00067:0006	int	type int	-
+00067:0010	nil	nil	-
+00068:0006	string	type string	-
+00068:0013	nil	nil	-
+00073:0006	string	type string	-
+00073:0013	i	variable i	00012:0002
+00074:0006	string	type string	-
+00074:0013	r	variable r	00019:0002
+00075:0006	string	type string	-
+00075:0013	bs	variable bs	00020:0002
+00076:0006	string	type string	-
+00076:0013	rs	variable rs	00021:0002
+00077:0008	byte	type byte	-
+00077:0013	s	variable s	00016:0002
+00078:0008	rune	type rune	-
+00078:0013	s	variable s	00016:0002
+00079:0008	byte	type byte	-
+00080:0006	Name	type Name	00008:0006
+00080:0011	bs	variable bs	00020:0002
+00085:0006	int8	type int8	-
+00086:0006	uint	type uint	-
+00087:0006	int	type int	-
+00088:0006	float32	type float32	-
+00089:0006	int	type int	-
+00090:0006	bool	type bool	-
+00091:0006	string	type string	-
+00092:0006	ID	type ID	00007:0006
+00097:0006	int	type int	-
+00098:0006	int	type int	-
+00099:0006	float64	type float64	-
+00099:0014	i	variable i	00012:0002
+00099:0017	f	variable f	00015:0002
+00100:0006	int	type int	-
+00100:0010	i	variable i	00012:0002
+00101:0006	int	type int	-
+00102:0008	i	variable i	00012:0002
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.2-conversions.vare:58:10: cannot convert s (variable of type string) to type int
+../../../testdata/errors/2.2-conversions.vare:59:10: cannot convert b (variable of type bool) to type int
+../../../testdata/errors/2.2-conversions.vare:60:11: cannot convert i (variable of type int) to type bool
+../../../testdata/errors/2.2-conversions.vare:61:14: cannot convert s (variable of type string) to type float64
+../../../testdata/errors/2.2-conversions.vare:62:13: cannot convert f (variable of type float64) to type string
+../../../testdata/errors/2.2-conversions.vare:63:14: cannot convert s (variable of type string) to type Celsius
+../../../testdata/errors/2.2-conversions.vare:64:13: cannot convert i (variable of type int) to type *int
+../../../testdata/errors/2.2-conversions.vare:65:10: cannot convert p (variable of type *int) to type int
+../../../testdata/errors/2.2-conversions.vare:66:17: cannot convert p (variable of type *int) to type *float64
+../../../testdata/errors/2.2-conversions.vare:67:10: cannot convert nil to type int
+../../../testdata/errors/2.2-conversions.vare:68:13: cannot convert nil to type string
+../../../testdata/errors/2.2-conversions.vare:73:13: cannot convert i (variable of type int) to type string: only a constant number converts to a string; use strings.FromRune for a character, or the package strconv for the digits of a number
+../../../testdata/errors/2.2-conversions.vare:74:13: cannot convert r (variable of type rune) to type string: only a constant number converts to a string; use strings.FromRune for a character, or the package strconv for the digits of a number
+../../../testdata/errors/2.2-conversions.vare:75:13: cannot convert bs (variable of type []byte) to type string: use strings.FromBytes
+../../../testdata/errors/2.2-conversions.vare:76:13: cannot convert rs (variable of type []rune) to type string: use strings.FromRunes
+../../../testdata/errors/2.2-conversions.vare:77:13: cannot convert s (variable of type string) to type []byte: use strings.Bytes
+../../../testdata/errors/2.2-conversions.vare:78:13: cannot convert s (variable of type string) to type []rune: use strings.Runes
+../../../testdata/errors/2.2-conversions.vare:79:13: cannot convert "a" (untyped string constant) to type []byte: use strings.Bytes
+../../../testdata/errors/2.2-conversions.vare:80:11: cannot convert bs (variable of type []byte) to type Name: use strings.FromBytes
+../../../testdata/errors/2.2-conversions.vare:85:11: constant 200 overflows int8
+../../../testdata/errors/2.2-conversions.vare:86:11: constant -1 overflows uint
+../../../testdata/errors/2.2-conversions.vare:87:10: cannot convert 1.5 (untyped float constant) to type int
+../../../testdata/errors/2.2-conversions.vare:88:14: cannot convert 1e40 (untyped float constant 1e+40) to type float32
+../../../testdata/errors/2.2-conversions.vare:89:10: cannot convert "1" (untyped string constant) to type int
+../../../testdata/errors/2.2-conversions.vare:90:11: cannot convert 1 (untyped int constant) to type bool
+../../../testdata/errors/2.2-conversions.vare:91:13: cannot convert 1.5 (untyped float constant) to type string
+../../../testdata/errors/2.2-conversions.vare:92:9: constant 18446744073709551616 overflows ID
+../../../testdata/errors/2.2-conversions.vare:97:10: missing argument in conversion to int
+../../../testdata/errors/2.2-conversions.vare:98:13: too many arguments in conversion to int
+../../../testdata/errors/2.2-conversions.vare:99:17: too many arguments in conversion to float64
+../../../testdata/errors/2.2-conversions.vare:100:11: invalid use of ... in conversion to int
+../../../testdata/errors/2.2-conversions.vare:101:10: undefined: k
+../../../testdata/errors/2.2-conversions.vare:102:6: undefined: T
+exit 1

@@ -1,0 +1,30 @@
+// A program of the Go test TestErrorCalls (internal/types), checked with the golden file next to it.
+package a
+
+func none() cant              {}
+func one() int cant           { return 1 }
+func two() (int, string) cant { return 1, "a" }
+func plain() int              { return 1 }
+
+var top, topErr = one()
+
+func use() cant {
+	v, err := one()
+	a, b, err2 := two()
+	err3 := none()
+	_ = none()
+	_, _ = one()
+	c, err4 := 5, none()
+	var d, err5 = one()
+	var err6 error = none()
+	v, err = one()
+	try none()
+	w := try one()
+	x, y := try two()
+	z := plain() + try one()
+	f := one
+	g, err7 := f()
+	h := try f()
+	_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ = v, err, a, b, err2, err3, c, err4, d, err5, err6, w, x, y, z, g, err7
+	_ = h
+}

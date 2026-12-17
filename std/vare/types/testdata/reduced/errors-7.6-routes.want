@@ -1,0 +1,331 @@
+package main 10 names
+Repo	type Repo	main.Repo = struct{}
+Saver	type Saver	main.Saver = interface{Save(name string) cant}
+asked	function asked	func(err error, r route, t tag) bool
+create	function create	func(r *main.Repo) cant NoName
+first	variable first	route
+literals	function literals	func()
+main	function main	func()
+plain	function plain	func()
+switches	function switches	func(err error, other error, r route, t tag, n int)
+whole	constant whole	invalid type
+recorded: 31 defs, 90 uses, 125 types, 35 scopes, 1 initializers
+types
+00007:0011	struct{}	type	struct{}
+00009:0012	interface{Save(name string) cant}	type	interface{Save(name string) cant}
+00010:0006	func(name string) cant	type	func(name string) cant
+00010:0012	string	type	string
+00013:0015	*Repo	type	*main.Repo
+00013:0016	Repo	type	main.Repo
+00014:0011	(func() cant literal)	value	func() cant
+00014:0011	func() cant	type	func() cant
+00014:0029	r	var	*main.Repo
+00014:0036	"b"	const "b"	untyped string
+00015:0002	try inner()	void	()
+00015:0006	inner	var	func() cant
+00015:0006	inner()	void	()
+00016:0014	"no name"	const "no name"	string
+00024:0011	route	type	route
+00027:0008	route	type	route
+00030:0002	r	var	route
+00031:0002	r	var	route
+00032:0002	r	var	route
+00032:0006	plain->create.NoName	const "plain->create.NoName"	route
+00033:0002	r	var	route
+00034:0002	r	var	route
+00035:0002	r	var	route
+00036:0002	r	var	route
+00037:0002	r	var	route
+00038:0002	r	var	route
+00039:0002	r	var	route
+00040:0002	r	var	route
+00041:0002	r	var	route
+00042:0002	r	var	route
+00043:0002	r	var	route
+00044:0002	r	var	route
+00045:0002	r	var	route
+00046:0002	r	var	route
+00047:0002	r	var	route
+00048:0002	r	var	route
+00051:0008	string	type	string
+00052:0002	r	var	route
+00052:0006	"create->Repo.Save"	const "create->Repo.Save"	untyped string
+00053:0007	create->plain	const "create->plain"	route
+00053:0023	1	const 1	untyped int
+00054:0009	s	var	string
+00057:0002	r	var	route
+00057:0006	create	const "create"	route
+00058:0002	r	var	route
+00058:0006	Repo	type	main.Repo
+00059:0002	r	var	route
+00059:0006	Repo	type	main.Repo
+00060:0002	r	var	route
+00060:0006	create.NoName	const "create.NoName"	route
+00061:0002	r	var	route
+00061:0006	Repo	type	main.Repo
+00062:0002	r	var	route
+00063:0002	r	var	route
+00064:0002	r	var	route
+00064:0006	create.func1	const "create.func1"	route
+00065:0002	r	var	route
+00065:0006	Saver	type	main.Saver
+00065:0006	Saver.Save	value	func(main.Saver, name string) cant
+00066:0002	r	var	route
+00066:0006	plain	value	func()
+00066:0006	plain()	void	()
+00067:0002	r	var	route
+00067:0006	5	const 5	untyped int
+00068:0008	func()	type	func()
+00068:0017	plain	value	func()
+00069:0002	r	var	route
+00069:0006	f	var	func()
+00070:0006	r	var	route
+00073:0016	error	type	error
+00073:0025	route	type	route
+00073:0034	tag	type	tag
+00073:0039	bool	type	bool
+00074:0009	err	var	error
+00074:0009	err.HasRoute	builtin	error
+00074:0009	err.HasRoute(create)	value	bool
+00074:0022	create	const "create"	route
+00074:0033	err	var	error
+00074:0033	err.HasRoute	builtin	error
+00074:0046	Repo	type	main.Repo
+00074:0060	err	var	error
+00074:0060	err.HasRoute	builtin	error
+00074:0073	Repo	type	main.Repo
+00074:0094	err	var	error
+00074:0094	err.HasRoute	builtin	error
+00075:0003	err	var	error
+00075:0003	err.HasRoute	builtin	error
+00075:0038	err	var	error
+00075:0038	err.HasRoute	builtin	error
+00075:0038	err.HasRoute(r)	value	bool
+00075:0051	r	var	route
+00076:0003	err	var	error
+00076:0003	err.HasRoute	builtin	error
+00076:0016	t	var	tag
+00077:0003	err	var	error
+00077:0003	err.HasRoute	builtin	error
+00078:0003	err	var	error
+00078:0003	err.HasRoute	builtin	error
+00081:0026	error	type	error
+00081:0035	route	type	route
+00081:0044	tag	type	tag
+00081:0051	int	type	int
+00082:0009	err	var	error
+00083:0007	nil	nil	untyped nil
+00084:0007	Repo	type	main.Repo
+00084:0025	create.NoName	value	tag
+00085:0026	create	const "create"	route
+00086:0007	r	var	route
+00086:0010	t	var	tag
+00090:0009	err	var	error
+00091:0007	n	var	int
+00092:0007	"create"	const "create"	untyped string
+00093:0007	other	var	error
+00094:0007	plain	value	func()
+00094:0007	plain()	void	()
+00098:0009	err	var	error
+00099:0007	Repo	type	main.Repo
+00100:0007	create	const "create"	route
+00101:0007	nil	nil	untyped nil
+00102:0007	Repo	type	main.Repo
+00103:0007	create	const "create"	route
+00104:0007	nil	nil	untyped nil
+00107:0009	err	var	error
+00108:0007	create	const "create"	route
+00110:0007	nil	nil	untyped nil
+defs
+00005:0009	main	-
+00007:0006	Repo	type Repo	main.Repo
+00009:0006	Saver	type Saver	main.Saver
+00010:0002	Save	function Save	func(name string) cant
+00010:0007	name	variable name	string
+00013:0006	create	function create	func(r *main.Repo) cant NoName
+00013:0013	r	variable r	*main.Repo
+00013:0027	NoName	tag NoName	tag
+00014:0002	inner	variable inner	func() cant
+00019:0006	plain	function plain	func()
+00022:0007	whole	constant whole	invalid type
+00024:0005	first	variable first	route
+00026:0006	literals	function literals	func()
+00027:0006	r	variable r	route
+00051:0006	s	variable s	string
+00053:0002	n	variable n	invalid type
+00054:0002	_	-
+00054:0005	_	-
+00068:0006	f	variable f	func()
+00070:0002	_	-
+00073:0006	asked	function asked	func(err error, r route, t tag) bool
+00073:0012	err	variable err	error
+00073:0023	r	variable r	route
+00073:0032	t	variable t	tag
+00081:0006	switches	function switches	func(err error, other error, r route, t tag, n int)
+00081:0015	err	variable err	error
+00081:0020	other	variable other	error
+00081:0033	r	variable r	route
+00081:0042	t	variable t	tag
+00081:0049	n	variable n	int
+00114:0006	main	function main	func()
+uses
+00010:0012	string	type string	-
+00013:0016	Repo	type Repo	00007:0006
+00014:0029	r	variable r	00013:0013
+00015:0006	inner	variable inner	00014:0002
+00016:0007	NoName	tag NoName	00013:0027
+00024:0011	route	type route	-
+00027:0008	route	type route	-
+00030:0002	r	variable r	00027:0006
+00031:0002	r	variable r	00027:0006
+00032:0002	r	variable r	00027:0006
+00033:0002	r	variable r	00027:0006
+00034:0002	r	variable r	00027:0006
+00035:0002	r	variable r	00027:0006
+00036:0002	r	variable r	00027:0006
+00037:0002	r	variable r	00027:0006
+00038:0002	r	variable r	00027:0006
+00039:0002	r	variable r	00027:0006
+00040:0002	r	variable r	00027:0006
+00041:0002	r	variable r	00027:0006
+00042:0002	r	variable r	00027:0006
+00043:0002	r	variable r	00027:0006
+00044:0002	r	variable r	00027:0006
+00045:0002	r	variable r	00027:0006
+00046:0002	r	variable r	00027:0006
+00047:0002	r	variable r	00027:0006
+00048:0002	r	variable r	00027:0006
+00051:0008	string	type string	-
+00052:0002	r	variable r	00027:0006
+00054:0009	s	variable s	00051:0006
+00054:0012	n	variable n	00053:0002
+00057:0002	r	variable r	00027:0006
+00058:0002	r	variable r	00027:0006
+00058:0006	Repo	type Repo	00007:0006
+00059:0002	r	variable r	00027:0006
+00059:0006	Repo	type Repo	00007:0006
+00060:0002	r	variable r	00027:0006
+00061:0002	r	variable r	00027:0006
+00061:0006	Repo	type Repo	00007:0006
+00062:0002	r	variable r	00027:0006
+00063:0002	r	variable r	00027:0006
+00064:0002	r	variable r	00027:0006
+00065:0002	r	variable r	00027:0006
+00065:0006	Saver	type Saver	00009:0006
+00065:0012	Save	function Save	00010:0002
+00066:0002	r	variable r	00027:0006
+00066:0006	plain	function plain	00019:0006
+00067:0002	r	variable r	00027:0006
+00068:0017	plain	function plain	00019:0006
+00069:0002	r	variable r	00027:0006
+00069:0006	f	variable f	00068:0006
+00070:0006	r	variable r	00027:0006
+00073:0016	error	type error	-
+00073:0025	route	type route	-
+00073:0034	tag	type tag	-
+00073:0039	bool	type bool	-
+00074:0009	err	variable err	00073:0012
+00074:0033	err	variable err	00073:0012
+00074:0046	Repo	type Repo	00007:0006
+00074:0060	err	variable err	00073:0012
+00074:0073	Repo	type Repo	00007:0006
+00074:0094	err	variable err	00073:0012
+00075:0003	err	variable err	00073:0012
+00075:0038	err	variable err	00073:0012
+00075:0051	r	variable r	00073:0023
+00076:0003	err	variable err	00073:0012
+00076:0016	t	variable t	00073:0032
+00077:0003	err	variable err	00073:0012
+00078:0003	err	variable err	00073:0012
+00081:0026	error	type error	-
+00081:0035	route	type route	-
+00081:0044	tag	type tag	-
+00081:0051	int	type int	-
+00082:0009	err	variable err	00081:0015
+00083:0007	nil	nil	-
+00084:0007	Repo	type Repo	00007:0006
+00084:0025	create	function create	00013:0006
+00084:0032	NoName	tag NoName	00013:0027
+00086:0007	r	variable r	00081:0033
+00086:0010	t	variable t	00081:0042
+00090:0009	err	variable err	00081:0015
+00091:0007	n	variable n	00081:0049
+00093:0007	other	variable other	00081:0020
+00094:0007	plain	function plain	00019:0006
+00098:0009	err	variable err	00081:0015
+00099:0007	Repo	type Repo	00007:0006
+00101:0007	nil	nil	-
+00102:0007	Repo	type Repo	00007:0006
+00104:0007	nil	nil	-
+00107:0009	err	variable err	00081:0015
+00110:0007	nil	nil	-
+selections
+00065:0006	Saver.Save	method expression	Save	main.Saver	0	[]	false	main.Saver
+routes
+00032:0006	plain->create.NoName	plain->create.NoName
+00053:0007	create->plain	create->plain
+00057:0006	create	create
+00060:0006	create.NoName	create.NoName
+00064:0006	create.func1	create.func1
+00074:0022	create	create
+00085:0026	create	create
+00100:0007	create	create
+00103:0007	create	create
+00108:0007	create	create
+slicelits
+implicits
+captures
+00014:0011	r
+---
+testdata/reduced/errors-7.6-routes.vare:14:31: r.Save undefined (type *Repo has no field or method Save)
+testdata/reduced/errors-7.6-routes.vare:22:28: type Repo has no method Save
+testdata/reduced/errors-7.6-routes.vare:24:46: type Repo has no method Save
+testdata/reduced/errors-7.6-routes.vare:30:19: type Repo has no method Save
+testdata/reduced/errors-7.6-routes.vare:31:19: type Repo has no method Save
+testdata/reduced/errors-7.6-routes.vare:33:33: type Repo has no method Save
+testdata/reduced/errors-7.6-routes.vare:34:11: type Repo has no method Load
+testdata/reduced/errors-7.6-routes.vare:34:22: type Repo has no method Save
+testdata/reduced/errors-7.6-routes.vare:35:12: undefined step Find: the program has no function and no type with that name
+testdata/reduced/errors-7.6-routes.vare:36:6: undefined step missing: the program has no function and no type with that name
+testdata/reduced/errors-7.6-routes.vare:37:14: undefined step gone: the program has no function and no type with that name
+testdata/reduced/errors-7.6-routes.vare:38:19: type Repo has no method Delete
+testdata/reduced/errors-7.6-routes.vare:39:19: type Repo has no method Save
+testdata/reduced/errors-7.6-routes.vare:40:20: create has no tag Gone: its cant list has NoName
+testdata/reduced/errors-7.6-routes.vare:41:20: plain has no tag Gone: it has no tags of its own
+testdata/reduced/errors-7.6-routes.vare:42:13: create is a function: only the last step of a route ends with a tag
+testdata/reduced/errors-7.6-routes.vare:43:6: Repo is a type: a step of a route is a function, or Type.Method
+testdata/reduced/errors-7.6-routes.vare:44:14: Repo is a type: a step of a route is a function, or Type.Method
+testdata/reduced/errors-7.6-routes.vare:45:14: undefined step Saver: the program has no function and no type with that name
+testdata/reduced/errors-7.6-routes.vare:46:14: undefined step r: the program has no function and no type with that name
+testdata/reduced/errors-7.6-routes.vare:47:14: undefined step whole: the program has no function and no type with that name
+testdata/reduced/errors-7.6-routes.vare:48:21: create is a function: after it stands one of its tags, or the name of a function literal in it (func1)
+testdata/reduced/errors-7.6-routes.vare:51:30: type Repo has no method Save
+testdata/reduced/errors-7.6-routes.vare:52:6: cannot use "create->Repo.Save" (untyped string constant) as route value in assignment
+testdata/reduced/errors-7.6-routes.vare:53:7: invalid operation: create->plain + 1 (mismatched types route and untyped int)
+testdata/reduced/errors-7.6-routes.vare:58:11: Repo.Save undefined (type Repo has no method Save)
+testdata/reduced/errors-7.6-routes.vare:59:11: Repo.Load undefined (type Repo has no method Load)
+testdata/reduced/errors-7.6-routes.vare:61:11: Repo.Save undefined (type Repo has no method Save)
+testdata/reduced/errors-7.6-routes.vare:62:6: undefined: Find
+testdata/reduced/errors-7.6-routes.vare:63:6: undefined: Find
+testdata/reduced/errors-7.6-routes.vare:65:6: cannot use Saver.Save (value of type func(Saver, name string) cant) as route value in assignment
+testdata/reduced/errors-7.6-routes.vare:66:6: plain() (no value) used as value
+testdata/reduced/errors-7.6-routes.vare:67:6: cannot use 5 (untyped int constant) as route value in assignment
+testdata/reduced/errors-7.6-routes.vare:69:6: cannot use f (variable of type func()) as route value in assignment
+testdata/reduced/errors-7.6-routes.vare:74:51: Repo.Save undefined (type Repo has no method Save)
+testdata/reduced/errors-7.6-routes.vare:74:78: Repo.Save undefined (type Repo has no method Save)
+testdata/reduced/errors-7.6-routes.vare:74:107: undefined: Find
+testdata/reduced/errors-7.6-routes.vare:75:29: type Repo has no method Save
+testdata/reduced/errors-7.6-routes.vare:76:16: cannot use t (variable of type tag) as route value in argument to the HasRoute of an error
+testdata/reduced/errors-7.6-routes.vare:77:16: undefined: undefined
+testdata/reduced/errors-7.6-routes.vare:78:24: undefined step undefined: the program has no function and no type with that name
+testdata/reduced/errors-7.6-routes.vare:84:12: Repo.Save undefined (type Repo has no method Save)
+testdata/reduced/errors-7.6-routes.vare:85:20: type Repo has no method Save
+testdata/reduced/errors-7.6-routes.vare:87:7: undefined: Find
+testdata/reduced/errors-7.6-routes.vare:91:7: invalid case n (variable of type int) in switch on err: a case of a switch on an error is a tag, a route or nil
+testdata/reduced/errors-7.6-routes.vare:92:7: invalid case "create" in switch on err: a string is no route (a route is written without quotes, or converted: route("create"))
+testdata/reduced/errors-7.6-routes.vare:93:7: invalid case other in switch on err (an error can only be compared to nil: compare err.Tag)
+testdata/reduced/errors-7.6-routes.vare:94:7: plain() (no value) used as value
+testdata/reduced/errors-7.6-routes.vare:95:7: undefined: missing
+testdata/reduced/errors-7.6-routes.vare:96:15: undefined step gone: the program has no function and no type with that name
+too many errors
+exit 1

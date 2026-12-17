@@ -1,0 +1,438 @@
+package main 5 names
+C	constant C	complex128
+F	type F	main.F = float64
+builtins	function builtins	func()
+constants	function constants	func()
+operators	function operators	func()
+recorded: 70 defs, 106 uses, 199 types, 4 scopes, 0 initializers
+types
+00005:0009	complex128	type	complex128
+00005:0022	1	const 1	untyped complex
+00005:0022	1 + 2i	const (1 + 2i)	complex128
+00005:0026	2i	const (0 + 2i)	untyped complex
+00008:0011	complex128	type	complex128
+00009:0008	bool	type	bool
+00010:0006	b	var	bool
+00011:0008	int	type	int
+00012:0008	uint	type	uint
+00013:0006	z	var	complex128
+00013:0006	z + w	value	complex128
+00013:0010	w	var	complex128
+00014:0006	z	var	complex128
+00014:0006	z - w	value	complex128
+00014:0010	w	var	complex128
+00015:0006	z	var	complex128
+00015:0006	z * w	value	complex128
+00015:0010	w	var	complex128
+00016:0006	z	var	complex128
+00016:0006	z / w	value	complex128
+00016:0010	w	var	complex128
+00017:0006	-z	value	complex128
+00017:0007	z	var	complex128
+00018:0006	+z	value	complex128
+00018:0007	z	var	complex128
+00019:0002	1	const (1 + 0i)	complex128
+00019:0002	z	var	complex128
+00020:0002	1	const (1 + 0i)	complex128
+00020:0002	z	var	complex128
+00021:0002	z	var	complex128
+00021:0007	w	var	complex128
+00022:0002	z	var	complex128
+00022:0007	w	var	complex128
+00023:0002	z	var	complex128
+00023:0007	w	var	complex128
+00024:0002	z	var	complex128
+00024:0007	w	var	complex128
+00025:0002	z	var	complex128
+00025:0007	w	var	complex128
+00026:0002	z	var	complex128
+00026:0007	w	var	complex128
+00027:0002	z	var	complex128
+00027:0008	1	const 1	untyped int
+00028:0006	z	var	complex128
+00028:0010	w	var	complex128
+00029:0006	z	var	complex128
+00029:0010	w	var	complex128
+00030:0006	z	var	complex128
+00030:0010	w	var	complex128
+00031:0006	z	var	complex128
+00031:0010	w	var	complex128
+00032:0006	z	var	complex128
+00032:0011	w	var	complex128
+00033:0007	z	var	complex128
+00034:0007	z	var	complex128
+00035:0006	z	var	complex128
+00035:0011	z	var	complex128
+00036:0006	z	var	complex128
+00036:0011	1	const 1	untyped int
+00037:0006	1i	const (0 + 1i)	untyped complex
+00037:0012	u	var	uint
+00038:0006	i	var	int
+00038:0011	z	var	complex128
+00039:0006	i	var	int
+00039:0011	1i	const (0 + 1i)	untyped complex
+00040:0006	[]int	type	[]int
+00040:0006	[]int{…}	value	[]int
+00040:0006	[]int{…}[1i]	var	int
+00040:0008	int	type	int
+00040:0012	1	const 1	int
+00040:0015	1i	const (0 + 1i)	untyped complex
+00041:0006	[]int	type	[]int
+00041:0006	[]int{…}	value	[]int
+00041:0006	[]int{…}[z]	var	int
+00041:0008	int	type	int
+00041:0012	1	const 1	int
+00041:0015	z	var	complex128
+00042:0006	[]int	type	[]int
+00042:0006	[]int{…}	value	[]int
+00042:0006	[]int{…}[1 + 0i]	var	int
+00042:0008	int	type	int
+00042:0012	1	const 1	int
+00042:0015	1	const 1	untyped complex
+00042:0015	1 + 0i	const 1	int
+00042:0017	0i	const (0 + 0i)	untyped complex
+00043:0008	[1i]int	type	[?]int
+00043:0009	1i	const (0 + 1i)	untyped complex
+00043:0012	int	type	int
+00044:0008	[2 + 0i]int	type	[2]int
+00044:0009	2	const 2	untyped complex
+00044:0009	2 + 0i	const (2 + 0i)	untyped complex
+00044:0013	0i	const (0 + 0i)	untyped complex
+00044:0016	int	type	int
+00045:0006	len	builtin	invalid type
+00045:0010	z	var	complex128
+00046:0006	z	var	complex128
+00046:0006	z / 0	value	complex128
+00046:0010	0	const (0 + 0i)	complex128
+00047:0006	z	var	complex128
+00047:0006	z / 0i	value	complex128
+00047:0010	0i	const (0 + 0i)	complex128
+00048:0006	z	var	complex128
+00048:0006	z / (0 + 0i)	value	complex128
+00048:0010	(0 + 0i)	const (0 + 0i)	complex128
+00048:0011	0	const 0	untyped complex
+00048:0011	0 + 0i	const (0 + 0i)	complex128
+00048:0015	0i	const (0 + 0i)	untyped complex
+00049:0006	z	var	complex128
+00049:0010	"a"	const "a"	untyped string
+00053:0012	1i	const (0 + 1i)	untyped complex
+00053:0017	1i	const (0 + 1i)	untyped complex
+00054:0013	1i	const (0 + 1i)	untyped complex
+00055:0012	1i	const (0 + 1i)	untyped complex
+00055:0018	1	const 1	untyped int
+00056:0012	(1 + 0i)	const (1 + 0i)	untyped complex
+00056:0012	(1 + 0i) << 3	const 8	untyped int
+00056:0013	1	const 1	untyped complex
+00056:0013	1 + 0i	const (1 + 0i)	untyped complex
+00056:0017	0i	const (0 + 0i)	untyped complex
+00056:0024	3	const 3	untyped int
+00057:0012	1i	const (0 + 1i)	untyped complex
+00057:0017	0i	const (0 + 0i)	untyped complex
+00058:0012	(1 + 2i)	const (1 + 2i)	untyped complex
+00058:0013	1	const 1	untyped complex
+00058:0013	1 + 2i	const (1 + 2i)	untyped complex
+00058:0017	2i	const (0 + 2i)	untyped complex
+00058:0023	0	const 0	untyped complex
+00059:0012	1	const 1	untyped complex
+00059:0016	(0 + 0i)	const (0 + 0i)	untyped complex
+00059:0017	0	const 0	untyped complex
+00059:0017	0 + 0i	const (0 + 0i)	untyped complex
+00059:0021	0i	const (0 + 0i)	untyped complex
+00060:0012	C	const (1 + 2i)	complex128
+00060:0016	(C - C)	const (0 + 0i)	complex128
+00060:0017	C	const (1 + 2i)	complex128
+00060:0017	C - C	const (0 + 0i)	complex128
+00060:0021	C	const (1 + 2i)	complex128
+00061:0012	C	const (1 + 2i)	complex128
+00061:0016	0	const (0 + 0i)	complex128
+00062:0012	C	const (1 + 2i)	complex128
+00062:0016	complex64	type	complex64
+00062:0016	complex64(1)	const (1 + 0i)	complex64
+00062:0026	1	const 1	complex64
+00063:0012	complex64	type	complex64
+00063:0012	complex64(3e38i)	const (0 + 3e+38i)	complex64
+00063:0022	3e38i	const (0 + 3e+38i)	complex64
+00063:0031	complex64	type	complex64
+00063:0031	complex64(3e38i)	const (0 + 3e+38i)	complex64
+00063:0041	3e38i	const (0 + 3e+38i)	complex64
+00064:0012	complex64	type	complex64
+00064:0012	complex64(1e30)	const (1e+30 + 0i)	complex64
+00064:0022	1e30	const 1e+30	complex64
+00064:0030	complex64	type	complex64
+00064:0030	complex64(1e30)	const (1e+30 + 0i)	complex64
+00064:0040	1e30	const 1e+30	complex64
+00065:0012	-complex64(3e38)	const (-3e+38 + 0i)	complex64
+00065:0013	complex64	type	complex64
+00065:0013	complex64(3e38)	const (3e+38 + 0i)	complex64
+00065:0023	3e38	const 3e+38	complex64
+00066:0012	C	const (1 + 2i)	complex128
+00066:0012	C * C	const (-3 + 4i)	complex128
+00066:0016	C	const (1 + 2i)	complex128
+00067:0012	C	const (1 + 2i)	complex128
+00067:0012	C / C	const (1 + 0i)	complex128
+00067:0016	C	const (1 + 2i)	complex128
+00071:0010	float32	type	float32
+00072:0008	float64	type	float64
+00073:0008	int	type	int
+00074:0009	F	type	main.F
+00075:0006	complex	builtin	invalid type
+00075:0014	i	var	int
+00075:0017	0	const 0	int
+00076:0006	complex	builtin	invalid type
+00076:0014	i	var	int
+00076:0017	i	var	int
+00077:0006	complex	builtin	invalid type
+00077:0014	f32	var	float32
+00077:0019	f	var	float64
+00078:0006	complex	builtin	invalid type
+00078:0014	f	var	float64
+00078:0017	ff	var	main.F
+00079:0006	real	builtin	invalid type
+00079:0011	f	var	float64
+00080:0006	imag	builtin	invalid type
+00080:0011	i	var	int
+00081:0006	real	builtin	invalid type
+00081:0011	float64	type	float64
+00081:0011	float64(1)	const 1	float64
+00081:0019	1	const 1	float64
+00082:0006	real	builtin	invalid type
+00082:0011	true	const true	untyped bool
+00083:0006	real	builtin	invalid type
+00084:0006	complex	builtin	invalid type
+00085:0008	real	type	invalid type
+00086:0002	real	builtin	invalid type
+00086:0002	real(C)	const 1	float64
+00086:0007	C	const (1 + 2i)	complex128
+00086:0012	1	const 1	untyped int
+00089:0008	float64	type	float64
+defs
+00003:0009	main	-
+00005:0007	C	constant C	complex128
+00007:0006	operators	function operators	func()
+00008:0006	z	variable z	complex128
+00008:0009	w	variable w	complex128
+00009:0006	b	variable b	bool
+00010:0002	_	-
+00011:0006	i	variable i	int
+00012:0006	u	variable u	uint
+00013:0002	_	-
+00014:0002	_	-
+00015:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00030:0002	_	-
+00031:0002	_	-
+00032:0002	_	-
+00033:0002	_	-
+00034:0002	_	-
+00035:0002	_	-
+00036:0002	_	-
+00037:0002	_	-
+00038:0002	_	-
+00039:0002	_	-
+00040:0002	_	-
+00041:0002	_	-
+00042:0002	_	-
+00043:0006	_	variable _	[?]int
+00044:0006	_	variable _	[2]int
+00045:0002	_	-
+00046:0002	_	-
+00047:0002	_	-
+00048:0002	_	-
+00049:0002	_	-
+00052:0006	constants	function constants	func()
+00053:0008	_	constant _	invalid type
+00054:0008	_	constant _	invalid type
+00055:0008	_	constant _	invalid type
+00056:0008	_	constant _	untyped int
+00057:0008	_	constant _	invalid type
+00058:0008	_	constant _	invalid type
+00059:0008	_	constant _	invalid type
+00060:0008	_	constant _	invalid type
+00061:0008	_	constant _	invalid type
+00062:0008	_	constant _	invalid type
+00063:0008	_	constant _	invalid type
+00064:0008	_	constant _	invalid type
+00065:0008	_	constant _	complex64
+00066:0008	_	constant _	complex128
+00067:0008	_	constant _	complex128
+00070:0006	builtins	function builtins	func()
+00071:0006	f32	variable f32	float32
+00072:0006	f	variable f	float64
+00073:0006	i	variable i	int
+00074:0006	ff	variable ff	main.F
+00075:0002	_	-
+00076:0002	_	-
+00077:0002	_	-
+00078:0002	_	-
+00079:0002	_	-
+00080:0002	_	-
+00081:0002	_	-
+00082:0002	_	-
+00083:0002	_	-
+00084:0002	_	-
+00085:0006	_	variable _	invalid type
+00089:0006	F	type F	main.F
+uses
+00005:0009	complex128	type complex128	-
+00008:0011	complex128	type complex128	-
+00009:0008	bool	type bool	-
+00010:0006	b	variable b	00009:0006
+00011:0008	int	type int	-
+00012:0008	uint	type uint	-
+00013:0006	z	variable z	00008:0006
+00013:0010	w	variable w	00008:0009
+00014:0006	z	variable z	00008:0006
+00014:0010	w	variable w	00008:0009
+00015:0006	z	variable z	00008:0006
+00015:0010	w	variable w	00008:0009
+00016:0006	z	variable z	00008:0006
+00016:0010	w	variable w	00008:0009
+00017:0007	z	variable z	00008:0006
+00018:0007	z	variable z	00008:0006
+00019:0002	z	variable z	00008:0006
+00020:0002	z	variable z	00008:0006
+00021:0002	z	variable z	00008:0006
+00021:0007	w	variable w	00008:0009
+00022:0002	z	variable z	00008:0006
+00022:0007	w	variable w	00008:0009
+00023:0002	z	variable z	00008:0006
+00023:0007	w	variable w	00008:0009
+00024:0002	z	variable z	00008:0006
+00024:0007	w	variable w	00008:0009
+00025:0002	z	variable z	00008:0006
+00025:0007	w	variable w	00008:0009
+00026:0002	z	variable z	00008:0006
+00026:0007	w	variable w	00008:0009
+00027:0002	z	variable z	00008:0006
+00028:0006	z	variable z	00008:0006
+00028:0010	w	variable w	00008:0009
+00029:0006	z	variable z	00008:0006
+00029:0010	w	variable w	00008:0009
+00030:0006	z	variable z	00008:0006
+00030:0010	w	variable w	00008:0009
+00031:0006	z	variable z	00008:0006
+00031:0010	w	variable w	00008:0009
+00032:0006	z	variable z	00008:0006
+00032:0011	w	variable w	00008:0009
+00033:0007	z	variable z	00008:0006
+00034:0007	z	variable z	00008:0006
+00035:0006	z	variable z	00008:0006
+00035:0011	z	variable z	00008:0006
+00036:0006	z	variable z	00008:0006
+00037:0012	u	variable u	00012:0006
+00038:0006	i	variable i	00011:0006
+00038:0011	z	variable z	00008:0006
+00039:0006	i	variable i	00011:0006
+00040:0008	int	type int	-
+00041:0008	int	type int	-
+00041:0015	z	variable z	00008:0006
+00042:0008	int	type int	-
+00043:0012	int	type int	-
+00044:0016	int	type int	-
+00045:0006	len	builtin len	-
+00045:0010	z	variable z	00008:0006
+00046:0006	z	variable z	00008:0006
+00047:0006	z	variable z	00008:0006
+00048:0006	z	variable z	00008:0006
+00049:0006	z	variable z	00008:0006
+00060:0012	C	constant C	00005:0007
+00060:0017	C	constant C	00005:0007
+00060:0021	C	constant C	00005:0007
+00061:0012	C	constant C	00005:0007
+00062:0012	C	constant C	00005:0007
+00062:0016	complex64	type complex64	-
+00063:0012	complex64	type complex64	-
+00063:0031	complex64	type complex64	-
+00064:0012	complex64	type complex64	-
+00064:0030	complex64	type complex64	-
+00065:0013	complex64	type complex64	-
+00066:0012	C	constant C	00005:0007
+00066:0016	C	constant C	00005:0007
+00067:0012	C	constant C	00005:0007
+00067:0016	C	constant C	00005:0007
+00071:0010	float32	type float32	-
+00072:0008	float64	type float64	-
+00073:0008	int	type int	-
+00074:0009	F	type F	00089:0006
+00075:0006	complex	builtin complex	-
+00075:0014	i	variable i	00073:0006
+00076:0006	complex	builtin complex	-
+00076:0014	i	variable i	00073:0006
+00076:0017	i	variable i	00073:0006
+00077:0006	complex	builtin complex	-
+00077:0014	f32	variable f32	00071:0006
+00077:0019	f	variable f	00072:0006
+00078:0006	complex	builtin complex	-
+00078:0014	f	variable f	00072:0006
+00078:0017	ff	variable ff	00074:0006
+00079:0006	real	builtin real	-
+00079:0011	f	variable f	00072:0006
+00080:0006	imag	builtin imag	-
+00080:0011	i	variable i	00073:0006
+00081:0006	real	builtin real	-
+00081:0011	float64	type float64	-
+00082:0006	real	builtin real	-
+00082:0011	true	constant true	-
+00083:0006	real	builtin real	-
+00084:0006	complex	builtin complex	-
+00085:0008	real	builtin real	-
+00086:0002	real	builtin real	-
+00086:0007	C	constant C	00005:0007
+00089:0008	float64	type float64	-
+selections
+routes
+slicelits
+00040:0006	[]int{…}	[1]int
+00041:0006	[]int{…}	[1]int
+00042:0006	[]int{…}	[1]int
+implicits
+captures
+---
+../../../testdata/errors/39.1-complex-operators.vare:25:2: invalid operation: operator % not defined on z (variable of type complex128)
+../../../testdata/errors/39.1-complex-operators.vare:26:2: invalid operation: operator & not defined on z (variable of type complex128)
+../../../testdata/errors/39.1-complex-operators.vare:27:2: invalid operation: shifted operand z (variable of type complex128) must be integer
+../../../testdata/errors/39.1-complex-operators.vare:28:6: invalid operation: operator % not defined on z (variable of type complex128)
+../../../testdata/errors/39.1-complex-operators.vare:29:6: invalid operation: operator & not defined on z (variable of type complex128)
+../../../testdata/errors/39.1-complex-operators.vare:30:6: invalid operation: operator | not defined on z (variable of type complex128)
+../../../testdata/errors/39.1-complex-operators.vare:31:6: invalid operation: operator ^ not defined on z (variable of type complex128)
+../../../testdata/errors/39.1-complex-operators.vare:32:6: invalid operation: operator &^ not defined on z (variable of type complex128)
+../../../testdata/errors/39.1-complex-operators.vare:33:7: invalid operation: operator ^ not defined on z (variable of type complex128)
+../../../testdata/errors/39.1-complex-operators.vare:34:7: invalid operation: operator ! not defined on z (variable of type complex128)
+../../../testdata/errors/39.1-complex-operators.vare:35:6: invalid operation: operator && not defined on z (variable of type complex128)
+../../../testdata/errors/39.1-complex-operators.vare:36:6: invalid operation: shifted operand z (variable of type complex128) must be integer
+../../../testdata/errors/39.1-complex-operators.vare:37:6: invalid operation: shifted operand 1i (untyped complex constant (0 + 1i)) must be integer
+../../../testdata/errors/39.1-complex-operators.vare:38:11: invalid operation: shift count z (variable of type complex128) must be integer
+../../../testdata/errors/39.1-complex-operators.vare:39:11: 1i (untyped complex constant (0 + 1i)) truncated to uint
+../../../testdata/errors/39.1-complex-operators.vare:40:15: 1i (untyped complex constant (0 + 1i)) truncated to int
+../../../testdata/errors/39.1-complex-operators.vare:41:15: invalid argument: index z (variable of type complex128) must be integer
+../../../testdata/errors/39.1-complex-operators.vare:43:9: array length 1i (untyped complex constant (0 + 1i)) must be integer
+../../../testdata/errors/39.1-complex-operators.vare:45:10: invalid argument: z (variable of type complex128) for built-in len
+../../../testdata/errors/39.1-complex-operators.vare:49:6: invalid operation: z + "a" (mismatched types complex128 and untyped string)
+../../../testdata/errors/39.1-complex-operators.vare:53:12: invalid operation: operator % not defined on 1i (untyped complex constant (0 + 1i))
+../../../testdata/errors/39.1-complex-operators.vare:54:13: invalid operation: operator ^ not defined on 1i (untyped complex constant (0 + 1i))
+../../../testdata/errors/39.1-complex-operators.vare:55:12: invalid operation: shifted operand 1i (untyped complex constant (0 + 1i)) must be integer
+../../../testdata/errors/39.1-complex-operators.vare:57:17: invalid operation: division by zero
+../../../testdata/errors/39.1-complex-operators.vare:58:23: invalid operation: division by zero
+../../../testdata/errors/39.1-complex-operators.vare:59:16: invalid operation: division by zero
+../../../testdata/errors/39.1-complex-operators.vare:60:16: invalid operation: division by zero
+../../../testdata/errors/39.1-complex-operators.vare:61:16: invalid operation: division by zero
+../../../testdata/errors/39.1-complex-operators.vare:62:12: invalid operation: C + complex64(1) (mismatched types complex128 and complex64)
+../../../testdata/errors/39.1-complex-operators.vare:63:12: constant (0 + 6e+38i) overflows complex64
+../../../testdata/errors/39.1-complex-operators.vare:64:12: constant (1e+60 + 0i) overflows complex64
+../../../testdata/errors/39.1-complex-operators.vare:75:14: invalid argument: arguments have type int, expected floating-point
+../../../testdata/errors/39.1-complex-operators.vare:76:14: invalid argument: arguments have type int, expected floating-point
+../../../testdata/errors/39.1-complex-operators.vare:77:14: invalid operation: complex(f32, f) (mismatched types float32 and float64)
+../../../testdata/errors/39.1-complex-operators.vare:78:14: invalid operation: complex(f, ff) (mismatched types float64 and F)
+../../../testdata/errors/39.1-complex-operators.vare:79:11: invalid argument: argument has type float64, expected complex type
+../../../testdata/errors/39.1-complex-operators.vare:80:11: invalid argument: argument has type int, expected complex type
+../../../testdata/errors/39.1-complex-operators.vare:81:11: invalid argument: argument has type float64, expected complex type
+../../../testdata/errors/39.1-complex-operators.vare:82:11: invalid argument: argument has type untyped bool, expected complex type
+../../../testdata/errors/39.1-complex-operators.vare:83:6: real (built-in) must be called
+../../../testdata/errors/39.1-complex-operators.vare:84:6: complex (built-in) must be called
+../../../testdata/errors/39.1-complex-operators.vare:85:8: real is not a type
+../../../testdata/errors/39.1-complex-operators.vare:86:2: cannot assign to real(C) (neither addressable nor a map index expression)
+exit 1

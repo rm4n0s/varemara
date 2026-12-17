@@ -1,0 +1,1368 @@
+package p 44 names
+Grid	type Grid	p.Grid = [3][4]int
+IDs	type IDs	p.IDs = []int
+Line	type Line	p.Line = struct{From p.Point; To p.Point; Name string}
+Node	type Node	p.Node = struct{next *p.Node; value int; tags [4]byte}
+Point	type Point	p.Point = struct{X int; Y int}
+anon	variable anon	struct{a int; b int}
+arr	variable arr	[3]int
+arrays	variable arrays	[2][2]int
+arrays2	function arrays2	func() int
+callsWithComposites	function callsWithComposites	func()
+counted	variable counted	[3]string
+empty	variable empty	[]int
+grid	variable grid	p.Grid
+ids	variable ids	p.IDs
+indexed	variable indexed	[]string
+keyed	variable keyed	p.Point
+line	variable line	p.Line
+lit	variable lit	*p.Point
+lit2	variable lit2	struct{pair [2]int}
+matrix	variable matrix	[][]int
+n1	variable n1	int
+n2	variable n2	int
+n3	variable n3	int
+nested	variable nested	p.Line
+nilValues	function nilValues	func() bool
+nothing	variable nothing	[]int
+open	variable open	[7]int
+origin	variable origin	p.Point
+partial	variable partial	p.Point
+passing	function passing	func(p *p.Point, a [3]int, s []int, l p.Line) (p.Point, []int)
+pointers	function pointers	func() int
+points	variable points	[]p.Point
+primes	variable primes	[]int
+ptr	variable ptr	*p.Point
+ptrs	variable ptrs	[]*p.Point
+ranges	function ranges	func() int
+sameSize	variable sameSize	[3]int
+size	constant size	untyped int
+slices	function slices	func() int
+sparse	variable sparse	[8]int
+structs	function structs	func() bool
+three	constant three	int
+unit	variable unit	p.Point
+viaField	variable viaField	[2]int
+recorded: 130 defs, 355 uses, 785 types, 44 scopes, 24 initializers
+types
+00004:0012	struct{X, Y int}	type	struct{X int; Y int}
+00005:0007	int	type	int
+00008:0011	struct{From, To Point; Name string}	type	struct{From p.Point; To p.Point; Name string}
+00009:0011	Point	type	p.Point
+00010:0011	string	type	string
+00013:0011	struct{next *Node; value int; tags [4]byte}	type	struct{next *p.Node; value int; tags [4]byte}
+00014:0008	*Node	type	*p.Node
+00014:0009	Node	type	p.Node
+00015:0008	int	type	int
+00016:0008	[4]byte	type	[4]byte
+00016:0009	4	const 4	untyped int
+00016:0011	byte	type	byte
+00019:0011	[3][4]int	type	[3][4]int
+00019:0012	3	const 3	untyped int
+00019:0014	[4]int	type	[4]int
+00019:0015	4	const 4	untyped int
+00019:0017	int	type	int
+00020:0010	[]int	type	[]int
+00020:0012	int	type	int
+00022:0014	4	const 4	untyped int
+00026:0010	Point	type	p.Point
+00027:0012	Point	type	p.Point
+00027:0012	Point{…}	value	p.Point
+00027:0018	1	const 1	int
+00027:0021	1	const 1	int
+00028:0012	Point	type	p.Point
+00028:0012	Point{…}	value	p.Point
+00028:0021	1	const 1	int
+00028:0027	2	const 2	int
+00029:0012	Point	type	p.Point
+00029:0012	Point{…}	value	p.Point
+00029:0021	5	const 5	int
+00030:0012	&unit	value	*p.Point
+00030:0013	unit	var	p.Point
+00031:0012	&Point{…}	value	*p.Point
+00031:0013	Point	type	p.Point
+00031:0013	Point{…}	value	p.Point
+00031:0022	3	const 3	int
+00032:0012	Line	type	p.Line
+00032:0012	Line{…}	value	p.Line
+00032:0017	Point	type	p.Point
+00032:0017	Point{…}	value	p.Point
+00032:0023	0	const 0	int
+00032:0026	0	const 0	int
+00032:0030	Point	type	p.Point
+00032:0030	Point{…}	value	p.Point
+00032:0039	1	const 1	int
+00032:0045	1	const 1	int
+00032:0049	"diagonal"	const "diagonal"	string
+00033:0012	Line	type	p.Line
+00033:0012	Line{…}	value	p.Line
+00033:0023	Point	type	p.Point
+00033:0023	Point{…}	value	p.Point
+00033:0029	1	const 1	int
+00033:0032	2	const 2	int
+00033:0042	"n"	const "n"	string
+00034:0012	[3]int	type	[3]int
+00034:0012	[3]int{…}	value	[3]int
+00034:0013	3	const 3	untyped int
+00034:0015	int	type	int
+00034:0019	1	const 1	int
+00034:0022	2	const 2	int
+00034:0025	3	const 3	int
+00035:0012	[...]string	type	[3]string
+00035:0012	[...]string{…}	value	[3]string
+00035:0017	string	type	string
+00035:0024	"a"	const "a"	string
+00035:0029	"b"	const "b"	string
+00035:0034	"c"	const "c"	string
+00036:0012	[8]int	type	[8]int
+00036:0012	[8]int{…}	value	[8]int
+00036:0013	8	const 8	untyped int
+00036:0015	int	type	int
+00036:0019	0	const 0	int
+00036:0022	1	const 1	int
+00036:0025	7	const 7	int
+00036:0028	2	const 2	int
+00036:0031	3	const 3	int
+00036:0034	4	const 4	int
+00037:0012	[...]int	type	[7]int
+00037:0012	[...]int{…}	value	[7]int
+00037:0017	int	type	int
+00037:0021	5	const 5	int
+00037:0024	1	const 1	int
+00037:0027	2	const 2	int
+00038:0010	Grid	type	p.Grid
+00039:0012	[]int	type	[]int
+00039:0012	[]int{…}	value	[]int
+00039:0014	int	type	int
+00039:0018	2	const 2	int
+00039:0021	3	const 3	int
+00039:0024	5	const 5	int
+00039:0027	7	const 7	int
+00040:0012	[]Point	type	[]p.Point
+00040:0012	[]Point{…}	value	[]p.Point
+00040:0014	Point	type	p.Point
+00040:0020	{…}	value	p.Point
+00040:0021	1	const 1	int
+00040:0024	2	const 2	int
+00040:0028	{…}	value	p.Point
+00040:0032	3	const 3	int
+00040:0036	{…}	value	p.Point
+00041:0012	[]*Point	type	[]*p.Point
+00041:0012	[]*Point{…}	value	[]*p.Point
+00041:0014	*Point	type	*p.Point
+00041:0015	Point	type	p.Point
+00041:0021	{…}	value	*p.Point
+00041:0022	1	const 1	int
+00041:0025	2	const 2	int
+00041:0029	&unit	value	*p.Point
+00041:0030	unit	var	p.Point
+00041:0036	nil	nil	untyped nil
+00042:0012	[][]int	type	[][]int
+00042:0012	[][]int{…}	value	[][]int
+00042:0014	[]int	type	[]int
+00042:0016	int	type	int
+00042:0020	{…}	value	[]int
+00042:0021	1	const 1	int
+00042:0025	{…}	value	[]int
+00042:0026	2	const 2	int
+00042:0029	3	const 3	int
+00042:0033	{…}	value	[]int
+00043:0012	[2][2]int	type	[2][2]int
+00043:0012	[2][2]int{…}	value	[2][2]int
+00043:0013	2	const 2	untyped int
+00043:0015	[2]int	type	[2]int
+00043:0016	2	const 2	untyped int
+00043:0018	int	type	int
+00043:0022	{…}	value	[2]int
+00043:0023	1	const 1	int
+00043:0026	2	const 2	int
+00043:0030	{…}	value	[2]int
+00043:0031	3	const 3	int
+00043:0034	4	const 4	int
+00044:0012	[]string	type	[]string
+00044:0012	[]string{…}	value	[]string
+00044:0014	string	type	string
+00044:0021	2	const 2	int
+00044:0024	"c"	const "c"	string
+00044:0029	0	const 0	int
+00044:0032	"a"	const "a"	string
+00045:0012	[]int	type	[]int
+00045:0012	[]int{…}	value	[]int
+00045:0014	int	type	int
+00046:0010	[]int	type	[]int
+00046:0012	int	type	int
+00047:0010	IDs	type	p.IDs
+00047:0016	IDs	type	p.IDs
+00047:0016	IDs{…}	value	p.IDs
+00047:0020	1	const 1	int
+00047:0023	2	const 2	int
+00048:0012	struct{a, b int}	type	struct{a int; b int}
+00048:0012	struct{a, b int}{…}	value	struct{a int; b int}
+00048:0025	int	type	int
+00048:0031	1	const 1	int
+00048:0034	2	const 2	int
+00049:0012	len	builtin	invalid type
+00049:0012	len(arr)	const 3	int
+00049:0016	arr	var	[3]int
+00050:0012	len	builtin	invalid type
+00050:0012	len(primes)	value	int
+00050:0016	primes	var	[]int
+00051:0012	cap	builtin	invalid type
+00051:0012	cap(primes)	value	int
+00051:0016	primes	var	[]int
+00055:0015	len	builtin	invalid type
+00055:0015	len(arr)	const 3	int
+00055:0019	arr	var	[3]int
+00057:0014	[len(counted)]int	type	[3]int
+00057:0015	len	builtin	invalid type
+00057:0015	len(counted)	const 3	int
+00057:0019	counted	var	[3]string
+00057:0028	int	type	int
+00058:0014	[len(lit2.pair)]int	type	[2]int
+00058:0015	len	builtin	invalid type
+00058:0015	len(lit2.pair)	const 2	int
+00058:0019	lit2	var	struct{pair [2]int}
+00058:0019	lit2.pair	var	[2]int
+00058:0030	int	type	int
+00060:0012	struct{pair [2]int}	type	struct{pair [2]int}
+00060:0012	struct{pair [2]int}{…}	value	struct{pair [2]int}
+00060:0025	[2]int	type	[2]int
+00060:0026	2	const 2	untyped int
+00060:0028	int	type	int
+00062:0017	int	type	int
+00063:0007	1	const 1	int
+00064:0007	&x	value	*int
+00064:0008	x	var	int
+00065:0002	*p	var	int
+00065:0003	p	var	*int
+00065:0007	2	const 2	int
+00066:0002	*p	var	int
+00066:0003	p	var	*int
+00066:0008	3	const 3	int
+00067:0002	(*p)	var	int
+00067:0002	1	const 1	int
+00067:0003	*p	var	int
+00067:0004	p	var	*int
+00068:0008	&p	value	**int
+00068:0009	p	var	*int
+00069:0002	**pp	var	int
+00069:0003	*pp	var	*int
+00069:0004	pp	var	**int
+00069:0009	4	const 4	int
+00070:0008	*int	type	*int
+00070:0009	int	type	int
+00071:0002	q	var	*int
+00071:0006	p	var	*int
+00072:0002	q	var	*int
+00072:0006	nil	nil	untyped nil
+00073:0005	p	var	*int
+00073:0005	p != nil	value	bool
+00073:0005	p != nil && q == nil	value	bool
+00073:0005	p != nil && q == nil && p != q	value	bool
+00073:0010	nil	nil	untyped nil
+00073:0017	q	var	*int
+00073:0017	q == nil	value	bool
+00073:0022	nil	nil	untyped nil
+00073:0029	p	var	*int
+00073:0029	p != q	value	bool
+00073:0034	q	var	*int
+00074:0010	*p	var	int
+00074:0010	*p + **pp	value	int
+00074:0011	p	var	*int
+00074:0015	**pp	var	int
+00074:0016	*pp	var	*int
+00074:0017	pp	var	**int
+00076:0010	Node	type	p.Node
+00076:0010	Node{…}	value	p.Node
+00076:0022	1	const 1	int
+00077:0008	&node	value	*p.Node
+00077:0009	node	var	p.Node
+00078:0002	np	var	*p.Node
+00078:0002	np.value	var	int
+00078:0013	2	const 2	int
+00079:0002	np	var	*p.Node
+00079:0002	np.next	var	*p.Node
+00079:0012	np	var	*p.Node
+00080:0002	1	const 1	int
+00080:0002	np	var	*p.Node
+00080:0002	np.next	var	*p.Node
+00080:0002	np.next.next	var	*p.Node
+00080:0002	np.next.next.value	var	int
+00081:0002	(*np)	var	p.Node
+00081:0002	(*np).value	var	int
+00081:0003	*np	var	p.Node
+00081:0004	np	var	*p.Node
+00081:0016	3	const 3	int
+00082:0009	&np.tags[1]	value	*byte
+00082:0010	np	var	*p.Node
+00082:0010	np.tags	var	[4]byte
+00082:0010	np.tags[1]	var	byte
+00082:0018	1	const 1	int
+00083:0002	*tag	var	byte
+00083:0003	tag	var	*byte
+00083:0009	'x'	const 120	byte
+00084:0009	np	var	*p.Node
+00084:0009	np.value	var	int
+00084:0009	np.value + int(*tag)	value	int
+00084:0020	int	type	int
+00084:0020	int(*tag)	value	int
+00084:0024	*tag	var	byte
+00084:0025	tag	var	*byte
+00087:0016	bool	type	bool
+00088:0008	Point	type	p.Point
+00089:0002	p	var	p.Point
+00089:0002	p.X	var	int
+00089:0008	1	const 1	int
+00090:0002	p	var	p.Point
+00090:0002	p.Y	var	int
+00090:0008	p	var	p.Point
+00090:0008	p.X	var	int
+00090:0008	p.X + 1	value	int
+00090:0014	1	const 1	int
+00091:0002	p	var	p.Point
+00091:0006	Point	type	p.Point
+00091:0006	Point{…}	value	p.Point
+00091:0012	3	const 3	int
+00091:0015	4	const 4	int
+00092:0007	p	var	p.Point
+00093:0002	1	const 1	int
+00093:0002	q	var	p.Point
+00093:0002	q.X	var	int
+00094:0007	Line	type	p.Line
+00094:0007	Line{…}	value	p.Line
+00094:0018	p	var	p.Point
+00094:0025	q	var	p.Point
+00095:0002	l	var	p.Line
+00095:0002	l.From	var	p.Point
+00095:0002	l.From.X	var	int
+00095:0013	l	var	p.Line
+00095:0013	l.To	var	p.Point
+00095:0013	l.To.Y	var	int
+00096:0002	l	var	p.Line
+00096:0002	l.Name	var	string
+00096:0011	"moved"	const "moved"	string
+00097:0008	Line	type	p.Line
+00098:0008	&l	value	*p.Line
+00098:0009	l	var	p.Line
+00099:0002	pl	var	*p.Line
+00099:0002	pl.To	var	p.Point
+00099:0002	pl.To.X	var	int
+00099:0012	1	const 1	int
+00100:0010	p	var	p.Point
+00100:0010	p == q	value	bool
+00100:0010	p == q && l == z	value	bool
+00100:0010	p == q && l == z || p != Point{…}	value	bool
+00100:0010	p == q && l == z || p != Point{…} || (Point{…}) == origin	value	bool
+00100:0015	q	var	p.Point
+00100:0020	l	var	p.Line
+00100:0020	l == z	value	bool
+00100:0025	z	var	p.Line
+00100:0030	p	var	p.Point
+00100:0030	p != Point{…}	value	bool
+00100:0035	Point	type	p.Point
+00100:0035	Point{…}	value	p.Point
+00100:0041	1	const 1	int
+00100:0044	2	const 2	int
+00100:0050	(Point{…})	value	p.Point
+00100:0050	(Point{…}) == origin	value	bool
+00100:0051	Point	type	p.Point
+00100:0051	Point{…}	value	p.Point
+00100:0063	origin	var	p.Point
+00101:0007	struct{x, y int}	type	struct{x int; y int}
+00101:0007	struct{x, y int}{…}	value	struct{x int; y int}
+00101:0020	int	type	int
+00101:0026	1	const 1	int
+00101:0029	2	const 2	int
+00102:0007	struct{x, y int}	type	struct{x int; y int}
+00102:0007	struct{x, y int}{…}	value	struct{x int; y int}
+00102:0020	int	type	int
+00102:0029	2	const 2	int
+00103:0009	same	var	bool
+00103:0009	same && a == b	value	bool
+00103:0017	a	var	struct{x int; y int}
+00103:0017	a == b	value	bool
+00103:0022	b	var	struct{x int; y int}
+00106:0016	int	type	int
+00107:0008	[size]int	type	[4]int
+00107:0009	size	const 4	untyped int
+00107:0014	int	type	int
+00108:0002	a	var	[4]int
+00108:0002	a[0]	var	int
+00108:0004	0	const 0	int
+00108:0009	1	const 1	int
+00109:0002	a	var	[4]int
+00109:0002	a[size - 1]	var	int
+00109:0004	size	const 4	untyped int
+00109:0004	size - 1	const 3	int
+00109:0009	1	const 1	untyped int
+00109:0014	a	var	[4]int
+00109:0014	a[0]	var	int
+00109:0014	a[0] + 1	value	int
+00109:0016	0	const 0	int
+00109:0021	1	const 1	int
+00110:0007	2	const 2	int
+00111:0002	a	var	[4]int
+00111:0002	a[i]	var	int
+00111:0004	i	var	int
+00111:0009	3	const 3	int
+00112:0002	1	const 1	int
+00112:0002	a	var	[4]int
+00112:0002	a[i + 1]	var	int
+00112:0004	i	var	int
+00112:0004	i + 1	value	int
+00112:0006	1	const 1	int
+00113:0007	a	var	[4]int
+00114:0002	b	var	[4]int
+00114:0002	b[0]	var	int
+00114:0004	0	const 0	int
+00114:0009	9	const 9	int
+00115:0005	a	var	[4]int
+00115:0005	a == b	value	bool
+00115:0005	a == b || a != [size]int{…}	value	bool
+00115:0010	b	var	[4]int
+00115:0015	a	var	[4]int
+00115:0015	a != [size]int{…}	value	bool
+00115:0020	[size]int	type	[4]int
+00115:0020	[size]int{…}	value	[4]int
+00115:0021	size	const 4	untyped int
+00115:0026	int	type	int
+00116:0010	a	var	[4]int
+00116:0010	a[0]	var	int
+00116:0012	0	const 0	int
+00118:0008	Grid	type	p.Grid
+00119:0002	g	var	p.Grid
+00119:0002	g[1]	var	[4]int
+00119:0002	g[1][2]	var	int
+00119:0004	1	const 1	int
+00119:0007	2	const 2	int
+00119:0012	5	const 5	int
+00120:0009	g	var	p.Grid
+00120:0009	g[1]	var	[4]int
+00120:0011	1	const 1	int
+00121:0002	row	var	[4]int
+00121:0002	row[0]	var	int
+00121:0006	0	const 0	int
+00121:0011	g	var	p.Grid
+00121:0011	g[2]	var	[4]int
+00121:0011	g[2][3]	var	int
+00121:0013	2	const 2	int
+00121:0016	3	const 3	int
+00122:0008	&a	value	*[4]int
+00122:0009	a	var	[4]int
+00123:0002	pa	var	*[4]int
+00123:0002	pa[1]	var	int
+00123:0005	1	const 1	int
+00123:0010	7	const 7	int
+00124:0007	len	builtin	invalid type
+00124:0007	len(a)	const 4	int
+00124:0007	len(a) + len(pa)	const 8	int
+00124:0007	len(a) + len(pa) + cap(a)	const 12	int
+00124:0007	len(a) + len(pa) + cap(a) + len(g)	const 15	int
+00124:0007	len(a) + len(pa) + cap(a) + len(g) + len(g[0])	const 19	int
+00124:0011	a	var	[4]int
+00124:0016	len	builtin	invalid type
+00124:0016	len(pa)	const 4	int
+00124:0020	pa	var	*[4]int
+00124:0026	cap	builtin	invalid type
+00124:0026	cap(a)	const 4	int
+00124:0030	a	var	[4]int
+00124:0035	len	builtin	invalid type
+00124:0035	len(g)	const 3	int
+00124:0039	g	var	p.Grid
+00124:0044	len	builtin	invalid type
+00124:0044	len(g[0])	const 4	int
+00124:0048	g	var	p.Grid
+00124:0048	g[0]	var	[4]int
+00124:0050	0	const 0	int
+00125:0009	uint8	type	uint8
+00125:0017	3	const 3	uint8
+00126:0009	a	var	[4]int
+00126:0009	a[u8]	var	int
+00126:0009	a[u8] + n	value	int
+00126:0009	a[u8] + n + row[0]	value	int
+00126:0011	u8	var	uint8
+00126:0017	n	var	int
+00126:0021	row	var	[4]int
+00126:0021	row[0]	var	int
+00126:0025	0	const 0	int
+00129:0015	int	type	int
+00130:0007	[5]int	type	[5]int
+00130:0007	[5]int{…}	value	[5]int
+00130:0008	5	const 5	untyped int
+00130:0010	int	type	int
+00130:0014	1	const 1	int
+00130:0017	2	const 2	int
+00130:0020	3	const 3	int
+00130:0023	4	const 4	int
+00130:0026	5	const 5	int
+00131:0007	a	var	[5]int
+00131:0007	a[1:4]	value	[]int
+00131:0009	1	const 1	int
+00131:0011	4	const 4	int
+00132:0002	s	var	[]int
+00132:0006	a	var	[5]int
+00132:0006	a[:]	value	[]int
+00133:0002	s	var	[]int
+00133:0006	a	var	[5]int
+00133:0006	a[2:]	value	[]int
+00133:0008	2	const 2	int
+00134:0002	s	var	[]int
+00134:0006	a	var	[5]int
+00134:0006	a[:3]	value	[]int
+00134:0009	3	const 3	int
+00135:0002	s	var	[]int
+00135:0006	a	var	[5]int
+00135:0006	a[1:3:4]	value	[]int
+00135:0008	1	const 1	int
+00135:0010	3	const 3	int
+00135:0012	4	const 4	int
+00136:0002	s	var	[]int
+00136:0006	a	var	[5]int
+00136:0006	a[:3:5]	value	[]int
+00136:0009	3	const 3	int
+00136:0011	5	const 5	int
+00137:0008	s	var	[]int
+00137:0008	s[1:]	value	[]int
+00137:0010	1	const 1	int
+00138:0002	s2	var	[]int
+00138:0007	s	var	[]int
+00138:0007	s[:len(s) - 1]	value	[]int
+00138:0010	len	builtin	invalid type
+00138:0010	len(s)	value	int
+00138:0010	len(s) - 1	value	int
+00138:0014	s	var	[]int
+00138:0017	1	const 1	int
+00139:0002	s2	var	[]int
+00139:0007	s	var	[]int
+00139:0007	s[1:2:3]	value	[]int
+00139:0009	1	const 1	int
+00139:0011	2	const 2	int
+00139:0013	3	const 3	int
+00140:0010	1	const 1	int
+00140:0013	2	const 2	int
+00141:0002	s2	var	[]int
+00141:0007	s	var	[]int
+00141:0007	s[i:j]	value	[]int
+00141:0009	i	var	int
+00141:0011	j	var	int
+00142:0008	&a	value	*[5]int
+00142:0009	a	var	[5]int
+00143:0002	s	var	[]int
+00143:0006	pa	var	*[5]int
+00143:0006	pa[1:3]	value	[]int
+00143:0009	1	const 1	int
+00143:0011	3	const 3	int
+00144:0002	s	var	[]int
+00144:0002	s[0]	var	int
+00144:0004	0	const 0	int
+00144:0009	10	const 10	int
+00145:0002	1	const 1	int
+00145:0002	s	var	[]int
+00145:0002	s[i]	var	int
+00145:0004	i	var	int
+00146:0010	IDs	type	p.IDs
+00146:0016	s	var	[]int
+00147:0009	ids	var	p.IDs
+00147:0009	ids[1:]	value	p.IDs
+00147:0013	1	const 1	int
+00148:0002	sub	var	p.IDs
+00148:0002	sub[0]	var	int
+00148:0006	0	const 0	int
+00148:0011	1	const 1	int
+00149:0007	copy	builtin	invalid type
+00149:0007	copy(s, s2)	value	int
+00149:0007	copy(s, s2) + copy(ids, []int{…})	value	int
+00149:0012	s	var	[]int
+00149:0015	s2	var	[]int
+00149:0021	copy	builtin	invalid type
+00149:0021	copy(ids, []int{…})	value	int
+00149:0026	ids	var	p.IDs
+00149:0031	[]int	type	[]int
+00149:0031	[]int{…}	value	[]int
+00149:0033	int	type	int
+00149:0037	1	const 1	int
+00149:0040	2	const 2	int
+00150:0002	copy	builtin	invalid type
+00150:0002	copy(s, a[:])	value	int
+00150:0007	s	var	[]int
+00150:0010	a	var	[5]int
+00150:0010	a[:]	value	[]int
+00151:0005	s	var	[]int
+00151:0005	s == nil	value	bool
+00151:0005	s == nil || nil != s2	value	bool
+00151:0010	nil	nil	untyped nil
+00151:0017	nil	nil	untyped nil
+00151:0017	nil != s2	value	bool
+00151:0024	s2	var	[]int
+00152:0003	1	const 1	int
+00152:0003	n	var	int
+00154:0008	[]int	type	[]int
+00154:0010	int	type	int
+00155:0002	z	var	[]int
+00155:0006	nil	nil	untyped nil
+00156:0008	&s	value	*[]int
+00156:0009	s	var	[]int
+00157:0002	(*ps)	var	[]int
+00157:0002	(*ps)[0]	var	int
+00157:0003	*ps	var	[]int
+00157:0004	ps	var	*[]int
+00157:0008	0	const 0	int
+00157:0013	1	const 1	int
+00158:0010	[]Point	type	[]p.Point
+00158:0010	[]Point{…}	value	[]p.Point
+00158:0012	Point	type	p.Point
+00158:0018	{…}	value	p.Point
+00158:0019	1	const 1	int
+00158:0022	2	const 2	int
+00159:0002	lits	var	[]p.Point
+00159:0002	lits[0]	var	p.Point
+00159:0002	lits[0].X	var	int
+00159:0007	0	const 0	int
+00159:0014	5	const 5	int
+00160:0008	[]*Point	type	[]*p.Point
+00160:0008	[]*Point{…}	value	[]*p.Point
+00160:0010	*Point	type	*p.Point
+00160:0011	Point	type	p.Point
+00160:0017	{…}	value	*p.Point
+00160:0018	1	const 1	int
+00160:0021	2	const 2	int
+00161:0002	lp	var	[]*p.Point
+00161:0002	lp[0]	var	*p.Point
+00161:0002	lp[0].Y	var	int
+00161:0005	0	const 0	int
+00161:0012	6	const 6	int
+00162:0009	n	var	int
+00162:0009	n + len(s)	value	int
+00162:0009	n + len(s) + cap(s)	value	int
+00162:0009	n + len(s) + cap(s) + len(z)	value	int
+00162:0009	n + len(s) + cap(s) + len(z) + len(sub)	value	int
+00162:0009	n + len(s) + cap(s) + len(z) + len(sub) + len(lits)	value	int
+00162:0009	n + len(s) + cap(s) + len(z) + len(sub) + len(lits) + lp[0].Y	value	int
+00162:0013	len	builtin	invalid type
+00162:0013	len(s)	value	int
+00162:0017	s	var	[]int
+00162:0022	cap	builtin	invalid type
+00162:0022	cap(s)	value	int
+00162:0026	s	var	[]int
+00162:0031	len	builtin	invalid type
+00162:0031	len(z)	value	int
+00162:0035	z	var	[]int
+00162:0040	len	builtin	invalid type
+00162:0040	len(sub)	value	int
+00162:0044	sub	var	p.IDs
+00162:0051	len	builtin	invalid type
+00162:0051	len(lits)	value	int
+00162:0055	lits	var	[]p.Point
+00162:0063	lp	var	[]*p.Point
+00162:0063	lp[0]	var	*p.Point
+00162:0063	lp[0].Y	var	int
+00162:0066	0	const 0	int
+00165:0015	int	type	int
+00166:0009	0	const 0	int
+00167:0007	[3]int	type	[3]int
+00167:0007	[3]int{…}	value	[3]int
+00167:0008	3	const 3	untyped int
+00167:0010	int	type	int
+00167:0014	1	const 1	int
+00167:0017	2	const 2	int
+00167:0020	3	const 3	int
+00168:0007	a	var	[3]int
+00168:0007	a[:]	value	[]int
+00169:0020	a	var	[3]int
+00170:0003	sum	var	int
+00170:0010	i	var	int
+00170:0010	i + v	value	int
+00170:0014	v	var	int
+00172:0017	a	var	[3]int
+00173:0003	sum	var	int
+00173:0010	i	var	int
+00175:0020	s	var	[]int
+00176:0003	sum	var	int
+00176:0010	v	var	int
+00178:0012	s	var	[]int
+00179:0003	1	const 1	int
+00179:0003	sum	var	int
+00181:0020	&a	value	*[3]int
+00181:0021	a	var	[3]int
+00182:0003	sum	var	int
+00182:0010	i	var	int
+00182:0010	i * v	value	int
+00182:0014	v	var	int
+00184:0008	int	type	int
+00185:0008	int	type	int
+00186:0006	i	var	int
+00186:0009	v	var	int
+00186:0019	s	var	[]int
+00188:0006	i	var	int
+00188:0016	a	var	[3]int
+00190:0020	[]Point	type	[]p.Point
+00190:0020	[]Point{…}	value	[]p.Point
+00190:0022	Point	type	p.Point
+00190:0028	{…}	value	p.Point
+00190:0029	1	const 1	int
+00190:0032	2	const 2	int
+00190:0036	{…}	value	p.Point
+00190:0037	3	const 3	int
+00190:0040	4	const 4	int
+00191:0003	sum	var	int
+00191:0010	p	var	p.Point
+00191:0010	p.X	var	int
+00193:0022	[2][2]int	type	[2][2]int
+00193:0022	[2][2]int{…}	value	[2][2]int
+00193:0023	2	const 2	untyped int
+00193:0025	[2]int	type	[2]int
+00193:0026	2	const 2	untyped int
+00193:0028	int	type	int
+00193:0032	{…}	value	[2]int
+00193:0033	1	const 1	int
+00193:0036	2	const 2	int
+00193:0040	{…}	value	[2]int
+00193:0041	3	const 3	int
+00193:0044	4	const 4	int
+00194:0024	row	var	[2]int
+00195:0004	sum	var	int
+00195:0011	cell	var	int
+00199:0020	s	var	[]int
+00200:0013	a	var	[3]int
+00201:0007	v	var	int
+00201:0007	v > i	value	bool
+00201:0011	i	var	int
+00207:0012	[]Node	type	[]p.Node
+00207:0014	Node	type	p.Node
+00208:0017	nodes	var	[]p.Node
+00209:0003	nodes	var	[]p.Node
+00209:0003	nodes[i]	var	p.Node
+00209:0003	nodes[i].value	var	int
+00209:0009	i	var	int
+00209:0020	i	var	int
+00211:0009	sum	var	int
+00211:0009	sum + i	value	int
+00211:0009	sum + i + v	value	int
+00211:0015	i	var	int
+00211:0019	v	var	int
+00214:0018	bool	type	bool
+00215:0008	*Point	type	*p.Point
+00215:0009	Point	type	p.Point
+00215:0017	nil	nil	untyped nil
+00216:0008	[]int	type	[]int
+00216:0010	int	type	int
+00216:0016	nil	nil	untyped nil
+00217:0008	func()	type	func()
+00217:0017	nil	nil	untyped nil
+00218:0002	p	var	*p.Point
+00218:0005	s	var	[]int
+00218:0008	f	var	func()
+00218:0012	nil	nil	untyped nil
+00218:0017	nil	nil	untyped nil
+00218:0022	nil	nil	untyped nil
+00219:0009	p	var	*p.Point
+00219:0009	p == nil	value	bool
+00219:0009	p == nil && s == nil	value	bool
+00219:0009	p == nil && s == nil && f == nil	value	bool
+00219:0014	nil	nil	untyped nil
+00219:0021	s	var	[]int
+00219:0021	s == nil	value	bool
+00219:0026	nil	nil	untyped nil
+00219:0033	f	var	func()
+00219:0033	f == nil	value	bool
+00219:0038	nil	nil	untyped nil
+00222:0016	*Point	type	*p.Point
+00222:0017	Point	type	p.Point
+00222:0026	[3]int	type	[3]int
+00222:0027	3	const 3	untyped int
+00222:0029	int	type	int
+00222:0036	[]int	type	[]int
+00222:0038	int	type	int
+00222:0045	Line	type	p.Line
+00222:0052	Point	type	p.Point
+00222:0059	[]int	type	[]int
+00222:0061	int	type	int
+00223:0002	p	var	*p.Point
+00223:0002	p.X	var	int
+00223:0008	a	var	[3]int
+00223:0008	a[0]	var	int
+00223:0008	a[0] + s[0]	value	int
+00223:0010	0	const 0	int
+00223:0015	s	var	[]int
+00223:0015	s[0]	var	int
+00223:0017	0	const 0	int
+00224:0009	*p	var	p.Point
+00224:0010	p	var	*p.Point
+00224:0013	s	var	[]int
+00224:0013	s[1:]	value	[]int
+00224:0015	1	const 1	int
+00228:0008	Point	type	p.Point
+00228:0008	Point{…}	value	p.Point
+00228:0014	1	const 1	int
+00228:0017	2	const 2	int
+00229:0013	passing	value	func(p *p.Point, a [3]int, s []int, l p.Line) (p.Point, []int)
+00229:0013	passing(&pt, [3]int{…}, []int{…}, Line{…})	value	(p.Point, []int)
+00229:0021	&pt	value	*p.Point
+00229:0022	pt	var	p.Point
+00229:0026	[3]int	type	[3]int
+00229:0026	[3]int{…}	value	[3]int
+00229:0027	3	const 3	untyped int
+00229:0029	int	type	int
+00229:0033	1	const 1	int
+00229:0036	2	const 2	int
+00229:0039	3	const 3	int
+00229:0043	[]int	type	[]int
+00229:0043	[]int{…}	value	[]int
+00229:0045	int	type	int
+00229:0049	4	const 4	int
+00229:0052	5	const 5	int
+00229:0056	Line	type	p.Line
+00229:0056	Line{…}	value	p.Line
+00230:0002	r	var	p.Point
+00230:0005	rest	var	[]int
+00230:0012	passing	value	func(p *p.Point, a [3]int, s []int, l p.Line) (p.Point, []int)
+00230:0012	passing(&Point{…}, arr, primes, line)	value	(p.Point, []int)
+00230:0020	&Point{…}	value	*p.Point
+00230:0021	Point	type	p.Point
+00230:0021	Point{…}	value	p.Point
+00230:0030	arr	var	[3]int
+00230:0035	primes	var	[]int
+00230:0043	line	var	p.Line
+00231:0006	r	var	p.Point
+00231:0006	r.X	var	int
+00231:0006	r.X + rest[0]	value	int
+00231:0012	rest	var	[]int
+00231:0012	rest[0]	var	int
+00231:0017	0	const 0	int
+00232:0006	passing	value	func(p *p.Point, a [3]int, s []int, l p.Line) (p.Point, []int)
+defs
+00002:0009	p	-
+00004:0006	Point	type Point	p.Point
+00005:0002	X	field X	int
+00005:0005	Y	field Y	int
+00008:0006	Line	type Line	p.Line
+00009:0002	From	field From	p.Point
+00009:0008	To	field To	p.Point
+00010:0002	Name	field Name	string
+00013:0006	Node	type Node	p.Node
+00014:0002	next	field next	*p.Node
+00015:0002	value	field value	int
+00016:0002	tags	field tags	[4]byte
+00019:0006	Grid	type Grid	p.Grid
+00020:0006	IDs	type IDs	p.IDs
+00022:0007	size	constant size	untyped int
+00026:0002	origin	variable origin	p.Point
+00027:0002	unit	variable unit	p.Point
+00028:0002	keyed	variable keyed	p.Point
+00029:0002	partial	variable partial	p.Point
+00030:0002	ptr	variable ptr	*p.Point
+00031:0002	lit	variable lit	*p.Point
+00032:0002	line	variable line	p.Line
+00033:0002	nested	variable nested	p.Line
+00034:0002	arr	variable arr	[3]int
+00035:0002	counted	variable counted	[3]string
+00036:0002	sparse	variable sparse	[8]int
+00037:0002	open	variable open	[7]int
+00038:0002	grid	variable grid	p.Grid
+00039:0002	primes	variable primes	[]int
+00040:0002	points	variable points	[]p.Point
+00041:0002	ptrs	variable ptrs	[]*p.Point
+00042:0002	matrix	variable matrix	[][]int
+00043:0002	arrays	variable arrays	[2][2]int
+00044:0002	indexed	variable indexed	[]string
+00045:0002	empty	variable empty	[]int
+00046:0002	nothing	variable nothing	[]int
+00047:0002	ids	variable ids	p.IDs
+00048:0002	anon	variable anon	struct{a int; b int}
+00048:0020	a	field a	int
+00048:0023	b	field b	int
+00049:0002	n1	variable n1	int
+00050:0002	n2	variable n2	int
+00051:0002	n3	variable n3	int
+00055:0007	three	constant three	int
+00057:0005	sameSize	variable sameSize	[3]int
+00058:0005	viaField	variable viaField	[2]int
+00060:0005	lit2	variable lit2	struct{pair [2]int}
+00060:0020	pair	field pair	[2]int
+00062:0006	pointers	function pointers	func() int
+00063:0002	x	variable x	int
+00064:0002	p	variable p	*int
+00068:0002	pp	variable pp	**int
+00070:0006	q	variable q	*int
+00076:0002	node	variable node	p.Node
+00077:0002	np	variable np	*p.Node
+00082:0002	tag	variable tag	*byte
+00087:0006	structs	function structs	func() bool
+00088:0006	p	variable p	p.Point
+00092:0002	q	variable q	p.Point
+00094:0002	l	variable l	p.Line
+00097:0006	z	variable z	p.Line
+00098:0002	pl	variable pl	*p.Line
+00100:0002	same	variable same	bool
+00101:0002	a	variable a	struct{x int; y int}
+00101:0015	x	field x	int
+00101:0018	y	field y	int
+00102:0002	b	variable b	struct{x int; y int}
+00102:0015	x	field x	int
+00102:0018	y	field y	int
+00106:0006	arrays2	function arrays2	func() int
+00107:0006	a	variable a	[4]int
+00110:0002	i	variable i	int
+00113:0002	b	variable b	[4]int
+00118:0006	g	variable g	p.Grid
+00120:0002	row	variable row	[4]int
+00122:0002	pa	variable pa	*[4]int
+00124:0002	n	variable n	int
+00125:0006	u8	variable u8	uint8
+00129:0006	slices	function slices	func() int
+00130:0002	a	variable a	[5]int
+00131:0002	s	variable s	[]int
+00137:0002	s2	variable s2	[]int
+00140:0002	i	variable i	int
+00140:0005	j	variable j	int
+00142:0002	pa	variable pa	*[5]int
+00146:0006	ids	variable ids	p.IDs
+00147:0002	sub	variable sub	p.IDs
+00149:0002	n	variable n	int
+00154:0006	z	variable z	[]int
+00156:0002	ps	variable ps	*[]int
+00158:0002	lits	variable lits	[]p.Point
+00160:0002	lp	variable lp	[]*p.Point
+00165:0006	ranges	function ranges	func() int
+00166:0002	sum	variable sum	int
+00167:0002	a	variable a	[3]int
+00168:0002	s	variable s	[]int
+00169:0006	i	variable i	int
+00169:0009	v	variable v	int
+00172:0006	i	variable i	int
+00175:0006	_	variable _	int
+00175:0009	v	variable v	int
+00181:0006	i	variable i	int
+00181:0009	v	variable v	int
+00184:0006	i	variable i	int
+00185:0006	v	variable v	int
+00190:0006	_	variable _	int
+00190:0009	p	variable p	p.Point
+00193:0006	_	variable _	int
+00193:0009	row	variable row	[2]int
+00194:0007	_	variable _	int
+00194:0010	cell	variable cell	int
+00199:0006	i	variable i	int
+00199:0009	v	variable v	int
+00207:0006	nodes	variable nodes	[]p.Node
+00208:0006	i	variable i	int
+00214:0006	nilValues	function nilValues	func() bool
+00215:0006	p	variable p	*p.Point
+00216:0006	s	variable s	[]int
+00217:0006	f	variable f	func()
+00222:0006	passing	function passing	func(p *p.Point, a [3]int, s []int, l p.Line) (p.Point, []int)
+00222:0014	p	variable p	*p.Point
+00222:0024	a	variable a	[3]int
+00222:0034	s	variable s	[]int
+00222:0043	l	variable l	p.Line
+00227:0006	callsWithComposites	function callsWithComposites	func()
+00228:0002	pt	variable pt	p.Point
+00229:0002	r	variable r	p.Point
+00229:0005	rest	variable rest	[]int
+00231:0002	_	-
+00232:0002	_	-
+uses
+00005:0007	int	type int	-
+00009:0011	Point	type Point	00004:0006
+00010:0011	string	type string	-
+00014:0009	Node	type Node	00013:0006
+00015:0008	int	type int	-
+00016:0011	byte	type byte	-
+00019:0017	int	type int	-
+00020:0012	int	type int	-
+00026:0010	Point	type Point	00004:0006
+00027:0012	Point	type Point	00004:0006
+00028:0012	Point	type Point	00004:0006
+00028:0018	X	field X	00005:0002
+00028:0024	Y	field Y	00005:0005
+00029:0012	Point	type Point	00004:0006
+00029:0018	Y	field Y	00005:0005
+00030:0013	unit	variable unit	00027:0002
+00031:0013	Point	type Point	00004:0006
+00031:0019	X	field X	00005:0002
+00032:0012	Line	type Line	00008:0006
+00032:0017	Point	type Point	00004:0006
+00032:0030	Point	type Point	00004:0006
+00032:0036	X	field X	00005:0002
+00032:0042	Y	field Y	00005:0005
+00033:0012	Line	type Line	00008:0006
+00033:0017	From	field From	00009:0002
+00033:0023	Point	type Point	00004:0006
+00033:0036	Name	field Name	00010:0002
+00034:0015	int	type int	-
+00035:0017	string	type string	-
+00036:0015	int	type int	-
+00037:0017	int	type int	-
+00038:0010	Grid	type Grid	00019:0006
+00039:0014	int	type int	-
+00040:0014	Point	type Point	00004:0006
+00040:0029	X	field X	00005:0002
+00041:0015	Point	type Point	00004:0006
+00041:0030	unit	variable unit	00027:0002
+00041:0036	nil	nil	-
+00042:0016	int	type int	-
+00043:0018	int	type int	-
+00044:0014	string	type string	-
+00045:0014	int	type int	-
+00046:0012	int	type int	-
+00047:0010	IDs	type IDs	00020:0006
+00047:0016	IDs	type IDs	00020:0006
+00048:0025	int	type int	-
+00049:0012	len	builtin len	-
+00049:0016	arr	variable arr	00034:0002
+00050:0012	len	builtin len	-
+00050:0016	primes	variable primes	00039:0002
+00051:0012	cap	builtin cap	-
+00051:0016	primes	variable primes	00039:0002
+00055:0015	len	builtin len	-
+00055:0019	arr	variable arr	00034:0002
+00057:0015	len	builtin len	-
+00057:0019	counted	variable counted	00035:0002
+00057:0028	int	type int	-
+00058:0015	len	builtin len	-
+00058:0019	lit2	variable lit2	00060:0005
+00058:0024	pair	field pair	00060:0020
+00058:0030	int	type int	-
+00060:0028	int	type int	-
+00062:0017	int	type int	-
+00064:0008	x	variable x	00063:0002
+00065:0003	p	variable p	00064:0002
+00066:0003	p	variable p	00064:0002
+00067:0004	p	variable p	00064:0002
+00068:0009	p	variable p	00064:0002
+00069:0004	pp	variable pp	00068:0002
+00070:0009	int	type int	-
+00071:0002	q	variable q	00070:0006
+00071:0006	p	variable p	00064:0002
+00072:0002	q	variable q	00070:0006
+00072:0006	nil	nil	-
+00073:0005	p	variable p	00064:0002
+00073:0010	nil	nil	-
+00073:0017	q	variable q	00070:0006
+00073:0022	nil	nil	-
+00073:0029	p	variable p	00064:0002
+00073:0034	q	variable q	00070:0006
+00074:0011	p	variable p	00064:0002
+00074:0017	pp	variable pp	00068:0002
+00076:0010	Node	type Node	00013:0006
+00076:0015	value	field value	00015:0002
+00077:0009	node	variable node	00076:0002
+00078:0002	np	variable np	00077:0002
+00078:0005	value	field value	00015:0002
+00079:0002	np	variable np	00077:0002
+00079:0005	next	field next	00014:0002
+00079:0012	np	variable np	00077:0002
+00080:0002	np	variable np	00077:0002
+00080:0005	next	field next	00014:0002
+00080:0010	next	field next	00014:0002
+00080:0015	value	field value	00015:0002
+00081:0004	np	variable np	00077:0002
+00081:0008	value	field value	00015:0002
+00082:0010	np	variable np	00077:0002
+00082:0013	tags	field tags	00016:0002
+00083:0003	tag	variable tag	00082:0002
+00084:0009	np	variable np	00077:0002
+00084:0012	value	field value	00015:0002
+00084:0020	int	type int	-
+00084:0025	tag	variable tag	00082:0002
+00087:0016	bool	type bool	-
+00088:0008	Point	type Point	00004:0006
+00089:0002	p	variable p	00088:0006
+00089:0004	X	field X	00005:0002
+00090:0002	p	variable p	00088:0006
+00090:0004	Y	field Y	00005:0005
+00090:0008	p	variable p	00088:0006
+00090:0010	X	field X	00005:0002
+00091:0002	p	variable p	00088:0006
+00091:0006	Point	type Point	00004:0006
+00092:0007	p	variable p	00088:0006
+00093:0002	q	variable q	00092:0002
+00093:0004	X	field X	00005:0002
+00094:0007	Line	type Line	00008:0006
+00094:0012	From	field From	00009:0002
+00094:0018	p	variable p	00088:0006
+00094:0021	To	field To	00009:0008
+00094:0025	q	variable q	00092:0002
+00095:0002	l	variable l	00094:0002
+00095:0004	From	field From	00009:0002
+00095:0009	X	field X	00005:0002
+00095:0013	l	variable l	00094:0002
+00095:0015	To	field To	00009:0008
+00095:0018	Y	field Y	00005:0005
+00096:0002	l	variable l	00094:0002
+00096:0004	Name	field Name	00010:0002
+00097:0008	Line	type Line	00008:0006
+00098:0009	l	variable l	00094:0002
+00099:0002	pl	variable pl	00098:0002
+00099:0005	To	field To	00009:0008
+00099:0008	X	field X	00005:0002
+00100:0010	p	variable p	00088:0006
+00100:0015	q	variable q	00092:0002
+00100:0020	l	variable l	00094:0002
+00100:0025	z	variable z	00097:0006
+00100:0030	p	variable p	00088:0006
+00100:0035	Point	type Point	00004:0006
+00100:0051	Point	type Point	00004:0006
+00100:0063	origin	variable origin	00026:0002
+00101:0020	int	type int	-
+00102:0020	int	type int	-
+00102:0026	y	field y	00102:0018
+00103:0009	same	variable same	00100:0002
+00103:0017	a	variable a	00101:0002
+00103:0022	b	variable b	00102:0002
+00106:0016	int	type int	-
+00107:0009	size	constant size	00022:0007
+00107:0014	int	type int	-
+00108:0002	a	variable a	00107:0006
+00109:0002	a	variable a	00107:0006
+00109:0004	size	constant size	00022:0007
+00109:0014	a	variable a	00107:0006
+00111:0002	a	variable a	00107:0006
+00111:0004	i	variable i	00110:0002
+00112:0002	a	variable a	00107:0006
+00112:0004	i	variable i	00110:0002
+00113:0007	a	variable a	00107:0006
+00114:0002	b	variable b	00113:0002
+00115:0005	a	variable a	00107:0006
+00115:0010	b	variable b	00113:0002
+00115:0015	a	variable a	00107:0006
+00115:0021	size	constant size	00022:0007
+00115:0026	int	type int	-
+00116:0010	a	variable a	00107:0006
+00118:0008	Grid	type Grid	00019:0006
+00119:0002	g	variable g	00118:0006
+00120:0009	g	variable g	00118:0006
+00121:0002	row	variable row	00120:0002
+00121:0011	g	variable g	00118:0006
+00122:0009	a	variable a	00107:0006
+00123:0002	pa	variable pa	00122:0002
+00124:0007	len	builtin len	-
+00124:0011	a	variable a	00107:0006
+00124:0016	len	builtin len	-
+00124:0020	pa	variable pa	00122:0002
+00124:0026	cap	builtin cap	-
+00124:0030	a	variable a	00107:0006
+00124:0035	len	builtin len	-
+00124:0039	g	variable g	00118:0006
+00124:0044	len	builtin len	-
+00124:0048	g	variable g	00118:0006
+00125:0009	uint8	type uint8	-
+00126:0009	a	variable a	00107:0006
+00126:0011	u8	variable u8	00125:0006
+00126:0017	n	variable n	00124:0002
+00126:0021	row	variable row	00120:0002
+00129:0015	int	type int	-
+00130:0010	int	type int	-
+00131:0007	a	variable a	00130:0002
+00132:0002	s	variable s	00131:0002
+00132:0006	a	variable a	00130:0002
+00133:0002	s	variable s	00131:0002
+00133:0006	a	variable a	00130:0002
+00134:0002	s	variable s	00131:0002
+00134:0006	a	variable a	00130:0002
+00135:0002	s	variable s	00131:0002
+00135:0006	a	variable a	00130:0002
+00136:0002	s	variable s	00131:0002
+00136:0006	a	variable a	00130:0002
+00137:0008	s	variable s	00131:0002
+00138:0002	s2	variable s2	00137:0002
+00138:0007	s	variable s	00131:0002
+00138:0010	len	builtin len	-
+00138:0014	s	variable s	00131:0002
+00139:0002	s2	variable s2	00137:0002
+00139:0007	s	variable s	00131:0002
+00141:0002	s2	variable s2	00137:0002
+00141:0007	s	variable s	00131:0002
+00141:0009	i	variable i	00140:0002
+00141:0011	j	variable j	00140:0005
+00142:0009	a	variable a	00130:0002
+00143:0002	s	variable s	00131:0002
+00143:0006	pa	variable pa	00142:0002
+00144:0002	s	variable s	00131:0002
+00145:0002	s	variable s	00131:0002
+00145:0004	i	variable i	00140:0002
+00146:0010	IDs	type IDs	00020:0006
+00146:0016	s	variable s	00131:0002
+00147:0009	ids	variable ids	00146:0006
+00148:0002	sub	variable sub	00147:0002
+00149:0007	copy	builtin copy	-
+00149:0012	s	variable s	00131:0002
+00149:0015	s2	variable s2	00137:0002
+00149:0021	copy	builtin copy	-
+00149:0026	ids	variable ids	00146:0006
+00149:0033	int	type int	-
+00150:0002	copy	builtin copy	-
+00150:0007	s	variable s	00131:0002
+00150:0010	a	variable a	00130:0002
+00151:0005	s	variable s	00131:0002
+00151:0010	nil	nil	-
+00151:0017	nil	nil	-
+00151:0024	s2	variable s2	00137:0002
+00152:0003	n	variable n	00149:0002
+00154:0010	int	type int	-
+00155:0002	z	variable z	00154:0006
+00155:0006	nil	nil	-
+00156:0009	s	variable s	00131:0002
+00157:0004	ps	variable ps	00156:0002
+00158:0012	Point	type Point	00004:0006
+00159:0002	lits	variable lits	00158:0002
+00159:0010	X	field X	00005:0002
+00160:0011	Point	type Point	00004:0006
+00161:0002	lp	variable lp	00160:0002
+00161:0008	Y	field Y	00005:0005
+00162:0009	n	variable n	00149:0002
+00162:0013	len	builtin len	-
+00162:0017	s	variable s	00131:0002
+00162:0022	cap	builtin cap	-
+00162:0026	s	variable s	00131:0002
+00162:0031	len	builtin len	-
+00162:0035	z	variable z	00154:0006
+00162:0040	len	builtin len	-
+00162:0044	sub	variable sub	00147:0002
+00162:0051	len	builtin len	-
+00162:0055	lits	variable lits	00158:0002
+00162:0063	lp	variable lp	00160:0002
+00162:0069	Y	field Y	00005:0005
+00165:0015	int	type int	-
+00167:0010	int	type int	-
+00168:0007	a	variable a	00167:0002
+00169:0020	a	variable a	00167:0002
+00170:0003	sum	variable sum	00166:0002
+00170:0010	i	variable i	00169:0006
+00170:0014	v	variable v	00169:0009
+00172:0017	a	variable a	00167:0002
+00173:0003	sum	variable sum	00166:0002
+00173:0010	i	variable i	00172:0006
+00175:0020	s	variable s	00168:0002
+00176:0003	sum	variable sum	00166:0002
+00176:0010	v	variable v	00175:0009
+00178:0012	s	variable s	00168:0002
+00179:0003	sum	variable sum	00166:0002
+00181:0021	a	variable a	00167:0002
+00182:0003	sum	variable sum	00166:0002
+00182:0010	i	variable i	00181:0006
+00182:0014	v	variable v	00181:0009
+00184:0008	int	type int	-
+00185:0008	int	type int	-
+00186:0006	i	variable i	00184:0006
+00186:0009	v	variable v	00185:0006
+00186:0019	s	variable s	00168:0002
+00188:0006	i	variable i	00184:0006
+00188:0016	a	variable a	00167:0002
+00190:0022	Point	type Point	00004:0006
+00191:0003	sum	variable sum	00166:0002
+00191:0010	p	variable p	00190:0009
+00191:0012	X	field X	00005:0002
+00193:0028	int	type int	-
+00194:0024	row	variable row	00193:0009
+00195:0004	sum	variable sum	00166:0002
+00195:0011	cell	variable cell	00194:0010
+00199:0020	s	variable s	00168:0002
+00200:0013	a	variable a	00167:0002
+00201:0007	v	variable v	00199:0009
+00201:0011	i	variable i	00199:0006
+00207:0014	Node	type Node	00013:0006
+00208:0017	nodes	variable nodes	00207:0006
+00209:0003	nodes	variable nodes	00207:0006
+00209:0009	i	variable i	00208:0006
+00209:0012	value	field value	00015:0002
+00209:0020	i	variable i	00208:0006
+00211:0009	sum	variable sum	00166:0002
+00211:0015	i	variable i	00184:0006
+00211:0019	v	variable v	00185:0006
+00214:0018	bool	type bool	-
+00215:0009	Point	type Point	00004:0006
+00215:0017	nil	nil	-
+00216:0010	int	type int	-
+00216:0016	nil	nil	-
+00217:0017	nil	nil	-
+00218:0002	p	variable p	00215:0006
+00218:0005	s	variable s	00216:0006
+00218:0008	f	variable f	00217:0006
+00218:0012	nil	nil	-
+00218:0017	nil	nil	-
+00218:0022	nil	nil	-
+00219:0009	p	variable p	00215:0006
+00219:0014	nil	nil	-
+00219:0021	s	variable s	00216:0006
+00219:0026	nil	nil	-
+00219:0033	f	variable f	00217:0006
+00219:0038	nil	nil	-
+00222:0017	Point	type Point	00004:0006
+00222:0029	int	type int	-
+00222:0038	int	type int	-
+00222:0045	Line	type Line	00008:0006
+00222:0052	Point	type Point	00004:0006
+00222:0061	int	type int	-
+00223:0002	p	variable p	00222:0014
+00223:0004	X	field X	00005:0002
+00223:0008	a	variable a	00222:0024
+00223:0015	s	variable s	00222:0034
+00224:0010	p	variable p	00222:0014
+00224:0013	s	variable s	00222:0034
+00228:0008	Point	type Point	00004:0006
+00229:0013	passing	function passing	00222:0006
+00229:0022	pt	variable pt	00228:0002
+00229:0029	int	type int	-
+00229:0045	int	type int	-
+00229:0056	Line	type Line	00008:0006
+00230:0002	r	variable r	00229:0002
+00230:0005	rest	variable rest	00229:0005
+00230:0012	passing	function passing	00222:0006
+00230:0021	Point	type Point	00004:0006
+00230:0030	arr	variable arr	00034:0002
+00230:0035	primes	variable primes	00039:0002
+00230:0043	line	variable line	00032:0002
+00231:0006	r	variable r	00229:0002
+00231:0008	X	field X	00005:0002
+00231:0012	rest	variable rest	00229:0005
+00232:0006	passing	function passing	00222:0006
+selections
+00058:0019	lit2.pair	field	pair	struct{pair [2]int}	0	[0]	false	-
+00078:0002	np.value	field	value	*p.Node	1	[1]	true	-
+00079:0002	np.next	field	next	*p.Node	0	[0]	true	-
+00080:0002	np.next	field	next	*p.Node	0	[0]	true	-
+00080:0002	np.next.next	field	next	*p.Node	0	[0]	true	-
+00080:0002	np.next.next.value	field	value	*p.Node	1	[1]	true	-
+00081:0002	(*np).value	field	value	p.Node	1	[1]	false	-
+00082:0010	np.tags	field	tags	*p.Node	2	[2]	true	-
+00084:0009	np.value	field	value	*p.Node	1	[1]	true	-
+00089:0002	p.X	field	X	p.Point	0	[0]	false	-
+00090:0002	p.Y	field	Y	p.Point	1	[1]	false	-
+00090:0008	p.X	field	X	p.Point	0	[0]	false	-
+00093:0002	q.X	field	X	p.Point	0	[0]	false	-
+00095:0002	l.From	field	From	p.Line	0	[0]	false	-
+00095:0002	l.From.X	field	X	p.Point	0	[0]	false	-
+00095:0013	l.To	field	To	p.Line	1	[1]	false	-
+00095:0013	l.To.Y	field	Y	p.Point	1	[1]	false	-
+00096:0002	l.Name	field	Name	p.Line	2	[2]	false	-
+00099:0002	pl.To	field	To	*p.Line	1	[1]	true	-
+00099:0002	pl.To.X	field	X	p.Point	0	[0]	false	-
+00159:0002	lits[0].X	field	X	p.Point	0	[0]	false	-
+00161:0002	lp[0].Y	field	Y	*p.Point	1	[1]	true	-
+00162:0063	lp[0].Y	field	Y	*p.Point	1	[1]	true	-
+00191:0010	p.X	field	X	p.Point	0	[0]	false	-
+00209:0003	nodes[i].value	field	value	p.Node	1	[1]	false	-
+00223:0002	p.X	field	X	*p.Point	0	[0]	true	-
+00231:0006	r.X	field	X	p.Point	0	[0]	false	-
+routes
+slicelits
+00039:0012	[]int{…}	[4]int
+00040:0012	[]Point{…}	[3]p.Point
+00041:0012	[]*Point{…}	[3]*p.Point
+00042:0012	[][]int{…}	[3][]int
+00042:0020	{…}	[1]int
+00042:0025	{…}	[2]int
+00042:0033	{…}	[0]int
+00044:0012	[]string{…}	[3]string
+00045:0012	[]int{…}	[0]int
+00047:0016	IDs{…}	[2]int
+00149:0031	[]int{…}	[2]int
+00158:0010	[]Point{…}	[1]p.Point
+00160:0008	[]*Point{…}	[1]*p.Point
+00190:0020	[]Point{…}	[2]p.Point
+00229:0043	[]int{…}	[2]int
+implicits
+captures
+---
+exit 0

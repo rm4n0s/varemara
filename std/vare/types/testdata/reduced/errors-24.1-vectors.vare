@@ -1,0 +1,206 @@
+// What the checker of this step can check of testdata/errors/24.1-vectors.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// Vectors (SPEC §5.4): what the types of the package simd do not allow.
+package main
+
+type Four simd.F32x4
+
+type Holder struct {
+	v simd.F32x4
+	n int
+}
+
+//vare:packed
+type Tight struct {
+	flag bool
+	v    simd.F32x4
+}
+
+func get() simd.F32x4 { return simd.F32x4{} }
+
+func literals(f float32) {
+	_ = simd.F32x4{}
+	_ = simd.F32x4{1, f, 3, f * 2}
+	_ = simd.F32x4{1, 2, 3}                                          // ERROR "a literal of simd.F32x4 has 4 elements or none; found 3"
+	_ = simd.F32x4{1, 2, 3, 4, 5}                                    // ERROR "a literal of simd.F32x4 has 4 elements or none; found 5"
+	_ = simd.F32x4{0: 1, 1: 2}                                       // ERROR "a literal of simd.F32x4 has no indexes: it has all the elements, or none"
+	_ = simd.I8x16{300, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0} // ERROR "cannot use 300 (untyped int constant) as int8 value in vector literal (overflows)"
+	_ = simd.I64x2{f, 1}                                             // ERROR "cannot use f (variable of type float32) as int64 value in vector literal"
+	_ = simd.Mask32x4{}
+	_ = simd.Mask32x4{1, 1, 1, 1} // ERROR "a literal of simd.Mask32x4 has no elements: a mask comes from a comparison of vectors"
+	_ = [2]simd.I64x2{{1, 2}, {3, 4}}
+	_ = Four{1, 2, 3, 4}
+	_ = simd.F32x5{} // ERROR "undefined: simd.F32x5"
+}
+
+func elements(v simd.I32x4, p *simd.I32x4, h *Holder, m map[int]simd.I32x4, t *Tight, i int) {
+	v[0] = v[3] + v[i]
+	v[i] += 2
+	v[1]++
+	h.v[1] = 2
+	(*p)[1] = 2
+	t.v[1] = 2
+	_ = m[1][2]
+	_ = get()[1]
+	_ = v[4]      // ERROR "index 4 out of bounds [0:4]"
+	_ = v[-1]     // ERROR "index -1 (constant of type int) must not be negative"
+	_ = v["a"]    // ERROR "cannot convert"
+	_ = &v[1]     // ERROR "cannot take address of v[1]: an element of a vector has none"
+	_ = &get()[1] // ERROR "cannot take address of get()[1]: an element of a vector has none"
+	get()[1] = 2  // ERROR "cannot assign to get()[1]"
+	m[1][2] = 3   // ERROR "cannot assign to m[1][2]"
+	_ = v[1:2]    // ERROR "cannot slice v (variable of type simd.I32x4)"
+	_ = &t.v      // ERROR "it lies in the packed struct Tight"
+	for range v { // ERROR "cannot range over v"
+	}
+	_ = len(v) // ERROR "for built-in len"
+	println(v) // ERROR "a vector is printed element by element, or with fmt"
+}
+
+func operators(v, w simd.I32x4, f, g simd.F32x4, u simd.U32x4, n int, four Four) {
+	_ = v + w*v - w&v | w ^ v&^w
+	_ = f/g*f + g - f
+	_ = -v ^ ^w
+	_ = -f
+	_ = v<<n>>3 + w<<u[1]
+	v += w
+	v <<= 2
+	four = four + four
+	_ = four.Sum() // ERROR "type Four has no field or method Sum"
+	f = simd.F32x4(four)
+	four = Four(f)
+	f = four     // ERROR "cannot use four (variable of type Four) as simd.F32x4 value in assignment"
+	_ = v / w    // ERROR "invalid operation: v / w (integer vectors have no division)"
+	_ = v % w    // ERROR "invalid operation: v % w (integer vectors have no division)"
+	v /= w       // ERROR "invalid operation: v /= w (integer vectors have no division)"
+	_ = f % g    // ERROR "invalid operation: f % g (operator % not defined on simd.F32x4)"
+	_ = f & g    // ERROR "invalid operation: f & g (operator & is for vectors of integers; simd.F32x4 is of floats)"
+	_ = ^f       // ERROR "operator ^ not defined on f (variable of type simd.F32x4) (it is for vectors of integers)"
+	_ = !v       // ERROR "operator ! not defined on v"
+	_ = +v       // ERROR "operator + not defined on v"
+	_ = v && w   // ERROR "operator && not defined on simd.I32x4"
+	_ = v * 2    // ERROR "invalid operation: v * 2 (no operator takes a vector and a number: use simd.SplatI32x4(2))"
+	_ = 2 * f    // ERROR "invalid operation: 2 * f (no operator takes a vector and a number: use simd.SplatF32x4(2))"
+	v += n       // ERROR "invalid operation: v += n (no operator takes a vector and a number: use simd.SplatI32x4(n))"
+	_ = v + u    // ERROR "invalid operation: v + u (mismatched types simd.I32x4 and simd.U32x4)"
+	_ = v + nil  // ERROR "mismatched types simd.I32x4 and untyped nil"
+	_ = v + "a"  // ERROR "mismatched types simd.I32x4 and untyped string"
+	_ = v << w   // ERROR "a vector is shifted by one count for all its elements"
+	_ = n << w   // ERROR "a vector is shifted by one count for all its elements"
+	_ = f << 1   // ERROR "shifted operand f (variable of type simd.F32x4) must be a vector of integers"
+	_ = v << -1  // ERROR "negative shift count"
+	_ = v << 1.5 // ERROR "truncated"
+	v++          // ERROR "invalid operation: v++ (non-numeric type simd.I32x4)"
+}
+
+func comparisons(v, w simd.I32x4, h, k Holder, m simd.Mask32x4, a, b any) {
+	_ = v == w   // ERROR "invalid operation: v == w (vectors are compared element by element: v.Eq(w) gives a mask)"
+	_ = v < w    // ERROR "invalid operation: v < w (vectors are compared element by element: v.Lt(w) gives a mask)"
+	_ = v+w >= w // ERROR "(v + w).Ge(w) gives a mask"
+	_ = v == nil // ERROR "mismatched types simd.I32x4 and untyped nil"
+	_ = h == k   // ERROR "struct containing simd.F32x4 cannot be compared"
+	_ = m == m   // ERROR "a mask has no operators: it has the methods And, Or, Not and Select"
+	_ = m & m    // ERROR "a mask has no operators"
+	_ = ^m       // ERROR "operator ^ not defined on m"
+	_ = m << 1   // ERROR "shifted operand m (variable of type simd.Mask32x4) must be a vector of integers"
+	_ = a == b
+	var set map[simd.I32x4]int // ERROR "invalid map key type simd.I32x4"
+	_ = set
+	if m { // ERROR "non-boolean condition in if statement"
+	}
+}
+
+func constraints(v simd.I32x4, u simd.U32x4) {
+	_ = double(v)
+	_ = double(u)   // ERROR "simd.U32x4 does not satisfy simd.I32x4 | simd.F32x4"
+	_ = equal(v, v) // ERROR "simd.I32x4 does not satisfy comparable (simd.I32x4 cannot be compared)"
+}
+
+func functions(s []float32, b []byte, d [dynamic]float32, arr *[8]int32) {
+	_ = simd.SplatF32x4(1)
+	_ = simd.LoadF32x4(s)
+	_ = simd.LoadF32x4(d[:])
+	_ = simd.LoadPartI32x8(arr[2:])
+	_ = simd.LoadF32x4(b)    // ERROR "cannot use b (variable of type []byte) as []float32 value in argument to simd.LoadF32x4"
+	_ = simd.LoadF32x4()     // ERROR "not enough arguments for simd.LoadF32x4 (expected 1, found 0)"
+	_ = simd.LoadF32x4(s, 4) // ERROR "too many arguments for simd.LoadF32x4 (expected 1, found 2)"
+	_ = simd.LoadF32x4(s...) // ERROR "invalid use of ... with simd.LoadF32x4"
+	_ = simd.SplatU8x16(256) // ERROR "cannot use 256 (untyped int constant) as uint8 value in argument to simd.SplatU8x16 (overflows)"
+	_ = simd.LoadMask8x16(b) // ERROR "undefined: simd.LoadMask8x16"
+	f := simd.LoadF32x4      // ERROR "simd.LoadF32x4 (built-in) must be called"
+	_ = f
+	lo, hi := simd.LoadF32x4(s), simd.LoadF32x4(s[4:])
+	_ = simd.Join(lo, hi).Sum()
+	_ = simd.Join(lo, lo.AsI32x4())                     // ERROR "simd.Join takes two vectors of one type; found simd.F32x4 and simd.I32x4"
+	_ = simd.Join(simd.Join(lo, hi), simd.Join(lo, hi)) // ERROR "it joins two vectors of 128 bits"
+	_ = simd.Join(lo, 1)                                // ERROR "it takes two vectors of one type"
+	simd.LoadF32x4(s)                                   // ERROR "is not used"
+}
+
+func methods(v simd.I32x4, b simd.U8x16, f simd.F32x4, d simd.F64x2, w simd.I16x16, p *simd.F32x4, n int, s []int32) {
+	v.Store(s)
+	v.StorePart(s[1:])
+	_ = p.Sum() + f.MinOf()
+	_ = v.Sqrt()    // ERROR "simd.I32x4 has no method Sqrt (Sqrt is for vectors of floats)"
+	_ = b.Abs()     // ERROR "simd.U8x16 has no method Abs (Abs is for vectors of signed integers and of floats)"
+	_ = v.AddSat(v) // ERROR "simd.I32x4 has no method AddSat (AddSat is for vectors of integers of 8 and 16 bits)"
+	_ = f.SubSat(f) // ERROR "simd.F32x4 has no method SubSat (SubSat is for vectors of integers of 8 and 16 bits)"
+	_ = v.Lookup(v) // ERROR "simd.I32x4 has no method Lookup (Lookup is for U8x16 and U8x32)"
+	_ = v.Lo()      // ERROR "simd.I32x4 has no method Lo (Lo is for vectors of 256 bits)"
+	_ = w.Hi().Sum()
+	_ = d.WidenLo() // ERROR "simd.F64x2 has no method WidenLo (WidenLo is for elements of 8, 16 and 32 bits)"
+	_ = b.Narrow()  // ERROR "simd.U8x16 has no method Narrow (Narrow is for vectors of integers of 16, 32 and 64 bits and of float64)"
+	_ = f.Narrow()  // ERROR "simd.F32x4 has no method Narrow"
+	_ = d.Narrow(d).Sum()
+	_ = d.NarrowSat() // ERROR "simd.F64x2 has no method NarrowSat (NarrowSat is for vectors of integers of 16, 32 and 64 bits)"
+	_ = f.AsU8x16().Sum()
+	_ = f.AsU8x32() // ERROR "simd.F32x4 has no method AsU8x32 (AsU8x32 is for vectors of 256 bits)"
+	_ = f.AsF32x4() // ERROR "simd.F32x4 has no method AsF32x4 (it is one)"
+	_ = f.ToF64x4().Lo()
+	_ = f.ToF64x2()   // ERROR "simd.F32x4 has no method ToF64x2 (ToF64x2 is for vectors of 2 elements)"
+	_ = f.ToFloat()   // ERROR "f.ToFloat undefined (type simd.F32x4 has no field or method ToFloat)"
+	_ = simd.I32x4(f) // ERROR "AsI32x4() has the same bits, ToI32x4() converts each element"
+	_ = simd.I32x4(n) // ERROR "use simd.SplatI32x4"
+	_ = int(v)        // ERROR "cannot convert v (variable of type simd.I32x4) to type int"
+	_ = v.Permute(3, 2, 1, 0)
+	_ = v.Permute(3, 2, 1)     // ERROR "not enough arguments for Permute (expected 4, found 3)"
+	_ = v.Permute(3, 2, 1, 4)  // ERROR "index 4 out of bounds [0:4]"
+	_ = v.Permute(3, 2, 1, n)  // ERROR "index n of Permute must be constant"
+	_ = v.Permute(3, 2, 1, -1) // ERROR "must not be negative"
+	_ = v.Eq(f)                // ERROR "cannot use f (variable of type simd.F32x4) as simd.I32x4 value in argument to Eq"
+	_ = v.Bits()               // ERROR "simd.I32x4 has no method Bits (Bits is for masks)"
+	_ = v.Select(v, v)         // ERROR "simd.I32x4 has no method Select (Select is for masks)"
+	_ = v.Foo()                // ERROR "v.Foo undefined (type simd.I32x4 has no field or method Foo)"
+	g := v.Sum                 // ERROR "v.Sum (built-in) must be called"
+	_ = g
+	h := simd.I32x4.Sum // ERROR "simd.I32x4.Sum must be called with a value: v.Sum(...)"
+	_ = h
+	v.Sum()        // ERROR "is not used"
+	_ = v.Store(s) // ERROR "used as value"
+}
+
+func masks(v simd.I32x4, f simd.F32x4, b simd.U8x16) {
+	m := v.Lt(v)
+	_ = m.And(f.Eq(f)).Or(m.Not()).Select(v, v)
+	_ = m.Select(f, f).Sum()
+	var bits uint8 = m.Bits()
+	var wide uint16 = b.Eq(b).Bits()
+	_, _ = bits, wide
+	if m.Any() && !m.All() && m.Count() == 2 {
+	}
+	_ = m.And(b.Eq(b)) // ERROR "cannot use b.Eq(b) (value of type simd.Mask8x16) as simd.Mask32x4 value in argument to And"
+	_ = m.Select(v, f) // ERROR "Select takes two vectors of one type; found simd.I32x4 and simd.F32x4"
+	_ = m.Select(b, b) // ERROR "for Select of a simd.Mask32x4: the vectors have 4 elements of 32 bits"
+	_ = m.Select(1, 2) // ERROR "it takes two vectors of one type"
+	_ = m.Sum()        // ERROR "simd.Mask32x4 has no method Sum (Sum is for vectors)"
+	_ = m.AsU32x4()    // ERROR "simd.Mask32x4 has no method AsU32x4 (AsU32x4 is for vectors)"
+	_ = m[0]           // ERROR "cannot index m"
+	_ = m.Not(m)       // ERROR "too many arguments for Not (expected 0, found 1)"
+}
+
+type Summer interface{ Sum() float32 }
+
+func main() {
+	var s Summer = get() // ERROR "missing method Sum"
+	_ = s
+}

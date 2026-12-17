@@ -1,0 +1,308 @@
+package p 8 names
+Point	type Point	p.Point = struct{X int; Y int}
+addresses	function addresses	func(a int, s []int, p p.Point)
+arr	function arr	func() [3]int
+indirections	function indirections	func(a int, p *int, pp **int, s []int, pt p.Point)
+limit	constant limit	untyped int
+one	function one	func() int
+pt	function pt	func() p.Point
+ptr	function ptr	func() *p.Point
+recorded: 53 defs, 68 uses, 132 types, 7 scopes, 0 initializers
+types
+00004:0012	struct{X, Y int}	type	struct{X int; Y int}
+00004:0025	int	type	int
+00006:0015	10	const 10	untyped int
+00008:0012	int	type	int
+00008:0029	1	const 1	int
+00009:0011	Point	type	p.Point
+00009:0029	Point	type	p.Point
+00009:0029	Point{…}	value	p.Point
+00010:0012	*Point	type	*p.Point
+00010:0013	Point	type	p.Point
+00010:0029	nil	nil	untyped nil
+00011:0012	[3]int	type	[3]int
+00011:0013	3	const 3	untyped int
+00011:0015	int	type	int
+00011:0029	[3]int	type	[3]int
+00011:0029	[3]int{…}	value	[3]int
+00011:0030	3	const 3	untyped int
+00011:0032	int	type	int
+00013:0018	int	type	int
+00013:0025	[]int	type	[]int
+00013:0027	int	type	int
+00013:0034	Point	type	p.Point
+00014:0007	1	const 1	untyped int
+00015:0007	limit	const 10	untyped int
+00016:0007	one	value	func() int
+00016:0007	one()	value	int
+00017:0007	(a + 1)	value	int
+00017:0008	a	var	int
+00017:0008	a + 1	value	int
+00017:0012	1	const 1	int
+00018:0007	one	value	func() int
+00019:0007	nil	nil	untyped nil
+00020:0007	int	type	int
+00021:0007	pt	value	func() p.Point
+00021:0007	pt()	value	p.Point
+00021:0007	pt().X	value	int
+00022:0007	arr	value	func() [3]int
+00022:0007	arr()	value	[3]int
+00022:0007	arr()[0]	value	int
+00022:0013	0	const 0	int
+00023:0007	s	var	[]int
+00023:0007	s[1:]	value	[]int
+00023:0009	1	const 1	int
+00024:0008	&a	value	*int
+00024:0009	a	var	int
+00025:0006	&a	value	*int
+00025:0007	a	var	int
+00026:0006	&s[0]	value	*int
+00026:0007	s	var	[]int
+00026:0007	s[0]	var	int
+00026:0009	0	const 0	int
+00027:0006	&p.X	value	*int
+00027:0007	p	var	p.Point
+00027:0007	p.X	var	int
+00028:0006	&ptr().X	value	*int
+00028:0007	ptr	value	func() *p.Point
+00028:0007	ptr()	value	*p.Point
+00028:0007	ptr().X	var	int
+00029:0006	&Point{…}	value	*p.Point
+00029:0007	Point	type	p.Point
+00029:0007	Point{…}	value	p.Point
+00029:0013	1	const 1	int
+00029:0016	2	const 2	int
+00030:0006	&[]int{…}	value	*[]int
+00030:0007	[]int	type	[]int
+00030:0007	[]int{…}	value	[]int
+00030:0009	int	type	int
+00030:0013	1	const 1	int
+00031:0006	&[2]int{…}	value	*[2]int
+00031:0007	[2]int	type	[2]int
+00031:0007	[2]int{…}	value	[2]int
+00031:0008	2	const 2	untyped int
+00031:0010	int	type	int
+00032:0006	&(Point{…})	value	*p.Point
+00032:0007	(Point{…})	value	p.Point
+00032:0008	Point	type	p.Point
+00032:0008	Point{…}	value	p.Point
+00035:0021	int	type	int
+00035:0028	*int	type	*int
+00035:0029	int	type	int
+00035:0037	**int	type	**int
+00035:0038	*int	type	*int
+00035:0039	int	type	int
+00035:0046	[]int	type	[]int
+00035:0048	int	type	int
+00035:0056	Point	type	p.Point
+00036:0007	a	var	int
+00037:0007	1	const 1	untyped int
+00038:0007	s	var	[]int
+00039:0007	pt	var	p.Point
+00040:0007	nil	nil	untyped nil
+00041:0007	*p	var	int
+00041:0008	p	var	*int
+00042:0007	one	value	func() int
+00042:0007	one()	value	int
+00043:0007	len	builtin	invalid type
+00044:0003	a	var	int
+00044:0007	1	const 1	untyped int
+00045:0002	*p	var	int
+00045:0003	p	var	*int
+00045:0007	"s"	const "s"	untyped string
+00046:0002	p	var	*int
+00046:0006	a	var	int
+00047:0002	p	var	*int
+00047:0006	&pt	value	*p.Point
+00047:0007	pt	var	p.Point
+00048:0002	a	var	int
+00048:0006	p	var	*int
+00049:0002	p	var	*int
+00049:0006	pp	var	**int
+00050:0006	p	var	*int
+00050:0010	1	const 1	untyped int
+00051:0006	p	var	*int
+00051:0010	p	var	*int
+00052:0006	p	var	*int
+00052:0010	p	var	*int
+00053:0006	p	var	*int
+00053:0011	a	var	int
+00054:0006	p	var	*int
+00054:0011	&pt	value	*p.Point
+00054:0012	pt	var	p.Point
+00055:0002	p	var	*int
+00056:0006	*p	var	int
+00056:0006	*p + **pp	value	int
+00056:0007	p	var	*int
+00056:0011	**pp	var	int
+00056:0012	*pp	var	*int
+00056:0013	pp	var	**int
+00057:0006	p	var	*int
+00057:0006	p == *pp	value	bool
+00057:0011	*pp	var	*int
+00057:0012	pp	var	**int
+defs
+00002:0009	p	-
+00004:0006	Point	type Point	p.Point
+00004:0020	X	field X	int
+00004:0023	Y	field Y	int
+00006:0007	limit	constant limit	untyped int
+00008:0006	one	function one	func() int
+00009:0006	pt	function pt	func() p.Point
+00010:0006	ptr	function ptr	func() *p.Point
+00011:0006	arr	function arr	func() [3]int
+00013:0006	addresses	function addresses	func(a int, s []int, p p.Point)
+00013:0016	a	variable a	int
+00013:0023	s	variable s	[]int
+00013:0032	p	variable p	p.Point
+00014:0002	_	-
+00015:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00021:0002	_	-
+00022:0002	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00030:0002	_	-
+00031:0002	_	-
+00032:0002	_	-
+00035:0006	indirections	function indirections	func(a int, p *int, pp **int, s []int, pt p.Point)
+00035:0019	a	variable a	int
+00035:0026	p	variable p	*int
+00035:0034	pp	variable pp	**int
+00035:0044	s	variable s	[]int
+00035:0053	pt	variable pt	p.Point
+00036:0002	_	-
+00037:0002	_	-
+00038:0002	_	-
+00039:0002	_	-
+00040:0002	_	-
+00041:0002	_	-
+00042:0002	_	-
+00043:0002	_	-
+00050:0002	_	-
+00051:0002	_	-
+00052:0002	_	-
+00053:0002	_	-
+00054:0002	_	-
+00056:0002	_	-
+00057:0002	_	-
+uses
+00004:0025	int	type int	-
+00008:0012	int	type int	-
+00009:0011	Point	type Point	00004:0006
+00009:0029	Point	type Point	00004:0006
+00010:0013	Point	type Point	00004:0006
+00010:0029	nil	nil	-
+00011:0015	int	type int	-
+00011:0032	int	type int	-
+00013:0018	int	type int	-
+00013:0027	int	type int	-
+00013:0034	Point	type Point	00004:0006
+00015:0007	limit	constant limit	00006:0007
+00016:0007	one	function one	00008:0006
+00017:0008	a	variable a	00013:0016
+00018:0007	one	function one	00008:0006
+00019:0007	nil	nil	-
+00020:0007	int	type int	-
+00021:0007	pt	function pt	00009:0006
+00021:0012	X	field X	00004:0020
+00022:0007	arr	function arr	00011:0006
+00023:0007	s	variable s	00013:0023
+00024:0009	a	variable a	00013:0016
+00025:0007	a	variable a	00013:0016
+00026:0007	s	variable s	00013:0023
+00027:0007	p	variable p	00013:0032
+00027:0009	X	field X	00004:0020
+00028:0007	ptr	function ptr	00010:0006
+00028:0013	X	field X	00004:0020
+00029:0007	Point	type Point	00004:0006
+00030:0009	int	type int	-
+00031:0010	int	type int	-
+00032:0008	Point	type Point	00004:0006
+00035:0021	int	type int	-
+00035:0029	int	type int	-
+00035:0039	int	type int	-
+00035:0048	int	type int	-
+00035:0056	Point	type Point	00004:0006
+00036:0007	a	variable a	00035:0019
+00038:0007	s	variable s	00035:0044
+00039:0007	pt	variable pt	00035:0053
+00040:0007	nil	nil	-
+00041:0008	p	variable p	00035:0026
+00042:0007	one	function one	00008:0006
+00043:0007	len	builtin len	-
+00044:0003	a	variable a	00035:0019
+00045:0003	p	variable p	00035:0026
+00046:0002	p	variable p	00035:0026
+00046:0006	a	variable a	00035:0019
+00047:0002	p	variable p	00035:0026
+00047:0007	pt	variable pt	00035:0053
+00048:0002	a	variable a	00035:0019
+00048:0006	p	variable p	00035:0026
+00049:0002	p	variable p	00035:0026
+00049:0006	pp	variable pp	00035:0034
+00050:0006	p	variable p	00035:0026
+00051:0006	p	variable p	00035:0026
+00051:0010	p	variable p	00035:0026
+00052:0006	p	variable p	00035:0026
+00052:0010	p	variable p	00035:0026
+00053:0006	p	variable p	00035:0026
+00053:0011	a	variable a	00035:0019
+00054:0006	p	variable p	00035:0026
+00054:0012	pt	variable pt	00035:0053
+00055:0002	p	variable p	00035:0026
+00056:0007	p	variable p	00035:0026
+00056:0013	pp	variable pp	00035:0034
+00057:0006	p	variable p	00035:0026
+00057:0012	pp	variable pp	00035:0034
+selections
+00021:0007	pt().X	field	X	p.Point	0	[0]	false	-
+00027:0007	p.X	field	X	p.Point	0	[0]	false	-
+00028:0007	ptr().X	field	X	*p.Point	0	[0]	true	-
+routes
+slicelits
+00030:0007	[]int{…}	[1]int
+implicits
+captures
+---
+../../../testdata/errors/2.4-pointers.vare:14:7: invalid operation: cannot take address of 1 (untyped int constant)
+../../../testdata/errors/2.4-pointers.vare:15:7: invalid operation: cannot take address of limit (untyped int constant 10)
+../../../testdata/errors/2.4-pointers.vare:16:7: invalid operation: cannot take address of one() (value of type int)
+../../../testdata/errors/2.4-pointers.vare:17:7: invalid operation: cannot take address of (a + 1) (value of type int)
+../../../testdata/errors/2.4-pointers.vare:18:7: invalid operation: cannot take address of one (value of type func() int)
+../../../testdata/errors/2.4-pointers.vare:19:7: invalid operation: cannot take address of nil
+../../../testdata/errors/2.4-pointers.vare:20:7: int (type) is not an expression
+../../../testdata/errors/2.4-pointers.vare:21:7: invalid operation: cannot take address of pt().X (value of type int)
+../../../testdata/errors/2.4-pointers.vare:22:7: invalid operation: cannot take address of arr()[0] (value of type int)
+../../../testdata/errors/2.4-pointers.vare:23:7: invalid operation: cannot take address of s[1:] (value of type []int)
+../../../testdata/errors/2.4-pointers.vare:24:8: invalid operation: cannot take address of &a (value of type *int)
+../../../testdata/errors/2.4-pointers.vare:36:7: invalid operation: cannot indirect a (variable of type int)
+../../../testdata/errors/2.4-pointers.vare:37:7: invalid operation: cannot indirect 1 (untyped int constant)
+../../../testdata/errors/2.4-pointers.vare:38:7: invalid operation: cannot indirect s (variable of type []int)
+../../../testdata/errors/2.4-pointers.vare:39:7: invalid operation: cannot indirect pt (variable of type Point)
+../../../testdata/errors/2.4-pointers.vare:40:7: invalid operation: cannot indirect nil
+../../../testdata/errors/2.4-pointers.vare:41:7: invalid operation: cannot indirect *p (variable of type int)
+../../../testdata/errors/2.4-pointers.vare:42:7: invalid operation: cannot indirect one() (value of type int)
+../../../testdata/errors/2.4-pointers.vare:43:7: len (built-in) must be called
+../../../testdata/errors/2.4-pointers.vare:44:3: invalid operation: cannot indirect a (variable of type int)
+../../../testdata/errors/2.4-pointers.vare:45:7: cannot use "s" (untyped string constant) as int value in assignment
+../../../testdata/errors/2.4-pointers.vare:46:6: cannot use a (variable of type int) as *int value in assignment
+../../../testdata/errors/2.4-pointers.vare:47:6: cannot use &pt (value of type *Point) as *int value in assignment
+../../../testdata/errors/2.4-pointers.vare:48:6: cannot use p (variable of type *int) as int value in assignment
+../../../testdata/errors/2.4-pointers.vare:49:6: cannot use pp (variable of type **int) as *int value in assignment
+../../../testdata/errors/2.4-pointers.vare:50:6: invalid operation: p + 1 (mismatched types *int and untyped int)
+../../../testdata/errors/2.4-pointers.vare:51:6: invalid operation: operator + not defined on p (variable of type *int)
+../../../testdata/errors/2.4-pointers.vare:52:6: invalid operation: p < p (operator < not defined on pointer)
+../../../testdata/errors/2.4-pointers.vare:53:11: invalid operation: p == a (mismatched types *int and int)
+../../../testdata/errors/2.4-pointers.vare:54:11: invalid operation: p == &pt (mismatched types *int and *Point)
+../../../testdata/errors/2.4-pointers.vare:55:2: invalid operation: p++ (non-numeric type *int)
+exit 1

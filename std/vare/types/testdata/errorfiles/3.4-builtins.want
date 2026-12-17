@@ -1,0 +1,251 @@
+package p 7 names
+ends	function ends	func(n int) int
+noEnd	function noEnd	func(n int) int
+nothing	function nothing	func()
+panics	function panics	func(n int) int
+point	type point	p.point = struct{x int; y int}
+prints	function prints	func(p p.point, a [2]int, s []int, q *p.point)
+two	function two	func() (int, int)
+recorded: 23 defs, 66 uses, 125 types, 15 scopes, 0 initializers
+types
+00004:0012	struct{x, y int}	type	struct{x int; y int}
+00004:0025	int	type	int
+00008:0013	int	type	int
+00008:0018	int	type	int
+00008:0032	1	const 1	int
+00008:0035	2	const 2	int
+00010:0015	point	type	p.point
+00010:0024	[2]int	type	[2]int
+00010:0025	2	const 2	untyped int
+00010:0027	int	type	int
+00010:0034	[]int	type	[]int
+00010:0036	int	type	int
+00010:0043	*point	type	*p.point
+00010:0044	point	type	p.point
+00011:0002	print	builtin	invalid type
+00011:0002	print()	void	()
+00012:0002	println	builtin	invalid type
+00012:0002	println()	void	()
+00013:0002	println	builtin	invalid type
+00013:0002	println(1, 1.5, 'a', "text", true, q, s, 1 << 62)	void	()
+00013:0010	1	const 1	int
+00013:0013	1.5	const 1.5	float64
+00013:0018	'a'	const 97	rune
+00013:0023	"text"	const "text"	string
+00013:0031	true	const true	bool
+00013:0037	q	var	*p.point
+00013:0040	s	var	[]int
+00013:0043	1	const 1	untyped int
+00013:0043	1 << 62	const 4611686018427387904	int
+00013:0048	62	const 62	untyped int
+00014:0002	print	builtin	invalid type
+00014:0002	print(p.x, a[0], len(s))	void	()
+00014:0008	p	var	p.point
+00014:0008	p.x	var	int
+00014:0013	a	var	[2]int
+00014:0013	a[0]	var	int
+00014:0015	0	const 0	int
+00014:0019	len	builtin	invalid type
+00014:0019	len(s)	value	int
+00014:0023	s	var	[]int
+00016:0002	println	builtin	invalid type
+00016:0002	println(p)	void	()
+00016:0010	p	var	p.point
+00017:0002	print	builtin	invalid type
+00017:0002	print(a)	void	()
+00017:0008	a	var	[2]int
+00018:0002	println	builtin	invalid type
+00018:0002	println(nil)	void	()
+00018:0010	nil	nil	untyped nil
+00019:0002	println	builtin	invalid type
+00019:0002	println(nothing())	void	()
+00019:0010	nothing	value	func()
+00019:0010	nothing()	void	()
+00020:0002	println	builtin	invalid type
+00020:0002	println(two())	void	()
+00020:0010	two	value	func() (int, int)
+00020:0010	two()	value	(int, int)
+00021:0002	println	builtin	invalid type
+00021:0002	println(1, two())	void	()
+00021:0010	1	const 1	int
+00021:0013	two	value	func() (int, int)
+00021:0013	two()	value	(int, int)
+00022:0002	println	builtin	invalid type
+00022:0002	println(1 << 64)	void	()
+00022:0010	1	const 1	untyped int
+00022:0010	1 << 64	const 18446744073709551616	untyped int
+00022:0015	64	const 64	untyped int
+00023:0002	println	builtin	invalid type
+00023:0002	println(point)	void	()
+00023:0010	point	type	p.point
+00024:0002	println	builtin	invalid type
+00024:0002	println(undefined)	void	()
+00025:0002	println	builtin	invalid type
+00025:0010	s	var	[]int
+00026:0007	println	builtin	invalid type
+00026:0007	println("a")	void	()
+00026:0015	"a"	const "a"	string
+00028:0006	print	builtin	invalid type
+00031:0015	int	type	int
+00031:0020	int	type	int
+00032:0005	n	var	int
+00032:0005	n == 1	value	bool
+00032:0010	1	const 1	int
+00033:0003	panic	builtin	invalid type
+00033:0003	panic("one")	void	()
+00033:0009	"one"	const "one"	string
+00035:0005	n	var	int
+00035:0005	n == 2	value	bool
+00035:0010	2	const 2	int
+00036:0015	"two"	const "two"	untyped string
+00037:0003	panic	builtin	invalid type
+00037:0003	panic(msg)	void	()
+00037:0009	msg	const "two"	string
+00039:0002	panic	builtin	invalid type
+00040:0002	panic	builtin	invalid type
+00040:0008	"a"	const "a"	untyped string
+00040:0013	"b"	const "b"	untyped string
+00041:0002	panic	builtin	invalid type
+00041:0002	panic(n)	void	()
+00041:0008	n	var	int
+00042:0002	panic	builtin	invalid type
+00042:0002	panic(nil)	void	()
+00042:0008	nil	nil	untyped nil
+00043:0007	panic	builtin	invalid type
+00043:0007	panic("a")	void	()
+00043:0013	"a"	const "a"	string
+00045:0009	n	var	int
+00049:0013	int	type	int
+00049:0018	int	type	int
+00050:0005	n	var	int
+00050:0005	n > 0	value	bool
+00050:0009	0	const 0	int
+00051:0010	n	var	int
+00053:0002	panic	builtin	invalid type
+00053:0002	panic("not positive")	void	()
+00053:0008	"not positive"	const "not positive"	string
+00056:0014	int	type	int
+00056:0019	int	type	int
+00057:0005	n	var	int
+00057:0005	n > 0	value	bool
+00057:0009	0	const 0	int
+00058:0010	n	var	int
+00060:0002	println	builtin	invalid type
+00060:0002	println("not positive")	void	()
+00060:0010	"not positive"	const "not positive"	string
+defs
+00002:0009	p	-
+00004:0006	point	type point	p.point
+00004:0020	x	field x	int
+00004:0023	y	field y	int
+00006:0006	nothing	function nothing	func()
+00008:0006	two	function two	func() (int, int)
+00010:0006	prints	function prints	func(p p.point, a [2]int, s []int, q *p.point)
+00010:0013	p	variable p	p.point
+00010:0022	a	variable a	[2]int
+00010:0032	s	variable s	[]int
+00010:0041	q	variable q	*p.point
+00026:0002	x	variable x	invalid type
+00027:0002	_	-
+00028:0002	_	-
+00031:0006	panics	function panics	func(n int) int
+00031:0013	n	variable n	int
+00036:0009	msg	constant msg	untyped string
+00043:0002	x	variable x	invalid type
+00044:0002	_	-
+00049:0006	ends	function ends	func(n int) int
+00049:0011	n	variable n	int
+00056:0006	noEnd	function noEnd	func(n int) int
+00056:0012	n	variable n	int
+uses
+00004:0025	int	type int	-
+00008:0013	int	type int	-
+00008:0018	int	type int	-
+00010:0015	point	type point	00004:0006
+00010:0027	int	type int	-
+00010:0036	int	type int	-
+00010:0044	point	type point	00004:0006
+00011:0002	print	builtin print	-
+00012:0002	println	builtin println	-
+00013:0002	println	builtin println	-
+00013:0031	true	constant true	-
+00013:0037	q	variable q	00010:0041
+00013:0040	s	variable s	00010:0032
+00014:0002	print	builtin print	-
+00014:0008	p	variable p	00010:0013
+00014:0010	x	field x	00004:0020
+00014:0013	a	variable a	00010:0022
+00014:0019	len	builtin len	-
+00014:0023	s	variable s	00010:0032
+00016:0002	println	builtin println	-
+00016:0010	p	variable p	00010:0013
+00017:0002	print	builtin print	-
+00017:0008	a	variable a	00010:0022
+00018:0002	println	builtin println	-
+00018:0010	nil	nil	-
+00019:0002	println	builtin println	-
+00019:0010	nothing	function nothing	00006:0006
+00020:0002	println	builtin println	-
+00020:0010	two	function two	00008:0006
+00021:0002	println	builtin println	-
+00021:0013	two	function two	00008:0006
+00022:0002	println	builtin println	-
+00023:0002	println	builtin println	-
+00023:0010	point	type point	00004:0006
+00024:0002	println	builtin println	-
+00025:0002	println	builtin println	-
+00025:0010	s	variable s	00010:0032
+00026:0007	println	builtin println	-
+00027:0006	x	variable x	00026:0002
+00028:0006	print	builtin print	-
+00031:0015	int	type int	-
+00031:0020	int	type int	-
+00032:0005	n	variable n	00031:0013
+00033:0003	panic	builtin panic	-
+00035:0005	n	variable n	00031:0013
+00037:0003	panic	builtin panic	-
+00037:0009	msg	constant msg	00036:0009
+00039:0002	panic	builtin panic	-
+00040:0002	panic	builtin panic	-
+00041:0002	panic	builtin panic	-
+00041:0008	n	variable n	00031:0013
+00042:0002	panic	builtin panic	-
+00042:0008	nil	nil	-
+00043:0007	panic	builtin panic	-
+00044:0006	x	variable x	00043:0002
+00045:0009	n	variable n	00031:0013
+00049:0013	int	type int	-
+00049:0018	int	type int	-
+00050:0005	n	variable n	00049:0011
+00051:0010	n	variable n	00049:0011
+00053:0002	panic	builtin panic	-
+00056:0014	int	type int	-
+00056:0019	int	type int	-
+00057:0005	n	variable n	00056:0012
+00058:0010	n	variable n	00056:0012
+00060:0002	println	builtin println	-
+selections
+00014:0008	p.x	field	x	p.point	0	[0]	false	-
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/3.4-builtins.vare:16:10: invalid argument: p (variable of type point) for built-in println: a struct or an array is printed field by field
+../../../testdata/errors/3.4-builtins.vare:17:8: invalid argument: a (variable of type [2]int) for built-in print: a struct or an array is printed field by field
+../../../testdata/errors/3.4-builtins.vare:18:10: use of untyped nil in argument to println
+../../../testdata/errors/3.4-builtins.vare:19:10: nothing() (no value) used as value
+../../../testdata/errors/3.4-builtins.vare:21:13: multiple-value two() (value of type (int, int)) in single-value context
+../../../testdata/errors/3.4-builtins.vare:22:10: cannot use 1 << 64 (untyped int constant 18446744073709551616) as int value in argument to println (overflows)
+../../../testdata/errors/3.4-builtins.vare:23:10: point (type) is not an expression
+../../../testdata/errors/3.4-builtins.vare:24:10: undefined: undefined
+../../../testdata/errors/3.4-builtins.vare:25:11: invalid operation: invalid use of ... with built-in println
+../../../testdata/errors/3.4-builtins.vare:26:7: println("a") (no value) used as value
+../../../testdata/errors/3.4-builtins.vare:28:6: print (built-in) must be called
+../../../testdata/errors/3.4-builtins.vare:39:8: not enough arguments for panic (expected 1, found 0)
+../../../testdata/errors/3.4-builtins.vare:40:13: too many arguments for panic (expected 1, found 2)
+../../../testdata/errors/3.4-builtins.vare:41:8: cannot use n (variable of type int) as string value in argument to panic
+../../../testdata/errors/3.4-builtins.vare:42:8: cannot use nil as string value in argument to panic
+../../../testdata/errors/3.4-builtins.vare:43:7: panic("a") (no value) used as value
+../../../testdata/errors/3.4-builtins.vare:61:1: missing return
+exit 1

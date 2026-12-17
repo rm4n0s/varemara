@@ -1,0 +1,137 @@
+package p 20 names
+IDs	type IDs	p.IDs = []int
+Line	type Line	p.Line = struct{From p.Point; To p.Point; Name string}
+Point	type Point	p.Point = struct{X int; Y int}
+arr	variable arr	[3]int
+grid	variable grid	[2][3]p.Point
+i	variable i	int
+ids	variable ids	p.IDs
+ln	variable ln	p.Line
+mk	function mk	func() p.Point
+mka	function mka	func() [3]int
+mkp	function mkp	func() *p.Point
+mks	function mks	func() []int
+parr	variable parr	*[3]int
+pl	variable pl	*p.Line
+pp	variable pp	*p.Point
+pt	variable pt	p.Point
+ptrs	variable ptrs	[]*p.Point
+pts	variable pts	[]p.Point
+result	variable result	int
+sl	variable sl	[]int
+recorded: 26 defs, 26 uses, 53 types, 5 scopes, 1 initializers
+types
+00004:0012	struct{X, Y int}	type	struct{X int; Y int}
+00004:0025	int	type	int
+00005:0011	struct{From, To Point; Name string}	type	struct{From p.Point; To p.Point; Name string}
+00006:0011	Point	type	p.Point
+00007:0011	string	type	string
+00009:0010	[]int	type	[]int
+00009:0012	int	type	int
+00011:0011	Point	type	p.Point
+00011:0028	Point	type	p.Point
+00011:0028	Point{…}	value	p.Point
+00012:0012	*Point	type	*p.Point
+00012:0013	Point	type	p.Point
+00012:0028	nil	nil	untyped nil
+00013:0012	[3]int	type	[3]int
+00013:0013	3	const 3	untyped int
+00013:0015	int	type	int
+00013:0028	[3]int	type	[3]int
+00013:0028	[3]int{…}	value	[3]int
+00013:0029	3	const 3	untyped int
+00013:0031	int	type	int
+00014:0012	[]int	type	[]int
+00014:0014	int	type	int
+00014:0028	nil	nil	untyped nil
+00017:0007	int	type	int
+00018:0007	Point	type	p.Point
+00019:0007	*Point	type	*p.Point
+00019:0008	Point	type	p.Point
+00020:0007	Line	type	p.Line
+00021:0007	*Line	type	*p.Line
+00021:0008	Line	type	p.Line
+00022:0007	[3]int	type	[3]int
+00022:0008	3	const 3	untyped int
+00022:0010	int	type	int
+00023:0007	*[3]int	type	*[3]int
+00023:0008	[3]int	type	[3]int
+00023:0009	3	const 3	untyped int
+00023:0011	int	type	int
+00024:0007	[]int	type	[]int
+00024:0009	int	type	int
+00025:0007	IDs	type	p.IDs
+00026:0007	[2][3]Point	type	[2][3]p.Point
+00026:0008	2	const 2	untyped int
+00026:0010	[3]Point	type	[3]p.Point
+00026:0011	3	const 3	untyped int
+00026:0013	Point	type	p.Point
+00027:0007	[]Point	type	[]p.Point
+00027:0009	Point	type	p.Point
+00028:0007	[]*Point	type	[]*p.Point
+00028:0009	*Point	type	*p.Point
+00028:0010	Point	type	p.Point
+00030:0014	len	builtin	invalid type
+00030:0014	len(ids)	value	int
+00030:0018	ids	var	p.IDs
+defs
+00002:0009	p	-
+00004:0006	Point	type Point	p.Point
+00004:0020	X	field X	int
+00004:0023	Y	field Y	int
+00005:0006	Line	type Line	p.Line
+00006:0002	From	field From	p.Point
+00006:0008	To	field To	p.Point
+00007:0002	Name	field Name	string
+00009:0006	IDs	type IDs	p.IDs
+00011:0006	mk	function mk	func() p.Point
+00012:0006	mkp	function mkp	func() *p.Point
+00013:0006	mka	function mka	func() [3]int
+00014:0006	mks	function mks	func() []int
+00017:0002	i	variable i	int
+00018:0002	pt	variable pt	p.Point
+00019:0002	pp	variable pp	*p.Point
+00020:0002	ln	variable ln	p.Line
+00021:0002	pl	variable pl	*p.Line
+00022:0002	arr	variable arr	[3]int
+00023:0002	parr	variable parr	*[3]int
+00024:0002	sl	variable sl	[]int
+00025:0002	ids	variable ids	p.IDs
+00026:0002	grid	variable grid	[2][3]p.Point
+00027:0002	pts	variable pts	[]p.Point
+00028:0002	ptrs	variable ptrs	[]*p.Point
+00030:0005	result	variable result	int
+uses
+00004:0025	int	type int	-
+00006:0011	Point	type Point	00004:0006
+00007:0011	string	type string	-
+00009:0012	int	type int	-
+00011:0011	Point	type Point	00004:0006
+00011:0028	Point	type Point	00004:0006
+00012:0013	Point	type Point	00004:0006
+00012:0028	nil	nil	-
+00013:0015	int	type int	-
+00013:0031	int	type int	-
+00014:0014	int	type int	-
+00014:0028	nil	nil	-
+00017:0007	int	type int	-
+00018:0007	Point	type Point	00004:0006
+00019:0008	Point	type Point	00004:0006
+00020:0007	Line	type Line	00005:0006
+00021:0008	Line	type Line	00005:0006
+00022:0010	int	type int	-
+00023:0011	int	type int	-
+00024:0009	int	type int	-
+00025:0007	IDs	type IDs	00009:0006
+00026:0013	Point	type Point	00004:0006
+00027:0009	Point	type Point	00004:0006
+00028:0010	Point	type Point	00004:0006
+00030:0014	len	builtin len	-
+00030:0018	ids	variable ids	00025:0002
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

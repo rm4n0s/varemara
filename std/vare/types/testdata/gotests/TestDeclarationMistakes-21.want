@@ -1,0 +1,20 @@
+package p 1 names
+g	function g	func(p place)
+recorded: 3 defs, 2 uses, 2 types, 3 scopes, 0 initializers
+types
+00004:0010	place	type	place
+00005:0009	p	var	place
+defs
+00002:0009	p	-
+00004:0006	g	function g	func(p place)
+00004:0008	p	variable p	place
+uses
+00004:0010	place	type place	-
+00005:0009	p	variable p	00004:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

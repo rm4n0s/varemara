@@ -1,0 +1,1015 @@
+package p 33 names
+Celsius	type Celsius	p.Celsius = float64
+Kind	type Kind	p.Kind = uint8
+add	function add	func(a int, b int) int
+assignments	function assignments	func()
+average	variable average	float64
+calls	function calls	func()
+conditions	function conditions	func(a int, b int, ok bool, k p.Kind) int
+counter	variable counter	int
+declarations	function declarations	func() int
+divmod	function divmod	func(a int, b int) (q int, r int)
+early	variable early	int
+ends1	function ends1	func(a int) int
+ends2	function ends2	func(a int) int
+ends3	function ends3	func(a int) int
+ends4	function ends4	func(a int) int
+ends5	function ends5	func(a int) (r int)
+ends6	function ends6	func(a int) int
+later	function later	func() int
+limit	constant limit	untyped int
+loops	function loops	func(n int) int
+mutualA	function mutualA	func(n int) int
+mutualB	function mutualB	func(n int) int
+named	function named	func() (n int, ok bool)
+nothing	function nothing	func()
+recursive	function recursive	func(n int) int
+shadowing	function shadowing	func() int
+sums	function sums	func(a float64, b float64) (float64, float64)
+switches	function switches	func(k p.Kind, s string, f float64, n int) int
+takesAny	function takesAny	func(v any)
+takesCelsius	function takesCelsius	func(c p.Celsius)
+takesPointer	function takesPointer	func(p *int)
+total	variable total	float64
+unusedParameters	function unusedParameters	func(a int, b string, _ bool) (unusedResult int)
+recorded: 139 defs, 294 uses, 537 types, 119 scopes, 2 initializers
+types
+00006:0014	float64	type	float64
+00007:0011	uint8	type	uint8
+00009:0015	10	const 10	untyped int
+00011:0013	int	type	int
+00012:0022	sums	value	func(a float64, b float64) (float64, float64)
+00012:0022	sums(1, 2)	value	(float64, float64)
+00012:0027	1	const 1	float64
+00012:0030	2	const 2	float64
+00013:0013	later	value	func() int
+00013:0013	later()	value	int
+00013:0013	later() + 1	value	int
+00013:0023	1	const 1	int
+00015:0014	int	type	int
+00015:0027	limit	const 10	int
+00019:0015	int	type	int
+00019:0020	int	type	int
+00019:0033	a	var	int
+00019:0033	a + b	value	int
+00019:0037	b	var	int
+00021:0016	float64	type	float64
+00021:0026	float64	type	float64
+00021:0035	float64	type	float64
+00022:0009	a	var	float64
+00022:0009	a + b	value	float64
+00022:0013	b	var	float64
+00022:0016	(a + b)	value	float64
+00022:0016	(a + b) / 2	value	float64
+00022:0017	a	var	float64
+00022:0017	a + b	value	float64
+00022:0021	b	var	float64
+00022:0026	2	const 2	float64
+00025:0018	int	type	int
+00025:0029	int	type	int
+00026:0002	q	var	int
+00026:0006	a	var	int
+00026:0006	a / b	value	int
+00026:0010	b	var	int
+00027:0002	r	var	int
+00027:0006	a	var	int
+00027:0006	a % b	value	int
+00027:0010	b	var	int
+00031:0017	int	type	int
+00031:0025	bool	type	bool
+00032:0002	n	var	int
+00032:0005	ok	var	bool
+00032:0010	1	const 1	int
+00032:0013	true	const true	bool
+00033:0009	n	var	int
+00033:0012	ok	var	bool
+00036:0021	int	type	int
+00037:0008	int	type	int
+00038:0013	1	const 1	int
+00038:0016	2.5	const 2.5	float64
+00039:0011	float64	type	float64
+00039:0021	1	const 1	float64
+00039:0024	2	const 2	float64
+00040:0010	add	value	func(a int, b int) int
+00040:0010	add(a, b)	value	int
+00040:0014	a	var	int
+00040:0017	b	var	int
+00041:0012	3	const 3	untyped int
+00043:0008	iota	const 1	untyped int
+00045:0006	int8	type	int8
+00045:0013	iota	const 2	untyped int
+00045:0013	iota * 10	const 20	int8
+00045:0020	10	const 10	untyped int
+00047:0013	struct{x, y int}	type	struct{x int; y int}
+00047:0026	int	type	int
+00048:0012	struct{next *list; value Celsius}	type	struct{next *p.list; value p.Celsius}
+00049:0009	*list	type	*p.list
+00049:0010	list	type	p.list
+00050:0009	Celsius	type	p.Celsius
+00052:0012	int	type	int
+00053:0008	point	type	p.point
+00054:0008	list	type	p.list
+00055:0008	id	type	int
+00055:0013	x1	const 1	untyped int
+00055:0013	x1 + k	const 4	int
+00055:0018	k	const 3	untyped int
+00056:0021	c	var	float64
+00056:0024	d	var	float64
+00056:0027	e	var	float64
+00056:0030	p	var	p.point
+00056:0033	l	var	p.list
+00056:0036	x2	const 20	int8
+00057:0009	a	var	int
+00057:0009	a + f	value	int
+00057:0009	a + f + i	value	int
+00057:0009	a + f + i + x0	value	int
+00057:0013	f	var	int
+00057:0017	i	var	int
+00057:0021	x0	const 0	int
+00061:0010	1	const 1	int
+00061:0013	2	const 2	int
+00062:0002	a	var	int
+00062:0005	b	var	int
+00062:0009	b	var	int
+00062:0012	a	var	int
+00063:0010	3	const 3	int
+00063:0013	4.5	const 4.5	float64
+00064:0009	uint8	type	uint8
+00065:0002	u8	var	uint8
+00065:0007	200	const 200	uint8
+00066:0002	u8	var	uint8
+00066:0008	5	const 5	uint8
+00067:0002	u8	var	uint8
+00067:0008	1	const 1	uint8
+00068:0002	u8	var	uint8
+00068:0008	2	const 2	uint8
+00069:0002	u8	var	uint8
+00069:0008	2	const 2	uint8
+00070:0002	u8	var	uint8
+00070:0008	7	const 7	uint8
+00071:0002	u8	var	uint8
+00071:0008	0x0f	const 15	uint8
+00072:0002	u8	var	uint8
+00072:0008	0x80	const 128	uint8
+00073:0002	u8	var	uint8
+00073:0008	1	const 1	uint8
+00074:0002	u8	var	uint8
+00074:0009	1	const 1	uint
+00075:0002	u8	var	uint8
+00075:0009	2	const 2	uint
+00076:0002	u8	var	uint8
+00076:0009	1	const 1	uint8
+00077:0002	1	const 1	int
+00077:0002	a	var	int
+00078:0002	1	const 1	int
+00078:0002	b	var	int
+00079:0002	1	const 1	float64
+00079:0002	c	var	float64
+00080:0002	c	var	float64
+00080:0007	0.5	const 0.5	float64
+00081:0006	a	var	int
+00082:0006	1.5	const 1.5	float64
+00083:0009	b	var	int
+00083:0012	c	var	float64
+00084:0006	u8	var	uint8
+00085:0008	float64	type	float64
+00086:0002	f	var	float64
+00086:0006	1	const 1	float64
+00087:0002	f	var	float64
+00087:0006	float64	type	float64
+00087:0006	float64(a)	value	float64
+00087:0006	float64(a) / 2	value	float64
+00087:0014	a	var	int
+00087:0019	2	const 2	float64
+00088:0008	Celsius	type	p.Celsius
+00088:0018	36.6	const 36.6	p.Celsius
+00089:0002	t	var	p.Celsius
+00089:0007	1	const 1	p.Celsius
+00090:0002	t	var	p.Celsius
+00090:0006	Celsius	type	p.Celsius
+00090:0006	Celsius(f)	value	p.Celsius
+00090:0014	f	var	float64
+00091:0002	counter	var	int
+00091:0012	a	var	int
+00092:0002	1	const 1	int
+00092:0002	counter	var	int
+00093:0010	divmod	value	func(a int, b int) (q int, r int)
+00093:0010	divmod(7, 2)	value	(q int, r int)
+00093:0017	7	const 7	int
+00093:0020	2	const 2	int
+00094:0002	q	var	int
+00094:0005	r	var	int
+00094:0009	divmod	value	func(a int, b int) (q int, r int)
+00094:0009	divmod(q, r)	value	(q int, r int)
+00094:0016	q	var	int
+00094:0019	r	var	int
+00095:0013	sums	value	func(a float64, b float64) (float64, float64)
+00095:0013	sums(1, 2)	value	(float64, float64)
+00095:0018	1	const 1	float64
+00095:0021	2	const 2	float64
+00096:0002	x	var	float64
+00096:0005	y	var	float64
+00096:0009	sums	value	func(a float64, b float64) (float64, float64)
+00096:0009	sums(x, y)	value	(float64, float64)
+00096:0014	x	var	float64
+00096:0017	y	var	float64
+00097:0005	r	var	int
+00097:0009	divmod	value	func(a int, b int) (q int, r int)
+00097:0009	divmod(1, 1)	value	(q int, r int)
+00097:0016	1	const 1	int
+00097:0019	1	const 1	int
+00098:0010	named	value	func() (n int, ok bool)
+00098:0010	named()	value	(n int, ok bool)
+00099:0006	n	var	int
+00099:0006	n + q	value	int
+00099:0006	n + q + r	value	int
+00099:0010	q	var	int
+00099:0014	r	var	int
+00100:0006	add	value	func(a int, b int) int
+00100:0006	add(divmod(7, 2))	value	int
+00100:0010	divmod	value	func(a int, b int) (q int, r int)
+00100:0010	divmod(7, 2)	value	(q int, r int)
+00100:0017	7	const 7	int
+00100:0020	2	const 2	int
+00101:0006	x	var	float64
+00101:0006	x < y	value	bool
+00101:0010	y	var	float64
+00104:0018	int	type	int
+00105:0007	1	const 1	int
+00107:0008	x	var	int
+00107:0008	x + 1	value	int
+00107:0012	1	const 1	int
+00108:0003	1	const 1	int
+00108:0003	x	var	int
+00109:0006	x	var	int
+00109:0006	x > 2	value	bool
+00109:0010	2	const 2	int
+00110:0009	"inner"	const "inner"	string
+00111:0008	x	var	string
+00114:0010	x	var	int
+00114:0010	x * 2	value	int
+00114:0014	2	const 2	int
+00114:0017	x	var	int
+00114:0017	x > 1	value	bool
+00114:0021	1	const 1	int
+00115:0010	x	var	int
+00116:0017	x	var	int
+00116:0017	x + 1	value	int
+00116:0021	1	const 1	int
+00116:0024	y	var	int
+00116:0024	y > 0	value	bool
+00116:0028	0	const 0	int
+00117:0010	y	var	int
+00117:0010	y + x	value	int
+00117:0014	x	var	int
+00119:0010	x	var	int
+00119:0010	x - y	value	int
+00119:0014	y	var	int
+00123:0022	int	type	int
+00123:0030	bool	type	bool
+00123:0038	Kind	type	p.Kind
+00123:0044	int	type	int
+00124:0005	a	var	int
+00124:0005	a < b	value	bool
+00124:0009	b	var	int
+00125:0010	a	var	int
+00127:0005	ok	var	bool
+00127:0005	ok && a > 0	value	bool
+00127:0005	ok && a > 0 || !ok	value	bool
+00127:0011	a	var	int
+00127:0011	a > 0	value	bool
+00127:0015	0	const 0	int
+00127:0020	!ok	value	bool
+00127:0021	ok	var	bool
+00128:0003	a	var	int
+00128:0007	b	var	int
+00130:0003	b	var	int
+00130:0007	a	var	int
+00132:0005	ok	var	bool
+00134:0005	k	var	p.Kind
+00134:0005	k == 3	value	bool
+00134:0010	3	const 3	p.Kind
+00135:0010	3	const 3	int
+00137:0009	a	var	int
+00137:0009	a + b	value	int
+00137:0013	b	var	int
+00140:0014	int	type	int
+00140:0019	int	type	int
+00141:0009	0	const 0	int
+00142:0011	0	const 0	int
+00142:0014	i	var	int
+00142:0014	i < n	value	bool
+00142:0018	n	var	int
+00142:0021	1	const 1	int
+00142:0021	i	var	int
+00143:0003	sum	var	int
+00143:0010	i	var	int
+00145:0006	sum	var	int
+00145:0006	sum > 100	value	bool
+00145:0012	100	const 100	int
+00146:0003	sum	var	int
+00146:0010	2	const 2	int
+00148:0007	0	const 0	int
+00149:0008	i	var	int
+00149:0008	i < n	value	bool
+00149:0012	n	var	int
+00149:0015	1	const 1	int
+00149:0015	i	var	int
+00151:0006	i	var	int
+00151:0010	0	const 0	int
+00151:0013	i	var	int
+00151:0013	i < n	value	bool
+00151:0017	n	var	int
+00152:0003	i	var	int
+00152:0008	2	const 2	int
+00154:0014	0	const 0	int
+00154:0017	n	var	int
+00154:0020	i	var	int
+00154:0020	i < j	value	bool
+00154:0024	j	var	int
+00154:0027	i	var	int
+00154:0030	j	var	int
+00154:0034	i	var	int
+00154:0034	i + 1	value	int
+00154:0036	1	const 1	int
+00154:0039	j	var	int
+00154:0039	j - 1	value	int
+00154:0041	1	const 1	int
+00155:0003	sum	var	int
+00155:0010	j	var	int
+00155:0010	j - i	value	int
+00155:0014	i	var	int
+00158:0006	sum	var	int
+00158:0006	sum > 0	value	bool
+00158:0012	0	const 0	int
+00161:0003	1	const 1	int
+00161:0003	sum	var	int
+00165:0011	0	const 0	int
+00165:0014	i	var	int
+00165:0014	i < n	value	bool
+00165:0018	n	var	int
+00165:0021	1	const 1	int
+00165:0021	i	var	int
+00167:0012	0	const 0	int
+00167:0015	j	var	int
+00167:0015	j < n	value	bool
+00167:0019	n	var	int
+00167:0022	1	const 1	int
+00167:0022	j	var	int
+00169:0009	j	var	int
+00169:0009	j == i	value	bool
+00169:0014	i	var	int
+00171:0009	j	var	int
+00171:0009	j > 5	value	bool
+00171:0013	5	const 5	int
+00173:0009	j	var	int
+00173:0009	j > 3	value	bool
+00173:0013	3	const 3	int
+00175:0009	j	var	int
+00175:0009	j > 2	value	bool
+00175:0013	2	const 2	int
+00177:0009	j	var	int
+00177:0009	j > 1	value	bool
+00177:0013	1	const 1	int
+00180:0004	1	const 1	int
+00180:0004	sum	var	int
+00183:0009	sum	var	int
+00186:0017	Kind	type	p.Kind
+00186:0025	string	type	string
+00186:0035	float64	type	float64
+00186:0046	int	type	int
+00186:0051	int	type	int
+00187:0009	k	var	p.Kind
+00188:0007	0	const 0	p.Kind
+00189:0010	0	const 0	int
+00190:0007	1	const 1	p.Kind
+00190:0010	2	const 2	p.Kind
+00190:0013	3	const 3	p.Kind
+00191:0003	1	const 1	int
+00191:0003	n	var	int
+00192:0007	limit	const 10	p.Kind
+00194:0007	11	const 11	p.Kind
+00195:0003	1	const 1	int
+00195:0003	n	var	int
+00199:0009	s	var	string
+00200:0007	"a"	const "a"	string
+00200:0012	"b"	const "b"	string
+00201:0007	"c"	const "c"	string
+00203:0014	n	var	int
+00203:0014	n * 2	value	int
+00203:0018	2	const 2	int
+00203:0021	x	var	int
+00204:0007	n	var	int
+00205:0007	4	const 4	int
+00205:0010	6	const 6	int
+00208:0007	n	var	int
+00208:0007	n < 0	value	bool
+00208:0011	0	const 0	int
+00209:0010	-1	const -1	int
+00209:0011	1	const 1	untyped int
+00210:0007	f	var	float64
+00210:0007	f > 1.5	value	bool
+00210:0011	1.5	const 1.5	float64
+00210:0016	s	var	string
+00210:0016	s == "x"	value	bool
+00210:0021	"x"	const "x"	string
+00211:0010	1	const 1	int
+00213:0014	n	var	int
+00214:0007	x	var	int
+00214:0007	x > 0	value	bool
+00214:0011	0	const 0	int
+00216:0009	f	var	float64
+00217:0007	1	const 1	float64
+00217:0010	2.5	const 2.5	float64
+00219:0009	n	var	int
+00219:0009	n > 0	value	bool
+00219:0013	0	const 0	int
+00220:0007	true	const true	bool
+00221:0007	false	const false	bool
+00224:0009	n	var	int
+00225:0007	1	const 1	int
+00232:0009	n	var	int
+00237:0014	int	type	int
+00237:0019	int	type	int
+00238:0005	a	var	int
+00238:0005	a > 0	value	bool
+00238:0009	0	const 0	int
+00239:0010	1	const 1	int
+00241:0010	2	const 2	int
+00245:0014	int	type	int
+00245:0019	int	type	int
+00247:0006	a	var	int
+00247:0006	a > 0	value	bool
+00247:0010	0	const 0	int
+00248:0011	a	var	int
+00250:0003	1	const 1	int
+00250:0003	a	var	int
+00254:0014	int	type	int
+00254:0019	int	type	int
+00256:0007	a	var	int
+00256:0007	a > 0	value	bool
+00256:0011	0	const 0	int
+00257:0010	1	const 1	int
+00258:0007	a	var	int
+00258:0007	a < 0	value	bool
+00258:0011	0	const 0	int
+00261:0010	0	const 0	int
+00265:0014	int	type	int
+00265:0019	int	type	int
+00267:0010	a	var	int
+00271:0014	int	type	int
+00271:0022	int	type	int
+00277:0006	a	var	int
+00277:0006	a > 0	value	bool
+00277:0010	0	const 0	int
+00284:0014	int	type	int
+00284:0019	int	type	int
+00285:0009	a	var	int
+00290:0002	nothing	value	func()
+00290:0002	nothing()	void	()
+00291:0002	add	value	func(a int, b int) int
+00291:0002	add(1, 2)	value	int
+00291:0006	1	const 1	int
+00291:0009	2	const 2	int
+00292:0002	(add)	value	func(a int, b int) int
+00292:0002	(add)(1, 2)	value	int
+00292:0003	add	value	func(a int, b int) int
+00292:0008	1	const 1	int
+00292:0011	2	const 2	int
+00293:0008	func(int, int) int	type	func(int, int) int
+00293:0013	int	type	int
+00293:0018	int	type	int
+00293:0023	int	type	int
+00293:0029	add	value	func(a int, b int) int
+00294:0002	f	var	func(int, int) int
+00294:0002	f(1, 2)	value	int
+00294:0004	1	const 1	int
+00294:0007	2	const 2	int
+00295:0007	sums	value	func(a float64, b float64) (float64, float64)
+00296:0009	g	var	func(a float64, b float64) (float64, float64)
+00296:0009	g(1, 2)	value	(float64, float64)
+00296:0011	1	const 1	float64
+00296:0014	2	const 2	float64
+00297:0008	func()	type	func()
+00298:0002	h	var	func()
+00298:0006	nothing	value	func()
+00299:0002	h	var	func()
+00299:0002	h()	void	()
+00300:0007	add	value	func(a int, b int) int
+00300:0007	add(add(1, 2), add(3, 4))	value	int
+00300:0011	add	value	func(a int, b int) int
+00300:0011	add(1, 2)	value	int
+00300:0015	1	const 1	int
+00300:0018	2	const 2	int
+00300:0022	add	value	func(a int, b int) int
+00300:0022	add(3, 4)	value	int
+00300:0026	3	const 3	int
+00300:0029	4	const 4	int
+00301:0008	Celsius	type	p.Celsius
+00301:0018	Celsius	type	p.Celsius
+00301:0018	Celsius(r)	value	p.Celsius
+00301:0026	r	var	int
+00302:0002	takesCelsius	value	func(c p.Celsius)
+00302:0002	takesCelsius(c)	void	()
+00302:0015	c	var	p.Celsius
+00303:0002	takesCelsius	value	func(c p.Celsius)
+00303:0002	takesCelsius(36.6)	void	()
+00303:0015	36.6	const 36.6	p.Celsius
+00304:0002	takesAny	value	func(v any)
+00304:0002	takesAny(1)	void	()
+00304:0011	1	const 1	int
+00305:0002	takesAny	value	func(v any)
+00305:0002	takesAny("s")	void	()
+00305:0011	"s"	const "s"	string
+00306:0002	takesAny	value	func(v any)
+00306:0002	takesAny(c)	void	()
+00306:0011	c	var	p.Celsius
+00307:0002	takesAny	value	func(v any)
+00307:0002	takesAny(nil)	void	()
+00307:0011	nil	nil	untyped nil
+00308:0002	takesPointer	value	func(p *int)
+00308:0002	takesPointer(nil)	void	()
+00308:0015	nil	nil	untyped nil
+00309:0002	recursive	value	func(n int) int
+00309:0002	recursive(3)	value	int
+00309:0012	3	const 3	int
+00312:0021	Celsius	type	p.Celsius
+00313:0017	any	type	any
+00314:0021	*int	type	*int
+00314:0022	int	type	int
+00316:0018	int	type	int
+00316:0023	int	type	int
+00317:0005	n	var	int
+00317:0005	n == 0	value	bool
+00317:0010	0	const 0	int
+00318:0010	0	const 0	int
+00320:0009	n	var	int
+00320:0009	n + recursive(n - 1)	value	int
+00320:0013	recursive	value	func(n int) int
+00320:0013	recursive(n - 1)	value	int
+00320:0023	n	var	int
+00320:0023	n - 1	value	int
+00320:0025	1	const 1	int
+00323:0016	int	type	int
+00323:0021	int	type	int
+00324:0005	n	var	int
+00324:0005	n == 0	value	bool
+00324:0010	0	const 0	int
+00325:0010	0	const 0	int
+00327:0009	mutualB	value	func(n int) int
+00327:0009	mutualB(n - 1)	value	int
+00327:0017	n	var	int
+00327:0017	n - 1	value	int
+00327:0021	1	const 1	int
+00330:0016	int	type	int
+00330:0021	int	type	int
+00330:0034	mutualA	value	func(n int) int
+00330:0034	mutualA(n)	value	int
+00330:0042	n	var	int
+00332:0025	int	type	int
+00332:0032	string	type	string
+00332:0042	bool	type	bool
+00332:0062	int	type	int
+00332:0076	0	const 0	int
+defs
+00004:0009	p	-
+00006:0006	Celsius	type Celsius	p.Celsius
+00007:0006	Kind	type Kind	p.Kind
+00009:0007	limit	constant limit	untyped int
+00011:0005	counter	variable counter	int
+00012:0005	total	variable total	float64
+00012:0012	average	variable average	float64
+00013:0005	early	variable early	int
+00015:0006	later	function later	func() int
+00017:0006	nothing	function nothing	func()
+00019:0006	add	function add	func(a int, b int) int
+00019:0010	a	variable a	int
+00019:0013	b	variable b	int
+00021:0006	sums	function sums	func(a float64, b float64) (float64, float64)
+00021:0011	a	variable a	float64
+00021:0014	b	variable b	float64
+00025:0006	divmod	function divmod	func(a int, b int) (q int, r int)
+00025:0013	a	variable a	int
+00025:0016	b	variable b	int
+00025:0024	q	variable q	int
+00025:0027	r	variable r	int
+00031:0006	named	function named	func() (n int, ok bool)
+00031:0015	n	variable n	int
+00031:0022	ok	variable ok	bool
+00036:0006	declarations	function declarations	func() int
+00037:0006	a	variable a	int
+00038:0006	b	variable b	int
+00038:0009	c	variable c	float64
+00039:0006	d	variable d	float64
+00039:0009	e	variable e	float64
+00040:0006	f	variable f	int
+00041:0008	k	constant k	untyped int
+00043:0003	x0	constant x0	untyped int
+00044:0003	x1	constant x1	untyped int
+00045:0003	x2	constant x2	int8
+00047:0007	point	type point	p.point
+00047:0021	x	field x	int
+00047:0024	y	field y	int
+00048:0007	list	type list	p.list
+00049:0003	next	field next	*p.list
+00050:0003	value	field value	p.Celsius
+00052:0007	id	type id	int
+00053:0006	p	variable p	p.point
+00054:0006	l	variable l	p.list
+00055:0006	i	variable i	int
+00056:0002	_	-
+00056:0005	_	-
+00056:0008	_	-
+00056:0011	_	-
+00056:0014	_	-
+00056:0017	_	-
+00060:0006	assignments	function assignments	func()
+00061:0002	a	variable a	int
+00061:0005	b	variable b	int
+00063:0005	c	variable c	float64
+00064:0006	u8	variable u8	uint8
+00081:0002	_	-
+00082:0002	_	-
+00083:0002	_	-
+00083:0005	_	-
+00084:0002	_	-
+00085:0006	f	variable f	float64
+00088:0006	t	variable t	p.Celsius
+00093:0002	q	variable q	int
+00093:0005	r	variable r	int
+00095:0006	x	variable x	float64
+00095:0009	y	variable y	float64
+00097:0002	_	-
+00098:0002	n	variable n	int
+00098:0005	_	variable _	bool
+00099:0002	_	-
+00100:0002	_	-
+00101:0002	_	-
+00104:0006	shadowing	function shadowing	func() int
+00105:0002	x	variable x	int
+00107:0003	x	variable x	int
+00110:0004	x	variable x	string
+00111:0004	_	-
+00114:0005	x	variable x	int
+00116:0012	y	variable y	int
+00123:0006	conditions	function conditions	func(a int, b int, ok bool, k p.Kind) int
+00123:0017	a	variable a	int
+00123:0020	b	variable b	int
+00123:0027	ok	variable ok	bool
+00123:0036	k	variable k	p.Kind
+00140:0006	loops	function loops	func(n int) int
+00140:0012	n	variable n	int
+00141:0002	sum	variable sum	int
+00142:0006	i	variable i	int
+00148:0002	i	variable i	int
+00154:0006	i	variable i	int
+00154:0009	j	variable j	int
+00165:0006	i	variable i	int
+00167:0007	j	variable j	int
+00186:0006	switches	function switches	func(k p.Kind, s string, f float64, n int) int
+00186:0015	k	variable k	p.Kind
+00186:0023	s	variable s	string
+00186:0033	f	variable f	float64
+00186:0044	n	variable n	int
+00203:0009	x	variable x	int
+00213:0009	x	variable x	int
+00237:0006	ends1	function ends1	func(a int) int
+00237:0012	a	variable a	int
+00245:0006	ends2	function ends2	func(a int) int
+00245:0012	a	variable a	int
+00254:0006	ends3	function ends3	func(a int) int
+00254:0012	a	variable a	int
+00265:0006	ends4	function ends4	func(a int) int
+00265:0012	a	variable a	int
+00271:0006	ends5	function ends5	func(a int) (r int)
+00271:0012	a	variable a	int
+00271:0020	r	variable r	int
+00284:0006	ends6	function ends6	func(a int) int
+00284:0012	a	variable a	int
+00289:0006	calls	function calls	func()
+00293:0006	f	variable f	func(int, int) int
+00295:0002	g	variable g	func(a float64, b float64) (float64, float64)
+00296:0002	_	-
+00296:0005	_	-
+00297:0006	h	variable h	func()
+00300:0002	r	variable r	int
+00301:0006	c	variable c	p.Celsius
+00312:0006	takesCelsius	function takesCelsius	func(c p.Celsius)
+00312:0019	c	variable c	p.Celsius
+00313:0006	takesAny	function takesAny	func(v any)
+00313:0015	v	variable v	any
+00314:0006	takesPointer	function takesPointer	func(p *int)
+00314:0019	p	variable p	*int
+00316:0006	recursive	function recursive	func(n int) int
+00316:0016	n	variable n	int
+00323:0006	mutualA	function mutualA	func(n int) int
+00323:0014	n	variable n	int
+00330:0006	mutualB	function mutualB	func(n int) int
+00330:0014	n	variable n	int
+00332:0006	unusedParameters	function unusedParameters	func(a int, b string, _ bool) (unusedResult int)
+00332:0023	a	variable a	int
+00332:0030	b	variable b	string
+00332:0040	_	variable _	bool
+00332:0049	unusedResult	variable unusedResult	int
+uses
+00006:0014	float64	type float64	-
+00007:0011	uint8	type uint8	-
+00011:0013	int	type int	-
+00012:0022	sums	function sums	00021:0006
+00013:0013	later	function later	00015:0006
+00015:0014	int	type int	-
+00015:0027	limit	constant limit	00009:0007
+00019:0015	int	type int	-
+00019:0020	int	type int	-
+00019:0033	a	variable a	00019:0010
+00019:0037	b	variable b	00019:0013
+00021:0016	float64	type float64	-
+00021:0026	float64	type float64	-
+00021:0035	float64	type float64	-
+00022:0009	a	variable a	00021:0011
+00022:0013	b	variable b	00021:0014
+00022:0017	a	variable a	00021:0011
+00022:0021	b	variable b	00021:0014
+00025:0018	int	type int	-
+00025:0029	int	type int	-
+00026:0002	q	variable q	00025:0024
+00026:0006	a	variable a	00025:0013
+00026:0010	b	variable b	00025:0016
+00027:0002	r	variable r	00025:0027
+00027:0006	a	variable a	00025:0013
+00027:0010	b	variable b	00025:0016
+00031:0017	int	type int	-
+00031:0025	bool	type bool	-
+00032:0002	n	variable n	00031:0015
+00032:0005	ok	variable ok	00031:0022
+00032:0013	true	constant true	-
+00033:0009	n	variable n	00031:0015
+00033:0012	ok	variable ok	00031:0022
+00036:0021	int	type int	-
+00037:0008	int	type int	-
+00039:0011	float64	type float64	-
+00040:0010	add	function add	00019:0006
+00040:0014	a	variable a	00037:0006
+00040:0017	b	variable b	00038:0006
+00043:0008	iota	constant iota	-
+00045:0006	int8	type int8	-
+00045:0013	iota	constant iota	-
+00047:0026	int	type int	-
+00049:0010	list	type list	00048:0007
+00050:0009	Celsius	type Celsius	00006:0006
+00052:0012	int	type int	-
+00053:0008	point	type point	00047:0007
+00054:0008	list	type list	00048:0007
+00055:0008	id	type id	00052:0007
+00055:0013	x1	constant x1	00044:0003
+00055:0018	k	constant k	00041:0008
+00056:0021	c	variable c	00038:0009
+00056:0024	d	variable d	00039:0006
+00056:0027	e	variable e	00039:0009
+00056:0030	p	variable p	00053:0006
+00056:0033	l	variable l	00054:0006
+00056:0036	x2	constant x2	00045:0003
+00057:0009	a	variable a	00037:0006
+00057:0013	f	variable f	00040:0006
+00057:0017	i	variable i	00055:0006
+00057:0021	x0	constant x0	00043:0003
+00062:0002	a	variable a	00061:0002
+00062:0005	b	variable b	00061:0005
+00062:0009	b	variable b	00061:0005
+00062:0012	a	variable a	00061:0002
+00063:0002	a	variable a	00061:0002
+00064:0009	uint8	type uint8	-
+00065:0002	u8	variable u8	00064:0006
+00066:0002	u8	variable u8	00064:0006
+00067:0002	u8	variable u8	00064:0006
+00068:0002	u8	variable u8	00064:0006
+00069:0002	u8	variable u8	00064:0006
+00070:0002	u8	variable u8	00064:0006
+00071:0002	u8	variable u8	00064:0006
+00072:0002	u8	variable u8	00064:0006
+00073:0002	u8	variable u8	00064:0006
+00074:0002	u8	variable u8	00064:0006
+00075:0002	u8	variable u8	00064:0006
+00076:0002	u8	variable u8	00064:0006
+00077:0002	a	variable a	00061:0002
+00078:0002	b	variable b	00061:0005
+00079:0002	c	variable c	00063:0005
+00080:0002	c	variable c	00063:0005
+00081:0006	a	variable a	00061:0002
+00083:0009	b	variable b	00061:0005
+00083:0012	c	variable c	00063:0005
+00084:0006	u8	variable u8	00064:0006
+00085:0008	float64	type float64	-
+00086:0002	f	variable f	00085:0006
+00087:0002	f	variable f	00085:0006
+00087:0006	float64	type float64	-
+00087:0014	a	variable a	00061:0002
+00088:0008	Celsius	type Celsius	00006:0006
+00089:0002	t	variable t	00088:0006
+00090:0002	t	variable t	00088:0006
+00090:0006	Celsius	type Celsius	00006:0006
+00090:0014	f	variable f	00085:0006
+00091:0002	counter	variable counter	00011:0005
+00091:0012	a	variable a	00061:0002
+00092:0002	counter	variable counter	00011:0005
+00093:0010	divmod	function divmod	00025:0006
+00094:0002	q	variable q	00093:0002
+00094:0005	r	variable r	00093:0005
+00094:0009	divmod	function divmod	00025:0006
+00094:0016	q	variable q	00093:0002
+00094:0019	r	variable r	00093:0005
+00095:0013	sums	function sums	00021:0006
+00096:0002	x	variable x	00095:0006
+00096:0005	y	variable y	00095:0009
+00096:0009	sums	function sums	00021:0006
+00096:0014	x	variable x	00095:0006
+00096:0017	y	variable y	00095:0009
+00097:0005	r	variable r	00093:0005
+00097:0009	divmod	function divmod	00025:0006
+00098:0010	named	function named	00031:0006
+00099:0006	n	variable n	00098:0002
+00099:0010	q	variable q	00093:0002
+00099:0014	r	variable r	00093:0005
+00100:0006	add	function add	00019:0006
+00100:0010	divmod	function divmod	00025:0006
+00101:0006	x	variable x	00095:0006
+00101:0010	y	variable y	00095:0009
+00104:0018	int	type int	-
+00107:0008	x	variable x	00105:0002
+00108:0003	x	variable x	00107:0003
+00109:0006	x	variable x	00107:0003
+00111:0008	x	variable x	00110:0004
+00114:0010	x	variable x	00105:0002
+00114:0017	x	variable x	00114:0005
+00115:0010	x	variable x	00114:0005
+00116:0017	x	variable x	00114:0005
+00116:0024	y	variable y	00116:0012
+00117:0010	y	variable y	00116:0012
+00117:0014	x	variable x	00114:0005
+00119:0010	x	variable x	00114:0005
+00119:0014	y	variable y	00116:0012
+00123:0022	int	type int	-
+00123:0030	bool	type bool	-
+00123:0038	Kind	type Kind	00007:0006
+00123:0044	int	type int	-
+00124:0005	a	variable a	00123:0017
+00124:0009	b	variable b	00123:0020
+00125:0010	a	variable a	00123:0017
+00127:0005	ok	variable ok	00123:0027
+00127:0011	a	variable a	00123:0017
+00127:0021	ok	variable ok	00123:0027
+00128:0003	a	variable a	00123:0017
+00128:0007	b	variable b	00123:0020
+00130:0003	b	variable b	00123:0020
+00130:0007	a	variable a	00123:0017
+00132:0005	ok	variable ok	00123:0027
+00134:0005	k	variable k	00123:0036
+00137:0009	a	variable a	00123:0017
+00137:0013	b	variable b	00123:0020
+00140:0014	int	type int	-
+00140:0019	int	type int	-
+00142:0014	i	variable i	00142:0006
+00142:0018	n	variable n	00140:0012
+00142:0021	i	variable i	00142:0006
+00143:0003	sum	variable sum	00141:0002
+00143:0010	i	variable i	00142:0006
+00145:0006	sum	variable sum	00141:0002
+00146:0003	sum	variable sum	00141:0002
+00149:0008	i	variable i	00148:0002
+00149:0012	n	variable n	00140:0012
+00149:0015	i	variable i	00148:0002
+00151:0006	i	variable i	00148:0002
+00151:0013	i	variable i	00148:0002
+00151:0017	n	variable n	00140:0012
+00152:0003	i	variable i	00148:0002
+00154:0017	n	variable n	00140:0012
+00154:0020	i	variable i	00154:0006
+00154:0024	j	variable j	00154:0009
+00154:0027	i	variable i	00154:0006
+00154:0030	j	variable j	00154:0009
+00154:0034	i	variable i	00154:0006
+00154:0039	j	variable j	00154:0009
+00155:0003	sum	variable sum	00141:0002
+00155:0010	j	variable j	00154:0009
+00155:0014	i	variable i	00154:0006
+00158:0006	sum	variable sum	00141:0002
+00161:0003	sum	variable sum	00141:0002
+00165:0014	i	variable i	00165:0006
+00165:0018	n	variable n	00140:0012
+00165:0021	i	variable i	00165:0006
+00167:0015	j	variable j	00167:0007
+00167:0019	n	variable n	00140:0012
+00167:0022	j	variable j	00167:0007
+00169:0009	j	variable j	00167:0007
+00169:0014	i	variable i	00165:0006
+00171:0009	j	variable j	00167:0007
+00173:0009	j	variable j	00167:0007
+00175:0009	j	variable j	00167:0007
+00177:0009	j	variable j	00167:0007
+00180:0004	sum	variable sum	00141:0002
+00183:0009	sum	variable sum	00141:0002
+00186:0017	Kind	type Kind	00007:0006
+00186:0025	string	type string	-
+00186:0035	float64	type float64	-
+00186:0046	int	type int	-
+00186:0051	int	type int	-
+00187:0009	k	variable k	00186:0015
+00191:0003	n	variable n	00186:0044
+00192:0007	limit	constant limit	00009:0007
+00195:0003	n	variable n	00186:0044
+00199:0009	s	variable s	00186:0023
+00203:0014	n	variable n	00186:0044
+00203:0021	x	variable x	00203:0009
+00204:0007	n	variable n	00186:0044
+00208:0007	n	variable n	00186:0044
+00210:0007	f	variable f	00186:0033
+00210:0016	s	variable s	00186:0023
+00213:0014	n	variable n	00186:0044
+00214:0007	x	variable x	00213:0009
+00216:0009	f	variable f	00186:0033
+00219:0009	n	variable n	00186:0044
+00220:0007	true	constant true	-
+00221:0007	false	constant false	-
+00224:0009	n	variable n	00186:0044
+00232:0009	n	variable n	00186:0044
+00237:0014	int	type int	-
+00237:0019	int	type int	-
+00238:0005	a	variable a	00237:0012
+00245:0014	int	type int	-
+00245:0019	int	type int	-
+00247:0006	a	variable a	00245:0012
+00248:0011	a	variable a	00245:0012
+00250:0003	a	variable a	00245:0012
+00254:0014	int	type int	-
+00254:0019	int	type int	-
+00256:0007	a	variable a	00254:0012
+00258:0007	a	variable a	00254:0012
+00265:0014	int	type int	-
+00265:0019	int	type int	-
+00267:0010	a	variable a	00265:0012
+00271:0014	int	type int	-
+00271:0022	int	type int	-
+00277:0006	a	variable a	00271:0012
+00284:0014	int	type int	-
+00284:0019	int	type int	-
+00285:0009	a	variable a	00284:0012
+00290:0002	nothing	function nothing	00017:0006
+00291:0002	add	function add	00019:0006
+00292:0003	add	function add	00019:0006
+00293:0013	int	type int	-
+00293:0018	int	type int	-
+00293:0023	int	type int	-
+00293:0029	add	function add	00019:0006
+00294:0002	f	variable f	00293:0006
+00295:0007	sums	function sums	00021:0006
+00296:0009	g	variable g	00295:0002
+00298:0002	h	variable h	00297:0006
+00298:0006	nothing	function nothing	00017:0006
+00299:0002	h	variable h	00297:0006
+00300:0007	add	function add	00019:0006
+00300:0011	add	function add	00019:0006
+00300:0022	add	function add	00019:0006
+00301:0008	Celsius	type Celsius	00006:0006
+00301:0018	Celsius	type Celsius	00006:0006
+00301:0026	r	variable r	00300:0002
+00302:0002	takesCelsius	function takesCelsius	00312:0006
+00302:0015	c	variable c	00301:0006
+00303:0002	takesCelsius	function takesCelsius	00312:0006
+00304:0002	takesAny	function takesAny	00313:0006
+00305:0002	takesAny	function takesAny	00313:0006
+00306:0002	takesAny	function takesAny	00313:0006
+00306:0011	c	variable c	00301:0006
+00307:0002	takesAny	function takesAny	00313:0006
+00307:0011	nil	nil	-
+00308:0002	takesPointer	function takesPointer	00314:0006
+00308:0015	nil	nil	-
+00309:0002	recursive	function recursive	00316:0006
+00312:0021	Celsius	type Celsius	00006:0006
+00313:0017	any	type any	-
+00314:0022	int	type int	-
+00316:0018	int	type int	-
+00316:0023	int	type int	-
+00317:0005	n	variable n	00316:0016
+00320:0009	n	variable n	00316:0016
+00320:0013	recursive	function recursive	00316:0006
+00320:0023	n	variable n	00316:0016
+00323:0016	int	type int	-
+00323:0021	int	type int	-
+00324:0005	n	variable n	00323:0014
+00327:0009	mutualB	function mutualB	00330:0006
+00327:0017	n	variable n	00323:0014
+00330:0016	int	type int	-
+00330:0021	int	type int	-
+00330:0034	mutualA	function mutualA	00323:0006
+00330:0042	n	variable n	00330:0014
+00332:0025	int	type int	-
+00332:0032	string	type string	-
+00332:0042	bool	type bool	-
+00332:0062	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

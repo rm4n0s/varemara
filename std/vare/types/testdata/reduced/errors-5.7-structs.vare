@@ -1,0 +1,200 @@
+// What the checker of this step can check of testdata/errors/5.7-structs.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker says about structs (step 5.7, SPEC §5): a packed
+// struct has fields that lie anywhere, so nothing takes their address;
+// "==" needs fields that can be compared; tags belong to the type but not
+// to a conversion.
+package main
+
+//vare:packed
+type Entry struct {
+	kind   byte
+	offset int64
+	tail   [3]int32
+	raw    [4]byte
+	list   [dynamic]int
+	table  map[string]int
+	pair   Pair
+	in     Bytes
+}
+
+type Pair struct {
+	a byte
+	b int32
+}
+
+//vare:packed
+type Bytes struct{ a, b byte }
+
+// The directive is for a struct type, and takes nothing.
+
+//vare:packed
+type Number int // ERROR "//vare:packed is for a struct type"
+
+//vare:packed
+func marked() {} // ERROR "//vare:packed is for a struct type"
+
+//vare:packed
+var counter int // ERROR "//vare:packed is for a struct type"
+
+//vare:packed
+const limit = 4 // ERROR "//vare:packed is for a struct type"
+
+//vare:packed tight
+type Extra struct{ a byte } // ERROR "//vare:packed takes no argument (found "tight")"
+
+type Holder struct {
+	n     int
+	entry Entry
+}
+
+func bump(p *int64) {}
+
+// Nothing takes the address of what lies in a packed struct, unless its
+// address may be anything.
+func addresses(e *Entry, h *Holder) {
+	var local Entry
+	p := &local.offset                 // ERROR "cannot take the address of local.offset: it lies in the packed struct Entry, where its address need not be a multiple of 8; copy it to a variable first"
+	q := &e.offset                     // ERROR "cannot take the address of e.offset: it lies in the packed struct Entry"
+	r := &h.entry.offset               // ERROR "cannot take the address of h.entry.offset: it lies in the packed struct Entry"
+	s := &local.tail                   // ERROR "cannot take the address of local.tail: it lies in the packed struct Entry, where its address need not be a multiple of 4"
+	t := &local.tail[1]                // ERROR "cannot take the address of local.tail[1]: it lies in the packed struct Entry"
+	u := &local.pair                   // ERROR "cannot take the address of local.pair: it lies in the packed struct Entry"
+	v := &local.pair.b                 // ERROR "cannot take the address of local.pair.b: it lies in the packed struct Entry"
+	w := unsafe.Pointer(&local.offset) // ERROR "cannot take the address of local.offset"
+	bump(&local.offset)                // ERROR "cannot take the address of local.offset"
+	local.pair.set(1)                  // ERROR "cannot call the pointer method set on local.pair: it lies in the packed struct Entry, where its address need not be a multiple of 4"
+	set := local.pair.set              // ERROR "cannot call the pointer method set on local.pair"
+	view := local.tail[:]              // ERROR "cannot slice local.tail: it lies in the packed struct Entry, where its address need not be a multiple of 4"
+	part := e.tail[1:2]                // ERROR "cannot slice e.tail: it lies in the packed struct Entry"
+	local.list = append(local.list, 1) // ERROR "cannot append to local.list: it lies in the packed struct Entry, where its address need not be a multiple of 8"
+	e.list = append(e.list, 1)         // ERROR "cannot append to e.list: it lies in the packed struct Entry"
+	local.table["a"] = 1               // ERROR "cannot assign to an element of local.table: it lies in the packed struct Entry"
+	local.table["a"]++                 // ERROR "cannot assign to an element of local.table"
+	h.entry.table["b"] += 2            // ERROR "cannot assign to an element of h.entry.table"
+	free(local.list)                   // ERROR "cannot free local.list: it lies in the packed struct Entry"
+	free(e.table)                      // ERROR "cannot free e.table: it lies in the packed struct Entry"
+	defer free(local.list)             // ERROR "cannot free local.list"
+	println(p, q, r, s, t, u, v, w, set, view, part)
+
+	// A byte, an array of bytes and another packed struct lie anywhere.
+	x := &local.pair.a
+	y := &local.raw
+	z := &local.kind
+	bytes := local.raw[:]
+	local.in.flip()
+	flip := local.in.flip
+	in := &local.in
+	// The whole struct has an address, and a method with a value
+	// receiver gets a copy.
+	whole := &local
+	inner := &h.entry
+	get := local.pair.get
+	n := local.pair.get()
+	// Reading and assigning is free.
+	local.offset += 1
+	local.tail[2]++
+	local.pair.b = 4
+	pair := local.pair
+	pair.set(5)
+	local.pair = pair
+	list := local.list
+	list = append(list, 1)
+	local.list = list
+	println(x, y, z, bytes, flip, in, whole, inner, get, n, len(local.table), local.table["a"])
+}
+
+type Slices struct {
+	name string
+	list []int
+}
+
+type Funcs struct{ f func() }
+
+type Maps struct{ m map[string]int }
+
+type Fine struct {
+	name  string
+	p     *int
+	any   any
+	inner struct{ a, b float64 }
+	arr   [2]Pair
+}
+
+// "==" is for structs whose fields can all be compared.
+func compare() {
+	var s1, s2 Slices
+	var f1, f2 Funcs
+	var m1, m2 Maps
+	var ok1, ok2 Fine
+	println(s1 == s2) // ERROR "invalid operation: s1 == s2 (struct containing []int cannot be compared)"
+	println(f1 != f2) // ERROR "invalid operation: f1 != f2 (struct containing func() cannot be compared)"
+	println(m1 == m2) // ERROR "invalid operation: m1 == m2 (struct containing map[string]int cannot be compared)"
+	println(ok1 == ok2, ok1 != ok2)
+	var arr [2]Slices
+	println(arr == arr)          // ERROR "invalid operation: arr == arr ([2]Slices cannot be compared)"
+	keys := make(map[Slices]int) // ERROR "invalid map key type Slices"
+	fine := make(map[Fine]int)
+	println(ok1 == s1)  // ERROR "invalid operation: ok1 == s1 (mismatched types Fine and Slices)"
+	println(ok1 == nil) // ERROR "invalid operation: ok1 == nil (mismatched types Fine and untyped nil)"
+	println(ok1 < ok2)  // ERROR "invalid operation: ok1 < ok2 (operator < not defined on struct)"
+	println(len(keys), len(fine))
+}
+
+type T1 struct {
+	X int `json:"x"`
+}
+
+type T2 struct {
+	X int `json:"y"`
+}
+
+// A tag is part of the type, as in Go: two struct types with other tags
+// are two types. A conversion does not look at tags.
+func tags() {
+	var t1 T1
+	var t2 T2
+	var plain struct{ X int }
+	var tagged struct {
+		X int `json:"x"`
+	}
+	t1 = t2    // ERROR "cannot use t2 (variable of type T2) as T1 value in assignment"
+	t1 = plain // ERROR "cannot use plain (variable of type struct{X int}) as T1 value in assignment"
+	t1 = tagged
+	t1 = T1(t2)
+	t1 = T1(plain)
+	t2 = T2(tagged)
+	p1 := (*T1)(&t2)
+	println(t1 == t2) // ERROR "invalid operation: t1 == t2 (mismatched types T1 and T2)"
+	println(t1 == tagged, t1 == T1(t2), p1.X)
+}
+
+type Rec struct { // ERROR "invalid recursive type"
+	r Rec
+}
+
+// Literals.
+func literals() *Slices {
+	p := Slices{name: "a", nam: "b"}  // ERROR "unknown field nam in struct literal of type Slices"
+	q := Slices{"a"}                  // ERROR "too few values in struct literal of type Slices"
+	r := Slices{"a", nil, 3}          // ERROR "too many values in struct literal of type Slices"
+	s := Slices{name: "a", name: "b"} // ERROR "duplicate field name name in struct literal"
+	t := Slices{name: "a", nil}       // ERROR "mixture of field:value and value elements in struct literal"
+	u := struct{ a int }{b: 1}        // ERROR "unknown field b in struct literal of type struct{a int}"
+	v := []Pair{{1, 2}, {a: 1, c: 2}} // ERROR "unknown field c in struct literal of type Pair"
+	w := [2]Pair{{1, 2, 3}, {}}       // ERROR "too many values in struct literal of type Pair"
+	println(len(p.name), len(q.name), len(r.name), len(s.name), len(t.name), u.a, len(v), w[0].a)
+	if len(v) > 0 {
+		return &p // ERROR "cannot return the address of p: p is a variable of this function, which is gone after the return"
+	}
+	return &Slices{} // ERROR "cannot return the address of a literal: the literal is a variable of this function, which is gone after the return"
+}
+
+func main() {
+	marked()
+	counter = limit
+	compare()
+	tags()
+	addresses(nil, nil)
+	println(literals() == nil, unsafe.Sizeof(Extra{}), unsafe.Sizeof(Number(0)), unsafe.Sizeof(Rec{}))
+}

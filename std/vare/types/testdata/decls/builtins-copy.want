@@ -12,6 +12,167 @@ s	variable s	[]int
 size	variable size	[3]int
 t	variable t	[]string
 recorded: 27 defs, 50 uses, 76 types, 2 scopes, 12 initializers
+types
+00005:0012	struct{X, Y int}	type	struct{X int; Y int}
+00005:0025	int	type	int
+00007:0009	func() [3]int	type	func() [3]int
+00007:0016	[3]int	type	[3]int
+00007:0017	3	const 3	untyped int
+00007:0019	int	type	int
+00009:0012	[3]int	type	[3]int
+00009:0013	3	const 3	untyped int
+00009:0015	int	type	int
+00012:0008	len	builtin	invalid type
+00012:0008	len(global)	const 3	int
+00012:0012	global	var	[3]int
+00013:0008	len	builtin	invalid type
+00013:0008	len([2]int{…})	const 2	int
+00013:0012	[2]int	type	[2]int
+00013:0012	[2]int{…}	value	[2]int
+00013:0013	2	const 2	untyped int
+00013:0015	int	type	int
+00014:0008	len	builtin	invalid type
+00014:0008	len(arr())	value	int
+00014:0012	arr	var	func() [3]int
+00014:0012	arr()	value	[3]int
+00017:0010	[cap(global)]int	type	[3]int
+00017:0011	cap	builtin	invalid type
+00017:0011	cap(global)	const 3	int
+00017:0015	global	var	[3]int
+00017:0023	int	type	int
+00020:0004	[3]int	type	[3]int
+00020:0005	3	const 3	untyped int
+00020:0007	int	type	int
+00021:0004	[]int	type	[]int
+00021:0006	int	type	int
+00022:0004	[]string	type	[]string
+00022:0006	string	type	string
+00023:0004	int	type	int
+00024:0004	[]byte	type	[]byte
+00024:0006	byte	type	byte
+00028:0013	copy	builtin	invalid type
+00028:0018	s	var	[]int
+00029:0013	copy	builtin	invalid type
+00029:0018	s	var	[]int
+00029:0021	s	var	[]int
+00029:0024	s	var	[]int
+00030:0013	copy	builtin	invalid type
+00030:0018	a	var	[3]int
+00030:0021	s	var	[]int
+00031:0013	copy	builtin	invalid type
+00031:0018	s	var	[]int
+00031:0021	a	var	[3]int
+00032:0013	copy	builtin	invalid type
+00032:0018	s	var	[]int
+00032:0021	i	var	int
+00033:0013	copy	builtin	invalid type
+00033:0018	s	var	[]int
+00033:0021	t	var	[]string
+00034:0013	copy	builtin	invalid type
+00034:0018	s	var	[]int
+00034:0021	nil	nil	untyped nil
+00035:0013	copy	builtin	invalid type
+00035:0018	b	var	[]byte
+00035:0021	"text"	const "text"	untyped string
+00036:0004	string	type	string
+00036:0013	copy	builtin	invalid type
+00036:0013	copy(s, s)	value	int
+00036:0018	s	var	[]int
+00036:0021	s	var	[]int
+00038:0013	copy	builtin	invalid type
+00038:0013	copy(s, a[:])	value	int
+00038:0018	s	var	[]int
+00038:0021	a	var	[3]int
+00038:0021	a[:]	value	[]int
+00039:0013	copy	builtin	invalid type
+00039:0013	copy(a[:], s)	value	int
+00039:0018	a	var	[3]int
+00039:0018	a[:]	value	[]int
+00039:0024	s	var	[]int
+defs
+00003:0009	p	-
+00005:0006	Point	type Point	p.Point
+00005:0020	X	field X	int
+00005:0023	Y	field Y	int
+00007:0005	arr	variable arr	func() [3]int
+00009:0005	global	variable global	[3]int
+00012:0002	ok1	constant ok1	int
+00013:0002	ok2	constant ok2	int
+00014:0002	bad	constant bad	invalid type
+00017:0005	size	variable size	[3]int
+00020:0002	a	variable a	[3]int
+00021:0002	s	variable s	[]int
+00022:0002	t	variable t	[]string
+00023:0002	i	variable i	int
+00024:0002	b	variable b	[]byte
+00028:0002	_	variable _	invalid type
+00029:0002	_	variable _	invalid type
+00030:0002	_	variable _	invalid type
+00031:0002	_	variable _	invalid type
+00032:0002	_	variable _	invalid type
+00033:0002	_	variable _	invalid type
+00034:0002	_	variable _	invalid type
+00035:0002	_	variable _	invalid type
+00036:0002	_	variable _	string
+00037:0002	_	variable _	invalid type
+00038:0002	_	variable _	int
+00039:0002	_	variable _	int
+uses
+00005:0025	int	type int	-
+00007:0019	int	type int	-
+00009:0015	int	type int	-
+00012:0008	len	builtin len	-
+00012:0012	global	variable global	00009:0005
+00013:0008	len	builtin len	-
+00013:0015	int	type int	-
+00014:0008	len	builtin len	-
+00014:0012	arr	variable arr	00007:0005
+00017:0011	cap	builtin cap	-
+00017:0015	global	variable global	00009:0005
+00017:0023	int	type int	-
+00020:0007	int	type int	-
+00021:0006	int	type int	-
+00022:0006	string	type string	-
+00023:0004	int	type int	-
+00024:0006	byte	type byte	-
+00028:0013	copy	builtin copy	-
+00028:0018	s	variable s	00021:0002
+00029:0013	copy	builtin copy	-
+00029:0018	s	variable s	00021:0002
+00029:0021	s	variable s	00021:0002
+00029:0024	s	variable s	00021:0002
+00030:0013	copy	builtin copy	-
+00030:0018	a	variable a	00020:0002
+00030:0021	s	variable s	00021:0002
+00031:0013	copy	builtin copy	-
+00031:0018	s	variable s	00021:0002
+00031:0021	a	variable a	00020:0002
+00032:0013	copy	builtin copy	-
+00032:0018	s	variable s	00021:0002
+00032:0021	i	variable i	00023:0002
+00033:0013	copy	builtin copy	-
+00033:0018	s	variable s	00021:0002
+00033:0021	t	variable t	00022:0002
+00034:0013	copy	builtin copy	-
+00034:0018	s	variable s	00021:0002
+00034:0021	nil	nil	-
+00035:0013	copy	builtin copy	-
+00035:0018	b	variable b	00024:0002
+00036:0004	string	type string	-
+00036:0013	copy	builtin copy	-
+00036:0018	s	variable s	00021:0002
+00036:0021	s	variable s	00021:0002
+00038:0013	copy	builtin copy	-
+00038:0018	s	variable s	00021:0002
+00038:0021	a	variable a	00020:0002
+00039:0013	copy	builtin copy	-
+00039:0018	a	variable a	00020:0002
+00039:0024	s	variable s	00021:0002
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/builtins-copy.vare:14:8: len(arr()) (value of type int) is not constant
 testdata/decls/builtins-copy.vare:28:19: not enough arguments for copy (expected 2, found 1)

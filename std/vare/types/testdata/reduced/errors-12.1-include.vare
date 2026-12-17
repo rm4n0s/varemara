@@ -1,0 +1,29 @@
+// What the checker of this step can check of testdata/errors/12.1-include.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the directives for C ask for, without a look at a header.
+//
+//vare:include <math.h>
+package cdecls
+
+//vare:extern M_PI
+var Pi float64
+
+//vare:extern M_E
+var e = 2.7 // ERROR "the //vare:extern variable e has a value: the C header gives it"
+
+//vare:extern A B
+var two int32 // ERROR "//vare:extern takes one name, the name of the constant in C; found 2"
+
+//vare:extern 2x
+var digits int32 // ERROR "//vare:extern 2x: 2x is not a name of C"
+
+//vare:extern NAME
+var name string // ERROR "the //vare:extern variable name has the type string: a constant of C is a number or a pointer"
+
+func use() {
+	Pi = 3   // ERROR "cannot assign to Pi"
+	p := &Pi // ERROR "cannot take address of Pi"
+	_ = p
+	x := Pi
+	x++
+}

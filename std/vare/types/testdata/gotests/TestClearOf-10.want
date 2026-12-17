@@ -1,0 +1,24 @@
+package p 1 names
+f	function f	func(s []byte)
+recorded: 3 defs, 3 uses, 5 types, 2 scopes, 0 initializers
+types
+00004:0010	[]byte	type	[]byte
+00004:0012	byte	type	byte
+00004:0020	clear	builtin	invalid type
+00004:0020	clear(s)	void	()
+00004:0026	s	var	[]byte
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(s []byte)
+00004:0008	s	variable s	[]byte
+uses
+00004:0012	byte	type byte	-
+00004:0020	clear	builtin clear	-
+00004:0026	s	variable s	00004:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

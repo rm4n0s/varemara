@@ -1,0 +1,20 @@
+package p 1 names
+n	variable n	invalid type
+recorded: 4 defs, 1 uses, 1 types, 2 scopes, 1 initializers
+types
+00004:0045	1	const 1	int
+defs
+00002:0009	p	-
+00004:0006	init	function init	func() grows Started
+00004:0019	Started	tag Started	tag
+00006:0005	n	variable n	invalid type
+uses
+00004:0034	Started	tag Started	00004:0019
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestInitOutcomeOfThePackage-02.vare:6:9: undefined: init
+exit 1

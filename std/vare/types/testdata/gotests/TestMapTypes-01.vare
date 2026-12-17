@@ -1,0 +1,32 @@
+// A program of the Go test TestMapTypes (internal/types), checked with the golden file next to it.
+package p
+
+type Point struct{ X, Y int }
+
+type Index map[string][]Point
+
+var m map[Point]float64
+
+var index Index
+
+var empty map[string]bool = nil
+
+func f(k Point, s string) {
+	_ = m[k]
+	_ = index[s]
+	_ = index[s][0].X
+	v, ok := m[k]
+	list, found := (index[s])
+	_, _, _, _ = v, ok, list, found
+	m[k] = 1
+	m[k] += 2
+	_ = len(index)
+	_ = m == nil
+	for key, value := range index {
+		_, _ = key, value
+	}
+	made := make(Index, 10)
+	lit := map[Point]string{{1, 2}: "a"}
+	_, _ = made, lit
+	delete(m, k)
+}

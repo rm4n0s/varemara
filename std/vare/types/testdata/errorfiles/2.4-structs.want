@@ -1,0 +1,487 @@
+package p 9 names
+Celsius	type Celsius	p.Celsius = float64
+Line	type Line	p.Line = struct{From p.Point; To p.Point; Name string}
+Point	type Point	p.Point = struct{X int; Y int}
+WithSlice	type WithSlice	p.WithSlice = struct{items []int; n int}
+comparisons	function comparisons	func(p p.Point, q p.Point, w p.WithSlice, v p.WithSlice, l p.Line, pp *p.Point)
+fields	function fields	func(p p.Point, pp *p.Point, ppp **p.Point, l p.Line, i int, c p.Celsius)
+literals	function literals	func(i int, s string)
+m	variable m	map[p.WithSlice]int
+pt	function pt	func() p.Point
+recorded: 84 defs, 124 uses, 195 types, 9 scopes, 0 initializers
+types
+00004:0012	struct{X, Y int}	type	struct{X int; Y int}
+00004:0025	int	type	int
+00006:0011	struct{From, To Point; Name string}	type	struct{From p.Point; To p.Point; Name string}
+00007:0011	Point	type	p.Point
+00008:0011	string	type	string
+00011:0016	struct{items []int; n int}	type	struct{items []int; n int}
+00012:0008	[]int	type	[]int
+00012:0010	int	type	int
+00013:0008	int	type	int
+00016:0014	float64	type	float64
+00018:0011	Point	type	p.Point
+00018:0026	Point	type	p.Point
+00018:0026	Point{…}	value	p.Point
+00020:0015	Point	type	p.Point
+00020:0025	*Point	type	*p.Point
+00020:0026	Point	type	p.Point
+00020:0037	**Point	type	**p.Point
+00020:0038	*Point	type	*p.Point
+00020:0039	Point	type	p.Point
+00020:0048	Line	type	p.Line
+00020:0056	int	type	int
+00020:0063	Celsius	type	p.Celsius
+00021:0006	p	var	p.Point
+00022:0006	pp	var	*p.Point
+00023:0006	ppp	var	**p.Point
+00024:0006	l	var	p.Line
+00024:0006	l.From	var	p.Point
+00025:0006	l	var	p.Line
+00026:0006	i	var	int
+00027:0006	c	var	p.Celsius
+00028:0006	p	var	p.Point
+00029:0006	p	var	p.Point
+00030:0006	nil	nil	untyped nil
+00032:0006	len	builtin	invalid type
+00033:0002	p	var	p.Point
+00033:0008	1	const 1	untyped int
+00034:0002	p	var	p.Point
+00034:0002	p.X	var	int
+00034:0008	"s"	const "s"	untyped string
+00035:0002	pt	value	func() p.Point
+00035:0002	pt()	value	p.Point
+00035:0002	pt().X	value	int
+00035:0011	1	const 1	untyped int
+00036:0002	l	var	p.Line
+00036:0002	l.From	var	p.Point
+00036:0011	1	const 1	untyped int
+00037:0002	l	var	p.Line
+00037:0002	l.Name	var	string
+00037:0011	p	var	p.Point
+00038:0006	p	var	p.Point
+00038:0006	p.X	var	int
+00038:0012	l	var	p.Line
+00038:0012	l.Name	var	string
+00039:0006	(*ppp)	var	*p.Point
+00039:0006	(*ppp).X	var	int
+00039:0007	*ppp	var	*p.Point
+00039:0008	ppp	var	**p.Point
+00040:0006	pp	var	*p.Point
+00040:0006	pp.X	var	int
+00040:0006	pp.X + p.Y	value	int
+00040:0006	pp.X + p.Y + l.To.Y	value	int
+00040:0013	p	var	p.Point
+00040:0013	p.Y	var	int
+00040:0019	l	var	p.Line
+00040:0019	l.To	var	p.Point
+00040:0019	l.To.Y	var	int
+00043:0017	int	type	int
+00043:0024	string	type	string
+00044:0006	Point	type	p.Point
+00044:0006	Point{…}	value	p.Point
+00044:0012	1	const 1	int
+00045:0006	Point	type	p.Point
+00045:0006	Point{…}	value	p.Point
+00045:0012	1	const 1	int
+00045:0015	2	const 2	int
+00045:0018	3	const 3	untyped int
+00046:0006	Point	type	p.Point
+00046:0006	Point{…}	value	p.Point
+00046:0012	"a"	const "a"	untyped string
+00046:0017	2	const 2	int
+00047:0006	Point	type	p.Point
+00047:0006	Point{…}	value	p.Point
+00047:0012	1.5	const 1.5	untyped float
+00047:0017	2	const 2	int
+00048:0006	Point	type	p.Point
+00048:0006	Point{…}	value	p.Point
+00048:0012	s	var	string
+00048:0015	2	const 2	int
+00049:0006	Point	type	p.Point
+00049:0006	Point{…}	value	p.Point
+00049:0015	1	const 1	int
+00049:0018	2	const 2	untyped int
+00050:0006	Point	type	p.Point
+00050:0006	Point{…}	value	p.Point
+00050:0012	1	const 1	int
+00050:0018	2	const 2	untyped int
+00051:0006	Point	type	p.Point
+00051:0006	Point{…}	value	p.Point
+00051:0015	1	const 1	untyped int
+00052:0006	Point	type	p.Point
+00052:0006	Point{…}	value	p.Point
+00052:0015	1	const 1	int
+00052:0021	2	const 2	int
+00053:0006	Point	type	p.Point
+00053:0006	Point{…}	value	p.Point
+00053:0015	"a"	const "a"	untyped string
+00054:0006	Point	type	p.Point
+00054:0006	Point{…}	value	p.Point
+00054:0015	1	const 1	untyped int
+00055:0006	Point	type	p.Point
+00055:0006	Point{…}	value	p.Point
+00055:0015	1	const 1	untyped int
+00056:0006	Line	type	p.Line
+00056:0006	Line{…}	value	p.Line
+00056:0017	1	const 1	untyped int
+00057:0006	Line	type	p.Line
+00057:0006	Line{…}	value	p.Line
+00057:0011	Point	type	p.Point
+00057:0011	Point{…}	value	p.Point
+00057:0017	1	const 1	int
+00057:0021	Point	type	p.Point
+00057:0021	Point{…}	value	p.Point
+00057:0030	""	const ""	string
+00058:0006	Line	type	p.Line
+00058:0006	Line{…}	value	p.Line
+00058:0018	1	const 1	untyped int
+00058:0021	2	const 2	untyped int
+00059:0006	int	type	int
+00059:0010	1	const 1	untyped int
+00060:0006	Celsius	type	p.Celsius
+00061:0007	Point	type	p.Point
+00061:0007	Point{…}	value	p.Point
+00062:0006	undefined	type	invalid type
+00062:0016	1	const 1	untyped int
+00063:0006	i	type	invalid type
+00063:0008	1	const 1	untyped int
+00064:0006	struct{a int}	type	struct{a int}
+00064:0006	struct{a int}{…}	value	struct{a int}
+00064:0016	int	type	int
+00064:0025	1	const 1	untyped int
+00065:0006	Point	type	p.Point
+00065:0006	Point{…}	value	p.Point
+00065:0023	1	const 1	int
+00066:0006	Point	type	p.Point
+00066:0006	Point{…}	value	p.Point
+00067:0006	Point	type	p.Point
+00067:0006	Point{…}	value	p.Point
+00068:0006	Point	type	p.Point
+00068:0006	Point{…}	value	p.Point
+00068:0015	i	var	int
+00069:0006	Line	type	p.Line
+00069:0006	Line{…}	value	p.Line
+00069:0017	s	var	string
+00069:0024	Point	type	p.Point
+00069:0024	Point{…}	value	p.Point
+00069:0033	1	const 1	int
+00072:0023	Point	type	p.Point
+00072:0035	WithSlice	type	p.WithSlice
+00072:0048	Line	type	p.Line
+00072:0057	*Point	type	*p.Point
+00072:0058	Point	type	p.Point
+00073:0006	w	var	p.WithSlice
+00073:0011	v	var	p.WithSlice
+00074:0006	w	var	p.WithSlice
+00074:0011	v	var	p.WithSlice
+00075:0006	p	var	p.Point
+00075:0011	l	var	p.Line
+00076:0006	p	var	p.Point
+00076:0011	pp	var	*p.Point
+00077:0006	p	var	p.Point
+00077:0010	q	var	p.Point
+00078:0006	p	var	p.Point
+00078:0011	nil	nil	untyped nil
+00079:0006	p	var	p.Point
+00079:0010	q	var	p.Point
+00080:0006	p	var	p.Point
+00080:0011	1	const 1	untyped int
+00081:0006	p	var	p.Point
+00081:0006	p == q	value	bool
+00081:0011	q	var	p.Point
+00082:0006	*pp	var	p.Point
+00082:0006	*pp == p	value	bool
+00082:0007	pp	var	*p.Point
+00082:0013	p	var	p.Point
+00083:0006	l	var	p.Line
+00083:0006	l == Line{…}	value	bool
+00083:0011	Line	type	p.Line
+00083:0011	Line{…}	value	p.Line
+00084:0009	w	var	p.WithSlice
+00086:0009	p	var	p.Point
+00087:0007	q	var	p.Point
+00088:0007	w	var	p.WithSlice
+00092:0007	map[WithSlice]int	type	map[p.WithSlice]int
+00092:0011	WithSlice	type	p.WithSlice
+00092:0021	int	type	int
+defs
+00002:0009	p	-
+00004:0006	Point	type Point	p.Point
+00004:0020	X	field X	int
+00004:0023	Y	field Y	int
+00006:0006	Line	type Line	p.Line
+00007:0002	From	field From	p.Point
+00007:0008	To	field To	p.Point
+00008:0002	Name	field Name	string
+00011:0006	WithSlice	type WithSlice	p.WithSlice
+00012:0002	items	field items	[]int
+00013:0002	n	field n	int
+00016:0006	Celsius	type Celsius	p.Celsius
+00018:0006	pt	function pt	func() p.Point
+00020:0006	fields	function fields	func(p p.Point, pp *p.Point, ppp **p.Point, l p.Line, i int, c p.Celsius)
+00020:0013	p	variable p	p.Point
+00020:0022	pp	variable pp	*p.Point
+00020:0033	ppp	variable ppp	**p.Point
+00020:0046	l	variable l	p.Line
+00020:0054	i	variable i	int
+00020:0061	c	variable c	p.Celsius
+00021:0002	_	-
+00022:0002	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00030:0002	_	-
+00031:0002	_	-
+00032:0002	_	-
+00038:0002	_	-
+00039:0002	_	-
+00040:0002	_	-
+00043:0006	literals	function literals	func(i int, s string)
+00043:0015	i	variable i	int
+00043:0022	s	variable s	string
+00044:0002	_	-
+00045:0002	_	-
+00046:0002	_	-
+00047:0002	_	-
+00048:0002	_	-
+00049:0002	_	-
+00050:0002	_	-
+00051:0002	_	-
+00052:0002	_	-
+00053:0002	_	-
+00054:0002	_	-
+00055:0002	_	-
+00056:0002	_	-
+00057:0002	_	-
+00058:0002	_	-
+00059:0002	_	-
+00060:0002	_	-
+00061:0002	_	-
+00062:0002	_	-
+00063:0002	_	-
+00064:0002	_	-
+00064:0014	a	field a	int
+00065:0002	_	-
+00066:0002	_	-
+00067:0002	_	-
+00068:0002	_	-
+00069:0002	_	-
+00072:0006	comparisons	function comparisons	func(p p.Point, q p.Point, w p.WithSlice, v p.WithSlice, l p.Line, pp *p.Point)
+00072:0018	p	variable p	p.Point
+00072:0021	q	variable q	p.Point
+00072:0030	w	variable w	p.WithSlice
+00072:0033	v	variable v	p.WithSlice
+00072:0046	l	variable l	p.Line
+00072:0054	pp	variable pp	*p.Point
+00073:0002	_	-
+00074:0002	_	-
+00075:0002	_	-
+00076:0002	_	-
+00077:0002	_	-
+00078:0002	_	-
+00079:0002	_	-
+00080:0002	_	-
+00081:0002	_	-
+00082:0002	_	-
+00083:0002	_	-
+00092:0005	m	variable m	map[p.WithSlice]int
+uses
+00004:0025	int	type int	-
+00007:0011	Point	type Point	00004:0006
+00008:0011	string	type string	-
+00012:0010	int	type int	-
+00013:0008	int	type int	-
+00016:0014	float64	type float64	-
+00018:0011	Point	type Point	00004:0006
+00018:0026	Point	type Point	00004:0006
+00020:0015	Point	type Point	00004:0006
+00020:0026	Point	type Point	00004:0006
+00020:0039	Point	type Point	00004:0006
+00020:0048	Line	type Line	00006:0006
+00020:0056	int	type int	-
+00020:0063	Celsius	type Celsius	00016:0006
+00021:0006	p	variable p	00020:0013
+00022:0006	pp	variable pp	00020:0022
+00023:0006	ppp	variable ppp	00020:0033
+00024:0006	l	variable l	00020:0046
+00024:0008	From	field From	00007:0002
+00025:0006	l	variable l	00020:0046
+00026:0006	i	variable i	00020:0054
+00027:0006	c	variable c	00020:0061
+00028:0006	p	variable p	00020:0013
+00029:0006	p	variable p	00020:0013
+00030:0006	nil	nil	-
+00032:0006	len	builtin len	-
+00033:0002	p	variable p	00020:0013
+00034:0002	p	variable p	00020:0013
+00034:0004	X	field X	00004:0020
+00035:0002	pt	function pt	00018:0006
+00035:0007	X	field X	00004:0020
+00036:0002	l	variable l	00020:0046
+00036:0004	From	field From	00007:0002
+00037:0002	l	variable l	00020:0046
+00037:0004	Name	field Name	00008:0002
+00037:0011	p	variable p	00020:0013
+00038:0006	p	variable p	00020:0013
+00038:0008	X	field X	00004:0020
+00038:0012	l	variable l	00020:0046
+00038:0014	Name	field Name	00008:0002
+00039:0008	ppp	variable ppp	00020:0033
+00039:0013	X	field X	00004:0020
+00040:0006	pp	variable pp	00020:0022
+00040:0009	X	field X	00004:0020
+00040:0013	p	variable p	00020:0013
+00040:0015	Y	field Y	00004:0023
+00040:0019	l	variable l	00020:0046
+00040:0021	To	field To	00007:0008
+00040:0024	Y	field Y	00004:0023
+00043:0017	int	type int	-
+00043:0024	string	type string	-
+00044:0006	Point	type Point	00004:0006
+00045:0006	Point	type Point	00004:0006
+00046:0006	Point	type Point	00004:0006
+00047:0006	Point	type Point	00004:0006
+00048:0006	Point	type Point	00004:0006
+00048:0012	s	variable s	00043:0022
+00049:0006	Point	type Point	00004:0006
+00049:0012	X	field X	00004:0020
+00050:0006	Point	type Point	00004:0006
+00051:0006	Point	type Point	00004:0006
+00052:0006	Point	type Point	00004:0006
+00052:0012	X	field X	00004:0020
+00052:0018	X	field X	00004:0020
+00053:0006	Point	type Point	00004:0006
+00053:0012	X	field X	00004:0020
+00054:0006	Point	type Point	00004:0006
+00055:0006	Point	type Point	00004:0006
+00056:0006	Line	type Line	00006:0006
+00056:0011	From	field From	00007:0002
+00057:0006	Line	type Line	00006:0006
+00057:0011	Point	type Point	00004:0006
+00057:0021	Point	type Point	00004:0006
+00058:0006	Line	type Line	00006:0006
+00058:0011	From	field From	00007:0002
+00059:0006	int	type int	-
+00060:0006	Celsius	type Celsius	00016:0006
+00061:0007	Point	type Point	00004:0006
+00063:0006	i	variable i	00043:0015
+00064:0016	int	type int	-
+00065:0006	Point	type Point	00004:0006
+00066:0006	Point	type Point	00004:0006
+00066:0012	X	field X	00004:0020
+00067:0006	Point	type Point	00004:0006
+00068:0006	Point	type Point	00004:0006
+00068:0012	Y	field Y	00004:0023
+00068:0015	i	variable i	00043:0015
+00069:0006	Line	type Line	00006:0006
+00069:0011	Name	field Name	00008:0002
+00069:0017	s	variable s	00043:0022
+00069:0020	To	field To	00007:0008
+00069:0024	Point	type Point	00004:0006
+00069:0030	Y	field Y	00004:0023
+00072:0023	Point	type Point	00004:0006
+00072:0035	WithSlice	type WithSlice	00011:0006
+00072:0048	Line	type Line	00006:0006
+00072:0058	Point	type Point	00004:0006
+00073:0006	w	variable w	00072:0030
+00073:0011	v	variable v	00072:0033
+00074:0006	w	variable w	00072:0030
+00074:0011	v	variable v	00072:0033
+00075:0006	p	variable p	00072:0018
+00075:0011	l	variable l	00072:0046
+00076:0006	p	variable p	00072:0018
+00076:0011	pp	variable pp	00072:0054
+00077:0006	p	variable p	00072:0018
+00077:0010	q	variable q	00072:0021
+00078:0006	p	variable p	00072:0018
+00078:0011	nil	nil	-
+00079:0006	p	variable p	00072:0018
+00079:0010	q	variable q	00072:0021
+00080:0006	p	variable p	00072:0018
+00081:0006	p	variable p	00072:0018
+00081:0011	q	variable q	00072:0021
+00082:0007	pp	variable pp	00072:0054
+00082:0013	p	variable p	00072:0018
+00083:0006	l	variable l	00072:0046
+00083:0011	Line	type Line	00006:0006
+00084:0009	w	variable w	00072:0030
+00086:0009	p	variable p	00072:0018
+00087:0007	q	variable q	00072:0021
+00088:0007	w	variable w	00072:0030
+00092:0011	WithSlice	type WithSlice	00011:0006
+00092:0021	int	type int	-
+selections
+00024:0006	l.From	field	From	p.Line	0	[0]	false	-
+00034:0002	p.X	field	X	p.Point	0	[0]	false	-
+00035:0002	pt().X	field	X	p.Point	0	[0]	false	-
+00036:0002	l.From	field	From	p.Line	0	[0]	false	-
+00037:0002	l.Name	field	Name	p.Line	2	[2]	false	-
+00038:0006	p.X	field	X	p.Point	0	[0]	false	-
+00038:0012	l.Name	field	Name	p.Line	2	[2]	false	-
+00039:0006	(*ppp).X	field	X	*p.Point	0	[0]	true	-
+00040:0006	pp.X	field	X	*p.Point	0	[0]	true	-
+00040:0013	p.Y	field	Y	p.Point	1	[1]	false	-
+00040:0019	l.To	field	To	p.Line	1	[1]	false	-
+00040:0019	l.To.Y	field	Y	p.Point	1	[1]	false	-
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.4-structs.vare:21:8: p.Z undefined (type Point has no field or method Z)
+../../../testdata/errors/2.4-structs.vare:22:9: pp.Z undefined (type *Point has no field or method Z)
+../../../testdata/errors/2.4-structs.vare:23:10: ppp.X undefined (type **Point has no field or method X: a pointer to a pointer is not followed)
+../../../testdata/errors/2.4-structs.vare:24:13: l.From.Z undefined (type Point has no field or method Z)
+../../../testdata/errors/2.4-structs.vare:25:8: l.Missing undefined (type Line has no field or method Missing)
+../../../testdata/errors/2.4-structs.vare:26:8: i.X undefined (type int has no field or method X)
+../../../testdata/errors/2.4-structs.vare:27:8: c.X undefined (type Celsius has no field or method X)
+../../../testdata/errors/2.4-structs.vare:28:8: p.x undefined (type Point has no field or method x)
+../../../testdata/errors/2.4-structs.vare:29:8: cannot refer to blank field or method
+../../../testdata/errors/2.4-structs.vare:30:10: invalid operation: nil has no field or method X
+../../../testdata/errors/2.4-structs.vare:31:6: undefined: undefined
+../../../testdata/errors/2.4-structs.vare:32:6: len (built-in) must be called
+../../../testdata/errors/2.4-structs.vare:33:4: p.Z undefined (type Point has no field or method Z)
+../../../testdata/errors/2.4-structs.vare:34:8: cannot use "s" (untyped string constant) as int value in assignment
+../../../testdata/errors/2.4-structs.vare:35:2: cannot assign to pt().X (neither addressable nor a map index expression)
+../../../testdata/errors/2.4-structs.vare:36:11: cannot use 1 (untyped int constant) as Point value in assignment
+../../../testdata/errors/2.4-structs.vare:37:11: cannot use p (variable of type Point) as string value in assignment
+../../../testdata/errors/2.4-structs.vare:38:6: invalid operation: p.X + l.Name (mismatched types int and string)
+../../../testdata/errors/2.4-structs.vare:44:13: too few values in struct literal of type Point
+../../../testdata/errors/2.4-structs.vare:45:18: too many values in struct literal of type Point
+../../../testdata/errors/2.4-structs.vare:46:12: cannot use "a" (untyped string constant) as int value in struct literal
+../../../testdata/errors/2.4-structs.vare:47:12: cannot use 1.5 (untyped float constant) as int value in struct literal (truncated)
+../../../testdata/errors/2.4-structs.vare:48:12: cannot use s (variable of type string) as int value in struct literal
+../../../testdata/errors/2.4-structs.vare:49:18: mixture of field:value and value elements in struct literal
+../../../testdata/errors/2.4-structs.vare:50:15: mixture of field:value and value elements in struct literal
+../../../testdata/errors/2.4-structs.vare:51:12: unknown field Z in struct literal of type Point
+../../../testdata/errors/2.4-structs.vare:52:18: duplicate field name X in struct literal
+../../../testdata/errors/2.4-structs.vare:53:15: cannot use "a" (untyped string constant) as int value in struct literal
+../../../testdata/errors/2.4-structs.vare:54:12: invalid field name 0 in struct literal
+../../../testdata/errors/2.4-structs.vare:55:12: unknown field i in struct literal of type Point
+../../../testdata/errors/2.4-structs.vare:56:17: cannot use 1 (untyped int constant) as Point value in struct literal
+../../../testdata/errors/2.4-structs.vare:57:18: too few values in struct literal of type Point
+../../../testdata/errors/2.4-structs.vare:58:17: missing type in composite literal
+../../../testdata/errors/2.4-structs.vare:59:6: invalid composite literal type int
+../../../testdata/errors/2.4-structs.vare:60:6: invalid composite literal type Celsius
+../../../testdata/errors/2.4-structs.vare:61:7: invalid operation: cannot indirect Point{…} (value of type Point)
+../../../testdata/errors/2.4-structs.vare:62:6: undefined: undefined
+../../../testdata/errors/2.4-structs.vare:63:6: i is not a type
+../../../testdata/errors/2.4-structs.vare:64:22: unknown field b in struct literal of type struct{a int}
+../../../testdata/errors/2.4-structs.vare:65:12: undefined: undefined
+../../../testdata/errors/2.4-structs.vare:66:15: undefined: undefined
+../../../testdata/errors/2.4-structs.vare:73:6: invalid operation: w == v (struct containing []int cannot be compared)
+../../../testdata/errors/2.4-structs.vare:74:6: invalid operation: w != v (struct containing []int cannot be compared)
+../../../testdata/errors/2.4-structs.vare:75:11: invalid operation: p == l (mismatched types Point and Line)
+../../../testdata/errors/2.4-structs.vare:76:11: invalid operation: p == pp (mismatched types Point and *Point)
+../../../testdata/errors/2.4-structs.vare:77:6: invalid operation: p < q (operator < not defined on struct)
+../../../testdata/errors/2.4-structs.vare:78:11: invalid operation: p == nil (mismatched types Point and untyped nil)
+../../../testdata/errors/2.4-structs.vare:79:6: invalid operation: operator + not defined on p (variable of type Point)
+../../../testdata/errors/2.4-structs.vare:80:6: invalid operation: p == 1 (mismatched types Point and untyped int)
+../../../testdata/errors/2.4-structs.vare:84:9: cannot switch on w (variable of type WithSlice)
+too many errors
+exit 1

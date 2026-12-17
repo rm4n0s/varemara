@@ -17,6 +17,438 @@ s	variable s	string
 sl	variable sl	[]int
 t	variable t	string
 recorded: 69 defs, 131 uses, 224 types, 3 scopes, 40 initializers
+types
+00006:0014	float64	type	float64
+00009:0007	int	type	int
+00010:0007	int8	type	int8
+00011:0007	float64	type	float64
+00012:0007	float32	type	float32
+00013:0007	Celsius	type	p.Celsius
+00014:0007	string	type	string
+00015:0007	string	type	string
+00016:0007	bool	type	bool
+00017:0007	complex64	type	complex64
+00018:0007	complex128	type	complex128
+00019:0007	map[string]int	type	map[string]int
+00019:0011	string	type	string
+00019:0018	int	type	int
+00020:0007	[]int	type	[]int
+00020:0009	int	type	int
+00021:0007	[dynamic]int	type	[dynamic]int
+00021:0016	int	type	int
+00022:0007	[4]int	type	[4]int
+00022:0008	4	const 4	untyped int
+00022:0010	int	type	int
+00023:0007	func() (int, int)	type	func() (int, int)
+00023:0015	int	type	int
+00023:0020	int	type	int
+00024:0007	func()	type	func()
+00029:0006	min	builtin	invalid type
+00029:0006	min(1, 2, 3)	const 1	int
+00029:0010	1	const 1	untyped int
+00029:0013	2	const 2	untyped int
+00029:0016	3	const 3	untyped int
+00030:0006	max	builtin	invalid type
+00030:0006	max(1.5, 2)	const 2	float64
+00030:0010	1.5	const 1.5	untyped float
+00030:0015	2	const 2	untyped float
+00031:0006	min	builtin	invalid type
+00031:0006	min(i, 3)	value	int
+00031:0010	i	var	int
+00031:0013	3	const 3	int
+00032:0006	max	builtin	invalid type
+00032:0010	i	var	int
+00032:0013	i8	var	int8
+00033:0006	min	builtin	invalid type
+00033:0010	i	var	int
+00033:0013	f	var	float64
+00034:0006	min	builtin	invalid type
+00034:0006	min(s, t)	value	string
+00034:0010	s	var	string
+00034:0013	t	var	string
+00035:0006	max	builtin	invalid type
+00035:0006	max(s, "a")	value	string
+00035:0010	s	var	string
+00035:0013	"a"	const "a"	string
+00036:0006	min	builtin	invalid type
+00036:0006	min(c, 2)	value	p.Celsius
+00036:0010	c	var	p.Celsius
+00036:0013	2	const 2	p.Celsius
+00037:0006	min	builtin	invalid type
+00037:0010	c	var	p.Celsius
+00037:0013	f	var	float64
+00038:0006	min	builtin	invalid type
+00038:0010	b	var	bool
+00038:0013	b	var	bool
+00039:0006	min	builtin	invalid type
+00039:0010	c64	var	complex64
+00039:0015	c64	var	complex64
+00040:0006	min	builtin	invalid type
+00041:0006	min	builtin	invalid type
+00041:0010	i	var	int
+00042:0006	max	builtin	invalid type
+00042:0010	nil	nil	untyped nil
+00043:0006	min	builtin	invalid type
+00043:0006	min(pair())	value	int
+00043:0010	pair	var	func() (int, int)
+00043:0010	pair()	value	(int, int)
+00044:0006	max	builtin	invalid type
+00044:0010	none	var	func()
+00044:0010	none()	void	()
+00045:0006	min	builtin	invalid type
+00045:0010	1	const 1	untyped int
+00045:0013	"a"	const "a"	untyped string
+00046:0004	[min(2, 3)]int	type	[2]int
+00046:0005	min	builtin	invalid type
+00046:0005	min(2, 3)	const 2	untyped int
+00046:0009	2	const 2	untyped int
+00046:0012	3	const 3	untyped int
+00046:0015	int	type	int
+00047:0004	[max(2, 3)]int	type	[3]int
+00047:0005	max	builtin	invalid type
+00047:0005	max(2, 3)	const 3	untyped int
+00047:0009	2	const 2	untyped int
+00047:0012	3	const 3	untyped int
+00047:0015	int	type	int
+00048:0004	[min(1, 2.0)]int	type	[1]int
+00048:0005	min	builtin	invalid type
+00048:0005	min(1, 2.0)	const 1	untyped float
+00048:0009	1	const 1	untyped float
+00048:0012	2.0	const 2	untyped float
+00048:0017	int	type	int
+00049:0004	[max(i, 1)]int	type	[?]int
+00049:0005	max	builtin	invalid type
+00049:0005	max(i, 1)	value	int
+00049:0009	i	var	int
+00049:0012	1	const 1	int
+00049:0015	int	type	int
+00054:0006	complex	builtin	invalid type
+00054:0006	complex(1, 2)	const (1 + 2i)	complex128
+00054:0014	1	const 1	untyped int
+00054:0017	2	const 2	untyped int
+00055:0006	complex	builtin	invalid type
+00055:0006	complex(f32, f32)	value	complex64
+00055:0014	f32	var	float32
+00055:0019	f32	var	float32
+00056:0006	complex	builtin	invalid type
+00056:0006	complex(f, f)	value	complex128
+00056:0014	f	var	float64
+00056:0017	f	var	float64
+00057:0006	complex	builtin	invalid type
+00057:0014	f	var	float64
+00057:0017	f32	var	float32
+00058:0006	complex	builtin	invalid type
+00058:0014	i	var	int
+00058:0017	i	var	int
+00059:0006	complex	builtin	invalid type
+00059:0006	complex(1, f)	value	complex128
+00059:0014	1	const 1	float64
+00059:0017	f	var	float64
+00060:0006	complex	builtin	invalid type
+00060:0014	1	const 1	untyped int
+00061:0006	complex	builtin	invalid type
+00061:0014	1	const 1	untyped int
+00061:0017	2	const 2	untyped int
+00061:0020	3	const 3	untyped int
+00062:0006	real	builtin	invalid type
+00062:0006	real(c64)	value	float32
+00062:0011	c64	var	complex64
+00063:0006	imag	builtin	invalid type
+00063:0006	imag(c128)	value	float64
+00063:0011	c128	var	complex128
+00064:0006	real	builtin	invalid type
+00064:0006	real(1 + 2i)	const 1	float64
+00064:0011	1	const 1	untyped complex
+00064:0011	1 + 2i	const (1 + 2i)	untyped complex
+00064:0015	2i	const (0 + 2i)	untyped complex
+00065:0006	real	builtin	invalid type
+00065:0011	f	var	float64
+00066:0006	imag	builtin	invalid type
+00066:0011	s	var	string
+00067:0006	real	builtin	invalid type
+00068:0006	real	builtin	invalid type
+00068:0006	real(complex(1, 2))	const 1	float64
+00068:0011	complex	builtin	invalid type
+00068:0011	complex(1, 2)	const (1 + 2i)	untyped complex
+00068:0019	1	const 1	untyped int
+00068:0022	2	const 2	untyped int
+00069:0004	[int(real(3 + 4i))]int	type	[3]int
+00069:0005	int	type	int
+00069:0005	int(real(3 + 4i))	const 3	int
+00069:0009	real	builtin	invalid type
+00069:0009	real(3 + 4i)	const 3	int
+00069:0014	3	const 3	untyped complex
+00069:0014	3 + 4i	const (3 + 4i)	untyped complex
+00069:0018	4i	const (0 + 4i)	untyped complex
+00069:0023	int	type	int
+00070:0004	[int(imag(3 + 4i))]int	type	[4]int
+00070:0005	int	type	int
+00070:0005	int(imag(3 + 4i))	const 4	int
+00070:0009	imag	builtin	invalid type
+00070:0009	imag(3 + 4i)	const 4	int
+00070:0014	3	const 3	untyped complex
+00070:0014	3 + 4i	const (3 + 4i)	untyped complex
+00070:0018	4i	const (0 + 4i)	untyped complex
+00070:0023	int	type	int
+00075:0004	[len("abc")]int	type	[3]int
+00075:0005	len	builtin	invalid type
+00075:0005	len("abc")	const 3	int
+00075:0009	"abc"	const "abc"	untyped string
+00075:0016	int	type	int
+00076:0004	[len(arr)]int	type	[4]int
+00076:0005	len	builtin	invalid type
+00076:0005	len(arr)	const 4	int
+00076:0009	arr	var	[4]int
+00076:0014	int	type	int
+00077:0004	[cap(arr)]int	type	[4]int
+00077:0005	cap	builtin	invalid type
+00077:0005	cap(arr)	const 4	int
+00077:0009	arr	var	[4]int
+00077:0014	int	type	int
+00078:0004	[len(m)]int	type	[?]int
+00078:0005	len	builtin	invalid type
+00078:0005	len(m)	value	int
+00078:0009	m	var	map[string]int
+00078:0012	int	type	int
+00079:0004	[len(sl)]int	type	[?]int
+00079:0005	len	builtin	invalid type
+00079:0005	len(sl)	value	int
+00079:0009	sl	var	[]int
+00079:0013	int	type	int
+00080:0006	len	builtin	invalid type
+00080:0006	len(m)	value	int
+00080:0010	m	var	map[string]int
+00081:0006	cap	builtin	invalid type
+00081:0010	m	var	map[string]int
+00082:0006	len	builtin	invalid type
+00082:0006	len(d)	value	int
+00082:0006	len(d) + cap(d)	value	int
+00082:0010	d	var	[dynamic]int
+00082:0015	cap	builtin	invalid type
+00082:0015	cap(d)	value	int
+00082:0019	d	var	[dynamic]int
+00083:0006	len	builtin	invalid type
+00083:0006	len(s)	value	int
+00083:0006	len(s) + len(t)	value	int
+00083:0010	s	var	string
+00083:0015	len	builtin	invalid type
+00083:0015	len(t)	value	int
+00083:0019	t	var	string
+00084:0006	cap	builtin	invalid type
+00084:0010	s	var	string
+00089:0006	clear	builtin	invalid type
+00089:0006	clear(m)	void	()
+00089:0012	m	var	map[string]int
+00090:0006	clear	builtin	invalid type
+00090:0012	i	var	int
+00091:0006	clear	builtin	invalid type
+defs
+00004:0009	p	-
+00006:0006	Celsius	type Celsius	p.Celsius
+00009:0002	i	variable i	int
+00010:0002	i8	variable i8	int8
+00011:0002	f	variable f	float64
+00012:0002	f32	variable f32	float32
+00013:0002	c	variable c	p.Celsius
+00014:0002	s	variable s	string
+00015:0002	t	variable t	string
+00016:0002	b	variable b	bool
+00017:0002	c64	variable c64	complex64
+00018:0002	c128	variable c128	complex128
+00019:0002	m	variable m	map[string]int
+00020:0002	sl	variable sl	[]int
+00021:0002	d	variable d	[dynamic]int
+00022:0002	arr	variable arr	[4]int
+00023:0002	pair	variable pair	func() (int, int)
+00024:0002	none	variable none	func()
+00029:0002	_	variable _	int
+00030:0002	_	variable _	float64
+00031:0002	_	variable _	int
+00032:0002	_	variable _	invalid type
+00033:0002	_	variable _	invalid type
+00034:0002	_	variable _	string
+00035:0002	_	variable _	string
+00036:0002	_	variable _	p.Celsius
+00037:0002	_	variable _	invalid type
+00038:0002	_	variable _	invalid type
+00039:0002	_	variable _	invalid type
+00040:0002	_	variable _	invalid type
+00041:0002	_	variable _	invalid type
+00042:0002	_	variable _	invalid type
+00043:0002	_	variable _	int
+00044:0002	_	variable _	invalid type
+00045:0002	_	variable _	invalid type
+00046:0002	_	variable _	[2]int
+00047:0002	_	variable _	[3]int
+00048:0002	_	variable _	[1]int
+00049:0002	_	variable _	[?]int
+00054:0002	_	variable _	complex128
+00055:0002	_	variable _	complex64
+00056:0002	_	variable _	complex128
+00057:0002	_	variable _	invalid type
+00058:0002	_	variable _	invalid type
+00059:0002	_	variable _	complex128
+00060:0002	_	variable _	invalid type
+00061:0002	_	variable _	invalid type
+00062:0002	_	variable _	float32
+00063:0002	_	variable _	float64
+00064:0002	_	variable _	float64
+00065:0002	_	variable _	invalid type
+00066:0002	_	variable _	invalid type
+00067:0002	_	variable _	invalid type
+00068:0002	_	variable _	float64
+00069:0002	_	variable _	[3]int
+00070:0002	_	variable _	[4]int
+00075:0002	_	variable _	[3]int
+00076:0002	_	variable _	[4]int
+00077:0002	_	variable _	[4]int
+00078:0002	_	variable _	[?]int
+00079:0002	_	variable _	[?]int
+00080:0002	_	variable _	int
+00081:0002	_	variable _	invalid type
+00082:0002	_	variable _	int
+00083:0002	_	variable _	int
+00084:0002	_	variable _	invalid type
+00089:0002	_	variable _	invalid type
+00090:0002	_	variable _	invalid type
+00091:0002	_	variable _	invalid type
+uses
+00006:0014	float64	type float64	-
+00009:0007	int	type int	-
+00010:0007	int8	type int8	-
+00011:0007	float64	type float64	-
+00012:0007	float32	type float32	-
+00013:0007	Celsius	type Celsius	00006:0006
+00014:0007	string	type string	-
+00015:0007	string	type string	-
+00016:0007	bool	type bool	-
+00017:0007	complex64	type complex64	-
+00018:0007	complex128	type complex128	-
+00019:0011	string	type string	-
+00019:0018	int	type int	-
+00020:0009	int	type int	-
+00021:0016	int	type int	-
+00022:0010	int	type int	-
+00023:0015	int	type int	-
+00023:0020	int	type int	-
+00029:0006	min	builtin min	-
+00030:0006	max	builtin max	-
+00031:0006	min	builtin min	-
+00031:0010	i	variable i	00009:0002
+00032:0006	max	builtin max	-
+00032:0010	i	variable i	00009:0002
+00032:0013	i8	variable i8	00010:0002
+00033:0006	min	builtin min	-
+00033:0010	i	variable i	00009:0002
+00033:0013	f	variable f	00011:0002
+00034:0006	min	builtin min	-
+00034:0010	s	variable s	00014:0002
+00034:0013	t	variable t	00015:0002
+00035:0006	max	builtin max	-
+00035:0010	s	variable s	00014:0002
+00036:0006	min	builtin min	-
+00036:0010	c	variable c	00013:0002
+00037:0006	min	builtin min	-
+00037:0010	c	variable c	00013:0002
+00037:0013	f	variable f	00011:0002
+00038:0006	min	builtin min	-
+00038:0010	b	variable b	00016:0002
+00038:0013	b	variable b	00016:0002
+00039:0006	min	builtin min	-
+00039:0010	c64	variable c64	00017:0002
+00039:0015	c64	variable c64	00017:0002
+00040:0006	min	builtin min	-
+00041:0006	min	builtin min	-
+00041:0010	i	variable i	00009:0002
+00042:0006	max	builtin max	-
+00042:0010	nil	nil	-
+00043:0006	min	builtin min	-
+00043:0010	pair	variable pair	00023:0002
+00044:0006	max	builtin max	-
+00044:0010	none	variable none	00024:0002
+00045:0006	min	builtin min	-
+00046:0005	min	builtin min	-
+00046:0015	int	type int	-
+00047:0005	max	builtin max	-
+00047:0015	int	type int	-
+00048:0005	min	builtin min	-
+00048:0017	int	type int	-
+00049:0005	max	builtin max	-
+00049:0009	i	variable i	00009:0002
+00049:0015	int	type int	-
+00054:0006	complex	builtin complex	-
+00055:0006	complex	builtin complex	-
+00055:0014	f32	variable f32	00012:0002
+00055:0019	f32	variable f32	00012:0002
+00056:0006	complex	builtin complex	-
+00056:0014	f	variable f	00011:0002
+00056:0017	f	variable f	00011:0002
+00057:0006	complex	builtin complex	-
+00057:0014	f	variable f	00011:0002
+00057:0017	f32	variable f32	00012:0002
+00058:0006	complex	builtin complex	-
+00058:0014	i	variable i	00009:0002
+00058:0017	i	variable i	00009:0002
+00059:0006	complex	builtin complex	-
+00059:0017	f	variable f	00011:0002
+00060:0006	complex	builtin complex	-
+00061:0006	complex	builtin complex	-
+00062:0006	real	builtin real	-
+00062:0011	c64	variable c64	00017:0002
+00063:0006	imag	builtin imag	-
+00063:0011	c128	variable c128	00018:0002
+00064:0006	real	builtin real	-
+00065:0006	real	builtin real	-
+00065:0011	f	variable f	00011:0002
+00066:0006	imag	builtin imag	-
+00066:0011	s	variable s	00014:0002
+00067:0006	real	builtin real	-
+00068:0006	real	builtin real	-
+00068:0011	complex	builtin complex	-
+00069:0005	int	type int	-
+00069:0009	real	builtin real	-
+00069:0023	int	type int	-
+00070:0005	int	type int	-
+00070:0009	imag	builtin imag	-
+00070:0023	int	type int	-
+00075:0005	len	builtin len	-
+00075:0016	int	type int	-
+00076:0005	len	builtin len	-
+00076:0009	arr	variable arr	00022:0002
+00076:0014	int	type int	-
+00077:0005	cap	builtin cap	-
+00077:0009	arr	variable arr	00022:0002
+00077:0014	int	type int	-
+00078:0005	len	builtin len	-
+00078:0009	m	variable m	00019:0002
+00078:0012	int	type int	-
+00079:0005	len	builtin len	-
+00079:0009	sl	variable sl	00020:0002
+00079:0013	int	type int	-
+00080:0006	len	builtin len	-
+00080:0010	m	variable m	00019:0002
+00081:0006	cap	builtin cap	-
+00081:0010	m	variable m	00019:0002
+00082:0006	len	builtin len	-
+00082:0010	d	variable d	00021:0002
+00082:0015	cap	builtin cap	-
+00082:0019	d	variable d	00021:0002
+00083:0006	len	builtin len	-
+00083:0010	s	variable s	00014:0002
+00083:0015	len	builtin len	-
+00083:0019	t	variable t	00015:0002
+00084:0006	cap	builtin cap	-
+00084:0010	s	variable s	00014:0002
+00089:0006	clear	builtin clear	-
+00089:0012	m	variable m	00019:0002
+00090:0006	clear	builtin clear	-
+00090:0012	i	variable i	00009:0002
+00091:0006	clear	builtin clear	-
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/builtins-misc.vare:32:13: invalid argument: mismatched types int (previous argument) and int8 (type of i8)
 testdata/decls/builtins-misc.vare:33:13: invalid argument: mismatched types int (previous argument) and float64 (type of f)

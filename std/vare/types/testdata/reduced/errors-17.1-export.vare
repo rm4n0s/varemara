@@ -1,0 +1,21 @@
+// What the checker of this step can check of testdata/errors/17.1-export.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What //vare:export and unsafe.FuncAddr do not take (SPEC §13.2, §14.4).
+package main
+
+type counter struct{ n int }
+
+func ordinary() {}
+
+func use() {
+	tick(1)                       // ERROR "tick has //vare:export: it is there for C and for assembly, and cannot be called or used as a value here"
+	f := tick                     // ERROR "tick has //vare:export"
+	_ = unsafe.FuncAddr(tick)     // the address is what C gets
+	_ = unsafe.FuncAddr(handler)  // of any of them
+	_ = unsafe.FuncAddr(ordinary) // ERROR "it takes the name of a function with //vare:export or //vare:extern"
+	_ = unsafe.FuncAddr(1)        // ERROR "it takes the name of a function with //vare:export or //vare:extern"
+	_ = unsafe.FuncAddr()         // ERROR "not enough arguments"
+	_ = f
+}
+
+func main() { use() }

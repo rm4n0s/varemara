@@ -14,6 +14,96 @@ k	function k	func(a int, rest ...int)
 tp	function tp	func(a int) cant a
 tr	function tr	func() (r int) cant r
 recorded: 41 defs, 20 uses, 21 types, 15 scopes, 0 initializers
+types
+00004:0010	int	type	int
+00004:0017	string	type	string
+00005:0010	int	type	int
+00005:0018	int	type	int
+00006:0016	int	type	int
+00007:0013	int	type	int
+00007:0020	int	type	int
+00008:0010	int	type	int
+00008:0020	string	type	string
+00009:0013	int	type	int
+00012:0013	int	type	int
+00012:0020	string	type	string
+00013:0010	int	type	int
+00013:0017	string	type	string
+00013:0028	int	type	int
+00014:0010	int	type	int
+00014:0027	int	type	int
+00016:0008	func(x int = 1)	type	func(x int)
+00016:0015	int	type	int
+00018:0011	int	type	int
+00019:0014	int	type	int
+defs
+00002:0009	p	-
+00004:0006	a	function a	func(x int, x string)
+00004:0008	x	variable x	int
+00004:0015	x	variable x	string
+00005:0006	b	function b	func(x int) (x int)
+00005:0008	x	variable x	int
+00005:0016	x	variable x	int
+00006:0006	c	function c	func() (r int, r int)
+00006:0011	r	variable r	int
+00006:0014	r	variable r	int
+00007:0006	d	function d	func(x int, y int)
+00007:0008	x	variable x	int
+00007:0018	y	variable y	int
+00008:0006	e	function e	func(x int, y ...string)
+00008:0008	x	variable x	int
+00008:0015	y	variable y	[]string
+00009:0006	f	function f	func(a int, b int) cant Bad
+00009:0008	a	variable a	int
+00009:0011	b	variable b	int
+00009:0023	Bad	tag Bad	tag
+00010:0006	g	function g	func() cant
+00011:0006	h	function h	func() cant A grows A
+00011:0015	A	tag A	tag
+00012:0006	i	function i	func() (a int, b string)
+00012:0011	a	variable a	int
+00012:0018	b	variable b	string
+00013:0006	j	function j	func(_ int, _ string) (_ int)
+00013:0008	_	variable _	int
+00013:0015	_	variable _	string
+00013:0026	_	variable _	int
+00014:0006	k	function k	func(a int, rest ...int)
+00014:0008	a	variable a	int
+00014:0019	rest	variable rest	[]int
+00016:0005	fv	variable fv	func(x int)
+00016:0013	x	variable x	int
+00018:0006	tp	function tp	func(a int) cant a
+00018:0009	a	variable a	int
+00018:0021	a	tag a	tag
+00019:0006	tr	function tr	func() (r int) cant r
+00019:0012	r	variable r	int
+00019:0024	r	tag r	tag
+uses
+00004:0010	int	type int	-
+00004:0017	string	type string	-
+00005:0010	int	type int	-
+00005:0018	int	type int	-
+00006:0016	int	type int	-
+00007:0013	int	type int	-
+00007:0020	int	type int	-
+00008:0010	int	type int	-
+00008:0020	string	type string	-
+00009:0013	int	type int	-
+00012:0013	int	type int	-
+00012:0020	string	type string	-
+00013:0010	int	type int	-
+00013:0017	string	type string	-
+00013:0028	int	type int	-
+00014:0010	int	type int	-
+00014:0027	int	type int	-
+00016:0015	int	type int	-
+00018:0011	int	type int	-
+00019:0014	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/signatures.vare:4:15: x redeclared in the parameters of this function
 testdata/decls/signatures.vare:5:16: x redeclared in the results of this function

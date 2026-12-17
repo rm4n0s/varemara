@@ -1,0 +1,29 @@
+package p 1 names
+f	function f	func(n int) cant A, B
+recorded: 5 defs, 4 uses, 6 types, 4 scopes, 0 initializers
+types
+00004:0010	int	type	int
+00005:0005	n	var	int
+00005:0005	n > 0	value	bool
+00005:0009	0	const 0	int
+00006:0010	"a"	const "a"	string
+00008:0009	"b"	const "b"	string
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(n int) cant A, B
+00004:0008	n	variable n	int
+00004:0020	A	tag A	tag
+00004:0023	B	tag B	tag
+uses
+00004:0010	int	type int	-
+00005:0005	n	variable n	00004:0008
+00006:0008	A	tag A	00004:0020
+00008:0007	B	tag B	00004:0023
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-24.vare:4:26: A is listed twice after cant
+exit 1

@@ -1,0 +1,14 @@
+// What the checker of this step can check of testdata/errors/40.4-explicit-type-argument.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// A type argument that the call writes still has to fit the arguments: the
+// call is checked against the instance (step 40.4, QUESTIONS 342).
+package main
+
+type W struct{ val string }
+
+func main() {
+	vv := W{"x"}
+	println(same[int](vv, vv))            // ERROR "type W of vv does not match int, which T of same is already"
+	println(first[int]([]string{"a"}, 1)) // ERROR "cannot use []string{…} (value of type []string) as []int value in argument"
+	println(first[any]([]string{"a"}, 1)) // ERROR "cannot use []string{…} (value of type []string) as []any value in argument"
+}

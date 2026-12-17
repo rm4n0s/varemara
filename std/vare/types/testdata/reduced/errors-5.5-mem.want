@@ -1,0 +1,168 @@
+package main 4 names
+arguments	function arguments	func()
+buf	variable buf	[64]byte
+constants	function constants	func()
+main	function main	func()
+recorded: 26 defs, 40 uses, 53 types, 4 scopes, 0 initializers
+types
+00008:0009	[64]byte	type	[64]byte
+00008:0010	64	const 64	untyped int
+00008:0013	byte	type	byte
+00013:0020	1	const 1	untyped int
+00013:0030	2	const 2	untyped int
+00013:0033	3	const 3	untyped int
+00014:0019	buf	var	[64]byte
+00014:0019	buf[:]	value	[]byte
+00015:0019	buf	var	[64]byte
+00015:0024	16	const 16	untyped int
+00017:0020	buf	var	[64]byte
+00017:0020	buf[:]	value	[]byte
+00017:0028	16	const 16	untyped int
+00019:0022	3	const 3	untyped int
+00019:0025	4	const 4	untyped int
+00021:0017	4096	const 4096	untyped int
+00024:0008	mem.Pool	type	invalid type
+00024:0032	buf	var	[64]byte
+00024:0032	buf[:]	value	[]byte
+00025:0008	int	type	int
+00026:0002	println	builtin	invalid type
+00026:0002	println(a, b, c, d.Blocks(), e.Blocks(), f.Used(), g.Used(), h.Refused(), k.Refused(), m.Used(), n, o, p, q.Blocks(), r)	void	()
+00026:0120	r	var	int
+00030:0011	1000	const 1000	untyped int
+00031:0012	[mem.KB]byte	type	[?]byte
+00031:0020	byte	type	byte
+00032:0011	[mem.KB - 1 * mem.KB]byte	type	[?]byte
+00032:0021	1	const 1	untyped int
+00032:0030	byte	type	byte
+00033:0012	[mem.KB - mem.MB]byte	type	[?]byte
+00033:0029	byte	type	byte
+00034:0011	int8	type	int8
+00035:0011	uintptr	type	uintptr
+00035:0021	64	const 64	untyped int
+00036:0012	float64	type	float64
+00037:0002	println	builtin	invalid type
+00037:0002	println(len(small), len(none), len(wrong), tiny, size, ratio, mem.kb)	void	()
+00037:0010	len	builtin	invalid type
+00037:0010	len(small)	value	int
+00037:0014	small	var	[?]byte
+00037:0022	len	builtin	invalid type
+00037:0022	len(none)	value	int
+00037:0026	none	var	[?]byte
+00037:0033	len	builtin	invalid type
+00037:0033	len(wrong)	value	int
+00037:0037	wrong	var	[?]byte
+00037:0045	tiny	var	int8
+00037:0051	size	var	uintptr
+00037:0057	ratio	var	float64
+00043:0002	arguments	value	func()
+00043:0002	arguments()	void	()
+00044:0002	constants	value	func()
+00044:0002	constants()	void	()
+defs
+00006:0009	main	-
+00008:0005	buf	variable buf	[64]byte
+00010:0006	arguments	function arguments	func()
+00011:0002	a	variable a	invalid type
+00012:0002	b	variable b	invalid type
+00013:0002	c	variable c	invalid type
+00014:0002	d	variable d	invalid type
+00015:0002	e	variable e	invalid type
+00016:0002	f	variable f	invalid type
+00017:0002	g	variable g	invalid type
+00018:0002	h	variable h	invalid type
+00019:0002	k	variable k	invalid type
+00020:0002	m	variable m	invalid type
+00021:0002	n	variable n	invalid type
+00022:0002	o	variable o	invalid type
+00023:0002	p	variable p	invalid type
+00024:0006	q	variable q	invalid type
+00025:0006	r	variable r	int
+00029:0006	constants	function constants	func()
+00031:0006	small	variable small	[?]byte
+00032:0006	none	variable none	[?]byte
+00033:0006	wrong	variable wrong	[?]byte
+00034:0006	tiny	variable tiny	int8
+00035:0006	size	variable size	uintptr
+00036:0006	ratio	variable ratio	float64
+00040:0006	main	function main	func()
+uses
+00008:0013	byte	type byte	-
+00014:0019	buf	variable buf	00008:0005
+00015:0019	buf	variable buf	00008:0005
+00017:0020	buf	variable buf	00008:0005
+00024:0032	buf	variable buf	00008:0005
+00025:0008	int	type int	-
+00026:0002	println	builtin println	-
+00026:0010	a	variable a	00011:0002
+00026:0013	b	variable b	00012:0002
+00026:0016	c	variable c	00013:0002
+00026:0019	d	variable d	00014:0002
+00026:0031	e	variable e	00015:0002
+00026:0043	f	variable f	00016:0002
+00026:0053	g	variable g	00017:0002
+00026:0063	h	variable h	00018:0002
+00026:0076	k	variable k	00019:0002
+00026:0089	m	variable m	00020:0002
+00026:0099	n	variable n	00021:0002
+00026:0102	o	variable o	00022:0002
+00026:0105	p	variable p	00023:0002
+00026:0108	q	variable q	00024:0006
+00026:0120	r	variable r	00025:0006
+00031:0020	byte	type byte	-
+00032:0030	byte	type byte	-
+00033:0029	byte	type byte	-
+00034:0011	int8	type int8	-
+00035:0011	uintptr	type uintptr	-
+00036:0012	float64	type float64	-
+00037:0002	println	builtin println	-
+00037:0010	len	builtin len	-
+00037:0014	small	variable small	00031:0006
+00037:0022	len	builtin len	-
+00037:0026	none	variable none	00032:0006
+00037:0033	len	builtin len	-
+00037:0037	wrong	variable wrong	00033:0006
+00037:0045	tiny	variable tiny	00034:0006
+00037:0051	size	variable size	00035:0006
+00037:0057	ratio	variable ratio	00036:0006
+00043:0002	arguments	function arguments	00010:0006
+00044:0002	constants	function constants	00029:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-5.5-mem.vare:11:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:12:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:12:20: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:13:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:13:22: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:14:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:15:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:16:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:17:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:18:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:18:22: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:19:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:20:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:20:28: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:21:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:22:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:23:7: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:24:8: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:24:19: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:25:14: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:30:2: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:31:13: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:32:12: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:32:23: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:33:13: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:33:22: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:34:18: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:35:26: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:36:22: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:36:31: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:37:64: undefined: mem
+testdata/reduced/errors-5.5-mem.vare:41:2: undefined: values
+testdata/reduced/errors-5.5-mem.vare:42:2: undefined: pointers
+exit 1

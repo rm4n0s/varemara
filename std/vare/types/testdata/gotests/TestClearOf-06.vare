@@ -1,0 +1,7 @@
+// A program of the Go test TestClearOf: declared types (internal/types), checked with the golden file next to it.
+package p
+
+type M map[int]bool
+type S []M
+
+func f(m M, s S) { clear(m); clear(s) }

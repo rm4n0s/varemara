@@ -1,0 +1,1073 @@
+package main 7 names
+Vec	type Vec	main.Vec = struct{X float64; Y float64}
+World	type World	main.World = struct{orcs [dynamic]string; n int}
+appends	function appends	func(a [dynamic]int, b [dynamic]int, s []int, w *main.World, str string, f [dynamic]float64, arr [4]int)
+get	function get	func() [dynamic]int
+lengths	function lengths	func(a [dynamic]int, b [dynamic]int, s []int, n int, w *main.World)
+others	function others	func(a [dynamic]int, s []int, v [dynamic]main.Vec, al invalid type, n int)
+two	function two	func() (int, int)
+recorded: 92 defs, 363 uses, 532 types, 10 scopes, 0 initializers
+types
+00008:0010	struct{X, Y float64}	type	struct{X float64; Y float64}
+00008:0023	float64	type	float64
+00010:0012	struct{orcs [dynamic]string; n int}	type	struct{orcs [dynamic]string; n int}
+00011:0007	[dynamic]string	type	[dynamic]string
+00011:0016	string	type	string
+00012:0007	int	type	int
+00015:0013	int	type	int
+00015:0018	int	type	int
+00015:0034	1	const 1	int
+00015:0037	2	const 2	int
+00016:0012	[dynamic]int	type	[dynamic]int
+00016:0021	int	type	int
+00016:0034	nil	nil	untyped nil
+00019:0019	[dynamic]int	type	[dynamic]int
+00019:0028	int	type	int
+00019:0035	[]int	type	[]int
+00019:0037	int	type	int
+00019:0044	*World	type	*main.World
+00019:0045	World	type	main.World
+00019:0056	string	type	string
+00019:0066	[dynamic]float64	type	[dynamic]float64
+00019:0075	float64	type	float64
+00019:0088	[4]int	type	[4]int
+00019:0089	4	const 4	untyped int
+00019:0091	int	type	int
+00020:0002	a	var	[dynamic]int
+00020:0006	append	builtin	invalid type
+00020:0006	append(a, 1)	value	[dynamic]int
+00020:0013	a	var	[dynamic]int
+00020:0016	1	const 1	int
+00021:0002	a	var	[dynamic]int
+00021:0006	append	builtin	invalid type
+00021:0006	append(a, 1, 2, 3)	value	[dynamic]int
+00021:0013	a	var	[dynamic]int
+00021:0016	1	const 1	int
+00021:0019	2	const 2	int
+00021:0022	3	const 3	int
+00022:0002	a	var	[dynamic]int
+00022:0006	append	builtin	invalid type
+00022:0006	append(a)	value	[dynamic]int
+00022:0013	a	var	[dynamic]int
+00023:0002	a	var	[dynamic]int
+00023:0006	append	builtin	invalid type
+00023:0006	append(a, s...)	value	[dynamic]int
+00023:0013	a	var	[dynamic]int
+00023:0016	s	var	[]int
+00024:0002	a	var	[dynamic]int
+00024:0006	append	builtin	invalid type
+00024:0006	append(a, b...)	value	[dynamic]int
+00024:0013	a	var	[dynamic]int
+00024:0016	b	var	[dynamic]int
+00025:0002	a	var	[dynamic]int
+00025:0006	append	builtin	invalid type
+00025:0006	append(a, a...)	value	[dynamic]int
+00025:0013	a	var	[dynamic]int
+00025:0016	a	var	[dynamic]int
+00026:0002	a	var	[dynamic]int
+00026:0006	append	builtin	invalid type
+00026:0006	append(a, arr[:]...)	value	[dynamic]int
+00026:0013	a	var	[dynamic]int
+00026:0016	arr	var	[4]int
+00026:0016	arr[:]	value	[]int
+00027:0002	(a)	var	[dynamic]int
+00027:0003	a	var	[dynamic]int
+00027:0008	append	builtin	invalid type
+00027:0008	append((a), 1)	value	[dynamic]int
+00027:0015	(a)	var	[dynamic]int
+00027:0016	a	var	[dynamic]int
+00027:0020	1	const 1	int
+00028:0002	w	var	*main.World
+00028:0002	w.orcs	var	[dynamic]string
+00028:0011	append	builtin	invalid type
+00028:0011	append(w.orcs, "x")	value	[dynamic]string
+00028:0018	w	var	*main.World
+00028:0018	w.orcs	var	[dynamic]string
+00028:0026	"x"	const "x"	string
+00029:0002	w	var	*main.World
+00029:0002	w.orcs	var	[dynamic]string
+00029:0011	append	builtin	invalid type
+00029:0011	append(w.orcs, str)	value	[dynamic]string
+00029:0018	w	var	*main.World
+00029:0018	w.orcs	var	[dynamic]string
+00029:0026	str	var	string
+00033:0002	a	var	[dynamic]int
+00033:0006	append	builtin	invalid type
+00034:0002	a	var	[dynamic]int
+00034:0006	append	builtin	invalid type
+00034:0013	b	var	[dynamic]int
+00034:0016	1	const 1	int
+00035:0007	append	builtin	invalid type
+00035:0014	a	var	[dynamic]int
+00035:0017	1	const 1	int
+00036:0010	append	builtin	invalid type
+00036:0017	a	var	[dynamic]int
+00036:0020	1	const 1	int
+00037:0006	append	builtin	invalid type
+00037:0013	a	var	[dynamic]int
+00037:0016	1	const 1	int
+00038:0002	append	builtin	invalid type
+00038:0009	a	var	[dynamic]int
+00038:0012	1	const 1	int
+00039:0002	a	var	[dynamic]int
+00039:0006	append	builtin	invalid type
+00039:0013	a	var	[dynamic]int
+00039:0016	append	builtin	invalid type
+00039:0023	b	var	[dynamic]int
+00039:0026	1	const 1	int
+00040:0002	println	builtin	invalid type
+00040:0002	println(len(append(a, 1)))	void	()
+00040:0010	len	builtin	invalid type
+00040:0014	append	builtin	invalid type
+00040:0021	a	var	[dynamic]int
+00040:0024	1	const 1	int
+00041:0002	a	var	[dynamic]int
+00041:0005	b	var	[dynamic]int
+00041:0009	append	builtin	invalid type
+00041:0016	a	var	[dynamic]int
+00041:0019	1	const 1	int
+00041:0023	append	builtin	invalid type
+00041:0030	b	var	[dynamic]int
+00041:0033	2	const 2	int
+00042:0010	append	builtin	invalid type
+00042:0017	a	var	[dynamic]int
+00042:0020	1	const 1	int
+00042:0024	5	const 5	int
+00043:0002	w	var	*main.World
+00043:0002	w.orcs	var	[dynamic]string
+00043:0011	append	builtin	invalid type
+00043:0018	a	var	[dynamic]int
+00043:0021	1	const 1	int
+00044:0002	a	var	[dynamic]int
+00044:0006	append	builtin	invalid type
+00044:0013	get	value	func() [dynamic]int
+00044:0013	get()	value	[dynamic]int
+00044:0020	1	const 1	int
+00045:0018	n	var	int
+00048:0002	s	var	[]int
+00048:0006	append	builtin	invalid type
+00048:0013	s	var	[]int
+00048:0016	1	const 1	untyped int
+00049:0002	a	var	[dynamic]int
+00049:0006	append	builtin	invalid type
+00049:0013	s	var	[]int
+00049:0016	1	const 1	untyped int
+00050:0002	a	var	[dynamic]int
+00050:0006	append	builtin	invalid type
+00050:0013	arr	var	[4]int
+00050:0018	1	const 1	untyped int
+00051:0002	a	var	[dynamic]int
+00051:0006	append	builtin	invalid type
+00051:0013	str	var	string
+00051:0018	1	const 1	untyped int
+00052:0002	a	var	[dynamic]int
+00052:0006	append	builtin	invalid type
+00052:0013	5	const 5	untyped int
+00052:0016	1	const 1	untyped int
+00053:0002	a	var	[dynamic]int
+00053:0006	append	builtin	invalid type
+00053:0013	nil	nil	untyped nil
+00053:0018	1	const 1	untyped int
+00056:0002	a	var	[dynamic]int
+00056:0006	append	builtin	invalid type
+00056:0013	a	var	[dynamic]int
+00056:0016	"x"	const "x"	untyped string
+00057:0002	a	var	[dynamic]int
+00057:0006	append	builtin	invalid type
+00057:0013	a	var	[dynamic]int
+00057:0016	1.5	const 1.5	untyped float
+00058:0002	a	var	[dynamic]int
+00058:0006	append	builtin	invalid type
+00058:0013	a	var	[dynamic]int
+00058:0016	two	value	func() (int, int)
+00058:0016	two()	value	(int, int)
+00059:0002	a	var	[dynamic]int
+00059:0006	append	builtin	invalid type
+00059:0013	a	var	[dynamic]int
+00059:0016	nil	nil	untyped nil
+00060:0002	w	var	*main.World
+00060:0002	w.orcs	var	[dynamic]string
+00060:0011	append	builtin	invalid type
+00060:0018	w	var	*main.World
+00060:0018	w.orcs	var	[dynamic]string
+00060:0026	1	const 1	untyped int
+00061:0002	w	var	*main.World
+00061:0002	w.orcs	var	[dynamic]string
+00061:0011	append	builtin	invalid type
+00061:0018	w	var	*main.World
+00061:0018	w.orcs	var	[dynamic]string
+00061:0026	w	var	*main.World
+00061:0026	w.n	var	int
+00062:0002	f	var	[dynamic]float64
+00062:0006	append	builtin	invalid type
+00062:0006	append(f, 1)	value	[dynamic]float64
+00062:0013	f	var	[dynamic]float64
+00062:0016	1	const 1	float64
+00065:0002	a	var	[dynamic]int
+00065:0006	append	builtin	invalid type
+00065:0013	a	var	[dynamic]int
+00065:0016	f	var	[dynamic]float64
+00066:0002	a	var	[dynamic]int
+00066:0006	append	builtin	invalid type
+00066:0013	a	var	[dynamic]int
+00066:0016	str	var	string
+00067:0002	a	var	[dynamic]int
+00067:0006	append	builtin	invalid type
+00067:0013	a	var	[dynamic]int
+00067:0016	arr	var	[4]int
+00068:0002	a	var	[dynamic]int
+00068:0006	append	builtin	invalid type
+00068:0013	a	var	[dynamic]int
+00068:0016	1	const 1	untyped int
+00068:0019	s	var	[]int
+00069:0002	a	var	[dynamic]int
+00069:0006	append	builtin	invalid type
+00069:0013	a	var	[dynamic]int
+00070:0012	[dynamic]byte	type	[dynamic]byte
+00070:0021	byte	type	byte
+00071:0002	bytes	var	[dynamic]byte
+00071:0010	append	builtin	invalid type
+00071:0010	append(bytes, str...)	value	[dynamic]byte
+00071:0017	bytes	var	[dynamic]byte
+00071:0024	str	var	string
+00072:0002	bytes	var	[dynamic]byte
+00072:0010	append	builtin	invalid type
+00072:0010	append(bytes, "lit"...)	value	[dynamic]byte
+00072:0017	bytes	var	[dynamic]byte
+00072:0024	"lit"	const "lit"	string
+00073:0002	bytes	var	[dynamic]byte
+00073:0010	append	builtin	invalid type
+00073:0010	append(bytes, 'x')	value	[dynamic]byte
+00073:0017	bytes	var	[dynamic]byte
+00073:0024	'x'	const 120	byte
+00074:0012	[dynamic]rune	type	[dynamic]rune
+00074:0021	rune	type	rune
+00075:0002	runes	var	[dynamic]rune
+00075:0010	append	builtin	invalid type
+00075:0017	runes	var	[dynamic]rune
+00075:0024	str	var	string
+00080:0019	[dynamic]int	type	[dynamic]int
+00080:0028	int	type	int
+00080:0035	[]int	type	[]int
+00080:0037	int	type	int
+00080:0044	int	type	int
+00080:0051	*World	type	*main.World
+00080:0052	World	type	main.World
+00081:0002	a	var	[dynamic]int
+00081:0006	a	var	[dynamic]int
+00081:0006	a[:n]	value	[]int
+00081:0009	n	var	int
+00082:0002	a	var	[dynamic]int
+00082:0006	a	var	[dynamic]int
+00082:0006	a[:0]	value	[]int
+00082:0009	0	const 0	int
+00083:0002	a	var	[dynamic]int
+00083:0006	(a[:n])	value	[]int
+00083:0007	a	var	[dynamic]int
+00083:0007	a[:n]	value	[]int
+00083:0010	n	var	int
+00084:0002	w	var	*main.World
+00084:0002	w.orcs	var	[dynamic]string
+00084:0011	w	var	*main.World
+00084:0011	w.orcs	var	[dynamic]string
+00084:0011	w.orcs[:1]	value	[]string
+00084:0019	1	const 1	int
+00085:0002	a	var	[dynamic]int
+00085:0006	a	var	[dynamic]int
+00085:0006	a[1:]	value	[]int
+00085:0008	1	const 1	int
+00086:0002	a	var	[dynamic]int
+00086:0006	a	var	[dynamic]int
+00086:0006	a[1:n]	value	[]int
+00086:0008	1	const 1	int
+00086:0010	n	var	int
+00087:0002	a	var	[dynamic]int
+00087:0006	a	var	[dynamic]int
+00087:0006	a[:]	value	[]int
+00088:0002	a	var	[dynamic]int
+00088:0006	a	var	[dynamic]int
+00088:0006	a[:n:n]	value	[]int
+00088:0009	n	var	int
+00088:0011	n	var	int
+00089:0002	a	var	[dynamic]int
+00089:0006	b	var	[dynamic]int
+00089:0006	b[:n]	value	[]int
+00089:0009	n	var	int
+00090:0002	a	var	[dynamic]int
+00090:0006	s	var	[]int
+00090:0006	s[:n]	value	[]int
+00090:0009	n	var	int
+00091:0002	a	var	[dynamic]int
+00091:0006	s	var	[]int
+00092:0002	s	var	[]int
+00092:0006	a	var	[dynamic]int
+00093:0002	s	var	[]int
+00093:0006	a	var	[dynamic]int
+00093:0006	a[:n]	value	[]int
+00093:0009	n	var	int
+00094:0002	s	var	[]int
+00094:0006	a	var	[dynamic]int
+00094:0006	a[:]	value	[]int
+00095:0002	a	var	[dynamic]int
+00095:0006	b	var	[dynamic]int
+00096:0002	a	var	[dynamic]int
+00096:0005	b	var	[dynamic]int
+00096:0009	a	var	[dynamic]int
+00096:0009	a[:1]	value	[]int
+00096:0012	1	const 1	int
+00096:0016	b	var	[dynamic]int
+00096:0016	b[:1]	value	[]int
+00096:0019	1	const 1	int
+00097:0007	a	var	[dynamic]int
+00097:0007	a[:n]	value	[]int
+00097:0010	n	var	int
+00098:0008	[dynamic]int	type	[dynamic]int
+00098:0017	int	type	int
+00098:0023	a	var	[dynamic]int
+00098:0023	a[:n]	value	[]int
+00098:0026	n	var	int
+00099:0009	c	var	[]int
+00099:0012	d	var	[dynamic]int
+00100:0002	a	var	[dynamic]int
+00100:0006	a	var	[dynamic]int
+00100:0006	a[:-1]	value	[]int
+00100:0009	-1	const -1	int
+00100:0010	1	const 1	untyped int
+00101:0002	a	var	[dynamic]int
+00101:0006	a	var	[dynamic]int
+00101:0006	a[:1.5]	value	[]int
+00101:0009	1.5	const 1.5	untyped float
+00105:0015	[dynamic]int	type	[dynamic]int
+00105:0024	int	type	int
+00105:0031	[]int	type	[]int
+00105:0033	int	type	int
+00105:0040	[dynamic]Vec	type	[dynamic]main.Vec
+00105:0049	Vec	type	main.Vec
+00105:0057	mem.Allocator	type	invalid type
+00105:0074	int	type	int
+00106:0006	[dynamic]int	type	[dynamic]int
+00106:0006	[dynamic]int{…}	value	[dynamic]int
+00106:0015	int	type	int
+00106:0019	1	const 1	int
+00106:0022	2	const 2	int
+00107:0006	[dynamic]int	type	[dynamic]int
+00107:0006	[dynamic]int{…}	value	[dynamic]int
+00107:0015	int	type	int
+00110:0006	a	var	[dynamic]int
+00110:0011	a	var	[dynamic]int
+00111:0006	a	var	[dynamic]int
+00111:0011	s	var	[]int
+00112:0006	a	var	[dynamic]int
+00112:0006	a == nil	value	bool
+00112:0011	nil	nil	untyped nil
+00113:0006	a	var	[dynamic]int
+00113:0006	a != nil	value	bool
+00113:0011	nil	nil	untyped nil
+00114:0002	a	var	[dynamic]int
+00114:0006	nil	nil	untyped nil
+00117:0006	a	var	[dynamic]int
+00117:0006	a[0]	var	int
+00117:0008	0	const 0	int
+00118:0006	a	var	[dynamic]int
+00118:0006	a["x"]	var	int
+00118:0008	"x"	const "x"	untyped string
+00119:0006	a	var	[dynamic]int
+00119:0006	a[1.5]	var	int
+00119:0008	1.5	const 1.5	untyped float
+00120:0006	a	var	[dynamic]int
+00120:0006	a[-1]	var	int
+00120:0008	-1	const -1	int
+00120:0009	1	const 1	untyped int
+00121:0006	v	var	[dynamic]main.Vec
+00121:0006	v[0]	var	main.Vec
+00121:0006	v[0].X	var	float64
+00121:0008	0	const 0	int
+00122:0002	v	var	[dynamic]main.Vec
+00122:0002	v[0]	var	main.Vec
+00122:0002	v[0].X	var	float64
+00122:0004	0	const 0	int
+00122:0011	1	const 1	float64
+00123:0006	&a[0]	value	*int
+00123:0007	a	var	[dynamic]int
+00123:0007	a[0]	var	int
+00123:0009	0	const 0	int
+00124:0006	len	builtin	invalid type
+00124:0006	len(a)	value	int
+00124:0006	len(a) + cap(a)	value	int
+00124:0010	a	var	[dynamic]int
+00124:0015	cap	builtin	invalid type
+00124:0015	cap(a)	value	int
+00124:0019	a	var	[dynamic]int
+00125:0006	a	var	[dynamic]int
+00125:0006	a[1:2]	value	[]int
+00125:0008	1	const 1	int
+00125:0010	2	const 2	int
+00126:0006	a	var	[dynamic]int
+00126:0006	a[1:2:3]	value	[]int
+00126:0008	1	const 1	int
+00126:0010	2	const 2	int
+00126:0012	3	const 3	int
+00127:0006	a	var	[dynamic]int
+00127:0006	a[2:1]	value	[]int
+00127:0008	2	const 2	int
+00127:0010	1	const 1	int
+00128:0020	a	var	[dynamic]int
+00129:0010	i	var	int
+00129:0013	e	var	int
+00131:0010	string	type	string
+00132:0009	str	var	string
+00132:0021	a	var	[dynamic]int
+00134:0006	str	var	string
+00135:0006	copy	builtin	invalid type
+00135:0006	copy(a, s)	value	int
+00135:0011	a	var	[dynamic]int
+00135:0014	s	var	[]int
+00136:0006	copy	builtin	invalid type
+00136:0006	copy(s, a)	value	int
+00136:0011	s	var	[]int
+00136:0014	a	var	[dynamic]int
+00137:0006	copy	builtin	invalid type
+00137:0006	copy(a, a)	value	int
+00137:0011	a	var	[dynamic]int
+00137:0014	a	var	[dynamic]int
+00138:0006	copy	builtin	invalid type
+00138:0011	a	var	[dynamic]int
+00138:0014	v	var	[dynamic]main.Vec
+00139:0006	copy	builtin	invalid type
+00139:0011	a	var	[dynamic]int
+00139:0014	"x"	const "x"	untyped string
+00140:0002	println	builtin	invalid type
+00140:0002	println(a)	void	()
+00140:0010	a	var	[dynamic]int
+00141:0006	any	type	any
+00141:0006	any(a)	value	any
+00141:0010	a	var	[dynamic]int
+00144:0010	[4]int	type	[4]int
+00144:0011	4	const 4	untyped int
+00144:0013	int	type	int
+00144:0019	a	var	[dynamic]int
+00145:0006	arr	var	[4]int
+00146:0006	[]int	type	[]int
+00146:0008	int	type	int
+00146:0012	a	var	[dynamic]int
+00147:0006	[dynamic]int	type	[dynamic]int
+00147:0015	int	type	int
+00147:0019	s	var	[]int
+00151:0006	make	builtin	invalid type
+00151:0006	make([dynamic]int)	value	[dynamic]int
+00151:0011	[dynamic]int	type	[dynamic]int
+00151:0020	int	type	int
+00152:0006	make	builtin	invalid type
+00152:0006	make([dynamic]int, n)	value	[dynamic]int
+00152:0011	[dynamic]int	type	[dynamic]int
+00152:0020	int	type	int
+00152:0025	n	var	int
+00153:0006	make	builtin	invalid type
+00153:0006	make([dynamic]int, n, n)	value	[dynamic]int
+00153:0011	[dynamic]int	type	[dynamic]int
+00153:0020	int	type	int
+00153:0025	n	var	int
+00153:0028	n	var	int
+00154:0006	make	builtin	invalid type
+00154:0011	[dynamic]int	type	[dynamic]int
+00154:0020	int	type	int
+00155:0006	make	builtin	invalid type
+00155:0011	[dynamic]int	type	[dynamic]int
+00155:0020	int	type	int
+00155:0025	n	var	int
+00156:0006	make	builtin	invalid type
+00156:0011	[dynamic]int	type	[dynamic]int
+00156:0020	int	type	int
+00156:0025	n	var	int
+00156:0028	n	var	int
+00157:0006	make	builtin	invalid type
+00157:0011	[dynamic]int	type	[dynamic]int
+00157:0020	int	type	int
+00157:0025	nil	nil	untyped nil
+00158:0006	make	builtin	invalid type
+00158:0011	[dynamic]int	type	[dynamic]int
+00158:0020	int	type	int
+00158:0025	n	var	int
+00158:0028	n	var	int
+00159:0006	make	builtin	invalid type
+00159:0011	[dynamic]int	type	[dynamic]int
+00159:0020	int	type	int
+00159:0029	n	var	int
+00160:0006	make	builtin	invalid type
+00160:0011	[dynamic]int	type	[dynamic]int
+00160:0020	int	type	int
+00160:0025	"x"	const "x"	untyped string
+00161:0006	make	builtin	invalid type
+00161:0011	[dynamic]int	type	[dynamic]int
+00161:0020	int	type	int
+00161:0025	-1	const -1	int
+00161:0026	1	const 1	untyped int
+00162:0006	make	builtin	invalid type
+00162:0011	[dynamic]int	type	[dynamic]int
+00162:0020	int	type	int
+00162:0025	5	const 5	int
+00162:0028	3	const 3	int
+00163:0006	make	builtin	invalid type
+00163:0011	[dynamic]int	type	[dynamic]int
+00163:0020	int	type	int
+00163:0025	n	var	int
+00163:0028	n	var	int
+00163:0031	n	var	int
+00164:0011	make	builtin	invalid type
+00164:0011	make([dynamic]int, n)	value	([dynamic]int, bool)
+00164:0016	[dynamic]int	type	[dynamic]int
+00164:0025	int	type	int
+00164:0030	n	var	int
+00165:0009	y	var	[dynamic]int
+00165:0012	ok	var	bool
+00169:0002	free	builtin	invalid type
+00169:0002	free(a)	void	()
+00169:0007	a	var	[dynamic]int
+00170:0002	free	builtin	invalid type
+00170:0002	free(v)	void	()
+00170:0007	v	var	[dynamic]main.Vec
+00171:0008	free	builtin	invalid type
+00171:0008	free(a)	void	()
+00171:0013	a	var	[dynamic]int
+00172:0002	free	builtin	invalid type
+00172:0007	a	var	[dynamic]int
+00173:0008	free	builtin	invalid type
+00173:0013	a	var	[dynamic]int
+00174:0002	free	builtin	invalid type
+00174:0007	get	value	func() [dynamic]int
+00174:0007	get()	value	[dynamic]int
+00175:0002	free	builtin	invalid type
+00175:0002	free(a[:])	void	()
+00175:0007	a	var	[dynamic]int
+00175:0007	a[:]	value	[]int
+defs
+00006:0009	main	-
+00008:0006	Vec	type Vec	main.Vec
+00008:0018	X	field X	float64
+00008:0021	Y	field Y	float64
+00010:0006	World	type World	main.World
+00011:0002	orcs	field orcs	[dynamic]string
+00012:0002	n	field n	int
+00015:0006	two	function two	func() (int, int)
+00016:0006	get	function get	func() [dynamic]int
+00019:0006	appends	function appends	func(a [dynamic]int, b [dynamic]int, s []int, w *main.World, str string, f [dynamic]float64, arr [4]int)
+00019:0014	a	variable a	[dynamic]int
+00019:0017	b	variable b	[dynamic]int
+00019:0033	s	variable s	[]int
+00019:0042	w	variable w	*main.World
+00019:0052	str	variable str	string
+00019:0064	f	variable f	[dynamic]float64
+00019:0084	arr	variable arr	[4]int
+00035:0002	c	variable c	invalid type
+00036:0006	d	variable d	invalid type
+00037:0002	_	-
+00042:0005	n	variable n	int
+00045:0002	_	-
+00045:0005	_	-
+00045:0008	_	-
+00070:0006	bytes	variable bytes	[dynamic]byte
+00074:0006	runes	variable runes	[dynamic]rune
+00080:0006	lengths	function lengths	func(a [dynamic]int, b [dynamic]int, s []int, n int, w *main.World)
+00080:0014	a	variable a	[dynamic]int
+00080:0017	b	variable b	[dynamic]int
+00080:0033	s	variable s	[]int
+00080:0042	n	variable n	int
+00080:0049	w	variable w	*main.World
+00097:0002	c	variable c	[]int
+00098:0006	d	variable d	[dynamic]int
+00099:0002	_	-
+00099:0005	_	-
+00105:0006	others	function others	func(a [dynamic]int, s []int, v [dynamic]main.Vec, al invalid type, n int)
+00105:0013	a	variable a	[dynamic]int
+00105:0029	s	variable s	[]int
+00105:0038	v	variable v	[dynamic]main.Vec
+00105:0054	al	variable al	invalid type
+00105:0072	n	variable n	int
+00106:0002	_	-
+00107:0002	_	-
+00110:0002	_	-
+00111:0002	_	-
+00112:0002	_	-
+00113:0002	_	-
+00117:0002	_	-
+00118:0002	_	-
+00119:0002	_	-
+00120:0002	_	-
+00121:0002	_	-
+00123:0002	_	-
+00124:0002	_	-
+00125:0002	_	-
+00126:0002	_	-
+00127:0002	_	-
+00128:0006	i	variable i	int
+00128:0009	e	variable e	int
+00129:0003	_	-
+00129:0006	_	-
+00131:0006	str	variable str	string
+00132:0006	_	-
+00134:0002	_	-
+00135:0002	_	-
+00136:0002	_	-
+00137:0002	_	-
+00138:0002	_	-
+00139:0002	_	-
+00141:0002	_	-
+00144:0006	arr	variable arr	[4]int
+00145:0002	_	-
+00146:0002	_	-
+00147:0002	_	-
+00151:0002	_	-
+00152:0002	_	-
+00153:0002	_	-
+00154:0002	_	-
+00155:0002	_	-
+00156:0002	_	-
+00157:0002	_	-
+00158:0002	_	-
+00159:0002	_	-
+00160:0002	_	-
+00161:0002	_	-
+00162:0002	_	-
+00163:0002	_	-
+00164:0002	y	variable y	[dynamic]int
+00164:0005	ok	variable ok	bool
+00165:0002	_	-
+00165:0005	_	-
+uses
+00008:0023	float64	type float64	-
+00011:0016	string	type string	-
+00012:0007	int	type int	-
+00015:0013	int	type int	-
+00015:0018	int	type int	-
+00016:0021	int	type int	-
+00016:0034	nil	nil	-
+00019:0028	int	type int	-
+00019:0037	int	type int	-
+00019:0045	World	type World	00010:0006
+00019:0056	string	type string	-
+00019:0075	float64	type float64	-
+00019:0091	int	type int	-
+00020:0002	a	variable a	00019:0014
+00020:0006	append	builtin append	-
+00020:0013	a	variable a	00019:0014
+00021:0002	a	variable a	00019:0014
+00021:0006	append	builtin append	-
+00021:0013	a	variable a	00019:0014
+00022:0002	a	variable a	00019:0014
+00022:0006	append	builtin append	-
+00022:0013	a	variable a	00019:0014
+00023:0002	a	variable a	00019:0014
+00023:0006	append	builtin append	-
+00023:0013	a	variable a	00019:0014
+00023:0016	s	variable s	00019:0033
+00024:0002	a	variable a	00019:0014
+00024:0006	append	builtin append	-
+00024:0013	a	variable a	00019:0014
+00024:0016	b	variable b	00019:0017
+00025:0002	a	variable a	00019:0014
+00025:0006	append	builtin append	-
+00025:0013	a	variable a	00019:0014
+00025:0016	a	variable a	00019:0014
+00026:0002	a	variable a	00019:0014
+00026:0006	append	builtin append	-
+00026:0013	a	variable a	00019:0014
+00026:0016	arr	variable arr	00019:0084
+00027:0003	a	variable a	00019:0014
+00027:0008	append	builtin append	-
+00027:0016	a	variable a	00019:0014
+00028:0002	w	variable w	00019:0042
+00028:0004	orcs	field orcs	00011:0002
+00028:0011	append	builtin append	-
+00028:0018	w	variable w	00019:0042
+00028:0020	orcs	field orcs	00011:0002
+00029:0002	w	variable w	00019:0042
+00029:0004	orcs	field orcs	00011:0002
+00029:0011	append	builtin append	-
+00029:0018	w	variable w	00019:0042
+00029:0020	orcs	field orcs	00011:0002
+00029:0026	str	variable str	00019:0052
+00033:0002	a	variable a	00019:0014
+00033:0006	append	builtin append	-
+00034:0002	a	variable a	00019:0014
+00034:0006	append	builtin append	-
+00034:0013	b	variable b	00019:0017
+00035:0007	append	builtin append	-
+00035:0014	a	variable a	00019:0014
+00036:0010	append	builtin append	-
+00036:0017	a	variable a	00019:0014
+00037:0006	append	builtin append	-
+00037:0013	a	variable a	00019:0014
+00038:0002	append	builtin append	-
+00038:0009	a	variable a	00019:0014
+00039:0002	a	variable a	00019:0014
+00039:0006	append	builtin append	-
+00039:0013	a	variable a	00019:0014
+00039:0016	append	builtin append	-
+00039:0023	b	variable b	00019:0017
+00040:0002	println	builtin println	-
+00040:0010	len	builtin len	-
+00040:0014	append	builtin append	-
+00040:0021	a	variable a	00019:0014
+00041:0002	a	variable a	00019:0014
+00041:0005	b	variable b	00019:0017
+00041:0009	append	builtin append	-
+00041:0016	a	variable a	00019:0014
+00041:0023	append	builtin append	-
+00041:0030	b	variable b	00019:0017
+00042:0002	a	variable a	00019:0014
+00042:0010	append	builtin append	-
+00042:0017	a	variable a	00019:0014
+00043:0002	w	variable w	00019:0042
+00043:0004	orcs	field orcs	00011:0002
+00043:0011	append	builtin append	-
+00043:0018	a	variable a	00019:0014
+00044:0002	a	variable a	00019:0014
+00044:0006	append	builtin append	-
+00044:0013	get	function get	00016:0006
+00045:0012	c	variable c	00035:0002
+00045:0015	d	variable d	00036:0006
+00045:0018	n	variable n	00042:0005
+00048:0002	s	variable s	00019:0033
+00048:0006	append	builtin append	-
+00048:0013	s	variable s	00019:0033
+00049:0002	a	variable a	00019:0014
+00049:0006	append	builtin append	-
+00049:0013	s	variable s	00019:0033
+00050:0002	a	variable a	00019:0014
+00050:0006	append	builtin append	-
+00050:0013	arr	variable arr	00019:0084
+00051:0002	a	variable a	00019:0014
+00051:0006	append	builtin append	-
+00051:0013	str	variable str	00019:0052
+00052:0002	a	variable a	00019:0014
+00052:0006	append	builtin append	-
+00053:0002	a	variable a	00019:0014
+00053:0006	append	builtin append	-
+00053:0013	nil	nil	-
+00056:0002	a	variable a	00019:0014
+00056:0006	append	builtin append	-
+00056:0013	a	variable a	00019:0014
+00057:0002	a	variable a	00019:0014
+00057:0006	append	builtin append	-
+00057:0013	a	variable a	00019:0014
+00058:0002	a	variable a	00019:0014
+00058:0006	append	builtin append	-
+00058:0013	a	variable a	00019:0014
+00058:0016	two	function two	00015:0006
+00059:0002	a	variable a	00019:0014
+00059:0006	append	builtin append	-
+00059:0013	a	variable a	00019:0014
+00059:0016	nil	nil	-
+00060:0002	w	variable w	00019:0042
+00060:0004	orcs	field orcs	00011:0002
+00060:0011	append	builtin append	-
+00060:0018	w	variable w	00019:0042
+00060:0020	orcs	field orcs	00011:0002
+00061:0002	w	variable w	00019:0042
+00061:0004	orcs	field orcs	00011:0002
+00061:0011	append	builtin append	-
+00061:0018	w	variable w	00019:0042
+00061:0020	orcs	field orcs	00011:0002
+00061:0026	w	variable w	00019:0042
+00061:0028	n	field n	00012:0002
+00062:0002	f	variable f	00019:0064
+00062:0006	append	builtin append	-
+00062:0013	f	variable f	00019:0064
+00065:0002	a	variable a	00019:0014
+00065:0006	append	builtin append	-
+00065:0013	a	variable a	00019:0014
+00065:0016	f	variable f	00019:0064
+00066:0002	a	variable a	00019:0014
+00066:0006	append	builtin append	-
+00066:0013	a	variable a	00019:0014
+00066:0016	str	variable str	00019:0052
+00067:0002	a	variable a	00019:0014
+00067:0006	append	builtin append	-
+00067:0013	a	variable a	00019:0014
+00067:0016	arr	variable arr	00019:0084
+00068:0002	a	variable a	00019:0014
+00068:0006	append	builtin append	-
+00068:0013	a	variable a	00019:0014
+00068:0019	s	variable s	00019:0033
+00069:0002	a	variable a	00019:0014
+00069:0006	append	builtin append	-
+00069:0013	a	variable a	00019:0014
+00070:0021	byte	type byte	-
+00071:0002	bytes	variable bytes	00070:0006
+00071:0010	append	builtin append	-
+00071:0017	bytes	variable bytes	00070:0006
+00071:0024	str	variable str	00019:0052
+00072:0002	bytes	variable bytes	00070:0006
+00072:0010	append	builtin append	-
+00072:0017	bytes	variable bytes	00070:0006
+00073:0002	bytes	variable bytes	00070:0006
+00073:0010	append	builtin append	-
+00073:0017	bytes	variable bytes	00070:0006
+00074:0021	rune	type rune	-
+00075:0002	runes	variable runes	00074:0006
+00075:0010	append	builtin append	-
+00075:0017	runes	variable runes	00074:0006
+00075:0024	str	variable str	00019:0052
+00080:0028	int	type int	-
+00080:0037	int	type int	-
+00080:0044	int	type int	-
+00080:0052	World	type World	00010:0006
+00081:0002	a	variable a	00080:0014
+00081:0006	a	variable a	00080:0014
+00081:0009	n	variable n	00080:0042
+00082:0002	a	variable a	00080:0014
+00082:0006	a	variable a	00080:0014
+00083:0002	a	variable a	00080:0014
+00083:0007	a	variable a	00080:0014
+00083:0010	n	variable n	00080:0042
+00084:0002	w	variable w	00080:0049
+00084:0004	orcs	field orcs	00011:0002
+00084:0011	w	variable w	00080:0049
+00084:0013	orcs	field orcs	00011:0002
+00085:0002	a	variable a	00080:0014
+00085:0006	a	variable a	00080:0014
+00086:0002	a	variable a	00080:0014
+00086:0006	a	variable a	00080:0014
+00086:0010	n	variable n	00080:0042
+00087:0002	a	variable a	00080:0014
+00087:0006	a	variable a	00080:0014
+00088:0002	a	variable a	00080:0014
+00088:0006	a	variable a	00080:0014
+00088:0009	n	variable n	00080:0042
+00088:0011	n	variable n	00080:0042
+00089:0002	a	variable a	00080:0014
+00089:0006	b	variable b	00080:0017
+00089:0009	n	variable n	00080:0042
+00090:0002	a	variable a	00080:0014
+00090:0006	s	variable s	00080:0033
+00090:0009	n	variable n	00080:0042
+00091:0002	a	variable a	00080:0014
+00091:0006	s	variable s	00080:0033
+00092:0002	s	variable s	00080:0033
+00092:0006	a	variable a	00080:0014
+00093:0002	s	variable s	00080:0033
+00093:0006	a	variable a	00080:0014
+00093:0009	n	variable n	00080:0042
+00094:0002	s	variable s	00080:0033
+00094:0006	a	variable a	00080:0014
+00095:0002	a	variable a	00080:0014
+00095:0006	b	variable b	00080:0017
+00096:0002	a	variable a	00080:0014
+00096:0005	b	variable b	00080:0017
+00096:0009	a	variable a	00080:0014
+00096:0016	b	variable b	00080:0017
+00097:0007	a	variable a	00080:0014
+00097:0010	n	variable n	00080:0042
+00098:0017	int	type int	-
+00098:0023	a	variable a	00080:0014
+00098:0026	n	variable n	00080:0042
+00099:0009	c	variable c	00097:0002
+00099:0012	d	variable d	00098:0006
+00100:0002	a	variable a	00080:0014
+00100:0006	a	variable a	00080:0014
+00101:0002	a	variable a	00080:0014
+00101:0006	a	variable a	00080:0014
+00105:0024	int	type int	-
+00105:0033	int	type int	-
+00105:0049	Vec	type Vec	00008:0006
+00105:0074	int	type int	-
+00106:0015	int	type int	-
+00107:0015	int	type int	-
+00110:0006	a	variable a	00105:0013
+00110:0011	a	variable a	00105:0013
+00111:0006	a	variable a	00105:0013
+00111:0011	s	variable s	00105:0029
+00112:0006	a	variable a	00105:0013
+00112:0011	nil	nil	-
+00113:0006	a	variable a	00105:0013
+00113:0011	nil	nil	-
+00114:0002	a	variable a	00105:0013
+00114:0006	nil	nil	-
+00117:0006	a	variable a	00105:0013
+00118:0006	a	variable a	00105:0013
+00119:0006	a	variable a	00105:0013
+00120:0006	a	variable a	00105:0013
+00121:0006	v	variable v	00105:0038
+00121:0011	X	field X	00008:0018
+00122:0002	v	variable v	00105:0038
+00122:0007	X	field X	00008:0018
+00123:0007	a	variable a	00105:0013
+00124:0006	len	builtin len	-
+00124:0010	a	variable a	00105:0013
+00124:0015	cap	builtin cap	-
+00124:0019	a	variable a	00105:0013
+00125:0006	a	variable a	00105:0013
+00126:0006	a	variable a	00105:0013
+00127:0006	a	variable a	00105:0013
+00128:0020	a	variable a	00105:0013
+00129:0010	i	variable i	00128:0006
+00129:0013	e	variable e	00128:0009
+00131:0010	string	type string	-
+00132:0009	str	variable str	00131:0006
+00132:0021	a	variable a	00105:0013
+00134:0006	str	variable str	00131:0006
+00135:0006	copy	builtin copy	-
+00135:0011	a	variable a	00105:0013
+00135:0014	s	variable s	00105:0029
+00136:0006	copy	builtin copy	-
+00136:0011	s	variable s	00105:0029
+00136:0014	a	variable a	00105:0013
+00137:0006	copy	builtin copy	-
+00137:0011	a	variable a	00105:0013
+00137:0014	a	variable a	00105:0013
+00138:0006	copy	builtin copy	-
+00138:0011	a	variable a	00105:0013
+00138:0014	v	variable v	00105:0038
+00139:0006	copy	builtin copy	-
+00139:0011	a	variable a	00105:0013
+00140:0002	println	builtin println	-
+00140:0010	a	variable a	00105:0013
+00141:0006	any	type any	-
+00141:0010	a	variable a	00105:0013
+00144:0013	int	type int	-
+00144:0019	a	variable a	00105:0013
+00145:0006	arr	variable arr	00144:0006
+00146:0008	int	type int	-
+00146:0012	a	variable a	00105:0013
+00147:0015	int	type int	-
+00147:0019	s	variable s	00105:0029
+00151:0006	make	builtin make	-
+00151:0020	int	type int	-
+00152:0006	make	builtin make	-
+00152:0020	int	type int	-
+00152:0025	n	variable n	00105:0072
+00153:0006	make	builtin make	-
+00153:0020	int	type int	-
+00153:0025	n	variable n	00105:0072
+00153:0028	n	variable n	00105:0072
+00154:0006	make	builtin make	-
+00154:0020	int	type int	-
+00154:0025	al	variable al	00105:0054
+00155:0006	make	builtin make	-
+00155:0020	int	type int	-
+00155:0025	n	variable n	00105:0072
+00155:0028	al	variable al	00105:0054
+00156:0006	make	builtin make	-
+00156:0020	int	type int	-
+00156:0025	n	variable n	00105:0072
+00156:0028	n	variable n	00105:0072
+00156:0031	al	variable al	00105:0054
+00157:0006	make	builtin make	-
+00157:0020	int	type int	-
+00157:0025	nil	nil	-
+00158:0006	make	builtin make	-
+00158:0020	int	type int	-
+00158:0025	n	variable n	00105:0072
+00158:0028	n	variable n	00105:0072
+00158:0031	al	variable al	00105:0054
+00158:0035	al	variable al	00105:0054
+00159:0006	make	builtin make	-
+00159:0020	int	type int	-
+00159:0025	al	variable al	00105:0054
+00159:0029	n	variable n	00105:0072
+00160:0006	make	builtin make	-
+00160:0020	int	type int	-
+00161:0006	make	builtin make	-
+00161:0020	int	type int	-
+00162:0006	make	builtin make	-
+00162:0020	int	type int	-
+00163:0006	make	builtin make	-
+00163:0020	int	type int	-
+00163:0025	n	variable n	00105:0072
+00163:0028	n	variable n	00105:0072
+00163:0031	n	variable n	00105:0072
+00164:0011	make	builtin make	-
+00164:0025	int	type int	-
+00164:0030	n	variable n	00105:0072
+00165:0009	y	variable y	00164:0002
+00165:0012	ok	variable ok	00164:0005
+00169:0002	free	builtin free	-
+00169:0007	a	variable a	00105:0013
+00170:0002	free	builtin free	-
+00170:0007	v	variable v	00105:0038
+00171:0008	free	builtin free	-
+00171:0013	a	variable a	00105:0013
+00172:0002	free	builtin free	-
+00172:0007	a	variable a	00105:0013
+00172:0010	al	variable al	00105:0054
+00173:0008	free	builtin free	-
+00173:0013	a	variable a	00105:0013
+00173:0016	al	variable al	00105:0054
+00174:0002	free	builtin free	-
+00174:0007	get	function get	00016:0006
+00175:0002	free	builtin free	-
+00175:0007	a	variable a	00105:0013
+selections
+00028:0002	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00028:0018	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00029:0002	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00029:0018	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00043:0002	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00060:0002	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00060:0018	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00061:0002	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00061:0018	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00061:0026	w.n	field	n	*main.World	1	[1]	true	-
+00084:0002	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00084:0011	w.orcs	field	orcs	*main.World	0	[0]	true	-
+00121:0006	v[0].X	field	X	main.Vec	0	[0]	false	-
+00122:0002	v[0].X	field	X	main.Vec	0	[0]	false	-
+routes
+slicelits
+00106:0006	[dynamic]int{…}	[2]int
+00107:0006	[dynamic]int{…}	[0]int
+implicits
+captures
+---
+testdata/reduced/errors-5.3-dynamic.vare:33:13: not enough arguments for append (expected 1 or more, found 0)
+testdata/reduced/errors-5.3-dynamic.vare:34:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:35:7: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:36:10: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:37:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:38:2: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:39:16: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:40:14: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:41:9: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:41:23: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:42:10: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:43:11: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:44:6: append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)
+testdata/reduced/errors-5.3-dynamic.vare:48:13: invalid argument: s (variable of type []int) for built-in append: a slice is a view and does not grow; append grows a dynamic array, a [dynamic]T (SPEC §5)
+testdata/reduced/errors-5.3-dynamic.vare:49:13: invalid argument: s (variable of type []int) for built-in append: a slice is a view and does not grow; append grows a dynamic array, a [dynamic]T (SPEC §5)
+testdata/reduced/errors-5.3-dynamic.vare:50:13: invalid argument: arr (variable of type [4]int) for built-in append: append grows a dynamic array, a [dynamic]T
+testdata/reduced/errors-5.3-dynamic.vare:51:13: invalid argument: str (variable of type string) for built-in append: append grows a dynamic array, a [dynamic]T
+testdata/reduced/errors-5.3-dynamic.vare:52:13: invalid argument: 5 (untyped int constant) for built-in append: append grows a dynamic array, a [dynamic]T
+testdata/reduced/errors-5.3-dynamic.vare:53:13: invalid argument: nil for built-in append: append grows a dynamic array, a [dynamic]T
+testdata/reduced/errors-5.3-dynamic.vare:56:16: cannot use "x" (untyped string constant) as int value in argument to append
+testdata/reduced/errors-5.3-dynamic.vare:57:16: cannot use 1.5 (untyped float constant) as int value in argument to append (truncated)
+testdata/reduced/errors-5.3-dynamic.vare:58:16: multiple-value two() (value of type (int, int)) in single-value context
+testdata/reduced/errors-5.3-dynamic.vare:59:16: cannot use nil as int value in argument to append
+testdata/reduced/errors-5.3-dynamic.vare:60:26: cannot use 1 (untyped int constant) as string value in argument to append
+testdata/reduced/errors-5.3-dynamic.vare:61:26: cannot use w.n (variable of type int) as string value in argument to append
+testdata/reduced/errors-5.3-dynamic.vare:65:16: invalid argument: f (variable of type [dynamic]float64) for built-in append: its elements are float64, and those of a are int
+testdata/reduced/errors-5.3-dynamic.vare:66:16: invalid argument: str (variable of type string) for built-in append: its elements are byte, and those of a are int
+testdata/reduced/errors-5.3-dynamic.vare:67:16: invalid argument: arr (variable of type [4]int) for built-in append: what stands before ... is a slice or a dynamic array
+testdata/reduced/errors-5.3-dynamic.vare:68:20: invalid operation: append with ... takes one value after the array: append(a, s...)
+testdata/reduced/errors-5.3-dynamic.vare:69:14: invalid operation: append with ... takes one value after the array: append(a, s...)
+testdata/reduced/errors-5.3-dynamic.vare:75:24: invalid argument: str (variable of type string) for built-in append: its elements are byte, and those of runes are rune
+testdata/reduced/errors-5.3-dynamic.vare:85:6: cannot assign the slice a[1:] to the dynamic array a: a slice is a view of memory, and a dynamic array has its own; only a = a[:n] is allowed, which sets its length (SPEC §5)
+testdata/reduced/errors-5.3-dynamic.vare:86:6: cannot assign the slice a[1:n] to the dynamic array a: a slice is a view of memory, and a dynamic array has its own; only a = a[:n] is allowed, which sets its length (SPEC §5)
+testdata/reduced/errors-5.3-dynamic.vare:87:6: cannot assign the slice a[:] to the dynamic array a: a slice is a view of memory, and a dynamic array has its own; only a = a[:n] is allowed, which sets its length (SPEC §5)
+testdata/reduced/errors-5.3-dynamic.vare:88:6: cannot assign the slice a[:n:n] to the dynamic array a: a slice is a view of memory, and a dynamic array has its own; only a = a[:n] is allowed, which sets its length (SPEC §5)
+testdata/reduced/errors-5.3-dynamic.vare:89:6: cannot assign the slice b[:n] to the dynamic array a: a slice is a view of memory, and a dynamic array has its own; only a = a[:n] is allowed, which sets its length (SPEC §5)
+testdata/reduced/errors-5.3-dynamic.vare:90:6: cannot assign the slice s[:n] to the dynamic array a: a slice is a view of memory, and a dynamic array has its own; only a = a[:n] is allowed, which sets its length (SPEC §5)
+testdata/reduced/errors-5.3-dynamic.vare:91:6: cannot use s (variable of type []int) as [dynamic]int value in assignment
+testdata/reduced/errors-5.3-dynamic.vare:92:6: cannot use a (variable of type [dynamic]int) as []int value in assignment
+testdata/reduced/errors-5.3-dynamic.vare:96:9: cannot use a[:1] (value of type []int) as [dynamic]int value in assignment
+testdata/reduced/errors-5.3-dynamic.vare:96:16: cannot use b[:1] (value of type []int) as [dynamic]int value in assignment
+testdata/reduced/errors-5.3-dynamic.vare:98:23: cannot use a[:n] (value of type []int) as [dynamic]int value in variable declaration
+testdata/reduced/errors-5.3-dynamic.vare:100:9: invalid argument: index -1 (constant of type int) must not be negative
+testdata/reduced/errors-5.3-dynamic.vare:101:9: 1.5 (untyped float constant) truncated to int
+testdata/reduced/errors-5.3-dynamic.vare:105:57: undefined: mem
+testdata/reduced/errors-5.3-dynamic.vare:110:6: invalid operation: a == a (dynamic array can only be compared to nil)
+testdata/reduced/errors-5.3-dynamic.vare:111:11: invalid operation: a == s (mismatched types [dynamic]int and []int)
+testdata/reduced/errors-5.3-dynamic.vare:118:8: cannot convert "x" (untyped string constant) to type int
+testdata/reduced/errors-5.3-dynamic.vare:119:8: 1.5 (untyped float constant) truncated to int
+testdata/reduced/errors-5.3-dynamic.vare:120:8: invalid argument: index -1 (constant of type int) must not be negative
+too many errors
+exit 1

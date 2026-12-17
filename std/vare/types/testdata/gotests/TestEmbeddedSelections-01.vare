@@ -1,0 +1,35 @@
+// A program of the Go test TestEmbeddedSelections (internal/types), checked with the golden file next to it.
+package p
+
+type Leaf struct{ v int }
+type Mid struct {
+	Leaf
+	m int
+}
+type Top struct {
+	Mid
+	t int
+}
+type PtrMid struct{ *Mid }
+type Outer struct {
+	PtrMid
+	o int
+}
+type Shadow struct {
+	Leaf
+	v string
+}
+
+func f(t Top, pt *Top, o Outer, s Shadow) {
+	_ = t.t
+	_ = t.m
+	_ = t.v
+	_ = t.Mid.Leaf.v
+	_ = pt.v
+	_ = o.m
+	_ = o.v
+	_ = s.v
+	_ = s.Leaf.v
+	_ = o.PtrMid
+	_ = o.PtrMid.Mid
+}

@@ -1,0 +1,107 @@
+package p 21 names
+C	constant C	complex128
+C64	constant C64	complex64
+Cx	type Cx	p.Cx = complex128
+Cx64	type Cx64	p.Cx64 = complex64
+F	type F	p.F = float64
+Flag	type Flag	p.Flag = bool
+K	constant K	int8
+N	constant N	untyped int
+b	variable b	bool
+cx	variable cx	p.Cx
+f	variable f	float64
+f32	variable f32	float32
+ff	variable ff	p.F
+fl	variable fl	p.Flag
+g	function g	func()
+i	variable i	int
+p	variable p	*complex128
+u	variable u	uint
+w	variable w	complex128
+z	variable z	complex128
+z64	variable z64	complex64
+recorded: 22 defs, 20 uses, 31 types, 2 scopes, 0 initializers
+types
+00004:0009	complex128	type	complex128
+00005:0011	complex64	type	complex64
+00006:0008	float64	type	float64
+00007:0011	bool	type	bool
+00009:0011	10	const 10	untyped int
+00010:0009	complex128	type	complex128
+00010:0022	1	const 1	untyped complex
+00010:0022	1 + 2i	const (1 + 2i)	complex128
+00010:0026	2i	const (0 + 2i)	untyped complex
+00011:0011	complex64	type	complex64
+00011:0023	3	const 3	untyped complex
+00011:0023	3 - 1i	const (3 + -1i)	complex64
+00011:0027	1i	const (0 + 1i)	untyped complex
+00012:0009	int8	type	int8
+00012:0016	100	const 100	int8
+00015:0007	complex128	type	complex128
+00016:0007	complex64	type	complex64
+00017:0007	Cx	type	p.Cx
+00018:0007	float64	type	float64
+00019:0007	float32	type	float32
+00020:0007	F	type	p.F
+00021:0007	int	type	int
+00022:0007	uint	type	uint
+00023:0007	*complex128	type	*complex128
+00023:0008	complex128	type	complex128
+00024:0007	bool	type	bool
+00025:0007	Flag	type	p.Flag
+00028:0012	real	builtin	invalid type
+00028:0012	real(z)	value	float64
+00028:0017	z	var	complex128
+00028:0022	1	const 1	untyped int
+defs
+00002:0009	p	-
+00004:0006	Cx	type Cx	p.Cx
+00005:0006	Cx64	type Cx64	p.Cx64
+00006:0006	F	type F	p.F
+00007:0006	Flag	type Flag	p.Flag
+00009:0007	N	constant N	untyped int
+00010:0007	C	constant C	complex128
+00011:0007	C64	constant C64	complex64
+00012:0007	K	constant K	int8
+00015:0002	z	variable z	complex128
+00015:0005	w	variable w	complex128
+00016:0002	z64	variable z64	complex64
+00017:0002	cx	variable cx	p.Cx
+00018:0002	f	variable f	float64
+00019:0002	f32	variable f32	float32
+00020:0002	ff	variable ff	p.F
+00021:0002	i	variable i	int
+00022:0002	u	variable u	uint
+00023:0002	p	variable p	*complex128
+00024:0002	b	variable b	bool
+00025:0002	fl	variable fl	p.Flag
+00028:0006	g	function g	func()
+uses
+00004:0009	complex128	type complex128	-
+00005:0011	complex64	type complex64	-
+00006:0008	float64	type float64	-
+00007:0011	bool	type bool	-
+00010:0009	complex128	type complex128	-
+00011:0011	complex64	type complex64	-
+00012:0009	int8	type int8	-
+00015:0007	complex128	type complex128	-
+00016:0007	complex64	type complex64	-
+00017:0007	Cx	type Cx	00004:0006
+00018:0007	float64	type float64	-
+00019:0007	float32	type float32	-
+00020:0007	F	type F	00006:0006
+00021:0007	int	type int	-
+00022:0007	uint	type uint	-
+00023:0008	complex128	type complex128	-
+00024:0007	bool	type bool	-
+00025:0007	Flag	type Flag	00007:0006
+00028:0012	real	builtin real	-
+00028:0017	z	variable z	00015:0002
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestComplexMistakes-01.vare:28:12: cannot assign to real(z) (neither addressable nor a map index expression)
+exit 1

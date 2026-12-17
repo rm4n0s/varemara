@@ -1,0 +1,62 @@
+package main 2 names
+W	type W	main.W = struct{val string}
+main	function main	func()
+recorded: 5 defs, 12 uses, 26 types, 2 scopes, 0 initializers
+types
+00007:0008	struct{val string}	type	struct{val string}
+00007:0020	string	type	string
+00010:0008	W	type	main.W
+00010:0008	W{…}	value	main.W
+00010:0010	"x"	const "x"	string
+00011:0002	println	builtin	invalid type
+00011:0002	println(same[int](vv, vv))	void	()
+00011:0015	int	type	int
+00011:0020	vv	var	main.W
+00011:0024	vv	var	main.W
+00012:0002	println	builtin	invalid type
+00012:0002	println(first[int]([]string{…}, 1))	void	()
+00012:0016	int	type	int
+00012:0021	[]string	type	[]string
+00012:0021	[]string{…}	value	[]string
+00012:0023	string	type	string
+00012:0030	"a"	const "a"	string
+00012:0036	1	const 1	untyped int
+00013:0002	println	builtin	invalid type
+00013:0002	println(first[any]([]string{…}, 1))	void	()
+00013:0016	any	type	any
+00013:0021	[]string	type	[]string
+00013:0021	[]string{…}	value	[]string
+00013:0023	string	type	string
+00013:0030	"a"	const "a"	string
+00013:0036	1	const 1	untyped int
+defs
+00005:0009	main	-
+00007:0006	W	type W	main.W
+00007:0016	val	field val	string
+00009:0006	main	function main	func()
+00010:0002	vv	variable vv	main.W
+uses
+00007:0020	string	type string	-
+00010:0008	W	type W	00007:0006
+00011:0002	println	builtin println	-
+00011:0015	int	type int	-
+00011:0020	vv	variable vv	00010:0002
+00011:0024	vv	variable vv	00010:0002
+00012:0002	println	builtin println	-
+00012:0016	int	type int	-
+00012:0023	string	type string	-
+00013:0002	println	builtin println	-
+00013:0016	any	type any	-
+00013:0023	string	type string	-
+selections
+routes
+slicelits
+00012:0021	[]string{…}	[1]string
+00013:0021	[]string{…}	[1]string
+implicits
+captures
+---
+testdata/reduced/errors-40.4-explicit-type-argument.vare:11:10: undefined: same
+testdata/reduced/errors-40.4-explicit-type-argument.vare:12:10: undefined: first
+testdata/reduced/errors-40.4-explicit-type-argument.vare:13:10: undefined: first
+exit 1

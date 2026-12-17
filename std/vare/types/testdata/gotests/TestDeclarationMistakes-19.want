@@ -1,0 +1,18 @@
+package p 1 names
+f	function f	func() grows A
+recorded: 3 defs, 1 uses, 0 types, 2 scopes, 0 initializers
+types
+defs
+00002:0009	p	-
+00004:0006	f	function f	func() grows A
+00004:0016	A	tag A	tag
+uses
+00004:0028	A	tag A	00004:0016
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestDeclarationMistakes-19.vare:4:19: A is listed twice after grows
+exit 1

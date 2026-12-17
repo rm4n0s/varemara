@@ -1,0 +1,79 @@
+package main 4 names
+load	function load	func() cant Locked
+node	type node	main.node = struct{name string; kids []*main.node}
+visit	function visit	func(n *main.node) cant Empty
+walk	function walk	func(n *main.node) cant
+recorded: 13 defs, 18 uses, 29 types, 8 scopes, 0 initializers
+types
+00008:0011	struct{name string; kids []*node}	type	struct{name string; kids []*main.node}
+00009:0007	string	type	string
+00010:0007	[]*node	type	[]*main.node
+00010:0009	*node	type	*main.node
+00010:0010	node	type	main.node
+00013:0014	*node	type	*main.node
+00013:0015	node	type	main.node
+00014:0009	n	var	*main.node
+00014:0009	n.name	var	string
+00015:0005	len	builtin	invalid type
+00015:0005	len(n.kids)	value	int
+00015:0005	len(n.kids) == 0	value	bool
+00015:0009	n	var	*main.node
+00015:0009	n.kids	var	[]*main.node
+00015:0020	0	const 0	int
+00016:0014	"no children"	const "no children"	string
+00018:0020	n	var	*main.node
+00018:0020	n.kids	var	[]*main.node
+00019:0003	try visit(k)	void	()
+00019:0007	visit	value	func(n *main.node) cant Empty
+00019:0007	visit(k)	void	()
+00019:0013	k	var	*main.node
+00024:0014	"the door is locked"	const "the door is locked"	string
+00027:0013	*node	type	*main.node
+00027:0014	node	type	main.node
+00028:0002	try visit(n)	void	()
+00028:0006	visit	value	func(n *main.node) cant Empty
+00028:0006	visit(n)	void	()
+00028:0012	n	var	*main.node
+defs
+00006:0009	main	-
+00008:0006	node	type node	main.node
+00009:0002	name	field name	string
+00010:0002	kids	field kids	[]*main.node
+00013:0006	visit	function visit	func(n *main.node) cant Empty
+00013:0012	n	variable n	*main.node
+00013:0026	Empty	tag Empty	tag
+00018:0006	_	variable _	int
+00018:0009	k	variable k	*main.node
+00023:0006	load	function load	func() cant Locked
+00023:0018	Locked	tag Locked	tag
+00027:0006	walk	function walk	func(n *main.node) cant
+00027:0011	n	variable n	*main.node
+uses
+00009:0007	string	type string	-
+00010:0010	node	type node	00008:0006
+00013:0015	node	type node	00008:0006
+00014:0002	branch	builtin branch	-
+00014:0009	n	variable n	00013:0012
+00014:0011	name	field name	00009:0002
+00015:0005	len	builtin len	-
+00015:0009	n	variable n	00013:0012
+00015:0011	kids	field kids	00010:0002
+00016:0008	Empty	tag Empty	00013:0026
+00018:0020	n	variable n	00013:0012
+00018:0022	kids	field kids	00010:0002
+00019:0007	visit	function visit	00013:0006
+00019:0013	k	variable k	00018:0009
+00024:0007	Locked	tag Locked	00023:0018
+00027:0014	node	type node	00008:0006
+00028:0006	visit	function visit	00013:0006
+00028:0012	n	variable n	00027:0011
+selections
+00014:0009	n.name	field	name	*main.node	0	[0]	true	-
+00015:0009	n.kids	field	kids	*main.node	1	[1]	true	-
+00018:0020	n.kids	field	kids	*main.node	1	[1]	true	-
+routes
+slicelits
+implicits
+captures
+---
+exit 0

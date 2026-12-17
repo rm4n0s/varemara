@@ -1,0 +1,113 @@
+package p 21 names
+C	constant C	complex128
+C64	constant C64	complex64
+Cx	type Cx	p.Cx = complex128
+Cx64	type Cx64	p.Cx64 = complex64
+F	type F	p.F = float64
+Flag	type Flag	p.Flag = bool
+K	constant K	int8
+N	constant N	untyped int
+b	variable b	bool
+cx	variable cx	p.Cx
+f	variable f	float64
+f32	variable f32	float32
+ff	variable ff	p.F
+fl	variable fl	p.Flag
+h2	function h2	func() (float64, float64)
+i	variable i	int
+p	variable p	*complex128
+u	variable u	uint
+w	variable w	complex128
+z	variable z	complex128
+z64	variable z64	complex64
+recorded: 23 defs, 22 uses, 35 types, 2 scopes, 1 initializers
+types
+00004:0009	complex128	type	complex128
+00005:0011	complex64	type	complex64
+00006:0008	float64	type	float64
+00007:0011	bool	type	bool
+00009:0011	10	const 10	untyped int
+00010:0009	complex128	type	complex128
+00010:0022	1	const 1	untyped complex
+00010:0022	1 + 2i	const (1 + 2i)	complex128
+00010:0026	2i	const (0 + 2i)	untyped complex
+00011:0011	complex64	type	complex64
+00011:0023	3	const 3	untyped complex
+00011:0023	3 - 1i	const (3 + -1i)	complex64
+00011:0027	1i	const (0 + 1i)	untyped complex
+00012:0009	int8	type	int8
+00012:0016	100	const 100	int8
+00015:0007	complex128	type	complex128
+00016:0007	complex64	type	complex64
+00017:0007	Cx	type	p.Cx
+00018:0007	float64	type	float64
+00019:0007	float32	type	float32
+00020:0007	F	type	p.F
+00021:0007	int	type	int
+00022:0007	uint	type	uint
+00023:0007	*complex128	type	*complex128
+00023:0008	complex128	type	complex128
+00024:0007	bool	type	bool
+00025:0007	Flag	type	p.Flag
+00027:0009	complex	builtin	invalid type
+00027:0009	complex(h2())	value	complex128
+00027:0017	h2	value	func() (float64, float64)
+00027:0017	h2()	value	(float64, float64)
+00029:0012	float64	type	float64
+00029:0021	float64	type	float64
+00029:0039	1	const 1	float64
+00029:0042	2	const 2	float64
+defs
+00002:0009	p	-
+00004:0006	Cx	type Cx	p.Cx
+00005:0006	Cx64	type Cx64	p.Cx64
+00006:0006	F	type F	p.F
+00007:0006	Flag	type Flag	p.Flag
+00009:0007	N	constant N	untyped int
+00010:0007	C	constant C	complex128
+00011:0007	C64	constant C64	complex64
+00012:0007	K	constant K	int8
+00015:0002	z	variable z	complex128
+00015:0005	w	variable w	complex128
+00016:0002	z64	variable z64	complex64
+00017:0002	cx	variable cx	p.Cx
+00018:0002	f	variable f	float64
+00019:0002	f32	variable f32	float32
+00020:0002	ff	variable ff	p.F
+00021:0002	i	variable i	int
+00022:0002	u	variable u	uint
+00023:0002	p	variable p	*complex128
+00024:0002	b	variable b	bool
+00025:0002	fl	variable fl	p.Flag
+00027:0005	_	variable _	complex128
+00029:0006	h2	function h2	func() (float64, float64)
+uses
+00004:0009	complex128	type complex128	-
+00005:0011	complex64	type complex64	-
+00006:0008	float64	type float64	-
+00007:0011	bool	type bool	-
+00010:0009	complex128	type complex128	-
+00011:0011	complex64	type complex64	-
+00012:0009	int8	type int8	-
+00015:0007	complex128	type complex128	-
+00016:0007	complex64	type complex64	-
+00017:0007	Cx	type Cx	00004:0006
+00018:0007	float64	type float64	-
+00019:0007	float32	type float32	-
+00020:0007	F	type F	00006:0006
+00021:0007	int	type int	-
+00022:0007	uint	type uint	-
+00023:0008	complex128	type complex128	-
+00024:0007	bool	type bool	-
+00025:0007	Flag	type Flag	00007:0006
+00027:0009	complex	builtin complex	-
+00027:0017	h2	function h2	00029:0006
+00029:0012	float64	type float64	-
+00029:0021	float64	type float64	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

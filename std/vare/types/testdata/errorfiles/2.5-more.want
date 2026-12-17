@@ -1,0 +1,297 @@
+package more 11 names
+T	type T	more.T = struct{a int}
+arr	variable arr	[4]int
+constants	function constants	func()
+fl	variable fl	float64
+indexes	function indexes	func()
+nothing	function nothing	func()
+redeclare	function redeclare	func()
+shifts	function shifts	func(n int)
+takes	function takes	func(a int)
+unknownCallee	function unknownCallee	func()
+values	function values	func()
+recorded: 55 defs, 69 uses, 119 types, 13 scopes, 0 initializers
+types
+00007:0014	int	type	int
+00009:0008	struct{a int}	type	struct{a int}
+00009:0018	int	type	int
+00011:0009	[4]int	type	[4]int
+00011:0010	4	const 4	untyped int
+00011:0012	int	type	int
+00013:0008	float64	type	float64
+00016:0008	int	type	int
+00017:0002	x	var	int
+00017:0006	nothing	value	func()
+00017:0006	nothing()	void	()
+00018:0002	x	var	int
+00018:0006	len	builtin	invalid type
+00019:0002	x	var	int
+00019:0006	int	type	int
+00020:0006	nothing	value	func()
+00020:0006	nothing()	void	()
+00021:0006	x	var	int
+00025:0009	int	type	int
+00026:0010	1	const 1	int
+00026:0013	2	const 2	int
+00027:0006	m	var	int
+00028:0008	T	type	more.T
+00029:0019	arr	var	[4]int
+00031:0017	arr	var	[4]int
+00038:0003	len	builtin	invalid type
+00039:0003	nothing	value	func()
+00039:0003	nothing()	void	()
+00042:0002	takes	value	func(a int)
+00042:0002	takes(len)	void	()
+00042:0008	len	builtin	invalid type
+00043:0002	takes	value	func(a int)
+00043:0002	takes(int)	void	()
+00043:0008	int	type	int
+00044:0002	takes	value	func(a int)
+00044:0002	takes(nothing())	void	()
+00044:0008	nothing	value	func()
+00044:0008	nothing()	void	()
+00047:0015	int	type	int
+00048:0006	1	const 1	untyped int
+00048:0011	"a"	const "a"	untyped string
+00049:0006	n	var	int
+00049:0011	true	const true	untyped bool
+00050:0006	n	var	int
+00050:0011	1.5	const 1.5	untyped float
+00051:0006	fl	var	float64
+00051:0012	1	const 1	untyped int
+00052:0006	"a"	const "a"	untyped string
+00052:0013	n	var	int
+00053:0010	float64	type	float64
+00053:0020	2.5	const 2.5	float64
+00054:0006	n	var	int
+00054:0011	c	const 2.5	float64
+00055:0008	uint	type	uint
+00056:0008	string	type	string
+00057:0006	s	var	string
+00057:0011	u	var	uint
+00058:0014	float64	type	float64
+00058:0024	1 << u	value	float64
+00058:0029	u	var	uint
+00059:0006	shifted	var	float64
+00060:0008	bool	type	bool
+00061:0006	n	var	int
+00061:0011	b	var	bool
+00062:0006	n	var	int
+00062:0011	fl	var	float64
+00066:0006	arr	var	[4]int
+00066:0006	arr[1 << 70]	var	int
+00066:0010	1	const 1	untyped int
+00066:0010	1 << 70	const 1180591620717411303424	untyped int
+00066:0013	70	const 70	untyped int
+00067:0006	arr	var	[4]int
+00067:0006	arr[:1 << 70]	value	[]int
+00067:0011	1	const 1	untyped int
+00067:0011	1 << 70	const 1180591620717411303424	untyped int
+00067:0014	70	const 70	untyped int
+00068:0013	uint64	type	uint64
+00068:0022	1	const 1	untyped int
+00068:0022	1 << 63	const 9223372036854775808	uint64
+00068:0027	63	const 63	untyped int
+00069:0006	arr	var	[4]int
+00069:0006	arr[wide]	var	int
+00069:0010	wide	const 9223372036854775808	uint64
+00070:0006	arr	var	[4]int
+00070:0006	arr[wide:]	value	[]int
+00070:0010	wide	const 9223372036854775808	uint64
+00071:0006	[1 << 70]int	type	[0]int
+00071:0006	[1 << 70]int{…}	value	[0]int
+00071:0007	1	const 1	untyped int
+00071:0007	1 << 70	const 1180591620717411303424	untyped int
+00071:0012	70	const 70	untyped int
+00071:0015	int	type	int
+00075:0018	1	const 1	untyped int
+00075:0018	1 << 600	const unknown	untyped int
+00075:0023	600	const 600	untyped int
+00076:0015	1	const 1	untyped int
+00076:0015	1 << 500	const 3273390607896141870013189696827599152216642046043064789483291368096133796404674554883270092325904157150886684127560071009217256545885393053328527589376	untyped int
+00076:0020	500	const 500	untyped int
+00077:0018	huge	const 3273390607896141870013189696827599152216642046043064789483291368096133796404674554883270092325904157150886684127560071009217256545885393053328527589376	untyped int
+00077:0018	huge * huge	const unknown	untyped int
+00077:0025	huge	const 3273390607896141870013189696827599152216642046043064789483291368096133796404674554883270092325904157150886684127560071009217256545885393053328527589376	untyped int
+00078:0014	product	const unknown	untyped int
+00078:0014	product + 1	const unknown	untyped int
+00078:0024	1	const 1	untyped int
+00079:0012	1e300	const 1e+300	untyped float
+00080:0012	f	const 1e+300	untyped float
+00080:0012	f * f	const 1e+600	untyped float
+00080:0012	f * f * f	const 1e+900	untyped float
+00080:0012	f * f * f * f	const 1e+1200	untyped float
+00080:0012	f * f * f * f * f	const 1e+1500	untyped float
+00080:0012	f * f * f * f * f * f	const 1e+1800	untyped float
+00080:0016	f	const 1e+300	untyped float
+00080:0020	f	const 1e+300	untyped float
+00080:0024	f	const 1e+300	untyped float
+00080:0028	f	const 1e+300	untyped float
+00080:0032	f	const 1e+300	untyped float
+00081:0006	g	const 1e+1800	untyped float
+00083:0012	tooWide	const unknown	int
+00083:0021	sum	const unknown	int
+defs
+00003:0009	more	-
+00005:0006	nothing	function nothing	func()
+00007:0006	takes	function takes	func(a int)
+00007:0012	a	variable a	int
+00009:0006	T	type T	more.T
+00009:0016	a	field a	int
+00011:0005	arr	variable arr	[4]int
+00013:0005	fl	variable fl	float64
+00015:0006	values	function values	func()
+00016:0006	x	variable x	int
+00020:0002	_	-
+00021:0002	_	-
+00024:0006	redeclare	function redeclare	func()
+00025:0007	L	type L	more.L
+00026:0005	m	variable m	int
+00027:0002	_	-
+00028:0006	t	variable t	more.T
+00031:0006	_	variable _	int
+00035:0006	unknownCallee	function unknownCallee	func()
+00047:0006	shifts	function shifts	func(n int)
+00047:0013	n	variable n	int
+00048:0002	_	-
+00049:0002	_	-
+00050:0002	_	-
+00051:0002	_	-
+00052:0002	_	-
+00053:0008	c	constant c	float64
+00054:0002	_	-
+00055:0006	u	variable u	uint
+00056:0006	s	variable s	string
+00057:0002	_	-
+00058:0006	shifted	variable shifted	float64
+00059:0002	_	-
+00060:0006	b	variable b	bool
+00061:0002	_	-
+00062:0002	_	-
+00065:0006	indexes	function indexes	func()
+00066:0002	_	-
+00067:0002	_	-
+00068:0008	wide	constant wide	uint64
+00069:0002	_	-
+00070:0002	_	-
+00071:0002	_	-
+00074:0006	constants	function constants	func()
+00075:0008	tooWide	constant tooWide	untyped int
+00076:0008	huge	constant huge	untyped int
+00077:0008	product	constant product	untyped int
+00078:0008	sum	constant sum	untyped int
+00079:0008	f	constant f	untyped float
+00080:0008	g	constant g	untyped float
+00081:0002	_	-
+00082:0008	big	constant big	invalid type
+00083:0002	_	-
+00083:0005	_	-
+00083:0008	_	-
+uses
+00007:0014	int	type int	-
+00009:0018	int	type int	-
+00011:0012	int	type int	-
+00013:0008	float64	type float64	-
+00016:0008	int	type int	-
+00017:0002	x	variable x	00016:0006
+00017:0006	nothing	function nothing	00005:0006
+00018:0002	x	variable x	00016:0006
+00018:0006	len	builtin len	-
+00019:0002	x	variable x	00016:0006
+00019:0006	int	type int	-
+00020:0006	nothing	function nothing	00005:0006
+00021:0006	x	variable x	00016:0006
+00025:0009	int	type int	-
+00026:0002	L	type L	00025:0007
+00027:0006	m	variable m	00026:0005
+00028:0008	T	type T	00009:0006
+00029:0019	arr	variable arr	00011:0005
+00031:0017	arr	variable arr	00011:0005
+00038:0003	len	builtin len	-
+00039:0003	nothing	function nothing	00005:0006
+00042:0002	takes	function takes	00007:0006
+00042:0008	len	builtin len	-
+00043:0002	takes	function takes	00007:0006
+00043:0008	int	type int	-
+00044:0002	takes	function takes	00007:0006
+00044:0008	nothing	function nothing	00005:0006
+00047:0015	int	type int	-
+00049:0006	n	variable n	00047:0013
+00049:0011	true	constant true	-
+00050:0006	n	variable n	00047:0013
+00051:0006	fl	variable fl	00013:0005
+00052:0013	n	variable n	00047:0013
+00053:0010	float64	type float64	-
+00054:0006	n	variable n	00047:0013
+00054:0011	c	constant c	00053:0008
+00055:0008	uint	type uint	-
+00056:0008	string	type string	-
+00057:0006	s	variable s	00056:0006
+00057:0011	u	variable u	00055:0006
+00058:0014	float64	type float64	-
+00058:0029	u	variable u	00055:0006
+00059:0006	shifted	variable shifted	00058:0006
+00060:0008	bool	type bool	-
+00061:0006	n	variable n	00047:0013
+00061:0011	b	variable b	00060:0006
+00062:0006	n	variable n	00047:0013
+00062:0011	fl	variable fl	00013:0005
+00066:0006	arr	variable arr	00011:0005
+00067:0006	arr	variable arr	00011:0005
+00068:0013	uint64	type uint64	-
+00069:0006	arr	variable arr	00011:0005
+00069:0010	wide	constant wide	00068:0008
+00070:0006	arr	variable arr	00011:0005
+00070:0010	wide	constant wide	00068:0008
+00071:0015	int	type int	-
+00077:0018	huge	constant huge	00076:0008
+00077:0025	huge	constant huge	00076:0008
+00078:0014	product	constant product	00077:0008
+00080:0012	f	constant f	00079:0008
+00080:0016	f	constant f	00079:0008
+00080:0020	f	constant f	00079:0008
+00080:0024	f	constant f	00079:0008
+00080:0028	f	constant f	00079:0008
+00080:0032	f	constant f	00079:0008
+00081:0006	g	constant g	00080:0008
+00083:0012	tooWide	constant tooWide	00075:0008
+00083:0021	sum	constant sum	00078:0008
+00083:0026	big	constant big	00082:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.5-more.vare:17:6: nothing() (no value) used as value
+../../../testdata/errors/2.5-more.vare:18:6: len (built-in) must be called
+../../../testdata/errors/2.5-more.vare:19:6: int (type) is not an expression
+../../../testdata/errors/2.5-more.vare:20:6: nothing() (no value) used as value or type
+../../../testdata/errors/2.5-more.vare:26:2: cannot assign to L
+../../../testdata/errors/2.5-more.vare:29:6: non-name t.a on left side of :=
+../../../testdata/errors/2.5-more.vare:31:8: no new variables on left side of :=
+../../../testdata/errors/2.5-more.vare:37:2: undefined: missing
+../../../testdata/errors/2.5-more.vare:40:3: undefined: alsoMissing
+../../../testdata/errors/2.5-more.vare:42:8: len (built-in) must be called
+../../../testdata/errors/2.5-more.vare:43:8: int (type) is not an expression
+../../../testdata/errors/2.5-more.vare:44:8: nothing() (no value) used as value
+../../../testdata/errors/2.5-more.vare:48:11: cannot convert "a" (untyped string constant) to type uint
+../../../testdata/errors/2.5-more.vare:49:11: cannot convert true (untyped bool constant) to type uint
+../../../testdata/errors/2.5-more.vare:50:11: 1.5 (untyped float constant) truncated to uint
+../../../testdata/errors/2.5-more.vare:51:6: invalid operation: shifted operand fl (variable of type float64) must be integer
+../../../testdata/errors/2.5-more.vare:52:6: invalid operation: shifted operand "a" (untyped string constant) must be integer
+../../../testdata/errors/2.5-more.vare:54:11: invalid operation: shift count c (constant 2.5 of type float64) must be integer
+../../../testdata/errors/2.5-more.vare:57:6: invalid operation: shifted operand s (variable of type string) must be integer
+../../../testdata/errors/2.5-more.vare:58:24: invalid operation: shifted operand 1 (type float64) must be integer
+../../../testdata/errors/2.5-more.vare:61:11: invalid operation: shift count b (variable of type bool) must be integer
+../../../testdata/errors/2.5-more.vare:62:11: invalid operation: shift count fl (variable of type float64) must be integer
+../../../testdata/errors/2.5-more.vare:66:10: 1 << 70 (untyped int constant 1180591620717411303424) overflows int
+../../../testdata/errors/2.5-more.vare:67:11: 1 << 70 (untyped int constant 1180591620717411303424) overflows int
+../../../testdata/errors/2.5-more.vare:69:10: invalid argument: index wide (constant 9223372036854775808 of type uint64) overflows int
+../../../testdata/errors/2.5-more.vare:70:10: invalid argument: index wide (constant 9223372036854775808 of type uint64) overflows int
+../../../testdata/errors/2.5-more.vare:71:7: invalid array length 1 << 70 (untyped int constant 1180591620717411303424)
+../../../testdata/errors/2.5-more.vare:75:20: constant shift overflow
+../../../testdata/errors/2.5-more.vare:77:23: constant multiplication overflow
+../../../testdata/errors/2.5-more.vare:81:6: cannot use g (untyped float constant 1e+1800) as float64 value in assignment to _ identifier (overflows)
+../../../testdata/errors/2.5-more.vare:82:14: malformed constant: 1e1000000000
+exit 1

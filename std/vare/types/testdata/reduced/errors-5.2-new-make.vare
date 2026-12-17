@@ -1,0 +1,12 @@
+// What the checker of this step can check of testdata/errors/5.2-new-make.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker refuses of new and make (step 5.2, SPEC §11.2).
+package main
+
+type Vec struct{ X, Y float64 }
+
+// Half has one of the four methods of an allocator.
+type Half struct{}
+
+func two() (int, int) { return 1, 2 }
+func nothing()        {}

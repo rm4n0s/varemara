@@ -1,0 +1,73 @@
+// What the checker of this step can check of testdata/errors/5.2-defer.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker refuses of defer, and of a return statement that
+// returns the address of a variable of its function (step 5.2, SPEC §7,
+// §11.2).
+package main
+
+type T struct {
+	n   int
+	arr [4]int
+	in  struct{ v int }
+	p   *T
+	s   []int
+}
+
+func nothing()        {}
+func one() int        { return 1 }
+func two() (int, int) { return 1, 2 }
+
+var global T
+
+// The address of a variable of the function does not leave it in a
+// return statement.
+func local() *int {
+	x := 5
+	return &x // ERROR "cannot return the address of x: x is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new"
+}
+
+func parameter(n int) *int {
+	return &n // ERROR "cannot return the address of n: n is a variable of this function"
+}
+
+func result() (n int, p *int) {
+	return 1, &n // ERROR "cannot return the address of n: n is a variable of this function"
+}
+
+func literal() *T {
+	return &T{n: 1} // ERROR "cannot return the address of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator: p := new(T); *p = T{…}; return p"
+}
+
+func parts(i int) (*int, *int, *int, *[4]int) {
+	var t T
+	return &t.n, &t.arr[i], &(t.in.v), &t.arr // ERROR "t is a variable of this function, which is gone after the return"
+}
+
+func array() *int {
+	var arr [4]int
+	return &arr[2] // ERROR "cannot return the address of arr[2]: arr is a variable of this function"
+}
+
+func inLiteral() func() *int {
+	return func() *int {
+		y := 1
+		return &y // ERROR "cannot return the address of y: y is a variable of this function"
+	}
+}
+
+// What a pointer or a slice of the function leads to is somewhere else,
+// and so is a variable of the package.
+func fine(p *T, s []int, i int) (*int, *int, *int, *int, *T, *int) {
+	var t T
+	t.p = p
+	q := new(int)
+	return &p.n, &s[i], &t.p.n, &t.s[0], &global, q
+}
+
+// Only the return statement is looked at: a pointer that leaves the
+// function another way is the mistake of the program (SPEC §7.1).
+func unseen() *int {
+	x := 5
+	p := &x
+	return p
+}

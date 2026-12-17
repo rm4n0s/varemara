@@ -1,0 +1,88 @@
+package p 2 names
+Meters	type Meters	p.Meters = int
+f	function f	func(i int, u uint8, x float32, s string, m p.Meters)
+recorded: 16 defs, 20 uses, 38 types, 2 scopes, 0 initializers
+types
+00004:0013	int	type	int
+00006:0010	int	type	int
+00006:0017	uint8	type	uint8
+00006:0026	float32	type	float32
+00006:0037	string	type	string
+00006:0047	Meters	type	p.Meters
+00007:0006	min	builtin	invalid type
+00007:0006	min(i, 2)	value	int
+00007:0010	i	var	int
+00007:0013	2	const 2	int
+00008:0006	max	builtin	invalid type
+00008:0006	max(u, 200)	value	uint8
+00008:0010	u	var	uint8
+00008:0013	200	const 200	uint8
+00009:0006	min	builtin	invalid type
+00009:0006	min(x, 1)	value	float32
+00009:0010	x	var	float32
+00009:0013	1	const 1	float32
+00010:0006	max	builtin	invalid type
+00010:0006	max(s, "a", "b")	value	string
+00010:0010	s	var	string
+00010:0013	"a"	const "a"	string
+00010:0018	"b"	const "b"	string
+00011:0006	min	builtin	invalid type
+00011:0006	min(m, 5)	value	p.Meters
+00011:0010	m	var	p.Meters
+00011:0013	5	const 5	p.Meters
+00012:0006	min	builtin	invalid type
+00012:0006	min(1, 2.5)	const 1	float64
+00012:0010	1	const 1	untyped float
+00012:0013	2.5	const 2.5	untyped float
+00013:0006	max	builtin	invalid type
+00013:0006	max('a', 3)	const 97	rune
+00013:0010	'a'	const 97	untyped rune
+00013:0015	3	const 3	untyped rune
+00014:0006	min	builtin	invalid type
+00014:0006	min(i)	value	int
+00014:0010	i	var	int
+defs
+00002:0009	p	-
+00004:0006	Meters	type Meters	p.Meters
+00006:0006	f	function f	func(i int, u uint8, x float32, s string, m p.Meters)
+00006:0008	i	variable i	int
+00006:0015	u	variable u	uint8
+00006:0024	x	variable x	float32
+00006:0035	s	variable s	string
+00006:0045	m	variable m	p.Meters
+00007:0002	_	-
+00008:0002	_	-
+00009:0002	_	-
+00010:0002	_	-
+00011:0002	_	-
+00012:0002	_	-
+00013:0002	_	-
+00014:0002	_	-
+uses
+00004:0013	int	type int	-
+00006:0010	int	type int	-
+00006:0017	uint8	type uint8	-
+00006:0026	float32	type float32	-
+00006:0037	string	type string	-
+00006:0047	Meters	type Meters	00004:0006
+00007:0006	min	builtin min	-
+00007:0010	i	variable i	00006:0008
+00008:0006	max	builtin max	-
+00008:0010	u	variable u	00006:0015
+00009:0006	min	builtin min	-
+00009:0010	x	variable x	00006:0024
+00010:0006	max	builtin max	-
+00010:0010	s	variable s	00006:0035
+00011:0006	min	builtin min	-
+00011:0010	m	variable m	00006:0045
+00012:0006	min	builtin min	-
+00013:0006	max	builtin max	-
+00014:0006	min	builtin min	-
+00014:0010	i	variable i	00006:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

@@ -1,0 +1,150 @@
+package p 7 names
+Leaf	type Leaf	p.Leaf = struct{v int}
+Mid	type Mid	p.Mid = struct{p.Leaf; m int}
+Outer	type Outer	p.Outer = struct{p.PtrMid; o int}
+PtrMid	type PtrMid	p.PtrMid = struct{*p.Mid}
+Shadow	type Shadow	p.Shadow = struct{p.Leaf; v string}
+Top	type Top	p.Top = struct{p.Mid; t int}
+f	function f	func(t p.Top, pt *p.Top, o p.Outer, s p.Shadow)
+recorded: 28 defs, 40 uses, 48 types, 2 scopes, 0 initializers
+types
+00004:0011	struct{v int}	type	struct{v int}
+00004:0021	int	type	int
+00005:0010	struct{Leaf; m int}	type	struct{p.Leaf; m int}
+00006:0002	Leaf	type	p.Leaf
+00007:0004	int	type	int
+00009:0010	struct{Mid; t int}	type	struct{p.Mid; t int}
+00010:0002	Mid	type	p.Mid
+00011:0004	int	type	int
+00013:0013	struct{*Mid}	type	struct{*p.Mid}
+00013:0021	*Mid	type	*p.Mid
+00013:0022	Mid	type	p.Mid
+00014:0012	struct{PtrMid; o int}	type	struct{p.PtrMid; o int}
+00015:0002	PtrMid	type	p.PtrMid
+00016:0004	int	type	int
+00018:0013	struct{Leaf; v string}	type	struct{p.Leaf; v string}
+00019:0002	Leaf	type	p.Leaf
+00020:0004	string	type	string
+00023:0010	Top	type	p.Top
+00023:0018	*Top	type	*p.Top
+00023:0019	Top	type	p.Top
+00023:0026	Outer	type	p.Outer
+00023:0035	Shadow	type	p.Shadow
+00024:0006	t	var	p.Top
+00024:0006	t.t	var	int
+00025:0006	t	var	p.Top
+00025:0006	t.m	var	int
+00026:0006	t	var	p.Top
+00026:0006	t.v	var	int
+00027:0006	t	var	p.Top
+00027:0006	t.Mid	var	p.Mid
+00027:0006	t.Mid.Leaf	var	p.Leaf
+00027:0006	t.Mid.Leaf.v	var	int
+00028:0006	pt	var	*p.Top
+00028:0006	pt.v	var	int
+00029:0006	o	var	p.Outer
+00029:0006	o.m	var	int
+00030:0006	o	var	p.Outer
+00030:0006	o.v	var	int
+00031:0006	s	var	p.Shadow
+00031:0006	s.v	var	string
+00032:0006	s	var	p.Shadow
+00032:0006	s.Leaf	var	p.Leaf
+00032:0006	s.Leaf.v	var	int
+00033:0006	o	var	p.Outer
+00033:0006	o.PtrMid	var	p.PtrMid
+00034:0006	o	var	p.Outer
+00034:0006	o.PtrMid	var	p.PtrMid
+00034:0006	o.PtrMid.Mid	var	*p.Mid
+defs
+00002:0009	p	-
+00004:0006	Leaf	type Leaf	p.Leaf
+00004:0019	v	field v	int
+00005:0006	Mid	type Mid	p.Mid
+00007:0002	m	field m	int
+00009:0006	Top	type Top	p.Top
+00011:0002	t	field t	int
+00013:0006	PtrMid	type PtrMid	p.PtrMid
+00014:0006	Outer	type Outer	p.Outer
+00016:0002	o	field o	int
+00018:0006	Shadow	type Shadow	p.Shadow
+00020:0002	v	field v	string
+00023:0006	f	function f	func(t p.Top, pt *p.Top, o p.Outer, s p.Shadow)
+00023:0008	t	variable t	p.Top
+00023:0015	pt	variable pt	*p.Top
+00023:0024	o	variable o	p.Outer
+00023:0033	s	variable s	p.Shadow
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00030:0002	_	-
+00031:0002	_	-
+00032:0002	_	-
+00033:0002	_	-
+00034:0002	_	-
+uses
+00004:0021	int	type int	-
+00006:0002	Leaf	type Leaf	00004:0006
+00007:0004	int	type int	-
+00010:0002	Mid	type Mid	00005:0006
+00011:0004	int	type int	-
+00013:0022	Mid	type Mid	00005:0006
+00015:0002	PtrMid	type PtrMid	00013:0006
+00016:0004	int	type int	-
+00019:0002	Leaf	type Leaf	00004:0006
+00020:0004	string	type string	-
+00023:0010	Top	type Top	00009:0006
+00023:0019	Top	type Top	00009:0006
+00023:0026	Outer	type Outer	00014:0006
+00023:0035	Shadow	type Shadow	00018:0006
+00024:0006	t	variable t	00023:0008
+00024:0008	t	field t	00011:0002
+00025:0006	t	variable t	00023:0008
+00025:0008	m	field m	00007:0002
+00026:0006	t	variable t	00023:0008
+00026:0008	v	field v	00004:0019
+00027:0006	t	variable t	00023:0008
+00027:0008	Mid	field Mid	00010:0002
+00027:0012	Leaf	field Leaf	00006:0002
+00027:0017	v	field v	00004:0019
+00028:0006	pt	variable pt	00023:0015
+00028:0009	v	field v	00004:0019
+00029:0006	o	variable o	00023:0024
+00029:0008	m	field m	00007:0002
+00030:0006	o	variable o	00023:0024
+00030:0008	v	field v	00004:0019
+00031:0006	s	variable s	00023:0033
+00031:0008	v	field v	00020:0002
+00032:0006	s	variable s	00023:0033
+00032:0008	Leaf	field Leaf	00019:0002
+00032:0013	v	field v	00004:0019
+00033:0006	o	variable o	00023:0024
+00033:0008	PtrMid	field PtrMid	00015:0002
+00034:0006	o	variable o	00023:0024
+00034:0008	PtrMid	field PtrMid	00015:0002
+00034:0015	Mid	field Mid	00013:0022
+selections
+00024:0006	t.t	field	t	p.Top	1	[1]	false	-
+00025:0006	t.m	field	m	p.Top	1	[0 1]	false	-
+00026:0006	t.v	field	v	p.Top	0	[0 0 0]	false	-
+00027:0006	t.Mid	field	Mid	p.Top	0	[0]	false	-
+00027:0006	t.Mid.Leaf	field	Leaf	p.Mid	0	[0]	false	-
+00027:0006	t.Mid.Leaf.v	field	v	p.Leaf	0	[0]	false	-
+00028:0006	pt.v	field	v	*p.Top	0	[0 0 0]	true	-
+00029:0006	o.m	field	m	p.Outer	1	[0 0 1]	true	-
+00030:0006	o.v	field	v	p.Outer	0	[0 0 0 0]	true	-
+00031:0006	s.v	field	v	p.Shadow	1	[1]	false	-
+00032:0006	s.Leaf	field	Leaf	p.Shadow	0	[0]	false	-
+00032:0006	s.Leaf.v	field	v	p.Leaf	0	[0]	false	-
+00033:0006	o.PtrMid	field	PtrMid	p.Outer	0	[0]	false	-
+00034:0006	o.PtrMid	field	PtrMid	p.Outer	0	[0]	false	-
+00034:0006	o.PtrMid.Mid	field	Mid	p.PtrMid	0	[0]	false	-
+routes
+slicelits
+implicits
+captures
+---
+exit 0

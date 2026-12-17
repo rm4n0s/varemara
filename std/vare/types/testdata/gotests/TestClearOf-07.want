@@ -1,0 +1,24 @@
+package p 1 names
+f	function f	func(d [dynamic]string)
+recorded: 3 defs, 3 uses, 5 types, 2 scopes, 0 initializers
+types
+00004:0010	[dynamic]string	type	[dynamic]string
+00004:0019	string	type	string
+00004:0029	clear	builtin	invalid type
+00004:0029	clear(d)	void	()
+00004:0035	d	var	[dynamic]string
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(d [dynamic]string)
+00004:0008	d	variable d	[dynamic]string
+uses
+00004:0019	string	type string	-
+00004:0029	clear	builtin clear	-
+00004:0035	d	variable d	00004:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

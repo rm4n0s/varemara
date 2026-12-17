@@ -23,5 +23,145 @@ s	variable s	string
 two	variable two	func() (int, string)
 warm	variable warm	func(c p.Celsius) p.Celsius
 recorded: 33 defs, 35 uses, 64 types, 8 scopes, 10 initializers
+types
+00005:0014	float64	type	float64
+00007:0014	int	type	int
+00007:0021	string	type	string
+00010:0007	func() int	type	func() int
+00010:0014	int	type	int
+00011:0007	func() (int, string)	type	func() (int, string)
+00011:0015	int	type	int
+00011:0020	string	type	string
+00012:0007	func(a, b int) int	type	func(a int, b int) int
+00012:0017	int	type	int
+00012:0022	int	type	int
+00013:0007	func(c Celsius) Celsius	type	func(c p.Celsius) p.Celsius
+00013:0014	Celsius	type	p.Celsius
+00013:0023	Celsius	type	p.Celsius
+00014:0007	func(int) bool	type	func(int) bool
+00014:0012	int	type	int
+00014:0017	bool	type	bool
+00015:0007	func(first string, rest ...int) int	type	func(first string, rest ...int) int
+00015:0018	string	type	string
+00015:0034	int	type	int
+00015:0039	int	type	int
+00016:0007	int	type	int
+00017:0007	string	type	string
+00018:0007	float64	type	float64
+00019:0007	[]int	type	[]int
+00019:0009	int	type	int
+00020:0009	fn	var	func(int) bool
+00020:0009	fn(1)	value	bool
+00020:0012	1	const 1	int
+00021:0009	two	var	func() (int, string)
+00021:0009	two()	value	(int, string)
+00022:0009	add	var	func(a int, b int) int
+00022:0009	add(one(), 2)	value	int
+00022:0013	one	var	func() int
+00022:0013	one()	value	int
+00022:0020	2	const 2	int
+00023:0009	warm	var	func(c p.Celsius) p.Celsius
+00023:0009	warm(1.5)	value	p.Celsius
+00023:0014	1.5	const 1.5	p.Celsius
+00024:0009	more	var	func(first string, rest ...int) int
+00024:0009	more("x")	value	int
+00024:0014	"x"	const "x"	string
+00025:0009	more	var	func(first string, rest ...int) int
+00025:0009	more("x", 1, 2, 3)	value	int
+00025:0014	"x"	const "x"	string
+00025:0019	1	const 1	int
+00025:0022	2	const 2	int
+00025:0025	3	const 3	int
+00026:0009	more	var	func(first string, rest ...int) int
+00026:0009	more("x", ints...)	value	int
+00026:0014	"x"	const "x"	string
+00026:0019	ints	var	[]int
+00027:0009	two	var	func() (int, string)
+00027:0009	two()	value	(int, string)
+00028:0009	len	builtin	invalid type
+00028:0009	len(ints)	value	int
+00028:0009	len(ints) + add(i, i)	value	int
+00028:0013	ints	var	[]int
+00028:0021	add	var	func(a int, b int) int
+00028:0021	add(i, i)	value	int
+00028:0025	i	var	int
+00028:0028	i	var	int
+00029:0009	two	var	func() (int, string)
+00029:0009	two()	value	(int, string)
+defs
+00003:0009	p	-
+00005:0006	Celsius	type Celsius	p.Celsius
+00007:0006	mixed	function mixed	func(n int, s string)
+00007:0012	n	variable n	int
+00007:0019	s	variable s	string
+00010:0002	one	variable one	func() int
+00011:0002	two	variable two	func() (int, string)
+00012:0002	add	variable add	func(a int, b int) int
+00012:0012	a	variable a	int
+00012:0015	b	variable b	int
+00013:0002	warm	variable warm	func(c p.Celsius) p.Celsius
+00013:0012	c	variable c	p.Celsius
+00014:0002	fn	variable fn	func(int) bool
+00015:0002	more	variable more	func(first string, rest ...int) int
+00015:0012	first	variable first	string
+00015:0026	rest	variable rest	[]int
+00016:0002	i	variable i	int
+00017:0002	s	variable s	string
+00018:0002	f	variable f	float64
+00019:0002	ints	variable ints	[]int
+00020:0002	ok	variable ok	bool
+00021:0002	a	variable a	int
+00021:0005	b	variable b	string
+00022:0002	c	variable c	int
+00023:0002	d	variable d	p.Celsius
+00024:0002	e	variable e	int
+00025:0002	g	variable g	int
+00026:0002	h	variable h	int
+00027:0002	j	variable j	int
+00027:0005	k	variable k	string
+00028:0002	l	variable l	int
+00029:0002	_	variable _	int
+00029:0005	_	variable _	string
+uses
+00005:0014	float64	type float64	-
+00007:0014	int	type int	-
+00007:0021	string	type string	-
+00010:0014	int	type int	-
+00011:0015	int	type int	-
+00011:0020	string	type string	-
+00012:0017	int	type int	-
+00012:0022	int	type int	-
+00013:0014	Celsius	type Celsius	00005:0006
+00013:0023	Celsius	type Celsius	00005:0006
+00014:0012	int	type int	-
+00014:0017	bool	type bool	-
+00015:0018	string	type string	-
+00015:0034	int	type int	-
+00015:0039	int	type int	-
+00016:0007	int	type int	-
+00017:0007	string	type string	-
+00018:0007	float64	type float64	-
+00019:0009	int	type int	-
+00020:0009	fn	variable fn	00014:0002
+00021:0009	two	variable two	00011:0002
+00022:0009	add	variable add	00012:0002
+00022:0013	one	variable one	00010:0002
+00023:0009	warm	variable warm	00013:0002
+00024:0009	more	variable more	00015:0002
+00025:0009	more	variable more	00015:0002
+00026:0009	more	variable more	00015:0002
+00026:0019	ints	variable ints	00019:0002
+00027:0009	two	variable two	00011:0002
+00028:0009	len	builtin len	-
+00028:0013	ints	variable ints	00019:0002
+00028:0021	add	variable add	00012:0002
+00028:0025	i	variable i	00016:0002
+00028:0028	i	variable i	00016:0002
+00029:0009	two	variable two	00011:0002
+selections
+routes
+slicelits
+implicits
+captures
 ---
 exit 0

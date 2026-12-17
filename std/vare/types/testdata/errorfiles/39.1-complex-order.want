@@ -1,0 +1,357 @@
+package main 4 names
+Cx	type Cx	main.Cx = complex128
+assignments	function assignments	func()
+conversions	function conversions	func()
+order	function order	func()
+recorded: 69 defs, 89 uses, 143 types, 6 scopes, 0 initializers
+types
+00005:0009	complex128	type	complex128
+00008:0011	complex128	type	complex128
+00009:0010	complex64	type	complex64
+00010:0009	Cx	type	main.Cx
+00011:0006	z	var	complex128
+00011:0006	z == w	value	bool
+00011:0011	w	var	complex128
+00012:0006	z	var	complex128
+00012:0006	z != 1	value	bool
+00012:0011	1	const (1 + 0i)	complex128
+00013:0006	z64	var	complex64
+00013:0006	z64 == 0	value	bool
+00013:0013	0	const (0 + 0i)	complex64
+00014:0006	z	var	complex128
+00014:0010	w	var	complex128
+00015:0006	z	var	complex128
+00015:0011	w	var	complex128
+00016:0006	z	var	complex128
+00016:0010	1	const (1 + 0i)	complex128
+00017:0006	z	var	complex128
+00017:0011	2i	const (0 + 2i)	complex128
+00018:0006	z64	var	complex64
+00018:0012	z64	var	complex64
+00019:0006	cx	var	main.Cx
+00019:0011	cx	var	main.Cx
+00020:0006	1i	const (0 + 1i)	untyped complex
+00020:0011	2i	const (0 + 2i)	untyped complex
+00021:0006	min	builtin	invalid type
+00021:0010	z	var	complex128
+00021:0013	w	var	complex128
+00022:0006	max	builtin	invalid type
+00022:0010	1i	const (0 + 1i)	untyped complex
+00022:0014	2i	const (0 + 2i)	untyped complex
+00024:0007	z	var	complex128
+00024:0011	0	const (0 + 0i)	complex128
+00029:0008	complex128	type	complex128
+00030:0010	complex64	type	complex64
+00031:0008	float64	type	float64
+00032:0010	float32	type	float32
+00033:0008	int	type	int
+00034:0006	float64	type	float64
+00034:0014	z	var	complex128
+00035:0006	float32	type	float32
+00035:0014	z64	var	complex64
+00036:0006	int	type	int
+00036:0010	z	var	complex128
+00037:0006	uint8	type	uint8
+00037:0012	z64	var	complex64
+00038:0006	complex128	type	complex128
+00038:0017	f	var	float64
+00039:0006	complex64	type	complex64
+00039:0016	f32	var	float32
+00040:0006	complex128	type	complex128
+00040:0017	i	var	int
+00041:0006	string	type	string
+00041:0013	z	var	complex128
+00042:0006	complex128	type	complex128
+00042:0006	complex128(z64)	value	complex128
+00042:0017	z64	var	complex64
+00043:0006	complex64	type	complex64
+00043:0006	complex64(z)	value	complex64
+00043:0016	z	var	complex128
+00044:0006	complex128	type	complex128
+00044:0017	f	var	float64
+00044:0017	f + 0	value	float64
+00044:0021	0	const 0	float64
+00045:0006	complex128	type	complex128
+00045:0017	"a"	const "a"	untyped string
+00046:0006	complex128	type	complex128
+00046:0017	true	const true	untyped bool
+00047:0006	float64	type	float64
+00047:0014	1	const 1	untyped complex
+00047:0014	1 + 2i	const (1 + 2i)	untyped complex
+00047:0018	2i	const (0 + 2i)	untyped complex
+00048:0006	int	type	int
+00048:0010	2i	const (0 + 2i)	untyped complex
+00049:0006	float64	type	float64
+00049:0006	float64(1 + 0i)	const 1	float64
+00049:0014	1	const 1	untyped complex
+00049:0014	1 + 0i	const (1 + 0i)	float64
+00049:0018	0i	const (0 + 0i)	untyped complex
+00050:0006	int	type	int
+00050:0006	int(2 + 0i)	const 2	int
+00050:0010	2	const 2	untyped complex
+00050:0010	2 + 0i	const (2 + 0i)	int
+00050:0014	0i	const (0 + 0i)	untyped complex
+00051:0006	complex64	type	complex64
+00051:0016	1e39	const 1e+39	untyped float
+00052:0006	complex64	type	complex64
+00052:0016	1e39i	const (0 + 1e+39i)	untyped complex
+00053:0006	float32	type	float32
+00053:0014	1e39	const 1e+39	untyped complex
+00053:0014	1e39 + 0i	const (1e+39 + 0i)	untyped complex
+00053:0021	0i	const (0 + 0i)	untyped complex
+00057:0008	complex128	type	complex128
+00058:0010	complex64	type	complex64
+00059:0008	float64	type	float64
+00060:0008	int	type	int
+00061:0008	complex128	type	complex128
+00061:0021	f	var	float64
+00062:0008	float64	type	float64
+00062:0018	z	var	complex128
+00063:0008	complex64	type	complex64
+00063:0020	z	var	complex128
+00064:0008	float64	type	float64
+00064:0018	2i	const (0 + 2i)	untyped complex
+00065:0008	int	type	int
+00065:0014	1	const 1	untyped complex
+00065:0014	1 + 2i	const (1 + 2i)	untyped complex
+00065:0018	2i	const (0 + 2i)	untyped complex
+00066:0010	float32	type	float32
+00066:0020	1i	const (0 + 1i)	untyped complex
+00067:0008	complex64	type	complex64
+00067:0020	1e39i	const (0 + 1e+39i)	untyped complex
+00068:0008	complex128	type	complex128
+00068:0021	"a"	const "a"	untyped string
+00069:0008	complex128	type	complex128
+00069:0021	1	const 1	untyped complex
+00069:0021	1 + 2i	const (1 + 2i)	complex128
+00069:0025	2i	const (0 + 2i)	untyped complex
+00070:0008	complex128	type	complex128
+00070:0021	2	const (2 + 0i)	complex128
+00071:0008	complex64	type	complex64
+00071:0020	'a'	const (97 + 0i)	complex64
+00072:0008	float64	type	float64
+00072:0018	3	const 3	untyped complex
+00072:0018	3 + 0i	const 3	float64
+00072:0022	0i	const (0 + 0i)	untyped complex
+00073:0006	z	var	complex128
+00073:0010	f	var	float64
+00074:0006	z	var	complex128
+00074:0010	z64	var	complex64
+00075:0006	z	var	complex128
+00075:0010	i	var	int
+00076:0006	f	var	float64
+00076:0010	2i	const (0 + 2i)	untyped complex
+00077:0006	i	var	int
+00077:0010	1i	const (0 + 1i)	untyped complex
+00078:0006	z64	var	complex64
+00078:0012	1e39i	const (0 + 1e+39i)	untyped complex
+00079:0006	i	var	int
+00079:0006	i + 0i	value	int
+00079:0010	0i	const 0	int
+defs
+00003:0009	main	-
+00005:0006	Cx	type Cx	main.Cx
+00007:0006	order	function order	func()
+00008:0006	z	variable z	complex128
+00008:0009	w	variable w	complex128
+00009:0006	z64	variable z64	complex64
+00010:0006	cx	variable cx	main.Cx
+00011:0002	_	-
+00012:0002	_	-
+00013:0002	_	-
+00014:0002	_	-
+00015:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00021:0002	_	-
+00022:0002	_	-
+00028:0006	conversions	function conversions	func()
+00029:0006	z	variable z	complex128
+00030:0006	z64	variable z64	complex64
+00031:0006	f	variable f	float64
+00032:0006	f32	variable f32	float32
+00033:0006	i	variable i	int
+00034:0002	_	-
+00035:0002	_	-
+00036:0002	_	-
+00037:0002	_	-
+00038:0002	_	-
+00039:0002	_	-
+00040:0002	_	-
+00041:0002	_	-
+00042:0002	_	-
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00046:0002	_	-
+00047:0002	_	-
+00048:0002	_	-
+00049:0002	_	-
+00050:0002	_	-
+00051:0002	_	-
+00052:0002	_	-
+00053:0002	_	-
+00056:0006	assignments	function assignments	func()
+00057:0006	z	variable z	complex128
+00058:0006	z64	variable z64	complex64
+00059:0006	f	variable f	float64
+00060:0006	i	variable i	int
+00061:0006	_	variable _	complex128
+00062:0006	_	variable _	float64
+00063:0006	_	variable _	complex64
+00064:0006	_	variable _	float64
+00065:0006	_	variable _	int
+00066:0008	_	constant _	float32
+00067:0006	_	variable _	complex64
+00068:0006	_	variable _	complex128
+00069:0006	_	variable _	complex128
+00070:0006	_	variable _	complex128
+00071:0006	_	variable _	complex64
+00072:0006	_	variable _	float64
+00073:0002	_	-
+00074:0002	_	-
+00075:0002	_	-
+00076:0002	_	-
+00077:0002	_	-
+00078:0002	_	-
+00079:0002	_	-
+uses
+00005:0009	complex128	type complex128	-
+00008:0011	complex128	type complex128	-
+00009:0010	complex64	type complex64	-
+00010:0009	Cx	type Cx	00005:0006
+00011:0006	z	variable z	00008:0006
+00011:0011	w	variable w	00008:0009
+00012:0006	z	variable z	00008:0006
+00013:0006	z64	variable z64	00009:0006
+00014:0006	z	variable z	00008:0006
+00014:0010	w	variable w	00008:0009
+00015:0006	z	variable z	00008:0006
+00015:0011	w	variable w	00008:0009
+00016:0006	z	variable z	00008:0006
+00017:0006	z	variable z	00008:0006
+00018:0006	z64	variable z64	00009:0006
+00018:0012	z64	variable z64	00009:0006
+00019:0006	cx	variable cx	00010:0006
+00019:0011	cx	variable cx	00010:0006
+00021:0006	min	builtin min	-
+00021:0010	z	variable z	00008:0006
+00021:0013	w	variable w	00008:0009
+00022:0006	max	builtin max	-
+00024:0007	z	variable z	00008:0006
+00029:0008	complex128	type complex128	-
+00030:0010	complex64	type complex64	-
+00031:0008	float64	type float64	-
+00032:0010	float32	type float32	-
+00033:0008	int	type int	-
+00034:0006	float64	type float64	-
+00034:0014	z	variable z	00029:0006
+00035:0006	float32	type float32	-
+00035:0014	z64	variable z64	00030:0006
+00036:0006	int	type int	-
+00036:0010	z	variable z	00029:0006
+00037:0006	uint8	type uint8	-
+00037:0012	z64	variable z64	00030:0006
+00038:0006	complex128	type complex128	-
+00038:0017	f	variable f	00031:0006
+00039:0006	complex64	type complex64	-
+00039:0016	f32	variable f32	00032:0006
+00040:0006	complex128	type complex128	-
+00040:0017	i	variable i	00033:0006
+00041:0006	string	type string	-
+00041:0013	z	variable z	00029:0006
+00042:0006	complex128	type complex128	-
+00042:0017	z64	variable z64	00030:0006
+00043:0006	complex64	type complex64	-
+00043:0016	z	variable z	00029:0006
+00044:0006	complex128	type complex128	-
+00044:0017	f	variable f	00031:0006
+00045:0006	complex128	type complex128	-
+00046:0006	complex128	type complex128	-
+00046:0017	true	constant true	-
+00047:0006	float64	type float64	-
+00048:0006	int	type int	-
+00049:0006	float64	type float64	-
+00050:0006	int	type int	-
+00051:0006	complex64	type complex64	-
+00052:0006	complex64	type complex64	-
+00053:0006	float32	type float32	-
+00057:0008	complex128	type complex128	-
+00058:0010	complex64	type complex64	-
+00059:0008	float64	type float64	-
+00060:0008	int	type int	-
+00061:0008	complex128	type complex128	-
+00061:0021	f	variable f	00059:0006
+00062:0008	float64	type float64	-
+00062:0018	z	variable z	00057:0006
+00063:0008	complex64	type complex64	-
+00063:0020	z	variable z	00057:0006
+00064:0008	float64	type float64	-
+00065:0008	int	type int	-
+00066:0010	float32	type float32	-
+00067:0008	complex64	type complex64	-
+00068:0008	complex128	type complex128	-
+00069:0008	complex128	type complex128	-
+00070:0008	complex128	type complex128	-
+00071:0008	complex64	type complex64	-
+00072:0008	float64	type float64	-
+00073:0006	z	variable z	00057:0006
+00073:0010	f	variable f	00059:0006
+00074:0006	z	variable z	00057:0006
+00074:0010	z64	variable z64	00058:0006
+00075:0006	z	variable z	00057:0006
+00075:0010	i	variable i	00060:0006
+00076:0006	f	variable f	00059:0006
+00077:0006	i	variable i	00060:0006
+00078:0006	z64	variable z64	00058:0006
+00079:0006	i	variable i	00060:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/39.1-complex-order.vare:14:6: invalid operation: z < w (operator < not defined on complex128: complex numbers have no order; compare their parts with real and imag)
+../../../testdata/errors/39.1-complex-order.vare:15:6: invalid operation: z <= w (operator <= not defined on complex128: complex numbers have no order; compare their parts with real and imag)
+../../../testdata/errors/39.1-complex-order.vare:16:6: invalid operation: z > 1 (operator > not defined on complex128: complex numbers have no order; compare their parts with real and imag)
+../../../testdata/errors/39.1-complex-order.vare:17:6: invalid operation: z >= 2i (operator >= not defined on complex128: complex numbers have no order; compare their parts with real and imag)
+../../../testdata/errors/39.1-complex-order.vare:18:6: invalid operation: z64 < z64 (operator < not defined on complex64: complex numbers have no order; compare their parts with real and imag)
+../../../testdata/errors/39.1-complex-order.vare:19:6: invalid operation: cx < cx (operator < not defined on Cx: complex numbers have no order; compare their parts with real and imag)
+../../../testdata/errors/39.1-complex-order.vare:20:6: invalid operation: 1i < 2i (operator < not defined on untyped complex: complex numbers have no order; compare their parts with real and imag)
+../../../testdata/errors/39.1-complex-order.vare:21:10: invalid argument: z (variable of type complex128) cannot be ordered: complex numbers have no order
+../../../testdata/errors/39.1-complex-order.vare:22:10: invalid argument: 1i (untyped complex constant (0 + 1i)) cannot be ordered: complex numbers have no order
+../../../testdata/errors/39.1-complex-order.vare:24:7: invalid operation: z < 0 (operator < not defined on complex128: complex numbers have no order; compare their parts with real and imag)
+../../../testdata/errors/39.1-complex-order.vare:34:14: cannot convert z (variable of type complex128) to type float64: a complex number has no float value; use real(z) or imag(z)
+../../../testdata/errors/39.1-complex-order.vare:35:14: cannot convert z64 (variable of type complex64) to type float32: a complex number has no float value; use real(z64) or imag(z64)
+../../../testdata/errors/39.1-complex-order.vare:36:10: cannot convert z (variable of type complex128) to type int: a complex number has no integer value; use real(z) or imag(z)
+../../../testdata/errors/39.1-complex-order.vare:37:12: cannot convert z64 (variable of type complex64) to type uint8: a complex number has no integer value; use real(z64) or imag(z64)
+../../../testdata/errors/39.1-complex-order.vare:38:17: cannot convert f (variable of type float64) to type complex128: use complex(f, 0)
+../../../testdata/errors/39.1-complex-order.vare:39:16: cannot convert f32 (variable of type float32) to type complex64: use complex(f32, 0)
+../../../testdata/errors/39.1-complex-order.vare:40:17: cannot convert i (variable of type int) to type complex128: use complex(float64(i), 0)
+../../../testdata/errors/39.1-complex-order.vare:41:13: cannot convert z (variable of type complex128) to type string
+../../../testdata/errors/39.1-complex-order.vare:44:17: cannot convert f + 0 (value of type float64) to type complex128: use complex(f + 0, 0)
+../../../testdata/errors/39.1-complex-order.vare:45:17: cannot convert "a" (untyped string constant) to type complex128
+../../../testdata/errors/39.1-complex-order.vare:46:17: cannot convert true (untyped bool constant) to type complex128
+../../../testdata/errors/39.1-complex-order.vare:47:14: cannot convert 1 + 2i (untyped complex constant (1 + 2i)) to type float64: its imaginary part is not 0
+../../../testdata/errors/39.1-complex-order.vare:48:10: cannot convert 2i (untyped complex constant (0 + 2i)) to type int: its imaginary part is not 0
+../../../testdata/errors/39.1-complex-order.vare:51:16: cannot convert 1e39 (untyped float constant 1e+39) to type complex64
+../../../testdata/errors/39.1-complex-order.vare:52:16: cannot convert 1e39i (untyped complex constant (0 + 1e+39i)) to type complex64
+../../../testdata/errors/39.1-complex-order.vare:53:14: cannot convert 1e39 + 0i (untyped complex constant (1e+39 + 0i)) to type float32
+../../../testdata/errors/39.1-complex-order.vare:61:21: cannot use f (variable of type float64) as complex128 value in variable declaration
+../../../testdata/errors/39.1-complex-order.vare:62:18: cannot use z (variable of type complex128) as float64 value in variable declaration
+../../../testdata/errors/39.1-complex-order.vare:63:20: cannot use z (variable of type complex128) as complex64 value in variable declaration
+../../../testdata/errors/39.1-complex-order.vare:64:18: cannot use 2i (untyped complex constant (0 + 2i)) as float64 value in variable declaration (truncated)
+../../../testdata/errors/39.1-complex-order.vare:65:14: cannot use 1 + 2i (untyped complex constant (1 + 2i)) as int value in variable declaration (truncated)
+../../../testdata/errors/39.1-complex-order.vare:66:20: cannot use 1i (untyped complex constant (0 + 1i)) as float32 value in constant declaration (truncated)
+../../../testdata/errors/39.1-complex-order.vare:67:20: cannot use 1e39i (untyped complex constant (0 + 1e+39i)) as complex64 value in variable declaration (overflows)
+../../../testdata/errors/39.1-complex-order.vare:68:21: cannot use "a" (untyped string constant) as complex128 value in variable declaration
+../../../testdata/errors/39.1-complex-order.vare:73:6: invalid operation: z + f (mismatched types complex128 and float64)
+../../../testdata/errors/39.1-complex-order.vare:74:6: invalid operation: z + z64 (mismatched types complex128 and complex64)
+../../../testdata/errors/39.1-complex-order.vare:75:6: invalid operation: z * i (mismatched types complex128 and int)
+../../../testdata/errors/39.1-complex-order.vare:76:10: 2i (untyped complex constant (0 + 2i)) truncated to float64
+../../../testdata/errors/39.1-complex-order.vare:77:10: 1i (untyped complex constant (0 + 1i)) truncated to int
+../../../testdata/errors/39.1-complex-order.vare:78:12: 1e39i (untyped complex constant (0 + 1e+39i)) overflows complex64
+exit 1

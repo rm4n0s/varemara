@@ -1,0 +1,72 @@
+// What the checker of this step can check of testdata/errors/6.2-generics.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker says about constraints with lists of types and about
+// type arguments that are worked out from a call (step 6.2, SPEC §5.3).
+package main
+
+type Stringer interface{ String() string }
+
+type Celsius float64
+
+type ID int
+
+func satisfying() {
+	println(Sum(1, 2), Sum(1.5, 2), Sum[int8](1, 2), Sum(Celsius(1)) == 1, Abs(-1), Abs(Celsius(2)) == 2)
+	println(Sum("a", "b")) // ERROR "string does not satisfy Number (string missing in Integer | Float): the type argument for T of Sum, worked out from the call"
+	println(Sum(true))     // ERROR "bool does not satisfy Number (bool missing in Integer | Float)"
+	println(Sum[string]()) // ERROR "string does not satisfy Number (string missing in Integer | Float)"
+	println(Abs(uint(1)))  // ERROR "uint does not satisfy ~int | ~float64 (uint missing in ~int | ~float64)"
+	println(Only(1), Only("s"))
+	println(Only(Celsius(1))) // ERROR "Celsius does not satisfy Exact (Celsius missing in int | string)"
+	println(Only(ID(1)))      // ERROR "ID does not satisfy Exact (possibly missing ~ for int in int | string)"
+	println(Show(ID(1)))
+	println(Show(3))          // ERROR "int does not satisfy Named (missing method String)"
+	println(Show(Celsius(1))) // ERROR "Celsius does not satisfy Named (Celsius missing in ~int | ~string)"
+	println(Never(1))         // ERROR "int does not satisfy Both (int missing in ~float32 | ~float64)"
+	println(Never(1.5))       // ERROR "float64 does not satisfy Both (float64 missing in ~int | ~int8 | ~int16 | ~int32 | ~int64)"
+}
+
+func inferring() {
+	println(Make()) // ERROR "in call to Make, cannot infer T (write the type arguments: Make[...](...))"
+	println(Make[int]())
+	println(Two(1, "a")) // ERROR "the constants 1 and "a" have no type in common for T of Two"
+	println(Two(1, 2.5), Two(int8(1), 2), Two('a', 1), Two("a", "b"), Two(true, false))
+	println(Two(int8(1), int16(2))) // ERROR "type int16 of int16(2) does not match int8, which T of Two is already"
+	println(Two(nil, nil))          // ERROR "in call to Two, cannot infer T"
+	println(Two(1, nil))            // ERROR "cannot use nil as int value in argument"
+	var p *int
+	println(Two(p, nil) == nil, Two(nil, p) == nil)
+	println(Pair("k", 1), Pair(1.5, "v"))
+	println(Pair(1.5, nil))   // ERROR "in call to Pair, cannot infer V"
+	println(Pair([]int{}, 1)) // ERROR "[]int does not satisfy comparable (slice can only be compared to nil): the type argument for K of Pair, worked out from the call"
+	println(Index([]int{1}, 1), Index([]string{"a"}, "a"), Index[[]string]([]string{"a"}, "a"), Index[[]string, string]([]string{"a"}, "a"))
+	println(Index([]int{1}, "a"))             // ERROR "cannot use "a" (untyped string constant) as int value in argument"
+	println(Index(5, 5))                      // ERROR "int does not satisfy ~[]int (int missing in ~[]int): the type argument for S of Index, worked out from the call"
+	println(Index[[]int]([]string{"a"}, "a")) // ERROR "type []string of []string{…} does not match []int, which S of Index is already"
+	println(Apply(1, func(n int) string { return "s" }))
+	println(Apply("a", func(n int) string { return "s" })) // ERROR "cannot use "a" (untyped string constant) as int value in argument"
+	println(Apply(1, nil))                                 // ERROR "in call to Apply, cannot infer U"
+	println(Apply[int](1, nil))                            // ERROR "in call to Apply, cannot infer U"
+	println(Apply[int, string](1, nil))
+	println(Two[int, string](1, 2)) // ERROR "got 2 type arguments but Two has 1 type parameters"
+}
+
+// A generic function is no value: with its type arguments it is one, and
+// a constraint that says what a type parameter is made of can complete
+// them.
+func asValues() {
+	f := Sum // ERROR "cannot use the generic function Sum without its type arguments: Sum[...]"
+	g := Sum[int]
+	h := Index[[]int]
+	k := Apply[int] // ERROR "in call to Apply, cannot infer U"
+	var m func(...int8) int8 = Sum[int8]
+	var n func(...int8) int8 = Sum // ERROR "cannot use the generic function Sum without its type arguments"
+	println(f, g(1), h(nil, 1), k, m(1), n)
+	values(nil)
+}
+
+func main() {
+	satisfying()
+	inferring()
+	asValues()
+}

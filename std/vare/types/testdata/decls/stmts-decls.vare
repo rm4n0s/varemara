@@ -1,0 +1,97 @@
+// Declarations in a body, increments and assignment operations, expressions as statements and
+// conditions: what the checker says about each kind of statement, once.
+package p
+
+func none()               {}
+func pair() (int, string) { return 1, "a" }
+
+func decls() {
+	const a, b = 1
+	var plainA, plainB int
+	var plainC, plainD = 1, 2
+	var plainE, plainF = pair()
+	var undefinedVar undefinedT = 1
+	const e, f = 1, 2, 3
+	var g, h = 1
+	var i, j int = 1, 2, 3
+	var k, l = pair()
+	var m, n, o = pair()
+	var p int = "s"
+	var q undefinedType
+	var r, s int = pair()
+	type T struct{ t T }
+	type U struct{ u *U }
+	type V [2]V
+	type W W
+	type X = X
+	type (
+		Y struct{ z Z }
+		Z struct{ y Y }
+	)
+	_, _, _, _, _, _, _, _, _, _, _, _ = a, b, e, f, g, h, i, j, k, l, m, n
+	_, _, _, _, _, _, _ = plainA, plainB, plainC, plainD, plainE, plainF, undefinedVar
+	_, _, _, _, _, _ = o, p, q, r, s, 0
+}
+
+func increments(a int, s string, f float64, p *int, list []int) {
+	a++
+	s++
+	f--
+	p++
+	list[0]++
+	undefined++
+	one()++
+	a += 1
+	a += "s"
+	s += "s"
+	a, f += 1, 2
+	f %= 2
+	a <<= 1
+	f <<= 1
+	a &^= 1
+	p += 1
+}
+
+func one() int { return 1 }
+
+func appends() {
+	var dyn [dynamic]int
+	dyn = append(append(dyn, 1), 2)
+	dyn = append(dyn, dyn...)
+	other := append(dyn, 3)
+	dyn = append(other[:1], 4)
+	var s string
+	s = append(dyn, 5)
+	dyn = append(dyn, "x")
+	_, _ = other, s
+}
+
+func expressions(a int) {
+	a == 1
+	one()
+	none()
+	-a
+	len
+	int
+	a.x
+}
+
+func conditions(a int, s string) {
+	if a {
+	}
+	if a := 1; a > 0 {
+	} else if s {
+	} else {
+	}
+	for a < 3 {
+		a++
+	}
+	for i := 0; i < 3; i++ {
+	}
+	for s {
+	}
+	for i := 0; i < 3; j := 1 {
+	}
+}
+
+func main() {}

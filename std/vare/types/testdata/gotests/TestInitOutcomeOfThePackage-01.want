@@ -1,0 +1,22 @@
+package p 1 names
+r	variable r	route
+recorded: 4 defs, 2 uses, 2 types, 2 scopes, 1 initializers
+types
+00004:0045	1	const 1	int
+00006:0007	route	type	route
+defs
+00002:0009	p	-
+00004:0006	init	function init	func() grows Started
+00004:0019	Started	tag Started	tag
+00006:0005	r	variable r	route
+uses
+00004:0034	Started	tag Started	00004:0019
+00006:0007	route	type route	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestInitOutcomeOfThePackage-01.vare:6:15: undefined: init
+exit 1

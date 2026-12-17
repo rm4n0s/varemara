@@ -1,0 +1,30 @@
+// A program of the Go test TestCompositeTypes: len parr  (internal/types), checked with the golden file next to it.
+package p
+
+type Point struct{ X, Y int }
+type Line struct {
+	From, To Point
+	Name     string
+}
+type IDs []int
+
+func mk() Point   { return Point{} }
+func mkp() *Point { return nil }
+func mka() [3]int { return [3]int{} }
+func mks() []int  { return nil }
+
+var (
+	i    int
+	pt   Point
+	pp   *Point
+	ln   Line
+	pl   *Line
+	arr  [3]int
+	parr *[3]int
+	sl   []int
+	ids  IDs
+	grid [2][3]Point
+	pts  []Point
+	ptrs []*Point
+)
+var result = len(parr)

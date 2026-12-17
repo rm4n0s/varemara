@@ -22,6 +22,347 @@ ppt	variable ppt	**p.Top
 pt	variable pt	*p.Top
 t	variable t	p.Top
 recorded: 68 defs, 103 uses, 126 types, 1 scopes, 36 initializers
+types
+00006:0011	struct{ID int; Name string}	type	struct{ID int; Name string}
+00007:0007	int	type	int
+00008:0007	string	type	string
+00011:0010	struct{Base; Level int}	type	struct{p.Base; Level int}
+00012:0002	Base	type	p.Base
+00013:0008	int	type	int
+00016:0010	struct{*Mid; Name string; Tags []string}	type	struct{*p.Mid; Name string; Tags []string}
+00017:0002	*Mid	type	*p.Mid
+00017:0003	Mid	type	p.Mid
+00018:0007	string	type	string
+00019:0007	[]string	type	[]string
+00019:0009	string	type	string
+00022:0008	struct{X int}	type	struct{X int}
+00022:0018	int	type	int
+00023:0008	struct{X int}	type	struct{X int}
+00023:0018	int	type	int
+00024:0011	struct{A; B}	type	struct{p.A; p.B}
+00025:0002	A	type	p.A
+00026:0002	B	type	p.B
+00029:0011	struct{Both}	type	struct{p.Both}
+00029:0019	Both	type	p.Both
+00030:0012	struct{*Cycle; N int}	type	struct{*p.Cycle; N int}
+00031:0002	*Cycle	type	*p.Cycle
+00031:0003	Cycle	type	p.Cycle
+00032:0004	int	type	int
+00035:0012	int	type	int
+00036:0014	Base	type	p.Base
+00037:0013	struct{Alias; Plain}	type	struct{p.Base; p.Plain}
+00038:0002	Alias	type	p.Base
+00039:0002	Plain	type	p.Plain
+00043:0007	Top	type	p.Top
+00044:0007	*Top	type	*p.Top
+00044:0008	Top	type	p.Top
+00045:0007	**Top	type	**p.Top
+00045:0008	*Top	type	*p.Top
+00045:0009	Top	type	p.Top
+00046:0007	Mid	type	p.Mid
+00047:0007	Base	type	p.Base
+00048:0007	Both	type	p.Both
+00049:0007	Deep	type	p.Deep
+00050:0007	Cycle	type	p.Cycle
+00051:0007	Holder	type	p.Holder
+00052:0007	int	type	int
+00053:0007	[3]Top	type	[3]p.Top
+00053:0008	3	const 3	untyped int
+00053:0010	Top	type	p.Top
+00058:0006	t	var	p.Top
+00058:0006	t.Name	var	string
+00059:0006	t	var	p.Top
+00059:0006	t.Mid	var	*p.Mid
+00059:0006	t.Mid.Name	var	string
+00060:0006	t	var	p.Top
+00060:0006	t.ID	var	int
+00061:0006	t	var	p.Top
+00061:0006	t.Level	var	int
+00062:0006	t	var	p.Top
+00062:0006	t.Base	var	p.Base
+00062:0006	t.Base.Name	var	string
+00063:0006	t	var	p.Top
+00063:0006	t.Tags	var	[]string
+00064:0006	pt	var	*p.Top
+00064:0006	pt.ID	var	int
+00065:0006	pt	var	*p.Top
+00065:0006	pt.Mid	var	*p.Mid
+00065:0006	pt.Mid.Base	var	p.Base
+00065:0006	pt.Mid.Base.ID	var	int
+00066:0006	m	var	p.Mid
+00066:0006	m.Name	var	string
+00067:0006	m	var	p.Mid
+00067:0006	m.Base	var	p.Base
+00067:0006	m.Base.Name	var	string
+00068:0006	(*ppt)	var	*p.Top
+00068:0006	(*ppt).Level	var	int
+00068:0007	*ppt	var	*p.Top
+00068:0008	ppt	var	**p.Top
+00069:0006	arr	var	[3]p.Top
+00069:0006	arr[1]	var	p.Top
+00069:0006	arr[1].Mid	var	*p.Mid
+00069:0006	arr[1].Mid.ID	var	int
+00069:0010	1	const 1	int
+00070:0006	cyc	var	p.Cycle
+00070:0006	cyc.N	var	int
+00071:0006	cyc	var	p.Cycle
+00071:0006	cyc.Cycle	var	*p.Cycle
+00071:0006	cyc.Cycle.N	var	int
+00072:0006	h	var	p.Holder
+00072:0006	h.ID	var	int
+00073:0006	h	var	p.Holder
+00073:0006	h.Alias	var	p.Base
+00073:0006	h.Alias.Name	var	string
+00074:0006	h	var	p.Holder
+00074:0006	h.Plain	var	p.Plain
+00075:0004	[len(arr)]int	type	[3]int
+00075:0005	len	builtin	invalid type
+00075:0005	len(arr)	const 3	int
+00075:0009	arr	var	[3]p.Top
+00075:0014	int	type	int
+00080:0006	both	var	p.Both
+00081:0006	deep	var	p.Deep
+00082:0006	deep	var	p.Deep
+00082:0006	deep.A	var	p.A
+00082:0006	deep.A.X	var	int
+00083:0006	deep	var	p.Deep
+00083:0006	deep.Both	var	p.Both
+00083:0006	deep.Both.B	var	p.B
+00083:0006	deep.Both.B.X	var	int
+00084:0006	ppt	var	**p.Top
+00085:0006	ppt	var	**p.Top
+00086:0006	t	var	p.Top
+00087:0006	t	var	p.Top
+00087:0006	t.Mid	var	*p.Mid
+00088:0006	t	var	p.Top
+00089:0006	i	var	int
+00090:0006	nil	nil	untyped nil
+00092:0006	b	var	p.Base
+00093:0006	len	builtin	invalid type
+00094:0006	Base	type	p.Base
+00095:0006	cyc	var	p.Cycle
+00095:0006	cyc.Cycle	var	*p.Cycle
+00095:0006	cyc.Cycle.Cycle	var	*p.Cycle
+00095:0006	cyc.Cycle.Cycle.Cycle	var	*p.Cycle
+00095:0006	cyc.Cycle.Cycle.Cycle.N	var	int
+00096:0006	cyc	var	p.Cycle
+00097:0006	h	var	p.Holder
+00098:0006	h	var	p.Holder
+00098:0006	h.Plain	var	p.Plain
+defs
+00004:0009	p	-
+00006:0006	Base	type Base	p.Base
+00007:0002	ID	field ID	int
+00008:0002	Name	field Name	string
+00011:0006	Mid	type Mid	p.Mid
+00013:0002	Level	field Level	int
+00016:0006	Top	type Top	p.Top
+00018:0002	Name	field Name	string
+00019:0002	Tags	field Tags	[]string
+00022:0006	A	type A	p.A
+00022:0016	X	field X	int
+00023:0006	B	type B	p.B
+00023:0016	X	field X	int
+00024:0006	Both	type Both	p.Both
+00029:0006	Deep	type Deep	p.Deep
+00030:0006	Cycle	type Cycle	p.Cycle
+00032:0002	N	field N	int
+00035:0006	Plain	type Plain	p.Plain
+00036:0006	Alias	type Alias	p.Base
+00037:0006	Holder	type Holder	p.Holder
+00043:0002	t	variable t	p.Top
+00044:0002	pt	variable pt	*p.Top
+00045:0002	ppt	variable ppt	**p.Top
+00046:0002	m	variable m	p.Mid
+00047:0002	b	variable b	p.Base
+00048:0002	both	variable both	p.Both
+00049:0002	deep	variable deep	p.Deep
+00050:0002	cyc	variable cyc	p.Cycle
+00051:0002	h	variable h	p.Holder
+00052:0002	i	variable i	int
+00053:0002	arr	variable arr	[3]p.Top
+00058:0002	_	variable _	string
+00059:0002	_	variable _	string
+00060:0002	_	variable _	int
+00061:0002	_	variable _	int
+00062:0002	_	variable _	string
+00063:0002	_	variable _	[]string
+00064:0002	_	variable _	int
+00065:0002	_	variable _	int
+00066:0002	_	variable _	string
+00067:0002	_	variable _	string
+00068:0002	_	variable _	int
+00069:0002	_	variable _	int
+00070:0002	_	variable _	int
+00071:0002	_	variable _	int
+00072:0002	_	variable _	int
+00073:0002	_	variable _	string
+00074:0002	_	variable _	p.Plain
+00075:0002	_	variable _	[3]int
+00080:0002	_	variable _	invalid type
+00081:0002	_	variable _	invalid type
+00082:0002	_	variable _	int
+00083:0002	_	variable _	int
+00084:0002	_	variable _	invalid type
+00085:0002	_	variable _	invalid type
+00086:0002	_	variable _	invalid type
+00087:0002	_	variable _	invalid type
+00088:0002	_	variable _	invalid type
+00089:0002	_	variable _	invalid type
+00090:0002	_	variable _	invalid type
+00091:0002	_	variable _	invalid type
+00092:0002	_	variable _	invalid type
+00093:0002	_	variable _	invalid type
+00094:0002	_	variable _	invalid type
+00095:0002	_	variable _	int
+00096:0002	_	variable _	invalid type
+00097:0002	_	variable _	invalid type
+00098:0002	_	variable _	invalid type
+uses
+00007:0007	int	type int	-
+00008:0007	string	type string	-
+00012:0002	Base	type Base	00006:0006
+00013:0008	int	type int	-
+00017:0003	Mid	type Mid	00011:0006
+00018:0007	string	type string	-
+00019:0009	string	type string	-
+00022:0018	int	type int	-
+00023:0018	int	type int	-
+00025:0002	A	type A	00022:0006
+00026:0002	B	type B	00023:0006
+00029:0019	Both	type Both	00024:0006
+00031:0003	Cycle	type Cycle	00030:0006
+00032:0004	int	type int	-
+00035:0012	int	type int	-
+00036:0014	Base	type Base	00006:0006
+00038:0002	Alias	type Alias	00036:0006
+00039:0002	Plain	type Plain	00035:0006
+00043:0007	Top	type Top	00016:0006
+00044:0008	Top	type Top	00016:0006
+00045:0009	Top	type Top	00016:0006
+00046:0007	Mid	type Mid	00011:0006
+00047:0007	Base	type Base	00006:0006
+00048:0007	Both	type Both	00024:0006
+00049:0007	Deep	type Deep	00029:0006
+00050:0007	Cycle	type Cycle	00030:0006
+00051:0007	Holder	type Holder	00037:0006
+00052:0007	int	type int	-
+00053:0010	Top	type Top	00016:0006
+00058:0006	t	variable t	00043:0002
+00058:0008	Name	field Name	00018:0002
+00059:0006	t	variable t	00043:0002
+00059:0008	Mid	field Mid	00017:0003
+00059:0012	Name	field Name	00008:0002
+00060:0006	t	variable t	00043:0002
+00060:0008	ID	field ID	00007:0002
+00061:0006	t	variable t	00043:0002
+00061:0008	Level	field Level	00013:0002
+00062:0006	t	variable t	00043:0002
+00062:0008	Base	field Base	00012:0002
+00062:0013	Name	field Name	00008:0002
+00063:0006	t	variable t	00043:0002
+00063:0008	Tags	field Tags	00019:0002
+00064:0006	pt	variable pt	00044:0002
+00064:0009	ID	field ID	00007:0002
+00065:0006	pt	variable pt	00044:0002
+00065:0009	Mid	field Mid	00017:0003
+00065:0013	Base	field Base	00012:0002
+00065:0018	ID	field ID	00007:0002
+00066:0006	m	variable m	00046:0002
+00066:0008	Name	field Name	00008:0002
+00067:0006	m	variable m	00046:0002
+00067:0008	Base	field Base	00012:0002
+00067:0013	Name	field Name	00008:0002
+00068:0008	ppt	variable ppt	00045:0002
+00068:0013	Level	field Level	00013:0002
+00069:0006	arr	variable arr	00053:0002
+00069:0013	Mid	field Mid	00017:0003
+00069:0017	ID	field ID	00007:0002
+00070:0006	cyc	variable cyc	00050:0002
+00070:0010	N	field N	00032:0002
+00071:0006	cyc	variable cyc	00050:0002
+00071:0010	Cycle	field Cycle	00031:0003
+00071:0016	N	field N	00032:0002
+00072:0006	h	variable h	00051:0002
+00072:0008	ID	field ID	00007:0002
+00073:0006	h	variable h	00051:0002
+00073:0008	Alias	field Alias	00038:0002
+00073:0014	Name	field Name	00008:0002
+00074:0006	h	variable h	00051:0002
+00074:0008	Plain	field Plain	00039:0002
+00075:0005	len	builtin len	-
+00075:0009	arr	variable arr	00053:0002
+00075:0014	int	type int	-
+00080:0006	both	variable both	00048:0002
+00081:0006	deep	variable deep	00049:0002
+00082:0006	deep	variable deep	00049:0002
+00082:0011	A	field A	00025:0002
+00082:0013	X	field X	00022:0016
+00083:0006	deep	variable deep	00049:0002
+00083:0011	Both	field Both	00029:0019
+00083:0016	B	field B	00026:0002
+00083:0018	X	field X	00023:0016
+00084:0006	ppt	variable ppt	00045:0002
+00085:0006	ppt	variable ppt	00045:0002
+00086:0006	t	variable t	00043:0002
+00087:0006	t	variable t	00043:0002
+00087:0008	Mid	field Mid	00017:0003
+00088:0006	t	variable t	00043:0002
+00089:0006	i	variable i	00052:0002
+00090:0006	nil	nil	-
+00092:0006	b	variable b	00047:0002
+00093:0006	len	builtin len	-
+00094:0006	Base	type Base	00006:0006
+00095:0006	cyc	variable cyc	00050:0002
+00095:0010	Cycle	field Cycle	00031:0003
+00095:0016	Cycle	field Cycle	00031:0003
+00095:0022	Cycle	field Cycle	00031:0003
+00095:0028	N	field N	00032:0002
+00096:0006	cyc	variable cyc	00050:0002
+00097:0006	h	variable h	00051:0002
+00098:0006	h	variable h	00051:0002
+00098:0008	Plain	field Plain	00039:0002
+selections
+00058:0006	t.Name	field	Name	p.Top	1	[1]	false	-
+00059:0006	t.Mid	field	Mid	p.Top	0	[0]	false	-
+00059:0006	t.Mid.Name	field	Name	*p.Mid	1	[0 1]	true	-
+00060:0006	t.ID	field	ID	p.Top	0	[0 0 0]	true	-
+00061:0006	t.Level	field	Level	p.Top	1	[0 1]	true	-
+00062:0006	t.Base	field	Base	p.Top	0	[0 0]	true	-
+00062:0006	t.Base.Name	field	Name	p.Base	1	[1]	false	-
+00063:0006	t.Tags	field	Tags	p.Top	2	[2]	false	-
+00064:0006	pt.ID	field	ID	*p.Top	0	[0 0 0]	true	-
+00065:0006	pt.Mid	field	Mid	*p.Top	0	[0]	true	-
+00065:0006	pt.Mid.Base	field	Base	*p.Mid	0	[0]	true	-
+00065:0006	pt.Mid.Base.ID	field	ID	p.Base	0	[0]	false	-
+00066:0006	m.Name	field	Name	p.Mid	1	[0 1]	false	-
+00067:0006	m.Base	field	Base	p.Mid	0	[0]	false	-
+00067:0006	m.Base.Name	field	Name	p.Base	1	[1]	false	-
+00068:0006	(*ppt).Level	field	Level	*p.Top	1	[0 1]	true	-
+00069:0006	arr[1].Mid	field	Mid	p.Top	0	[0]	false	-
+00069:0006	arr[1].Mid.ID	field	ID	*p.Mid	0	[0 0]	true	-
+00070:0006	cyc.N	field	N	p.Cycle	1	[1]	false	-
+00071:0006	cyc.Cycle	field	Cycle	p.Cycle	0	[0]	false	-
+00071:0006	cyc.Cycle.N	field	N	*p.Cycle	1	[1]	true	-
+00072:0006	h.ID	field	ID	p.Holder	0	[0 0]	false	-
+00073:0006	h.Alias	field	Alias	p.Holder	0	[0]	false	-
+00073:0006	h.Alias.Name	field	Name	p.Base	1	[1]	false	-
+00074:0006	h.Plain	field	Plain	p.Holder	1	[1]	false	-
+00082:0006	deep.A	field	A	p.Deep	0	[0 0]	false	-
+00082:0006	deep.A.X	field	X	p.A	0	[0]	false	-
+00083:0006	deep.Both	field	Both	p.Deep	0	[0]	false	-
+00083:0006	deep.Both.B	field	B	p.Both	1	[1]	false	-
+00083:0006	deep.Both.B.X	field	X	p.B	0	[0]	false	-
+00087:0006	t.Mid	field	Mid	p.Top	0	[0]	false	-
+00095:0006	cyc.Cycle	field	Cycle	p.Cycle	0	[0]	false	-
+00095:0006	cyc.Cycle.Cycle	field	Cycle	*p.Cycle	0	[0]	true	-
+00095:0006	cyc.Cycle.Cycle.Cycle	field	Cycle	*p.Cycle	0	[0]	true	-
+00095:0006	cyc.Cycle.Cycle.Cycle.N	field	N	*p.Cycle	1	[1]	true	-
+00098:0006	h.Plain	field	Plain	p.Holder	1	[1]	false	-
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/selectors.vare:80:11: ambiguous selector both.X
 testdata/decls/selectors.vare:81:11: ambiguous selector deep.X

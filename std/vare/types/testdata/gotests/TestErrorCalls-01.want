@@ -1,0 +1,181 @@
+package a 7 names
+none	function none	func() cant
+one	function one	func() int cant
+plain	function plain	func() int
+top	variable top	int
+topErr	variable topErr	error
+two	function two	func() (int, string) cant
+use	function use	func() cant
+recorded: 48 defs, 43 uses, 71 types, 6 scopes, 1 initializers
+types
+00005:0012	int	type	int
+00005:0040	1	const 1	int
+00006:0013	int	type	int
+00006:0018	string	type	string
+00006:0040	1	const 1	int
+00006:0043	"a"	const "a"	string
+00007:0014	int	type	int
+00007:0040	1	const 1	int
+00009:0019	one	value	func() int cant
+00009:0019	one()	value	(int, error)
+00012:0012	one	value	func() int cant
+00012:0012	one()	value	(int, error)
+00013:0016	two	value	func() (int, string) cant
+00013:0016	two()	value	(int, string, error)
+00014:0010	none	value	func() cant
+00014:0010	none()	value	error
+00015:0006	none	value	func() cant
+00015:0006	none()	value	error
+00016:0009	one	value	func() int cant
+00016:0009	one()	value	(int, error)
+00017:0013	5	const 5	int
+00017:0016	none	value	func() cant
+00017:0016	none()	value	error
+00018:0016	one	value	func() int cant
+00018:0016	one()	value	(int, error)
+00019:0011	error	type	error
+00019:0019	none	value	func() cant
+00019:0019	none()	value	error
+00020:0002	v	var	int
+00020:0005	err	var	error
+00020:0011	one	value	func() int cant
+00020:0011	one()	value	(int, error)
+00021:0002	try none()	void	()
+00021:0006	none	value	func() cant
+00021:0006	none()	void	()
+00022:0007	try one()	value	int
+00022:0011	one	value	func() int cant
+00022:0011	one()	value	int
+00023:0010	try two()	value	(int, string)
+00023:0014	two	value	func() (int, string) cant
+00023:0014	two()	value	(int, string)
+00024:0007	plain	value	func() int
+00024:0007	plain()	value	int
+00024:0007	plain() + try one()	value	int
+00024:0017	try one()	value	int
+00024:0021	one	value	func() int cant
+00024:0021	one()	value	int
+00025:0007	one	value	func() int cant
+00026:0013	f	var	func() int cant
+00026:0013	f()	value	(int, error)
+00027:0007	try f()	value	int
+00027:0011	f	var	func() int cant
+00027:0011	f()	value	int
+00028:0054	v	var	int
+00028:0057	err	var	error
+00028:0062	a	var	int
+00028:0065	b	var	string
+00028:0068	err2	var	error
+00028:0074	err3	var	error
+00028:0080	c	var	int
+00028:0083	err4	var	error
+00028:0089	d	var	int
+00028:0092	err5	var	error
+00028:0098	err6	var	error
+00028:0104	w	var	int
+00028:0107	x	var	int
+00028:0110	y	var	string
+00028:0113	z	var	int
+00028:0116	g	var	int
+00028:0119	err7	var	error
+00029:0006	h	var	int
+defs
+00002:0009	a	-
+00004:0006	none	function none	func() cant
+00005:0006	one	function one	func() int cant
+00006:0006	two	function two	func() (int, string) cant
+00007:0006	plain	function plain	func() int
+00009:0005	top	variable top	int
+00009:0010	topErr	variable topErr	error
+00011:0006	use	function use	func() cant
+00012:0002	v	variable v	int
+00012:0005	err	variable err	error
+00013:0002	a	variable a	int
+00013:0005	b	variable b	string
+00013:0008	err2	variable err2	error
+00014:0002	err3	variable err3	error
+00015:0002	_	-
+00016:0002	_	-
+00016:0005	_	-
+00017:0002	c	variable c	int
+00017:0005	err4	variable err4	error
+00018:0006	d	variable d	int
+00018:0009	err5	variable err5	error
+00019:0006	err6	variable err6	error
+00022:0002	w	variable w	int
+00023:0002	x	variable x	int
+00023:0005	y	variable y	string
+00024:0002	z	variable z	int
+00025:0002	f	variable f	func() int cant
+00026:0002	g	variable g	int
+00026:0005	err7	variable err7	error
+00027:0002	h	variable h	int
+00028:0002	_	-
+00028:0005	_	-
+00028:0008	_	-
+00028:0011	_	-
+00028:0014	_	-
+00028:0017	_	-
+00028:0020	_	-
+00028:0023	_	-
+00028:0026	_	-
+00028:0029	_	-
+00028:0032	_	-
+00028:0035	_	-
+00028:0038	_	-
+00028:0041	_	-
+00028:0044	_	-
+00028:0047	_	-
+00028:0050	_	-
+00029:0002	_	-
+uses
+00005:0012	int	type int	-
+00006:0013	int	type int	-
+00006:0018	string	type string	-
+00007:0014	int	type int	-
+00009:0019	one	function one	00005:0006
+00012:0012	one	function one	00005:0006
+00013:0016	two	function two	00006:0006
+00014:0010	none	function none	00004:0006
+00015:0006	none	function none	00004:0006
+00016:0009	one	function one	00005:0006
+00017:0016	none	function none	00004:0006
+00018:0016	one	function one	00005:0006
+00019:0011	error	type error	-
+00019:0019	none	function none	00004:0006
+00020:0002	v	variable v	00012:0002
+00020:0005	err	variable err	00012:0005
+00020:0011	one	function one	00005:0006
+00021:0006	none	function none	00004:0006
+00022:0011	one	function one	00005:0006
+00023:0014	two	function two	00006:0006
+00024:0007	plain	function plain	00007:0006
+00024:0021	one	function one	00005:0006
+00025:0007	one	function one	00005:0006
+00026:0013	f	variable f	00025:0002
+00027:0011	f	variable f	00025:0002
+00028:0054	v	variable v	00012:0002
+00028:0057	err	variable err	00012:0005
+00028:0062	a	variable a	00013:0002
+00028:0065	b	variable b	00013:0005
+00028:0068	err2	variable err2	00013:0008
+00028:0074	err3	variable err3	00014:0002
+00028:0080	c	variable c	00017:0002
+00028:0083	err4	variable err4	00017:0005
+00028:0089	d	variable d	00018:0006
+00028:0092	err5	variable err5	00018:0009
+00028:0098	err6	variable err6	00019:0006
+00028:0104	w	variable w	00022:0002
+00028:0107	x	variable x	00023:0002
+00028:0110	y	variable y	00023:0005
+00028:0113	z	variable z	00024:0002
+00028:0116	g	variable g	00026:0002
+00028:0119	err7	variable err7	00026:0005
+00029:0006	h	variable h	00027:0002
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

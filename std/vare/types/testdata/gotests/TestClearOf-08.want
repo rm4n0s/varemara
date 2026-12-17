@@ -1,0 +1,26 @@
+package p 1 names
+f	function f	func(m map[string]int)
+recorded: 3 defs, 4 uses, 6 types, 2 scopes, 0 initializers
+types
+00004:0010	map[string]int	type	map[string]int
+00004:0014	string	type	string
+00004:0021	int	type	int
+00004:0028	clear	builtin	invalid type
+00004:0028	clear(m)	void	()
+00004:0034	m	var	map[string]int
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(m map[string]int)
+00004:0008	m	variable m	map[string]int
+uses
+00004:0014	string	type string	-
+00004:0021	int	type int	-
+00004:0028	clear	builtin clear	-
+00004:0034	m	variable m	00004:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

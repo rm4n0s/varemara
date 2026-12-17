@@ -1,0 +1,18 @@
+package main 1 names
+open	function open	func() cant Missing
+recorded: 3 defs, 1 uses, 1 types, 2 scopes, 0 initializers
+types
+00010:0015	"no such thing"	const "no such thing"	string
+defs
+00007:0009	main	-
+00009:0006	open	function open	func() cant Missing
+00009:0018	Missing	tag Missing	tag
+uses
+00010:0007	Missing	tag Missing	00009:0018
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

@@ -1,0 +1,88 @@
+package p 2 names
+Count	type Count	p.Count = uint16
+f	function f	func(s string, n int, small uint8, c p.Count)
+recorded: 28 defs, 21 uses, 25 types, 18 scopes, 0 initializers
+types
+00004:0012	uint16	type	uint16
+00006:0010	string	type	string
+00006:0020	int	type	int
+00006:0031	uint8	type	uint8
+00006:0040	Count	type	p.Count
+00007:0022	s	var	string
+00008:0010	i1	var	int
+00008:0014	r1	var	rune
+00010:0022	"literal"	const "literal"	untyped string
+00011:0010	i2	var	int
+00011:0014	r2	var	rune
+00013:0018	n	var	int
+00014:0007	i3	var	int
+00016:0018	small	var	uint8
+00017:0007	i4	var	uint8
+00019:0018	c	var	p.Count
+00020:0007	i5	var	p.Count
+00022:0018	10	const 10	int
+00023:0007	i6	var	int
+00025:0014	int8	type	int8
+00025:0021	3	const 3	int8
+00026:0018	typed	const 3	int8
+00027:0007	i7	var	int8
+00029:0018	'a'	const 97	rune
+00030:0007	i8	var	rune
+defs
+00002:0009	p	-
+00004:0006	Count	type Count	p.Count
+00006:0006	f	function f	func(s string, n int, small uint8, c p.Count)
+00006:0008	s	variable s	string
+00006:0018	n	variable n	int
+00006:0025	small	variable small	uint8
+00006:0038	c	variable c	p.Count
+00007:0006	i1	variable i1	int
+00007:0010	r1	variable r1	rune
+00008:0003	_	-
+00008:0006	_	-
+00010:0006	i2	variable i2	int
+00010:0010	r2	variable r2	rune
+00011:0003	_	-
+00011:0006	_	-
+00013:0006	i3	variable i3	int
+00014:0003	_	-
+00016:0006	i4	variable i4	uint8
+00017:0003	_	-
+00019:0006	i5	variable i5	p.Count
+00020:0003	_	-
+00022:0006	i6	variable i6	int
+00023:0003	_	-
+00025:0008	typed	constant typed	int8
+00026:0006	i7	variable i7	int8
+00027:0003	_	-
+00029:0006	i8	variable i8	rune
+00030:0003	_	-
+uses
+00004:0012	uint16	type uint16	-
+00006:0010	string	type string	-
+00006:0020	int	type int	-
+00006:0031	uint8	type uint8	-
+00006:0040	Count	type Count	00004:0006
+00007:0022	s	variable s	00006:0008
+00008:0010	i1	variable i1	00007:0006
+00008:0014	r1	variable r1	00007:0010
+00011:0010	i2	variable i2	00010:0006
+00011:0014	r2	variable r2	00010:0010
+00013:0018	n	variable n	00006:0018
+00014:0007	i3	variable i3	00013:0006
+00016:0018	small	variable small	00006:0025
+00017:0007	i4	variable i4	00016:0006
+00019:0018	c	variable c	00006:0038
+00020:0007	i5	variable i5	00019:0006
+00023:0007	i6	variable i6	00022:0006
+00025:0014	int8	type int8	-
+00026:0018	typed	constant typed	00025:0008
+00027:0007	i7	variable i7	00026:0006
+00030:0007	i8	variable i8	00029:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

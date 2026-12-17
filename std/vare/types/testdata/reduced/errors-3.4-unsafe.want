@@ -1,0 +1,356 @@
+package p 5 names
+conversions	function conversions	func(p *p.point, n int, u uintptr, f float64, s []int)
+functions	function functions	func(p *p.point, up invalid type, f float64)
+point	type point	p.point = struct{x int32; y int64}
+registers	function registers	func(b *uint8, w *p.size, f *float64, s *p.point, ok *bool, pp **p.point, n int)
+size	type size	p.size = uint16
+recorded: 71 defs, 100 uses, 114 types, 4 scopes, 0 initializers
+types
+00007:0012	struct{x int32; y int64}	type	struct{x int32; y int64}
+00008:0004	int32	type	int32
+00009:0004	int64	type	int64
+00012:0020	*point	type	*p.point
+00012:0021	point	type	p.point
+00012:0030	int	type	int
+00012:0037	uintptr	type	uintptr
+00012:0048	float64	type	float64
+00012:0059	[]int	type	[]int
+00012:0061	int	type	int
+00013:0009	unsafe.Pointer	type	invalid type
+00014:0022	p	var	*p.point
+00015:0022	u	var	uintptr
+00016:0022	nil	nil	untyped nil
+00017:0007	nil	nil	untyped nil
+00018:0006	(*int)	type	*int
+00018:0007	*int	type	*int
+00018:0008	int	type	int
+00019:0006	uintptr	type	uintptr
+00020:0006	(*point)	type	*p.point
+00020:0007	*point	type	*p.point
+00020:0008	point	type	p.point
+00020:0030	&n	value	*int
+00020:0031	n	var	int
+00022:0021	n	var	int
+00023:0021	0	const 0	untyped int
+00024:0021	f	var	float64
+00025:0021	s	var	[]int
+00026:0021	*p	var	p.point
+00026:0022	p	var	*p.point
+00027:0006	int	type	int
+00028:0006	float64	type	float64
+00029:0006	(*int)	type	*int
+00029:0007	*int	type	*int
+00029:0008	int	type	int
+00029:0013	p	var	*p.point
+00030:0007	p	var	*p.point
+00031:0002	p	var	*p.point
+00033:0011	1	const 1	untyped int
+00037:0012	nil	nil	untyped nil
+00040:0018	*point	type	*p.point
+00040:0019	point	type	p.point
+00040:0029	unsafe.Pointer	type	invalid type
+00040:0047	float64	type	float64
+00041:0020	*p	var	p.point
+00041:0021	p	var	*p.point
+00042:0021	p	var	*p.point
+00042:0021	p.y	var	int64
+00043:0022	p	var	*p.point
+00043:0022	p.y	var	int64
+00044:0021	8	const 8	untyped int
+00045:0021	-8	const -8	untyped int
+00045:0022	8	const 8	untyped int
+00046:0032	p	var	*p.point
+00046:0052	p	var	*p.point
+00046:0052	p.y	var	int64
+00047:0012	[unsafe.Sizeof(int32(0))]byte	type	[?]byte
+00047:0027	int32	type	int32
+00047:0027	int32(0)	const 0	int32
+00047:0033	0	const 0	int32
+00047:0037	byte	type	byte
+00048:0006	small	var	[?]byte
+00051:0020	1	const 1	untyped int
+00051:0023	2	const 2	untyped int
+00052:0020	point	type	p.point
+00053:0020	nil	nil	untyped nil
+00054:0022	p	var	*p.point
+00055:0022	p	var	*p.point
+00056:0017	p	var	*p.point
+00056:0020	8	const 8	untyped int
+00057:0021	f	var	float64
+00058:0021	1.5	const 1.5	untyped float
+00062:0016	*p	var	p.point
+00062:0017	p	var	*p.point
+00063:0017	1	const 1	untyped int
+00064:0008	unsafe.pointer	type	invalid type
+00068:0011	uint16	type	uint16
+00070:0018	*uint8	type	*uint8
+00070:0019	uint8	type	uint8
+00070:0028	*size	type	*p.size
+00070:0029	size	type	p.size
+00070:0037	*float64	type	*float64
+00070:0038	float64	type	float64
+00070:0049	*point	type	*p.point
+00070:0050	point	type	p.point
+00070:0060	*bool	type	*bool
+00070:0061	bool	type	bool
+00070:0070	**point	type	**p.point
+00070:0071	*point	type	*p.point
+00070:0072	point	type	p.point
+00070:0081	int	type	int
+00071:0018	b	var	*uint8
+00072:0014	w	var	*p.size
+00073:0008	size	type	p.size
+00073:0027	w	var	*p.size
+00074:0015	w	var	*p.size
+00074:0018	v	var	p.size
+00075:0015	b	var	*uint8
+00075:0018	255	const 255	untyped int
+00076:0015	pp	var	**p.point
+00076:0031	pp	var	**p.point
+00077:0015	pp	var	**p.point
+00077:0019	nil	nil	untyped nil
+00079:0018	f	var	*float64
+00080:0018	s	var	*p.point
+00081:0018	ok	var	*bool
+00082:0018	n	var	int
+00084:0015	b	var	*uint8
+00084:0018	256	const 256	untyped int
+00085:0015	b	var	*uint8
+00085:0018	n	var	int
+00086:0015	b	var	*uint8
+00087:0019	b	var	*uint8
+00087:0022	1	const 1	untyped int
+defs
+00005:0009	p	-
+00007:0006	point	type point	p.point
+00008:0002	x	field x	int32
+00009:0002	y	field y	int64
+00012:0006	conversions	function conversions	func(p *p.point, n int, u uintptr, f float64, s []int)
+00012:0018	p	variable p	*p.point
+00012:0028	n	variable n	int
+00012:0035	u	variable u	uintptr
+00012:0046	f	variable f	float64
+00012:0057	s	variable s	[]int
+00013:0006	up	variable up	invalid type
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00022:0002	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00032:0002	_	-
+00033:0002	_	-
+00034:0002	_	-
+00035:0002	_	-
+00036:0002	_	-
+00037:0002	_	-
+00040:0006	functions	function functions	func(p *p.point, up invalid type, f float64)
+00040:0016	p	variable p	*p.point
+00040:0026	up	variable up	invalid type
+00040:0045	f	variable f	float64
+00041:0002	_	-
+00042:0002	_	-
+00043:0002	_	-
+00044:0002	_	-
+00045:0002	_	-
+00046:0002	_	-
+00047:0006	small	variable small	[?]byte
+00048:0002	_	-
+00050:0002	_	-
+00051:0002	_	-
+00052:0002	_	-
+00053:0002	_	-
+00054:0002	_	-
+00055:0002	_	-
+00056:0002	_	-
+00057:0002	_	-
+00058:0002	_	-
+00059:0002	_	-
+00060:0002	_	-
+00061:0002	_	-
+00064:0006	x	variable x	invalid type
+00065:0002	_	-
+00068:0006	size	type size	p.size
+00070:0006	registers	function registers	func(b *uint8, w *p.size, f *float64, s *p.point, ok *bool, pp **p.point, n int)
+00070:0016	b	variable b	*uint8
+00070:0026	w	variable w	*p.size
+00070:0035	f	variable f	*float64
+00070:0047	s	variable s	*p.point
+00070:0057	ok	variable ok	*bool
+00070:0067	pp	variable pp	**p.point
+00070:0079	n	variable n	int
+00071:0002	_	-
+00073:0006	v	variable v	p.size
+00079:0002	_	-
+00080:0002	_	-
+00081:0002	_	-
+00082:0002	_	-
+00083:0002	_	-
+00087:0002	_	-
+uses
+00008:0004	int32	type int32	-
+00009:0004	int64	type int64	-
+00012:0021	point	type point	00007:0006
+00012:0030	int	type int	-
+00012:0037	uintptr	type uintptr	-
+00012:0048	float64	type float64	-
+00012:0061	int	type int	-
+00014:0002	up	variable up	00013:0006
+00014:0022	p	variable p	00012:0018
+00015:0002	up	variable up	00013:0006
+00015:0022	u	variable u	00012:0035
+00016:0002	up	variable up	00013:0006
+00016:0022	nil	nil	-
+00017:0002	up	variable up	00013:0006
+00017:0007	nil	nil	-
+00018:0008	int	type int	-
+00018:0013	up	variable up	00013:0006
+00019:0006	uintptr	type uintptr	-
+00019:0014	up	variable up	00013:0006
+00020:0008	point	type point	00007:0006
+00020:0031	n	variable n	00012:0028
+00022:0021	n	variable n	00012:0028
+00024:0021	f	variable f	00012:0046
+00025:0021	s	variable s	00012:0057
+00026:0022	p	variable p	00012:0018
+00027:0006	int	type int	-
+00027:0010	up	variable up	00013:0006
+00028:0006	float64	type float64	-
+00028:0014	up	variable up	00013:0006
+00029:0008	int	type int	-
+00029:0013	p	variable p	00012:0018
+00030:0002	up	variable up	00013:0006
+00030:0007	p	variable p	00012:0018
+00031:0002	p	variable p	00012:0018
+00031:0006	up	variable up	00013:0006
+00032:0007	up	variable up	00013:0006
+00033:0006	up	variable up	00013:0006
+00034:0006	up	variable up	00013:0006
+00034:0011	up	variable up	00013:0006
+00035:0006	up	variable up	00013:0006
+00035:0011	up	variable up	00013:0006
+00036:0006	up	variable up	00013:0006
+00036:0012	up	variable up	00013:0006
+00037:0006	up	variable up	00013:0006
+00037:0012	nil	nil	-
+00040:0019	point	type point	00007:0006
+00040:0047	float64	type float64	-
+00041:0021	p	variable p	00040:0016
+00042:0021	p	variable p	00040:0016
+00042:0023	y	field y	00009:0002
+00043:0022	p	variable p	00040:0016
+00043:0024	y	field y	00009:0002
+00044:0017	up	variable up	00040:0026
+00045:0017	up	variable up	00040:0026
+00046:0032	p	variable p	00040:0016
+00046:0052	p	variable p	00040:0016
+00046:0054	y	field y	00009:0002
+00047:0027	int32	type int32	-
+00047:0037	byte	type byte	-
+00048:0006	small	variable small	00047:0006
+00052:0020	point	type point	00007:0006
+00053:0020	nil	nil	-
+00054:0022	p	variable p	00040:0016
+00055:0022	p	variable p	00040:0016
+00056:0017	p	variable p	00040:0016
+00057:0017	up	variable up	00040:0026
+00057:0021	f	variable f	00040:0045
+00058:0017	up	variable up	00040:0026
+00059:0017	up	variable up	00040:0026
+00062:0017	p	variable p	00040:0016
+00063:0013	up	variable up	00040:0026
+00065:0006	x	variable x	00064:0006
+00068:0011	uint16	type uint16	-
+00070:0019	uint8	type uint8	-
+00070:0029	size	type size	00068:0006
+00070:0038	float64	type float64	-
+00070:0050	point	type point	00007:0006
+00070:0061	bool	type bool	-
+00070:0072	point	type point	00007:0006
+00070:0081	int	type int	-
+00071:0018	b	variable b	00070:0016
+00072:0014	w	variable w	00070:0026
+00073:0008	size	type size	00068:0006
+00073:0027	w	variable w	00070:0026
+00074:0015	w	variable w	00070:0026
+00074:0018	v	variable v	00073:0006
+00075:0015	b	variable b	00070:0016
+00076:0015	pp	variable pp	00070:0067
+00076:0031	pp	variable pp	00070:0067
+00077:0015	pp	variable pp	00070:0067
+00077:0019	nil	nil	-
+00079:0018	f	variable f	00070:0035
+00080:0018	s	variable s	00070:0047
+00081:0018	ok	variable ok	00070:0057
+00082:0018	n	variable n	00070:0079
+00084:0015	b	variable b	00070:0016
+00085:0015	b	variable b	00070:0016
+00085:0018	n	variable n	00070:0079
+00086:0015	b	variable b	00070:0016
+00087:0019	b	variable b	00070:0016
+selections
+00042:0021	p.y	field	y	*p.point	1	[1]	true	-
+00043:0022	p.y	field	y	*p.point	1	[1]	true	-
+00046:0052	p.y	field	y	*p.point	1	[1]	true	-
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-3.4-unsafe.vare:13:9: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:14:7: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:15:7: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:16:7: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:20:15: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:22:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:23:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:24:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:25:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:26:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:29:13: cannot convert p (variable of type *point) to type *int
+testdata/reduced/errors-3.4-unsafe.vare:40:29: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:41:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:42:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:43:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:44:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:45:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:46:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:46:17: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:46:36: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:47:13: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:50:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:51:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:52:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:53:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:54:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:55:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:55:24: p.z undefined (type *point has no field or method z)
+testdata/reduced/errors-3.4-unsafe.vare:56:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:57:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:58:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:59:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:60:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:61:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:62:2: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:63:2: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:64:8: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:71:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:72:2: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:73:15: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:74:2: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:75:2: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:76:2: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:76:19: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:77:2: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:79:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:80:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:81:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:82:6: undefined: unsafe
+testdata/reduced/errors-3.4-unsafe.vare:83:6: undefined: unsafe
+too many errors
+exit 1

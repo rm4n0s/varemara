@@ -1,0 +1,23 @@
+package p 2 names
+a	variable a	func()
+f	function f	func()
+recorded: 4 defs, 2 uses, 2 types, 2 scopes, 1 initializers
+types
+00004:0009	f	value	func()
+00006:0016	a	var	func()
+defs
+00002:0009	p	-
+00004:0005	a	variable a	func()
+00006:0006	f	function f	func()
+00006:0012	_	-
+uses
+00004:0009	f	function f	00006:0006
+00006:0016	a	variable a	00004:0005
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/gotests/TestInitCyclesThroughFunctions-03.vare:4:5: initialization cycle for a: a refers to f, f refers to a
+exit 1

@@ -1,0 +1,127 @@
+package funcs 14 names
+F1	type F1	funcs.F1 = func(a int, a int)
+F2	type F2	funcs.F2 = func(int, int)
+v1	function v1	func(a int, b int)
+v10	function v10	func() grows Hit
+v11	function v11	func()
+v13	function v13	func(_ int, _ int)
+v3	function v3	func(a int, b int)
+v4	function v4	func(a int, a string)
+v5	function v5	func(a int, b ...int)
+v6	function v6	func(a int) (a int)
+v7	function v7	func(a int) (b int, b int)
+v7b	function v7b	func() (r int)
+v8	function v8	func() cant
+v9	function v9	func(n int) cant NotFound, Broken
+recorded: 37 defs, 24 uses, 27 types, 17 scopes, 0 initializers
+types
+00006:0014	int	type	int
+00006:0021	int	type	int
+00008:0011	int	type	int
+00008:0022	int	type	int
+00010:0011	int	type	int
+00010:0018	string	type	string
+00012:0011	int	type	int
+00012:0025	int	type	int
+00014:0011	int	type	int
+00014:0019	int	type	int
+00016:0011	int	type	int
+00016:0022	int	type	int
+00018:0015	int	type	int
+00022:0011	int	type	int
+00023:0005	n	var	int
+00023:0005	n > 0	value	bool
+00023:0009	0	const 0	int
+00024:0017	"not found"	const "not found"	string
+00026:0014	"broken"	const "broken"	string
+00033:0012	int	type	int
+00033:0019	int	type	int
+00035:0009	func(a int, a int)	type	func(a int, a int)
+00035:0016	int	type	int
+00035:0023	int	type	int
+00037:0009	func(...int, int)	type	func(int, int)
+00037:0017	int	type	int
+00037:0022	int	type	int
+defs
+00004:0009	funcs	-
+00006:0006	v1	function v1	func(a int, b int)
+00006:0009	a	variable a	int
+00006:0019	b	variable b	int
+00008:0006	v3	function v3	func(a int, b int)
+00008:0009	a	variable a	int
+00008:0020	b	variable b	int
+00010:0006	v4	function v4	func(a int, a string)
+00010:0009	a	variable a	int
+00010:0016	a	variable a	string
+00012:0006	v5	function v5	func(a int, b ...int)
+00012:0009	a	variable a	int
+00012:0020	b	variable b	[]int
+00014:0006	v6	function v6	func(a int) (a int)
+00014:0009	a	variable a	int
+00014:0017	a	variable a	int
+00016:0006	v7	function v7	func(a int) (b int, b int)
+00016:0009	a	variable a	int
+00016:0017	b	variable b	int
+00016:0020	b	variable b	int
+00018:0006	v7b	function v7b	func() (r int)
+00018:0013	r	variable r	int
+00020:0006	v8	function v8	func() cant
+00022:0006	v9	function v9	func(n int) cant NotFound, Broken
+00022:0009	n	variable n	int
+00022:0021	NotFound	tag NotFound	tag
+00022:0031	Broken	tag Broken	tag
+00029:0006	v10	function v10	func() grows Hit
+00029:0018	Hit	tag Hit	tag
+00031:0006	v11	function v11	func()
+00033:0006	v13	function v13	func(_ int, _ int)
+00033:0010	_	variable _	int
+00033:0017	_	variable _	int
+00035:0006	F1	type F1	funcs.F1
+00035:0014	a	variable a	int
+00035:0021	a	variable a	int
+00037:0006	F2	type F2	funcs.F2
+uses
+00006:0014	int	type int	-
+00006:0021	int	type int	-
+00008:0011	int	type int	-
+00008:0022	int	type int	-
+00010:0011	int	type int	-
+00010:0018	string	type string	-
+00012:0011	int	type int	-
+00012:0025	int	type int	-
+00014:0011	int	type int	-
+00014:0019	int	type int	-
+00016:0011	int	type int	-
+00016:0022	int	type int	-
+00018:0015	int	type int	-
+00022:0011	int	type int	-
+00023:0005	n	variable n	00022:0009
+00024:0008	NotFound	tag NotFound	00022:0021
+00026:0007	Broken	tag Broken	00022:0031
+00029:0034	Hit	tag Hit	00029:0018
+00033:0012	int	type int	-
+00033:0019	int	type int	-
+00035:0016	int	type int	-
+00035:0023	int	type int	-
+00037:0017	int	type int	-
+00037:0022	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-2.1-funcs.vare:6:11: can only use ... with the last parameter of a function
+testdata/reduced/errors-2.1-funcs.vare:8:20: a parameter without a default value follows one with a default value
+testdata/reduced/errors-2.1-funcs.vare:10:16: a redeclared in the parameters of this function
+testdata/reduced/errors-2.1-funcs.vare:12:8: a function with a ... parameter has no default values
+testdata/reduced/errors-2.1-funcs.vare:14:17: a redeclared in the results of this function
+testdata/reduced/errors-2.1-funcs.vare:16:20: b redeclared in the results of this function
+testdata/reduced/errors-2.1-funcs.vare:18:21: a result cannot have a default value
+testdata/reduced/errors-2.1-funcs.vare:20:16: _ is not a tag
+testdata/reduced/errors-2.1-funcs.vare:22:39: NotFound is listed twice after cant
+testdata/reduced/errors-2.1-funcs.vare:29:23: Hit is listed twice after grows
+testdata/reduced/errors-2.1-funcs.vare:31:6: missing function body (a function without a body needs //vare:extern)
+testdata/reduced/errors-2.1-funcs.vare:35:21: a redeclared in the parameters of this function
+testdata/reduced/errors-2.1-funcs.vare:37:14: can only use ... with the last parameter of a function
+exit 1

@@ -1,0 +1,15 @@
+// A program of the Go test TestMinMaxTypes (internal/types), checked with the golden file next to it.
+package p
+
+type Meters int
+
+func f(i int, u uint8, x float32, s string, m Meters) {
+	_ = min(i, 2)
+	_ = max(u, 200)
+	_ = min(x, 1)
+	_ = max(s, "a", "b")
+	_ = min(m, 5)
+	_ = min(1, 2.5)
+	_ = max('a', 3)
+	_ = min(i)
+}

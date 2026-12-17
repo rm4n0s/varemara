@@ -1,0 +1,7 @@
+// A program of the Go test TestInitCyclesThroughFunctions: two variables and a function (internal/types), checked with the golden file next to it.
+package p
+
+var a = b
+var b = f()
+
+func f() int { return a }

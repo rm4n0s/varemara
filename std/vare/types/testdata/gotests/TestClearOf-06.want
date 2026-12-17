@@ -1,0 +1,43 @@
+package p 3 names
+M	type M	p.M = map[int]bool
+S	type S	p.S = []p.M
+f	function f	func(m p.M, s p.S)
+recorded: 6 defs, 9 uses, 13 types, 2 scopes, 0 initializers
+types
+00004:0008	map[int]bool	type	map[int]bool
+00004:0012	int	type	int
+00004:0016	bool	type	bool
+00005:0008	[]M	type	[]p.M
+00005:0010	M	type	p.M
+00007:0010	M	type	p.M
+00007:0015	S	type	p.S
+00007:0020	clear	builtin	invalid type
+00007:0020	clear(m)	void	()
+00007:0026	m	var	p.M
+00007:0030	clear	builtin	invalid type
+00007:0030	clear(s)	void	()
+00007:0036	s	var	p.S
+defs
+00002:0009	p	-
+00004:0006	M	type M	p.M
+00005:0006	S	type S	p.S
+00007:0006	f	function f	func(m p.M, s p.S)
+00007:0008	m	variable m	p.M
+00007:0013	s	variable s	p.S
+uses
+00004:0012	int	type int	-
+00004:0016	bool	type bool	-
+00005:0010	M	type M	00004:0006
+00007:0010	M	type M	00004:0006
+00007:0015	S	type S	00005:0006
+00007:0020	clear	builtin clear	-
+00007:0026	m	variable m	00007:0008
+00007:0030	clear	builtin clear	-
+00007:0036	s	variable s	00007:0013
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

@@ -1,0 +1,159 @@
+package main 3 names
+kept	variable kept	error
+main	function main	func()
+visit	function visit	func(path string, d invalid type, err error) bool cant
+recorded: 17 defs, 48 uses, 64 types, 16 scopes, 0 initializers
+types
+00008:0010	error	type	error
+00010:0017	string	type	string
+00010:0027	fs.DirEntry	type	invalid type
+00010:0044	error	type	error
+00010:0051	bool	type	bool
+00011:0005	err	var	error
+00011:0005	err != nil	value	bool
+00011:0012	nil	nil	untyped nil
+00012:0003	kept	var	error
+00012:0010	err	var	error
+00013:0008	err	var	error
+00015:0009	true	const true	bool
+00019:0026	"."	const "."	untyped string
+00019:0031	(func(path string, d fs.DirEntry, err error) bool cant literal)	value	func(path string, d invalid type, err error) bool cant
+00019:0031	func(path string, d fs.DirEntry, err error) bool cant	type	func(path string, d invalid type, err error) bool cant
+00019:0041	string	type	string
+00019:0051	fs.DirEntry	type	invalid type
+00019:0068	error	type	error
+00019:0075	bool	type	bool
+00020:0006	err	var	error
+00020:0006	err != nil	value	bool
+00020:0013	nil	nil	untyped nil
+00021:0009	err	var	error
+00023:0010	true	const true	bool
+00025:0002	println	builtin	invalid type
+00025:0002	println(err == nil)	void	()
+00025:0017	nil	nil	untyped nil
+00027:0022	"."	const "."	untyped string
+00027:0027	(func(path string, info fs.FileInfo, err error) bool cant literal)	value	func(path string, info invalid type, err error) bool cant
+00027:0027	func(path string, info fs.FileInfo, err error) bool cant	type	func(path string, info invalid type, err error) bool cant
+00027:0037	string	type	string
+00027:0050	fs.FileInfo	type	invalid type
+00027:0067	error	type	error
+00027:0074	bool	type	bool
+00028:0006	err	var	error
+00028:0006	err != nil	value	bool
+00028:0013	nil	nil	untyped nil
+00029:0009	err	var	error
+00031:0010	true	const true	bool
+00033:0002	println	builtin	invalid type
+00033:0002	println(err == nil)	void	()
+00033:0017	nil	nil	untyped nil
+00035:0025	"."	const "."	untyped string
+00035:0030	visit	value	func(path string, d invalid type, err error) bool cant
+00036:0012	nil	nil	untyped nil
+00037:0003	println	builtin	invalid type
+00037:0003	println(err.Message)	void	()
+00039:0025	"."	const "."	untyped string
+00039:0030	(func(path string, d fs.DirEntry, err error) bool cant literal)	value	func(path string, d invalid type, err error) bool cant
+00039:0030	func(path string, d fs.DirEntry, err error) bool cant	type	func(path string, d invalid type, err error) bool cant
+00039:0040	string	type	string
+00039:0050	fs.DirEntry	type	invalid type
+00039:0067	error	type	error
+00039:0074	bool	type	bool
+00040:0006	err	var	error
+00040:0006	err != nil	value	bool
+00040:0013	nil	nil	untyped nil
+00041:0009	err	var	error
+00041:0009	err.Clone	builtin	error
+00041:0009	err.Clone()	value	error
+00043:0010	true	const true	bool
+00045:0002	println	builtin	invalid type
+00045:0002	println(err == nil)	void	()
+00045:0017	nil	nil	untyped nil
+defs
+00006:0009	main	-
+00008:0005	kept	variable kept	error
+00010:0006	visit	function visit	func(path string, d invalid type, err error) bool cant
+00010:0012	path	variable path	string
+00010:0025	d	variable d	invalid type
+00010:0040	err	variable err	error
+00018:0006	main	function main	func()
+00019:0002	err	variable err	invalid type
+00019:0036	path	variable path	string
+00019:0049	d	variable d	invalid type
+00019:0064	err	variable err	error
+00027:0032	path	variable path	string
+00027:0045	info	variable info	invalid type
+00027:0063	err	variable err	error
+00039:0035	path	variable path	string
+00039:0048	d	variable d	invalid type
+00039:0063	err	variable err	error
+uses
+00008:0010	error	type error	-
+00010:0017	string	type string	-
+00010:0044	error	type error	-
+00010:0051	bool	type bool	-
+00011:0005	err	variable err	00010:0040
+00011:0012	nil	nil	-
+00012:0003	kept	variable kept	00008:0005
+00012:0010	err	variable err	00010:0040
+00013:0008	err	variable err	00010:0040
+00015:0009	true	constant true	-
+00019:0041	string	type string	-
+00019:0068	error	type error	-
+00019:0075	bool	type bool	-
+00020:0006	err	variable err	00019:0064
+00020:0013	nil	nil	-
+00021:0009	err	variable err	00019:0064
+00023:0010	true	constant true	-
+00025:0002	println	builtin println	-
+00025:0010	err	variable err	00019:0002
+00025:0017	nil	nil	-
+00027:0002	err	variable err	00019:0002
+00027:0037	string	type string	-
+00027:0067	error	type error	-
+00027:0074	bool	type bool	-
+00028:0006	err	variable err	00027:0063
+00028:0013	nil	nil	-
+00029:0009	err	variable err	00027:0063
+00031:0010	true	constant true	-
+00033:0002	println	builtin println	-
+00033:0010	err	variable err	00019:0002
+00033:0017	nil	nil	-
+00035:0002	err	variable err	00019:0002
+00035:0030	visit	function visit	00010:0006
+00036:0005	err	variable err	00019:0002
+00036:0012	nil	nil	-
+00037:0003	println	builtin println	-
+00037:0011	err	variable err	00019:0002
+00039:0002	err	variable err	00019:0002
+00039:0040	string	type string	-
+00039:0067	error	type error	-
+00039:0074	bool	type bool	-
+00040:0006	err	variable err	00039:0063
+00040:0013	nil	nil	-
+00041:0009	err	variable err	00039:0063
+00043:0010	true	constant true	-
+00045:0002	println	builtin println	-
+00045:0010	err	variable err	00019:0002
+00045:0017	nil	nil	-
+selections
+routes
+slicelits
+implicits
+captures
+00019:0031	
+00027:0027	
+00039:0030	
+---
+testdata/reduced/errors-53.6-fail-lent.vare:10:27: undefined: fs
+testdata/reduced/errors-53.6-fail-lent.vare:12:10: cannot store err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-53.6-fail-lent.vare:13:8: cannot pass on err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-53.6-fail-lent.vare:19:9: undefined: filepath
+testdata/reduced/errors-53.6-fail-lent.vare:19:51: undefined: fs
+testdata/reduced/errors-53.6-fail-lent.vare:21:9: cannot pass on err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-53.6-fail-lent.vare:27:8: undefined: filepath
+testdata/reduced/errors-53.6-fail-lent.vare:27:50: undefined: fs
+testdata/reduced/errors-53.6-fail-lent.vare:29:9: cannot pass on err: a parameter is lent: the caller still holds the error (use err.Clone())
+testdata/reduced/errors-53.6-fail-lent.vare:35:8: undefined: filepath
+testdata/reduced/errors-53.6-fail-lent.vare:39:8: undefined: filepath
+testdata/reduced/errors-53.6-fail-lent.vare:39:50: undefined: fs
+exit 1

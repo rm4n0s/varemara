@@ -4,6 +4,35 @@ g	function g	func() int
 h	function h	func() (a int)
 k	function k	func()
 recorded: 13 defs, 4 uses, 4 types, 8 scopes, 0 initializers
+types
+00005:0013	int	type	int
+00006:0013	int	type	int
+00010:0010	int	type	int
+00011:0013	int	type	int
+defs
+00002:0009	p	-
+00004:0006	f	function f	func()
+00005:0006	init	function init	func(a int)
+00005:0011	a	variable a	int
+00006:0006	init	function init	func() int
+00010:0006	g	function g	func() int
+00011:0006	h	function h	func() (a int)
+00011:0011	a	variable a	int
+00012:0006	k	function k	func()
+00013:0006	init	function init	-
+00014:0006	init	function init	-
+00015:0006	init	function init	func() cant
+00018:0006	init	function init	-
+uses
+00005:0013	int	type int	-
+00006:0013	int	type int	-
+00010:0010	int	type int	-
+00011:0013	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/functions.vare:4:6: missing function body (a function without a body needs //vare:extern)
 testdata/decls/functions.vare:5:6: func init must have no arguments and no return values

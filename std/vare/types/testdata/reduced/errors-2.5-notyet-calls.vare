@@ -1,0 +1,49 @@
+// What the checker of this step can check of testdata/errors/2.5-notyet-calls.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What later steps implement: the checker names the step, once, and says
+// nothing else of the line. A variable that is used only in such a place
+// counts as used.
+package notyet
+
+var dyn [dynamic]int
+
+var mp map[string]int
+
+var str string
+
+var arr [4]int
+
+type T struct{ a int }
+
+type Count int
+
+type Reader interface {
+	Read() int
+}
+
+func canFail() cant NotFound {
+	fail NotFound("nothing here")
+}
+
+func variadic(a ...int) {}
+
+func defaults(a int = 1) {}
+
+func calls(r Reader, t T, p *T) {
+	canFail() // ERROR "the error of canFail is not used (use try, or assign it)"
+	variadic(1, 2)
+	defaults()
+	_ = t.M()
+	_ = r
+	p.Set(1)
+	_ = T.M
+	fmtx.Println() // nothing more: the import said it
+	_ = fmtx       // ERROR "use of package fmtx without selector"
+	_ = gf[int](1)
+	_ = variadic[int] // ERROR "invalid operation: variadic (value of type func(a ...int)) is not a generic function: it takes no type arguments"
+	_ = Count[int](1) // ERROR "Count is not a generic type: it takes no type arguments"
+	_ = G[int]{}
+	var g G[int]
+	var a m.Allocator
+	_, _ = g, a
+}

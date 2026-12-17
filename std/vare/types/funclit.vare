@@ -1,6 +1,6 @@
 // Ported to Varemara from internal/types/funclit.go of the compiler: step 42.5 part B has
 // capture, which the check of a name needs, and step 42.6 part A funcScope and methodExpr; the
-// rest of the file (funcLit and returnedClosures) is ported in part B.
+// rest of the file (funcLit and returnedClosures) is part B's, and the file is whole.
 
 package types
 
@@ -126,4 +126,52 @@ func (check *Checker) methodExpr(x *operand, e *ast.SelectorExpr) {
 		tags:     sig.tags,
 		grows_:   sig.grows_,
 	})
+}
+
+// Function values (SPEC §5.2): function literals with the variables they
+// use of the functions around them, and methods as values.
+
+// funcLit checks a function literal. Its body is checked at once: a name
+// of a function is visible only after its declaration, so the literal
+// sees what the source before it declares, and the variables of the
+// functions around it that it uses are known when the statement that
+// holds it ends.
+func (check *Checker) funcLit(x *operand, e *ast.FuncLit) {
+	sig := check.funcType(nil, e.Type)
+	tags := check.newTags(e.Type.Cant, check.pkg, "", e)
+	check.ownTags(sig, tags, check.newOutcomes(e.Type.Grows, check.pkg, "", e, tags))
+	check.noDefaults(sig)
+	check.recordTypeAndValue(e.Type, typexpr, sig, nil)
+	if e.Body != nil {
+		check.lits[sig.scope] = e
+		check.info.Captures[e] = nil // a literal that uses no variable around it has an empty list
+		hasCall := check.hasCall
+		check.funcBody(check.decl, sig, e.Body)
+		check.unusedTags(sig)
+		check.hasCall = hasCall
+	}
+	x.mode = value
+	x.typ = sig
+}
+
+// returnedClosures reports a function literal that a return statement of
+// the function being checked returns and that uses a variable of that
+// function: the variable is gone when the function has returned (SPEC
+// §5.2). Nothing else about the life of a closure is checked.
+func (check *Checker) returnedClosures(s *ast.ReturnStmt) {
+	if check.sig == nil {
+		return
+	}
+	for _, e := range s.Results {
+		lit, ok := unparenExpr(e).(*ast.FuncLit)
+		if !ok {
+			continue
+		}
+		for _, v := range check.info.Captures[lit] {
+			if funcScope(v.parent) == check.sig.scope {
+				check.errorf(lit.Pos(), "cannot return a closure that uses local variables (use clone)")
+				break
+			}
+		}
+	}
 }

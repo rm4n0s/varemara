@@ -6,6 +6,256 @@ limit	constant limit	untyped int
 s	variable s	string
 sl	variable sl	func() []int
 recorded: 33 defs, 35 uses, 157 types, 3 scopes, 24 initializers
+types
+00005:0012	struct{X, Y int}	type	struct{X int; Y int}
+00005:0025	int	type	int
+00007:0015	3	const 3	untyped int
+00009:0009	func() [3]int	type	func() [3]int
+00009:0016	[3]int	type	[3]int
+00009:0017	3	const 3	untyped int
+00009:0019	int	type	int
+00010:0008	func() []int	type	func() []int
+00010:0015	[]int	type	[]int
+00010:0017	int	type	int
+00013:0004	int	type	int
+00014:0004	string	type	string
+00018:0013	[2]int	type	[2]int
+00018:0013	[2]int{…}	value	[2]int
+00018:0014	2	const 2	untyped int
+00018:0016	int	type	int
+00018:0020	1	const 1	int
+00018:0023	2	const 2	int
+00018:0026	3	const 3	int
+00019:0013	[2]int	type	[2]int
+00019:0013	[2]int{…}	value	[2]int
+00019:0014	2	const 2	untyped int
+00019:0016	int	type	int
+00019:0020	5	const 5	int
+00019:0023	1	const 1	int
+00020:0013	[3]int	type	[3]int
+00020:0013	[3]int{…}	value	[3]int
+00020:0014	3	const 3	untyped int
+00020:0016	int	type	int
+00020:0020	1	const 1	int
+00020:0023	1	const 1	int
+00020:0026	1	const 1	int
+00020:0029	2	const 2	int
+00021:0013	[]int	type	[]int
+00021:0013	[]int{…}	value	[]int
+00021:0015	int	type	int
+00021:0019	0	const 0	int
+00021:0022	1	const 1	int
+00021:0025	2	const 2	int
+00021:0028	1	const 1	int
+00021:0031	3	const 3	int
+00022:0013	[]int	type	[]int
+00022:0013	[]int{…}	value	[]int
+00022:0015	int	type	int
+00022:0019	i	var	int
+00022:0022	1	const 1	int
+00023:0013	[]int	type	[]int
+00023:0013	[]int{…}	value	[]int
+00023:0015	int	type	int
+00023:0019	-1	const -1	int
+00023:0020	1	const 1	untyped int
+00023:0023	1	const 1	int
+00024:0013	[]int	type	[]int
+00024:0013	[]int{…}	value	[]int
+00024:0015	int	type	int
+00024:0019	"a"	const "a"	untyped string
+00024:0024	1	const 1	int
+00025:0013	[]int	type	[]int
+00025:0013	[]int{…}	value	[]int
+00025:0015	int	type	int
+00025:0019	1.5	const 1.5	untyped float
+00025:0024	1	const 1	int
+00026:0013	[]int	type	[]int
+00026:0013	[]int{…}	value	[]int
+00026:0015	int	type	int
+00026:0019	1	const 1	int
+00026:0022	"a"	const "a"	untyped string
+00027:0013	[2]string	type	[2]string
+00027:0013	[2]string{…}	value	[2]string
+00027:0014	2	const 2	untyped int
+00027:0016	string	type	string
+00027:0023	s	var	string
+00027:0026	i	var	int
+00028:0013	[]Point	type	[]p.Point
+00028:0013	[]Point{…}	value	[]p.Point
+00028:0015	Point	type	p.Point
+00028:0021	{…}	value	p.Point
+00028:0022	1	const 1	int
+00028:0025	2	const 2	int
+00028:0028	3	const 3	untyped int
+00029:0013	[]Point	type	[]p.Point
+00029:0013	[]Point{…}	value	[]p.Point
+00029:0015	Point	type	p.Point
+00029:0021	{…}	value	p.Point
+00029:0025	1	const 1	untyped int
+00030:0013	[]*Point	type	[]*p.Point
+00030:0013	[]*Point{…}	value	[]*p.Point
+00030:0015	*Point	type	*p.Point
+00030:0016	Point	type	p.Point
+00030:0022	{…}	value	*p.Point
+00030:0023	1	const 1	int
+00031:0013	[]int	type	[]int
+00031:0013	[]int{…}	value	[]int
+00031:0015	int	type	int
+00031:0020	1	const 1	untyped int
+00032:0013	[][]int	type	[][]int
+00032:0013	[][]int{…}	value	[][]int
+00032:0015	[]int	type	[]int
+00032:0017	int	type	int
+00032:0021	{…}	value	[]int
+00032:0022	"a"	const "a"	untyped string
+00033:0013	[...]int	type	[2]int
+00033:0013	[...]int{…}	value	[2]int
+00033:0013	[...]int{…}[5]	value	int
+00033:0018	int	type	int
+00033:0022	1	const 1	int
+00033:0025	2	const 2	int
+00033:0028	5	const 5	int
+00034:0013	[limit]int	type	[3]int
+00034:0013	[limit]int{…}	value	[3]int
+00034:0014	limit	const 3	untyped int
+00034:0020	int	type	int
+00034:0024	1	const 1	int
+00034:0027	2	const 2	int
+00034:0030	3	const 3	int
+00034:0033	4	const 4	int
+00035:0013	[]undefined	type	[]invalid type
+00035:0013	[]undefined{…}	value	[]invalid type
+00035:0015	undefined	type	invalid type
+00035:0025	1	const 1	invalid type
+00036:0004	[2]int	type	[2]int
+00036:0005	2	const 2	untyped int
+00036:0007	int	type	int
+00036:0013	[3]int	type	[3]int
+00036:0013	[3]int{…}	value	[3]int
+00036:0014	3	const 3	untyped int
+00036:0016	int	type	int
+00037:0004	[]int	type	[]int
+00037:0006	int	type	int
+00037:0013	[3]int	type	[3]int
+00037:0013	[3]int{…}	value	[3]int
+00037:0014	3	const 3	untyped int
+00037:0016	int	type	int
+00038:0004	[3]int	type	[3]int
+00038:0005	3	const 3	untyped int
+00038:0007	int	type	int
+00038:0013	[]int	type	[]int
+00038:0013	[]int{…}	value	[]int
+00038:0015	int	type	int
+00039:0013	[...]int	type	[0]int
+00039:0013	[...]int{…}	value	[0]int
+00039:0018	int	type	int
+00040:0013	[]int	type	[]int
+00040:0013	[]int{…}	value	[]int
+00040:0015	int	type	int
+00040:0019	9	const 9	int
+00040:0022	1	const 1	int
+00041:0013	[3][]Point	type	[3][]p.Point
+00041:0013	[3][]Point{…}	value	[3][]p.Point
+00041:0014	3	const 3	untyped int
+00041:0016	[]Point	type	[]p.Point
+00041:0018	Point	type	p.Point
+00041:0024	{…}	value	[]p.Point
+00041:0025	{…}	value	p.Point
+00041:0026	1	const 1	int
+00041:0029	2	const 2	int
+00041:0034	{…}	value	[]p.Point
+defs
+00003:0009	p	-
+00005:0006	Point	type Point	p.Point
+00005:0020	X	field X	int
+00005:0023	Y	field Y	int
+00007:0007	limit	constant limit	untyped int
+00009:0005	arr	variable arr	func() [3]int
+00010:0005	sl	variable sl	func() []int
+00013:0002	i	variable i	int
+00014:0002	s	variable s	string
+00018:0002	_	variable _	[2]int
+00019:0002	_	variable _	[2]int
+00020:0002	_	variable _	[3]int
+00021:0002	_	variable _	[]int
+00022:0002	_	variable _	[]int
+00023:0002	_	variable _	[]int
+00024:0002	_	variable _	[]int
+00025:0002	_	variable _	[]int
+00026:0002	_	variable _	[]int
+00027:0002	_	variable _	[2]string
+00028:0002	_	variable _	[]p.Point
+00029:0002	_	variable _	[]p.Point
+00030:0002	_	variable _	[]*p.Point
+00031:0002	_	variable _	[]int
+00032:0002	_	variable _	[][]int
+00033:0002	_	variable _	int
+00034:0002	_	variable _	[3]int
+00035:0002	_	variable _	[]invalid type
+00036:0002	_	variable _	[2]int
+00037:0002	_	variable _	[]int
+00038:0002	_	variable _	[3]int
+00039:0002	_	variable _	[0]int
+00040:0002	_	variable _	[]int
+00041:0002	_	variable _	[3][]p.Point
+uses
+00005:0025	int	type int	-
+00009:0019	int	type int	-
+00010:0017	int	type int	-
+00013:0004	int	type int	-
+00014:0004	string	type string	-
+00018:0016	int	type int	-
+00019:0016	int	type int	-
+00020:0016	int	type int	-
+00021:0015	int	type int	-
+00022:0015	int	type int	-
+00022:0019	i	variable i	00013:0002
+00023:0015	int	type int	-
+00024:0015	int	type int	-
+00025:0015	int	type int	-
+00026:0015	int	type int	-
+00027:0016	string	type string	-
+00027:0023	s	variable s	00014:0002
+00027:0026	i	variable i	00013:0002
+00028:0015	Point	type Point	00005:0006
+00029:0015	Point	type Point	00005:0006
+00030:0016	Point	type Point	00005:0006
+00031:0015	int	type int	-
+00032:0017	int	type int	-
+00033:0018	int	type int	-
+00034:0014	limit	constant limit	00007:0007
+00034:0020	int	type int	-
+00036:0007	int	type int	-
+00036:0016	int	type int	-
+00037:0006	int	type int	-
+00037:0016	int	type int	-
+00038:0007	int	type int	-
+00038:0015	int	type int	-
+00039:0018	int	type int	-
+00040:0015	int	type int	-
+00041:0018	Point	type Point	00005:0006
+selections
+routes
+slicelits
+00021:0013	[]int{…}	[2]int
+00022:0013	[]int{…}	[1]int
+00023:0013	[]int{…}	[1]int
+00024:0013	[]int{…}	[1]int
+00025:0013	[]int{…}	[1]int
+00026:0013	[]int{…}	[2]int
+00028:0013	[]Point{…}	[1]p.Point
+00029:0013	[]Point{…}	[1]p.Point
+00030:0013	[]*Point{…}	[1]*p.Point
+00031:0013	[]int{…}	[1]int
+00032:0013	[][]int{…}	[1][]int
+00032:0021	{…}	[1]int
+00035:0013	[]undefined{…}	[1]invalid type
+00038:0013	[]int{…}	[0]int
+00040:0013	[]int{…}	[10]int
+00041:0024	{…}	[1]p.Point
+00041:0034	{…}	[0]p.Point
+implicits
+captures
 ---
 testdata/decls/arrays-literals.vare:18:26: index 2 is out of bounds (>= 2)
 testdata/decls/arrays-literals.vare:19:20: invalid argument: index 5 out of bounds [0:2]

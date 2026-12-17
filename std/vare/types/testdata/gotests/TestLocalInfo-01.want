@@ -1,0 +1,88 @@
+package p 1 names
+f	function f	func(a int, b float64) (r int)
+recorded: 19 defs, 21 uses, 35 types, 8 scopes, 0 initializers
+types
+00004:0010	int	type	int
+00004:0017	float64	type	float64
+00004:0029	int	type	int
+00005:0007	a	var	int
+00005:0007	a + 1	value	int
+00005:0011	1	const 1	int
+00006:0013	b	var	float64
+00006:0013	b * 2	value	float64
+00006:0017	2	const 2	float64
+00006:0020	"s"	const "s"	string
+00007:0012	3	const 3	untyped int
+00008:0009	struct{n int}	type	struct{n int}
+00008:0019	int	type	int
+00009:0005	x	var	int
+00009:0005	x > k	value	bool
+00009:0009	k	const 3	int
+00010:0008	y	var	float64
+00011:0007	x	var	float64
+00013:0011	0	const 0	int
+00013:0014	i	var	int
+00013:0014	i < x	value	bool
+00013:0018	x	var	int
+00013:0021	1	const 1	int
+00013:0021	i	var	int
+00014:0003	r	var	int
+00014:0008	i	var	int
+00016:0014	x	var	int
+00016:0014	x * 2	value	int
+00016:0018	2	const 2	int
+00016:0021	w	var	int
+00017:0007	1	const 1	int
+00018:0008	z	var	string
+00019:0007	v	var	string
+00021:0008	T	type	p.T
+00022:0006	t	var	p.T
+defs
+00002:0009	p	-
+00004:0006	f	function f	func(a int, b float64) (r int)
+00004:0008	a	variable a	int
+00004:0015	b	variable b	float64
+00004:0027	r	variable r	int
+00005:0002	x	variable x	int
+00006:0006	y	variable y	float64
+00006:0009	z	variable z	string
+00007:0008	k	constant k	untyped int
+00008:0007	T	type T	p.T
+00008:0017	n	field n	int
+00010:0003	x	variable x	float64
+00011:0003	_	-
+00013:0006	i	variable i	int
+00016:0009	w	variable w	int
+00018:0003	v	variable v	string
+00019:0003	_	-
+00021:0006	t	variable t	p.T
+00022:0002	_	-
+uses
+00004:0010	int	type int	-
+00004:0017	float64	type float64	-
+00004:0029	int	type int	-
+00005:0007	a	variable a	00004:0008
+00006:0013	b	variable b	00004:0015
+00008:0019	int	type int	-
+00009:0005	x	variable x	00005:0002
+00009:0009	k	constant k	00007:0008
+00010:0008	y	variable y	00006:0006
+00011:0007	x	variable x	00010:0003
+00013:0014	i	variable i	00013:0006
+00013:0018	x	variable x	00005:0002
+00013:0021	i	variable i	00013:0006
+00014:0003	r	variable r	00004:0027
+00014:0008	i	variable i	00013:0006
+00016:0014	x	variable x	00005:0002
+00016:0021	w	variable w	00016:0009
+00018:0008	z	variable z	00006:0009
+00019:0007	v	variable v	00018:0003
+00021:0008	T	type T	00008:0007
+00022:0006	t	variable t	00021:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

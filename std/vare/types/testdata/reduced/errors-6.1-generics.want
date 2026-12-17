@@ -1,0 +1,423 @@
+package main 10 names
+Bag	type Bag	main.Bag = struct{items []int}
+Counter	type Counter	main.Counter = struct{n int}
+Name	type Name	main.Name = struct{first string}
+Point	type Point	main.Point = struct{x int; y int}
+Stringer	type Stringer	main.Stringer = interface{String() string}
+arguments	function arguments	func()
+constraints	function constraints	func()
+main	function main	func()
+plain	function plain	func(n int) int
+values	function values	func()
+recorded: 26 defs, 124 uses, 200 types, 8 scopes, 0 initializers
+types
+00009:0015	interface{String() string}	type	interface{String() string}
+00009:0032	func() string	type	func() string
+00009:0035	string	type	string
+00011:0011	struct{first string}	type	struct{first string}
+00011:0025	string	type	string
+00013:0012	struct{x, y int}	type	struct{x int; y int}
+00013:0025	int	type	int
+00015:0010	struct{items []int}	type	struct{items []int}
+00015:0024	[]int	type	[]int
+00015:0026	int	type	int
+00017:0014	struct{n int}	type	struct{n int}
+00017:0024	int	type	int
+00019:0014	int	type	int
+00019:0019	int	type	int
+00019:0032	n	var	int
+00022:0002	println	builtin	invalid type
+00022:0002	println(Max[int](1, 2), Max[string]("a", "b"), Max[float64](1, 2))	void	()
+00022:0014	int	type	int
+00022:0019	1	const 1	untyped int
+00022:0022	2	const 2	untyped int
+00022:0030	string	type	string
+00022:0038	"a"	const "a"	untyped string
+00022:0043	"b"	const "b"	untyped string
+00022:0053	float64	type	float64
+00022:0062	1	const 1	untyped int
+00022:0065	2	const 2	untyped int
+00023:0002	println	builtin	invalid type
+00023:0002	println(Max[Point](Point{…}, Point{…}).x)	void	()
+00023:0014	Point	type	main.Point
+00023:0021	Point	type	main.Point
+00023:0021	Point{…}	value	main.Point
+00023:0030	Point	type	main.Point
+00023:0030	Point{…}	value	main.Point
+00024:0002	println	builtin	invalid type
+00024:0002	println(Max[int, string](1, 2))	void	()
+00024:0014	int	type	int
+00024:0019	string	type	string
+00024:0027	1	const 1	untyped int
+00024:0030	2	const 2	untyped int
+00025:0002	println	builtin	invalid type
+00025:0002	println(Map[int](nil, nil))	void	()
+00025:0014	int	type	int
+00025:0019	nil	nil	untyped nil
+00025:0024	nil	nil	untyped nil
+00026:0002	println	builtin	invalid type
+00026:0002	println(Max(1, 2))	void	()
+00026:0014	1	const 1	untyped int
+00026:0017	2	const 2	untyped int
+00028:0011	int	type	int
+00029:0011	5	const 5	untyped int
+00031:0011	comparable	type	comparable
+00032:0002	println	builtin	invalid type
+00032:0002	println(plain[int](1))	void	()
+00032:0010	plain	value	func(n int) int
+00032:0016	int	type	int
+00032:0021	1	const 1	untyped int
+00033:0002	println	builtin	invalid type
+00033:0002	println(g(1, 2), f, h, k, m)	void	()
+00033:0012	1	const 1	untyped int
+00033:0015	2	const 2	untyped int
+00034:0002	println	builtin	invalid type
+00034:0002	println(Max[int](1, "a"))	void	()
+00034:0014	int	type	int
+00034:0019	1	const 1	untyped int
+00034:0022	"a"	const "a"	untyped string
+00035:0002	println	builtin	invalid type
+00035:0002	println(Max[int](1))	void	()
+00035:0014	int	type	int
+00035:0019	1	const 1	untyped int
+00036:0008	string	type	string
+00036:0021	int	type	int
+00036:0026	1	const 1	untyped int
+00036:0029	2	const 2	untyped int
+00037:0002	println	builtin	invalid type
+00037:0002	println(s)	void	()
+00037:0010	s	var	string
+00041:0002	println	builtin	invalid type
+00041:0002	println(Contains[int](nil, 1), Contains[Point](nil, Point{…}), Contains[*Bag](nil, nil), Contains[any](nil, nil))	void	()
+00041:0019	int	type	int
+00041:0024	nil	nil	untyped nil
+00041:0029	1	const 1	untyped int
+00041:0042	Point	type	main.Point
+00041:0049	nil	nil	untyped nil
+00041:0054	Point	type	main.Point
+00041:0054	Point{…}	value	main.Point
+00041:0073	*Bag	type	*main.Bag
+00041:0074	Bag	type	main.Bag
+00041:0079	nil	nil	untyped nil
+00041:0084	nil	nil	untyped nil
+00041:0099	any	type	any
+00041:0104	nil	nil	untyped nil
+00041:0109	nil	nil	untyped nil
+00042:0002	println	builtin	invalid type
+00042:0002	println(Contains[Bag](nil, Bag{…}))	void	()
+00042:0019	Bag	type	main.Bag
+00042:0024	nil	nil	untyped nil
+00042:0029	Bag	type	main.Bag
+00042:0029	Bag{…}	value	main.Bag
+00043:0002	println	builtin	invalid type
+00043:0002	println(Contains[[]int](nil, nil))	void	()
+00043:0019	[]int	type	[]int
+00043:0021	int	type	int
+00043:0026	nil	nil	untyped nil
+00043:0031	nil	nil	untyped nil
+00044:0002	println	builtin	invalid type
+00044:0002	println(Contains[func()](nil, nil))	void	()
+00044:0019	func()	type	func()
+00044:0027	nil	nil	untyped nil
+00044:0032	nil	nil	untyped nil
+00045:0002	println	builtin	invalid type
+00045:0002	println(Contains[map[int]int](nil, nil))	void	()
+00045:0019	map[int]int	type	map[int]int
+00045:0023	int	type	int
+00045:0027	int	type	int
+00045:0032	nil	nil	untyped nil
+00045:0037	nil	nil	untyped nil
+00046:0002	println	builtin	invalid type
+00046:0002	println(Show[Name](Name{…}), Show[*Name](nil), Show[*Counter](nil), Show[Stringer](nil))	void	()
+00046:0015	Name	type	main.Name
+00046:0021	Name	type	main.Name
+00046:0021	Name{…}	value	main.Name
+00046:0035	*Name	type	*main.Name
+00046:0036	Name	type	main.Name
+00046:0042	nil	nil	untyped nil
+00046:0053	*Counter	type	*main.Counter
+00046:0054	Counter	type	main.Counter
+00046:0063	nil	nil	untyped nil
+00046:0074	Stringer	type	main.Stringer
+00046:0084	nil	nil	untyped nil
+00047:0002	println	builtin	invalid type
+00047:0002	println(Show[Point](Point{…}))	void	()
+00047:0015	Point	type	main.Point
+00047:0022	Point	type	main.Point
+00047:0022	Point{…}	value	main.Point
+00048:0002	println	builtin	invalid type
+00048:0002	println(Show[int](1))	void	()
+00048:0015	int	type	int
+00048:0020	1	const 1	untyped int
+00049:0002	println	builtin	invalid type
+00049:0002	println(Show[Counter](Counter{…}))	void	()
+00049:0015	Counter	type	main.Counter
+00049:0024	Counter	type	main.Counter
+00049:0024	Counter{…}	value	main.Counter
+00050:0002	println	builtin	invalid type
+00050:0002	println(Show[Point](Point{…}))	void	()
+00050:0015	Point	type	main.Point
+00050:0022	Point	type	main.Point
+00050:0022	Point{…}	value	main.Point
+00054:0008	Max[int]	type	invalid type
+00055:0006	int	type	int
+00055:0013	nil	nil	untyped nil
+00056:0012	int	type	int
+00057:0002	println	builtin	invalid type
+00057:0002	println(v, p, Max[int] == nil)	void	()
+00057:0020	int	type	int
+00057:0028	nil	nil	untyped nil
+00058:0006	int	type	int
+00059:0006	int	type	int
+00059:0011	1	const 1	untyped int
+00059:0014	2	const 2	untyped int
+00060:0012	int	type	int
+00060:0017	int	type	int
+00060:0022	nil	nil	untyped nil
+00060:0027	nil	nil	untyped nil
+00064:0002	arguments	value	func()
+00064:0002	arguments()	void	()
+00065:0002	constraints	value	func()
+00065:0002	constraints()	void	()
+00066:0002	values	value	func()
+00066:0002	values()	void	()
+00067:0009	int	type	int
+00067:0014	1	const 1	untyped int
+00068:0009	string	type	string
+00068:0017	"a"	const "a"	untyped string
+00069:0002	println	builtin	invalid type
+00069:0002	println(Half[string]("abc"), Half[int](1), Half[[]int](nil))	void	()
+00069:0015	string	type	string
+00069:0023	"abc"	const "abc"	untyped string
+00069:0036	int	type	int
+00069:0041	1	const 1	untyped int
+00069:0050	[]int	type	[]int
+00069:0052	int	type	int
+00069:0057	nil	nil	untyped nil
+00070:0006	int	type	int
+00070:0011	int	type	int
+00070:0016	1	const 1	untyped int
+00071:0008	int	type	int
+00072:0010	int	type	int
+00072:0015	1	const 1	untyped int
+00073:0010	int	type	int
+00073:0015	1	const 1	untyped int
+00074:0002	println	builtin	invalid type
+00074:0002	println(Grow[int](1, 3), External[int](1), NoBody[int](1))	void	()
+00074:0015	int	type	int
+00074:0020	1	const 1	untyped int
+00074:0023	3	const 3	untyped int
+00074:0036	int	type	int
+00074:0041	1	const 1	untyped int
+00074:0052	int	type	int
+00074:0057	1	const 1	untyped int
+defs
+00007:0009	main	-
+00009:0006	Stringer	type Stringer	main.Stringer
+00009:0026	String	function String	func() string
+00011:0006	Name	type Name	main.Name
+00011:0019	first	field first	string
+00013:0006	Point	type Point	main.Point
+00013:0020	x	field x	int
+00013:0023	y	field y	int
+00015:0006	Bag	type Bag	main.Bag
+00015:0018	items	field items	[]int
+00017:0006	Counter	type Counter	main.Counter
+00017:0022	n	field n	int
+00019:0006	plain	function plain	func(n int) int
+00019:0012	n	variable n	int
+00021:0006	arguments	function arguments	func()
+00027:0002	f	variable f	invalid type
+00028:0002	g	variable g	invalid type
+00029:0002	h	variable h	invalid type
+00030:0002	k	variable k	invalid type
+00031:0002	m	variable m	invalid type
+00036:0006	s	variable s	string
+00040:0006	constraints	function constraints	func()
+00053:0006	values	function values	func()
+00054:0006	v	variable v	invalid type
+00056:0002	p	variable p	invalid type
+00063:0006	main	function main	func()
+uses
+00009:0035	string	type string	-
+00011:0025	string	type string	-
+00013:0025	int	type int	-
+00015:0026	int	type int	-
+00017:0024	int	type int	-
+00019:0014	int	type int	-
+00019:0019	int	type int	-
+00019:0032	n	variable n	00019:0012
+00022:0002	println	builtin println	-
+00022:0014	int	type int	-
+00022:0030	string	type string	-
+00022:0053	float64	type float64	-
+00023:0002	println	builtin println	-
+00023:0014	Point	type Point	00013:0006
+00023:0021	Point	type Point	00013:0006
+00023:0030	Point	type Point	00013:0006
+00024:0002	println	builtin println	-
+00024:0014	int	type int	-
+00024:0019	string	type string	-
+00025:0002	println	builtin println	-
+00025:0014	int	type int	-
+00025:0019	nil	nil	-
+00025:0024	nil	nil	-
+00026:0002	println	builtin println	-
+00028:0011	int	type int	-
+00031:0011	comparable	type comparable	-
+00032:0002	println	builtin println	-
+00032:0010	plain	function plain	00019:0006
+00032:0016	int	type int	-
+00033:0002	println	builtin println	-
+00033:0010	g	variable g	00028:0002
+00033:0019	f	variable f	00027:0002
+00033:0022	h	variable h	00029:0002
+00033:0025	k	variable k	00030:0002
+00033:0028	m	variable m	00031:0002
+00034:0002	println	builtin println	-
+00034:0014	int	type int	-
+00035:0002	println	builtin println	-
+00035:0014	int	type int	-
+00036:0008	string	type string	-
+00036:0021	int	type int	-
+00037:0002	println	builtin println	-
+00037:0010	s	variable s	00036:0006
+00041:0002	println	builtin println	-
+00041:0019	int	type int	-
+00041:0024	nil	nil	-
+00041:0042	Point	type Point	00013:0006
+00041:0049	nil	nil	-
+00041:0054	Point	type Point	00013:0006
+00041:0074	Bag	type Bag	00015:0006
+00041:0079	nil	nil	-
+00041:0084	nil	nil	-
+00041:0099	any	type any	-
+00041:0104	nil	nil	-
+00041:0109	nil	nil	-
+00042:0002	println	builtin println	-
+00042:0019	Bag	type Bag	00015:0006
+00042:0024	nil	nil	-
+00042:0029	Bag	type Bag	00015:0006
+00043:0002	println	builtin println	-
+00043:0021	int	type int	-
+00043:0026	nil	nil	-
+00043:0031	nil	nil	-
+00044:0002	println	builtin println	-
+00044:0027	nil	nil	-
+00044:0032	nil	nil	-
+00045:0002	println	builtin println	-
+00045:0023	int	type int	-
+00045:0027	int	type int	-
+00045:0032	nil	nil	-
+00045:0037	nil	nil	-
+00046:0002	println	builtin println	-
+00046:0015	Name	type Name	00011:0006
+00046:0021	Name	type Name	00011:0006
+00046:0036	Name	type Name	00011:0006
+00046:0042	nil	nil	-
+00046:0054	Counter	type Counter	00017:0006
+00046:0063	nil	nil	-
+00046:0074	Stringer	type Stringer	00009:0006
+00046:0084	nil	nil	-
+00047:0002	println	builtin println	-
+00047:0015	Point	type Point	00013:0006
+00047:0022	Point	type Point	00013:0006
+00048:0002	println	builtin println	-
+00048:0015	int	type int	-
+00049:0002	println	builtin println	-
+00049:0015	Counter	type Counter	00017:0006
+00049:0024	Counter	type Counter	00017:0006
+00050:0002	println	builtin println	-
+00050:0015	Point	type Point	00013:0006
+00050:0022	Point	type Point	00013:0006
+00055:0006	int	type int	-
+00055:0013	nil	nil	-
+00056:0012	int	type int	-
+00057:0002	println	builtin println	-
+00057:0010	v	variable v	00054:0006
+00057:0013	p	variable p	00056:0002
+00057:0020	int	type int	-
+00057:0028	nil	nil	-
+00058:0006	int	type int	-
+00059:0006	int	type int	-
+00060:0012	int	type int	-
+00060:0017	int	type int	-
+00060:0022	nil	nil	-
+00060:0027	nil	nil	-
+00064:0002	arguments	function arguments	00021:0006
+00065:0002	constraints	function constraints	00040:0006
+00066:0002	values	function values	00053:0006
+00067:0009	int	type int	-
+00068:0009	string	type string	-
+00069:0002	println	builtin println	-
+00069:0015	string	type string	-
+00069:0036	int	type int	-
+00069:0052	int	type int	-
+00069:0057	nil	nil	-
+00070:0006	int	type int	-
+00070:0011	int	type int	-
+00071:0008	int	type int	-
+00072:0010	int	type int	-
+00073:0010	int	type int	-
+00074:0002	println	builtin println	-
+00074:0015	int	type int	-
+00074:0036	int	type int	-
+00074:0052	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-6.1-generics.vare:22:10: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:22:26: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:22:49: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:23:10: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:24:10: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:25:10: undefined: Map
+testdata/reduced/errors-6.1-generics.vare:26:10: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:27:7: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:28:7: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:29:7: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:30:7: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:30:11: undefined: missingType
+testdata/reduced/errors-6.1-generics.vare:31:7: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:32:15: invalid operation: plain (value of type func(n int) int) is not a generic function: it takes no type arguments
+testdata/reduced/errors-6.1-generics.vare:34:10: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:35:10: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:36:17: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:41:10: undefined: Contains
+testdata/reduced/errors-6.1-generics.vare:41:33: undefined: Contains
+testdata/reduced/errors-6.1-generics.vare:41:64: undefined: Contains
+testdata/reduced/errors-6.1-generics.vare:41:90: undefined: Contains
+testdata/reduced/errors-6.1-generics.vare:42:10: undefined: Contains
+testdata/reduced/errors-6.1-generics.vare:43:10: undefined: Contains
+testdata/reduced/errors-6.1-generics.vare:44:10: undefined: Contains
+testdata/reduced/errors-6.1-generics.vare:45:10: undefined: Contains
+testdata/reduced/errors-6.1-generics.vare:46:10: undefined: Show
+testdata/reduced/errors-6.1-generics.vare:46:30: undefined: Show
+testdata/reduced/errors-6.1-generics.vare:46:48: undefined: Show
+testdata/reduced/errors-6.1-generics.vare:46:69: undefined: Show
+testdata/reduced/errors-6.1-generics.vare:47:10: undefined: Show
+testdata/reduced/errors-6.1-generics.vare:48:10: undefined: Show
+testdata/reduced/errors-6.1-generics.vare:49:10: undefined: Show
+testdata/reduced/errors-6.1-generics.vare:50:10: undefined: Show
+testdata/reduced/errors-6.1-generics.vare:54:8: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:55:2: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:56:8: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:57:16: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:58:2: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:59:2: undefined: Max
+testdata/reduced/errors-6.1-generics.vare:60:8: undefined: Map
+testdata/reduced/errors-6.1-generics.vare:67:2: undefined: Broken
+testdata/reduced/errors-6.1-generics.vare:68:2: undefined: Broken
+testdata/reduced/errors-6.1-generics.vare:69:10: undefined: Half
+testdata/reduced/errors-6.1-generics.vare:69:31: undefined: Half
+testdata/reduced/errors-6.1-generics.vare:69:45: undefined: Half
+testdata/reduced/errors-6.1-generics.vare:70:2: undefined: Dup
+testdata/reduced/errors-6.1-generics.vare:71:2: undefined: Blank
+testdata/reduced/errors-6.1-generics.vare:72:2: undefined: OneType
+testdata/reduced/errors-6.1-generics.vare:73:2: undefined: Unknown
+testdata/reduced/errors-6.1-generics.vare:74:10: undefined: Grow
+too many errors
+exit 1

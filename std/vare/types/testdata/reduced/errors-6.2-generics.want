@@ -1,0 +1,452 @@
+package main 7 names
+Celsius	type Celsius	main.Celsius = float64
+ID	type ID	main.ID = int
+Stringer	type Stringer	main.Stringer = interface{String() string}
+asValues	function asValues	func()
+inferring	function inferring	func()
+main	function main	func()
+satisfying	function satisfying	func()
+recorded: 18 defs, 107 uses, 248 types, 10 scopes, 0 initializers
+types
+00007:0015	interface{String() string}	type	interface{String() string}
+00007:0032	func() string	type	func() string
+00007:0035	string	type	string
+00009:0014	float64	type	float64
+00011:0009	int	type	int
+00014:0002	println	builtin	invalid type
+00014:0002	println(Sum(1, 2), Sum(1.5, 2), Sum[int8](1, 2), Sum(Celsius(1)) == 1, Abs(-1), Abs(Celsius(2)) == 2)	void	()
+00014:0014	1	const 1	untyped int
+00014:0017	2	const 2	untyped int
+00014:0025	1.5	const 1.5	untyped float
+00014:0030	2	const 2	untyped int
+00014:0038	int8	type	int8
+00014:0044	1	const 1	untyped int
+00014:0047	2	const 2	untyped int
+00014:0055	Celsius	type	main.Celsius
+00014:0055	Celsius(1)	const 1	main.Celsius
+00014:0063	1	const 1	main.Celsius
+00014:0070	1	const 1	untyped int
+00014:0077	-1	const -1	untyped int
+00014:0078	1	const 1	untyped int
+00014:0086	Celsius	type	main.Celsius
+00014:0086	Celsius(2)	const 2	main.Celsius
+00014:0094	2	const 2	main.Celsius
+00014:0101	2	const 2	untyped int
+00015:0002	println	builtin	invalid type
+00015:0002	println(Sum("a", "b"))	void	()
+00015:0014	"a"	const "a"	untyped string
+00015:0019	"b"	const "b"	untyped string
+00016:0002	println	builtin	invalid type
+00016:0002	println(Sum(true))	void	()
+00016:0014	true	const true	untyped bool
+00017:0002	println	builtin	invalid type
+00017:0002	println(Sum[string]())	void	()
+00017:0014	string	type	string
+00018:0002	println	builtin	invalid type
+00018:0002	println(Abs(uint(1)))	void	()
+00018:0014	uint	type	uint
+00018:0014	uint(1)	const 1	uint
+00018:0019	1	const 1	uint
+00019:0002	println	builtin	invalid type
+00019:0002	println(Only(1), Only("s"))	void	()
+00019:0015	1	const 1	untyped int
+00019:0024	"s"	const "s"	untyped string
+00020:0002	println	builtin	invalid type
+00020:0002	println(Only(Celsius(1)))	void	()
+00020:0015	Celsius	type	main.Celsius
+00020:0015	Celsius(1)	const 1	main.Celsius
+00020:0023	1	const 1	main.Celsius
+00021:0002	println	builtin	invalid type
+00021:0002	println(Only(ID(1)))	void	()
+00021:0015	ID	type	main.ID
+00021:0015	ID(1)	const 1	main.ID
+00021:0018	1	const 1	main.ID
+00022:0002	println	builtin	invalid type
+00022:0002	println(Show(ID(1)))	void	()
+00022:0015	ID	type	main.ID
+00022:0015	ID(1)	const 1	main.ID
+00022:0018	1	const 1	main.ID
+00023:0002	println	builtin	invalid type
+00023:0002	println(Show(3))	void	()
+00023:0015	3	const 3	untyped int
+00024:0002	println	builtin	invalid type
+00024:0002	println(Show(Celsius(1)))	void	()
+00024:0015	Celsius	type	main.Celsius
+00024:0015	Celsius(1)	const 1	main.Celsius
+00024:0023	1	const 1	main.Celsius
+00025:0002	println	builtin	invalid type
+00025:0002	println(Never(1))	void	()
+00025:0016	1	const 1	untyped int
+00026:0002	println	builtin	invalid type
+00026:0002	println(Never(1.5))	void	()
+00026:0016	1.5	const 1.5	untyped float
+00030:0002	println	builtin	invalid type
+00030:0002	println(Make())	void	()
+00031:0002	println	builtin	invalid type
+00031:0002	println(Make[int]())	void	()
+00031:0015	int	type	int
+00032:0002	println	builtin	invalid type
+00032:0002	println(Two(1, "a"))	void	()
+00032:0014	1	const 1	untyped int
+00032:0017	"a"	const "a"	untyped string
+00033:0002	println	builtin	invalid type
+00033:0002	println(Two(1, 2.5), Two(int8(1), 2), Two('a', 1), Two("a", "b"), Two(true, false))	void	()
+00033:0014	1	const 1	untyped int
+00033:0017	2.5	const 2.5	untyped float
+00033:0027	int8	type	int8
+00033:0027	int8(1)	const 1	int8
+00033:0032	1	const 1	int8
+00033:0036	2	const 2	untyped int
+00033:0044	'a'	const 97	untyped rune
+00033:0049	1	const 1	untyped int
+00033:0057	"a"	const "a"	untyped string
+00033:0062	"b"	const "b"	untyped string
+00033:0072	true	const true	untyped bool
+00033:0078	false	const false	untyped bool
+00034:0002	println	builtin	invalid type
+00034:0002	println(Two(int8(1), int16(2)))	void	()
+00034:0014	int8	type	int8
+00034:0014	int8(1)	const 1	int8
+00034:0019	1	const 1	int8
+00034:0023	int16	type	int16
+00034:0023	int16(2)	const 2	int16
+00034:0029	2	const 2	int16
+00035:0002	println	builtin	invalid type
+00035:0002	println(Two(nil, nil))	void	()
+00035:0014	nil	nil	untyped nil
+00035:0019	nil	nil	untyped nil
+00036:0002	println	builtin	invalid type
+00036:0002	println(Two(1, nil))	void	()
+00036:0014	1	const 1	untyped int
+00036:0017	nil	nil	untyped nil
+00037:0008	*int	type	*int
+00037:0009	int	type	int
+00038:0002	println	builtin	invalid type
+00038:0002	println(Two(p, nil) == nil, Two(nil, p) == nil)	void	()
+00038:0014	p	var	*int
+00038:0017	nil	nil	untyped nil
+00038:0025	nil	nil	untyped nil
+00038:0034	nil	nil	untyped nil
+00038:0039	p	var	*int
+00038:0045	nil	nil	untyped nil
+00039:0002	println	builtin	invalid type
+00039:0002	println(Pair("k", 1), Pair(1.5, "v"))	void	()
+00039:0015	"k"	const "k"	untyped string
+00039:0020	1	const 1	untyped int
+00039:0029	1.5	const 1.5	untyped float
+00039:0034	"v"	const "v"	untyped string
+00040:0002	println	builtin	invalid type
+00040:0002	println(Pair(1.5, nil))	void	()
+00040:0015	1.5	const 1.5	untyped float
+00040:0020	nil	nil	untyped nil
+00041:0002	println	builtin	invalid type
+00041:0002	println(Pair([]int{…}, 1))	void	()
+00041:0015	[]int	type	[]int
+00041:0015	[]int{…}	value	[]int
+00041:0017	int	type	int
+00041:0024	1	const 1	untyped int
+00042:0002	println	builtin	invalid type
+00042:0002	println(Index([]int{…}, 1), Index([]string{…}, "a"), Index[[]string]([]string{…}, "a"), Index[[]string, string]([]string{…}, "a"))	void	()
+00042:0016	[]int	type	[]int
+00042:0016	[]int{…}	value	[]int
+00042:0018	int	type	int
+00042:0022	1	const 1	int
+00042:0026	1	const 1	untyped int
+00042:0036	[]string	type	[]string
+00042:0036	[]string{…}	value	[]string
+00042:0038	string	type	string
+00042:0045	"a"	const "a"	string
+00042:0051	"a"	const "a"	untyped string
+00042:0063	[]string	type	[]string
+00042:0065	string	type	string
+00042:0073	[]string	type	[]string
+00042:0073	[]string{…}	value	[]string
+00042:0075	string	type	string
+00042:0082	"a"	const "a"	string
+00042:0088	"a"	const "a"	untyped string
+00042:0100	[]string	type	[]string
+00042:0102	string	type	string
+00042:0110	string	type	string
+00042:0118	[]string	type	[]string
+00042:0118	[]string{…}	value	[]string
+00042:0120	string	type	string
+00042:0127	"a"	const "a"	string
+00042:0133	"a"	const "a"	untyped string
+00043:0002	println	builtin	invalid type
+00043:0002	println(Index([]int{…}, "a"))	void	()
+00043:0016	[]int	type	[]int
+00043:0016	[]int{…}	value	[]int
+00043:0018	int	type	int
+00043:0022	1	const 1	int
+00043:0026	"a"	const "a"	untyped string
+00044:0002	println	builtin	invalid type
+00044:0002	println(Index(5, 5))	void	()
+00044:0016	5	const 5	untyped int
+00044:0019	5	const 5	untyped int
+00045:0002	println	builtin	invalid type
+00045:0002	println(Index[[]int]([]string{…}, "a"))	void	()
+00045:0016	[]int	type	[]int
+00045:0018	int	type	int
+00045:0023	[]string	type	[]string
+00045:0023	[]string{…}	value	[]string
+00045:0025	string	type	string
+00045:0032	"a"	const "a"	string
+00045:0038	"a"	const "a"	untyped string
+00046:0002	println	builtin	invalid type
+00046:0002	println(Apply(1, (func(n int) string literal)))	void	()
+00046:0016	1	const 1	untyped int
+00046:0019	(func(n int) string literal)	value	func(n int) string
+00046:0019	func(n int) string	type	func(n int) string
+00046:0026	int	type	int
+00046:0031	string	type	string
+00046:0047	"s"	const "s"	string
+00047:0002	println	builtin	invalid type
+00047:0002	println(Apply("a", (func(n int) string literal)))	void	()
+00047:0016	"a"	const "a"	untyped string
+00047:0021	(func(n int) string literal)	value	func(n int) string
+00047:0021	func(n int) string	type	func(n int) string
+00047:0028	int	type	int
+00047:0033	string	type	string
+00047:0049	"s"	const "s"	string
+00048:0002	println	builtin	invalid type
+00048:0002	println(Apply(1, nil))	void	()
+00048:0016	1	const 1	untyped int
+00048:0019	nil	nil	untyped nil
+00049:0002	println	builtin	invalid type
+00049:0002	println(Apply[int](1, nil))	void	()
+00049:0016	int	type	int
+00049:0021	1	const 1	untyped int
+00049:0024	nil	nil	untyped nil
+00050:0002	println	builtin	invalid type
+00050:0002	println(Apply[int, string](1, nil))	void	()
+00050:0016	int	type	int
+00050:0021	string	type	string
+00050:0029	1	const 1	untyped int
+00050:0032	nil	nil	untyped nil
+00051:0002	println	builtin	invalid type
+00051:0002	println(Two[int, string](1, 2))	void	()
+00051:0014	int	type	int
+00051:0019	string	type	string
+00051:0027	1	const 1	untyped int
+00051:0030	2	const 2	untyped int
+00059:0011	int	type	int
+00060:0013	[]int	type	[]int
+00060:0015	int	type	int
+00061:0013	int	type	int
+00062:0008	func(...int8) int8	type	func(...int8) int8
+00062:0016	int8	type	int8
+00062:0022	int8	type	int8
+00062:0033	int8	type	int8
+00063:0008	func(...int8) int8	type	func(...int8) int8
+00063:0016	int8	type	int8
+00063:0022	int8	type	int8
+00064:0002	println	builtin	invalid type
+00064:0002	println(f, g(1), h(nil, 1), k, m(1), n)	void	()
+00064:0015	1	const 1	untyped int
+00064:0021	nil	nil	untyped nil
+00064:0026	1	const 1	untyped int
+00064:0033	m	var	func(...int8) int8
+00064:0033	m(1)	value	int8
+00064:0035	1	const 1	int8
+00064:0039	n	var	func(...int8) int8
+00065:0009	nil	nil	untyped nil
+00069:0002	satisfying	value	func()
+00069:0002	satisfying()	void	()
+00070:0002	inferring	value	func()
+00070:0002	inferring()	void	()
+00071:0002	asValues	value	func()
+00071:0002	asValues()	void	()
+defs
+00005:0009	main	-
+00007:0006	Stringer	type Stringer	main.Stringer
+00007:0026	String	function String	func() string
+00009:0006	Celsius	type Celsius	main.Celsius
+00011:0006	ID	type ID	main.ID
+00013:0006	satisfying	function satisfying	func()
+00029:0006	inferring	function inferring	func()
+00037:0006	p	variable p	*int
+00046:0024	n	variable n	int
+00047:0026	n	variable n	int
+00057:0006	asValues	function asValues	func()
+00058:0002	f	variable f	invalid type
+00059:0002	g	variable g	invalid type
+00060:0002	h	variable h	invalid type
+00061:0002	k	variable k	invalid type
+00062:0006	m	variable m	func(...int8) int8
+00063:0006	n	variable n	func(...int8) int8
+00068:0006	main	function main	func()
+uses
+00007:0035	string	type string	-
+00009:0014	float64	type float64	-
+00011:0009	int	type int	-
+00014:0002	println	builtin println	-
+00014:0038	int8	type int8	-
+00014:0055	Celsius	type Celsius	00009:0006
+00014:0086	Celsius	type Celsius	00009:0006
+00015:0002	println	builtin println	-
+00016:0002	println	builtin println	-
+00016:0014	true	constant true	-
+00017:0002	println	builtin println	-
+00017:0014	string	type string	-
+00018:0002	println	builtin println	-
+00018:0014	uint	type uint	-
+00019:0002	println	builtin println	-
+00020:0002	println	builtin println	-
+00020:0015	Celsius	type Celsius	00009:0006
+00021:0002	println	builtin println	-
+00021:0015	ID	type ID	00011:0006
+00022:0002	println	builtin println	-
+00022:0015	ID	type ID	00011:0006
+00023:0002	println	builtin println	-
+00024:0002	println	builtin println	-
+00024:0015	Celsius	type Celsius	00009:0006
+00025:0002	println	builtin println	-
+00026:0002	println	builtin println	-
+00030:0002	println	builtin println	-
+00031:0002	println	builtin println	-
+00031:0015	int	type int	-
+00032:0002	println	builtin println	-
+00033:0002	println	builtin println	-
+00033:0027	int8	type int8	-
+00033:0072	true	constant true	-
+00033:0078	false	constant false	-
+00034:0002	println	builtin println	-
+00034:0014	int8	type int8	-
+00034:0023	int16	type int16	-
+00035:0002	println	builtin println	-
+00035:0014	nil	nil	-
+00035:0019	nil	nil	-
+00036:0002	println	builtin println	-
+00036:0017	nil	nil	-
+00037:0009	int	type int	-
+00038:0002	println	builtin println	-
+00038:0014	p	variable p	00037:0006
+00038:0017	nil	nil	-
+00038:0025	nil	nil	-
+00038:0034	nil	nil	-
+00038:0039	p	variable p	00037:0006
+00038:0045	nil	nil	-
+00039:0002	println	builtin println	-
+00040:0002	println	builtin println	-
+00040:0020	nil	nil	-
+00041:0002	println	builtin println	-
+00041:0017	int	type int	-
+00042:0002	println	builtin println	-
+00042:0018	int	type int	-
+00042:0038	string	type string	-
+00042:0065	string	type string	-
+00042:0075	string	type string	-
+00042:0102	string	type string	-
+00042:0110	string	type string	-
+00042:0120	string	type string	-
+00043:0002	println	builtin println	-
+00043:0018	int	type int	-
+00044:0002	println	builtin println	-
+00045:0002	println	builtin println	-
+00045:0018	int	type int	-
+00045:0025	string	type string	-
+00046:0002	println	builtin println	-
+00046:0026	int	type int	-
+00046:0031	string	type string	-
+00047:0002	println	builtin println	-
+00047:0028	int	type int	-
+00047:0033	string	type string	-
+00048:0002	println	builtin println	-
+00048:0019	nil	nil	-
+00049:0002	println	builtin println	-
+00049:0016	int	type int	-
+00049:0024	nil	nil	-
+00050:0002	println	builtin println	-
+00050:0016	int	type int	-
+00050:0021	string	type string	-
+00050:0032	nil	nil	-
+00051:0002	println	builtin println	-
+00051:0014	int	type int	-
+00051:0019	string	type string	-
+00059:0011	int	type int	-
+00060:0015	int	type int	-
+00061:0013	int	type int	-
+00062:0016	int8	type int8	-
+00062:0022	int8	type int8	-
+00062:0033	int8	type int8	-
+00063:0016	int8	type int8	-
+00063:0022	int8	type int8	-
+00064:0002	println	builtin println	-
+00064:0010	f	variable f	00058:0002
+00064:0013	g	variable g	00059:0002
+00064:0019	h	variable h	00060:0002
+00064:0021	nil	nil	-
+00064:0030	k	variable k	00061:0002
+00064:0033	m	variable m	00062:0006
+00064:0039	n	variable n	00063:0006
+00065:0009	nil	nil	-
+00069:0002	satisfying	function satisfying	00013:0006
+00070:0002	inferring	function inferring	00029:0006
+00071:0002	asValues	function asValues	00057:0006
+selections
+routes
+slicelits
+00041:0015	[]int{…}	[0]int
+00042:0016	[]int{…}	[1]int
+00042:0036	[]string{…}	[1]string
+00042:0073	[]string{…}	[1]string
+00042:0118	[]string{…}	[1]string
+00043:0016	[]int{…}	[1]int
+00045:0023	[]string{…}	[1]string
+implicits
+captures
+00046:0019	
+00047:0021	
+---
+testdata/reduced/errors-6.2-generics.vare:14:10: undefined: Sum
+testdata/reduced/errors-6.2-generics.vare:14:21: undefined: Sum
+testdata/reduced/errors-6.2-generics.vare:14:34: undefined: Sum
+testdata/reduced/errors-6.2-generics.vare:14:51: undefined: Sum
+testdata/reduced/errors-6.2-generics.vare:14:73: undefined: Abs
+testdata/reduced/errors-6.2-generics.vare:14:82: undefined: Abs
+testdata/reduced/errors-6.2-generics.vare:15:10: undefined: Sum
+testdata/reduced/errors-6.2-generics.vare:16:10: undefined: Sum
+testdata/reduced/errors-6.2-generics.vare:17:10: undefined: Sum
+testdata/reduced/errors-6.2-generics.vare:18:10: undefined: Abs
+testdata/reduced/errors-6.2-generics.vare:19:10: undefined: Only
+testdata/reduced/errors-6.2-generics.vare:19:19: undefined: Only
+testdata/reduced/errors-6.2-generics.vare:20:10: undefined: Only
+testdata/reduced/errors-6.2-generics.vare:21:10: undefined: Only
+testdata/reduced/errors-6.2-generics.vare:22:10: undefined: Show
+testdata/reduced/errors-6.2-generics.vare:23:10: undefined: Show
+testdata/reduced/errors-6.2-generics.vare:24:10: undefined: Show
+testdata/reduced/errors-6.2-generics.vare:25:10: undefined: Never
+testdata/reduced/errors-6.2-generics.vare:26:10: undefined: Never
+testdata/reduced/errors-6.2-generics.vare:30:10: undefined: Make
+testdata/reduced/errors-6.2-generics.vare:31:10: undefined: Make
+testdata/reduced/errors-6.2-generics.vare:32:10: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:33:10: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:33:23: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:33:40: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:33:53: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:33:68: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:34:10: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:35:10: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:36:10: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:38:10: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:38:30: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:39:10: undefined: Pair
+testdata/reduced/errors-6.2-generics.vare:39:24: undefined: Pair
+testdata/reduced/errors-6.2-generics.vare:40:10: undefined: Pair
+testdata/reduced/errors-6.2-generics.vare:41:10: undefined: Pair
+testdata/reduced/errors-6.2-generics.vare:42:10: undefined: Index
+testdata/reduced/errors-6.2-generics.vare:42:30: undefined: Index
+testdata/reduced/errors-6.2-generics.vare:42:57: undefined: Index
+testdata/reduced/errors-6.2-generics.vare:42:94: undefined: Index
+testdata/reduced/errors-6.2-generics.vare:43:10: undefined: Index
+testdata/reduced/errors-6.2-generics.vare:44:10: undefined: Index
+testdata/reduced/errors-6.2-generics.vare:45:10: undefined: Index
+testdata/reduced/errors-6.2-generics.vare:46:10: undefined: Apply
+testdata/reduced/errors-6.2-generics.vare:47:10: undefined: Apply
+testdata/reduced/errors-6.2-generics.vare:48:10: undefined: Apply
+testdata/reduced/errors-6.2-generics.vare:49:10: undefined: Apply
+testdata/reduced/errors-6.2-generics.vare:50:10: undefined: Apply
+testdata/reduced/errors-6.2-generics.vare:51:10: undefined: Two
+testdata/reduced/errors-6.2-generics.vare:58:7: undefined: Sum
+too many errors
+exit 1

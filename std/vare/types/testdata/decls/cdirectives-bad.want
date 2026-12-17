@@ -3,6 +3,24 @@ T	type T	p.T = int
 pi	variable pi	float64
 y	variable y	int
 recorded: 4 defs, 3 uses, 3 types, 1 scopes, 0 initializers
+types
+00007:0008	float64	type	float64
+00010:0007	int	type	int
+00013:0008	int	type	int
+defs
+00004:0009	p	-
+00007:0005	pi	variable pi	float64
+00010:0005	y	variable y	int
+00013:0006	T	type T	p.T
+uses
+00007:0008	float64	type float64	-
+00010:0007	int	type int	-
+00013:0008	int	type int	-
+selections
+routes
+slicelits
+implicits
+captures
 ---
 testdata/decls/cdirectives-bad.vare:1:1: //vare:link needs flags for the linker, such as -lm
 testdata/decls/cdirectives-bad.vare:2:1: //vare:include needs one header, <name.h> or "name.h" (found "nothing")

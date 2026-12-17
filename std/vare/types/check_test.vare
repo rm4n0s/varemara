@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"mem"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -93,6 +94,7 @@ func (c checked) golden() string {
 	}
 	info := c.res.Info
 	out.WriteString(fmt.Sprintf("recorded: %d defs, %d uses, %d types, %d scopes, %d initializers\n", len(info.Defs), len(info.Uses), len(info.Types), len(info.Scopes), len(info.InitOrder)))
+	writeRecorded(&out, c.set, info)
 	out.WriteString("---\n")
 	out.WriteString(c.messages())
 	if c.diags.Len() == 0 {
@@ -101,6 +103,142 @@ func (c checked) golden() string {
 		out.WriteString("exit 1\n")
 	}
 	return out.String()
+}
+
+// writeRecorded writes what the checker recorded, one line for each entry, sorted: the type and
+// the value of every expression, the objects that every name declares and the declaration that
+// every use refers to (the same text as the Go test of tools/internal/dump and internal/frontcompat).
+func writeRecorded(out *strings.Builder, set *scanner.Set, info *Info) {
+	at := func(p scanner.Pos) string {
+		q := set.Position(p)
+		return fmt.Sprintf("%05d:%04d", q.Line, q.Col)
+	}
+	typeText := func(t Type) string {
+		if t == nil {
+			return "-"
+		}
+		return TypeString(t, nil, context.temp)
+	}
+	var lines []string
+	for e, tv := range info.Types {
+		kind := "value"
+		switch {
+		case tv.IsVoid():
+			kind = "void"
+		case tv.IsType():
+			kind = "type"
+		case tv.IsBuiltin():
+			kind = "builtin"
+		case tv.IsNil():
+			kind = "nil"
+		case tv.IsConst():
+			kind = cat("const ", tv.Value.String(context.temp))
+		case tv.Addressable():
+			kind = "var"
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s\t%s", at(e.Pos()), ExprString(e, context.temp), kind, typeText(tv.Type)))
+	}
+	sort.Strings(lines)
+	out.WriteString("types\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for id, obj := range info.Defs {
+		text := "-"
+		if obj != nil {
+			text = cat(obj.String(context.temp), "\t", typeText(obj.Type()))
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s", at(id.Pos()), id.Name, text))
+	}
+	sort.Strings(lines)
+	out.WriteString("defs\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for id, obj := range info.Uses {
+		decl := "-"
+		if obj.Pos().IsValid() {
+			decl = at(obj.Pos())
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s\t%s", at(id.Pos()), id.Name, obj.String(context.temp), decl))
+	}
+	sort.Strings(lines)
+	out.WriteString("uses\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for e, sel := range info.Selections {
+		kind, name := "field", ""
+		switch {
+		case sel.Method() != nil && sel.MethodExpr():
+			kind, name = "method expression", sel.Method().Name()
+		case sel.Method() != nil:
+			kind, name = "method", sel.Method().Name()
+		default:
+			name = sel.Obj().Name()
+		}
+		holder := "-"
+		if sel.Holder() != nil {
+			holder = typeText(sel.Holder())
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%d\t%v\t%v\t%s", at(e.Pos()), ExprString(e, context.temp), kind, name, typeText(sel.Recv()), sel.Index(), sel.Path(), sel.Indirect(), holder))
+	}
+	sort.Strings(lines)
+	out.WriteString("selections\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for e, r := range info.Routes {
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s", at(e.Pos()), ExprString(e, context.temp), r.Text(context.temp)))
+	}
+	sort.Strings(lines)
+	out.WriteString("routes\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for e, arr := range info.SliceLits {
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s", at(e.Pos()), ExprString(e, context.temp), typeText(arr)))
+	}
+	sort.Strings(lines)
+	out.WriteString("slicelits\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for c, v := range info.Implicits {
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s\t%s", at(c.Pos()), v.Name(), typeText(v.Type())))
+	}
+	sort.Strings(lines)
+	out.WriteString("implicits\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
+	lines = lines[:0]
+	for lit, vars := range info.Captures {
+		var names []string
+		for _, v := range vars {
+			names = appendTo(names, context.temp, v.Name())
+		}
+		lines = appendTo(lines, context.temp, fmt.Sprintf("%s\t%s", at(lit.Pos()), strings.Join(names, " ", context.temp)))
+	}
+	sort.Strings(lines)
+	out.WriteString("captures\n")
+	for _, l := range lines {
+		out.WriteString(l)
+		out.WriteString("\n")
+	}
 }
 
 // messages writes the diagnostics as the compiler prints them.
@@ -120,38 +258,61 @@ func TestDecls(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()
-	entries, err := os.ReadDir("testdata/decls")
-	if err != nil || len(entries) < 20 {
-		t.Fatalf("testdata/decls: %d entries, %v", len(entries), err)
+	// A program: the name that it is checked under, and its golden file.
+	type program struct{ name, golden string }
+	var programs []program
+	for _, dir := range []string{"decls", "gotests", "reduced"} {
+		entries, err := os.ReadDir(strings.Concat(context.temp, "testdata/", dir))
+		if err != nil || len(entries) < 20 {
+			t.Fatalf("testdata/%s: %d entries, %v", dir, len(entries), err)
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if strings.HasSuffix(name, ".vare") {
+				path := strings.Concat(context.allocator, "testdata/", dir, "/", name)
+				programs = appendTo(programs, context.allocator, program{path, strings.Concat(context.allocator, strings.TrimSuffix(path, ".vare"), ".want")})
+			}
+		}
 	}
-	programs := 0
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasSuffix(name, ".vare") {
+	// The programs of testdata/errors and testdata/check that files.txt lists: their golden files
+	// are in testdata/errorfiles (a "/" of the name is a "-").
+	list, err := os.ReadFile("testdata/files.txt")
+	if err != nil {
+		t.Fatalf("testdata/files.txt: %v", err)
+	}
+	for _, line := range strings.Split(strings.FromBytes(list, context.temp), "\n", context.temp) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		programs++
-		t.Run(name, func(t *testing.T) {
+		src := strings.Concat(context.allocator, "../../../testdata/errors/", line)
+		if strings.HasPrefix(line, "check/") {
+			src = strings.Concat(context.allocator, "../../../testdata/", line)
+		}
+		golden := strings.Concat(context.allocator, "testdata/errorfiles/", strings.TrimSuffix(strings.ReplaceAll(line, "/", "-", context.temp), ".vare"), ".want")
+		programs = appendTo(programs, context.allocator, program{src, golden})
+	}
+	if len(programs) < 280 {
+		t.Errorf("%d programs", len(programs))
+	}
+	for _, p := range programs {
+		t.Run(p.name, func(t *testing.T) {
 			a := arena(t)
 			defer a.Destroy()
 			context.allocator = a.Allocator()
-			path := strings.Concat(context.temp, "testdata/decls/", name)
-			src, err := os.ReadFile(path)
+			src, err := os.ReadFile(p.name)
 			if err != nil {
-				t.Fatalf("%s: %v", path, err)
+				t.Fatalf("%s: %v", p.name, err)
 			}
-			want, err := os.ReadFile(strings.Concat(context.temp, strings.TrimSuffix(path, ".vare"), ".want"))
+			want, err := os.ReadFile(p.golden)
 			if err != nil {
-				t.Fatalf("no golden file for %s: %v", path, err)
+				t.Fatalf("no golden file for %s: %v", p.name, err)
 			}
-			got := checkFiles(t, []string{path}, []string{strings.FromBytes(src, context.temp)}).golden()
+			got := checkFiles(t, []string{p.name}, []string{strings.FromBytes(src, context.temp)}).golden()
 			if got != strings.FromBytes(want, context.temp) {
-				t.Errorf("%s:\n%s\nwant:\n%s", path, got, want)
+				t.Errorf("%s:\n%s\nwant:\n%s", p.name, got, want)
 			}
 		})
-	}
-	if programs < 10 {
-		t.Errorf("%d programs", programs)
 	}
 }
 
@@ -1933,7 +2094,7 @@ func checkWork(t *testing.T) {
 	if c := checkFiles(t, []string{"b.vare"}, []string{strings.FromBytes(bad, context.temp)}); c.diags.Len() < 10 {
 		t.Errorf("signatures.vare: %d diagnostics, want more than 10", c.diags.Len())
 	}
-	// Expressions (step 42.6): the values of variables that have none and many mistakes.
+	// Expressions (step 42.6 part A): the values of variables that have none and many mistakes.
 	for _, p := range []struct {
 		name  string
 		most  int // the most diagnostics, or -1 for any; the least is the fewest
@@ -1943,6 +2104,12 @@ func checkWork(t *testing.T) {
 		{"testdata/decls/maps.vare", -1, 10},
 		{"testdata/decls/routes.vare", -1, 10},
 		{"testdata/exprs/minmax.vare", -1, 0},
+		// Statements (step 42.6 part B): a body with every kind of statement and no mistake, and
+		// the mistakes of fail, grow, defer and labels.
+		{"../../../testdata/check/2.3-statements.vare", 0, 0},
+		{"testdata/reduced/errors-7.3-fail.vare", -1, 10},
+		{"testdata/reduced/errors-10.1-grow.vare", -1, 10},
+		{"testdata/reduced/errors-5.2-defer.vare", -1, 5},
 	} {
 		src, err := os.ReadFile(p.name)
 		if err != nil {

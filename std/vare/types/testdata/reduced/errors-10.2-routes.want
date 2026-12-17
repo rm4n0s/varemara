@@ -1,0 +1,121 @@
+package main 5 names
+Guard	type Guard	main.Guard = struct{state string}
+knock	function knock	func() cant NoAnswer
+load	function load	func(door string) cant Locked
+main	function main	func()
+patrol	function patrol	func(g *main.Guard) cant
+recorded: 14 defs, 27 uses, 49 types, 5 scopes, 0 initializers
+types
+00009:0016	string	type	string
+00010:0014	"the door is locked"	const "the door is locked"	string
+00010:0042	door	var	string
+00014:0016	"nobody is there"	const "nobody is there"	string
+00017:0012	struct{state string}	type	struct{state string}
+00017:0026	string	type	string
+00019:0015	*Guard	type	*main.Guard
+00019:0016	Guard	type	main.Guard
+00020:0006	g	var	*main.Guard
+00024:0007	&Guard{…}	value	*main.Guard
+00024:0008	Guard	type	main.Guard
+00024:0008	Guard{…}	value	main.Guard
+00025:0009	patrol	value	func(g *main.Guard) cant
+00025:0009	patrol(g)	value	error
+00025:0016	g	var	*main.Guard
+00027:0002	println	builtin	invalid type
+00027:0002	println(err.HasRoute(patrol->Guard->Entering->load.Locked))	void	()
+00027:0010	err	var	error
+00027:0010	err.HasRoute	builtin	error
+00028:0002	println	builtin	invalid type
+00028:0002	println(err.HasRoute(Guard->Entering->load))	void	()
+00028:0010	err	var	error
+00028:0010	err.HasRoute	builtin	error
+00029:0002	println	builtin	invalid type
+00029:0002	println(err.HasRoute(patrol->Guard.Asleep))	void	()
+00029:0010	err	var	error
+00029:0010	err.HasRoute	builtin	error
+00032:0002	println	builtin	invalid type
+00032:0002	println(err.HasRoute(Guard->Leaving->load.Locked))	void	()
+00032:0010	err	var	error
+00032:0010	err.HasRoute	builtin	error
+00034:0002	println	builtin	invalid type
+00034:0002	println(err.HasRoute(Guard->knock.NoAnswer))	void	()
+00034:0010	err	var	error
+00034:0010	err.HasRoute	builtin	error
+00038:0002	println	builtin	invalid type
+00038:0002	println(err.HasRoute(Guard.enter->Guard))	void	()
+00038:0010	err	var	error
+00038:0010	err.HasRoute	builtin	error
+00040:0002	println	builtin	invalid type
+00040:0002	println(err.HasRoute(load->Guard))	void	()
+00040:0010	err	var	error
+00040:0010	err.HasRoute	builtin	error
+00042:0002	println	builtin	invalid type
+00042:0002	println(err.HasRoute(Guard->Entering.Locked))	void	()
+00042:0010	err	var	error
+00042:0010	err.HasRoute	builtin	error
+00043:0006	knock	value	func() cant NoAnswer
+00043:0006	knock()	value	error
+defs
+00007:0009	main	-
+00009:0006	load	function load	func(door string) cant Locked
+00009:0011	door	variable door	string
+00009:0029	Locked	tag Locked	tag
+00013:0006	knock	function knock	func() cant NoAnswer
+00013:0019	NoAnswer	tag NoAnswer	tag
+00017:0006	Guard	type Guard	main.Guard
+00017:0020	state	field state	string
+00019:0006	patrol	function patrol	func(g *main.Guard) cant
+00019:0013	g	variable g	*main.Guard
+00023:0006	main	function main	func()
+00024:0002	g	variable g	*main.Guard
+00025:0002	err	variable err	error
+00043:0002	_	-
+uses
+00009:0016	string	type string	-
+00010:0007	Locked	tag Locked	00009:0029
+00010:0042	door	variable door	00009:0011
+00014:0007	NoAnswer	tag NoAnswer	00013:0019
+00017:0026	string	type string	-
+00019:0016	Guard	type Guard	00017:0006
+00020:0006	g	variable g	00019:0013
+00024:0008	Guard	type Guard	00017:0006
+00025:0009	patrol	function patrol	00019:0006
+00025:0016	g	variable g	00024:0002
+00027:0002	println	builtin println	-
+00027:0010	err	variable err	00025:0002
+00028:0002	println	builtin println	-
+00028:0010	err	variable err	00025:0002
+00029:0002	println	builtin println	-
+00029:0010	err	variable err	00025:0002
+00032:0002	println	builtin println	-
+00032:0010	err	variable err	00025:0002
+00034:0002	println	builtin println	-
+00034:0010	err	variable err	00025:0002
+00038:0002	println	builtin println	-
+00038:0010	err	variable err	00025:0002
+00040:0002	println	builtin println	-
+00040:0010	err	variable err	00025:0002
+00042:0002	println	builtin println	-
+00042:0010	err	variable err	00025:0002
+00043:0006	knock	function knock	00013:0006
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-10.2-routes.vare:20:8: g.enter undefined (type *Guard has no field or method enter)
+testdata/reduced/errors-10.2-routes.vare:27:31: Guard is a type: a step of a route is a function, or Type.Method
+testdata/reduced/errors-10.2-routes.vare:27:38: undefined step Entering: the program has no function and no type with that name
+testdata/reduced/errors-10.2-routes.vare:28:23: Guard is a type: a step of a route is a function, or Type.Method
+testdata/reduced/errors-10.2-routes.vare:28:30: undefined step Entering: the program has no function and no type with that name
+testdata/reduced/errors-10.2-routes.vare:29:37: type Guard has no method Asleep
+testdata/reduced/errors-10.2-routes.vare:32:23: Guard is a type: a step of a route is a function, or Type.Method
+testdata/reduced/errors-10.2-routes.vare:32:30: undefined step Leaving: the program has no function and no type with that name
+testdata/reduced/errors-10.2-routes.vare:34:23: Guard is a type: a step of a route is a function, or Type.Method
+testdata/reduced/errors-10.2-routes.vare:38:29: type Guard has no method enter
+testdata/reduced/errors-10.2-routes.vare:38:36: Guard is a type: a step of a route is a function, or Type.Method
+testdata/reduced/errors-10.2-routes.vare:40:29: Guard is a type: a step of a route is a function, or Type.Method
+testdata/reduced/errors-10.2-routes.vare:42:23: Guard is a type: a step of a route is a function, or Type.Method
+testdata/reduced/errors-10.2-routes.vare:42:30: undefined step Entering: the program has no function and no type with that name
+exit 1

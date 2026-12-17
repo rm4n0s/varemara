@@ -1,0 +1,4 @@
+// A program of the Go test TestExprString: x. T  (internal/types), checked with the golden file next to it.
+package p
+
+var x = x.(T)

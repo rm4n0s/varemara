@@ -1,0 +1,238 @@
+package p 6 names
+branches	function branches	func(a int)
+labels	function labels	func(a int)
+main	function main	func()
+one	function one	func() int
+rangeLabels	function rangeLabels	func(list []int)
+switchValues	function switchValues	func(a int, s string, f float64, fn func(), sl []int, p *int)
+recorded: 20 defs, 49 uses, 108 types, 107 scopes, 0 initializers
+types
+00005:0012	int	type	int
+00005:0025	1	const 1	int
+00007:0015	int	type	int
+00013:0005	a	var	int
+00013:0005	a > 0	value	bool
+00013:0009	0	const 0	int
+00027:0009	a	var	int
+00028:0007	1	const 1	int
+00030:0007	2	const 2	int
+00054:0023	[]int	type	[]int
+00054:0025	int	type	int
+00056:0017	list	var	[]int
+00058:0018	list	var	[]int
+00059:0007	i	var	int
+00059:0007	i == j	value	bool
+00059:0012	j	var	int
+00062:0007	i	var	int
+00062:0007	i > j	value	bool
+00062:0011	j	var	int
+00066:0009	i	var	int
+00066:0009	i == 0	value	bool
+00066:0014	0	const 0	int
+00068:0009	j	var	int
+00068:0009	j == 0	value	bool
+00068:0014	0	const 0	int
+00075:0017	int	type	int
+00079:0005	a	var	int
+00079:0005	a > 0	value	bool
+00079:0009	0	const 0	int
+00083:0009	a	var	int
+00084:0007	1	const 1	int
+00086:0007	2	const 2	int
+00087:0006	a	var	int
+00087:0006	a > 0	value	bool
+00087:0010	0	const 0	int
+00090:0007	3	const 3	int
+00092:0003	1	const 1	int
+00092:0003	a	var	int
+00093:0007	4	const 4	int
+00095:0007	5	const 5	int
+00103:0021	int	type	int
+00103:0028	string	type	string
+00103:0038	float64	type	float64
+00103:0050	func()	type	func()
+00103:0061	[]int	type	[]int
+00103:0063	int	type	int
+00103:0070	*int	type	*int
+00103:0071	int	type	int
+00104:0009	a	var	int
+00105:0007	"x"	const "x"	untyped string
+00106:0007	1.5	const 1.5	untyped float
+00107:0007	s	var	string
+00108:0007	f	var	float64
+00109:0007	nil	nil	untyped nil
+00110:0007	1	const 1	int
+00111:0007	2	const 2	int
+00111:0010	1	const 1	int
+00112:0007	3	const 3	untyped int
+00112:0007	3 - 1	const 2	int
+00112:0011	1	const 1	untyped int
+00113:0007	a	var	int
+00114:0007	a	var	int
+00118:0007	1	const 1	untyped int
+00120:0009	s	var	string
+00121:0007	"a"	const "a"	string
+00122:0007	"a"	const "a"	string
+00123:0007	1	const 1	untyped int
+00126:0007	a	var	int
+00127:0007	1	const 1	untyped int
+00128:0007	a	var	int
+00128:0007	a > 0	value	bool
+00128:0011	0	const 0	int
+00129:0007	true	const true	bool
+00130:0007	true	const true	bool
+00132:0009	a	var	int
+00134:0007	1	const 1	int
+00137:0009	fn	var	func()
+00138:0007	nil	nil	untyped nil
+00139:0007	fn	var	func()
+00141:0009	sl	var	[]int
+00142:0007	nil	nil	untyped nil
+00144:0009	p	var	*int
+00145:0007	nil	nil	untyped nil
+00146:0007	p	var	*int
+00148:0009	nil	nil	untyped nil
+00150:0009	1	const 1	int
+00151:0007	1.0	const 1	int
+00152:0007	1.5	const 1.5	untyped float
+00153:0007	1	const 1	int
+00155:0014	1	const 1	int
+00155:0017	x	var	int
+00157:0014	1	const 1	int
+00159:0009	one	value	func() int
+00159:0009	one()	value	int
+00160:0007	1	const 1	int
+00161:0007	'a'	const 97	int
+00163:0009	2.5	const 2.5	float64
+00164:0007	2.5	const 2.5	float64
+00166:0009	'a'	const 97	rune
+00167:0007	'a'	const 97	rune
+00167:0012	97	const 97	rune
+00169:0009	"s"	const "s"	string
+00170:0007	"s"	const "s"	string
+00172:0009	a	var	int
+00172:0009	a > 1	value	bool
+00172:0013	1	const 1	int
+00173:0007	true	const true	bool
+00173:0013	false	const false	bool
+defs
+00003:0009	p	-
+00005:0006	one	function one	func() int
+00007:0006	labels	function labels	func(a int)
+00007:0013	a	variable a	int
+00054:0006	rangeLabels	function rangeLabels	func(list []int)
+00054:0018	list	variable list	[]int
+00056:0006	i	variable i	int
+00058:0007	j	variable j	int
+00075:0006	branches	function branches	func(a int)
+00075:0015	a	variable a	int
+00103:0006	switchValues	function switchValues	func(a int, s string, f float64, fn func(), sl []int, p *int)
+00103:0019	a	variable a	int
+00103:0026	s	variable s	string
+00103:0036	f	variable f	float64
+00103:0047	fn	variable fn	func()
+00103:0058	sl	variable sl	[]int
+00103:0068	p	variable p	*int
+00155:0009	x	variable x	int
+00157:0009	y	variable y	int
+00177:0006	main	function main	func()
+uses
+00005:0012	int	type int	-
+00007:0015	int	type int	-
+00013:0005	a	variable a	00007:0013
+00027:0009	a	variable a	00007:0013
+00054:0025	int	type int	-
+00056:0017	list	variable list	00054:0018
+00058:0018	list	variable list	00054:0018
+00059:0007	i	variable i	00056:0006
+00059:0012	j	variable j	00058:0007
+00062:0007	i	variable i	00056:0006
+00062:0011	j	variable j	00058:0007
+00066:0009	i	variable i	00056:0006
+00068:0009	j	variable j	00058:0007
+00075:0017	int	type int	-
+00079:0005	a	variable a	00075:0015
+00083:0009	a	variable a	00075:0015
+00087:0006	a	variable a	00075:0015
+00092:0003	a	variable a	00075:0015
+00103:0021	int	type int	-
+00103:0028	string	type string	-
+00103:0038	float64	type float64	-
+00103:0063	int	type int	-
+00103:0071	int	type int	-
+00104:0009	a	variable a	00103:0019
+00107:0007	s	variable s	00103:0026
+00108:0007	f	variable f	00103:0036
+00109:0007	nil	nil	-
+00113:0007	a	variable a	00103:0019
+00114:0007	a	variable a	00103:0019
+00120:0009	s	variable s	00103:0026
+00126:0007	a	variable a	00103:0019
+00128:0007	a	variable a	00103:0019
+00129:0007	true	constant true	-
+00130:0007	true	constant true	-
+00132:0009	a	variable a	00103:0019
+00137:0009	fn	variable fn	00103:0047
+00138:0007	nil	nil	-
+00139:0007	fn	variable fn	00103:0047
+00141:0009	sl	variable sl	00103:0058
+00142:0007	nil	nil	-
+00144:0009	p	variable p	00103:0068
+00145:0007	nil	nil	-
+00146:0007	p	variable p	00103:0068
+00148:0009	nil	nil	-
+00155:0017	x	variable x	00155:0009
+00159:0009	one	function one	00005:0006
+00172:0009	a	variable a	00103:0019
+00173:0007	true	constant true	-
+00173:0013	false	constant false	-
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/decls/stmts-labels.vare:8:1: label unused defined and not used
+testdata/decls/stmts-labels.vare:12:1: label onIf is not on a for or switch statement (a label is for break and continue)
+testdata/decls/stmts-labels.vare:15:1: label onBlock is not on a for or switch statement (a label is for break and continue)
+testdata/decls/stmts-labels.vare:22:1: label twice already defined at testdata/decls/stmts-labels.vare:18:1
+testdata/decls/stmts-labels.vare:24:9: invalid break label twice
+testdata/decls/stmts-labels.vare:29:12: invalid continue label sw
+testdata/decls/stmts-labels.vare:35:9: break label not defined: missing
+testdata/decls/stmts-labels.vare:36:12: continue label not defined: missing
+testdata/decls/stmts-labels.vare:40:9: invalid break label loop
+testdata/decls/stmts-labels.vare:41:12: invalid continue label loop
+testdata/decls/stmts-labels.vare:47:9: invalid break label only
+testdata/decls/stmts-labels.vare:49:1: a label cannot be _
+testdata/decls/stmts-labels.vare:76:2: break is not in a loop or a switch
+testdata/decls/stmts-labels.vare:77:2: continue is not in a loop
+testdata/decls/stmts-labels.vare:78:2: fallthrough statement out of place
+testdata/decls/stmts-labels.vare:80:3: break is not in a loop or a switch
+testdata/decls/stmts-labels.vare:81:3: continue is not in a loop
+testdata/decls/stmts-labels.vare:85:3: continue is not in a loop
+testdata/decls/stmts-labels.vare:88:4: fallthrough statement out of place
+testdata/decls/stmts-labels.vare:91:3: fallthrough statement out of place
+testdata/decls/stmts-labels.vare:96:3: cannot fallthrough final case in switch
+testdata/decls/stmts-labels.vare:99:3: fallthrough statement out of place
+testdata/decls/stmts-labels.vare:105:7: cannot convert "x" (untyped string constant) to type int
+testdata/decls/stmts-labels.vare:106:7: 1.5 (untyped float constant) truncated to int
+testdata/decls/stmts-labels.vare:107:7: invalid case s in switch on a (mismatched types string and int)
+testdata/decls/stmts-labels.vare:108:7: invalid case f in switch on a (mismatched types float64 and int)
+testdata/decls/stmts-labels.vare:109:7: cannot convert nil to type int
+testdata/decls/stmts-labels.vare:111:10: duplicate case 1 (constant of type int) in expression switch (previous case at testdata/decls/stmts-labels.vare:110:7)
+testdata/decls/stmts-labels.vare:112:7: duplicate case 3 - 1 (constant 2 of type int) in expression switch (previous case at testdata/decls/stmts-labels.vare:111:7)
+testdata/decls/stmts-labels.vare:115:7: undefined: undefined
+testdata/decls/stmts-labels.vare:117:9: undefined: undefined
+testdata/decls/stmts-labels.vare:122:7: duplicate case "a" (constant of type string) in expression switch (previous case at testdata/decls/stmts-labels.vare:121:7)
+testdata/decls/stmts-labels.vare:123:7: cannot convert 1 (untyped int constant) to type string
+testdata/decls/stmts-labels.vare:126:7: invalid case a in switch on true (mismatched types int and bool)
+testdata/decls/stmts-labels.vare:127:7: cannot convert 1 (untyped int constant) to type bool
+testdata/decls/stmts-labels.vare:130:7: duplicate case true (constant of type bool) in expression switch (previous case at testdata/decls/stmts-labels.vare:129:7)
+testdata/decls/stmts-labels.vare:135:2: multiple defaults in switch (first at testdata/decls/stmts-labels.vare:133:2)
+testdata/decls/stmts-labels.vare:139:7: invalid case fn in switch on fn (func can only be compared to nil)
+testdata/decls/stmts-labels.vare:148:9: use of untyped nil in switch expression
+testdata/decls/stmts-labels.vare:152:7: 1.5 (untyped float constant) truncated to int
+testdata/decls/stmts-labels.vare:153:7: duplicate case 1 (constant of type int) in expression switch (previous case at testdata/decls/stmts-labels.vare:151:7)
+testdata/decls/stmts-labels.vare:157:9: declared and not used: y
+testdata/decls/stmts-labels.vare:167:12: duplicate case 97 (constant of type rune) in expression switch (previous case at testdata/decls/stmts-labels.vare:167:7)
+exit 1

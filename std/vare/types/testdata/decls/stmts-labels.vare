@@ -1,0 +1,177 @@
+// Labels, break, continue and fallthrough, and the cases of switch statements on values: the
+// mistakes that a program has when its statements are wrong, each of them once.
+package p
+
+func one() int { return 1 }
+
+func labels(a int) {
+unused: // defined and not used
+	for {
+		break
+	}
+onIf: // not on a for or switch
+	if a > 0 {
+	}
+onBlock: // not on a for or switch
+	{
+	}
+twice:
+	for {
+		break twice
+	}
+twice: // already defined
+	for {
+		break twice // invalid: not around
+	}
+sw:
+	switch a {
+	case 1:
+		continue sw // not a loop
+	case 2:
+		break sw
+	}
+loop:
+	for {
+		break missing    // not defined
+		continue missing // not defined
+		continue loop
+	}
+	for {
+		break loop    // not around
+		continue loop // not around
+	}
+only:
+	for {
+	}
+	for {
+		break only // the label is not around: used all the same
+	}
+_: // a label cannot be _
+	for {
+	}
+}
+
+func rangeLabels(list []int) {
+outer:
+	for i := range list {
+	inner:
+		for j := range list {
+			if i == j {
+				continue outer
+			}
+			if i > j {
+				break inner
+			}
+			switch {
+			case i == 0:
+				break outer
+			case j == 0:
+				continue inner
+			}
+		}
+	}
+}
+
+func branches(a int) {
+	break       // not in a loop or switch
+	continue    // not in a loop
+	fallthrough // out of place
+	if a > 0 {
+		break    // not in a loop or switch
+		continue // not in a loop
+	}
+	switch a {
+	case 1:
+		continue // not in a loop
+	case 2:
+		if a > 0 {
+			fallthrough // out of place
+		}
+	case 3:
+		fallthrough // fine: the next case
+		a++
+	case 4:
+		fallthrough // fine
+	case 5:
+		fallthrough // the final case
+	}
+	for {
+		fallthrough // out of place
+	}
+}
+
+func switchValues(a int, s string, f float64, fn func(), sl []int, p *int) {
+	switch a {
+	case "x":
+	case 1.5:
+	case s:
+	case f:
+	case nil:
+	case 1:
+	case 2, 1:
+	case 3 - 1:
+	case a:
+	case a:
+	case undefined:
+	}
+	switch undefined {
+	case 1:
+	}
+	switch s {
+	case "a":
+	case "a":
+	case 1:
+	}
+	switch {
+	case a:
+	case 1:
+	case a > 0:
+	case true:
+	case true:
+	}
+	switch a {
+	default:
+	case 1:
+	default:
+	}
+	switch fn {
+	case nil:
+	case fn:
+	}
+	switch sl {
+	case nil:
+	}
+	switch p {
+	case nil:
+	case p:
+	}
+	switch nil {
+	}
+	switch 1 {
+	case 1.0:
+	case 1.5:
+	case 1:
+	}
+	switch x := 1; x {
+	}
+	switch y := 1; {
+	}
+	switch one() {
+	case 1:
+	case 'a':
+	}
+	switch 2.5 {
+	case 2.5:
+	}
+	switch 'a' {
+	case 'a', 97:
+	}
+	switch "s" {
+	case "s":
+	}
+	switch a > 1 {
+	case true, false:
+	}
+}
+
+func main() {}

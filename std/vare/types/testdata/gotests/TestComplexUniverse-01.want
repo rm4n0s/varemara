@@ -1,0 +1,65 @@
+package p 3 names
+Point	type Point	p.Point = struct{real float64; imag float64}
+complex	function complex	func(a int, b int) int
+f	function f	func() float64
+recorded: 11 defs, 15 uses, 22 types, 3 scopes, 1 initializers
+types
+00004:0012	struct{real, imag float64}	type	struct{real float64; imag float64}
+00004:0031	float64	type	float64
+00006:0019	int	type	int
+00006:0024	int	type	int
+00006:0037	a	var	int
+00006:0037	a + b	value	int
+00006:0041	b	var	int
+00008:0010	float64	type	float64
+00009:0007	Point	type	p.Point
+00009:0007	Point{…}	value	p.Point
+00009:0019	1	const 1	float64
+00009:0028	2	const 2	float64
+00010:0010	p	var	p.Point
+00010:0010	p.real	var	float64
+00011:0009	real	var	float64
+00011:0009	real + p.imag	value	float64
+00011:0016	p	var	p.Point
+00011:0016	p.imag	var	float64
+00014:0009	complex	value	func(a int, b int) int
+00014:0009	complex(1, 2)	value	int
+00014:0017	1	const 1	int
+00014:0020	2	const 2	int
+defs
+00002:0009	p	-
+00004:0006	Point	type Point	p.Point
+00004:0020	real	field real	float64
+00004:0026	imag	field imag	float64
+00006:0006	complex	function complex	func(a int, b int) int
+00006:0014	a	variable a	int
+00006:0017	b	variable b	int
+00008:0006	f	function f	func() float64
+00009:0002	p	variable p	p.Point
+00010:0002	real	variable real	float64
+00014:0005	_	variable _	int
+uses
+00004:0031	float64	type float64	-
+00006:0019	int	type int	-
+00006:0024	int	type int	-
+00006:0037	a	variable a	00006:0014
+00006:0041	b	variable b	00006:0017
+00008:0010	float64	type float64	-
+00009:0007	Point	type Point	00004:0006
+00009:0013	real	field real	00004:0020
+00009:0022	imag	field imag	00004:0026
+00010:0010	p	variable p	00009:0002
+00010:0012	real	field real	00004:0020
+00011:0009	real	variable real	00010:0002
+00011:0016	p	variable p	00009:0002
+00011:0018	imag	field imag	00004:0026
+00014:0009	complex	function complex	00006:0006
+selections
+00010:0010	p.real	field	real	p.Point	0	[0]	false	-
+00011:0016	p.imag	field	imag	p.Point	1	[1]	false	-
+routes
+slicelits
+implicits
+captures
+---
+exit 0

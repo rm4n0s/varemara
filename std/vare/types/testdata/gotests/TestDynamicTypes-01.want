@@ -1,0 +1,179 @@
+package p 6 names
+Names	type Names	p.Names = [dynamic]string
+Vec	type Vec	p.Vec = struct{X float64; Y float64}
+a	variable a	[dynamic]int
+f	function f	func(i int, j int)
+names	variable names	p.Names
+v	variable v	[dynamic]p.Vec
+recorded: 31 defs, 52 uses, 77 types, 4 scopes, 0 initializers
+types
+00004:0010	struct{X, Y float64}	type	struct{X float64; Y float64}
+00004:0023	float64	type	float64
+00006:0012	[dynamic]string	type	[dynamic]string
+00006:0021	string	type	string
+00008:0007	[dynamic]int	type	[dynamic]int
+00008:0016	int	type	int
+00010:0007	[dynamic]Vec	type	[dynamic]p.Vec
+00010:0016	Vec	type	p.Vec
+00012:0011	Names	type	p.Names
+00014:0013	int	type	int
+00015:0006	a	var	[dynamic]int
+00015:0006	a[i]	var	int
+00015:0008	i	var	int
+00016:0006	v	var	[dynamic]p.Vec
+00016:0006	v[i]	var	p.Vec
+00016:0006	v[i].X	var	float64
+00016:0008	i	var	int
+00017:0006	&v[i]	value	*p.Vec
+00017:0007	v	var	[dynamic]p.Vec
+00017:0007	v[i]	var	p.Vec
+00017:0009	i	var	int
+00018:0006	a	var	[dynamic]int
+00018:0006	a[i:j]	value	[]int
+00018:0008	i	var	int
+00018:0010	j	var	int
+00019:0006	a	var	[dynamic]int
+00019:0006	a[:j:j]	value	[]int
+00019:0009	j	var	int
+00019:0011	j	var	int
+00020:0006	names	var	p.Names
+00020:0006	names[1:]	value	[]string
+00020:0012	1	const 1	int
+00021:0006	len	builtin	invalid type
+00021:0006	len(a)	value	int
+00021:0010	a	var	[dynamic]int
+00022:0006	cap	builtin	invalid type
+00022:0006	cap(names)	value	int
+00022:0010	names	var	p.Names
+00023:0006	a	var	[dynamic]int
+00023:0006	a == nil	value	bool
+00023:0011	nil	nil	untyped nil
+00024:0002	a	var	[dynamic]int
+00024:0006	append	builtin	invalid type
+00024:0006	append(a, i)	value	[dynamic]int
+00024:0013	a	var	[dynamic]int
+00024:0016	i	var	int
+00025:0002	names	var	p.Names
+00025:0010	append	builtin	invalid type
+00025:0010	append(names, "x")	value	p.Names
+00025:0017	names	var	p.Names
+00025:0024	"x"	const "x"	string
+00026:0002	a	var	[dynamic]int
+00026:0006	a	var	[dynamic]int
+00026:0006	a[:j]	value	[]int
+00026:0009	j	var	int
+00027:0020	v	var	[dynamic]p.Vec
+00028:0010	k	var	int
+00028:0013	e	var	p.Vec
+00030:0007	make	builtin	invalid type
+00030:0007	make([dynamic]Vec, i, j)	value	[dynamic]p.Vec
+00030:0012	[dynamic]Vec	type	[dynamic]p.Vec
+00030:0021	Vec	type	p.Vec
+00030:0026	i	var	int
+00030:0029	j	var	int
+00031:0011	make	builtin	invalid type
+00031:0011	make(Names, i)	value	(p.Names, bool)
+00031:0016	Names	type	p.Names
+00031:0023	i	var	int
+00032:0012	m	var	[dynamic]p.Vec
+00032:0015	n	var	p.Names
+00032:0018	ok	var	bool
+00033:0006	copy	builtin	invalid type
+00033:0006	copy(a, a[1:])	value	int
+00033:0011	a	var	[dynamic]int
+00033:0014	a	var	[dynamic]int
+00033:0014	a[1:]	value	[]int
+00033:0016	1	const 1	int
+defs
+00002:0009	p	-
+00004:0006	Vec	type Vec	p.Vec
+00004:0018	X	field X	float64
+00004:0021	Y	field Y	float64
+00006:0006	Names	type Names	p.Names
+00008:0005	a	variable a	[dynamic]int
+00010:0005	v	variable v	[dynamic]p.Vec
+00012:0005	names	variable names	p.Names
+00014:0006	f	function f	func(i int, j int)
+00014:0008	i	variable i	int
+00014:0011	j	variable j	int
+00015:0002	_	-
+00016:0002	_	-
+00017:0002	_	-
+00018:0002	_	-
+00019:0002	_	-
+00020:0002	_	-
+00021:0002	_	-
+00022:0002	_	-
+00023:0002	_	-
+00027:0006	k	variable k	int
+00027:0009	e	variable e	p.Vec
+00028:0003	_	-
+00028:0006	_	-
+00030:0002	m	variable m	[dynamic]p.Vec
+00031:0002	n	variable n	p.Names
+00031:0005	ok	variable ok	bool
+00032:0002	_	-
+00032:0005	_	-
+00032:0008	_	-
+00033:0002	_	-
+uses
+00004:0023	float64	type float64	-
+00006:0021	string	type string	-
+00008:0016	int	type int	-
+00010:0016	Vec	type Vec	00004:0006
+00012:0011	Names	type Names	00006:0006
+00014:0013	int	type int	-
+00015:0006	a	variable a	00008:0005
+00015:0008	i	variable i	00014:0008
+00016:0006	v	variable v	00010:0005
+00016:0008	i	variable i	00014:0008
+00016:0011	X	field X	00004:0018
+00017:0007	v	variable v	00010:0005
+00017:0009	i	variable i	00014:0008
+00018:0006	a	variable a	00008:0005
+00018:0008	i	variable i	00014:0008
+00018:0010	j	variable j	00014:0011
+00019:0006	a	variable a	00008:0005
+00019:0009	j	variable j	00014:0011
+00019:0011	j	variable j	00014:0011
+00020:0006	names	variable names	00012:0005
+00021:0006	len	builtin len	-
+00021:0010	a	variable a	00008:0005
+00022:0006	cap	builtin cap	-
+00022:0010	names	variable names	00012:0005
+00023:0006	a	variable a	00008:0005
+00023:0011	nil	nil	-
+00024:0002	a	variable a	00008:0005
+00024:0006	append	builtin append	-
+00024:0013	a	variable a	00008:0005
+00024:0016	i	variable i	00014:0008
+00025:0002	names	variable names	00012:0005
+00025:0010	append	builtin append	-
+00025:0017	names	variable names	00012:0005
+00026:0002	a	variable a	00008:0005
+00026:0006	a	variable a	00008:0005
+00026:0009	j	variable j	00014:0011
+00027:0020	v	variable v	00010:0005
+00028:0010	k	variable k	00027:0006
+00028:0013	e	variable e	00027:0009
+00030:0007	make	builtin make	-
+00030:0021	Vec	type Vec	00004:0006
+00030:0026	i	variable i	00014:0008
+00030:0029	j	variable j	00014:0011
+00031:0011	make	builtin make	-
+00031:0016	Names	type Names	00006:0006
+00031:0023	i	variable i	00014:0008
+00032:0012	m	variable m	00030:0002
+00032:0015	n	variable n	00031:0002
+00032:0018	ok	variable ok	00031:0005
+00033:0006	copy	builtin copy	-
+00033:0011	a	variable a	00008:0005
+00033:0014	a	variable a	00008:0005
+selections
+00016:0006	v[i].X	field	X	p.Vec	0	[0]	false	-
+routes
+slicelits
+implicits
+captures
+---
+exit 0

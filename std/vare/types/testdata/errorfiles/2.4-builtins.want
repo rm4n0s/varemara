@@ -1,0 +1,500 @@
+package p 10 names
+Point	type Point	p.Point = struct{X int; Y int}
+arr	function arr	func() [3]int
+bad	constant bad	invalid type
+copies	function copies	func(a [3]int, s []int, t []string, i int, b []byte)
+global	variable global	[3]int
+lengths	function lengths	func(a [3]int, s []int, pa *[3]int, i int, p p.Point, pp *p.Point, f func())
+ok1	constant ok1	int
+ok2	constant ok2	int
+ranges	function ranges	func(a [3]int, s []int, i int, p p.Point, pp *p.Point, f func(), ps *[]int)
+size	variable size	[3]int
+recorded: 73 defs, 147 uses, 214 types, 45 scopes, 0 initializers
+types
+00004:0012	struct{X, Y int}	type	struct{X int; Y int}
+00004:0025	int	type	int
+00006:0012	[3]int	type	[3]int
+00006:0013	3	const 3	untyped int
+00006:0015	int	type	int
+00006:0028	[3]int	type	[3]int
+00006:0028	[3]int{…}	value	[3]int
+00006:0029	3	const 3	untyped int
+00006:0031	int	type	int
+00008:0012	[3]int	type	[3]int
+00008:0013	3	const 3	untyped int
+00008:0015	int	type	int
+00011:0008	len	builtin	invalid type
+00011:0008	len(global)	const 3	int
+00011:0012	global	var	[3]int
+00012:0008	len	builtin	invalid type
+00012:0008	len([2]int{…})	const 2	int
+00012:0012	[2]int	type	[2]int
+00012:0012	[2]int{…}	value	[2]int
+00012:0013	2	const 2	untyped int
+00012:0015	int	type	int
+00013:0008	len	builtin	invalid type
+00013:0008	len(arr())	value	int
+00013:0012	arr	value	func() [3]int
+00013:0012	arr()	value	[3]int
+00016:0010	[cap(global)]int	type	[3]int
+00016:0011	cap	builtin	invalid type
+00016:0011	cap(global)	const 3	int
+00016:0015	global	var	[3]int
+00016:0023	int	type	int
+00018:0016	[3]int	type	[3]int
+00018:0017	3	const 3	untyped int
+00018:0019	int	type	int
+00018:0026	[]int	type	[]int
+00018:0028	int	type	int
+00018:0036	*[3]int	type	*[3]int
+00018:0037	[3]int	type	[3]int
+00018:0038	3	const 3	untyped int
+00018:0040	int	type	int
+00018:0047	int	type	int
+00018:0054	Point	type	p.Point
+00018:0064	*Point	type	*p.Point
+00018:0065	Point	type	p.Point
+00018:0074	func()	type	func()
+00019:0006	len	builtin	invalid type
+00019:0010	i	var	int
+00020:0006	len	builtin	invalid type
+00020:0010	p	var	p.Point
+00021:0006	len	builtin	invalid type
+00021:0010	pp	var	*p.Point
+00022:0006	len	builtin	invalid type
+00022:0010	f	var	func()
+00023:0006	len	builtin	invalid type
+00023:0010	1	const 1	untyped int
+00024:0006	len	builtin	invalid type
+00024:0010	nil	nil	untyped nil
+00025:0006	cap	builtin	invalid type
+00025:0010	i	var	int
+00026:0006	len	builtin	invalid type
+00027:0006	len	builtin	invalid type
+00027:0010	a	var	[3]int
+00027:0013	s	var	[]int
+00028:0006	cap	builtin	invalid type
+00029:0006	len	builtin	invalid type
+00029:0010	s	var	[]int
+00030:0006	len	builtin	invalid type
+00030:0010	int	type	int
+00031:0006	len	builtin	invalid type
+00032:0002	len	builtin	invalid type
+00032:0002	len(a)	const 3	int
+00032:0006	a	var	[3]int
+00033:0002	cap	builtin	invalid type
+00033:0002	cap(s)	value	int
+00033:0006	s	var	[]int
+00034:0008	string	type	string
+00034:0017	len	builtin	invalid type
+00034:0017	len(s)	value	int
+00034:0021	s	var	[]int
+00035:0008	int8	type	int8
+00035:0015	len	builtin	invalid type
+00035:0015	len(a)	const 3	int
+00035:0019	a	var	[3]int
+00036:0012	len	builtin	invalid type
+00036:0012	len(s)	value	int
+00036:0016	s	var	[]int
+00037:0009	n	var	string
+00037:0012	m	var	int8
+00038:0006	len	builtin	invalid type
+00038:0006	len(a)	const 3	int
+00038:0006	len(a) + len(s)	value	int
+00038:0006	len(a) + len(s) + len(pa)	value	int
+00038:0006	len(a) + len(s) + len(pa) + cap(a)	value	int
+00038:0006	len(a) + len(s) + len(pa) + cap(a) + cap(s)	value	int
+00038:0006	len(a) + len(s) + len(pa) + cap(a) + cap(s) + cap(pa)	value	int
+00038:0006	len(a) + len(s) + len(pa) + cap(a) + cap(s) + cap(pa) + len(arr())	value	int
+00038:0010	a	var	[3]int
+00038:0015	len	builtin	invalid type
+00038:0015	len(s)	value	int
+00038:0019	s	var	[]int
+00038:0024	len	builtin	invalid type
+00038:0024	len(pa)	const 3	int
+00038:0028	pa	var	*[3]int
+00038:0034	cap	builtin	invalid type
+00038:0034	cap(a)	const 3	int
+00038:0038	a	var	[3]int
+00038:0043	cap	builtin	invalid type
+00038:0043	cap(s)	value	int
+00038:0047	s	var	[]int
+00038:0052	cap	builtin	invalid type
+00038:0052	cap(pa)	const 3	int
+00038:0056	pa	var	*[3]int
+00038:0062	len	builtin	invalid type
+00038:0062	len(arr())	value	int
+00038:0066	arr	value	func() [3]int
+00038:0066	arr()	value	[3]int
+00039:0006	len	builtin	invalid type
+00039:0013	nil	nil	untyped nil
+00042:0015	[3]int	type	[3]int
+00042:0016	3	const 3	untyped int
+00042:0018	int	type	int
+00042:0025	[]int	type	[]int
+00042:0027	int	type	int
+00042:0034	[]string	type	[]string
+00042:0036	string	type	string
+00042:0046	int	type	int
+00042:0053	[]byte	type	[]byte
+00042:0055	byte	type	byte
+00043:0002	copy	builtin	invalid type
+00043:0007	s	var	[]int
+00044:0002	copy	builtin	invalid type
+00044:0007	s	var	[]int
+00044:0010	s	var	[]int
+00044:0013	s	var	[]int
+00045:0002	copy	builtin	invalid type
+00045:0007	a	var	[3]int
+00045:0010	s	var	[]int
+00046:0002	copy	builtin	invalid type
+00046:0007	s	var	[]int
+00046:0010	a	var	[3]int
+00047:0002	copy	builtin	invalid type
+00047:0007	s	var	[]int
+00047:0010	i	var	int
+00048:0002	copy	builtin	invalid type
+00048:0007	s	var	[]int
+00048:0010	t	var	[]string
+00049:0002	copy	builtin	invalid type
+00049:0007	s	var	[]int
+00049:0010	nil	nil	untyped nil
+00050:0002	copy	builtin	invalid type
+00050:0007	b	var	[]byte
+00050:0010	"text"	const "text"	untyped string
+00051:0008	string	type	string
+00051:0017	copy	builtin	invalid type
+00051:0017	copy(s, s)	value	int
+00051:0022	s	var	[]int
+00051:0025	s	var	[]int
+00052:0006	n	var	string
+00053:0002	copy	builtin	invalid type
+00053:0002	copy(s, a[:])	value	int
+00053:0007	s	var	[]int
+00053:0010	a	var	[3]int
+00053:0010	a[:]	value	[]int
+00054:0006	copy	builtin	invalid type
+00054:0006	copy(a[:], s)	value	int
+00054:0011	a	var	[3]int
+00054:0011	a[:]	value	[]int
+00054:0017	s	var	[]int
+00057:0015	[3]int	type	[3]int
+00057:0016	3	const 3	untyped int
+00057:0018	int	type	int
+00057:0025	[]int	type	[]int
+00057:0027	int	type	int
+00057:0034	int	type	int
+00057:0041	Point	type	p.Point
+00057:0051	*Point	type	*p.Point
+00057:0052	Point	type	p.Point
+00057:0061	func()	type	func()
+00057:0072	*[]int	type	*[]int
+00057:0073	[]int	type	[]int
+00057:0075	int	type	int
+00058:0012	p	var	p.Point
+00060:0012	pp	var	*p.Point
+00062:0012	f	var	func()
+00064:0012	ps	var	*[]int
+00066:0012	nil	nil	untyped nil
+00070:0017	a	var	[3]int
+00072:0020	a	var	[3]int
+00073:0007	y	var	int
+00075:0010	string	type	string
+00076:0006	str	var	string
+00076:0018	a	var	[3]int
+00078:0009	str	var	string
+00078:0021	s	var	[]int
+00080:0006	str	var	string
+00081:0006	i	var	int
+00081:0009	i	var	int
+00081:0019	s	var	[]int
+00083:0006	1	const 1	untyped int
+00083:0016	s	var	[]int
+00085:0019	s	var	[]int
+00087:0020	s	var	[]int
+00089:0016	s	var	[]int
+00091:0020	s	var	[]int
+00092:0003	k	var	int
+00092:0007	"s"	const "s"	untyped string
+00093:0003	v	var	int
+00093:0007	1.5	const 1.5	untyped float
+00094:0010	k	var	int
+00094:0013	v	var	int
+00096:0020	a	var	[3]int
+00097:0003	v	var	int
+00097:0009	1	const 1	untyped int
+00099:0012	s	var	[]int
+00102:0012	a	var	[3]int
+defs
+00002:0009	p	-
+00004:0006	Point	type Point	p.Point
+00004:0020	X	field X	int
+00004:0023	Y	field Y	int
+00006:0006	arr	function arr	func() [3]int
+00008:0005	global	variable global	[3]int
+00011:0002	ok1	constant ok1	int
+00012:0002	ok2	constant ok2	int
+00013:0002	bad	constant bad	invalid type
+00016:0005	size	variable size	[3]int
+00018:0006	lengths	function lengths	func(a [3]int, s []int, pa *[3]int, i int, p p.Point, pp *p.Point, f func())
+00018:0014	a	variable a	[3]int
+00018:0024	s	variable s	[]int
+00018:0033	pa	variable pa	*[3]int
+00018:0045	i	variable i	int
+00018:0052	p	variable p	p.Point
+00018:0061	pp	variable pp	*p.Point
+00018:0072	f	variable f	func()
+00019:0002	_	-
+00020:0002	_	-
+00021:0002	_	-
+00022:0002	_	-
+00023:0002	_	-
+00024:0002	_	-
+00025:0002	_	-
+00026:0002	_	-
+00027:0002	_	-
+00028:0002	_	-
+00029:0002	_	-
+00030:0002	_	-
+00031:0002	_	-
+00034:0006	n	variable n	string
+00035:0006	m	variable m	int8
+00036:0008	k	constant k	invalid type
+00037:0002	_	-
+00037:0005	_	-
+00038:0002	_	-
+00039:0002	_	-
+00042:0006	copies	function copies	func(a [3]int, s []int, t []string, i int, b []byte)
+00042:0013	a	variable a	[3]int
+00042:0023	s	variable s	[]int
+00042:0032	t	variable t	[]string
+00042:0044	i	variable i	int
+00042:0051	b	variable b	[]byte
+00051:0006	n	variable n	string
+00052:0002	_	-
+00054:0002	_	-
+00057:0006	ranges	function ranges	func(a [3]int, s []int, i int, p p.Point, pp *p.Point, f func(), ps *[]int)
+00057:0013	a	variable a	[3]int
+00057:0023	s	variable s	[]int
+00057:0032	i	variable i	int
+00057:0039	p	variable p	p.Point
+00057:0048	pp	variable pp	*p.Point
+00057:0059	f	variable f	func()
+00057:0069	ps	variable ps	*[]int
+00070:0006	x	variable x	int
+00072:0006	x	variable x	int
+00072:0009	y	variable y	int
+00073:0003	_	-
+00075:0006	str	variable str	string
+00078:0006	_	-
+00080:0002	_	-
+00085:0006	_	-
+00085:0009	_	-
+00087:0006	_	variable _	int
+00087:0009	_	variable _	int
+00089:0006	_	-
+00091:0006	k	variable k	int
+00091:0009	v	variable v	int
+00094:0003	_	-
+00094:0006	_	-
+00096:0006	_	variable _	int
+00096:0009	v	variable v	int
+uses
+00004:0025	int	type int	-
+00006:0015	int	type int	-
+00006:0031	int	type int	-
+00008:0015	int	type int	-
+00011:0008	len	builtin len	-
+00011:0012	global	variable global	00008:0005
+00012:0008	len	builtin len	-
+00012:0015	int	type int	-
+00013:0008	len	builtin len	-
+00013:0012	arr	function arr	00006:0006
+00016:0011	cap	builtin cap	-
+00016:0015	global	variable global	00008:0005
+00016:0023	int	type int	-
+00018:0019	int	type int	-
+00018:0028	int	type int	-
+00018:0040	int	type int	-
+00018:0047	int	type int	-
+00018:0054	Point	type Point	00004:0006
+00018:0065	Point	type Point	00004:0006
+00019:0006	len	builtin len	-
+00019:0010	i	variable i	00018:0045
+00020:0006	len	builtin len	-
+00020:0010	p	variable p	00018:0052
+00021:0006	len	builtin len	-
+00021:0010	pp	variable pp	00018:0061
+00022:0006	len	builtin len	-
+00022:0010	f	variable f	00018:0072
+00023:0006	len	builtin len	-
+00024:0006	len	builtin len	-
+00024:0010	nil	nil	-
+00025:0006	cap	builtin cap	-
+00025:0010	i	variable i	00018:0045
+00026:0006	len	builtin len	-
+00027:0006	len	builtin len	-
+00027:0010	a	variable a	00018:0014
+00027:0013	s	variable s	00018:0024
+00028:0006	cap	builtin cap	-
+00029:0006	len	builtin len	-
+00029:0010	s	variable s	00018:0024
+00030:0006	len	builtin len	-
+00030:0010	int	type int	-
+00031:0006	len	builtin len	-
+00032:0002	len	builtin len	-
+00032:0006	a	variable a	00018:0014
+00033:0002	cap	builtin cap	-
+00033:0006	s	variable s	00018:0024
+00034:0008	string	type string	-
+00034:0017	len	builtin len	-
+00034:0021	s	variable s	00018:0024
+00035:0008	int8	type int8	-
+00035:0015	len	builtin len	-
+00035:0019	a	variable a	00018:0014
+00036:0012	len	builtin len	-
+00036:0016	s	variable s	00018:0024
+00037:0009	n	variable n	00034:0006
+00037:0012	m	variable m	00035:0006
+00038:0006	len	builtin len	-
+00038:0010	a	variable a	00018:0014
+00038:0015	len	builtin len	-
+00038:0019	s	variable s	00018:0024
+00038:0024	len	builtin len	-
+00038:0028	pa	variable pa	00018:0033
+00038:0034	cap	builtin cap	-
+00038:0038	a	variable a	00018:0014
+00038:0043	cap	builtin cap	-
+00038:0047	s	variable s	00018:0024
+00038:0052	cap	builtin cap	-
+00038:0056	pa	variable pa	00018:0033
+00038:0062	len	builtin len	-
+00038:0066	arr	function arr	00006:0006
+00039:0006	len	builtin len	-
+00039:0013	nil	nil	-
+00042:0018	int	type int	-
+00042:0027	int	type int	-
+00042:0036	string	type string	-
+00042:0046	int	type int	-
+00042:0055	byte	type byte	-
+00043:0002	copy	builtin copy	-
+00043:0007	s	variable s	00042:0023
+00044:0002	copy	builtin copy	-
+00044:0007	s	variable s	00042:0023
+00044:0010	s	variable s	00042:0023
+00044:0013	s	variable s	00042:0023
+00045:0002	copy	builtin copy	-
+00045:0007	a	variable a	00042:0013
+00045:0010	s	variable s	00042:0023
+00046:0002	copy	builtin copy	-
+00046:0007	s	variable s	00042:0023
+00046:0010	a	variable a	00042:0013
+00047:0002	copy	builtin copy	-
+00047:0007	s	variable s	00042:0023
+00047:0010	i	variable i	00042:0044
+00048:0002	copy	builtin copy	-
+00048:0007	s	variable s	00042:0023
+00048:0010	t	variable t	00042:0032
+00049:0002	copy	builtin copy	-
+00049:0007	s	variable s	00042:0023
+00049:0010	nil	nil	-
+00050:0002	copy	builtin copy	-
+00050:0007	b	variable b	00042:0051
+00051:0008	string	type string	-
+00051:0017	copy	builtin copy	-
+00051:0022	s	variable s	00042:0023
+00051:0025	s	variable s	00042:0023
+00052:0006	n	variable n	00051:0006
+00053:0002	copy	builtin copy	-
+00053:0007	s	variable s	00042:0023
+00053:0010	a	variable a	00042:0013
+00054:0006	copy	builtin copy	-
+00054:0011	a	variable a	00042:0013
+00054:0017	s	variable s	00042:0023
+00057:0018	int	type int	-
+00057:0027	int	type int	-
+00057:0034	int	type int	-
+00057:0041	Point	type Point	00004:0006
+00057:0052	Point	type Point	00004:0006
+00057:0075	int	type int	-
+00058:0012	p	variable p	00057:0039
+00060:0012	pp	variable pp	00057:0048
+00062:0012	f	variable f	00057:0059
+00064:0012	ps	variable ps	00057:0069
+00066:0012	nil	nil	-
+00070:0017	a	variable a	00057:0013
+00072:0020	a	variable a	00057:0013
+00073:0007	y	variable y	00072:0009
+00075:0010	string	type string	-
+00076:0006	str	variable str	00075:0006
+00076:0018	a	variable a	00057:0013
+00078:0009	str	variable str	00075:0006
+00078:0021	s	variable s	00057:0023
+00080:0006	str	variable str	00075:0006
+00081:0006	i	variable i	00057:0032
+00081:0009	i	variable i	00057:0032
+00081:0019	s	variable s	00057:0023
+00083:0016	s	variable s	00057:0023
+00085:0019	s	variable s	00057:0023
+00087:0020	s	variable s	00057:0023
+00089:0016	s	variable s	00057:0023
+00091:0020	s	variable s	00057:0023
+00092:0003	k	variable k	00091:0006
+00093:0003	v	variable v	00091:0009
+00094:0010	k	variable k	00091:0006
+00094:0013	v	variable v	00091:0009
+00096:0020	a	variable a	00057:0013
+00097:0003	v	variable v	00096:0009
+00099:0012	s	variable s	00057:0023
+00102:0012	a	variable a	00057:0013
+selections
+routes
+slicelits
+implicits
+captures
+---
+../../../testdata/errors/2.4-builtins.vare:13:8: len(arr()) (value of type int) is not constant
+../../../testdata/errors/2.4-builtins.vare:19:10: invalid argument: i (variable of type int) for built-in len
+../../../testdata/errors/2.4-builtins.vare:20:10: invalid argument: p (variable of type Point) for built-in len
+../../../testdata/errors/2.4-builtins.vare:21:10: invalid argument: pp (variable of type *Point) for built-in len
+../../../testdata/errors/2.4-builtins.vare:22:10: invalid argument: f (variable of type func()) for built-in len
+../../../testdata/errors/2.4-builtins.vare:23:10: invalid argument: 1 (untyped int constant) for built-in len
+../../../testdata/errors/2.4-builtins.vare:24:10: invalid argument: nil for built-in len
+../../../testdata/errors/2.4-builtins.vare:25:10: invalid argument: i (variable of type int) for built-in cap
+../../../testdata/errors/2.4-builtins.vare:26:10: not enough arguments for len (expected 1, found 0)
+../../../testdata/errors/2.4-builtins.vare:27:13: too many arguments for len (expected 1, found 2)
+../../../testdata/errors/2.4-builtins.vare:28:10: not enough arguments for cap (expected 1, found 0)
+../../../testdata/errors/2.4-builtins.vare:29:11: invalid operation: invalid use of ... with built-in len
+../../../testdata/errors/2.4-builtins.vare:30:10: int (type) is not an expression
+../../../testdata/errors/2.4-builtins.vare:31:10: undefined: undefined
+../../../testdata/errors/2.4-builtins.vare:32:2: len(a) (constant 3 of type int) is not used
+../../../testdata/errors/2.4-builtins.vare:33:2: cap(s) (value of type int) is not used
+../../../testdata/errors/2.4-builtins.vare:34:17: cannot use len(s) (value of type int) as string value in variable declaration
+../../../testdata/errors/2.4-builtins.vare:35:15: cannot use len(a) (constant 3 of type int) as int8 value in variable declaration
+../../../testdata/errors/2.4-builtins.vare:36:12: len(s) (value of type int) is not constant
+../../../testdata/errors/2.4-builtins.vare:39:6: len (built-in) must be called
+../../../testdata/errors/2.4-builtins.vare:43:8: not enough arguments for copy (expected 2, found 1)
+../../../testdata/errors/2.4-builtins.vare:44:13: too many arguments for copy (expected 2, found 3)
+../../../testdata/errors/2.4-builtins.vare:45:2: invalid argument: copy expects slice arguments; found a (variable of type [3]int) and s (variable of type []int)
+../../../testdata/errors/2.4-builtins.vare:46:2: invalid argument: copy expects slice arguments; found s (variable of type []int) and a (variable of type [3]int)
+../../../testdata/errors/2.4-builtins.vare:47:2: invalid argument: copy expects slice arguments; found s (variable of type []int) and i (variable of type int)
+../../../testdata/errors/2.4-builtins.vare:48:2: invalid argument: arguments to copy s (variable of type []int) and t (variable of type []string) have different element types int and string
+../../../testdata/errors/2.4-builtins.vare:49:2: invalid argument: copy expects slice arguments; found s (variable of type []int) and nil
+../../../testdata/errors/2.4-builtins.vare:50:2: invalid argument: copy expects slice arguments; found b (variable of type []byte) and "text" (untyped string constant)
+../../../testdata/errors/2.4-builtins.vare:51:17: cannot use copy(s, s) (value of type int) as string value in variable declaration
+../../../testdata/errors/2.4-builtins.vare:58:12: cannot range over p (variable of type Point)
+../../../testdata/errors/2.4-builtins.vare:60:12: cannot range over pp (variable of type *Point)
+../../../testdata/errors/2.4-builtins.vare:62:12: cannot range over f (variable of type func())
+../../../testdata/errors/2.4-builtins.vare:64:12: cannot range over ps (variable of type *[]int)
+../../../testdata/errors/2.4-builtins.vare:66:12: cannot range over nil
+../../../testdata/errors/2.4-builtins.vare:68:12: undefined: undefined
+../../../testdata/errors/2.4-builtins.vare:70:6: declared and not used: x
+../../../testdata/errors/2.4-builtins.vare:72:6: declared and not used: x
+../../../testdata/errors/2.4-builtins.vare:76:6: cannot use str (value of type int) as string value in range clause
+../../../testdata/errors/2.4-builtins.vare:78:9: cannot use str (value of type int) as string value in range clause
+../../../testdata/errors/2.4-builtins.vare:83:6: cannot assign to 1 (neither addressable nor a map index expression)
+../../../testdata/errors/2.4-builtins.vare:87:11: no new variables on left side of :=
+../../../testdata/errors/2.4-builtins.vare:92:7: cannot use "s" (untyped string constant) as int value in assignment
+../../../testdata/errors/2.4-builtins.vare:93:7: cannot use 1.5 (untyped float constant) as int value in assignment (truncated)
+../../../testdata/errors/2.4-builtins.vare:97:5: v.X undefined (type int has no field or method X)
+exit 1

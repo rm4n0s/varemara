@@ -1,0 +1,71 @@
+// What the checker of this step can check of testdata/errors/7.2-cant.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// What the checker says about functions that can fail and about try
+// (step 7.2, SPEC §9.1).
+package main
+
+type Reader interface {
+	Read(n int) int cant
+}
+
+type File struct{}
+
+type Quiet struct{}
+
+func none() cant                    {}
+func one() int cant                 { return 1 }
+func two() (int, string) cant       { return 1, "a" }
+func plain() int                    { return 1 }
+func named() (n int, s string) cant { return }
+func takes(a, b int) int            { return a + b }
+
+// A function that can fail still returns its results.
+func missing() int cant {} // ERROR "missing return"
+
+// try passes the error on through the function around it, which must be
+// able to fail itself.
+func notCant() int {
+	x := try one() // ERROR "try in a function without cant: the error of one has nowhere to go (SPEC §9.1)"
+	return x
+}
+
+var atStart = try one() // ERROR "try in a function without cant: the error of one has nowhere to go (SPEC §9.1)"
+
+// Outside a function the error is taken too, or the call is a mistake.
+var fine, startErr = one()
+var lost = one() // ERROR "the error of one is not used (use try, or assign it)"
+
+func types2() {}
+
+// An error is nil or not, and nothing else is asked of it without its
+// tag.
+func compare(e1, e2 error) bool {
+	_ = e1 == nil
+	_ = nil != e2
+	_ = e1 == e2           // ERROR "invalid operation: e1 == e2 (an error can only be compared to nil: compare err.Tag)"
+	_ = e1 != e2           // ERROR "invalid operation: e1 != e2 (an error can only be compared to nil: compare err.Tag)"
+	_ = e1 < e2            // ERROR "invalid operation: e1 < e2 (operator < not defined on error)"
+	var keys map[error]int // ERROR "invalid map key type error"
+	type Pair struct{ e error }
+	_ = Pair{} == Pair{} // ERROR "invalid operation: Pair{…} == Pair{…} (struct containing error cannot be compared)"
+	_ = same(e1, e2)     // ERROR "error does not satisfy comparable (an error can only be compared to nil: compare err.Tag)"
+	switch e1 {
+	case e2: // ERROR "invalid case e2 in switch on e1 (an error can only be compared to nil: compare err.Tag)"
+	case nil:
+	}
+	var zero error
+	zero = nil
+	zero = 0 // ERROR "cannot use 0 (untyped int constant) as error value in assignment"
+	_ = keys
+	return zero == nil
+}
+
+func main() {
+	_, _ = uses(nil, File{})
+	_ = takes2(nil)
+	_, _ = tries(nil, File{})
+	types()
+	_ = compare(nil, nil)
+	_, _, _, _, _, _ = notCant(), atStart, fine, startErr, lost, missing
+	_, _, _ = named()
+}

@@ -1,0 +1,74 @@
+// What the checker of this step can check of testdata/errors/2.1-types.vare (the declarations that it stops at, with an import,
+// a method, a generic or a vector, are left out).
+// Types as they are written.
+package types
+
+var n = 3
+
+const size = 4
+
+const typedSize int8 = 5
+
+const negative int = -1
+
+func length() int { return 2 }
+
+// The length of an array is a constant integer that is not negative.
+type A1 [n]int          // ERROR "invalid array length n"
+type A2 [missing]int    // ERROR "undefined array length missing or missing type constraint"
+type A3 [-1]int         // ERROR "invalid array length -1 (untyped int constant)"
+type A4 [1.5]int        // ERROR "array length 1.5 (untyped float constant) must be integer"
+type A5 [length()]int   // ERROR "array length length() (value of type int) must be constant"
+type A6 ["a"]int        // ERROR "array length "a" (untyped string constant) must be integer"
+type A7 [negative]int   // ERROR "invalid array length negative (constant -1 of type int)"
+type A8 [1 << 70]int    // ERROR "invalid array length 1 << 70 (untyped int constant 1180591620717411303424)"
+type A9 [size]int       // fine
+type A10 [typedSize]int // fine
+type A11 [2.0]int       // fine: a constant that is an integer
+type A12 [size * 2]A9   // fine
+
+// What stands for a type must be one.
+type U1 missingType // ERROR "undefined: missingType"
+type U2 n           // ERROR "n is not a type"
+type U3 _           // ERROR "cannot use _ as type"
+type U4 len         // ERROR "len is not a type"
+type U5 length      // ERROR "length is not a type"
+type U6 size        // ERROR "size is not a type"
+
+var u7 _ // ERROR "cannot use _ as type"
+
+// The fields of a struct have their own names.
+type S1 struct {
+	a int
+	b string
+	a bool // ERROR "a redeclared (the other declaration is at "
+}
+
+type S2 struct {
+	a, b, a int // ERROR "a redeclared (the other declaration is at "
+	_       int
+	_       int // fine: _ is no name
+}
+
+//vare:packed
+type Packed struct {
+	a uint8
+	b uint32
+}
+
+//vare:packed
+type NotStruct int // ERROR "//vare:packed is for a struct type"
+
+// The methods of an interface.
+type I1 interface {
+	M()
+	N() int
+	M() // ERROR "duplicate method M"
+}
+
+type I2 interface {
+	_() // ERROR "methods must have a unique non-blank name"
+}
+
+var _ = n + length()
+var _ A9

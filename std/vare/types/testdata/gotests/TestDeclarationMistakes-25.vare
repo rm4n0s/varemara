@@ -1,0 +1,4 @@
+// A program of the Go test TestDeclarationMistakes: tag never used (internal/types), checked with the golden file next to it.
+package p
+
+func f(n int) cant A, B { fail B("b") }

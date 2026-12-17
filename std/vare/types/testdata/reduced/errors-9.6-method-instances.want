@@ -1,0 +1,58 @@
+package main 6 names
+Crawler	type Crawler	main.Crawler = struct{}
+Marker	type Marker	main.Marker = interface{Mark(n int)}
+Namer	type Namer	main.Namer = interface{Name() string}
+Pen	type Pen	main.Pen = struct{}
+Plain	type Plain	main.Plain = struct{}
+main	function main	func()
+recorded: 12 defs, 7 uses, 17 types, 4 scopes, 0 initializers
+types
+00010:0014	struct{}	type	struct{}
+00012:0012	interface{Name() string}	type	interface{Name() string}
+00013:0006	func() string	type	func() string
+00013:0009	string	type	string
+00016:0012	struct{}	type	struct{}
+00020:0013	interface{Mark(n int)}	type	interface{Mark(n int)}
+00021:0006	func(n int)	type	func(n int)
+00021:0009	int	type	int
+00024:0010	struct{}	type	struct{}
+00027:0007	&Crawler{…}	value	*main.Crawler
+00027:0008	Crawler	type	main.Crawler
+00027:0008	Crawler{…}	value	main.Crawler
+00028:0009	Box[int]	type	invalid type
+00029:0002	c	var	*main.Crawler
+00030:0002	c	var	*main.Crawler
+00030:0010	Named[*Crawler]	type	invalid type
+00030:0029	c	var	*main.Crawler
+defs
+00008:0009	main	-
+00010:0006	Crawler	type Crawler	main.Crawler
+00012:0006	Namer	type Namer	main.Namer
+00013:0002	Name	function Name	func() string
+00016:0006	Plain	type Plain	main.Plain
+00020:0006	Marker	type Marker	main.Marker
+00021:0002	Mark	function Mark	func(n int)
+00021:0007	n	variable n	int
+00024:0006	Pen	type Pen	main.Pen
+00026:0006	main	function main	func()
+00027:0002	c	variable c	*main.Crawler
+00028:0002	box	variable box	invalid type
+uses
+00013:0009	string	type string	-
+00021:0009	int	type int	-
+00027:0008	Crawler	type Crawler	00010:0006
+00029:0002	c	variable c	00027:0002
+00029:0012	box	variable box	00028:0002
+00030:0002	c	variable c	00027:0002
+00030:0029	c	variable c	00027:0002
+selections
+routes
+slicelits
+implicits
+captures
+---
+testdata/reduced/errors-9.6-method-instances.vare:28:9: undefined: Box
+testdata/reduced/errors-9.6-method-instances.vare:29:4: c.Stream undefined (type *Crawler has no field or method Stream)
+testdata/reduced/errors-9.6-method-instances.vare:30:4: c.Send undefined (type *Crawler has no field or method Send)
+testdata/reduced/errors-9.6-method-instances.vare:30:10: undefined: Named
+exit 1

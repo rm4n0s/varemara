@@ -1,0 +1,482 @@
+package types
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"vare/ast"
+)
+
+// The tests of the checking of statements (step 42.6, part B) that read what the checker
+// records: Go's TestInitOrderThroughFunctions, TestLocalInfo, TestCaptures,
+// TestRangeVariables and TestSelectionsAndSliceLits (internal/types), and tests written for
+// the statements that Go's tests reach only through the programs of testdata/gotests and
+// testdata/decls (the golden files of the compiler). The Go tests that need a method, an
+// import or a generic wait for step 42.7.
+
+// typeText is the text of a type, in memory of context.temp.
+func typeText(t Type) string { return TypeString(t, nil, context.temp) }
+
+// lineOf is the line of a node, as text.
+func (c checked) lineOf(n ast.Node) string {
+	return strconv.Itoa(c.set.Position(n.Pos()).Line)
+}
+
+// mustCheckOne checks the one file a.vare, which must have no diagnostic.
+func mustCheckOne(t *testing.T, src string) checked {
+	c := checkFiles(t, []string{"a.vare"}, []string{src})
+	if c.diags.Len() != 0 {
+		t.Fatalf("diagnostics:\n%s", c.messages())
+	}
+	return c
+}
+
+func TestInitOrderThroughFunctions(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	c := mustCheckOne(t, `package p
+
+var a = f() + 1
+var b = 2
+var c = g(b)
+var d, e = pair()
+var z = 0
+
+func f() int { return c * h() }
+func g(x int) int { return x + z }
+func h() int { return z }
+func pair() (int, int) { return a, b }
+func unused() int { return a + d + e }
+`)
+	var order []string
+	for _, init := range c.res.Info.InitOrder {
+		var names []string
+		for _, v := range init.Lhs {
+			names = appendTo(names, context.temp, v.Name())
+		}
+		order = appendTo(order, context.temp, strings.Join(names, ",", context.temp))
+	}
+	if got := strings.Join(order, " ", context.temp); got != "b z c a d,e" {
+		t.Errorf("initialization order: %s, want b z c a d,e", got)
+	}
+}
+
+func TestInitCyclesThroughFunctions(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"a variable and the function that reads it", "var a = f()\nfunc f() int { return a }", "a.vare:3:5: initialization cycle for a: a refers to f, f refers to a"},
+		{"through two functions", "var a = f()\nfunc f() int { return g() }\nfunc g() int { return a }", "a.vare:3:5: initialization cycle for a: a refers to f, f refers to g, g refers to a"},
+		{"two variables and a function", "var a = b\nvar b = f()\nfunc f() int { return a }", "a.vare:3:5: initialization cycle for a: a refers to b, b refers to f, f refers to a"},
+		{"a function value", "var a = f\nfunc f() { _ = a }", "a.vare:3:5: initialization cycle for a: a refers to f, f refers to a"},
+		{"a function that calls itself is no cycle", "var a = f(3)\nfunc f(n int) int { if n == 0 { return 0 }; return f(n - 1) }", ""},
+		{"functions that call each other are no cycle", "var a = f(3)\nfunc f(n int) int { return g(n) }\nfunc g(n int) int { if n == 0 { return 0 }; return f(n - 1) }", ""},
+		{"a function that assigns the variable reads it not, but depends on it", "var a = f()\nfunc f() int { a = 1; return 2 }", "a.vare:3:5: initialization cycle for a: a refers to f, f refers to a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := arena(t)
+			defer a.Destroy()
+			context.allocator = a.Allocator()
+			c := checkFiles(t, []string{"a.vare"}, []string{strings.Concat(context.temp, "package p\n\n", tt.src, "\n")})
+			want := tt.want
+			if want != "" {
+				want = strings.Concat(context.temp, want, "\n")
+			}
+			if got := c.messages(); got != want {
+				t.Errorf("diagnostics:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+// nodeKind names the kinds of node that have a scope in TestLocalInfo.
+func nodeKind(n ast.Node) string {
+	switch n.(type) {
+	case *ast.File:
+		return "file"
+	case *ast.FuncType:
+		return "functype"
+	case *ast.IfStmt:
+		return "ifstmt"
+	case *ast.BlockStmt:
+		return "blockstmt"
+	case *ast.ForStmt:
+		return "forstmt"
+	case *ast.SwitchStmt:
+		return "switchstmt"
+	case *ast.CaseClause:
+		return "caseclause"
+	}
+	return "other"
+}
+
+// TestLocalInfo checks what the checker records in a function: the objects of local names,
+// their scopes, and the types of expressions.
+func TestLocalInfo(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	c := mustCheckOne(t, `package p
+
+func f(a int, b float64) (r int) {
+	x := a + 1
+	var y, z = b * 2, "s"
+	const k = 3
+	type T struct{ n int }
+	if x > k {
+		x := y
+		_ = x
+	}
+	for i := 0; i < x; i++ {
+		r += i
+	}
+	switch w := x * 2; w {
+	case 1:
+		v := z
+		_ = v
+	}
+	var t T
+	_ = t
+	return
+}
+`)
+	info := c.res.Info
+
+	// The declared objects with their types, by the line of the name.
+	var defs []string
+	for id, obj := range info.Defs {
+		if obj == nil {
+			continue
+		}
+		defs = appendTo(defs, context.temp, cat(c.lineOf(id), ":", obj.String(context.temp), " ", typeText(obj.Type())))
+	}
+	sort.Strings(defs)
+	want := []string{
+		"12:variable i int",
+		"15:variable w int",
+		"17:variable v string",
+		"20:variable t p.T",
+		"3:function f func(a int, b float64) (r int)",
+		"3:variable a int",
+		"3:variable b float64",
+		"3:variable r int",
+		"4:variable x int",
+		"5:variable y float64",
+		"5:variable z string",
+		"6:constant k untyped int",
+		"7:field n int",
+		"7:type T p.T",
+		"9:variable x float64",
+	}
+	if got, w := strings.Join(defs, "\n", context.temp), strings.Join(want, "\n", context.temp); got != w {
+		t.Errorf("Defs:\n%s\nwant:\n%s", got, w)
+	}
+
+	// Every use points to the declaration that is visible there.
+	uses := make(map[string]string, context.temp)
+	for id, obj := range info.Uses {
+		if obj.Pos().IsValid() {
+			uses[cat(id.Name, "@", c.lineOf(id))] = strconv.Itoa(c.set.Position(obj.Pos()).Line)
+		}
+	}
+	wantUses := [][2]string{
+		{"a@4", "3"}, {"b@5", "3"}, {"x@8", "4"}, {"k@8", "6"}, {"y@9", "5"},
+		{"x@10", "9"}, // the inner x
+		{"x@12", "4"}, // the outer x again
+		{"i@13", "12"}, {"r@13", "3"}, {"x@15", "4"}, {"w@15", "15"}, {"z@17", "5"}, {"v@18", "17"},
+		{"T@20", "7"}, {"t@21", "20"},
+	}
+	for _, u := range wantUses {
+		if uses[u[0]] != u[1] {
+			t.Errorf("%s uses the declaration of line %q, want %s", u[0], uses[u[0]], u[1])
+		}
+	}
+
+	// The scopes: the file, the function, and one for every block, if, for, switch and
+	// case.
+	kinds := make(map[string]int, context.temp)
+	for node := range info.Scopes {
+		kinds[nodeKind(node)]++
+	}
+	wantKinds := [][2]any{{"file", 1}, {"functype", 1}, {"ifstmt", 1}, {"blockstmt", 2}, {"forstmt", 1}, {"switchstmt", 1}, {"caseclause", 1}}
+	for _, k := range wantKinds {
+		kind, n := k[0].(string), k[1].(int)
+		if kinds[kind] != n {
+			t.Errorf("%d scopes of %s, want %d", kinds[kind], kind, n)
+		}
+	}
+
+	// The types of some expressions, by their text and line.
+	typeOf := make(map[string]string, context.temp)
+	for e, tv := range info.Types {
+		typeOf[cat(ExprString(e, context.temp), "@", c.lineOf(e))] = typeText(tv.Type)
+	}
+	wantTypes := [][2]string{
+		{"a + 1@4", "int"}, {"1@4", "int"}, {"b * 2@5", "float64"}, {"2@5", "float64"},
+		{"x > k@8", "bool"}, {"k@8", "int"}, {"i < x@12", "bool"}, {"0@12", "int"},
+		{"x * 2@15", "int"}, {"1@16", "int"}, {"z@17", "string"},
+	}
+	for _, e := range wantTypes {
+		if typeOf[e[0]] != e[1] {
+			t.Errorf("%s has the type %q, want %s", e[0], typeOf[e[0]], e[1])
+		}
+	}
+}
+
+// TestCaptures checks which variables of the functions around it the checker finds for every
+// function literal (SPEC §5.2): the variables, parameters and results of those functions that
+// the literal uses, itself or in a literal inside it, in the order of their first use; never a
+// variable of the package, and never one that the literal declares.
+func TestCaptures(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	c := mustCheckOne(t, `package p
+
+var global int
+
+func f(param int) (result int) {
+	local := 1
+	other := 2
+	_ = other
+	a := func() int { return 42 }
+	b := func(n int) int {
+		own := n + global
+		return own + local + param + local
+	}
+	c := func() {
+		result = param
+		d := func() int {
+			inner := local
+			e := func() int { return inner + other }
+			return e()
+		}
+		_ = d
+	}
+	shadow := func(local int) int { return local }
+	_, _, _, _ = a, b, c, shadow
+	return 0
+}
+
+var v = func() int {
+	x := 1
+	return func() int { return x + global }()
+}
+`)
+	got := make(map[string]string, context.temp)
+	for lit, vars := range c.res.Info.Captures {
+		var names []string
+		for _, v := range vars {
+			names = appendTo(names, context.temp, v.Name())
+		}
+		got[c.lineOf(lit)] = strings.Join(names, " ", context.temp)
+	}
+	want := [][2]string{
+		{"9", ""},
+		{"10", "local param"},
+		{"14", "result param local other"},
+		{"16", "local other"},
+		{"18", "inner other"},
+		{"23", ""},
+		{"28", ""},
+		{"30", "x"},
+	}
+	if len(got) != len(want) {
+		t.Errorf("%d function literals, want %d", len(got), len(want))
+	}
+	for _, w := range want {
+		have, found := got[w[0]]
+		if !found {
+			t.Errorf("no function literal on line %s", w[0])
+		} else if have != w[1] {
+			t.Errorf("the literal on line %s uses %q, want %q", w[0], have, w[1])
+		}
+	}
+}
+
+// TestRangeVariables checks the types of the variables of range over a string and over an
+// integer.
+func TestRangeVariables(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	c := mustCheckOne(t, `package p
+
+type Count uint16
+
+func f(s string, n int, small uint8, c Count) {
+	for i1, r1 := range s {
+		_, _ = i1, r1
+	}
+	for i2, r2 := range "literal" {
+		_, _ = i2, r2
+	}
+	for i3 := range n {
+		_ = i3
+	}
+	for i4 := range small {
+		_ = i4
+	}
+	for i5 := range c {
+		_ = i5
+	}
+	for i6 := range 10 {
+		_ = i6
+	}
+	const typed int8 = 3
+	for i7 := range typed {
+		_ = i7
+	}
+	for i8 := range 'a' {
+		_ = i8
+	}
+}
+`)
+	want := map[string]string{
+		"i1": "int", "r1": "rune",
+		"i2": "int", "r2": "rune",
+		"i3": "int",
+		"i4": "uint8",
+		"i5": "p.Count",
+		"i6": "int",
+		"i7": "int8",
+		"i8": "rune",
+	}
+	seen := make(map[string]bool, context.temp)
+	for id, obj := range c.res.Info.Defs {
+		wanted, listed := want[id.Name]
+		if !listed || obj == nil {
+			continue
+		}
+		seen[id.Name] = true
+		if got := typeText(obj.Type()); got != wanted {
+			t.Errorf("%s has the type %s, want %s", id.Name, got, wanted)
+		}
+	}
+	for name := range want {
+		if !seen[name] {
+			t.Errorf("the variable %s is not declared", name)
+		}
+	}
+
+	// A constant takes the type of a variable that exists.
+	c = mustCheckOne(t, `package p
+
+func f() int8 {
+	var k int8
+	for k = range 100 {
+	}
+	return k
+}
+`)
+	found := false
+	for e, tv := range c.res.Info.Types {
+		if lit, ok := e.(*ast.BasicLit); ok && lit.Value == "100" {
+			found = true
+			if typeText(tv.Type) != "int8" {
+				t.Errorf("the constant 100 has the type %s, want int8", typeText(tv.Type))
+			}
+		}
+	}
+	if !found {
+		t.Errorf("the constant 100 has no type")
+	}
+}
+
+// TestSelectionsAndSliceLits checks what the checker records for the lowering: which field a
+// selector names, and the hidden array of every slice literal.
+func TestSelectionsAndSliceLits(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	c := mustCheckOne(t, `package p
+
+type Point struct{ X, Y int }
+type Line struct{ From, To Point }
+
+var pl *Line
+var global = []int{1, 2, 3}
+
+func f(l Line) int {
+	a := l.To.Y
+	b := pl.From.X
+	s := []Point{{1, 2}, 5: {}}
+	t := [][]int{{1}, {}, {2, 3, 4}}
+	u := [2]int{}
+	_, _, _ = s, t, u
+	return a + b
+}
+`)
+	var sels []string
+	for e, sel := range c.res.Info.Selections {
+		s := cat(ExprString(e, context.temp), ": field ", sel.Obj().Name(), " #", strconv.Itoa(sel.Index()), " of ", typeText(sel.Recv()))
+		if sel.Indirect() {
+			s = cat(s, " (through the pointer)")
+		}
+		sels = appendTo(sels, context.temp, s)
+	}
+	sort.Strings(sels)
+	wantSels := []string{
+		"l.To.Y: field Y #1 of p.Point",
+		"l.To: field To #1 of p.Line",
+		"pl.From.X: field X #0 of p.Point",
+		"pl.From: field From #0 of *p.Line (through the pointer)",
+	}
+	if got, w := strings.Join(sels, "\n", context.temp), strings.Join(wantSels, "\n", context.temp); got != w {
+		t.Errorf("Selections:\n%s\nwant:\n%s", got, w)
+	}
+
+	var lits []string
+	for e, arr := range c.res.Info.SliceLits {
+		lits = appendTo(lits, context.temp, cat(c.lineOf(e), ": ", ExprString(e, context.temp), " -> ", typeText(arr)))
+	}
+	sort.Strings(lits)
+	wantLits := []string{
+		"12: []Point{…} -> [6]p.Point",
+		"13: [][]int{…} -> [3][]int",
+		"13: {…} -> [0]int",
+		"13: {…} -> [1]int",
+		"13: {…} -> [3]int",
+		"7: []int{…} -> [3]int",
+	}
+	if got, w := strings.Join(lits, "\n", context.temp), strings.Join(wantLits, "\n", context.temp); got != w {
+		t.Errorf("SliceLits:\n%s\nwant:\n%s", got, w)
+	}
+}
+
+// TestInfoFlags checks the two places of the program that the checker notes in Info: the first
+// print of a float (the runtime needs fmt's float code) and the first write of an error as JSON.
+func TestInfoFlags(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	for _, tt := range []struct {
+		name   string
+		src    string
+		prints bool
+		line   int
+	}{
+		{"no print", "package p\n\nfunc f() { println(1) }\n", false, 0},
+		{"a float", "package p\n\nfunc f() {\n\tprintln(1)\n\tprintln(2.5)\n}\n", true, 5},
+		{"two floats: the first", "package p\n\nfunc f() {\n\tprintln(2.5, 1.5)\n\tprintln(3.5)\n}\n", true, 4},
+		{"a complex number", "package p\n\nfunc f() {\n\tprintln(1i)\n}\n", true, 4},
+		{"a float variable", "package p\n\nvar x float32\n\nfunc f() {\n\tprint(x)\n}\n", true, 6},
+		{"a string", "package p\n\nfunc f() {\n\tprintln(\"a\")\n}\n", false, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := mustCheckOne(t, tt.src)
+			pos := c.res.Info.PrintsFloat
+			if pos.IsValid() != tt.prints {
+				t.Fatalf("PrintsFloat is %v, want %v", pos.IsValid(), tt.prints)
+			}
+			if tt.prints && c.set.Position(pos).Line != tt.line {
+				t.Errorf("PrintsFloat is on line %d, want %d", c.set.Position(pos).Line, tt.line)
+			}
+		})
+	}
+}

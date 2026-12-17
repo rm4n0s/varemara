@@ -11,6 +11,583 @@ pp	variable pp	*p.Point
 pt	variable pt	p.Point
 s	variable s	string
 recorded: 93 defs, 146 uses, 320 types, 3 scopes, 66 initializers
+types
+00006:0012	struct{X, Y int}	type	struct{X int; Y int}
+00006:0025	int	type	int
+00008:0012	struct{Point; Name string; inner *Point}	type	struct{p.Point; Name string; inner *p.Point}
+00009:0002	Point	type	p.Point
+00010:0008	string	type	string
+00011:0008	*Point	type	*p.Point
+00011:0009	Point	type	p.Point
+00014:0011	struct{From, To Point; Tags []string; Attrs map[string]int}	type	struct{From p.Point; To p.Point; Tags []string; Attrs map[string]int}
+00015:0011	Point	type	p.Point
+00016:0011	[]string	type	[]string
+00016:0013	string	type	string
+00017:0011	map[string]int	type	map[string]int
+00017:0015	string	type	string
+00017:0022	int	type	int
+00020:0014	struct{*Point; Count int}	type	struct{*p.Point; Count int}
+00021:0002	*Point	type	*p.Point
+00021:0003	Point	type	p.Point
+00022:0008	int	type	int
+00025:0014	Point	type	p.Point
+00027:0013	int	type	int
+00030:0007	int	type	int
+00031:0007	string	type	string
+00032:0007	Point	type	p.Point
+00033:0007	*Point	type	*p.Point
+00033:0008	Point	type	p.Point
+00034:0007	[]Point	type	[]p.Point
+00034:0009	Point	type	p.Point
+00038:0006	Point	type	p.Point
+00038:0006	Point{…}	value	p.Point
+00039:0006	Point	type	p.Point
+00039:0006	Point{…}	value	p.Point
+00039:0012	1	const 1	int
+00039:0015	2	const 2	int
+00040:0006	Point	type	p.Point
+00040:0006	Point{…}	value	p.Point
+00040:0015	1	const 1	int
+00041:0006	Point	type	p.Point
+00041:0006	Point{…}	value	p.Point
+00041:0015	2	const 2	int
+00041:0021	1	const 1	int
+00042:0006	Point	type	p.Point
+00042:0006	Point{…}	value	p.Point
+00042:0012	1	const 1	int
+00043:0006	Point	type	p.Point
+00043:0006	Point{…}	value	p.Point
+00043:0012	1	const 1	int
+00043:0015	2	const 2	int
+00043:0018	3	const 3	untyped int
+00044:0006	Point	type	p.Point
+00044:0006	Point{…}	value	p.Point
+00044:0015	1	const 1	int
+00044:0018	2	const 2	untyped int
+00045:0006	Point	type	p.Point
+00045:0006	Point{…}	value	p.Point
+00045:0012	1	const 1	int
+00045:0018	2	const 2	untyped int
+00046:0006	Point	type	p.Point
+00046:0006	Point{…}	value	p.Point
+00046:0015	1	const 1	int
+00046:0021	2	const 2	int
+00047:0006	Point	type	p.Point
+00047:0006	Point{…}	value	p.Point
+00047:0015	1	const 1	untyped int
+00048:0006	Point	type	p.Point
+00048:0006	Point{…}	value	p.Point
+00048:0015	"a"	const "a"	untyped string
+00049:0006	Point	type	p.Point
+00049:0006	Point{…}	value	p.Point
+00049:0012	"a"	const "a"	untyped string
+00049:0017	2	const 2	int
+00050:0006	Point	type	p.Point
+00050:0006	Point{…}	value	p.Point
+00050:0015	s	var	string
+00051:0006	Point	type	p.Point
+00051:0006	Point{…}	value	p.Point
+00051:0012	s	var	string
+00051:0015	i	var	int
+00052:0006	Point	type	p.Point
+00052:0006	Point{…}	value	p.Point
+00052:0012	i	var	int
+00052:0015	i	var	int
+00053:0006	Point	type	p.Point
+00053:0006	Point{…}	value	p.Point
+00053:0015	nil	nil	untyped nil
+00054:0006	Point	type	p.Point
+00054:0006	Point{…}	value	p.Point
+00054:0012	pt	var	p.Point
+00054:0016	1	const 1	int
+00055:0006	Point	type	p.Point
+00055:0006	Point{…}	value	p.Point
+00055:0015	1.5	const 1.5	untyped float
+00056:0006	Point	type	p.Point
+00056:0006	Point{…}	value	p.Point
+00056:0015	1	const 1	untyped int
+00056:0015	1 << 70	const 1180591620717411303424	untyped int
+00056:0020	70	const 70	untyped int
+00057:0006	Point	type	p.Point
+00057:0006	Point{…}	value	p.Point
+00058:0006	Point	type	p.Point
+00058:0006	Point{…}	value	p.Point
+00058:0023	1	const 1	untyped int
+00059:0006	Point	type	p.Point
+00059:0006	Point{…}	value	p.Point
+00059:0017	1	const 1	untyped int
+00060:0006	Point	type	p.Point
+00060:0006	Point{…}	value	p.Point
+00060:0015	1	const 1	untyped int
+00061:0006	Alias	type	p.Point
+00061:0006	Alias{…}	value	p.Point
+00061:0012	1	const 1	int
+00061:0015	2	const 2	int
+00062:0006	Alias	type	p.Point
+00062:0006	Alias{…}	value	p.Point
+00062:0015	3	const 3	int
+00063:0006	&Point{…}	value	*p.Point
+00063:0007	Point	type	p.Point
+00063:0007	Point{…}	value	p.Point
+00063:0013	1	const 1	int
+00063:0016	2	const 2	int
+00064:0006	[]*Point	type	[]*p.Point
+00064:0006	[]*Point{…}	value	[]*p.Point
+00064:0008	*Point	type	*p.Point
+00064:0009	Point	type	p.Point
+00064:0015	{…}	value	*p.Point
+00064:0016	1	const 1	int
+00064:0019	2	const 2	int
+00064:0023	{…}	value	*p.Point
+00064:0027	3	const 3	int
+00065:0006	map[string]Point	type	map[string]p.Point
+00065:0006	map[string]Point{…}	value	map[string]p.Point
+00065:0010	string	type	string
+00065:0017	Point	type	p.Point
+00065:0023	"a"	const "a"	string
+00065:0028	{…}	value	p.Point
+00065:0029	1	const 1	int
+00065:0032	2	const 2	int
+00065:0036	"b"	const "b"	string
+00065:0041	{…}	value	p.Point
+00065:0045	3	const 3	int
+00066:0006	map[Point]string	type	map[p.Point]string
+00066:0006	map[Point]string{…}	value	map[p.Point]string
+00066:0010	Point	type	p.Point
+00066:0016	string	type	string
+00066:0023	{…}	value	p.Point
+00066:0024	1	const 1	int
+00066:0027	2	const 2	int
+00066:0031	"a"	const "a"	string
+00067:0006	[2]Point	type	[2]p.Point
+00067:0006	[2]Point{…}	value	[2]p.Point
+00067:0007	2	const 2	untyped int
+00067:0009	Point	type	p.Point
+00067:0015	{…}	value	p.Point
+00067:0016	1	const 1	int
+00067:0019	2	const 2	int
+00067:0023	{…}	value	p.Point
+00067:0024	3	const 3	int
+00067:0027	4	const 4	int
+00068:0006	[2][]Point	type	[2][]p.Point
+00068:0006	[2][]Point{…}	value	[2][]p.Point
+00068:0007	2	const 2	untyped int
+00068:0009	[]Point	type	[]p.Point
+00068:0011	Point	type	p.Point
+00068:0017	{…}	value	[]p.Point
+00068:0018	{…}	value	p.Point
+00068:0019	1	const 1	int
+00068:0022	2	const 2	int
+00068:0027	{…}	value	[]p.Point
+00069:0006	Named	type	p.Named
+00069:0006	Named{…}	value	p.Named
+00069:0018	"a"	const "a"	string
+00070:0006	Named	type	p.Named
+00070:0006	Named{…}	value	p.Named
+00070:0012	Point	type	p.Point
+00070:0012	Point{…}	value	p.Point
+00070:0018	1	const 1	int
+00070:0021	2	const 2	int
+00070:0025	"a"	const "a"	string
+00070:0030	nil	nil	untyped nil
+00071:0006	Named	type	p.Named
+00071:0006	Named{…}	value	p.Named
+00071:0019	Point	type	p.Point
+00071:0019	Point{…}	value	p.Point
+00071:0025	1	const 1	int
+00071:0028	2	const 2	int
+00072:0006	Named	type	p.Named
+00072:0006	Named{…}	value	p.Named
+00072:0015	1	const 1	untyped int
+00073:0006	Named	type	p.Named
+00073:0006	Named{…}	value	p.Named
+00073:0012	Point	type	p.Point
+00073:0012	Point{…}	value	p.Point
+00073:0018	1	const 1	int
+00073:0021	2	const 2	int
+00073:0025	"a"	const "a"	string
+00074:0006	Named	type	p.Named
+00074:0006	Named{…}	value	p.Named
+00074:0019	&pt	value	*p.Point
+00074:0020	pt	var	p.Point
+00075:0006	Named	type	p.Named
+00075:0006	Named{…}	value	p.Named
+00075:0019	pt	var	p.Point
+00076:0006	Named	type	p.Named
+00076:0006	Named{…}	value	p.Named
+00076:0018	1	const 1	untyped int
+00077:0006	Line	type	p.Line
+00077:0006	Line{…}	value	p.Line
+00077:0017	Point	type	p.Point
+00077:0017	Point{…}	value	p.Point
+00077:0023	1	const 1	int
+00077:0026	2	const 2	int
+00077:0036	[]string	type	[]string
+00077:0036	[]string{…}	value	[]string
+00077:0038	string	type	string
+00077:0045	"a"	const "a"	string
+00077:0058	map[string]int	type	map[string]int
+00077:0058	map[string]int{…}	value	map[string]int
+00077:0062	string	type	string
+00077:0069	int	type	int
+00077:0073	"k"	const "k"	string
+00077:0078	1	const 1	int
+00078:0006	Line	type	p.Line
+00078:0006	Line{…}	value	p.Line
+00078:0017	[]int	type	[]int
+00078:0017	[]int{…}	value	[]int
+00078:0019	int	type	int
+00078:0023	1	const 1	int
+00079:0006	Line	type	p.Line
+00079:0006	Line{…}	value	p.Line
+00079:0018	map[string]string	type	map[string]string
+00079:0018	map[string]string{…}	value	map[string]string
+00079:0022	string	type	string
+00079:0029	string	type	string
+00080:0006	Line	type	p.Line
+00080:0006	Line{…}	value	p.Line
+00080:0017	nil	nil	untyped nil
+00080:0029	nil	nil	untyped nil
+00081:0006	Line	type	p.Line
+00081:0006	Line{…}	value	p.Line
+00081:0018	1	const 1	untyped int
+00081:0021	2	const 2	untyped int
+00082:0006	Wrapper	type	p.Wrapper
+00082:0006	Wrapper{…}	value	p.Wrapper
+00082:0021	pp	var	*p.Point
+00083:0006	Wrapper	type	p.Wrapper
+00083:0006	Wrapper{…}	value	p.Wrapper
+00083:0014	pp	var	*p.Point
+00083:0018	1	const 1	int
+00084:0006	Wrapper	type	p.Wrapper
+00084:0006	Wrapper{…}	value	p.Wrapper
+00084:0021	&Point{…}	value	*p.Point
+00084:0022	Point	type	p.Point
+00084:0022	Point{…}	value	p.Point
+00084:0028	1	const 1	int
+00084:0031	2	const 2	int
+00084:0042	3	const 3	int
+00085:0006	Wrapper	type	p.Wrapper
+00085:0006	Wrapper{…}	value	p.Wrapper
+00085:0021	pt	var	p.Point
+00086:0006	Wrapper	type	p.Wrapper
+00086:0006	Wrapper{…}	value	p.Wrapper
+00086:0017	1	const 1	untyped int
+00087:0006	Number	type	p.Number
+00087:0013	1	const 1	untyped int
+00088:0006	Number	type	p.Number
+00089:0006	i	type	invalid type
+00090:0006	pp	type	invalid type
+00091:0006	undefined	type	invalid type
+00092:0006	struct{a, b int}	type	struct{a int; b int}
+00092:0006	struct{a, b int}{…}	value	struct{a int; b int}
+00092:0019	int	type	int
+00092:0025	1	const 1	int
+00092:0028	2	const 2	int
+00093:0006	struct{a, b int}	type	struct{a int; b int}
+00093:0006	struct{a, b int}{…}	value	struct{a int; b int}
+00093:0019	int	type	int
+00093:0028	1	const 1	int
+00093:0034	2	const 2	untyped int
+00094:0006	struct{}	type	struct{}
+00094:0006	struct{}{…}	value	struct{}
+00095:0006	struct{f()}	type	struct{f func()}
+00095:0006	struct{f()}{…}	value	struct{f func()}
+00095:0016	func()	type	func()
+00096:0006	struct{f()}	type	struct{f func()}
+00096:0006	struct{f()}{…}	value	struct{f func()}
+00096:0016	func()	type	func()
+00096:0028	nil	nil	untyped nil
+00097:0006	[]int	type	[]int
+00097:0006	[]int{…}	value	[]int
+00097:0008	int	type	int
+00098:0006	list	var	[]p.Point
+00098:0006	list[0]	type	invalid type
+00098:0014	1	const 1	untyped int
+00098:0017	2	const 2	untyped int
+00099:0006	Point	type	p.Point
+00099:0006	Point{…}	value	p.Point
+00099:0006	Point{…}.X	value	int
+00099:0012	1	const 1	int
+00099:0015	2	const 2	int
+00100:0006	Point	type	p.Point
+00100:0006	Point{…}	value	p.Point
+00100:0012	1	const 1	int
+00100:0015	2	const 2	int
+00101:0006	(Point{…})	value	p.Point
+00101:0006	(Point{…}).Y	value	int
+00101:0007	Point	type	p.Point
+00101:0007	Point{…}	value	p.Point
+00101:0013	1	const 1	int
+00101:0016	2	const 2	int
+00102:0006	(&Point{…})	value	*p.Point
+00102:0006	(&Point{…}).Y	var	int
+00102:0007	&Point{…}	value	*p.Point
+00102:0008	Point	type	p.Point
+00102:0008	Point{…}	value	p.Point
+00102:0014	1	const 1	int
+00102:0017	2	const 2	int
+00103:0007	Point	type	p.Point
+00103:0007	Point{…}	value	p.Point
+00103:0007	Point{…}.Y	value	int
+00103:0013	1	const 1	int
+00103:0016	2	const 2	int
+defs
+00004:0009	p	-
+00006:0006	Point	type Point	p.Point
+00006:0020	X	field X	int
+00006:0023	Y	field Y	int
+00008:0006	Named	type Named	p.Named
+00010:0002	Name	field Name	string
+00011:0002	inner	field inner	*p.Point
+00014:0006	Line	type Line	p.Line
+00015:0002	From	field From	p.Point
+00015:0008	To	field To	p.Point
+00016:0002	Tags	field Tags	[]string
+00017:0002	Attrs	field Attrs	map[string]int
+00020:0006	Wrapper	type Wrapper	p.Wrapper
+00022:0002	Count	field Count	int
+00025:0006	Alias	type Alias	p.Point
+00027:0006	Number	type Number	p.Number
+00030:0002	i	variable i	int
+00031:0002	s	variable s	string
+00032:0002	pt	variable pt	p.Point
+00033:0002	pp	variable pp	*p.Point
+00034:0002	list	variable list	[]p.Point
+00038:0002	_	variable _	p.Point
+00039:0002	_	variable _	p.Point
+00040:0002	_	variable _	p.Point
+00041:0002	_	variable _	p.Point
+00042:0002	_	variable _	p.Point
+00043:0002	_	variable _	p.Point
+00044:0002	_	variable _	p.Point
+00045:0002	_	variable _	p.Point
+00046:0002	_	variable _	p.Point
+00047:0002	_	variable _	p.Point
+00048:0002	_	variable _	p.Point
+00049:0002	_	variable _	p.Point
+00050:0002	_	variable _	p.Point
+00051:0002	_	variable _	p.Point
+00052:0002	_	variable _	p.Point
+00053:0002	_	variable _	p.Point
+00054:0002	_	variable _	p.Point
+00055:0002	_	variable _	p.Point
+00056:0002	_	variable _	p.Point
+00057:0002	_	variable _	p.Point
+00058:0002	_	variable _	p.Point
+00059:0002	_	variable _	p.Point
+00060:0002	_	variable _	p.Point
+00061:0002	_	variable _	p.Point
+00062:0002	_	variable _	p.Point
+00063:0002	_	variable _	*p.Point
+00064:0002	_	variable _	[]*p.Point
+00065:0002	_	variable _	map[string]p.Point
+00066:0002	_	variable _	map[p.Point]string
+00067:0002	_	variable _	[2]p.Point
+00068:0002	_	variable _	[2][]p.Point
+00069:0002	_	variable _	p.Named
+00070:0002	_	variable _	p.Named
+00071:0002	_	variable _	p.Named
+00072:0002	_	variable _	p.Named
+00073:0002	_	variable _	p.Named
+00074:0002	_	variable _	p.Named
+00075:0002	_	variable _	p.Named
+00076:0002	_	variable _	p.Named
+00077:0002	_	variable _	p.Line
+00078:0002	_	variable _	p.Line
+00079:0002	_	variable _	p.Line
+00080:0002	_	variable _	p.Line
+00081:0002	_	variable _	p.Line
+00082:0002	_	variable _	p.Wrapper
+00083:0002	_	variable _	p.Wrapper
+00084:0002	_	variable _	p.Wrapper
+00085:0002	_	variable _	p.Wrapper
+00086:0002	_	variable _	p.Wrapper
+00087:0002	_	variable _	invalid type
+00088:0002	_	variable _	invalid type
+00089:0002	_	variable _	invalid type
+00090:0002	_	variable _	invalid type
+00091:0002	_	variable _	invalid type
+00092:0002	_	variable _	struct{a int; b int}
+00092:0014	a	field a	int
+00092:0017	b	field b	int
+00093:0002	_	variable _	struct{a int; b int}
+00093:0014	a	field a	int
+00093:0017	b	field b	int
+00094:0002	_	variable _	struct{}
+00095:0002	_	variable _	struct{f func()}
+00095:0014	f	field f	func()
+00096:0002	_	variable _	struct{f func()}
+00096:0014	f	field f	func()
+00097:0002	_	variable _	[]int
+00098:0002	_	variable _	invalid type
+00099:0002	_	variable _	int
+00100:0002	_	variable _	invalid type
+00101:0002	_	variable _	int
+00102:0002	_	variable _	int
+00103:0002	_	variable _	invalid type
+uses
+00006:0025	int	type int	-
+00009:0002	Point	type Point	00006:0006
+00010:0008	string	type string	-
+00011:0009	Point	type Point	00006:0006
+00015:0011	Point	type Point	00006:0006
+00016:0013	string	type string	-
+00017:0015	string	type string	-
+00017:0022	int	type int	-
+00021:0003	Point	type Point	00006:0006
+00022:0008	int	type int	-
+00025:0014	Point	type Point	00006:0006
+00027:0013	int	type int	-
+00030:0007	int	type int	-
+00031:0007	string	type string	-
+00032:0007	Point	type Point	00006:0006
+00033:0008	Point	type Point	00006:0006
+00034:0009	Point	type Point	00006:0006
+00038:0006	Point	type Point	00006:0006
+00039:0006	Point	type Point	00006:0006
+00040:0006	Point	type Point	00006:0006
+00040:0012	X	field X	00006:0020
+00041:0006	Point	type Point	00006:0006
+00041:0012	Y	field Y	00006:0023
+00041:0018	X	field X	00006:0020
+00042:0006	Point	type Point	00006:0006
+00043:0006	Point	type Point	00006:0006
+00044:0006	Point	type Point	00006:0006
+00044:0012	X	field X	00006:0020
+00045:0006	Point	type Point	00006:0006
+00046:0006	Point	type Point	00006:0006
+00046:0012	X	field X	00006:0020
+00046:0018	X	field X	00006:0020
+00047:0006	Point	type Point	00006:0006
+00048:0006	Point	type Point	00006:0006
+00048:0012	X	field X	00006:0020
+00049:0006	Point	type Point	00006:0006
+00050:0006	Point	type Point	00006:0006
+00050:0012	X	field X	00006:0020
+00050:0015	s	variable s	00031:0002
+00051:0006	Point	type Point	00006:0006
+00051:0012	s	variable s	00031:0002
+00051:0015	i	variable i	00030:0002
+00052:0006	Point	type Point	00006:0006
+00052:0012	i	variable i	00030:0002
+00052:0015	i	variable i	00030:0002
+00053:0006	Point	type Point	00006:0006
+00053:0012	X	field X	00006:0020
+00053:0015	nil	nil	-
+00054:0006	Point	type Point	00006:0006
+00054:0012	pt	variable pt	00032:0002
+00055:0006	Point	type Point	00006:0006
+00055:0012	X	field X	00006:0020
+00056:0006	Point	type Point	00006:0006
+00056:0012	X	field X	00006:0020
+00057:0006	Point	type Point	00006:0006
+00057:0012	X	field X	00006:0020
+00058:0006	Point	type Point	00006:0006
+00059:0006	Point	type Point	00006:0006
+00060:0006	Point	type Point	00006:0006
+00061:0006	Alias	type Alias	00025:0006
+00062:0006	Alias	type Alias	00025:0006
+00062:0012	X	field X	00006:0020
+00063:0007	Point	type Point	00006:0006
+00064:0009	Point	type Point	00006:0006
+00064:0024	X	field X	00006:0020
+00065:0010	string	type string	-
+00065:0017	Point	type Point	00006:0006
+00065:0042	Y	field Y	00006:0023
+00066:0010	Point	type Point	00006:0006
+00066:0016	string	type string	-
+00067:0009	Point	type Point	00006:0006
+00068:0011	Point	type Point	00006:0006
+00069:0006	Named	type Named	00008:0006
+00069:0012	Name	field Name	00010:0002
+00070:0006	Named	type Named	00008:0006
+00070:0012	Point	type Point	00006:0006
+00070:0030	nil	nil	-
+00071:0006	Named	type Named	00008:0006
+00071:0012	Point	field Point	00009:0002
+00071:0019	Point	type Point	00006:0006
+00072:0006	Named	type Named	00008:0006
+00073:0006	Named	type Named	00008:0006
+00073:0012	Point	type Point	00006:0006
+00074:0006	Named	type Named	00008:0006
+00074:0012	inner	field inner	00011:0002
+00074:0020	pt	variable pt	00032:0002
+00075:0006	Named	type Named	00008:0006
+00075:0012	inner	field inner	00011:0002
+00075:0019	pt	variable pt	00032:0002
+00076:0006	Named	type Named	00008:0006
+00076:0012	Name	field Name	00010:0002
+00077:0006	Line	type Line	00014:0006
+00077:0011	From	field From	00015:0002
+00077:0017	Point	type Point	00006:0006
+00077:0030	Tags	field Tags	00016:0002
+00077:0038	string	type string	-
+00077:0051	Attrs	field Attrs	00017:0002
+00077:0062	string	type string	-
+00077:0069	int	type int	-
+00078:0006	Line	type Line	00014:0006
+00078:0011	Tags	field Tags	00016:0002
+00078:0019	int	type int	-
+00079:0006	Line	type Line	00014:0006
+00079:0011	Attrs	field Attrs	00017:0002
+00079:0022	string	type string	-
+00079:0029	string	type string	-
+00080:0006	Line	type Line	00014:0006
+00080:0011	Tags	field Tags	00016:0002
+00080:0017	nil	nil	-
+00080:0022	Attrs	field Attrs	00017:0002
+00080:0029	nil	nil	-
+00081:0006	Line	type Line	00014:0006
+00081:0011	From	field From	00015:0002
+00082:0006	Wrapper	type Wrapper	00020:0006
+00082:0014	Point	field Point	00021:0003
+00082:0021	pp	variable pp	00033:0002
+00083:0006	Wrapper	type Wrapper	00020:0006
+00083:0014	pp	variable pp	00033:0002
+00084:0006	Wrapper	type Wrapper	00020:0006
+00084:0014	Point	field Point	00021:0003
+00084:0022	Point	type Point	00006:0006
+00084:0035	Count	field Count	00022:0002
+00085:0006	Wrapper	type Wrapper	00020:0006
+00085:0014	Point	field Point	00021:0003
+00085:0021	pt	variable pt	00032:0002
+00086:0006	Wrapper	type Wrapper	00020:0006
+00087:0006	Number	type Number	00027:0006
+00088:0006	Number	type Number	00027:0006
+00089:0006	i	variable i	00030:0002
+00090:0006	pp	variable pp	00033:0002
+00092:0019	int	type int	-
+00093:0019	int	type int	-
+00093:0025	a	field a	00093:0014
+00096:0025	f	field f	00096:0014
+00096:0028	nil	nil	-
+00097:0008	int	type int	-
+00098:0006	list	variable list	00034:0002
+00099:0006	Point	type Point	00006:0006
+00099:0018	X	field X	00006:0020
+00100:0006	Point	type Point	00006:0006
+00101:0007	Point	type Point	00006:0006
+00101:0020	Y	field Y	00006:0023
+00102:0008	Point	type Point	00006:0006
+00102:0021	Y	field Y	00006:0023
+00103:0007	Point	type Point	00006:0006
+00103:0019	Y	field Y	00006:0023
+selections
+00099:0006	Point{…}.X	field	X	p.Point	0	[0]	false	-
+00101:0006	(Point{…}).Y	field	Y	p.Point	1	[1]	false	-
+00102:0006	(&Point{…}).Y	field	Y	*p.Point	1	[1]	true	-
+00103:0007	Point{…}.Y	field	Y	p.Point	1	[1]	false	-
+routes
+slicelits
+00064:0006	[]*Point{…}	[2]*p.Point
+00068:0017	{…}	[1]p.Point
+00068:0027	{…}	[0]p.Point
+00077:0036	[]string{…}	[1]string
+00078:0017	[]int{…}	[1]int
+00097:0006	[]int{…}	[0]int
+implicits
+captures
 ---
 testdata/decls/structs-literal.vare:42:13: too few values in struct literal of type Point
 testdata/decls/structs-literal.vare:43:18: too many values in struct literal of type Point

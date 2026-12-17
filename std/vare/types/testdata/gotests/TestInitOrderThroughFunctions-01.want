@@ -1,0 +1,90 @@
+package p 11 names
+a	variable a	int
+b	variable b	int
+c	variable c	int
+d	variable d	int
+e	variable e	int
+f	function f	func() int
+g	function g	func(x int) int
+h	function h	func() int
+pair	function pair	func() (int, int)
+unused	function unused	func() int
+z	variable z	int
+recorded: 13 defs, 21 uses, 33 types, 6 scopes, 5 initializers
+types
+00004:0009	f	value	func() int
+00004:0009	f()	value	int
+00004:0009	f() + 1	value	int
+00004:0015	1	const 1	int
+00005:0009	2	const 2	int
+00006:0009	g	value	func(x int) int
+00006:0009	g(b)	value	int
+00006:0011	b	var	int
+00007:0012	pair	value	func() (int, int)
+00007:0012	pair()	value	(int, int)
+00008:0009	0	const 0	int
+00010:0010	int	type	int
+00010:0033	c	var	int
+00010:0033	c * h()	value	int
+00010:0037	h	value	func() int
+00010:0037	h()	value	int
+00011:0010	int	type	int
+00011:0015	int	type	int
+00011:0033	x	var	int
+00011:0033	x + z	value	int
+00011:0037	z	var	int
+00012:0010	int	type	int
+00012:0033	z	var	int
+00013:0014	int	type	int
+00013:0019	int	type	int
+00013:0033	a	var	int
+00013:0036	b	var	int
+00014:0015	int	type	int
+00014:0033	a	var	int
+00014:0033	a + d	value	int
+00014:0033	a + d + e	value	int
+00014:0037	d	var	int
+00014:0041	e	var	int
+defs
+00002:0009	p	-
+00004:0005	a	variable a	int
+00005:0005	b	variable b	int
+00006:0005	c	variable c	int
+00007:0005	d	variable d	int
+00007:0008	e	variable e	int
+00008:0005	z	variable z	int
+00010:0006	f	function f	func() int
+00011:0006	g	function g	func(x int) int
+00011:0008	x	variable x	int
+00012:0006	h	function h	func() int
+00013:0006	pair	function pair	func() (int, int)
+00014:0006	unused	function unused	func() int
+uses
+00004:0009	f	function f	00010:0006
+00006:0009	g	function g	00011:0006
+00006:0011	b	variable b	00005:0005
+00007:0012	pair	function pair	00013:0006
+00010:0010	int	type int	-
+00010:0033	c	variable c	00006:0005
+00010:0037	h	function h	00012:0006
+00011:0010	int	type int	-
+00011:0015	int	type int	-
+00011:0033	x	variable x	00011:0008
+00011:0037	z	variable z	00008:0005
+00012:0010	int	type int	-
+00012:0033	z	variable z	00008:0005
+00013:0014	int	type int	-
+00013:0019	int	type int	-
+00013:0033	a	variable a	00004:0005
+00013:0036	b	variable b	00005:0005
+00014:0015	int	type int	-
+00014:0033	a	variable a	00004:0005
+00014:0037	d	variable d	00007:0005
+00014:0041	e	variable e	00007:0008
+selections
+routes
+slicelits
+implicits
+captures
+---
+exit 0

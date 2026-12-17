@@ -1,0 +1,424 @@
+package p 55 names
+Pair	type Pair	p.Pair = struct{a int; b int}
+any1	variable any1	any
+app	variable app	invalid type
+app2	variable app2	[]int
+arr	variable arr	[3]int
+big	variable big	int
+c1	constant c1	int
+c2	constant c2	invalid type
+c3	constant c3	invalid type
+cant1	variable cant1	invalid type
+cmp1	variable cmp1	bool
+cmp2	variable cmp2	bool
+cmp3	variable cmp3	bool
+cmp4	variable cmp4	bool
+cmp5	variable cmp5	bool
+cmp6	variable cmp6	bool
+cnt	variable cnt	uint
+conv1	variable conv1	string
+conv2	variable conv2	invalid type
+conv3	variable conv3	invalid type
+conv4	variable conv4	int8
+fa	variable fa	func() [3]int
+k1	constant k1	invalid type
+k2	constant k2	int
+k3	constant k3	int
+list	variable list	[]int
+lit1	variable lit1	invalid type
+lit2	variable lit2	[]invalid type
+lit3	variable lit3	p.Pair
+lit4	variable lit4	[8]int
+lit5	variable lit5	[2]int
+lit6	variable lit6	map[string]int
+main	function main	func()
+neg	variable neg	int
+neg2	variable neg2	invalid type
+not1	variable not1	invalid type
+not2	variable not2	bool
+ord1	variable ord1	invalid type
+ord2	variable ord2	invalid type
+ord3	variable ord3	bool
+ord4	variable ord4	bool
+ord5	variable ord5	bool
+print1	variable print1	invalid type
+ptr1	variable ptr1	*p.Pair
+ptr2	variable ptr2	p.Pair
+ptr3	variable ptr3	invalid type
+s1	variable s1	string
+s2	variable s2	string
+s3	variable s3	string
+sh1	variable sh1	invalid type
+sh2	variable sh2	invalid type
+sh3	variable sh3	invalid type
+sh4	variable sh4	invalid type
+twoD	variable twoD	[2][3]int
+x	variable x	float64
+recorded: 58 defs, 78 uses, 189 types, 3 scopes, 40 initializers
+types
+00005:0011	struct{a, b int}	type	struct{a int; b int}
+00005:0024	int	type	int
+00007:0009	[3]int	type	[3]int
+00007:0010	3	const 3	untyped int
+00007:0012	int	type	int
+00008:0010	[2][3]int	type	[2][3]int
+00008:0011	2	const 2	untyped int
+00008:0013	[3]int	type	[3]int
+00008:0014	3	const 3	untyped int
+00008:0016	int	type	int
+00009:0009	uint	type	uint
+00010:0008	func() [3]int	type	func() [3]int
+00010:0015	[3]int	type	[3]int
+00010:0016	3	const 3	untyped int
+00010:0018	int	type	int
+00011:0010	[]int	type	[]int
+00011:0012	int	type	int
+00012:0007	float64	type	float64
+00013:0010	any	type	any
+00015:0012	len	builtin	invalid type
+00015:0012	len(arr)	const 3	int
+00015:0016	arr	var	[3]int
+00016:0012	len	builtin	invalid type
+00016:0012	len(fa())	value	int
+00016:0016	fa	var	func() [3]int
+00016:0016	fa()	value	[3]int
+00017:0012	len	builtin	invalid type
+00017:0016	arr	var	[3]int
+00017:0016	arr[len(list)]	var	int
+00017:0020	len	builtin	invalid type
+00017:0020	len(list)	value	int
+00017:0024	list	var	[]int
+00018:0012	len	builtin	invalid type
+00018:0012	len(twoD[len(make([]int, 1))])	value	int
+00018:0016	twoD	var	[2][3]int
+00018:0016	twoD[len(make([]int, 1))]	var	[3]int
+00018:0021	len	builtin	invalid type
+00018:0021	len(make([]int, 1))	value	int
+00018:0025	make	builtin	invalid type
+00018:0025	make([]int, 1)	value	[]int
+00018:0030	[]int	type	[]int
+00018:0032	int	type	int
+00018:0037	1	const 1	int
+00019:0012	len	builtin	invalid type
+00019:0012	len(twoD[len(list)])	const 3	int
+00019:0016	twoD	var	[2][3]int
+00019:0016	twoD[len(list)]	var	[3]int
+00019:0021	len	builtin	invalid type
+00019:0021	len(list)	value	int
+00019:0025	list	var	[]int
+00020:0012	len	builtin	invalid type
+00020:0012	len(twoD[len(arr)])	const 3	int
+00020:0016	twoD	var	[2][3]int
+00020:0016	twoD[len(arr)]	var	[3]int
+00020:0021	len	builtin	invalid type
+00020:0021	len(arr)	const 3	int
+00020:0025	arr	var	[3]int
+00022:0008	string	type	string
+00022:0017	len	builtin	invalid type
+00022:0017	len(arr)	const 3	int
+00022:0021	arr	var	[3]int
+00023:0008	string	type	string
+00023:0017	cap	builtin	invalid type
+00023:0017	cap(list)	value	int
+00023:0021	list	var	[]int
+00024:0008	string	type	string
+00024:0017	new	builtin	invalid type
+00024:0017	new(int)	value	*int
+00024:0021	int	type	int
+00025:0011	1.5	const 1.5	untyped float
+00025:0018	2	const 2	untyped int
+00026:0011	x	var	float64
+00026:0016	2	const 2	untyped int
+00027:0011	x	var	float64
+00027:0016	cnt	var	uint
+00028:0011	1.5	const 1.5	untyped float
+00028:0018	cnt	var	uint
+00029:0011	arr	var	[3]int
+00029:0011	arr[1 << 70]	var	int
+00029:0015	1	const 1	untyped int
+00029:0015	1 << 70	const 1180591620717411303424	untyped int
+00029:0018	70	const 70	untyped int
+00030:0011	arr	var	[3]int
+00030:0011	arr[-1]	var	int
+00030:0015	-1	const -1	int
+00030:0016	1	const 1	untyped int
+00031:0011	append	builtin	invalid type
+00031:0018	append	builtin	invalid type
+00031:0025	list	var	[]int
+00031:0031	1	const 1	untyped int
+00031:0035	2	const 2	untyped int
+00032:0010	[]int	type	[]int
+00032:0012	int	type	int
+00032:0018	append	builtin	invalid type
+00032:0025	list	var	[]int
+00032:0031	"s"	const "s"	untyped string
+00033:0012	any1	var	any
+00033:0012	any1 == 1	value	bool
+00033:0020	1	const 1	int
+00034:0012	any1	var	any
+00034:0012	any1 == nil	value	bool
+00034:0020	nil	nil	untyped nil
+00035:0012	any1	var	any
+00035:0012	any1 == "s"	value	bool
+00035:0020	"s"	const "s"	string
+00036:0012	1	const 1	int
+00036:0012	1 == any1	value	bool
+00036:0017	any1	var	any
+00037:0012	'a'	const 97	rune
+00037:0012	'a' == any1	value	bool
+00037:0019	any1	var	any
+00038:0012	1.5	const 1.5	float64
+00038:0012	1.5 == any1	value	bool
+00038:0019	any1	var	any
+00039:0012	undefinedT	type	invalid type
+00039:0024	1	const 1	untyped int
+00039:0027	2	const 2	untyped int
+00039:0031	3	const 3	untyped int
+00040:0012	[]undefinedT	type	[]invalid type
+00040:0012	[]undefinedT{…}	value	[]invalid type
+00040:0014	undefinedT	type	invalid type
+00040:0026	1	const 1	untyped int
+00040:0029	2	const 2	untyped int
+00040:0034	3	const 3	untyped int
+00040:0037	4	const 4	untyped int
+00041:0012	Pair	type	p.Pair
+00041:0012	Pair{…}	value	p.Pair
+00041:0030	1	const 1	untyped int
+00042:0012	[...]int	type	[8]int
+00042:0012	[...]int{…}	value	[8]int
+00042:0017	int	type	int
+00042:0021	5	const 5	int
+00042:0024	1	const 1	int
+00042:0027	2	const 2	int
+00042:0030	7	const 7	int
+00042:0033	3	const 3	int
+00043:0012	[2]int	type	[2]int
+00043:0012	[2]int{…}	value	[2]int
+00043:0013	2	const 2	untyped int
+00043:0015	int	type	int
+00043:0019	1	const 1	int
+00043:0022	2	const 2	int
+00043:0025	3	const 3	int
+00044:0012	map[string]int	type	map[string]int
+00044:0012	map[string]int{…}	value	map[string]int
+00044:0016	string	type	string
+00044:0023	int	type	int
+00044:0027	"a"	const "a"	string
+00044:0032	1	const 1	int
+00044:0035	"a"	const "a"	string
+00044:0040	2	const 2	int
+00045:0012	&Pair{…}	value	*p.Pair
+00045:0013	Pair	type	p.Pair
+00045:0013	Pair{…}	value	p.Pair
+00045:0018	1	const 1	int
+00045:0021	2	const 2	int
+00046:0012	*ptr1	var	p.Pair
+00046:0013	ptr1	var	*p.Pair
+00047:0013	x	var	float64
+00048:0013	string	type	string
+00048:0013	string(65)	const "A"	string
+00048:0020	65	const 65	untyped int
+00049:0013	float64	type	float64
+00049:0021	"s"	const "s"	untyped string
+00050:0013	int	type	int
+00050:0017	1.5	const 1.5	untyped float
+00051:0011	int8	type	int8
+00051:0018	200	const 200	untyped int
+00052:0014	print	builtin	invalid type
+00053:0013	cap	builtin	invalid type
+00054:0013	"s"	const "s"	untyped string
+00055:0013	1	const 1	untyped int
+00056:0012	!true	const false	bool
+00056:0013	true	const true	untyped bool
+00057:0012	list	var	[]int
+00057:0019	list	var	[]int
+00058:0012	"a"	const "a"	untyped string
+00058:0018	1	const 1	untyped int
+00059:0012	1	const 1	untyped float
+00059:0012	1 < 2.5	const true	bool
+00059:0016	2.5	const 2.5	untyped float
+00060:0012	arr	var	[3]int
+00060:0012	arr == arr	value	bool
+00060:0019	arr	var	[3]int
+00061:0012	&arr	value	*[3]int
+00061:0012	&arr == &arr	value	bool
+00061:0013	arr	var	[3]int
+00061:0020	&arr	value	*[3]int
+00061:0021	arr	var	[3]int
+defs
+00003:0009	p	-
+00005:0006	Pair	type Pair	p.Pair
+00005:0019	a	field a	int
+00005:0022	b	field b	int
+00007:0005	arr	variable arr	[3]int
+00008:0005	twoD	variable twoD	[2][3]int
+00009:0005	cnt	variable cnt	uint
+00010:0005	fa	variable fa	func() [3]int
+00011:0005	list	variable list	[]int
+00012:0005	x	variable x	float64
+00013:0005	any1	variable any1	any
+00015:0007	c1	constant c1	int
+00016:0007	c2	constant c2	invalid type
+00017:0007	c3	constant c3	invalid type
+00018:0007	k1	constant k1	invalid type
+00019:0007	k2	constant k2	int
+00020:0007	k3	constant k3	int
+00022:0005	s1	variable s1	string
+00023:0005	s2	variable s2	string
+00024:0005	s3	variable s3	string
+00025:0005	sh1	variable sh1	invalid type
+00026:0005	sh2	variable sh2	invalid type
+00027:0005	sh3	variable sh3	invalid type
+00028:0005	sh4	variable sh4	invalid type
+00029:0005	big	variable big	int
+00030:0005	neg	variable neg	int
+00031:0005	app	variable app	invalid type
+00032:0005	app2	variable app2	[]int
+00033:0005	cmp1	variable cmp1	bool
+00034:0005	cmp2	variable cmp2	bool
+00035:0005	cmp3	variable cmp3	bool
+00036:0005	cmp4	variable cmp4	bool
+00037:0005	cmp5	variable cmp5	bool
+00038:0005	cmp6	variable cmp6	bool
+00039:0005	lit1	variable lit1	invalid type
+00040:0005	lit2	variable lit2	[]invalid type
+00041:0005	lit3	variable lit3	p.Pair
+00042:0005	lit4	variable lit4	[8]int
+00043:0005	lit5	variable lit5	[2]int
+00044:0005	lit6	variable lit6	map[string]int
+00045:0005	ptr1	variable ptr1	*p.Pair
+00046:0005	ptr2	variable ptr2	p.Pair
+00047:0005	ptr3	variable ptr3	invalid type
+00048:0005	conv1	variable conv1	string
+00049:0005	conv2	variable conv2	invalid type
+00050:0005	conv3	variable conv3	invalid type
+00051:0005	conv4	variable conv4	int8
+00052:0005	print1	variable print1	invalid type
+00053:0005	cant1	variable cant1	invalid type
+00054:0005	neg2	variable neg2	invalid type
+00055:0005	not1	variable not1	invalid type
+00056:0005	not2	variable not2	bool
+00057:0005	ord1	variable ord1	invalid type
+00058:0005	ord2	variable ord2	invalid type
+00059:0005	ord3	variable ord3	bool
+00060:0005	ord4	variable ord4	bool
+00061:0005	ord5	variable ord5	bool
+00063:0006	main	function main	func()
+uses
+00005:0024	int	type int	-
+00007:0012	int	type int	-
+00008:0016	int	type int	-
+00009:0009	uint	type uint	-
+00010:0018	int	type int	-
+00011:0012	int	type int	-
+00012:0007	float64	type float64	-
+00013:0010	any	type any	-
+00015:0012	len	builtin len	-
+00015:0016	arr	variable arr	00007:0005
+00016:0012	len	builtin len	-
+00016:0016	fa	variable fa	00010:0005
+00017:0012	len	builtin len	-
+00017:0016	arr	variable arr	00007:0005
+00017:0020	len	builtin len	-
+00017:0024	list	variable list	00011:0005
+00018:0012	len	builtin len	-
+00018:0016	twoD	variable twoD	00008:0005
+00018:0021	len	builtin len	-
+00018:0025	make	builtin make	-
+00018:0032	int	type int	-
+00019:0012	len	builtin len	-
+00019:0016	twoD	variable twoD	00008:0005
+00019:0021	len	builtin len	-
+00019:0025	list	variable list	00011:0005
+00020:0012	len	builtin len	-
+00020:0016	twoD	variable twoD	00008:0005
+00020:0021	len	builtin len	-
+00020:0025	arr	variable arr	00007:0005
+00022:0008	string	type string	-
+00022:0017	len	builtin len	-
+00022:0021	arr	variable arr	00007:0005
+00023:0008	string	type string	-
+00023:0017	cap	builtin cap	-
+00023:0021	list	variable list	00011:0005
+00024:0008	string	type string	-
+00024:0017	new	builtin new	-
+00024:0021	int	type int	-
+00026:0011	x	variable x	00012:0005
+00027:0011	x	variable x	00012:0005
+00027:0016	cnt	variable cnt	00009:0005
+00028:0018	cnt	variable cnt	00009:0005
+00029:0011	arr	variable arr	00007:0005
+00030:0011	arr	variable arr	00007:0005
+00031:0011	append	builtin append	-
+00031:0018	append	builtin append	-
+00031:0025	list	variable list	00011:0005
+00032:0012	int	type int	-
+00032:0018	append	builtin append	-
+00032:0025	list	variable list	00011:0005
+00033:0012	any1	variable any1	00013:0005
+00034:0012	any1	variable any1	00013:0005
+00034:0020	nil	nil	-
+00035:0012	any1	variable any1	00013:0005
+00036:0017	any1	variable any1	00013:0005
+00037:0019	any1	variable any1	00013:0005
+00038:0019	any1	variable any1	00013:0005
+00041:0012	Pair	type Pair	00005:0006
+00042:0017	int	type int	-
+00043:0015	int	type int	-
+00044:0016	string	type string	-
+00044:0023	int	type int	-
+00045:0013	Pair	type Pair	00005:0006
+00046:0013	ptr1	variable ptr1	00045:0005
+00047:0013	x	variable x	00012:0005
+00048:0013	string	type string	-
+00049:0013	float64	type float64	-
+00050:0013	int	type int	-
+00051:0011	int8	type int8	-
+00052:0014	print	builtin print	-
+00053:0013	cap	builtin cap	-
+00056:0013	true	constant true	-
+00057:0012	list	variable list	00011:0005
+00057:0019	list	variable list	00011:0005
+00060:0012	arr	variable arr	00007:0005
+00060:0019	arr	variable arr	00007:0005
+00061:0013	arr	variable arr	00007:0005
+00061:0021	arr	variable arr	00007:0005
+selections
+routes
+slicelits
+00040:0012	[]undefinedT{…}	[2]invalid type
+implicits
+captures
+---
+testdata/decls/exprs-misc.vare:16:12: len(fa()) (value of type int) is not constant
+testdata/decls/exprs-misc.vare:17:16: invalid argument: arr[len(list)] (variable of type int) for built-in len
+testdata/decls/exprs-misc.vare:18:12: len(twoD[len(make([]int, 1))]) (value of type int) is not constant
+testdata/decls/exprs-misc.vare:20:21: invalid argument: index 3 out of bounds [0:2]
+testdata/decls/exprs-misc.vare:22:17: cannot use len(arr) (constant 3 of type int) as string value in variable declaration
+testdata/decls/exprs-misc.vare:23:17: cannot use cap(list) (value of type int) as string value in variable declaration
+testdata/decls/exprs-misc.vare:24:17: cannot use new(int) (value of type *int) as string value in variable declaration
+testdata/decls/exprs-misc.vare:25:11: invalid operation: shifted operand 1.5 (untyped float constant) must be integer
+testdata/decls/exprs-misc.vare:26:11: invalid operation: shifted operand x (variable of type float64) must be integer
+testdata/decls/exprs-misc.vare:27:11: invalid operation: shifted operand x (variable of type float64) must be integer
+testdata/decls/exprs-misc.vare:28:11: invalid operation: shifted operand 1.5 (untyped float constant) must be integer
+testdata/decls/exprs-misc.vare:29:15: 1 << 70 (untyped int constant 1180591620717411303424) overflows int
+testdata/decls/exprs-misc.vare:30:15: invalid argument: index -1 (constant of type int) must not be negative
+testdata/decls/exprs-misc.vare:31:25: invalid argument: list (variable of type []int) for built-in append: a slice is a view and does not grow; append grows a dynamic array, a [dynamic]T (SPEC §5)
+testdata/decls/exprs-misc.vare:32:25: invalid argument: list (variable of type []int) for built-in append: a slice is a view and does not grow; append grows a dynamic array, a [dynamic]T (SPEC §5)
+testdata/decls/exprs-misc.vare:39:12: undefined: undefinedT
+testdata/decls/exprs-misc.vare:40:14: undefined: undefinedT
+testdata/decls/exprs-misc.vare:41:17: undefined: undefinedV
+testdata/decls/exprs-misc.vare:41:29: missing type in composite literal
+testdata/decls/exprs-misc.vare:43:25: index 2 is out of bounds (>= 2)
+testdata/decls/exprs-misc.vare:44:35: duplicate key "a" in map literal
+testdata/decls/exprs-misc.vare:47:13: invalid operation: cannot indirect x (variable of type float64)
+testdata/decls/exprs-misc.vare:49:21: cannot convert "s" (untyped string constant) to type float64
+testdata/decls/exprs-misc.vare:50:17: cannot convert 1.5 (untyped float constant) to type int
+testdata/decls/exprs-misc.vare:51:18: cannot use 200 (untyped int constant) as int8 value in variable declaration (overflows)
+testdata/decls/exprs-misc.vare:52:14: print (built-in) must be called
+testdata/decls/exprs-misc.vare:53:13: cap (built-in) must be called
+testdata/decls/exprs-misc.vare:54:13: invalid operation: operator - not defined on "s" (untyped string constant)
+testdata/decls/exprs-misc.vare:55:13: invalid operation: operator ! not defined on 1 (untyped int constant)
+testdata/decls/exprs-misc.vare:57:12: invalid operation: list < list (operator < not defined on slice)
+testdata/decls/exprs-misc.vare:58:18: invalid operation: "a" < 1 (mismatched types untyped string and untyped int)
+exit 1
