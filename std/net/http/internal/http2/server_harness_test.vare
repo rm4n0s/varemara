@@ -126,6 +126,15 @@ type asyncWriter struct {
 	closed bool
 	conn   net.Conn
 	th     *thread.Thread
+	late   time.Duration // every write waits this long first: a client that the machine runs late
+}
+
+// delay makes every later write of the client late by d, as a loaded machine does:
+// a test whose order depends on how fast the client's bytes arrive shows it.
+func (w *asyncWriter) delay(d time.Duration) {
+	w.mu.Lock()
+	w.late = d
+	w.mu.Unlock()
 }
 
 func (w *asyncWriter) Write(p []byte) int {
@@ -151,7 +160,11 @@ func (w *asyncWriter) run() {
 		chunk = chunk[:0]
 		chunk = append(chunk, w.buf[:]...)
 		w.buf = w.buf[:0]
+		late := w.late
 		w.mu.Unlock()
+		if late > 0 {
+			time.Sleep(late)
+		}
 		if _, err := w.conn.Write(chunk[:]); err != nil {
 			return
 		}
@@ -726,6 +739,22 @@ func (st *serverTester) bodylessReq1(headers ...string) {
 }
 
 // --- the client side of the connection (Go's connframes_test.go) ---
+
+// recvWithin receives from c, and fails the test when nothing comes within readTimeout:
+// a message that does not come is a failure of the test that names what it waited for,
+// never a program that waits for ever (the hang of TestOwnBodyReadClientDisconnected
+// in the full run of 2026-12-17, QUESTIONS 570).
+func recvWithin[T any](t *testing.T, c *sync.Chan[T], what string) T {
+	var v T
+	end := time.Now().Add(readTimeout)
+	for sync.TrySelect(c.RecvCase(&v)) != 0 {
+		if time.Now().After(end) {
+			t.Fatalf("nothing came within %v: %s", readTimeout, what)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return v
+}
 
 // readFrame reads the next frame. It returns nil if the conn is closed, and fails
 // the test when no frame comes. The frame is good until the next call.

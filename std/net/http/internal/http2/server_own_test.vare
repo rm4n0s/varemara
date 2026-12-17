@@ -503,10 +503,27 @@ func TestOwnBodyReadRoutes(t *testing.T) {
 
 // The client goes away while the handler waits for the body: ClientDisconnected.
 func TestOwnBodyReadClientDisconnected(t *testing.T) {
+	ownBodyReadClientDisconnected(t, 0)
+}
+
+// The same with the bytes of the client late by 100 ms, as the machine makes them
+// when it runs the threads of the server late. The test used to close the connection
+// 20 ms after it wrote the HEADERS frame, which the server had not read by then: no
+// handler ever ran, and the test waited for the handler for ever (the full run of
+// 2026-12-17, QUESTIONS 570). It now closes the connection after the handler is in
+// its Read, which is what the test is about.
+func TestOwnBodyReadClientDisconnectedLate(t *testing.T) {
+	ownBodyReadClientDisconnected(t, 100*time.Millisecond)
+}
+
+func ownBodyReadClientDisconnected(t *testing.T, late time.Duration) {
+	inHandler := sync.NewChan[bool](1)
+	defer inHandler.Free()
 	done := sync.NewChan[bool](1)
 	defer done.Free()
 	var st *serverTester
 	st = newServerTester(t, func(w *responseWriter, r *ServerRequest) {
+		inHandler.Send(true)
 		var one [1]byte
 		_, err := r.Body.Read(one[:])
 		ok := err != nil && err.HasRoute(errClientDisconnected.ClientDisconnected)
@@ -517,14 +534,16 @@ func TestOwnBodyReadClientDisconnected(t *testing.T) {
 	}, nil)
 	defer st.Close()
 	st.greet()
+	st.cw.delay(late)
 	st.writeHeaders(HeadersFrameParam{
 		StreamID:      1,
 		BlockFragment: st.encodeHeader(":method", "POST"),
 		EndHeaders:    true,
 	})
-	time.Sleep(20 * time.Millisecond)
+	recvWithin(t, inHandler, "the handler to start")
+	// Whether the Read has begun or not, it ends with ClientDisconnected.
 	_ = st.cc.Close()
-	done.Recv()
+	recvWithin(t, done, "the Read of the handler to end")
 }
 
 func TestOwnWriteRoutes(t *testing.T) {
