@@ -79,11 +79,14 @@ func LocalCache(path string) (string, error) {
 	return filepath.Join(mod.Dir, LocalCacheDir), nil
 }
 
-// CleanCache removes every entry of the cache in dir. It fails with the tag
-// CacheCleanFailed.
+// CleanCache removes every entry of the cache in dir: the programs, and what
+// the tools keep there (their files, the library and their programs, ToolHost).
+// It fails with the tag CacheCleanFailed.
 func CleanCache(dir string) error {
-	if err := os.RemoveAll(filepath.Join(dir, programsDir)); err != nil {
-		return errors.NewErr(TagCacheCleanFailed, err).SetMetadata("dir", dir)
+	for _, name := range []string{programsDir, toolsDir} {
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			return errors.NewErr(TagCacheCleanFailed, err).SetMetadata("dir", dir)
+		}
 	}
 	return nil
 }

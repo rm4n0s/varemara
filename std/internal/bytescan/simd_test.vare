@@ -44,6 +44,14 @@ var finders = [...]struct {
 	{"TemplateJSRun", TemplateJSRun, TemplateJSRunGeneric, 'a'},
 	{"HTMLNonSpaceRun", HTMLNonSpaceRun, HTMLNonSpaceRunGeneric, 'a'},
 	{"HTMLSpaceAlnumRun", HTMLSpaceAlnumRun, HTMLSpaceAlnumRunGeneric, 'a'},
+	{"IdentRun", IdentRun, IdentRunGeneric, 'a'},
+	{"LineCommentRun", LineCommentRun, LineCommentRunGeneric, 'a'},
+	{"BlockCommentRun", BlockCommentRun, BlockCommentRunGeneric, 'a'},
+	{"RawStringRun", RawStringRun, RawStringRunGeneric, 'a'},
+	{"StringRun", func(s []byte) int { return StringRun(s, '"') }, func(s []byte) int { return StringRunGeneric(s, '"') }, 'a'},
+	{"DigitRun", DigitRun, DigitRunGeneric, '0'},
+	{"HexDigitRun", HexDigitRun, HexDigitRunGeneric, '0'},
+	{"BlankRun", BlankRun, BlankRunGeneric, ' '},
 }
 
 func TestQuotedRun(t *testing.T) {
@@ -256,6 +264,63 @@ func TestHTMLSpaceAlnumRun(t *testing.T) {
 	slow := func(s []byte) uint64 { return uint64(HTMLSpaceAlnumRunGeneric(s)) }
 	simdtest.Pair(t, fast, slow)
 	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "azAZ09\t\n\f\r @[`{/:\v\x00\x7f\xc3"); return fast(s) }, func(s []byte) uint64 { mix(s, "azAZ09\t\n\f\r @[`{/:\v\x00\x7f\xc3"); return slow(s) })
+}
+
+func TestIdentRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(IdentRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(IdentRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "azAZ09_mQ5"); return fast(s) }, func(s []byte) uint64 { mix(s, "azAZ09_mQ5"); return slow(s) })
+}
+
+func TestLineCommentRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(LineCommentRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(LineCommentRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab \t/*\r~\x7f"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab \t/*\r~\x7f"); return slow(s) })
+}
+
+func TestBlockCommentRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(BlockCommentRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(BlockCommentRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab \t/\n\r~\x7f"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab \t/\n\r~\x7f"); return slow(s) })
+}
+
+func TestRawStringRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(RawStringRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(RawStringRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab \t/\n\"\\~\x7f"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab \t/\n\"\\~\x7f"); return slow(s) })
+}
+
+func TestStringRun(t *testing.T) {
+	fast := func(s []byte, c byte) uint64 { return uint64(StringRun(s, c)) }
+	slow := func(s []byte, c byte) uint64 { return uint64(StringRunGeneric(s, c)) }
+	// The quote is a byte of the data, or '#'.
+	simdtest.PairByte(t, fast, slow)
+	simdtest.PairByte(t, func(s []byte, c byte) uint64 { mix(s, "ab \t/*`~\x7f"); return fast(s, c) }, func(s []byte, c byte) uint64 { mix(s, "ab \t/*`~\x7f"); return slow(s, c) })
+}
+
+func TestDigitRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(DigitRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(DigitRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "0123456789_"); return fast(s) }, func(s []byte) uint64 { mix(s, "0123456789_"); return slow(s) })
+}
+
+func TestHexDigitRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(HexDigitRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(HexDigitRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "0123456789abcdefABCDEF_"); return fast(s) }, func(s []byte) uint64 { mix(s, "0123456789abcdefABCDEF_"); return slow(s) })
+}
+
+func TestBlankRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(BlankRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(BlankRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, " \t\r"); return fast(s) }, func(s []byte) uint64 { mix(s, " \t\r"); return slow(s) })
 }
 
 // mix makes most bytes of s members of set, so that the runs are long: about

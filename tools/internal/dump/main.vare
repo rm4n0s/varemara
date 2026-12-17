@@ -1,0 +1,99 @@
+// Command dump shows what the front end in Varemara (the packages under
+// std/vare) makes of a file, in the format of the commands of the compiler's own
+// front end, so that a test can compare the two byte for byte
+// (internal/frontcompat). It is no command of varemara: "varemara dev tool dump"
+// builds it, and the tests run it.
+//
+//	dump tokens <file>   one line for each token, as "varemara dev tokens" writes it
+//
+// The diagnostics of the file go to the standard error output, sorted, and the
+// exit code is then 1, as for "varemara dev tokens". A file that cannot be read
+// is a message on the standard error output and the exit code 2.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"os"
+	"strings"
+	"vare/scanner"
+	"vare/token"
+)
+
+// The exit codes are those of the compiler (cmd/varemara).
+const (
+	exitOK          = 0
+	exitDiagnostics = 1 // the file has mistakes
+	exitError       = 2 // the program could not do what it was asked
+)
+
+const usage = "usage: dump tokens <file>"
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+// run does the work of the command, with one arena for everything it makes, and
+// returns the exit code.
+func run(args []string) int {
+	if len(args) != 2 || args[0] != "tokens" {
+		return stop(usage)
+	}
+	arena := mem.NewArena(1 * mem.MB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	return tokens(args[1])
+}
+
+// stop writes a message of the program to the standard error output and returns
+// the exit code of a program that could not do its work.
+func stop(message string) int {
+	if _, err := os.Stderr.WriteString(fmt.Sprintf("dump: %s\n", message)); err != nil {
+		return exitError
+	}
+	return exitError
+}
+
+// tokens writes the tokens of the file name, one a line: the line and the
+// column, the kind, and the text when the token has one.
+func tokens(name string) int {
+	file, err := scanner.ReadFile(name)
+	if err != nil {
+		text, _ := err.String("file")
+		return stop(fmt.Sprintf("%s: %s", err.Message, text))
+	}
+	set := scanner.NewSet()
+	set.Add(file)
+	diags := scanner.NewDiagnostics()
+	lex := scanner.New(file, diags)
+	var out strings.Builder
+	for {
+		pos, kind, lit := lex.Next()
+		out.WriteString(fmt.Sprintf("%d:%d\t", file.Line(pos), file.Column(pos)))
+		switch {
+		case kind.IsKeyword():
+			out.WriteString("keyword ")
+		case kind.IsOperator():
+			out.WriteString("op ")
+		}
+		out.WriteString(kind.String())
+		if lit != "" {
+			out.WriteString(fmt.Sprintf("\t%q", lit))
+		}
+		out.WriteByte('\n')
+		if kind == token.EOF {
+			break
+		}
+	}
+	if _, err := os.Stdout.WriteString(out.String()); err != nil {
+		return stop("the tokens cannot be written")
+	}
+	if diags.Len() == 0 {
+		return exitOK
+	}
+	diags.Sort(set)
+	if err := diags.Print(os.Stderr, set); err != nil {
+		return stop("the diagnostics cannot be written")
+	}
+	return exitDiagnostics
+}

@@ -1,0 +1,140 @@
+// Ported to Varemara from internal/source/pos.go of the compiler (step 42.1).
+
+package scanner
+
+import (
+	"fmt"
+	"mem"
+)
+
+// Pos is a position in a Set: a compact value that a Set turns into a file
+// name, a line and a column. The zero value, NoPos, is no position.
+type Pos int32
+
+// NoPos is the position of something that has none.
+const NoPos Pos = 0
+
+// IsValid reports whether p is a position.
+func (p Pos) IsValid() bool { return p != NoPos }
+
+// Position is a position as people read it. Line and Col start at 1; Col
+// counts bytes.
+type Position struct {
+	File string
+	Line int
+	Col  int
+}
+
+// IsValid reports whether the position has a line.
+func (p Position) IsValid() bool { return p.Line > 0 }
+
+// String returns "file:line:col", or "-" for no position.
+//
+// Allocates, but for no position: the text is new memory of a, which the
+// caller frees with strings.Free(s, a). fmt calls this method with a memory
+// of its own.
+func (p Position) String(a mem.Allocator = context.allocator) string {
+	if !p.IsValid() {
+		return "-"
+	}
+	return fmt.SprintfIn(a, "%s:%d:%d", p.File, p.Line, p.Col)
+}
+
+// Set holds the files of one compilation and gives each a range of
+// positions.
+type Set struct {
+	files [dynamic]*File
+	next  int // base of the next file
+
+	alloc mem.Allocator // the memory of the table of files and of the line tables of the files
+}
+
+// NewSet returns an empty set. The set, its table of files and the line
+// tables that its files build are memory of a.
+//
+// Allocates: the set is one block of a, which the caller frees with
+// Set.Free, or all of a at once.
+func NewSet(a mem.Allocator = context.allocator) *Set {
+	s := new(Set, a)
+	s.alloc = a
+	s.files = make([dynamic]*File, 0, 0, a)
+	return s
+}
+
+// Free gives back the table of files and the line tables of the files that
+// were added, and the set. It does not free a file: a file that ReadFile made
+// has File.Free, and one that the program made is the program's. The set is
+// not used after Free.
+func (s *Set) Free() {
+	if s == nil {
+		return
+	}
+	for _, f := range s.files {
+		f.freeLines()
+	}
+	a := s.alloc
+	free(s.files)
+	free(s, a)
+}
+
+// Add puts f into the set and returns it. A file is added to one set, once.
+func (s *Set) Add(f *File) *File {
+	f.base = s.next
+	f.alloc = s.alloc
+	// One more than the size, so that the position after the last byte
+	// (the end of the file) belongs to this file.
+	s.next += len(f.Content) + 1
+	s.files = append(s.files, f)
+	return f
+}
+
+// Files returns the files of the set in the order they were added. The slice
+// is a view of the table of the set: it is good until the next Add.
+func (s *Set) Files() []*File { return s.files[:] }
+
+// File returns the file that p lies in, or nil.
+func (s *Set) File(p Pos) *File {
+	if !p.IsValid() {
+		return nil
+	}
+	offset := int(p) - 1
+	// The last file whose base is not past the offset.
+	lo, hi := 0, len(s.files)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if s.files[mid].base > offset {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	i := lo - 1
+	if i < 0 {
+		return nil
+	}
+	f := s.files[i]
+	if offset > f.base+len(f.Content) {
+		return nil
+	}
+	return f
+}
+
+// Offset returns the offset of p in its file, or -1.
+func (s *Set) Offset(p Pos) int {
+	f := s.File(p)
+	if f == nil {
+		return -1
+	}
+	return int(p) - 1 - f.base
+}
+
+// Position turns p into a file name, a line and a column. It returns the
+// zero Position for NoPos and for a position outside every file.
+func (s *Set) Position(p Pos) Position {
+	f := s.File(p)
+	if f == nil {
+		return Position{}
+	}
+	line, col := f.position(int(p) - 1 - f.base)
+	return Position{File: f.Name, Line: line, Col: col}
+}

@@ -35,5 +35,5 @@ func cmdDestiny(args []string, stdout, stderr io.Writer) (int, error) {
 	if code, err := runBuild(opts, stderr); err != nil || code != exitOK {
 		return code, err
 	}
-	return runProgram(opts.Output, "", args, stdout, stderr)
+	return runProgram(opts.Output, "", args, nil, stdout, stderr)
 }

@@ -2375,6 +2375,114 @@ The sum of the lengths of the codes of 16 bytes at a time: six tables of 16 leng
 
 `AppendHuffmanString` (the codes have 5 to 30 bits, each is put behind the one before: one shift and one or for each byte), `huffmanDecode` (the length of the code that starts at a byte is known when the one before is decoded; the loop is one read of a table for each byte), `readVarInt`, `readString`, `appendVarInt`, `appendHpackString`, `searchTable` and `staticSearch` (a few bytes, a comparison of strings, or a binary search over 61 entries), `consumeToken`, `consumeKey`, `consumeByteSequence`, `consumeDisplayString`, `consumeIntegerOrDecimal` and `countLeftWhitespace` of `httpsfv` (the parameters of the header `Priority` have a few bytes, and no run of `bytescan` has their classes), the loops of `ParseByteSequence` and `ParseDisplayString` (a copy of the bytes that the first scan did not decode), `searchHeaders`, `formatInt`, `commaSeparatedTrailers` and `shouldSendReqContentLength` of `httpcommon`, and in `http2` the frame readers and writers (`readByte`, `readUint32`, `Read`, `Write`, `write`, `writeHeader`, the copies of data are `copy`), `encodeHeaders`, `encodeRequestHeaders`, `encodeTrailers`, `writeChunk`, `writeDataFromHandler`, `startWriteDataPadded`, `writeRequestBody`, `foreachHeaderElement`, `canonicalHeader`, `checkValidHTTP2RequestHeaders`, `describeBadHeaders`, `HasDuplicates` (each a loop over the few headers of a request, with a call of something that has a version, or a copy), `checkFrameOrder`, `isConnectionCloseRequest`, `authorityAddr`, `handleResponse` and `newWriterAndRequestNoBody`.
 
+## `vare/scanner` (step 42.1)
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics. Each number is the least of 5 runs of 200ms each. The load average was 4.46 5.35 9.44 at the start and 4.55 4.53 7.35 at the end.
+
+The functions of the lexer that read a run of bytes, and the table of lines of a file, each against the loop of the port, which is the same function with the vectors left out (`BenchmarkX` and `BenchmarkXGeneric`, the least of 5 runs of 200ms; the field `scalar` of the lexer is what leaves them out, and `lineStartsGeneric` of the tests is the loop of the compiler's Go code for the lines). The size is the bytes of the run: an identifier, a stretch of spaces and tabs, a comment (of `//`, and of `/*` with its end), a string and a raw string literal (the text of a sentence, the raw one with a newline in every 22 bytes), the digits of a decimal and of a hexadecimal number, and the bytes of a file whose lines are 37 bytes. The lexer reads the first 16 characters of a run one at a time and asks for the rest then (`lead`), so below 17 bytes no version is called and a row is 1.0 and the noise of the measure; `File.lineStarts` takes the vectors from 512 bytes (`lineVectors`), and the rows below that are the loop on both sides.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `vare/scanner.ScanIdentifier` | 8 | 44.62 | 44.61 | 1.00 | 54.17 | 54.13 | 1.00 | 294.6 | 294.4 | 1.00 |
+| `vare/scanner.ScanIdentifier` | 64 | 296.6 | 94.70 | 3.13 | 341.0 | 97.05 | 3.51 | 2144 | 659.5 | 3.25 |
+| `vare/scanner.ScanIdentifier` | 1024 | 4506 | 151.8 | 29.68 | 5656 | 143.3 | 39.47 | 34142 | 884.6 | 38.60 |
+| `vare/scanner.ScanIdentifier` | 65536 | 287730 | 2658 | 108.25 | 364828 | 2652 | 137.57 | 2181634 | 13682 | 159.45 |
+| `vare/scanner.SkipWhitespace` | 8 | 27.69 | 26.19 | 1.06 | 38.78 | 38.65 | 1.00 | 134.6 | 134.8 | 1.00 |
+| `vare/scanner.SkipWhitespace` | 64 | 192.9 | 66.28 | 2.91 | 284.3 | 82.67 | 3.44 | 1112 | 337.0 | 3.30 |
+| `vare/scanner.SkipWhitespace` | 1024 | 3149 | 109.1 | 28.86 | 4717 | 121.8 | 38.73 | 18010 | 564.1 | 31.93 |
+| `vare/scanner.SkipWhitespace` | 65536 | 203180 | 1990 | 102.10 | 303792 | 2013 | 150.92 | 1153795 | 14040 | 82.18 |
+| `vare/scanner.ScanLineComment` | 8 | 29.76 | 29.84 | 1.00 | 41.80 | 41.80 | 1.00 | 154.6 | 156.5 | 0.99 |
+| `vare/scanner.ScanLineComment` | 64 | 198.2 | 74.20 | 2.67 | 275.3 | 85.86 | 3.21 | 986.6 | 335.2 | 2.94 |
+| `vare/scanner.ScanLineComment` | 1024 | 3152 | 111.2 | 28.35 | 4656 | 119.8 | 38.86 | 15374 | 526.4 | 29.21 |
+| `vare/scanner.ScanLineComment` | 65536 | 203129 | 2001 | 101.51 | 303652 | 1391 | 218.30 | 982134 | 11247 | 87.32 |
+| `vare/scanner.ScanBlockComment` | 8 | 26.98 | 27.05 | 1.00 | 45.17 | 45.13 | 1.00 | 121.5 | 121.4 | 1.00 |
+| `vare/scanner.ScanBlockComment` | 64 | 203.0 | 79.72 | 2.55 | 283.7 | 91.47 | 3.10 | 951.0 | 329.2 | 2.89 |
+| `vare/scanner.ScanBlockComment` | 1024 | 3153 | 114.9 | 27.44 | 4714 | 130.5 | 36.12 | 14968 | 517.8 | 28.91 |
+| `vare/scanner.ScanBlockComment` | 65536 | 201453 | 2000 | 100.73 | 303766 | 1397 | 217.44 | 958756 | 11005 | 87.12 |
+| `vare/scanner.ScanString` | 8 | 29.24 | 29.20 | 1.00 | 45.10 | 44.91 | 1.00 | 131.6 | 131.9 | 1.00 |
+| `vare/scanner.ScanString` | 64 | 205.2 | 73.17 | 2.80 | 261.1 | 84.36 | 3.10 | 1016 | 355.0 | 2.86 |
+| `vare/scanner.ScanString` | 1024 | 3158 | 127.7 | 24.73 | 4675 | 124.6 | 37.52 | 16063 | 594.0 | 27.04 |
+| `vare/scanner.ScanString` | 65536 | 201564 | 2632 | 76.58 | 303907 | 2009 | 151.27 | 1021835 | 14552 | 70.22 |
+| `vare/scanner.ScanRawString` | 8 | 27.82 | 27.78 | 1.00 | 38.21 | 38.23 | 1.00 | 118.4 | 118.3 | 1.00 |
+| `vare/scanner.ScanRawString` | 64 | 187.9 | 70.09 | 2.68 | 265.5 | 84.64 | 3.14 | 886.1 | 312.9 | 2.83 |
+| `vare/scanner.ScanRawString` | 1024 | 2850 | 125.0 | 22.80 | 4121 | 122.6 | 33.61 | 14177 | 518.4 | 27.35 |
+| `vare/scanner.ScanRawString` | 65536 | 189222 | 2628 | 72.00 | 303316 | 2009 | 150.98 | 907564 | 12503 | 72.59 |
+| `vare/scanner.Digits` | 8 | 32.63 | 32.63 | 1.00 | 43.39 | 43.38 | 1.00 | 199.0 | 199.5 | 1.00 |
+| `vare/scanner.Digits` | 64 | 226.1 | 102.1 | 2.21 | 305.2 | 131.0 | 2.33 | 1479 | 554.4 | 2.67 |
+| `vare/scanner.Digits` | 1024 | 3473 | 157.0 | 22.12 | 4736 | 159.9 | 29.62 | 22969 | 977.1 | 23.51 |
+| `vare/scanner.Digits` | 65536 | 221628 | 2706 | 81.90 | 302293 | 2729 | 110.77 | 1464497 | 23636 | 61.96 |
+| `vare/scanner.HexDigits` | 8 | 32.31 | 32.32 | 1.00 | 43.41 | 43.46 | 1.00 | 196.6 | 197.2 | 1.00 |
+| `vare/scanner.HexDigits` | 64 | 268.8 | 105.1 | 2.56 | 292.0 | 131.3 | 2.22 | 1776 | 629.8 | 2.82 |
+| `vare/scanner.HexDigits` | 1024 | 4327 | 170.5 | 25.38 | 4427 | 167.2 | 26.48 | 28532 | 1077 | 26.49 |
+| `vare/scanner.HexDigits` | 65536 | 277186 | 3318 | 83.54 | 283256 | 2999 | 94.45 | 1827687 | 25972 | 70.37 |
+| `vare/scanner.LineStarts` | 8 | 327.2 | 333.6 | 0.98 | 322.1 | 328.9 | 0.98 | 407.6 | 427.1 | 0.95 |
+| `vare/scanner.LineStarts` | 64 | 344.0 | 344.0 | 1.00 | 351.9 | 353.9 | 0.99 | 494.9 | 513.7 | 0.96 |
+| `vare/scanner.LineStarts` | 128 | 368.5 | 375.5 | 0.98 | 392.2 | 393.8 | 1.00 | 608.0 | 630.3 | 0.96 |
+| `vare/scanner.LineStarts` | 256 | 407.7 | 419.6 | 0.97 | 465.6 | 469.6 | 0.99 | 816.7 | 842.9 | 0.97 |
+| `vare/scanner.LineStarts` | 512 | 559.4 | 370.6 | 1.51 | 610.3 | 366.7 | 1.66 | 1237 | 573.0 | 2.16 |
+| `vare/scanner.LineStarts` | 1024 | 675.2 | 426.0 | 1.58 | 905.0 | 437.3 | 2.07 | 2065 | 731.5 | 2.82 |
+| `vare/scanner.LineStarts` | 65536 | 32062 | 15693 | 2.04 | 46227 | 17097 | 2.70 | 117160 | 30328 | 3.86 |
+
+The runs that the lexer calls, each against its loop (`internal/bytescan`, as in the tables of step 25.5). The set of each is in its `PORT.md`.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `internal/bytescan.IdentRun` | 8 | 12.98 | 13.55 | 0.96 | 8.219 | 9.057 | 0.91 | 59.06 | 57.79 | 1.02 |
+| `internal/bytescan.IdentRun` | 64 | 49.86 | 23.40 | 2.13 | 51.82 | 11.38 | 4.55 | 395.8 | 77.08 | 5.13 |
+| `internal/bytescan.IdentRun` | 1024 | 640.2 | 70.76 | 9.05 | 642.8 | 54.51 | 11.79 | 6128 | 290.2 | 21.12 |
+| `internal/bytescan.IdentRun` | 65536 | 40411 | 2570 | 15.72 | 40361 | 2240 | 18.02 | 391710 | 13119 | 29.86 |
+| `internal/bytescan.LineCommentRun` | 8 | 12.92 | 13.26 | 0.97 | 5.594 | 6.346 | 0.88 | 41.11 | 42.23 | 0.97 |
+| `internal/bytescan.LineCommentRun` | 64 | 45.90 | 20.95 | 2.19 | 31.39 | 8.307 | 3.78 | 272.8 | 62.69 | 4.35 |
+| `internal/bytescan.LineCommentRun` | 1024 | 488.5 | 56.72 | 8.61 | 483.3 | 42.15 | 11.47 | 4102 | 238.4 | 17.21 |
+| `internal/bytescan.LineCommentRun` | 65536 | 30268 | 1933 | 15.66 | 30303 | 1913 | 15.84 | 261992 | 10710 | 24.46 |
+| `internal/bytescan.BlockCommentRun` | 8 | 12.93 | 13.24 | 0.98 | 6.466 | 6.312 | 1.02 | 41.26 | 45.00 | 0.92 |
+| `internal/bytescan.BlockCommentRun` | 64 | 46.13 | 20.94 | 2.20 | 41.86 | 8.175 | 5.12 | 270.7 | 64.00 | 4.23 |
+| `internal/bytescan.BlockCommentRun` | 1024 | 490.1 | 56.87 | 8.62 | 638.2 | 40.73 | 15.67 | 4123 | 244.0 | 16.90 |
+| `internal/bytescan.BlockCommentRun` | 65536 | 30251 | 1936 | 15.63 | 40301 | 1903 | 21.18 | 261896 | 10962 | 23.89 |
+| `internal/bytescan.RawStringRun` | 8 | 15.11 | 15.08 | 1.00 | 7.098 | 7.389 | 0.96 | 53.39 | 51.51 | 1.04 |
+| `internal/bytescan.RawStringRun` | 64 | 66.50 | 22.57 | 2.95 | 41.81 | 9.234 | 4.53 | 347.4 | 68.12 | 5.10 |
+| `internal/bytescan.RawStringRun` | 1024 | 952.1 | 65.19 | 14.61 | 641.1 | 45.72 | 14.02 | 5291 | 264.4 | 20.01 |
+| `internal/bytescan.RawStringRun` | 65536 | 60570 | 2559 | 23.67 | 40315 | 1918 | 21.02 | 337855 | 12017 | 28.11 |
+| `internal/bytescan.StringRun` | 8 | 15.38 | 18.48 | 0.83 | 8.002 | 8.923 | 0.90 | 63.25 | 65.26 | 0.97 |
+| `internal/bytescan.StringRun` | 64 | 69.24 | 26.33 | 2.63 | 51.05 | 10.16 | 5.02 | 423.0 | 78.85 | 5.36 |
+| `internal/bytescan.StringRun` | 1024 | 956.2 | 74.03 | 12.92 | 798.5 | 45.57 | 17.52 | 6526 | 306.2 | 21.31 |
+| `internal/bytescan.StringRun` | 65536 | 60573 | 2569 | 23.58 | 50689 | 1922 | 26.37 | 414531 | 14050 | 29.50 |
+| `internal/bytescan.DigitRun` | 8 | 12.97 | 15.11 | 0.86 | 8.621 | 9.704 | 0.89 | 38.91 | 39.89 | 0.98 |
+| `internal/bytescan.DigitRun` | 64 | 47.34 | 20.34 | 2.33 | 43.25 | 9.030 | 4.79 | 253.7 | 63.73 | 3.98 |
+| `internal/bytescan.DigitRun` | 1024 | 637.4 | 56.31 | 11.32 | 643.6 | 45.44 | 14.16 | 3831 | 233.9 | 16.38 |
+| `internal/bytescan.DigitRun` | 65536 | 40400 | 1930 | 20.93 | 40329 | 1918 | 21.03 | 243755 | 9885 | 24.66 |
+| `internal/bytescan.HexDigitRun` | 8 | 13.00 | 13.39 | 0.97 | 6.294 | 6.828 | 0.92 | 58.99 | 57.69 | 1.02 |
+| `internal/bytescan.HexDigitRun` | 64 | 45.77 | 23.64 | 1.94 | 36.34 | 10.76 | 3.38 | 427.1 | 76.01 | 5.62 |
+| `internal/bytescan.HexDigitRun` | 1024 | 688.0 | 70.56 | 9.75 | 549.7 | 55.08 | 9.98 | 6600 | 298.5 | 22.11 |
+| `internal/bytescan.HexDigitRun` | 65536 | 44212 | 2570 | 17.20 | 34066 | 2240 | 15.21 | 423310 | 13405 | 31.58 |
+| `internal/bytescan.BlankRun` | 8 | 12.83 | 12.63 | 1.02 | 5.541 | 6.771 | 0.82 | 38.01 | 39.01 | 0.97 |
+| `internal/bytescan.BlankRun` | 64 | 41.23 | 19.38 | 2.13 | 31.39 | 8.435 | 3.72 | 251.4 | 68.16 | 3.69 |
+| `internal/bytescan.BlankRun` | 1024 | 637.5 | 53.42 | 11.93 | 483.5 | 47.43 | 10.19 | 3819 | 265.2 | 14.40 |
+| `internal/bytescan.BlankRun` | 65536 | 40338 | 1928 | 20.92 | 30222 | 1919 | 15.75 | 245704 | 11933 | 20.59 |
+
+### Where a row of step 42.1 is not 1.5 times as fast
+
+- The rows of 8 bytes, where no version is called: the lexer is 0.99 to 1.06, `File.lineStarts` 0.95 to 0.98 (and the rows of 64 to 256 bytes 0.96 to 1.00, below `lineVectors`: the loop on both sides and the test of the length). The runs of `bytescan` called alone at 8 bytes are 0.82 to 1.04, the call and the test of the length before the same loop (`StringRun` with gcc 0.83: 15.4 and 18.5 ns; `DigitRun` 0.86 and 0.89 with gcc and clang): nothing in the lexer calls a run below 16 bytes.
+- `HexDigitRun` at 64 bytes with gcc is 1.94, and `LineStarts` with gcc is 1.51 at 512 bytes and 1.58 at 1024: the lowest rows from where a version starts. Every other row is 2.13 and more, and the functions of the lexer are 62 to 218 times as fast at 65536 bytes.
+- Nothing is deleted: every version that stays is faster than its loop from where it starts with all three backends.
+
+### Step 42.1: tried and not kept
+
+`File.lineStarts` with `bytes.Count` and a `bytes.IndexByte` for each line (a file with lines of 37 bytes, the least of 3 runs of 200ms at a load average of 3 to 5): the vectors are called from 64 bytes on, and the lines are found one after the other with the search of a byte.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `vare/scanner.LineStarts` (first version) | 8 | 336.2 | 341.6 | 0.98 | 325.2 | 331.8 | 0.98 | 404.9 | 432.9 | 0.94 |
+| `vare/scanner.LineStarts` (first version) | 64 | 346.1 | 89.26 | 3.88 | 360.7 | 67.10 | 5.38 | 502.6 | 375.2 | 1.34 |
+| `vare/scanner.LineStarts` (first version) | 1024 | 685.6 | 687.2 | 1.00 | 980.1 | 404.0 | 2.43 | 2075 | 2859 | 0.73 |
+| `vare/scanner.LineStarts` (first version) | 65536 | 32661 | 40658 | 0.80 | 52273 | 24145 | 2.16 | 119242 | 170918 | 0.70 |
+
+It was slower than the loop from 1024 bytes on with gcc and natively (0.73 to 1.00), since a call of a search costs more than 37 bytes of the loop, and was deleted. The version that stays takes the mask of the newlines of 16 bytes and appends the offsets of its bits, with no call for each line.
+
+### Step 42.1: without a version
+
+What `PORT.md` of `vare/scanner` lists without one, and why: `scanRune` (a rune literal has one character: a run of 16 is a mistake), `scanNumber`, `invalidSep` and `scanEscape` (a few bytes each; the long digits are `digits`), the digits of a number of base 2 or 8 (each digit is compared with the limit of its base, so a run of digits is no run), `startsLine` (the spaces and tabs before a directive), `commentsEndLine` (a look ahead over comments that `scanComment` reads again), `next`, `Next` and `switch2`, `switch3`, `switch4` (a character at a time), `Sort` and `Print` of the diagnostics, `position` and `File` of the set (binary searches), and `ReadFile` (its check is `utf8.Valid`).
+
 ## Kept rows below 1.0 (milestone 41)
 
 The owner's rule (SPEC §17.4) is that a version that is not faster than the ported loop is deleted. `TestSIMDKeptRowsAreFaster` of `docs/simd_test.go` reads the tables of the steps of M41 above (not the ones of the versions that were deleted) and fails for a row of 64 bytes or more, or of a kind of data, that has a ratio below 1.0 with any of gcc, clang and the native backend, unless this section says why it stays. A line that names a row that is not below 1.0 any more fails too, so that the list cannot grow stale. The older steps (25 and before) are not read: their rows below 1.0 are the ones of `docs/QUESTIONS.md` 223.
@@ -2394,6 +2502,7 @@ A row below this size runs Go's loop on both sides and measures the call and the
 | `image/internal/imageutil.DrawYCbCr420` | 128 |
 | `image/png.FilterAverage` | none |
 | `image/png.FilterAverage3` | none |
+| `vare/scanner.LineStarts` | 512 |
 
 ### Rows below 1.0 that stay
 
@@ -2676,7 +2785,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `internal/bytescan`
 
-- `QuotedRun`, `BackquoteRun`, `JSONRun`, `JSONHTMLRun`, `HTMLRun`, `MarkRun`, `SpaceRun`, `QuoteRun`, `UnreservedRun`, `CTLFreeRun`, `PercentRun`: versions (step 25.5, the tables). `XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`: versions (step 41.3, the tables). `HTMLAttrRun`, `HTMLAttrNormRun`, `HTMLNospaceRun`, `HTMLNospaceNormRun`, `JSStrRun`, `JSStrNormRun`, `JSTmplRun`, `JSRegexpRun`, `CSSRun`, `URLNormRun`, `HTMLNonSpaceRun`, `HTMLSpaceAlnumRun` (the review of M41, the tables of step 41.2) and `TemplateHTMLRun`, `TemplateJSRun` (the review of M41, the tables of step 41.1): versions.
+- `QuotedRun`, `BackquoteRun`, `JSONRun`, `JSONHTMLRun`, `HTMLRun`, `MarkRun`, `SpaceRun`, `QuoteRun`, `UnreservedRun`, `CTLFreeRun`, `PercentRun`: versions (step 25.5, the tables). `XMLRun`, `XMLTextRun`, `XMLDataRun`, `XMLCharRun`, `XMLNameRun`: versions (step 41.3, the tables). `HTMLAttrRun`, `HTMLAttrNormRun`, `HTMLNospaceRun`, `HTMLNospaceNormRun`, `JSStrRun`, `JSStrNormRun`, `JSTmplRun`, `JSRegexpRun`, `CSSRun`, `URLNormRun`, `HTMLNonSpaceRun`, `HTMLSpaceAlnumRun` (the review of M41, the tables of step 41.2) and `TemplateHTMLRun`, `TemplateJSRun` (the review of M41, the tables of step 41.1): versions. `IdentRun`, `LineCommentRun`, `BlockCommentRun`, `RawStringRun`, `StringRun`, `DigitRun`, `HexDigitRun`, `BlankRun`: versions (step 42.1, the tables of "`vare/scanner` (step 42.1)").
 
 ### `internal/errjson`
 
@@ -2885,3 +2994,12 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `unicode/utf8`
 
 - `Valid`, `ValidString`, `RuneCount`, `RuneCountInString`: versions (step 25.4, the tables). `DecodeLastRune` and `DecodeLastRuneInString` go back at most 4 bytes; `FullRune`, `DecodeRune`, `EncodeRune`, `AppendRune`, `RuneLen`, `RuneStart`, `ValidRune` look at one rune.
+
+### `vare/scanner`
+
+- Versions (step 42.1, the tables of "`vare/scanner` (step 42.1)"): `Lexer.scanIdentifier` (`bytescan.IdentRun`), `Lexer.skipWhitespace` (`bytescan.SpaceRun`, `bytescan.BlankRun`), `Lexer.scanComment` (`bytescan.LineCommentRun`, `bytescan.BlockCommentRun`), `Lexer.scanString` (`bytescan.StringRun`), `Lexer.scanRawString` (`bytescan.RawStringRun`), `Lexer.digits` with `Lexer.skipDigits` (`bytescan.DigitRun`, `bytescan.HexDigitRun`, and `bytes.Count` for the separators that were skipped), `File.lineStarts` with `File.lineStartsVectors` (from 512 bytes). Each asks for the rest of a run after 16 characters of it.
+- None: `Lexer.scanRune`, `Lexer.scanNumber`, `invalidSep`, `Lexer.scanEscape`, `Lexer.startsLine`, `Lexer.commentsEndLine`, `Lexer.next`, `Lexer.switch2`, `Lexer.switch3`, `Lexer.switch4`, `Lexer.Next`, `Diagnostics.Sort`, `Diagnostics.Print`, `File.position`, `Set.File` and `ReadFile`: the reasons are in "Step 42.1: without a version" above.
+
+### `vare/token`
+
+- None: `Lookup` compares a text with 28 constants (a `switch`), and `Keywords` and `Operators` make a list of 28 and 48 numbers once for each call.

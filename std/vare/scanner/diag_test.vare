@@ -1,0 +1,130 @@
+// Ported to Varemara from internal/source/source_test.go of the compiler (step 42.1).
+
+package scanner
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestDiagnosticsSortAndPrint(t *testing.T) {
+	set := NewSet()
+	defer set.Free()
+	b := set.Add(&File{Name: "b.vare", Content: bytesOf("one\ntwo\n")})
+	a := set.Add(&File{Name: "a.vare", Content: bytesOf("one\ntwo\n")})
+
+	var diags Diagnostics
+	defer diags.Free()
+	diags.Add(b.Pos(4), "second line of b")
+	diags.Add(a.Pos(5), "z: later column of %s", "a")
+	diags.Add(a.Pos(4), "y: same place, later message")
+	diags.Add(a.Pos(4), "x: same place")
+	diags.Add(a.Pos(0), "first line of a")
+	diags.Add(a.Pos(4), "x: same place") // a duplicate, removed by Sort
+	diags.Add(NoPos, "no position")
+
+	diags.Sort(set)
+	var out strings.Builder
+	defer out.Free()
+	if err := diags.Print(&out, set); err != nil {
+		t.Fatal(err.Route())
+	}
+	want := strings.Join([]string{
+		"-: no position",
+		"a.vare:1:1: first line of a",
+		"a.vare:2:1: x: same place",
+		"a.vare:2:1: y: same place, later message",
+		"a.vare:2:2: z: later column of a",
+		"b.vare:2:1: second line of b",
+		"",
+	}, "\n", context.temp)
+	if out.String() != want {
+		t.Errorf("Print wrote:\n%s\nwant:\n%s", out.String(), want)
+	}
+	if diags.Len() != 6 || len(diags.List()) != 6 {
+		t.Errorf("Len = %d, want 6", diags.Len())
+	}
+}
+
+func TestDiagnosticsPrintLimit(t *testing.T) {
+	set := NewSet()
+	defer set.Free()
+	f := set.Add(&File{Name: "f.vare", Content: bytesOf(strings.Repeat("x\n", 100, context.temp))})
+
+	tests := []struct {
+		count     int
+		wantLines int
+		wantLast  string
+	}{
+		{0, 0, ""},
+		{MaxPrinted - 1, MaxPrinted - 1, fmt.SprintfIn(context.temp, "f.vare:%d:1: mistake", MaxPrinted-1)},
+		{MaxPrinted, MaxPrinted, fmt.SprintfIn(context.temp, "f.vare:%d:1: mistake", MaxPrinted)},
+		{MaxPrinted + 1, MaxPrinted + 1, "too many errors"},
+		{MaxPrinted + 30, MaxPrinted + 1, "too many errors"},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.SprintfIn(context.temp, "%d", tt.count), func(t *testing.T) {
+			var diags Diagnostics
+			defer diags.Free()
+			for i := range tt.count {
+				diags.Add(f.Pos(2*i), "mistake")
+			}
+			var out strings.Builder
+			defer out.Free()
+			if err := diags.Print(&out, set); err != nil {
+				t.Fatal(err.Route())
+			}
+			lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n", context.temp)
+			if out.Len() == 0 {
+				lines = nil
+			}
+			if len(lines) != tt.wantLines {
+				t.Fatalf("printed %d lines, want %d", len(lines), tt.wantLines)
+			}
+			if tt.wantLines > 0 && lines[len(lines)-1] != tt.wantLast {
+				t.Errorf("last line = %q, want %q", lines[len(lines)-1], tt.wantLast)
+			}
+		})
+	}
+}
+
+// failingWriter fails every write after the first ok ones.
+type failingWriter struct{ ok int }
+
+func (w *failingWriter) Write(p []byte) int cant WriteFailed {
+	if w.ok > 0 {
+		w.ok--
+		return len(p)
+	}
+	fail WriteFailed("write failed")
+}
+
+func TestDiagnosticsPrintWriteFailed(t *testing.T) {
+	set := NewSet()
+	defer set.Free()
+	f := set.Add(&File{Name: "f.vare", Content: bytesOf(strings.Repeat("x\n", 100, context.temp))})
+
+	tests := []struct {
+		name  string
+		count int
+		ok    int // writes that succeed before the failure
+	}{
+		{"the first diagnostic", 1, 0},
+		{"the too-many-errors line", MaxPrinted + 1, MaxPrinted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var diags Diagnostics
+			defer diags.Free()
+			for i := range tt.count {
+				diags.Add(f.Pos(2*i), "mistake")
+			}
+			w := failingWriter{ok: tt.ok}
+			err := diags.Print(&w, set)
+			if !err.HasRoute(Diagnostics.Print.DiagnosticsWriteFailed) {
+				t.Errorf("unexpected failure path: %s", err.Route())
+			}
+		})
+	}
+}

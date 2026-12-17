@@ -1,0 +1,126 @@
+// Benchmarks of the functions of the lexer that ask for runs with vectors, and
+// of the table of lines, each against the loops of the port (SPEC §17.4,
+// docs/SIMD.md). A pair is BenchmarkX and BenchmarkXGeneric: the second has the
+// vectors left out (the lexer has its field scalar set, the table of lines is
+// the loop of lineStartsGeneric), the sizes are the bytes of the run.
+
+package scanner
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+var sink int
+
+var benchSizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+// A source is the text of n bytes that a benchmark gives the lexer.
+type source func(n int) string
+
+// run is a function of the lexer that a benchmark calls, with a result for the
+// sink.
+type run func(l *Lexer) int
+
+// benchLexer calls f on a lexer that has moved over skip characters of the
+// source, as often as b says, for each size.
+func benchLexer(b *testing.B, scalar bool, text source, skip int, f run) {
+	for _, size := range benchSizes {
+		b.Run(size.name, func(b *testing.B) {
+			arena := mem.NewArena(4 * mem.MB)
+			defer arena.Destroy()
+			context.allocator = arena.Allocator()
+			file := File{Name: "bench.vare", Content: strings.Bytes(text(size.n))}
+			var diags Diagnostics
+			l := New(&file, &diags)
+			l.scalar = scalar
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				l.resetAt(skip)
+				unsafe.Store(&sink, f(l))
+			}
+		})
+	}
+}
+
+func repeated(n int, unit string) string { return strings.Repeat(unit, n/len(unit)+1)[:n] }
+
+func identifier(n int) string { return repeated(n, "abcdefghij_") }
+func spaces(n int) string     { return repeated(n, "    \t") }
+func lineComment(n int) string {
+	return strings.Concat(context.allocator, "//", repeated(n-2, "text of a comment, "))
+}
+func blockComment(n int) string {
+	return strings.Concat(context.allocator, "/*", repeated(n-4, "text of a comment, "), "*/")
+}
+func stringLiteral(n int) string {
+	return strings.Concat(context.allocator, "\"", repeated(n-2, "text of a string, "), "\"")
+}
+func rawString(n int) string {
+	return strings.Concat(context.allocator, "`", repeated(n-2, "text of a raw string,\n\t"), "`")
+}
+func decimals(n int) string { return repeated(n, "1234567890") }
+func hexDigits(n int) string { return repeated(n, "0123456789abcdef") }
+
+func scanIdentifier(l *Lexer) int { return len(l.scanIdentifier()) }
+func skipWhitespace(l *Lexer) int { l.skipWhitespace(); return l.offset }
+func scanComment(l *Lexer) int    { return len(l.scanComment()) }
+func scanString(l *Lexer) int     { return len(l.scanString()) }
+func scanRawString(l *Lexer) int  { return len(l.scanRawString()) }
+func scanDecimal(l *Lexer) int    { invalid := -1; return l.digits(10, &invalid) }
+func scanHex(l *Lexer) int        { invalid := -1; return l.digits(16, &invalid) }
+
+func BenchmarkScanIdentifier(b *testing.B)        { benchLexer(b, false, identifier, 0, scanIdentifier) }
+func BenchmarkScanIdentifierGeneric(b *testing.B) { benchLexer(b, true, identifier, 0, scanIdentifier) }
+func BenchmarkSkipWhitespace(b *testing.B)        { benchLexer(b, false, spaces, 0, skipWhitespace) }
+func BenchmarkSkipWhitespaceGeneric(b *testing.B) { benchLexer(b, true, spaces, 0, skipWhitespace) }
+func BenchmarkScanLineComment(b *testing.B)        { benchLexer(b, false, lineComment, 1, scanComment) }
+func BenchmarkScanLineCommentGeneric(b *testing.B) { benchLexer(b, true, lineComment, 1, scanComment) }
+func BenchmarkScanBlockComment(b *testing.B)        { benchLexer(b, false, blockComment, 1, scanComment) }
+func BenchmarkScanBlockCommentGeneric(b *testing.B) { benchLexer(b, true, blockComment, 1, scanComment) }
+func BenchmarkScanString(b *testing.B)        { benchLexer(b, false, stringLiteral, 1, scanString) }
+func BenchmarkScanStringGeneric(b *testing.B) { benchLexer(b, true, stringLiteral, 1, scanString) }
+func BenchmarkScanRawString(b *testing.B)        { benchLexer(b, false, rawString, 1, scanRawString) }
+func BenchmarkScanRawStringGeneric(b *testing.B) { benchLexer(b, true, rawString, 1, scanRawString) }
+func BenchmarkDigits(b *testing.B)        { benchLexer(b, false, decimals, 0, scanDecimal) }
+func BenchmarkDigitsGeneric(b *testing.B) { benchLexer(b, true, decimals, 0, scanDecimal) }
+func BenchmarkHexDigits(b *testing.B)        { benchLexer(b, false, hexDigits, 0, scanHex) }
+func BenchmarkHexDigitsGeneric(b *testing.B) { benchLexer(b, true, hexDigits, 0, scanHex) }
+
+// benchLines builds the table of lines of a text of each size whose lines are of
+// 40 bytes, as often as b says.
+func benchLines(b *testing.B, generic bool) {
+	for _, size := range [...]struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"128", 128}, {"256", 256}, {"512", 512}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(size.name, func(b *testing.B) {
+			arena := mem.NewArena(4 * mem.MB)
+			defer arena.Destroy()
+			context.allocator = arena.Allocator()
+			content := strings.Bytes(repeated(size.n, "a line of a file, of forty bytes....\n"))
+			f := File{Content: content}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				if generic {
+					lines := lineStartsGeneric(f.Content)
+					unsafe.Store(&sink, len(lines))
+					free(lines)
+					continue
+				}
+				f.freeLines()
+				unsafe.Store(&sink, len(f.lineStarts()))
+			}
+		})
+	}
+}
+
+func BenchmarkLineStarts(b *testing.B)        { benchLines(b, false) }
+func BenchmarkLineStartsGeneric(b *testing.B) { benchLines(b, true) }

@@ -47,6 +47,34 @@ func TestList(t *testing.T) {
 	}
 }
 
+// TestListTools checks the lines that the command writes for a directory that
+// is called tools: the package is tools, and the file vare.mod of the module is
+// carried too, with the same rules for the other files.
+func TestListTools(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "tools")
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "tree"))); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if code := run([]string{dir}, &stderr); code != 0 {
+		t.Fatalf("exit code %d: %s", code, stderr.String())
+	}
+	got, err := os.ReadFile(filepath.Join(dir, listFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join("testdata", "want-tools.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("the command wrote:\n%s\nwant:\n%s", got, want)
+	}
+	if code := run([]string{"-check", dir}, &stderr); code != 0 {
+		t.Errorf("-check: exit code %d: %s", code, stderr.String())
+	}
+}
+
 // TestCommandErrors checks every failure of the command by its route.
 func TestCommandErrors(t *testing.T) {
 	outOfDate := tree(t)

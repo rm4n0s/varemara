@@ -1,0 +1,205 @@
+// Tests of this port: what the tests of the compiler's packages do not reach,
+// and what is different here: the memory of every type that the package makes,
+// the text of a token, and what the lexer does with files that are cut up at any
+// place.
+
+package scanner
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"unsafe"
+	"vare/token"
+)
+
+// TestEverythingIsGivenBack: a set, a file that ReadFile made, diagnostics and a
+// lexer, from an allocator that counts, are given back by their Free, and
+// nothing is freed twice.
+func TestEverythingIsGivenBack(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	dir, err := os.MkdirTemp("", "scanner-free-", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	name := filepath.JoinIn(context.temp, dir, "a.vare")
+	if err := os.WriteFile(name, strings.Bytes("package a\n\nvar s = `a\r\nb`\n\n/* @ */\n", context.temp), 0o600); err != nil {
+		t.Fatal(err.Route())
+	}
+
+	set := NewSet(track)
+	file, err := ReadFile(name, track)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	set.Add(file)
+	diags := NewDiagnostics(track)
+	lex := New(file, diags, track)
+	for {
+		_, kind, _ := lex.Next()
+		if kind == token.EOF {
+			break
+		}
+	}
+	diags.Add(file.Pos(3), "a mistake of %s", "a test")
+	diags.Add(file.Pos(0), "another one, with %d", 3)
+	diags.Sort(set)
+	if file.Line(file.Pos(20)) != 3 || diags.Len() != 2 {
+		t.Errorf("line %d, %d diagnostics", file.Line(file.Pos(20)), diags.Len())
+	}
+	// The raw string lost its carriage return: one block of the lexer, and
+	// its text is not the bytes of the file.
+	if track.Live() < 7 {
+		t.Errorf("only %d blocks are live while everything is in use", track.Live())
+	}
+	lex.Free()
+	diags.Free()
+	set.Free()
+	file.Free()
+	if track.Live() != 0 || track.DoubleFrees() != 0 || len(track.BadFrees()) != 0 {
+		t.Errorf("%d blocks live, %d double frees, %d bad frees after everything was freed", track.Live(), track.DoubleFrees(), len(track.BadFrees()))
+	}
+}
+
+// TestArenaGivesBackAll: the same things from an arena are all gone with it, and
+// a file that the program made is not freed by its Free.
+func TestArenaGivesBackAll(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	arena := mem.NewArena(4*mem.KB, track)
+	a := arena.Allocator()
+	set := NewSet(a)
+	file := set.Add(&File{Name: "x.vare", Content: strings.Bytes("var x = \"a\"\n// c\n", a)})
+	diags := NewDiagnostics(a)
+	lex := New(file, diags, a)
+	for kind := token.Illegal; kind != token.EOF; {
+		_, kind, _ = lex.Next()
+	}
+	for i := range 100 {
+		diags.Add(file.Pos(i%10), "mistake %d", i)
+	}
+	file.Free() // a file that the program made: only its line table goes
+	if track.Live() == 0 {
+		t.Errorf("the arena holds nothing")
+	}
+	arena.Destroy()
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks live, %d double frees after the arena was destroyed", track.Live(), track.DoubleFrees())
+	}
+}
+
+// TestDiagnosticsOwnTheirText: Append copies the texts, so that two lists are
+// freed on their own; Sort gives back the text of a diagnostic that it removes;
+// a zero Diagnostics takes the allocator of the context.
+func TestDiagnosticsOwnTheirText(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	set := NewSet(track)
+	file := set.Add(&File{Name: "x.vare", Content: strings.Bytes("one\ntwo\n", context.temp)})
+
+	one, other := NewDiagnostics(track), NewDiagnostics(track)
+	one.Add(file.Pos(0), "same")
+	one.Add(file.Pos(0), "same")
+	one.Add(file.Pos(4), "later")
+	set.Position(file.Pos(0)) // the table of lines of the file is made now, not by Sort
+	live := track.Live()
+	one.Sort(set)
+	if one.Len() != 2 || track.Live() != live-1 {
+		t.Errorf("after Sort %d diagnostics and %d blocks (before: %d)", one.Len(), track.Live(), live)
+	}
+	other.Append(one)
+	if other.Len() != 2 || other.List()[0].Msg != "same" || other.List()[1].Msg != "later" {
+		t.Errorf("Append gave %v", other.List())
+	}
+	one.Free()
+	if other.List()[1].Msg != "later" {
+		t.Errorf("the texts of the second list went with the first")
+	}
+	other.Free()
+	set.Free()
+	if track.Live() != 0 || track.DoubleFrees() != 0 || len(track.BadFrees()) != 0 {
+		t.Errorf("%d blocks live, %d double frees, %d bad frees", track.Live(), track.DoubleFrees(), len(track.BadFrees()))
+	}
+
+	// The zero value takes the allocator of the context, and Free gives it
+	// back.
+	var zero Diagnostics
+	zero.Add(NoPos, "from the context")
+	zero.Free()
+}
+
+// TestTokenText: the text of a token is a view of the bytes of the file, but for
+// a raw string with carriage returns, whose text is a block of the lexer, and
+// an illegal byte, whose text is the replacement character.
+func TestTokenText(t *testing.T) {
+	arena := mem.NewArena(8 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	src := strings.Bytes("foo \"bar\" // baz\n`a\r\nb` \xff é1 x")
+	set := NewSet()
+	file := set.Add(&File{Name: "t.vare", Content: src})
+	var diags Diagnostics
+	lex := New(file, &diags)
+	inFile := func(s string) bool {
+		p := uintptr(unsafe.Pointer(unsafe.StringData(s)))
+		start := uintptr(unsafe.Pointer(&src[0]))
+		return p >= start && p < start+uintptr(len(src))
+	}
+	var seen int
+	for {
+		_, kind, lit := lex.Next()
+		if kind == token.EOF {
+			break
+		}
+		switch {
+		case lit == "`a\nb`":
+			if inFile(lit) {
+				t.Errorf("the raw string without carriage returns is in the file")
+			}
+		case lit == "�":
+			if inFile(lit) {
+				t.Errorf("the replacement character is in the file")
+			}
+		case lit != "" && lit != "\n":
+			if !inFile(lit) {
+				t.Errorf("the text %q of %v is not in the file", lit, kind)
+			}
+			seen++
+		}
+	}
+	if seen < 5 {
+		t.Errorf("only %d texts were looked at", seen)
+	}
+	if diags.Len() != 1 {
+		t.Errorf("%d diagnostics, want the one of the broken byte", diags.Len())
+	}
+}
+
+// TestCutFiles: whatever the end of a source is, the lexer ends in EOF and goes
+// forward; the sources are the files of the repository cut at every place (every
+// 7th place, since the files are long), and with a bad byte put in at the same
+// places.
+func TestCutFiles(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	scratch := mem.NewArena(256 * mem.KB)
+	defer scratch.Destroy()
+	context.allocator = arena.Allocator()
+	for _, name := range [...]string{"tour", "literals", "tokens", "semicolons", "directives", "crlf"} {
+		text, err := readTestdata(name)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		for at := 0; at <= len(text); at += 7 {
+			for _, piece := range [...]string{text[:at], strings.Concat(context.allocator, text[:at], "\xff", text[at:])} {
+				if !sameBoth(t, scratch, name, piece) {
+					t.Fatalf("%s cut at %d", name, at)
+				}
+			}
+		}
+	}
+}

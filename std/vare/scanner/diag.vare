@@ -1,0 +1,156 @@
+// Ported to Varemara from internal/source/diag.go of the compiler (step 42.1).
+
+package scanner
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"slices"
+	"strings"
+)
+
+// MaxPrinted is the number of diagnostics that Print writes before it stops
+// with "too many errors".
+const MaxPrinted = 50
+
+// Diagnostic is one mistake in a Varemara program.
+type Diagnostic struct {
+	Pos Pos
+	Msg string
+}
+
+// Diagnostics collects the mistakes that the stages of the compiler find.
+// The zero value is ready to use, and takes its memory from the allocator of
+// the context at the first mistake; NewDiagnostics makes one that takes it
+// from another.
+type Diagnostics struct {
+	list  [dynamic]Diagnostic
+	alloc mem.Allocator
+	owned bool // NewDiagnostics made it: it is a block of alloc
+}
+
+// NewDiagnostics returns an empty list of diagnostics whose memory, the list
+// and the text of every mistake, is memory of a.
+//
+// Allocates: the list is one block of a, which the caller frees with
+// Diagnostics.Free, or all of a at once.
+func NewDiagnostics(a mem.Allocator = context.allocator) *Diagnostics {
+	d := new(Diagnostics, a)
+	d.alloc = a
+	d.owned = true
+	return d
+}
+
+// allocator returns the memory of the diagnostics.
+func (d *Diagnostics) allocator() mem.Allocator {
+	if d.alloc == nil {
+		return context.allocator
+	}
+	return d.alloc
+}
+
+// Free gives back the text of every mistake and the list. The diagnostics that
+// NewDiagnostics made are gone then; a zero value is empty again and can be used.
+func (d *Diagnostics) Free() {
+	a := d.allocator()
+	for _, diag := range d.list {
+		strings.Free(diag.Msg, a)
+	}
+	free(d.list)
+	d.list = nil
+	if d.owned {
+		free(d, a)
+	}
+}
+
+// room makes the list, from the allocator of the diagnostics, when there is none
+// yet: the first append of a list takes the allocator of the context.
+func (d *Diagnostics) room() {
+	if d.list == nil {
+		d.list = make([dynamic]Diagnostic, 0, 8, d.allocator())
+	}
+}
+
+// Add records a mistake at pos. The message follows fmt.Sprintf, and is new
+// memory of the diagnostics.
+func (d *Diagnostics) Add(pos Pos, format string, args ...any) {
+	d.room()
+	a := d.allocator()
+	d.list = append(d.list, Diagnostic{Pos: pos, Msg: fmt.SprintfIn(a, format, args...)})
+}
+
+// Append adds the mistakes of other behind those of d. The texts are copied:
+// d and other each own theirs.
+func (d *Diagnostics) Append(other *Diagnostics) {
+	d.room()
+	a := d.allocator()
+	for _, diag := range other.list {
+		d.list = append(d.list, Diagnostic{Pos: diag.Pos, Msg: strings.Clone(diag.Msg, a)})
+	}
+}
+
+// Len returns the number of diagnostics.
+func (d *Diagnostics) Len() int { return len(d.list) }
+
+// List returns the diagnostics in their current order. The slice is a view
+// of the list: it is good until the next Add, Append, Sort or Free.
+func (d *Diagnostics) List() []Diagnostic { return d.list[:] }
+
+// keyed is a diagnostic with its position as people read it.
+type keyed struct {
+	pos  Position
+	diag Diagnostic
+}
+
+// compareKeyed orders by file, line, column and then message.
+func compareKeyed(a, b keyed) int {
+	switch {
+	case a.pos.File != b.pos.File:
+		return strings.Compare(a.pos.File, b.pos.File)
+	case a.pos.Line != b.pos.Line:
+		return a.pos.Line - b.pos.Line
+	case a.pos.Col != b.pos.Col:
+		return a.pos.Col - b.pos.Col
+	}
+	return strings.Compare(a.diag.Msg, b.diag.Msg)
+}
+
+// Sort orders the diagnostics by file, line, column and then message, and
+// removes those that are equal to the one before.
+func (d *Diagnostics) Sort(set *Set) {
+	keys := make([]keyed, len(d.list), context.temp)
+	for i, diag := range d.list {
+		keys[i] = keyed{set.Position(diag.Pos), diag}
+	}
+	slices.SortStableFunc(keys, compareKeyed)
+	a := d.allocator()
+	n := 0
+	for i, k := range keys {
+		if i > 0 && keys[i-1].pos == k.pos && keys[i-1].diag.Msg == k.diag.Msg {
+			strings.Free(k.diag.Msg, a)
+			continue
+		}
+		d.list[n] = k.diag
+		n++
+	}
+	d.list = d.list[:n]
+}
+
+// Print writes the diagnostics to w, one a line as "file:line:col: message",
+// in their current order. After MaxPrinted of them it writes "too many
+// errors" and stops. It fails with the tag DiagnosticsWriteFailed when w
+// does.
+func (d *Diagnostics) Print(w io.Writer, set *Set) cant DiagnosticsWriteFailed {
+	for i, diag := range d.list {
+		if i == MaxPrinted {
+			if _, err := fmt.Fprintln(w, "too many errors"); err != nil {
+				fail DiagnosticsWriteFailed("diagnostics cannot be written")
+			}
+			return
+		}
+		if _, err := fmt.Fprintf(w, "%s: %s\n", set.Position(diag.Pos), diag.Msg); err != nil {
+			fail DiagnosticsWriteFailed("diagnostics cannot be written")
+		}
+	}
+}

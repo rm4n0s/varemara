@@ -326,3 +326,83 @@ func HTMLSpaceAlnumRunGeneric(s []byte) int {
 	}
 	return len(s)
 }
+
+// IdentRunGeneric is IdentRun as a loop, one byte at a time.
+func IdentRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// LineCommentRunGeneric is LineCommentRun as a loop, one byte at a time.
+func LineCommentRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= 0x01 && c < 0x80 && c != '\n') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// BlockCommentRunGeneric is BlockCommentRun as a loop, one byte at a time.
+func BlockCommentRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= 0x01 && c < 0x80 && c != '*') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// RawStringRunGeneric is RawStringRun as a loop, one byte at a time.
+func RawStringRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= 0x01 && c < 0x80 && c != '`' && c != '\r') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// StringRunGeneric is StringRun as a loop, one byte at a time.
+func StringRunGeneric(s []byte, quote byte) int {
+	for i, c := range s {
+		if !(c >= 0x01 && c < 0x80 && c != '\n' && c != quote && c != '\\') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// DigitRunGeneric is DigitRun as a loop, one byte at a time.
+func DigitRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= '0' && c <= '9' || c == '_') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// HexDigitRunGeneric is HexDigitRun as a loop, one byte at a time.
+func HexDigitRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == '_') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// BlankRunGeneric is BlankRun as a loop, one byte at a time.
+func BlankRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c == ' ' || c == '\t' || c == '\r') {
+			return i
+		}
+	}
+	return len(s)
+}
