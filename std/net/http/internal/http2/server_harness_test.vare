@@ -197,8 +197,8 @@ type serverTester struct {
 	opts     ServeConnOpts
 	th       *thread.Thread
 	scc      *sync.Chan[*serverConn]
-	sc       *serverConn // good until the serving is over (over)
-	scMu     *sync.Chan[bool] // a lock: full when held
+	sc       *serverConn          // good until the serving is over (over)
+	scMu     *sync.Chan[bool]     // a lock: full when held
 	over     bool                 // the serving is over: sc is not to be used
 	overCh   *sync.Chan[struct{}] // closed when it is
 
@@ -379,12 +379,12 @@ func (c *tlsPipeConn) Write(b []byte) (n int) cant {
 	return n
 }
 
-func (c *tlsPipeConn) Close() cant { try c.Conn.Close() }
-func (c *tlsPipeConn) Free()                                         {}
-func (c *tlsPipeConn) LocalAddr() net.Addr                           { return c.Conn.LocalAddr() }
-func (c *tlsPipeConn) RemoteAddr() net.Addr                          { return c.Conn.RemoteAddr() }
-func (c *tlsPipeConn) SetDeadline(t time.Time) cant { try c.Conn.SetDeadline(t) }
-func (c *tlsPipeConn) SetReadDeadline(t time.Time) cant { try c.Conn.SetReadDeadline(t) }
+func (c *tlsPipeConn) Close() cant                       { try c.Conn.Close() }
+func (c *tlsPipeConn) Free()                             {}
+func (c *tlsPipeConn) LocalAddr() net.Addr               { return c.Conn.LocalAddr() }
+func (c *tlsPipeConn) RemoteAddr() net.Addr              { return c.Conn.RemoteAddr() }
+func (c *tlsPipeConn) SetDeadline(t time.Time) cant      { try c.Conn.SetDeadline(t) }
+func (c *tlsPipeConn) SetReadDeadline(t time.Time) cant  { try c.Conn.SetReadDeadline(t) }
 func (c *tlsPipeConn) SetWriteDeadline(t time.Time) cant { try c.Conn.SetWriteDeadline(t) }
 
 func (c *tlsPipeConn) ConnectionState() tls.ConnectionState {

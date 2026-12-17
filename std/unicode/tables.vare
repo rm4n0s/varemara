@@ -5374,7 +5374,7 @@ var (
 	No     = &_No // No is the set of Unicode characters in category No (Number, other).
 	Number = &_N  // Number/N is the set of Unicode number characters, category N.
 	N      = &_N
-	Other  = &_C  // Other/C is the set of Unicode control, special, and unassigned code points, category C.
+	Other  = &_C // Other/C is the set of Unicode control, special, and unassigned code points, category C.
 	C      = &_C
 	Pc     = &_Pc // Pc is the set of Unicode characters in category Pc (Punctuation, connector).
 	Pd     = &_Pd // Pd is the set of Unicode characters in category Pd (Punctuation, dash).
@@ -5391,7 +5391,7 @@ var (
 	So     = &_So // So is the set of Unicode characters in category So (Symbol, other).
 	Space  = &_Z  // Space/Z is the set of Unicode space characters, category Z.
 	Z      = &_Z
-	Symbol = &_S  // Symbol/S is the set of Unicode symbol characters, category S.
+	Symbol = &_S // Symbol/S is the set of Unicode symbol characters, category S.
 	S      = &_S
 	Title  = &_Lt // Title is the set of Unicode title case letters.
 	Lt     = &_Lt // Lt is the set of Unicode characters in category Lt (Letter, titlecase).

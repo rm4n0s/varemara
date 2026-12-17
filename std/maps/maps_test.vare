@@ -163,7 +163,6 @@ func TestDeleteFunc(t *testing.T) {
 	}
 }
 
-
 func TestCloneWithDelete(t *testing.T) {
 	var m = make(map[int]int)
 	defer free(m)

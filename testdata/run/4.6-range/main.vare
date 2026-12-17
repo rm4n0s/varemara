@@ -64,17 +64,17 @@ outer:
 // Bytes that are no UTF-8 are the character U+FFFD, one for each byte.
 func invalid() {
 	println("invalid")
-	characters("a\xffb")             // a byte that starts nothing
-	characters("\x80\xbf")           // bytes that only continue
-	characters("\xe4\xb8")           // a character cut off
-	characters("\xe4\xb8\x96")       // the same, whole
-	characters("\xc0\x80")           // written longer than needed
-	characters("\xe0\x80\x80")       // the same with three bytes
-	characters("\xed\xa0\x80")       // half of a UTF-16 pair
-	characters("\xf4\x90\x80\x80")   // past the last character
-	characters("\xf4\x8f\xbf\xbf")   // the last character
+	characters("a\xffb")               // a byte that starts nothing
+	characters("\x80\xbf")             // bytes that only continue
+	characters("\xe4\xb8")             // a character cut off
+	characters("\xe4\xb8\x96")         // the same, whole
+	characters("\xc0\x80")             // written longer than needed
+	characters("\xe0\x80\x80")         // the same with three bytes
+	characters("\xed\xa0\x80")         // half of a UTF-16 pair
+	characters("\xf4\x90\x80\x80")     // past the last character
+	characters("\xf4\x8f\xbf\xbf")     // the last character
 	characters("\xf8\x88\x80\x80\x80") // no first byte at all
-	characters("é\xc3")              // a character, then a first byte alone
+	characters("é\xc3")                // a character, then a first byte alone
 }
 
 func numbers() {

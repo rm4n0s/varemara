@@ -363,9 +363,9 @@ var theNoBody noBody
 
 type noBody struct{}
 
-func (*noBody) Read([]byte) int cant EOF     { fail EOF("EOF") }
-func (*noBody) Close()                  {}
-func (*noBody) WriteTo(io.Writer) int64 { return 0 }
+func (*noBody) Read([]byte) int cant EOF { fail EOF("EOF") }
+func (*noBody) Close()                   {}
+func (*noBody) WriteTo(io.Writer) int64  { return 0 }
 
 // The rest of this file is not Go's.
 

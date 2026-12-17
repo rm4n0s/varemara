@@ -38,7 +38,7 @@ func (o *Orc) hurt(damage int, with string) grows Damaged, Died {
 		grow Died(orc: o.name, overkill: -o.hp)
 		return
 	}
-	grow Damaged(orc: o.name, hp: o.hp, with: with, share: float64(damage)/2)
+	grow Damaged(orc: o.name, hp: o.hp, with: with, share: float64(damage) / 2)
 }
 
 func (o *Orc) flee() grows Fled {

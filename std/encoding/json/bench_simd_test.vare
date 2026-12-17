@@ -168,10 +168,9 @@ func benchString(b *testing.B, f func(data []byte, i int) int) {
 	}
 }
 
-func BenchmarkStringEnd(b *testing.B)        { benchString(b, stringEnd) }
+func BenchmarkStringEnd(b *testing.B) { benchString(b, stringEnd) }
 
 func BenchmarkStringEndGeneric(b *testing.B) { benchString(b, stringEndGeneric) }
-
 
 // The decoder's unquote of a string of n bytes that has nothing to change.
 func benchDecodeUnquote(b *testing.B, f func(d *decodeState, s []byte) ([]byte, bool)) {
@@ -272,6 +271,6 @@ func benchFold(b *testing.B, f func(x, y string) bool) {
 	}
 }
 
-func BenchmarkEqualFold(b *testing.B)        { benchFold(b, equalFold) }
+func BenchmarkEqualFold(b *testing.B) { benchFold(b, equalFold) }
 
 func BenchmarkEqualFoldGeneric(b *testing.B) { benchFold(b, equalFoldGeneric) }

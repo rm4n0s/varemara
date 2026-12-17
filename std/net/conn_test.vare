@@ -184,7 +184,7 @@ func TestPingPong(t *testing.T) {
 				v := int(buf[0]) | int(buf[1])<<8
 				buf[0], buf[1] = byte(v+1), byte((v+1)>>8)
 				if prev != 0 && prev+2 != v {
-					fail Mismatch("mismatching value", got: v, want: prev+2)
+					fail Mismatch("mismatching value", got: v, want: prev + 2)
 				}
 				prev = v
 				if v == 1000 {
@@ -477,7 +477,7 @@ func TestPipeSecondWrite(t *testing.T) {
 	defer c2.Free()
 	defer c1.Free()
 	// The first Write gives up after ten seconds, so that the test ends.
-	if err := c1.SetWriteDeadline(time.Now().Add(10*time.Second)); err != nil {
+	if err := c1.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	var first, third tag
@@ -711,7 +711,7 @@ func TestBuffersWriteToPartly(t *testing.T) {
 	w := c2
 	reader := spawn(t, func() cant {
 		var b [5]byte
-		_ = try w.Read(b[:]) // "one"
+		_ = try w.Read(b[:])  // "one"
 		_ = try w.Read(b[:2]) // "th"
 	})
 	if err := c1.SetWriteDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {

@@ -1,0 +1,82 @@
+// Package record is the recording of a tool (SPEC §25, §17.5; the owner's answer
+// D11 of 2026-12-12, step 42.4). A tool grows outcomes where it touches the
+// outside, as the library does, and a user who has a mistake to report asks for
+// the recording that the run made by setting the variable VAREMARA_RECORD to the
+// name of a file. The recording is the tree of destiny that the tool grew in,
+// written with Tree.Dump: "varemara destiny <file>" reads it. It holds no
+// content of a file and no argument of the command line (SPEC §17.5, "Values"),
+// so that a user can send it.
+//
+// The main of a tool is these lines around its work:
+//
+//	func main() {
+//		rec := record.Start()   // the zero Recording when VAREMARA_RECORD is not set
+//		context.fate = rec.Tree // nil then: nothing is recorded
+//		code := run(os.Args[1:])
+//		context.fate = nil      // the writing of the recording is not recorded
+//		rec.End()
+//		os.Exit(code)
+//	}
+//
+// A tool that ends by a panic writes no recording.
+package record
+
+import (
+	"destiny"
+	"fmt"
+	"mem"
+	"os"
+)
+
+// Env is the name of the variable of the environment that asks for a recording.
+const Env = "VAREMARA_RECORD"
+
+// A Recording is the tree that a run grows in and the name of the file that it is
+// written to. The zero Recording records nothing.
+type Recording struct {
+	Tree *destiny.Tree // the tree to put into context.fate, or nil
+	Name string        // the file that End writes
+}
+
+// Start reads the variable VAREMARA_RECORD. When it is not set or is empty it
+// returns the zero Recording; otherwise a Recording with a new tree and the name
+// of the file.
+//
+// Allocates: the tree is memory of a, which End frees.
+func Start(a mem.Allocator = context.allocator) Recording {
+	name := os.Getenv(Env)
+	if name == "" {
+		return Recording{}
+	}
+	return Recording{Tree: destiny.NewTree(a), Name: name}
+}
+
+// End writes the tree to the file, which is made new in place of one that is
+// there, and frees the tree. For the zero Recording it does nothing. A file that
+// cannot be written is one line on the standard error output, "record: cannot
+// write <file>", and nothing else: the exit code of the tool is its own.
+func (r *Recording) End() {
+	if r.Tree == nil {
+		return
+	}
+	context.fate = nil // what End does is no part of the recording
+	if !r.write() {
+		_, _ = fmt.Fprintf(os.Stderr, "record: cannot write %s\n", r.Name)
+	}
+	r.Tree.Free()
+	r.Tree = nil
+}
+
+// write writes the tree to the file and says whether it could.
+func (r *Recording) write() bool {
+	f, err := os.Create(r.Name)
+	if err != nil {
+		return false
+	}
+	if err = r.Tree.Dump(&f); err != nil {
+		_ = f.Close()
+		return false
+	}
+	err = f.Close()
+	return err == nil
+}

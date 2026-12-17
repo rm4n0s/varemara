@@ -56,9 +56,9 @@ func appendCount(b [dynamic]byte, name string, n int) [dynamic]byte {
 	b = append(b, name...)
 	b = append(b, ' ')
 	for ; n >= 10; n /= 10 {
-		b = append(b, byte('0' + n % 10))
+		b = append(b, byte('0'+n%10))
 	}
-	b = append(b, byte('0' + n))
+	b = append(b, byte('0'+n))
 	return b
 }
 
@@ -321,16 +321,16 @@ func TestLeafRead(t *testing.T) {
 
 // frames returns a leaf with n steps, and values one with n values.
 func frames(n int) string {
-	return strings.Concat(context.temp, `{"Tag":"T","StackFrames":[`, strings.Repeat(`{"FuncName":"f"},`, n - 1, context.temp), `{"FuncName":"f"}]}`)
+	return strings.Concat(context.temp, `{"Tag":"T","StackFrames":[`, strings.Repeat(`{"FuncName":"f"},`, n-1, context.temp), `{"FuncName":"f"}]}`)
 }
 
 func values(n int) string {
-	return strings.Concat(context.temp, `{"Tag":"T","StackFrames":[{"FuncName":"f"}],"Metadata":{`, strings.Repeat(`"k":1,`, n - 1, context.temp), `"k":1}}`)
+	return strings.Concat(context.temp, `{"Tag":"T","StackFrames":[{"FuncName":"f"}],"Metadata":{`, strings.Repeat(`"k":1,`, n-1, context.temp), `"k":1}}`)
 }
 
 // long returns text with a space behind it for every byte up to n.
 func long(text string, n int) string {
-	return strings.Concat(context.temp, text, strings.Repeat(" ", n - len(text), context.temp))
+	return strings.Concat(context.temp, text, strings.Repeat(" ", n-len(text), context.temp))
 }
 
 func TestLeafRefused(t *testing.T) {
@@ -394,8 +394,8 @@ func TestLeafTooLarge(t *testing.T) {
 		{"1025 steps", frames(1025), "steps"},
 		{"1024 values", values(1024), ""},
 		{"1025 values", values(1025), "values"},
-		{"1 MB", long(one, 1 << 20), ""},
-		{"more than 1 MB", long(one, 1 << 20 + 1), "text"},
+		{"1 MB", long(one, 1<<20), ""},
+		{"more than 1 MB", long(one, 1<<20+1), "text"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -420,7 +420,7 @@ func TestLeafTooLarge(t *testing.T) {
 
 // tree returns a tree of one path with n steps and one leaf with m values.
 func tree(n, m int) string {
-	return strings.Concat(context.temp, `{"Paths":[{"StackFrames":[`, strings.Repeat(`{"FuncName":"f"},`, n - 1, context.temp), `{"FuncName":"f"}]}],"Leaves":[{"Tag":"T","Path":0,"Metadata":{`, strings.Repeat(`"k":1,`, m - 1, context.temp), `"k":1}}]}`)
+	return strings.Concat(context.temp, `{"Paths":[{"StackFrames":[`, strings.Repeat(`{"FuncName":"f"},`, n-1, context.temp), `{"FuncName":"f"}]}],"Leaves":[{"Tag":"T","Path":0,"Metadata":{`, strings.Repeat(`"k":1,`, m-1, context.temp), `"k":1}}]}`)
 }
 
 func TestTreeRefused(t *testing.T) {
@@ -464,8 +464,8 @@ func TestTreeTooLarge(t *testing.T) {
 		{"1024 steps and values", tree(1024, 1024), ""},
 		{"1025 steps", tree(1025, 1), "steps"},
 		{"1025 values", tree(1, 1025), "values"},
-		{"1 MB", long(`{}`, 1 << 20), ""},
-		{"more than 1 MB", long(`{}`, 1 << 20 + 1), "text"},
+		{"1 MB", long(`{}`, 1<<20), ""},
+		{"more than 1 MB", long(`{}`, 1<<20+1), "text"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -580,12 +580,12 @@ func TestMemory(t *testing.T) {
 		Play(t_)
 		blocks := track.Live()
 		data := t_.Json(track)
-		if track.Live() != blocks + 1 {
-			t.Errorf("Json takes %d blocks", track.Live() - blocks)
+		if track.Live() != blocks+1 {
+			t.Errorf("Json takes %d blocks", track.Live()-blocks)
 		}
 		one := t_.At(0).Json(track)
-		if track.Live() != blocks + 2 {
-			t.Errorf("Leaf.Json takes %d blocks", track.Live() - blocks - 1)
+		if track.Live() != blocks+2 {
+			t.Errorf("Leaf.Json takes %d blocks", track.Live()-blocks-1)
 		}
 		back, err := destiny.TreeFromJson(data, track)
 		if err != nil {
@@ -599,7 +599,7 @@ func TestMemory(t *testing.T) {
 		free(data, track)
 		free(one, track)
 		if track.Live() != blocks {
-			t.Errorf("%d blocks more than before", track.Live() - blocks)
+			t.Errorf("%d blocks more than before", track.Live()-blocks)
 		}
 	}
 	context.temp.FreeAll()

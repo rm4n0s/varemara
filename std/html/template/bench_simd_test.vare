@@ -150,11 +150,19 @@ func BenchmarkProcessURLOntoNormGeneric(b *testing.B) {
 }
 
 func BenchmarkEscapeLineSeparators(b *testing.B) {
-	benchEscape(b, " ", false, func(s string) int { var buf strings.Builder; n := escapeLineSeparators(&buf, bytesOf(s)); return n + buf.Len() })
+	benchEscape(b, " ", false, func(s string) int {
+		var buf strings.Builder
+		n := escapeLineSeparators(&buf, bytesOf(s))
+		return n + buf.Len()
+	})
 }
 
 func BenchmarkEscapeLineSeparatorsGeneric(b *testing.B) {
-	benchEscape(b, " ", false, func(s string) int { var buf strings.Builder; n := escapeLineSeparatorsGeneric(&buf, bytesOf(s)); return n + buf.Len() })
+	benchEscape(b, " ", false, func(s string) int {
+		var buf strings.Builder
+		n := escapeLineSeparatorsGeneric(&buf, bytesOf(s))
+		return n + buf.Len()
+	})
 }
 
 func BenchmarkContainsSpecialScriptTag(b *testing.B) {

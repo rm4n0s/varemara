@@ -77,7 +77,6 @@ var nonwincleantests = []PathTest{
 	{"//abc//", "/abc"},
 }
 
-
 func TestClean(t *testing.T) {
 	tests := make([dynamic]PathTest, 0, len(cleantests)+len(nonwincleantests), context.temp)
 	for _, test := range cleantests {
@@ -284,7 +283,6 @@ var nonwinjointests = []JoinTest{
 	{[]string{"//", "a"}, "/a"},
 }
 
-
 func TestJoin(t *testing.T) {
 	for _, tests := range [][]JoinTest{jointests, nonwinjointests} {
 		for _, test := range tests {
@@ -320,7 +318,6 @@ func TestExt(t *testing.T) {
 		}
 	}
 }
-
 
 // Node is a file or a directory of the tree that the tests walk. Go's
 // tree is of pointers, and a file is a node whose entries are nil; here
@@ -831,7 +828,6 @@ var dirtests = []PathTest{
 var nonwindirtests = []PathTest{
 	{"////", "/"},
 }
-
 
 func TestDir(t *testing.T) {
 	for _, tests := range [][]PathTest{dirtests, nonwindirtests} {

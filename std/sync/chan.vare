@@ -48,7 +48,7 @@ type chanCore struct {
 	// is: either side may give the channel back at once.
 	handOff *uint32
 
-	receivers int   // the threads that wait in Recv
+	receivers int // the threads that wait in Recv
 	closed    bool
 	selects   *Case // the cases of the Selects that wait for this channel
 

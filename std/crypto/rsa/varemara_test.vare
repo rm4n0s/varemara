@@ -442,7 +442,6 @@ func TestTemp(t *testing.T) {
 	}
 }
 
-
 // TestEmbeddedPublicKey (step 38.4): a PrivateKey embeds its PublicKey, as in Go.
 // N, E and the methods of the public key are the private key's, and the field is
 // still named by its type.

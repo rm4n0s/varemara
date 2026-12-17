@@ -56,11 +56,11 @@ type ChunkedReader struct {
 type readEnd uint8
 
 const (
-	readOK readEnd = iota
-	lastChunk      // the chunk of no bytes was read: io.EOF in Go
-	endEarly       // the reader ended before that: io.ErrUnexpectedEOF in Go
-	readError      // the reader failed, with the error that the ChunkedReader holds
-	longLine       // Go's ErrLineTooLong
+	readOK    readEnd = iota
+	lastChunk         // the chunk of no bytes was read: io.EOF in Go
+	endEarly          // the reader ended before that: io.ErrUnexpectedEOF in Go
+	readError         // the reader failed, with the error that the ChunkedReader holds
+	longLine          // Go's ErrLineTooLong
 	bareLF
 	invalidCR
 	malformed

@@ -303,7 +303,7 @@ type Cmd struct {
 	copies [dynamic]*copying
 
 	writes sync.Mutex // held while a thread writes to a writer of the program
-	watch *watcher // what waits for the token of Start, nil for none
+	watch  *watcher   // what waits for the token of Start, nil for none
 
 	started bool // Start was called
 	running bool // the process was started

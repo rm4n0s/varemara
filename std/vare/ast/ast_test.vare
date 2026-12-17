@@ -30,8 +30,6 @@ func mkList[T any](elems ...T) []T {
 	return slices.Clone(elems, context.allocator)
 }
 
-
-
 func id(pos int, name string) *Ident { return mk(Ident{NamePos: scanner.Pos(pos), Name: name}) }
 
 func lit(pos int, kind token.Kind, value string) *BasicLit {
@@ -99,7 +97,7 @@ func samples() map[string]Node {
 		"TryExpr":        mk(TryExpr{Try: 1, X: call(5)}),
 		"ContextExpr":    mk(ContextExpr{Context: 1}),
 		"RouteStep":      mk(RouteStep{Names: mkList[*Ident](id(1, "T"), id(3, "M"), id(5, "Tag"))}),
-		"RouteLit": mk(RouteLit{Steps: mkList[*RouteStep](mk(RouteStep{Names: mkList[*Ident](id(1, "f4"))}), mk(RouteStep{Names: mkList[*Ident](id(5, "f2"))}), mk(RouteStep{Names: mkList[*Ident](id(9, "f1"), id(12, "AccountIsEmpty"))}))}),
+		"RouteLit":       mk(RouteLit{Steps: mkList[*RouteStep](mk(RouteStep{Names: mkList[*Ident](id(1, "f4"))}), mk(RouteStep{Names: mkList[*Ident](id(5, "f2"))}), mk(RouteStep{Names: mkList[*Ident](id(9, "f1"), id(12, "AccountIsEmpty"))}))}),
 
 		"ArrayType":        mk(ArrayType{Lbrack: 1, Len: lit(2, token.Int, "4"), Elt: id(4, "T")}),
 		"SliceType":        mk(SliceType{Lbrack: 1, Elt: id(3, "T")}),
@@ -180,9 +178,6 @@ func samples() map[string]Node {
 		}),
 	}
 }
-
-
-
 
 // typeName is the name of the type of a node without its package, as the tests
 // of this package spell it.

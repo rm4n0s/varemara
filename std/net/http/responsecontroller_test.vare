@@ -66,7 +66,9 @@ func TestResponseControllerHijack(t *testing.T) {
 	res.Free()
 }
 
-func TestResponseControllerSetPastWriteDeadline(t *testing.T) { run(t, testResponseControllerSetPastWriteDeadline) }
+func TestResponseControllerSetPastWriteDeadline(t *testing.T) {
+	run(t, testResponseControllerSetPastWriteDeadline)
+}
 
 func testResponseControllerSetPastWriteDeadline(t *testing.T, mode testMode) {
 	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
@@ -126,7 +128,9 @@ func readBroken(res *Response) string {
 	return view(b[:])
 }
 
-func TestResponseControllerSetFutureWriteDeadline(t *testing.T) { run(t, testResponseControllerSetFutureWriteDeadline) }
+func TestResponseControllerSetFutureWriteDeadline(t *testing.T) {
+	run(t, testResponseControllerSetFutureWriteDeadline)
+}
 
 func testResponseControllerSetFutureWriteDeadline(t *testing.T, mode testMode) {
 	ended := uint32(0)
@@ -284,7 +288,9 @@ func TestWrappedResponseController(t *testing.T) {
 	}
 }
 
-func TestResponseControllerEnableFullDuplex(t *testing.T) { run(t, testResponseControllerEnableFullDuplex) }
+func TestResponseControllerEnableFullDuplex(t *testing.T) {
+	run(t, testResponseControllerEnableFullDuplex)
+}
 
 func testResponseControllerEnableFullDuplex(t *testing.T, mode testMode) {
 	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, req *Request) {

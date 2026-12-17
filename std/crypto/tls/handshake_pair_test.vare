@@ -1241,7 +1241,7 @@ func TestSupportsCertificate(t *testing.T) {
 // The calls of VerifyConnection and VerifyPeerCertificate: one variable for each
 // thread.
 var (
-	clientCalls, serverCalls int
+	clientCalls, serverCalls         int
 	clientPeerCalls, serverPeerCalls int
 	// The version of the handshake that the callbacks are called in.
 	calledVersion uint16

@@ -302,7 +302,8 @@ func TestFuzz(t *testing.T) {
 	}
 }
 
-func pemData() string { return testingKey(`verify return:0
+func pemData() string {
+	return testingKey(`verify return:0
 -----BEGIN CERTIFICATE-----
 sdlfkjskldfj
   -----BEGIN CERTIFICATE-----
@@ -380,7 +381,8 @@ Header: 1
 -----BEGIN VALID HEADERS-----
 Header: 1
 
------END VALID HEADERS-----`) }
+-----END VALID HEADERS-----`)
+}
 
 var certificateBytes = [...]byte{0x30, 0x82, 0x3, 0xe9, 0x30, 0x82, 0x3, 0x52, 0x2, 0x1,
 	0x1, 0x30, 0xd, 0x6, 0x9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0xd,
@@ -593,7 +595,8 @@ var privateKey2Bytes = [...]byte{
 	0x65, 0x40, 0x7c, 0xa9,
 }
 
-func pemPrivateKey2() string { return testingKey(`-----BEGIN RSA TESTING KEY-----
+func pemPrivateKey2() string {
+	return testingKey(`-----BEGIN RSA TESTING KEY-----
 Proc-Type: 4,ENCRYPTED
 Content-Domain: RFC822
 DEK-Info: AES-128-CBC,BFCD243FEDBB40A4AA6DDAA1335473A4
@@ -606,7 +609,8 @@ GjA4DbE7Z4dk9coyZ9HIpT0jcsQGr497Jqw8dZGhABPGXEnVPOeyspng1SX64hKA
 N4XPksobn/NO2IDvPM7N9ZCe+aeyDEkE8QmP6mPScLuGvzSrsgOxWTMWF7Dbdzj0
 tJQLJRZ+ItT5Irl4owSEBNLahC1j3fhQavbj9WVAfKk=
 -----END RSA TESTING KEY-----
-`) }
+`)
+}
 
 func TestBadEncode(t *testing.T) {
 	headers := map[string]string{"X:Y": "Z"}
@@ -629,7 +633,9 @@ func TestBadEncode(t *testing.T) {
 	}
 }
 
-func testingKey(s string) string { return strings.ReplaceAll(s, "TESTING KEY", "PRIVATE KEY", context.temp) }
+func testingKey(s string) string {
+	return strings.ReplaceAll(s, "TESTING KEY", "PRIVATE KEY", context.temp)
+}
 
 func TestDecodeStrangeCases(t *testing.T) {
 	sentinelType := "TEST BLOCK"

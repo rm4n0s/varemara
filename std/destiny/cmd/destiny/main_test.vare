@@ -332,8 +332,8 @@ func TestTheValuesOfARecording(t *testing.T) {
 			`{"Tag":"A","Path":0,"Metadata":{"at":{"Row":1,"Col":9},"ids":[4,5],"seen":null}},` +
 			`{"Tag":"B","Path":0,"Metadata":{"at":{"Col":9,"Row":2},"seen":"null","n":2.5,"big":1152921504606846976,"ok":true}},` +
 			`{"Tag":"C","Path":0,"Metadata":{"loud":0}},{"Tag":"D","Path":0,"Metadata":{"loud":-0}}]}` + "\n"
-		a = "       0  zoo.night.A at={\"Row\":1,\"Col\":9} ids=[4,5] seen=null\n"
-		b = "       0  zoo.night.B at={\"Col\":9,\"Row\":2} big=1152921504606846976 n=2.5 ok=true seen=null\n"
+		a  = "       0  zoo.night.A at={\"Row\":1,\"Col\":9} ids=[4,5] seen=null\n"
+		b  = "       0  zoo.night.B at={\"Col\":9,\"Row\":2} big=1152921504606846976 n=2.5 ok=true seen=null\n"
 		c0 = "       0  zoo.night.C loud=0\n" // the two zeros are two values, as in the library
 		d0 = "       0  zoo.night.D loud=-0\n"
 	)

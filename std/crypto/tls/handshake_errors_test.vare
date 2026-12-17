@@ -312,7 +312,7 @@ var (
 
 var serverHelloTests = []tampering{
 	{
-		name:   "another message first",
+		name: "another message first",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i == msgServerHello {
 				return finishedMessage(a)
@@ -324,7 +324,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "downgrade to TLS 1.2 with the canary",
+		name: "downgrade to TLS 1.2 with the canary",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -339,7 +339,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "TLS 1.2",
+		name: "TLS 1.2",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -351,7 +351,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "TLS 1.1",
+		name: "TLS 1.1",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -363,7 +363,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "TLS 1.3 by the old field",
+		name: "TLS 1.3 by the old field",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -375,7 +375,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "another legacy version",
+		name: "another legacy version",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -387,7 +387,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "an extension of TLS 1.2",
+		name: "an extension of TLS 1.2",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -399,7 +399,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "compression",
+		name: "compression",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -411,7 +411,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "no key share of our own",
+		name: "no key share of our own",
 		ours: func(msg handshakeMessage) {
 			if hello, ok := msg.(*clientHelloMsg); ok {
 				hello.keyShares = nil
@@ -422,7 +422,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "a second HelloRetryRequest",
+		name:      "a second HelloRetryRequest",
 		recording: hrrRecording,
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != 1 {
@@ -435,7 +435,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "a cookie",
+		name: "a cookie",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -447,7 +447,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "a selected group",
+		name: "a selected group",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -462,7 +462,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "no key share",
+		name: "no key share",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -474,7 +474,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "a key share of a group that was not offered",
+		name: "a key share of a group that was not offered",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -486,7 +486,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "a pre-shared key",
+		name: "a pre-shared key",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -498,7 +498,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "a key share that is none",
+		name: "a key share that is none",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -510,7 +510,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "another session ID",
+		name: "another session ID",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -522,7 +522,7 @@ var serverHelloTests = []tampering{
 		},
 	},
 	{
-		name:   "a suite that was not offered",
+		name: "a suite that was not offered",
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgServerHello {
 				return msg
@@ -693,7 +693,7 @@ var serverFlightTests = []tampering{
 		},
 	},
 	{
-		name: "a key of a kind that TLS does not have here",
+		name:   "a key of a kind that TLS does not have here",
 		config: func(config *Config, a mem.Allocator) { config.InsecureSkipVerify = true },
 		change: func(i int, msg []byte, a mem.Allocator) []byte {
 			if i != msgCertificate {
@@ -706,14 +706,14 @@ var serverFlightTests = []tampering{
 		},
 	},
 	{
-		name: "a certificate of nobody that is trusted",
+		name:   "a certificate of nobody that is trusted",
 		config: func(config *Config, a mem.Allocator) { config.RootCAs = testCertPool(testClientRootCertPEM, a) },
 		failed: func(err error) bool {
 			return err.HasRoute(Conn.verifyServerCertificate->Certificate.Verify->Certificate.buildChains.UnknownAuthority)
 		},
 	},
 	{
-		name: "another name",
+		name:   "another name",
 		config: func(config *Config, a mem.Allocator) { config.ServerName = "example.com" },
 		// The hello that the server signed has its own name.
 		ours: func(msg handshakeMessage) {

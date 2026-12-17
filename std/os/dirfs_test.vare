@@ -386,8 +386,8 @@ type listedFile struct {
 }
 
 func (f *listedFile) Stat() fs.FileInfo cant { return fs.NewFileInfo("x", 5, 0o644, time.Time{}, nil) }
-func (f *listedFile) Read(p []byte) int cant    { return try f.r.Read(p) }
-func (f *listedFile) Close() cant               { free(f, f.alloc) }
+func (f *listedFile) Read(p []byte) int cant { return try f.r.Read(p) }
+func (f *listedFile) Close() cant            { free(f, f.alloc) }
 
 func (l *listed) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
 	f := new(listedFile, a)

@@ -80,12 +80,12 @@ func idle() grows Idle {
 // played is a tree of six ticks.
 func played(tree *destiny.Tree) {
 	z := &Zoo{fate: tree}
-	z.step(event{what: unlatched, by: "monkey", col: 15}, event{what: escaped, n: 1, species: "tiger"}) // tick 0
-	z.step(event{what: latched, n: 1, col: 15}, event{what: idled})                                     // 1
-	z.step(event{what: idled})                                                                          // 2
+	z.step(event{what: unlatched, by: "monkey", col: 15}, event{what: escaped, n: 1, species: "tiger"})  // tick 0
+	z.step(event{what: latched, n: 1, col: 15}, event{what: idled})                                      // 1
+	z.step(event{what: idled})                                                                           // 2
 	z.step(event{what: startled, n: 7, by: "tiger"}, event{what: broken, at: "9,3"}, event{what: idled}) // 3
-	z.step(event{what: startled, n: 7, by: "ostrich"}, event{what: startled, n: 13, by: "tiger"})       // 4
-	z.step(event{what: escaped, n: 8, species: "tiger"}, event{what: broken, at: "9,4"})                // 5
+	z.step(event{what: startled, n: 7, by: "ostrich"}, event{what: startled, n: 13, by: "tiger"})        // 4
+	z.step(event{what: escaped, n: 8, species: "tiger"}, event{what: broken, at: "9,4"})                 // 5
 }
 
 // appendInt writes the number n, which is not below zero, as text.

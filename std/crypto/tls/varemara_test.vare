@@ -1553,7 +1553,9 @@ func TestSignatureAlgorithms(t *testing.T) {
 	}
 }
 
-func slicesHas(list []SignatureScheme, s SignatureScheme) bool { return isSupportedSignatureAlgorithm(s, list) }
+func slicesHas(list []SignatureScheme, s SignatureScheme) bool {
+	return isSupportedSignatureAlgorithm(s, list)
+}
 
 func TestNames(t *testing.T) {
 	a := context.temp
@@ -1663,26 +1665,26 @@ var keyScheduleVectors = []struct {
 	next, key, iv, finished, exported string
 }{
 	{
-		suite: TLS_AES_128_GCM_SHA256,
-		next: "988f1d7da3a08add8981c6d809bcceac9659f71266580e5d76a3329541128227",
-		key: "55482403d8bcc400bada424a801d143b",
-		iv: "c0e9321e78dd1797a4294589",
+		suite:    TLS_AES_128_GCM_SHA256,
+		next:     "988f1d7da3a08add8981c6d809bcceac9659f71266580e5d76a3329541128227",
+		key:      "55482403d8bcc400bada424a801d143b",
+		iv:       "c0e9321e78dd1797a4294589",
 		finished: "3d9d924b3690dd8d310beaf200fd3f506a4cc4f269a587f18fce1aff8ebffb65",
 		exported: "7886bc9d481f8ef221b4cd3d9344d628180ef17f9d80e0aeef4c1e9afd73b073f74fc59c00ae9b46fe206716ddb99754942477b68f9f94683f95258bb0c794f86b935b44bc4b",
 	},
 	{
-		suite: TLS_AES_256_GCM_SHA384,
-		next: "05e0c828725b1ffdbec0076fdea8cf3e8967808dec90cd82b4bd0f8281a712a10135c9e2f90859adda71ee6b24e19689",
-		key: "479b36f41f789029275b7d2616665757dceac395abda018cf4b2b6c620336b7e",
-		iv: "9c7a51b5f66a2c8d1487cd55",
+		suite:    TLS_AES_256_GCM_SHA384,
+		next:     "05e0c828725b1ffdbec0076fdea8cf3e8967808dec90cd82b4bd0f8281a712a10135c9e2f90859adda71ee6b24e19689",
+		key:      "479b36f41f789029275b7d2616665757dceac395abda018cf4b2b6c620336b7e",
+		iv:       "9c7a51b5f66a2c8d1487cd55",
 		finished: "281c69ea0054679906d7221a7d77e9d139a8aa33bc90070aae0e726d439eb38abddc0019640d2670bc899e391de40f89",
 		exported: "d572b80b1a5d0d52898987d464a08d738a05cc2c78a50dab6978828a701470d7f324ab325fd50a5b37657820feff9f57dc3491fe4b488f5fd54b5bc7a09e5cf90c7e6a4deb35",
 	},
 	{
-		suite: TLS_CHACHA20_POLY1305_SHA256,
-		next: "988f1d7da3a08add8981c6d809bcceac9659f71266580e5d76a3329541128227",
-		key: "8432c46aba2164bb2b344e6f4a324bd8db8ea72187bc5038b241c2fff7ac482b",
-		iv: "c0e9321e78dd1797a4294589",
+		suite:    TLS_CHACHA20_POLY1305_SHA256,
+		next:     "988f1d7da3a08add8981c6d809bcceac9659f71266580e5d76a3329541128227",
+		key:      "8432c46aba2164bb2b344e6f4a324bd8db8ea72187bc5038b241c2fff7ac482b",
+		iv:       "c0e9321e78dd1797a4294589",
 		finished: "3d9d924b3690dd8d310beaf200fd3f506a4cc4f269a587f18fce1aff8ebffb65",
 		exported: "7886bc9d481f8ef221b4cd3d9344d628180ef17f9d80e0aeef4c1e9afd73b073f74fc59c00ae9b46fe206716ddb99754942477b68f9f94683f95258bb0c794f86b935b44bc4b",
 	},

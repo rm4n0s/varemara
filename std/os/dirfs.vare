@@ -50,9 +50,9 @@ type dirFile struct {
 	alloc mem.Allocator
 }
 
-func (d *dirFile) Stat() FileInfo cant                          { return try d.f.Stat() }
-func (d *dirFile) ReadAt(b []byte, off int64) int cant          { return try d.f.ReadAt(b, off) }
-func (d *dirFile) Seek(offset int64, whence int) int64 cant     { return try d.f.Seek(offset, whence) }
+func (d *dirFile) Stat() FileInfo cant                      { return try d.f.Stat() }
+func (d *dirFile) ReadAt(b []byte, off int64) int cant      { return try d.f.ReadAt(b, off) }
+func (d *dirFile) Seek(offset int64, whence int) int64 cant { return try d.f.Seek(offset, whence) }
 
 // Read is File.Read, with an EOF of its own, which the one of fs.File stands
 // for.

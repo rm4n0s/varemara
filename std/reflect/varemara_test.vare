@@ -30,9 +30,9 @@ type Counter struct {
 	Name string `env:"NAME" json:"name,omitempty"`
 }
 
-func (c Counter) Value() int       { return c.n }
-func (c *Counter) Add(d int)       { c.n += d }
-func (c Counter) hidden() int      { return 0 }
+func (c Counter) Value() int         { return c.n }
+func (c *Counter) Add(d int)         { c.n += d }
+func (c Counter) hidden() int        { return 0 }
 func (c *Counter) Sum(xs ...int) int { return len(xs) }
 
 type Meter struct {
@@ -50,7 +50,9 @@ type Adder interface {
 type Hider interface{ hidden() int }
 
 // A method that cannot fail stands for one of an interface that can.
-type Failing interface{ Open(path string) int cant Denied }
+type Failing interface {
+	Open(path string) int cant Denied
+}
 
 type Door struct{}
 
@@ -2047,7 +2049,6 @@ func TestSetMapIndexBigValues(t *testing.T) {
 	}
 }
 
-
 // Calling (step 40.5, SPEC §16.4, §24.6): the memory of a call, a function that
 // fails, the context that the function is given, every kind of value as a
 // parameter and a result, methods of every kind of receiver, a call that
@@ -2067,9 +2068,9 @@ func (w *callWallet) Pay(n int) (int, string) cant Broke, Negative {
 }
 
 func callTwo(a int, s string) (int, string) { return a * 2, s }
-func callNone()                              {}
-func callPtr(p *int) *int                    { return p }
-func callEmpty(e struct{}) struct{}          { return e }
+func callNone()                             {}
+func callPtr(p *int) *int                   { return p }
+func callEmpty(e struct{}) struct{}         { return e }
 
 // callTouch takes a block from the context.allocator and one from context.temp
 // and gives both back.

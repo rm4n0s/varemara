@@ -43,7 +43,7 @@ type Spec interface {
 // Comment is one // or /* */ comment.
 type Comment struct {
 	Slash scanner.Pos // position of the "/" that starts the comment
-	Text  string     // the comment as written, without the newline of a // comment
+	Text  string      // the comment as written, without the newline of a // comment
 }
 
 // Pos returns the position of the comment.
@@ -68,9 +68,9 @@ func (g *CommentGroup) End() scanner.Pos { return g.List[len(g.List)-1].End() }
 // "//vare:export name" or "//vare:include <sqlite3.h>".
 type Directive struct {
 	Slash scanner.Pos // position of the "/" that starts the comment
-	Name  string     // "export", "extern", "link", "include", "packed", "nostep"; may be empty or unknown
-	Args  string     // what follows the name, without surrounding white space
-	Text  string     // the comment as written
+	Name  string      // "export", "extern", "link", "include", "packed", "nostep"; may be empty or unknown
+	Args  string      // what follows the name, without surrounding white space
+	Text  string      // the comment as written
 }
 
 // Pos returns the position of the directive.
@@ -98,7 +98,7 @@ type Field struct {
 	Doc      *CommentGroup // comment above the field, or nil
 	Names    []*Ident      // names, or nil
 	Type     Expr          // type, or nil when the parser could not find one
-	Ellipsis scanner.Pos    // position of "..." of a variadic parameter, or NoPos
+	Ellipsis scanner.Pos   // position of "..." of a variadic parameter, or NoPos
 	Variadic bool          // the parameter is "...T"
 	Default  Expr          // default value of a parameter, or nil
 	Tag      *BasicLit     // tag of a struct field, or nil
@@ -135,7 +135,7 @@ func (f *Field) End() scanner.Pos {
 // FieldList is a list of fields between parentheses, braces or brackets.
 type FieldList struct {
 	Opening scanner.Pos // position of the opening delimiter, or NoPos
-	List    []*Field   // the fields, or nil
+	List    []*Field    // the fields, or nil
 	Closing scanner.Pos // position of the closing delimiter, or NoPos
 }
 
@@ -213,9 +213,9 @@ type FuncLit struct {
 
 // CompositeLit is a composite literal: T{...}.
 type CompositeLit struct {
-	Type   Expr       // the type, or nil for an element whose type is left out
+	Type   Expr        // the type, or nil for an element whose type is left out
 	Lbrace scanner.Pos // position of "{"
-	Elts   []Expr     // the elements, some of them *KeyValueExpr
+	Elts   []Expr      // the elements, some of them *KeyValueExpr
 	Rbrace scanner.Pos // position of "}"
 }
 
@@ -530,7 +530,7 @@ type GrowsClause struct {
 // FuncType is the signature of a function: its parameters, its results and
 // what it can't do and grows.
 type FuncType struct {
-	Func    scanner.Pos   // position of "func", or NoPos for a method of an interface
+	Func    scanner.Pos  // position of "func", or NoPos for a method of an interface
 	Params  *FieldList   // never nil
 	Results *FieldList   // or nil
 	Cant    *CantClause  // or nil
@@ -679,7 +679,7 @@ type DeclStmt struct {
 // EmptyStmt is an empty statement.
 type EmptyStmt struct {
 	Semicolon scanner.Pos // position of the ";" that follows
-	Implicit  bool       // the ";" is not in the source
+	Implicit  bool        // the ";" is not in the source
 }
 
 // LabeledStmt is Label: Stmt.
@@ -780,12 +780,12 @@ type ForStmt struct {
 // RangeStmt is a for statement with range.
 type RangeStmt struct {
 	For    scanner.Pos
-	Key    Expr       // or nil
-	Value  Expr       // or nil
+	Key    Expr        // or nil
+	Value  Expr        // or nil
 	TokPos scanner.Pos // position of Tok, or NoPos when Key is nil
-	Tok    token.Kind // token.Illegal when Key is nil, else token.Assign or token.Define
+	Tok    token.Kind  // token.Illegal when Key is nil, else token.Assign or token.Define
 	Range  scanner.Pos // position of "range"
-	X      Expr       // what is ranged over
+	X      Expr        // what is ranged over
 	Body   *BlockStmt
 }
 
@@ -1021,7 +1021,7 @@ type TypeSpec struct {
 	Doc        *CommentGroup // or nil
 	Directives []*Directive  // "//vare:" comments directly above, or nil
 	Name       *Ident
-	TypeParams *FieldList // type parameters, or nil
+	TypeParams *FieldList  // type parameters, or nil
 	Assign     scanner.Pos // position of "=" of an alias declaration, or NoPos
 	Type       Expr
 }
@@ -1077,7 +1077,7 @@ type GenDecl struct {
 	Doc        *CommentGroup // or nil
 	Directives []*Directive  // "//vare:" comments directly above, or nil
 	TokPos     scanner.Pos
-	Tok        token.Kind // token.Import, token.Const, token.Type or token.Var
+	Tok        token.Kind  // token.Import, token.Const, token.Type or token.Var
 	Lparen     scanner.Pos // position of "(", or NoPos
 	Specs      []Spec
 	Rparen     scanner.Pos // position of ")", or NoPos
@@ -1136,13 +1136,13 @@ func (*FuncDecl) declNode() {}
 type File struct {
 	Doc        *CommentGroup   // comment above the package clause, or nil
 	Directives []*Directive    // "//vare:" comments above the package clause, or nil
-	Package    scanner.Pos      // position of "package"
+	Package    scanner.Pos     // position of "package"
 	Name       *Ident          // the package name
 	Decls      []Decl          // the declarations, imports included
 	Imports    []*ImportSpec   // the imports of the file, in order
 	Comments   []*CommentGroup // every comment of the file, in order
-	FileStart  scanner.Pos      // position of the first byte of the file
-	FileEnd    scanner.Pos      // position after the last byte of the file
+	FileStart  scanner.Pos     // position of the first byte of the file
+	FileEnd    scanner.Pos     // position after the last byte of the file
 }
 
 // Pos returns the position of the package clause.

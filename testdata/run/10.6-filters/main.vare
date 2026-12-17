@@ -54,7 +54,7 @@ func (g *Guard) chase() grows LostSight {
 
 func (m *Museum) steal(tick int) grows Stolen {
 	m.loot += tick
-	grow Stolen(worth: tick, thief: tick%4+1)
+	grow Stolen(worth: tick, thief: tick%4 + 1)
 }
 
 // Outcomes that the program can grow and this game never does.

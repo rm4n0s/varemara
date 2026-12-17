@@ -12,7 +12,7 @@ import "unsafe"
 type routeView struct {
 	first *Step // the first of n steps, from the outermost inwards
 	n     int
-	one   Step // the one step of a reduced error
+	one   Step  // the one step of a reduced error
 	site  *Site // the fail statement; nil for the route of a leaf
 	tag   *Tag
 }

@@ -26,15 +26,15 @@ type Feature uint32
 const (
 	// For x86-64. All processors have SSE2. One with AVX2 has AVX too, and
 	// one with AVX has the ones before it.
-	SSSE3 Feature = 1 << iota // ssse3: Lookup
-	SSE41                     // sse4.1
-	SSE42                     // sse4.2
-	AVX                       // avx: 256 bits for floats
-	AVX2                      // avx2: 256 bits for all elements
-	BMI2                      // bmi2
-	AES                       // aes, also of arm64: simd.AESEnc and the others
-	PCLMUL                    // pclmul: simd.CLMul
-	SHA                       // sha: simd.SHA1Rounds4, simd.SHA256Rounds2 and the others
+	SSSE3  Feature = 1 << iota // ssse3: Lookup
+	SSE41                      // sse4.1
+	SSE42                      // sse4.2
+	AVX                        // avx: 256 bits for floats
+	AVX2                       // avx2: 256 bits for all elements
+	BMI2                       // bmi2
+	AES                        // aes, also of arm64: simd.AESEnc and the others
+	PCLMUL                     // pclmul: simd.CLMul
+	SHA                        // sha: simd.SHA1Rounds4, simd.SHA256Rounds2 and the others
 
 	// For arm64. All processors have NEON.
 	NEON

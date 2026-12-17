@@ -41,7 +41,7 @@ func Play(tree *destiny.Tree) grows Over {
 	for i := range 4 {
 		tree.Input(i / 2)
 		orc.Hurt(3, "a \"sword\" & <shield>\n\x00 é  ")
-		if i % 2 == 0 {
+		if i%2 == 0 {
 			d.Open(i)
 		} else {
 			flee()

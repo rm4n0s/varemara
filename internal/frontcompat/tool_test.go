@@ -39,7 +39,7 @@ func TestDevToolDump(t *testing.T) {
 		t.Errorf("the program %s is not under %s", program, cache)
 	}
 
-	for _, name := range []string{"nosuch", "fmt", "dump/x"} {
+	for _, name := range []string{"nosuch", "vet", "dump/x"} {
 		out, err := run(env, repoRoot, compiler, "dev", "tool", name)
 		if err != nil {
 			t.Fatal(err)

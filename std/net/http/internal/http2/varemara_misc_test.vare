@@ -393,17 +393,17 @@ func TestWriteWithByteTimeout(t *testing.T) {
 
 type fakeServerConfig struct{ conf Config }
 
-func (f *fakeServerConfig) MaxHeaderBytes() int                 { return 0 }
-func (f *fakeServerConfig) MaxHeaderValueCount() int            { return 0 }
-func (f *fakeServerConfig) ErrorLog() *log.Logger               { return nil }
-func (f *fakeServerConfig) ConnState(c net.Conn, s ConnState)   {}
-func (f *fakeServerConfig) DoKeepAlives() bool                  { return true }
-func (f *fakeServerConfig) WriteTimeout() time.Duration         { return 0 }
-func (f *fakeServerConfig) SendPingTimeout() time.Duration      { return 0 }
-func (f *fakeServerConfig) ReadTimeout() time.Duration          { return 0 }
-func (f *fakeServerConfig) HTTP2Config() Config                 { return f.conf }
-func (f *fakeServerConfig) DisableClientPriority() bool         { return false }
-func (f *fakeServerConfig) IdleTimeout() time.Duration          { return 0 }
+func (f *fakeServerConfig) MaxHeaderBytes() int               { return 0 }
+func (f *fakeServerConfig) MaxHeaderValueCount() int          { return 0 }
+func (f *fakeServerConfig) ErrorLog() *log.Logger             { return nil }
+func (f *fakeServerConfig) ConnState(c net.Conn, s ConnState) {}
+func (f *fakeServerConfig) DoKeepAlives() bool                { return true }
+func (f *fakeServerConfig) WriteTimeout() time.Duration       { return 0 }
+func (f *fakeServerConfig) SendPingTimeout() time.Duration    { return 0 }
+func (f *fakeServerConfig) ReadTimeout() time.Duration        { return 0 }
+func (f *fakeServerConfig) HTTP2Config() Config               { return f.conf }
+func (f *fakeServerConfig) DisableClientPriority() bool       { return false }
+func (f *fakeServerConfig) IdleTimeout() time.Duration        { return 0 }
 
 // sameConfig compares two configurations but for CountError.
 func sameConfig(a, b Config) bool {
@@ -494,7 +494,7 @@ func TestConnOutflow(t *testing.T) {
 	}
 	var d connOutflow
 	d.init()
-	if !d.add(1<<31 - 1 - initialWindowSize) || d.n != maxFlowWindow {
+	if !d.add(1<<31-1-initialWindowSize) || d.n != maxFlowWindow {
 		t.Errorf("%+v", d)
 	}
 	if d.add(1) || !d.flowErr || d.n != maxFlowWindow {
@@ -848,7 +848,7 @@ func TestWriters(t *testing.T) {
 		{&writePing{}, 17}, {&writePingAck{}, 17}, {&writeSettingsAck{}, 9}, {&writeWindowUpdate{}, 13}, {&writeRSTStream{}, 13},
 		{&handlerPanicRST{}, 13}, {&writeData{p: make([]byte, 100)}, 109}, {&write100ContinueHeadersFrame{}, 9 + 20},
 	} {
-		if !tt.w.staysWithinBuffer(tt.fits) || tt.w.staysWithinBuffer(tt.fits - 1) {
+		if !tt.w.staysWithinBuffer(tt.fits) || tt.w.staysWithinBuffer(tt.fits-1) {
 			t.Errorf("%T: staysWithinBuffer", tt.w)
 		}
 	}

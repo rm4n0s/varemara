@@ -1,0 +1,270 @@
+// Command fmt is "varemara fmt" (SPEC §25.1, step 42.4): it writes the source
+// files of Varemara in the one way of the language, which vare/printer writes.
+//
+//	varemara fmt [-l] [-d] [path ...]
+//
+// A path is a file, a directory (the .vare files in it), or a directory and
+// "/..." (the .vare files in it and in every directory below it); without a path
+// the command takes the current directory. A file is parsed and printed, and
+// when the text differs from the file the file is written again (to a temporary file in the same directory, which is then
+// renamed). With -l the names of the files that differ are printed and nothing is
+// written, and with -d the difference of each, in the unified format that "gofmt
+// -d" writes. A file with a syntax error is not changed: its diagnostics are
+// printed and the exit code is 2. The exit code is 1 when -l or -d found a file,
+// and 0 otherwise.
+//
+// The tool is recorded when the variable VAREMARA_RECORD names a file (SPEC §25,
+// tools/internal/record): each file that it reads is a Formatted or an Unchanged,
+// and the leaves of the tool hold no name and no content of a file.
+package main
+
+import (
+	"io"
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"tools/internal/record"
+	"vare/parser"
+	"vare/printer"
+	"vare/scanner"
+)
+
+// The exit codes are those of the compiler (cmd/varemara).
+const (
+	exitOK    = 0
+	exitFound = 1 // -l or -d found a file that differs
+	exitError = 2 // a file has a mistake or cannot be read or written, or the call is wrong
+)
+
+const usage = "usage: varemara fmt [-l] [-d] [path ...]"
+
+func main() {
+	rec := record.Start()
+	context.fate = rec.Tree
+	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	context.fate = nil
+	rec.End()
+	os.Exit(code)
+}
+
+// options are the flags of the command.
+type options struct {
+	list bool // -l: print the names of the files that differ
+	diff bool // -d: print the difference of each
+}
+
+// A state is what the run of the command has found so far.
+type state struct {
+	found  bool // a file differs from its text
+	failed bool // a file has a mistake, or could not be read or written
+}
+
+// say writes the line to w. A line that cannot be written is lost: the command
+// has no other place to say so.
+func say(w io.Writer, line string) {
+	_, _ = io.WriteString(w, line)
+}
+
+// run does the work of the command, with the arguments after "fmt", writing to
+// stdout and stderr, and returns the exit code.
+func run(args []string, stdout, stderr io.Writer) int {
+	var opts options
+	i := 0
+flags:
+	for ; i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "-"; i++ {
+		switch args[i] {
+		case "-l":
+			opts.list = true
+		case "-d":
+			opts.diff = true
+		case "--":
+			i++
+			break flags
+		default:
+			say(stderr, strings.Concat(context.temp, "fmt: flag provided but not defined: ", args[i], "\n", usage, "\n"))
+			return exitError
+		}
+	}
+	paths := args[i:]
+	if len(paths) == 0 {
+		paths = []string{"."}
+	}
+	var st state
+	for _, path := range paths {
+		visit(path, opts, stdout, stderr, &st)
+	}
+	switch {
+	case st.failed:
+		return exitError
+	case st.found && (opts.list || opts.diff):
+		return exitFound
+	}
+	return exitOK
+}
+
+// visit formats a path of the command line: a file, a directory, or a directory
+// with "/..." after it.
+func visit(path string, opts options, stdout, stderr io.Writer, st *state) {
+	recursive := false
+	if path == "..." {
+		path, recursive = ".", true
+	} else if dir, ok := strings.CutSuffix(path, "/..."); ok {
+		path, recursive = dir, true
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		refuse(stderr, st, path, err.Message)
+		return
+	}
+	if info.IsDir() {
+		walk(path, recursive, opts, stdout, stderr, st)
+		return
+	}
+	formatFile(path, opts, stdout, stderr, st)
+}
+
+// The chunks that the arenas of a directory and of a file take from the
+// allocator. The test of memory makes them small, so that each block of the
+// parser and of the printer is a request that can be refused.
+var (
+	dirChunk  uintptr = 16 * mem.KB
+	fileChunk uintptr = 256 * mem.KB
+)
+
+// refuse says that a path could not be done and remembers it.
+func refuse(stderr io.Writer, st *state, path, why string) {
+	say(stderr, strings.Concat(context.temp, "fmt: ", path, ": ", why, "\n"))
+	st.failed = true
+}
+
+// walk formats the .vare files of the directory dir, in the order of their names,
+// and, when recursive is set, those of the directories below it where they come.
+// A name that starts with a dot is left out.
+func walk(dir string, recursive bool, opts options, stdout, stderr io.Writer, st *state) {
+	arena := mem.NewArena(dirChunk)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	entries, err := os.ReadDir(dir, arena.Allocator())
+	if err != nil {
+		refuse(stderr, st, dir, err.Message)
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		path := filepath.JoinIn(arena.Allocator(), dir, name)
+		switch {
+		case entry.IsDir():
+			if recursive {
+				walk(path, true, opts, stdout, stderr, st)
+			}
+		case strings.HasSuffix(name, ".vare"):
+			formatFile(path, opts, stdout, stderr, st)
+		}
+	}
+}
+
+// formatFile formats the file name: it parses it, prints it, and compares the text with the file. A file that differs is listed (-l), shown
+// (-d) or written, and a file with a mistake is only reported. Everything that it
+// makes is memory of an arena that it destroys before it returns.
+func formatFile(name string, opts options, stdout, stderr io.Writer, st *state) {
+	arena := mem.NewArena(fileChunk)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	file, err := scanner.ReadFile(name)
+	if err != nil {
+		refuse(stderr, st, name, err.Message)
+		return
+	}
+	set := scanner.NewSet()
+	set.Add(file)
+	diags := scanner.NewDiagnostics()
+	tree := parser.ParseFile(file, diags)
+	if diags.Len() > 0 {
+		// A tree with mistakes is no tree to print: the file stays as it is.
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			say(stderr, strings.Concat(context.temp, "fmt: ", name, ": the diagnostics cannot be written\n"))
+		}
+		st.failed = true
+		return
+	}
+	var out strings.Builder
+	if err := printer.Fprint(&out, file, tree); err != nil {
+		refuse(stderr, st, name, "the text cannot be made")
+		return
+	}
+	text, old := out.String(), strings.FromBytes(file.Content)
+	report(text != old, len(text))
+	if text == old {
+		return
+	}
+	st.found = true
+	if opts.list {
+		say(stdout, strings.Concat(context.temp, name, "\n"))
+	}
+	if opts.diff {
+		say(stdout, Diff(strings.Concat(context.temp, name, ".orig"), old, name, text))
+	}
+	if !opts.list && !opts.diff {
+		if why := writeFile(name, text); why != "" {
+			refuse(stderr, st, name, why)
+		}
+	}
+}
+
+// report records what became of a file: Formatted when its text differs from
+// the file, Unchanged when it is the same, with the size of the text. The
+// recording holds no name and no content (SPEC §17.5, "Values").
+func report(changed bool, size int) grows Formatted, Unchanged {
+	if changed {
+		grow Formatted(bytes: size)
+		return
+	}
+	grow Unchanged(bytes: size)
+}
+
+// writeFile writes text to the file name: to a temporary file in the same
+// directory, with the mode of the file, which is then renamed to it. It returns
+// "" or what went wrong; the file is not changed then.
+func writeFile(name, text string) string {
+	info, err := os.Stat(name)
+	if err != nil {
+		return err.Message
+	}
+	dir, base := filepath.Split(name)
+	if dir == "" {
+		dir = "."
+	}
+	tmp, err := os.CreateTemp(dir, strings.Concat(context.temp, ".", base, ".fmt-*"))
+	if err != nil {
+		return err.Message
+	}
+	if _, err := tmp.WriteString(text); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+		return err.Message
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err.Message
+	}
+	if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err.Message
+	}
+	if err := os.Rename(tmp.Name(), name); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err.Message
+	}
+	return ""
+}

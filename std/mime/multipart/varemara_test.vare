@@ -514,7 +514,7 @@ func TestFailedReadFormKeepsNothing(t *testing.T) {
 		tracking := mem.NewTracking()
 		var from strings.Reader = strings.NewReader(tt.in)
 		r := NewReader(&from, "b")
-		form, err := r.ReadForm(1 << 10, tracking.Allocator())
+		form, err := r.ReadForm(1<<10, tracking.Allocator())
 		if err == nil || !err.HasRoute(tt.want) {
 			t.Errorf("%q: %v, want %s", tt.in, err, string(tt.want))
 			form.Free()

@@ -5,7 +5,7 @@ import "crypto/cipher"
 
 type noopBlock int
 
-func (b noopBlock) BlockSize() int { return int(b) }
+func (b noopBlock) BlockSize() int          { return int(b) }
 func (_ noopBlock) Encrypt(dst, src []byte) {}
 func (_ noopBlock) Decrypt(dst, src []byte) {}
 

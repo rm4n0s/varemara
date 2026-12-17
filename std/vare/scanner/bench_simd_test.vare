@@ -65,7 +65,7 @@ func stringLiteral(n int) string {
 func rawString(n int) string {
 	return strings.Concat(context.allocator, "`", repeated(n-2, "text of a raw string,\n\t"), "`")
 }
-func decimals(n int) string { return repeated(n, "1234567890") }
+func decimals(n int) string  { return repeated(n, "1234567890") }
 func hexDigits(n int) string { return repeated(n, "0123456789abcdef") }
 
 func scanIdentifier(l *Lexer) int { return len(l.scanIdentifier()) }
@@ -76,22 +76,24 @@ func scanRawString(l *Lexer) int  { return len(l.scanRawString()) }
 func scanDecimal(l *Lexer) int    { invalid := -1; return l.digits(10, &invalid) }
 func scanHex(l *Lexer) int        { invalid := -1; return l.digits(16, &invalid) }
 
-func BenchmarkScanIdentifier(b *testing.B)        { benchLexer(b, false, identifier, 0, scanIdentifier) }
-func BenchmarkScanIdentifierGeneric(b *testing.B) { benchLexer(b, true, identifier, 0, scanIdentifier) }
-func BenchmarkSkipWhitespace(b *testing.B)        { benchLexer(b, false, spaces, 0, skipWhitespace) }
-func BenchmarkSkipWhitespaceGeneric(b *testing.B) { benchLexer(b, true, spaces, 0, skipWhitespace) }
+func BenchmarkScanIdentifier(b *testing.B)         { benchLexer(b, false, identifier, 0, scanIdentifier) }
+func BenchmarkScanIdentifierGeneric(b *testing.B)  { benchLexer(b, true, identifier, 0, scanIdentifier) }
+func BenchmarkSkipWhitespace(b *testing.B)         { benchLexer(b, false, spaces, 0, skipWhitespace) }
+func BenchmarkSkipWhitespaceGeneric(b *testing.B)  { benchLexer(b, true, spaces, 0, skipWhitespace) }
 func BenchmarkScanLineComment(b *testing.B)        { benchLexer(b, false, lineComment, 1, scanComment) }
 func BenchmarkScanLineCommentGeneric(b *testing.B) { benchLexer(b, true, lineComment, 1, scanComment) }
-func BenchmarkScanBlockComment(b *testing.B)        { benchLexer(b, false, blockComment, 1, scanComment) }
-func BenchmarkScanBlockCommentGeneric(b *testing.B) { benchLexer(b, true, blockComment, 1, scanComment) }
-func BenchmarkScanString(b *testing.B)        { benchLexer(b, false, stringLiteral, 1, scanString) }
-func BenchmarkScanStringGeneric(b *testing.B) { benchLexer(b, true, stringLiteral, 1, scanString) }
+func BenchmarkScanBlockComment(b *testing.B)       { benchLexer(b, false, blockComment, 1, scanComment) }
+func BenchmarkScanBlockCommentGeneric(b *testing.B) {
+	benchLexer(b, true, blockComment, 1, scanComment)
+}
+func BenchmarkScanString(b *testing.B)           { benchLexer(b, false, stringLiteral, 1, scanString) }
+func BenchmarkScanStringGeneric(b *testing.B)    { benchLexer(b, true, stringLiteral, 1, scanString) }
 func BenchmarkScanRawString(b *testing.B)        { benchLexer(b, false, rawString, 1, scanRawString) }
 func BenchmarkScanRawStringGeneric(b *testing.B) { benchLexer(b, true, rawString, 1, scanRawString) }
-func BenchmarkDigits(b *testing.B)        { benchLexer(b, false, decimals, 0, scanDecimal) }
-func BenchmarkDigitsGeneric(b *testing.B) { benchLexer(b, true, decimals, 0, scanDecimal) }
-func BenchmarkHexDigits(b *testing.B)        { benchLexer(b, false, hexDigits, 0, scanHex) }
-func BenchmarkHexDigitsGeneric(b *testing.B) { benchLexer(b, true, hexDigits, 0, scanHex) }
+func BenchmarkDigits(b *testing.B)               { benchLexer(b, false, decimals, 0, scanDecimal) }
+func BenchmarkDigitsGeneric(b *testing.B)        { benchLexer(b, true, decimals, 0, scanDecimal) }
+func BenchmarkHexDigits(b *testing.B)            { benchLexer(b, false, hexDigits, 0, scanHex) }
+func BenchmarkHexDigitsGeneric(b *testing.B)     { benchLexer(b, true, hexDigits, 0, scanHex) }
 
 // benchLines builds the table of lines of a text of each size whose lines are of
 // 40 bytes, as often as b says.

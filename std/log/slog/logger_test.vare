@@ -299,17 +299,18 @@ func TestCallDepthConnection(t *testing.T) {
 		}
 		h.clear()
 	}
-	// The call and the one of check are in one line: site says which.
-	log.Print("x"); check(site(), "log.Print")
-	log.Printf("x"); check(site(), "log.Printf")
-	log.Println("x"); check(site(), "log.Println")
-	_ = log.Output(1, "x"); check(site(), "log.Output")
-	log.Default().Print("x"); check(site(), "log.Default.Print")
-	_ = log.Default().Output(1, "x"); check(site(), "log.Default.Output")
-	_ = log.Output(2, "x"); check(Site{}, "log.Output(2)")
+	// The call and the one of check are in one line (a function literal that fits on
+	// one line stays on it when the file is formatted): site says which.
+	func() { log.Print("x"); check(site(), "log.Print") }()
+	func() { log.Printf("x"); check(site(), "log.Printf") }()
+	func() { log.Println("x"); check(site(), "log.Println") }()
+	func() { _ = log.Output(1, "x"); check(site(), "log.Output") }()
+	func() { log.Default().Print("x"); check(site(), "log.Default.Print") }()
+	func() { _ = log.Default().Output(1, "x"); check(site(), "log.Default.Output") }()
+	func() { _ = log.Output(2, "x"); check(Site{}, "log.Output(2)") }()
 	ll := NewLogLogger(h, LevelWarn)
 	defer free(ll)
-	ll.Print("x"); check(site(), "NewLogLogger.Print")
+	func() { ll.Print("x"); check(site(), "NewLogLogger.Print") }()
 }
 
 // Go's test counts the blocks of the collector, of which one is for the
@@ -680,7 +681,7 @@ type captureHandler struct {
 	r      Record
 	attrs  []Attr
 	groups []string
-	alloc  any   // the allocator of the context of the call
+	alloc  any    // the allocator of the context of the call
 	route  string // and its route, in context.temp
 	own    mem.Allocator
 }

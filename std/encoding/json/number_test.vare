@@ -116,10 +116,10 @@ func TestMarshalNumberZeroVal(t *testing.T) {
 
 func TestNumberAccessors(t *testing.T) {
 	tests := [...]struct {
-		in     string
-		i      int64
-		badInt bool
-		f      float64
+		in       string
+		i        int64
+		badInt   bool
+		f        float64
 		badFloat bool
 	}{
 		{in: "-1.23e1", badInt: true, f: -1.23e1},

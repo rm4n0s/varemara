@@ -305,7 +305,6 @@ func filter(cr *[nFilter][]byte, pr []byte, bpp int) int {
 	return filter
 }
 
-
 func (e *encoder) writeImage(w io.Writer, m image.Image, cb int, level int) cant {
 	if !e.zwOK || e.zwLevel != level {
 		e.zw = try zlib.NewWriterLevel(w, level, e.a)
@@ -516,7 +515,6 @@ func (e *encoder) writeImage(w io.Writer, m image.Image, cb int, level int) cant
 				i += 8
 			}
 		}
-
 
 		// Apply the filter.
 		// Skip filter for NoCompression and paletted images (cbP8) as

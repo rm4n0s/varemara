@@ -6,30 +6,30 @@ import "unsafe"
 // process is started by vr_spawn of sys_linux_amd64.s.
 
 const (
-	sysPoll            = 7
-	sysRtSigprocmask   = 14
-	sysWait4           = 61
-	sysKill            = 62
-	sysFcntl           = 72
-	sysUname           = 63
-	sysFchdir          = 81
-	sysLink            = 86
-	sysChown           = 92
-	sysFchown          = 93
-	sysLchown          = 94
-	sysGetuid          = 102
-	sysGetgid          = 104
-	sysGeteuid         = 107
-	sysGetegid         = 108
-	sysGetppid         = 110
-	sysGetgroups       = 115
-	sysUtimensat       = 280
-	sysRtSigtimedwait  = 128
-	sysWaitid          = 247
-	sysDup3            = 292
-	sysPipe2           = 293
-	sysExecve          = 59
-	sysFaccessat2      = 439
+	sysPoll           = 7
+	sysRtSigprocmask  = 14
+	sysWait4          = 61
+	sysKill           = 62
+	sysFcntl          = 72
+	sysUname          = 63
+	sysFchdir         = 81
+	sysLink           = 86
+	sysChown          = 92
+	sysFchown         = 93
+	sysLchown         = 94
+	sysGetuid         = 102
+	sysGetgid         = 104
+	sysGeteuid        = 107
+	sysGetegid        = 108
+	sysGetppid        = 110
+	sysGetgroups      = 115
+	sysUtimensat      = 280
+	sysRtSigtimedwait = 128
+	sysWaitid         = 247
+	sysDup3           = 292
+	sysPipe2          = 293
+	sysExecve         = 59
+	sysFaccessat2     = 439
 )
 
 // A spawnCall is a system call of a new process.

@@ -94,7 +94,6 @@ func benchEscape(b *testing.B, special string, wide bool, f func(s string) int) 
 	}
 }
 
-
 func benchWrite(b *testing.B, f func(w io.Writer, b []byte)) {
 	benchEscape(b, "<", false, func(s string) int {
 		w := strings.NewBuilder(context.temp)

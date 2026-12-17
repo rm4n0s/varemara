@@ -81,13 +81,13 @@ func (c *dumpConn) Read(p []byte) int cant {
 
 // Close unblocks a Read: the Transport closes the connection when the writing
 // of the request fails.
-func (c *dumpConn) Close()                        { c.d.answer() }
-func (c *dumpConn) Free()                              { free(c, c.alloc) }
-func (c *dumpConn) LocalAddr() net.Addr                { return nil }
-func (c *dumpConn) RemoteAddr() net.Addr               { return nil }
-func (c *dumpConn) SetDeadline(t time.Time)       {}
-func (c *dumpConn) SetReadDeadline(t time.Time)   {}
-func (c *dumpConn) SetWriteDeadline(t time.Time)  {}
+func (c *dumpConn) Close()                       { c.d.answer() }
+func (c *dumpConn) Free()                        { free(c, c.alloc) }
+func (c *dumpConn) LocalAddr() net.Addr          { return nil }
+func (c *dumpConn) RemoteAddr() net.Addr         { return nil }
+func (c *dumpConn) SetDeadline(t time.Time)      {}
+func (c *dumpConn) SetReadDeadline(t time.Time)  {}
+func (c *dumpConn) SetWriteDeadline(t time.Time) {}
 
 type neverEnding byte
 
@@ -318,7 +318,7 @@ func DumpRequest(req *http.Request, body bool, a mem.Allocator = context.allocat
 type failureToReadBody struct{}
 
 func (*failureToReadBody) Read([]byte) int cant NoBody { fail NoBody("sentinel error value") }
-func (*failureToReadBody) Close()                 {}
+func (*failureToReadBody) Close()                      {}
 
 var theFailureToReadBody failureToReadBody
 
@@ -326,7 +326,7 @@ var theFailureToReadBody failureToReadBody
 type emptyBody struct{}
 
 func (*emptyBody) Read([]byte) int cant EOF { fail EOF("EOF") }
-func (*emptyBody) Close()              {}
+func (*emptyBody) Close()                   {}
 
 var theEmptyBody emptyBody
 

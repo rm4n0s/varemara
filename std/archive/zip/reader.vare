@@ -74,9 +74,9 @@ type Reader struct {
 // Reader is memory of an allocator.
 type ReadCloser struct {
 	*Reader
-	f      os.File
-	name   string // of f
-	alloc  mem.Allocator
+	f     os.File
+	name  string // of f
+	alloc mem.Allocator
 }
 
 // A File is a single file in a ZIP archive.

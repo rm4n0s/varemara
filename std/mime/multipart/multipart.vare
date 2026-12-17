@@ -83,11 +83,11 @@ type Part struct {
 type readEnd uint8
 
 const (
-	endNone   readEnd = iota
-	endOfPart         // the boundary is next: io.EOF in Go
-	endEarly          // the reader ended before a boundary: io.ErrUnexpectedEOF in Go
-	endError          // the reader failed, with the error that the stickyErrorReader holds
-	endNothing        // a hundred reads gave nothing: io.ErrNoProgress in Go
+	endNone    readEnd = iota
+	endOfPart          // the boundary is next: io.EOF in Go
+	endEarly           // the reader ended before a boundary: io.ErrUnexpectedEOF in Go
+	endError           // the reader failed, with the error that the stickyErrorReader holds
+	endNothing         // a hundred reads gave nothing: io.ErrNoProgress in Go
 )
 
 // release gives back what the part has.

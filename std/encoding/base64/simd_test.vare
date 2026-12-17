@@ -14,7 +14,7 @@ import (
 const (
 	wayGeneric = iota
 	wayChosen  // the function that chooses
-	waySSE2 // for the decoding only
+	waySSE2    // for the decoding only
 	waySSSE3
 	wayAVX2
 )

@@ -148,9 +148,9 @@ func main() {
 	for k := range shrink {
 		seen++
 		sum += k
-		delete(shrink, k)     // the one that is being read
-		delete(shrink, k+1)   // the next one: it does not come
-		delete(shrink, 99-k)  // one from the far end
+		delete(shrink, k)    // the one that is being read
+		delete(shrink, k+1)  // the next one: it does not come
+		delete(shrink, 99-k) // one from the far end
 	}
 	println("deleted in the loop:", seen, sum, len(shrink))
 

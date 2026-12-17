@@ -29,8 +29,8 @@ const smallBufferSize = 64
 // method of the interfaces of io all the same, whose methods can.
 type Buffer struct {
 	buf      [dynamic]byte // contents are the bytes buf[off : len(buf)]
-	off      int    // read at &buf[off], write at &buf[len(buf)]
-	lastRead readOp // last read operation, so that Unread* can work correctly.
+	off      int           // read at &buf[off], write at &buf[len(buf)]
+	lastRead readOp        // last read operation, so that Unread* can work correctly.
 
 	// Copying and modifying a non-zero Buffer is prone to error,
 	// but we cannot employ the noCopy trick used by WaitGroup and Mutex,

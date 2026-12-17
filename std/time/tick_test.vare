@@ -67,8 +67,8 @@ func TestTicker(t *testing.T) {
 		if dt < target-slop || dt > target+slop {
 			errs = append(errs, strings.Concat(context.temp,
 				strconv.Itoa(count/2, context.temp), " ", delta.String(context.temp), " ticks then ",
-				strconv.Itoa(count/2, context.temp), " ", (delta * 2).String(context.temp), " ticks took ", dt.String(context.temp),
-				", expected [", (target - slop).String(context.temp), ",", (target + slop).String(context.temp), "]"))
+				strconv.Itoa(count/2, context.temp), " ", (delta*2).String(context.temp), " ticks took ", dt.String(context.temp),
+				", expected [", (target-slop).String(context.temp), ",", (target+slop).String(context.temp), "]"))
 			ticker.Free()
 			if dt > target+slop {
 				// System may be overloaded; sleep a bit

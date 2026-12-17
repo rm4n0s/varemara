@@ -401,10 +401,10 @@ type fakeFile struct {
 	alloc  mem.Allocator
 }
 
-func (f *fakeFile) Read(p []byte) int cant                    { return try f.text.Read(p) }
+func (f *fakeFile) Read(p []byte) int cant                   { return try f.text.Read(p) }
 func (f *fakeFile) Seek(offset int64, whence int) int64 cant { return try f.text.Seek(offset, whence) }
-func (f *fakeFile) Stat() fs.FileInfo cant                    { return f.node.info() }
-func (f *fakeFile) Close() cant                               { free(f, f.alloc) }
+func (f *fakeFile) Stat() fs.FileInfo cant                   { return f.node.info() }
+func (f *fakeFile) Close() cant                              { free(f, f.alloc) }
 
 func (f *fakeFile) Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF, NotDir {
 	if !f.node.dir {
@@ -1041,7 +1041,7 @@ var statlessFile statlessHandle
 
 type statlessHandle struct{}
 
-func (f *statlessHandle) Read(p []byte) int cant EOF                { fail EOF("EOF") }
+func (f *statlessHandle) Read(p []byte) int cant EOF               { fail EOF("EOF") }
 func (f *statlessHandle) Seek(offset int64, whence int) int64 cant { return 0 }
 func (f *statlessHandle) Close() cant                              {}
 func (f *statlessHandle) Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF {
@@ -1297,8 +1297,8 @@ type gzipResponseWriter struct {
 	w  *gzip.Writer
 }
 
-func (g *gzipResponseWriter) Header() *Header        { return g.rw.Header() }
-func (g *gzipResponseWriter) WriteHeader(code int)   { g.rw.WriteHeader(code) }
+func (g *gzipResponseWriter) Header() *Header         { return g.rw.Header() }
+func (g *gzipResponseWriter) WriteHeader(code int)    { g.rw.WriteHeader(code) }
 func (g *gzipResponseWriter) Write(b []byte) int cant { return try g.w.Write(b) }
 
 // This test exercises a pattern which is incorrect, but has been observed enough

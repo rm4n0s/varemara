@@ -295,7 +295,7 @@ func TestUDPReadTimeout(t *testing.T) {
 func TestUDPCancelBehindAnother(t *testing.T) {
 	c := newLocalPacketConn(t, "udp4")
 	// The first read gives up after ten seconds, so that the test ends.
-	if err := c.SetReadDeadline(time.Now().Add(10*time.Second)); err != nil {
+	if err := c.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	cp := c
@@ -337,7 +337,7 @@ func TestUDPManyReaders(t *testing.T) {
 	other := newLocalPacketConn(t, "udp4")
 	defer other.Free()
 	at := other.LocalAddr().(*UDPAddr)
-	if err := c.SetReadDeadline(time.Now().Add(10*time.Second)); err != nil {
+	if err := c.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	cp, port := c, at.Port
@@ -363,7 +363,7 @@ func TestUDPManyReaders(t *testing.T) {
 	for range 50 {
 		_, err := other.WriteToUDP(temp("x"), to)
 		check(t, "WriteToUDP", err)
-		if err := other.SetReadDeadline(time.Now().Add(10*time.Second)); err != nil {
+		if err := other.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 			t.Fatal(err)
 		}
 		_, _, err = other.ReadFromUDP(b[:])
@@ -389,7 +389,7 @@ func TestUDPReadNothing(t *testing.T) {
 		_, err := b.Write(temp(s))
 		check(t, "Write", err)
 	}
-	if err := a.SetReadDeadline(time.Now().Add(10*time.Second)); err != nil {
+	if err := a.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := a.Read(nil); n != 0 || err != nil {

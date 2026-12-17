@@ -733,7 +733,6 @@ var execTests = []execTest{
 	{"bug18a", "{{eq . '.'}}", "true", '.', true},
 	{"bug18b", "{{eq . 'e'}}", "true", 'e', true},
 	{"bug18c", "{{eq . 'P'}}", "true", 'P', true},
-
 }
 
 func zeroArgs() string {
@@ -1124,7 +1123,6 @@ func TestFinalForPrintf(t *testing.T) {
 	}
 }
 
-
 type cmpTest struct {
 	expr  string
 	truth string
@@ -1249,8 +1247,6 @@ var cmpTests = []cmpTest{
 	{"eq .Map .V1", "", false},              // Uncomparable types.
 	{"eq .NonNilMap .NonNilMap", "", false}, // Uncomparable types.
 }
-
-
 
 func TestComparison(t *testing.T) {
 	b := new(strings.Builder)

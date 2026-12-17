@@ -424,7 +424,9 @@ func lookupServiceFile(path, net, service string) int {
 
 // LookupPort looks up the port for the given network and service: see the
 // function LookupPort.
-func (r *Resolver) LookupPort(network, service string) (port int) cant { return try LookupPort(network, service) }
+func (r *Resolver) LookupPort(network, service string) (port int) cant {
+	return try LookupPort(network, service)
+}
 
 // LookupCNAME returns the canonical name for the given host, as
 // [Resolver.LookupCNAME] does.
@@ -598,7 +600,9 @@ func sortMX(s []MX) {
 
 // LookupMX returns the DNS MX records for the given domain name sorted by
 // preference, as [Resolver.LookupMX] does.
-func LookupMX(name string, a mem.Allocator = context.allocator) []MX cant { return try DefaultResolver.LookupMX(name, a) }
+func LookupMX(name string, a mem.Allocator = context.allocator) []MX cant {
+	return try DefaultResolver.LookupMX(name, a)
+}
 
 // LookupMX returns the DNS MX records for the given domain name sorted by preference.
 //
@@ -660,7 +664,9 @@ type NS struct {
 
 // LookupNS returns the DNS NS records for the given domain name, as
 // [Resolver.LookupNS] does.
-func LookupNS(name string, a mem.Allocator = context.allocator) []NS cant { return try DefaultResolver.LookupNS(name, a) }
+func LookupNS(name string, a mem.Allocator = context.allocator) []NS cant {
+	return try DefaultResolver.LookupNS(name, a)
+}
 
 // LookupNS returns the DNS NS records for the given domain name.
 //

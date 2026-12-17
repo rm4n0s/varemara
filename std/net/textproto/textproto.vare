@@ -54,11 +54,11 @@ type Conn struct {
 	Reader
 	Writer
 	Pipeline
-	conn     io.ReadWriteCloser
-	dialed   net.Conn     // the connection that Dial made, or nil
-	in       bufio.Reader // what Reader reads from
-	out      bufio.Writer // what Writer writes to
-	alloc    mem.Allocator
+	conn   io.ReadWriteCloser
+	dialed net.Conn     // the connection that Dial made, or nil
+	in     bufio.Reader // what Reader reads from
+	out    bufio.Writer // what Writer writes to
+	alloc  mem.Allocator
 }
 
 // NewConn returns a new [Conn] using conn for I/O.

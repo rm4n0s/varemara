@@ -9,7 +9,7 @@ The package writes the syntax tree of a Varemara file (`vare/ast`) back as sourc
 | Name | Signature | Does |
 |---|---|---|
 | `Fprint` | `func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator) cant PrintWriteFailed` | writes the tree as text; `file` gives the lines of the positions |
-| `SortImports` | `func SortImports(file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator)` | sorts the imports of the tree, as `gofmt` does (Go's `ast.SortImports`) |
+| `SortImports` | `func SortImports(file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator)` | sorts the imports of the tree, as `gofmt` does (Go's `ast.SortImports`). `Fprint` does not call it, and neither does `varemara fmt` (step 42.4): the order of the imports is the order in which the packages are initialized (SPEC §6, §16.5), so a sort can change what a program does (QUESTIONS 620); it is for a tool that knows its input has no such order |
 
 ## Changed
 

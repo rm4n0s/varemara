@@ -53,14 +53,14 @@ type ClientRequest struct {
 	// request, or nil.
 	Trace *httptrace.ClientTrace
 
-	Method string
-	URL    *url.URL
-	Header Header
+	Method  string
+	URL     *url.URL
+	Header  Header
 	Trailer Header
 
 	// Body is read until it ends or fails; the transport closes it.
-	Body          io.ReadCloser
-	Host          string
+	Body io.ReadCloser
+	Host string
 
 	// GetBody makes a new copy of the body, in memory of a, as net/http's does.
 	GetBody       func(a mem.Allocator) io.ReadCloser cant

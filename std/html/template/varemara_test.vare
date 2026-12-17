@@ -29,7 +29,6 @@ func must(tmpl *Template, text string) *Template {
 	return tmpl
 }
 
-
 // run executes the template to a string that the test frees.
 func run(t *testing.T, tmpl *Template, data any) (string, error) {
 	var b strings.Builder

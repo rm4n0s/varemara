@@ -84,14 +84,14 @@ func TestDevToolErrors(t *testing.T) {
 		setup     func(t *testing.T)
 	}{
 		{"no such tool", []string{"dev", "tool", "nosuch"}, tagUnknownCommand, "dispatch->cmdDev->devTool.UnknownCommand", nil},
-		{"a package of the tools that is no tool", []string{"dev", "tool", "fmt"}, tagUnknownCommand, "dispatch->cmdDev->devTool.UnknownCommand", nil},
+		{"a tool that is not written yet", []string{"dev", "tool", "vet"}, tagUnknownCommand, "dispatch->cmdDev->devTool.UnknownCommand", nil},
 		{"a path is no name", []string{"dev", "tool", "internal/dump"}, tagUnknownCommand, "dispatch->cmdDev->devTool.UnknownCommand", nil},
 		{"no cache", []string{"dev", "tool", "dump"}, build.TagToolCacheNotFound, "dispatch->cmdDev->toolHost->NewToolHost.ToolCacheNotFound", func(t *testing.T) {
 			t.Setenv("XDG_CACHE_HOME", "")
 			t.Setenv("HOME", "")
 		}},
 		{"no such command", []string{"nosuch"}, tagUnknownCommand, "dispatch.UnknownCommand", nil},
-		{"a tool that the compiler has not got yet", []string{"fmt", "x.vare"}, tagUnknownCommand, "dispatch.UnknownCommand", nil},
+		{"a tool that the compiler has not got yet", []string{"vet", "x.vare"}, tagUnknownCommand, "dispatch.UnknownCommand", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

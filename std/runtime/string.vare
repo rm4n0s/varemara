@@ -12,7 +12,7 @@ package runtime
 
 // The numbers of UTF-8, as in Go's runtime (runtime/utf8.go).
 const (
-	runeError = '�'     // what a byte that is no UTF-8 is read as
+	runeError = '�'          // what a byte that is no UTF-8 is read as
 	runeSelf  = 0x80         // a byte below it is its own character
 	maxRune   = '\U0010FFFF' // the last character there is
 

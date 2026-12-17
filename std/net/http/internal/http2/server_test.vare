@@ -704,7 +704,9 @@ func TestServer_Handler_Sends_WindowUpdate(t *testing.T) {
 	// combine with a future update.
 	data := make([]byte, windowSize, context.temp)
 	st.writeData(1, false, data[:1024])
-	call.do(func(w *responseWriter, r *ServerRequest) { readBody(st, r, strings.FromBytes(data[:1024], context.temp)) })
+	call.do(func(w *responseWriter, r *ServerRequest) {
+		readBody(st, r, strings.FromBytes(data[:1024], context.temp))
+	})
 
 	// Write up to the window limit.
 	// The server returns the buffered credit.
@@ -713,7 +715,9 @@ func TestServer_Handler_Sends_WindowUpdate(t *testing.T) {
 	st.wantWindowUpdate(1, 1024)
 
 	// The handler consumes the data and the server returns credit.
-	call.do(func(w *responseWriter, r *ServerRequest) { readBody(st, r, strings.FromBytes(data[1024:], context.temp)) })
+	call.do(func(w *responseWriter, r *ServerRequest) {
+		readBody(st, r, strings.FromBytes(data[1024:], context.temp))
+	})
 	st.wantWindowUpdate(0, windowSize-1024)
 	st.wantWindowUpdate(1, windowSize-1024)
 }

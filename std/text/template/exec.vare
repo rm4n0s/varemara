@@ -42,15 +42,15 @@ const maxWalkDepth = 3000
 // template so that multiple executions of the same template
 // can execute in parallel.
 type state struct {
-	tmpl      *Template
-	wr        io.Writer
-	node      parse.Node // current node, for errors
-	vars      [dynamic]variable // push-down stack of variable values.
-	depth     int        // the height of the stack of executing templates.
-	arena     *mem.Arena // the memory of the execution: what its evaluation makes
-	scratch   *mem.Arena // the text of a value that is printed, emptied after each print
-	base      mem.Allocator // the allocator of the caller of Execute: for the writer and for the errors
-	nodes     int           // the number of nodes that are being walked inside one another
+	tmpl    *Template
+	wr      io.Writer
+	node    parse.Node        // current node, for errors
+	vars    [dynamic]variable // push-down stack of variable values.
+	depth   int               // the height of the stack of executing templates.
+	arena   *mem.Arena        // the memory of the execution: what its evaluation makes
+	scratch *mem.Arena        // the text of a value that is printed, emptied after each print
+	base    mem.Allocator     // the allocator of the caller of Execute: for the writer and for the errors
+	nodes   int               // the number of nodes that are being walked inside one another
 }
 
 // variable holds the dynamic value of a variable such as $, $x etc.

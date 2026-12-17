@@ -37,8 +37,8 @@ type wrong struct {
 }
 
 const (
-	nothing    uint8 = iota
-	badWord          // Go's errInvalidWord
+	nothing uint8 = iota
+	badWord       // Go's errInvalidWord
 	badHexByte
 	badCharset
 )

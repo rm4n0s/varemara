@@ -217,8 +217,8 @@ func TestTransportAutomaticHTTP2(t *testing.T) {
 // whether TLSNextProto["h2"] is set after Serve.
 func TestAutomaticHTTP2Serve(t *testing.T) {
 	for _, tt := range []struct {
-		name  string
-		cfg   *tls.Config
+		name   string
+		cfg    *tls.Config
 		wantH2 bool
 	}{
 		{"no TLSConfig", nil, true},

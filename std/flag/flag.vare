@@ -128,7 +128,9 @@ func (b *boolValue) Set(s string) cant NotParsed {
 
 func (b *boolValue) Get() any { return (*bool)(b) }
 
-func (b *boolValue) String(a mem.Allocator) string { return strings.Clone(strconv.FormatBool(bool(*b)), a) }
+func (b *boolValue) String(a mem.Allocator) string {
+	return strings.Clone(strconv.FormatBool(bool(*b)), a)
+}
 
 func (b *boolValue) IsBoolFlag() bool { return true }
 
@@ -283,7 +285,9 @@ func (f *float64Value) Set(s string) cant NotParsed, OutOfRange {
 
 func (f *float64Value) Get() any { return (*float64)(f) }
 
-func (f *float64Value) String(a mem.Allocator) string { return strconv.FormatFloat(float64(*f), 'g', -1, 64, a) }
+func (f *float64Value) String(a mem.Allocator) string {
+	return strconv.FormatFloat(float64(*f), 'g', -1, 64, a)
+}
 
 // -- time.Duration Value
 type durationValue time.Duration

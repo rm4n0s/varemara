@@ -278,7 +278,7 @@ type serverConfigDefaults struct{}
 
 func (*serverConfigDefaults) MaxHeaderBytes() int            { return 0 }
 func (*serverConfigDefaults) MaxHeaderValueCount() int       { return 0 }
-func (*serverConfigDefaults) ConnState(net.Conn, ConnState) {}
+func (*serverConfigDefaults) ConnState(net.Conn, ConnState)  {}
 func (*serverConfigDefaults) DoKeepAlives() bool             { return true }
 func (*serverConfigDefaults) WriteTimeout() time.Duration    { return 0 }
 func (*serverConfigDefaults) SendPingTimeout() time.Duration { return 0 }
@@ -453,14 +453,14 @@ type serverConn struct {
 	readGate  *sync.Chan[struct{}] // from serve to readFrames: the frame is done with, read the next one
 	writeJobs *sync.Chan[writeJob] // from serve to the thread that writes (Go starts a goroutine for each write)
 
-	flow             connOutflow          // conn-wide (not stream-specific) outbound flow control
-	inflow           inflow               // conn-wide inbound flow control
-	tlsState         *tls.ConnectionState // shared by all handlers, like net/http
-	hooks            serverHooks                 // for tests; nil otherwise
-	remoteAddrStr    string
-	writeSched       WriteScheduler
-	countErrorFunc   func(errType string)
-	alloc            mem.Allocator // where the memory of the connection comes from (context.allocator when nil)
+	flow           connOutflow          // conn-wide (not stream-specific) outbound flow control
+	inflow         inflow               // conn-wide inbound flow control
+	tlsState       *tls.ConnectionState // shared by all handlers, like net/http
+	hooks          serverHooks          // for tests; nil otherwise
+	remoteAddrStr  string
+	writeSched     WriteScheduler
+	countErrorFunc func(errType string)
+	alloc          mem.Allocator // where the memory of the connection comes from (context.allocator when nil)
 
 	// Everything following is owned by the serve loop:
 	pushEnabled                 bool
@@ -570,7 +570,7 @@ type stream struct {
 	id        uint32
 	body      *pipe // non-nil if expecting DATA frames
 	reqBody   *requestBody
-	cw        closeWaiter // closed wait stream transitions to closed state
+	cw        closeWaiter    // closed wait stream transitions to closed state
 	cancelSrc *cancel.Source // Go's ctx and cancelCtx: the token of the handler's context.cancel
 	arena     *mem.Arena     // the memory of the request and of what the handler hands to the serve loop
 	rws       *responseWriterState

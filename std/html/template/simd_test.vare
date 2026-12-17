@@ -348,7 +348,9 @@ func escaperPairs() [17]escaperPair {
 		{"processURLOnto/norm", func(s string) string { return urlResult(processURLOnto, s, true) }, func(s string) string { return urlResult(processURLOntoGeneric, s, true) }},
 		{"escapeLineSeparators", func(s string) string { return lineResult(escapeLineSeparators, s) }, func(s string) string { return lineResult(escapeLineSeparatorsGeneric, s) }},
 		{"containsSpecialScriptTag", func(s string) string { return boolResult(containsSpecialScriptTag(bytesOf(s))) }, func(s string) string { return boolResult(containsSpecialScriptTagGeneric(bytesOf(s))) }},
-		{"escapeSpecialScriptTags", func(s string) string { return strings.FromBytes(escapeSpecialScriptTags(bytesOf(s)), context.temp) }, func(s string) string { return strings.FromBytes(escapeSpecialScriptTagsGeneric(bytesOf(s)), context.temp) }},
+		{"escapeSpecialScriptTags", func(s string) string { return strings.FromBytes(escapeSpecialScriptTags(bytesOf(s)), context.temp) }, func(s string) string {
+			return strings.FromBytes(escapeSpecialScriptTagsGeneric(bytesOf(s)), context.temp)
+		}},
 		{"srcsetFilterAndEscaper", func(s string) string { return srcsetFilterAndEscaper(s) }, func(s string) string { return srcsetFilterAndEscaperGeneric(s) }},
 		{"htmlReplacer/empty-table", func(s string) string { return htmlReplacer(s, nil, false) }, func(s string) string { return htmlReplacerGeneric(s, nil, false) }},
 	}

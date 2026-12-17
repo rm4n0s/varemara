@@ -131,7 +131,6 @@ func TestParseASN1String(t *testing.T) {
 	}
 }
 
-
 func TestPolicyParse(t *testing.T) {
 	c := certificateFromPEM(t, policyPEM)
 	defer c.Free()
@@ -277,7 +276,6 @@ func TestDomainNameValid(t *testing.T) {
 		})
 	}
 }
-
 
 // domainToReverseLabels reports whether Go's function of that name converts the domain
 // name into a list of labels. (The function was used by the name constraints before Go

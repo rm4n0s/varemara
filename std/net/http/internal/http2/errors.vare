@@ -170,13 +170,13 @@ func IsGoAwayFlow(err error) bool {
 type headerProblem uint8
 
 const (
-	problemNone                   headerProblem = iota
-	problemPseudoHeader                         // pseudoHeaderError
-	problemDuplicatePseudoHeader                // duplicatePseudoHeaderError
-	problemHeaderFieldName                      // headerFieldNameError
-	problemHeaderFieldValue                     // headerFieldValueError
-	problemMixPseudoHeaderTypes                 // errMixPseudoHeaderTypes
-	problemPseudoAfterRegular                   // errPseudoAfterRegular
+	problemNone                  headerProblem = iota
+	problemPseudoHeader                        // pseudoHeaderError
+	problemDuplicatePseudoHeader               // duplicatePseudoHeaderError
+	problemHeaderFieldName                     // headerFieldNameError
+	problemHeaderFieldValue                    // headerFieldValueError
+	problemMixPseudoHeaderTypes                // errMixPseudoHeaderTypes
+	problemPseudoAfterRegular                  // errPseudoAfterRegular
 )
 
 // describe returns the text of the problem with the name of the field that has

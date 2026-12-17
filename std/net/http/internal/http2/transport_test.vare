@@ -38,7 +38,7 @@ func TestTestClientConn(t *testing.T) {
 
 	// Request bodies must either be constant or created with newRequestBody.
 	body := tc.newRequestBody()
-	body.writeBytes(10) // 10 arbitrary bytes...
+	body.writeBytes(10)        // 10 arbitrary bytes...
 	body.closeWithError(false) // ...followed by EOF.
 
 	// tc.roundTrip calls RoundTrip, but does not wait for it to return.
@@ -517,13 +517,13 @@ func TestTransportWindowUpdateBeyondLimit(t *testing.T) {
 }
 
 func rejectsConnHeadersHandler(w *responseWriter, r *ServerRequest) {
-		var got [dynamic]string
-		defer free(got)
-		for k := range r.Header {
-			got = append(got, k)
-		}
-		sort.Strings(got[:])
-		w.Header().Set("Got-Header", strings.Join(got[:], ",", context.temp))
+	var got [dynamic]string
+	defer free(got)
+	for k := range r.Header {
+		got = append(got, k)
+	}
+	sort.Strings(got[:])
+	w.Header().Set("Got-Header", strings.Join(got[:], ",", context.temp))
 }
 
 func TestTransportRejectsConnHeaders(t *testing.T) {
@@ -872,8 +872,10 @@ func TestTransportFlowControl(t *testing.T) {
 	}
 }
 
-func TestTransportUsesGoAwayDebugError_RoundTrip(t *testing.T) { testTransportUsesGoAwayDebugError(t, false) }
-func TestTransportUsesGoAwayDebugError_Body(t *testing.T)      { testTransportUsesGoAwayDebugError(t, true) }
+func TestTransportUsesGoAwayDebugError_RoundTrip(t *testing.T) {
+	testTransportUsesGoAwayDebugError(t, false)
+}
+func TestTransportUsesGoAwayDebugError_Body(t *testing.T) { testTransportUsesGoAwayDebugError(t, true) }
 
 func testTransportUsesGoAwayDebugError(t *testing.T, failMidBody bool) {
 	tc := newTestClientConn(t, nil)

@@ -1183,7 +1183,6 @@ func TestFinalForPrintf(t *testing.T) {
 	}
 }
 
-
 type cmpTest struct {
 	expr  string
 	truth string
@@ -1311,8 +1310,6 @@ var cmpTests = []cmpTest{
 	{"eq .Map .V1", "", false},              // Uncomparable types.
 	{"eq .NonNilMap .NonNilMap", "", false}, // Uncomparable types.
 }
-
-
 
 func TestComparison(t *testing.T) {
 	b := new(strings.Builder)

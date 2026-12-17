@@ -782,8 +782,8 @@ func foreachHeaderElement(v string, fn func(string)) {
 // come first, and the Read after them fails; but the body knows of its end with
 // the last bytes already (sawEOF, onHitEOF) whenever Go's does.
 type body struct {
-	src               io.Reader     // chunks, limited or r
-	kind              bodyKind      // which of them
+	src               io.Reader // chunks, limited or r
+	kind              bodyKind  // which of them
 	chunks            internal.ChunkedReader
 	limited           io.LimitedReader
 	trailer           *Header       // Go's hdr: non-nil means read trailer, and where it goes
@@ -1145,7 +1145,7 @@ type nopCloser struct {
 }
 
 func (c *nopCloser) Read(p []byte) int cant         { return try c.r.Read(p) }
-func (c *nopCloser) Close()                    {}
+func (c *nopCloser) Close()                         {}
 func (c *nopCloser) WriteTo(w io.Writer) int64 cant { return try copyBody(w, c.r) }
 
 // isKnownInMemoryReader reports whether r is a type known to not

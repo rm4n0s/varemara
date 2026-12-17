@@ -509,12 +509,12 @@ var invalidRegexps = []string{
 	`\Q\E*`,
 	`a{100000}`,  // too much repetition
 	`a{100000,}`, // too much repetition
-	"((((((((((x{2}){2}){2}){2}){2}){2}){2}){2}){2}){2})",    // too much repetition
+	"((((((((((x{2}){2}){2}){2}){2}){2}){2}){2}){2}){2})",        // too much repetition
 	cat(strings.Repeat("(", 1000), strings.Repeat(")", 1000)),    // too deep
 	cat(strings.Repeat("(?:", 1000), strings.Repeat(")*", 1000)), // too deep
-	cat("(", strings.Repeat("(xx?)", 1000), "){1000}"),          // too long
-	strings.Repeat("(xx?){1000}", 1000),                      // too long
-	strings.Repeat(`\pL`, 27000),                             // too many runes
+	cat("(", strings.Repeat("(xx?)", 1000), "){1000}"),           // too long
+	strings.Repeat("(xx?){1000}", 1000),                          // too long
+	strings.Repeat(`\pL`, 27000),                                 // too many runes
 }
 
 var onlyPerl = []string{

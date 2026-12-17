@@ -562,7 +562,7 @@ func sameValue(a, b value) bool {
 type valueKey struct {
 	kind uint8
 	num  uint64 // the bits of a number, or a bool as 0 or 1
-	text string  // a text; that of a tag is written into the tree once
+	text string // a text; that of a tag is written into the tree once
 }
 
 // valueKey returns the key of the value under the key of the metadata

@@ -23,7 +23,7 @@ type StackFrame struct {
 type PathJson struct {
 	// Route is the steps as text, for whoever reads the log. FromJson and
 	// Load ignore it and use StackFrames.
-	Route       string `json:",omitempty"`
+	Route       string       `json:",omitempty"`
 	StackFrames []StackFrame // from the root of the tree to the leaf
 }
 

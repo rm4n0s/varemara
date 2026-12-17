@@ -511,7 +511,9 @@ func TestShouldCopyHeaderOnRedirect(t *testing.T) {
 }
 
 // dialTo returns a function for Transport.Dial that connects with one server.
-func (f *fake) dial(a mem.Allocator) net.Conn cant { return try net.Dial("tcp", f.url[len("http://"):], a) }
+func (f *fake) dial(a mem.Allocator) net.Conn cant {
+	return try net.Dial("tcp", f.url[len("http://"):], a)
+}
 
 func TestClientCopyHeadersOnRedirect(t *testing.T) {
 	f := newFake(t, func(x *exchange) bool {
@@ -1516,7 +1518,9 @@ func TestClientRedirectResponseWithoutRequest(t *testing.T) {
 
 // Issue 4800: copy (some) headers when Client follows a redirect. A header with a
 // secret does not come back when a chain goes to another host and returns.
-func TestClientStripHeadersOnRepeatedRedirect(t *testing.T) { run(t, testClientStripHeadersOnRepeatedRedirect) }
+func TestClientStripHeadersOnRepeatedRedirect(t *testing.T) {
+	run(t, testClientStripHeadersOnRepeatedRedirect)
+}
 
 func testClientStripHeadersOnRepeatedRedirect(t *testing.T, mode testMode) {
 	scheme := "http"
@@ -1562,7 +1566,9 @@ func testClientStripHeadersOnRepeatedRedirect(t *testing.T, mode testMode) {
 	}
 }
 
-func TestClientStripHeadersOnPostToGetRedirect(t *testing.T) { run(t, testClientStripHeadersOnPostToGetRedirect) }
+func TestClientStripHeadersOnPostToGetRedirect(t *testing.T) {
+	run(t, testClientStripHeadersOnPostToGetRedirect)
+}
 
 func testClientStripHeadersOnPostToGetRedirect(t *testing.T, mode testMode) {
 	cs := newServerMode(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {

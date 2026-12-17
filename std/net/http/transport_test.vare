@@ -348,14 +348,14 @@ func TestTransportRemovesDeadIdleConnections(t *testing.T) {
 // A wrapped hides what a connection is, as the one of a program may.
 type wrapped struct{ c net.Conn }
 
-func (w *wrapped) Read(p []byte) (n int) cant          { return try w.c.Read(p) }
-func (w *wrapped) Write(p []byte) (n int) cant         { return try w.c.Write(p) }
-func (w *wrapped) Close() cant                         { try w.c.Close() }
-func (w *wrapped) LocalAddr() net.Addr                 { return w.c.LocalAddr() }
-func (w *wrapped) RemoteAddr() net.Addr                { return w.c.RemoteAddr() }
-func (w *wrapped) SetDeadline(t time.Time) cant        { try w.c.SetDeadline(t) }
-func (w *wrapped) SetReadDeadline(t time.Time) cant    { try w.c.SetReadDeadline(t) }
-func (w *wrapped) SetWriteDeadline(t time.Time) cant   { try w.c.SetWriteDeadline(t) }
+func (w *wrapped) Read(p []byte) (n int) cant        { return try w.c.Read(p) }
+func (w *wrapped) Write(p []byte) (n int) cant       { return try w.c.Write(p) }
+func (w *wrapped) Close() cant                       { try w.c.Close() }
+func (w *wrapped) LocalAddr() net.Addr               { return w.c.LocalAddr() }
+func (w *wrapped) RemoteAddr() net.Addr              { return w.c.RemoteAddr() }
+func (w *wrapped) SetDeadline(t time.Time) cant      { try w.c.SetDeadline(t) }
+func (w *wrapped) SetReadDeadline(t time.Time) cant  { try w.c.SetReadDeadline(t) }
+func (w *wrapped) SetWriteDeadline(t time.Time) cant { try w.c.SetWriteDeadline(t) }
 func (w *wrapped) Free() {
 	w.c.Free()
 	free(w)
@@ -1274,7 +1274,6 @@ func (p *altProto) RoundTrip(req *Request, a mem.Allocator = context.allocator) 
 	}
 	_ = req.closeBody()
 	text := strings.NewReader("HTTP/1.1 200 OK\r\n\r\n")
-
 
 	in := bufio.NewReader(&text, context.temp)
 	resp := try ReadResponse(&in, req, a)
@@ -2529,13 +2528,13 @@ func (l *logged) Write(p []byte) int cant {
 	l.mu.Unlock()
 	return try l.c.Write(p)
 }
-func (l *logged) Close() cant                         { try l.c.Close() }
-func (l *logged) Free()                               { l.c.Free() } // the writes stay for the test
-func (l *logged) LocalAddr() net.Addr                 { return l.c.LocalAddr() }
-func (l *logged) RemoteAddr() net.Addr                { return l.c.RemoteAddr() }
-func (l *logged) SetDeadline(t time.Time) cant        { try l.c.SetDeadline(t) }
-func (l *logged) SetReadDeadline(t time.Time) cant    { try l.c.SetReadDeadline(t) }
-func (l *logged) SetWriteDeadline(t time.Time) cant   { try l.c.SetWriteDeadline(t) }
+func (l *logged) Close() cant                       { try l.c.Close() }
+func (l *logged) Free()                             { l.c.Free() } // the writes stay for the test
+func (l *logged) LocalAddr() net.Addr               { return l.c.LocalAddr() }
+func (l *logged) RemoteAddr() net.Addr              { return l.c.RemoteAddr() }
+func (l *logged) SetDeadline(t time.Time) cant      { try l.c.SetDeadline(t) }
+func (l *logged) SetReadDeadline(t time.Time) cant  { try l.c.SetReadDeadline(t) }
+func (l *logged) SetWriteDeadline(t time.Time) cant { try l.c.SetWriteDeadline(t) }
 
 func TestTransportFlushesBodyChunks(t *testing.T) {
 	f := newFake(t, func(x *exchange) bool {
@@ -2641,10 +2640,10 @@ func (c *silentConn) Write(p []byte) int cant {
 	return len(p)
 }
 
-func (c *silentConn) LocalAddr() net.Addr              { return &testAddr }
-func (c *silentConn) RemoteAddr() net.Addr             { return &testAddr }
-func (c *silentConn) Close() cant                      {}
-func (c *silentConn) Free()                            {}
+func (c *silentConn) LocalAddr() net.Addr               { return &testAddr }
+func (c *silentConn) RemoteAddr() net.Addr              { return &testAddr }
+func (c *silentConn) Close() cant                       {}
+func (c *silentConn) Free()                             {}
 func (c *silentConn) SetDeadline(t time.Time) cant      {}
 func (c *silentConn) SetReadDeadline(t time.Time) cant  {}
 func (c *silentConn) SetWriteDeadline(t time.Time) cant {}

@@ -843,7 +843,7 @@ func TestSticky(t *testing.T) {
 		if test.want == 1 {
 			// all subsequent i's should also return 1
 			for d := uint(1); d <= 3; d++ {
-				if got := sticky(x, test.i + d); got != 1 {
+				if got := sticky(x, test.i+d); got != 1 {
 					t.Errorf("#%d: %s.sticky(%d) = %v; want %v", i, test.x, test.i+d, got, 1)
 				}
 			}

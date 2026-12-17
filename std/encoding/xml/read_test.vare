@@ -99,6 +99,7 @@ not being used from outside intra_region_diff.py.
 
 
 </summary></entry></feed> 	   `
+
 type Feed struct {
 	XMLName Name      `xml:"http://www.w3.org/2005/Atom feed"`
 	Title   string    `xml:"title"`
@@ -232,6 +233,7 @@ not being used from outside intra_region_diff.py.
 		},
 	},
 }
+
 const pathTestString = `
 <Result>
     <Before>1</Before>
@@ -295,6 +297,7 @@ var pathTests = []any{
 	&PathTestD{Other: PathTestSet{Item1: []PathTestItem{{"A"}, {"D"}}}, Before: "1", After: "2"},
 	&PathTestE{Underline: "E", Before: "1", After: "2"},
 }
+
 func TestUnmarshalPaths(t *testing.T) {
 	for _, pt := range pathTests {
 		testUnmarshalPath(t, pt)
@@ -346,6 +349,7 @@ type BadPathEmbeddedA struct {
 type BadPathEmbeddedB struct {
 	Second string `xml:"First"`
 }
+
 // Go's TagPathError, which the tests compare with reflect.DeepEqual: here the
 // tag TagPath of addFieldInfo, whose metadata are its fields. Struct is the
 // String of the type.
@@ -512,6 +516,7 @@ var tables = []struct {
 		ns:  "something else entirely",
 	},
 }
+
 func TestUnmarshalNS(t *testing.T) {
 	for i, tt := range tables {
 		var dst Tables
@@ -633,6 +638,7 @@ var tableAttrs = []struct {
 		ns:  "something else entirely",
 	},
 }
+
 func TestUnmarshalNSAttr(t *testing.T) {
 	for i, tt := range tableAttrs {
 		var dst TableAttrs
@@ -907,6 +913,7 @@ const (
 </Parent>
 `
 )
+
 // golang.org/issues/13417
 func TestUnmarshalEmptyValues(t *testing.T) {
 	// Test first with a zero-valued dst.
@@ -1055,6 +1062,7 @@ const whitespaceValuesXML = `
     <F64Neg>  -266.703  </F64Neg>
 </WhitespaceValuesParent>
 `
+
 // golang.org/issues/22146
 func TestUnmarshalWhitespaceValues(t *testing.T) {
 	v := WhitespaceValuesParent{}
@@ -1140,6 +1148,7 @@ const whitespaceAttrsXML = `
 >
 </WhitespaceAttrsParent>
 `
+
 // golang.org/issues/22146
 func TestUnmarshalWhitespaceAttrs(t *testing.T) {
 	v := WhitespaceAttrsParent{}

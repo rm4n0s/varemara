@@ -97,7 +97,8 @@ func TestTwoOnALine(t *testing.T) {
 	a := tr.Allocator()
 	p, q := new(int, a), new(int, a)
 	leaks(t, "alloc", tr, 0)
-	free(p, a); free(q, a)
+	free(p, a)
+	free(q, a)
 	released(t, "free", tr)
 }
 

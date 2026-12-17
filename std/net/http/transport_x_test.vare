@@ -153,11 +153,11 @@ func (c *countedConn) Free() {
 	c.c.Free()
 	free(c, c.alloc)
 }
-func (c *countedConn) LocalAddr() net.Addr                   { return c.c.LocalAddr() }
-func (c *countedConn) RemoteAddr() net.Addr                  { return c.c.RemoteAddr() }
-func (c *countedConn) SetDeadline(t time.Time) cant          { try c.c.SetDeadline(t) }
-func (c *countedConn) SetReadDeadline(t time.Time) cant      { try c.c.SetReadDeadline(t) }
-func (c *countedConn) SetWriteDeadline(t time.Time) cant     { try c.c.SetWriteDeadline(t) }
+func (c *countedConn) LocalAddr() net.Addr               { return c.c.LocalAddr() }
+func (c *countedConn) RemoteAddr() net.Addr              { return c.c.RemoteAddr() }
+func (c *countedConn) SetDeadline(t time.Time) cant      { try c.c.SetDeadline(t) }
+func (c *countedConn) SetReadDeadline(t time.Time) cant  { try c.c.SetReadDeadline(t) }
+func (c *countedConn) SetWriteDeadline(t time.Time) cant { try c.c.SetWriteDeadline(t) }
 
 type neverEnding byte
 
@@ -1116,15 +1116,15 @@ func testTransportContentEncodingCaseInsensitive(t *testing.T, secure bool) {
 // A connection that fails at once, and counts what is asked of it.
 type brokenConn struct{ alloc mem.Allocator }
 
-func (c *brokenConn) Read([]byte) int cant Broken             { fail Broken("error") }
-func (c *brokenConn) Write([]byte) int cant Broken            { fail Broken("error") }
-func (c *brokenConn) Close() cant                             {}
-func (c *brokenConn) Free()                                   { free(c, c.alloc) }
-func (c *brokenConn) LocalAddr() net.Addr                     { return nil }
-func (c *brokenConn) RemoteAddr() net.Addr                    { return nil }
-func (c *brokenConn) SetDeadline(t time.Time) cant            {}
-func (c *brokenConn) SetReadDeadline(t time.Time) cant        {}
-func (c *brokenConn) SetWriteDeadline(t time.Time) cant       {}
+func (c *brokenConn) Read([]byte) int cant Broken       { fail Broken("error") }
+func (c *brokenConn) Write([]byte) int cant Broken      { fail Broken("error") }
+func (c *brokenConn) Close() cant                       {}
+func (c *brokenConn) Free()                             { free(c, c.alloc) }
+func (c *brokenConn) LocalAddr() net.Addr               { return nil }
+func (c *brokenConn) RemoteAddr() net.Addr              { return nil }
+func (c *brokenConn) SetDeadline(t time.Time) cant      {}
+func (c *brokenConn) SetReadDeadline(t time.Time) cant  {}
+func (c *brokenConn) SetWriteDeadline(t time.Time) cant {}
 
 type countCloseReader struct {
 	n *int
@@ -1132,7 +1132,7 @@ type countCloseReader struct {
 }
 
 func (c *countCloseReader) Read(p []byte) int cant { return try c.r.Read(p) }
-func (c *countCloseReader) Close() cant             { *c.n++ }
+func (c *countCloseReader) Close() cant            { *c.n++ }
 
 // https://go.dev/issue/49621
 func TestConnClosedBeforeRequestIsWritten(t *testing.T) {
@@ -1687,10 +1687,10 @@ func TestInvalidHeaderResponse(t *testing.T) {
 		if !ok {
 			return
 		}
-		say(buf.Writer, "HTTP/1.1 200 OK\r\n" +
-			"Date: Wed, 30 Aug 2017 19:09:27 GMT\r\n" +
-			"Content-Type: text/html; charset=utf-8\r\n" +
-			"Content-Length: 0\r\n" +
+		say(buf.Writer, "HTTP/1.1 200 OK\r\n"+
+			"Date: Wed, 30 Aug 2017 19:09:27 GMT\r\n"+
+			"Content-Type: text/html; charset=utf-8\r\n"+
+			"Content-Length: 0\r\n"+
 			"Foo : bar\r\n\r\n")
 		flushBuffer(buf.Writer)
 		drop(conn)
@@ -2211,7 +2211,7 @@ func TestTransportEmptyMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer req.Free()
-	req.Method = "" // docs say "For client requests an empty string means GET"
+	req.Method = ""                                               // docs say "For client requests an empty string means GET"
 	got, err := httputil.DumpRequestOut(req, false, context.temp) // DumpRequestOut uses Transport
 	if err != nil {
 		t.Fatal(err)

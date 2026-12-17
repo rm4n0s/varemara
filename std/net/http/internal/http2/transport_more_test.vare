@@ -39,8 +39,12 @@ func TestTransportCookieHeaderSplit(t *testing.T) {
 	}
 }
 
-func TestTransportResponseHeaderTimeout_NoBody(t *testing.T) { testTransportResponseHeaderTimeout(t, false) }
-func TestTransportResponseHeaderTimeout_Body(t *testing.T)   { testTransportResponseHeaderTimeout(t, true) }
+func TestTransportResponseHeaderTimeout_NoBody(t *testing.T) {
+	testTransportResponseHeaderTimeout(t, false)
+}
+func TestTransportResponseHeaderTimeout_Body(t *testing.T) {
+	testTransportResponseHeaderTimeout(t, true)
+}
 
 func testTransportResponseHeaderTimeout(t *testing.T, body bool) {
 	const bodySize = 4 << 20
@@ -1095,8 +1099,12 @@ func testTransportClosesConnAfterGoAway(t *testing.T, lastStream uint32) {
 	}
 }
 
-func TestTransportClosesConnAfterGoAwayNoStreams(t *testing.T)  { testTransportClosesConnAfterGoAway(t, 0) }
-func TestTransportClosesConnAfterGoAwayLastStream(t *testing.T) { testTransportClosesConnAfterGoAway(t, 1) }
+func TestTransportClosesConnAfterGoAwayNoStreams(t *testing.T) {
+	testTransportClosesConnAfterGoAway(t, 0)
+}
+func TestTransportClosesConnAfterGoAwayLastStream(t *testing.T) {
+	testTransportClosesConnAfterGoAway(t, 1)
+}
 
 func TestTransportDataAfter1xxHeader(t *testing.T) {
 	// https://go.dev/issue/65927 - server sends a 1xx response, followed by a DATA frame.

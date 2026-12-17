@@ -106,7 +106,6 @@ var globTests = []struct {
 	{"../*/match.go", "../filepath/match.go"},
 }
 
-
 // Go's test runs in the directory of the package, path/filepath of Go's
 // source, where match.go is. Here it runs in a directory of that name
 // with that file.

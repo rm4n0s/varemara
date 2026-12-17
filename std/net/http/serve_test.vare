@@ -509,11 +509,11 @@ func testTCPConnectionStaysOpen(t *testing.T, req string, h Handler) {
 	}
 }
 
-func nothing(w ResponseWriter, r *Request)         {}
-func closeIt(w ResponseWriter, r *Request)         { w.Header().Set("Connection", "close") }
-func send204(w ResponseWriter, r *Request)         { w.WriteHeader(204) }
-func send304(w ResponseWriter, r *Request)         { w.WriteHeader(304) }
-func sendSomething(w ResponseWriter, r *Request)   { _, _ = io.WriteString(w, "0123456789") }
+func nothing(w ResponseWriter, r *Request)       {}
+func closeIt(w ResponseWriter, r *Request)       { w.Header().Set("Connection", "close") }
+func send204(w ResponseWriter, r *Request)       { w.WriteHeader(204) }
+func send304(w ResponseWriter, r *Request)       { w.WriteHeader(304) }
+func sendSomething(w ResponseWriter, r *Request) { _, _ = io.WriteString(w, "0123456789") }
 
 // TestServeHTTP10Close verifies that HTTP/1.0 requests won't be kept alive.
 func TestServeHTTP10Close(t *testing.T) {
@@ -1127,11 +1127,11 @@ func (s *stateConn) Free() {
 		free(s, a)
 	}
 }
-func (s *stateConn) LocalAddr() net.Addr                  { return s.c.LocalAddr() }
-func (s *stateConn) RemoteAddr() net.Addr                 { return s.c.RemoteAddr() }
-func (s *stateConn) SetDeadline(t time.Time) cant         { try s.c.SetDeadline(t) }
-func (s *stateConn) SetReadDeadline(t time.Time) cant     { try s.c.SetReadDeadline(t) }
-func (s *stateConn) SetWriteDeadline(t time.Time) cant    { try s.c.SetWriteDeadline(t) }
+func (s *stateConn) LocalAddr() net.Addr               { return s.c.LocalAddr() }
+func (s *stateConn) RemoteAddr() net.Addr              { return s.c.RemoteAddr() }
+func (s *stateConn) SetDeadline(t time.Time) cant      { try s.c.SetDeadline(t) }
+func (s *stateConn) SetReadDeadline(t time.Time) cant  { try s.c.SetReadDeadline(t) }
+func (s *stateConn) SetWriteDeadline(t time.Time) cant { try s.c.SetWriteDeadline(t) }
 
 func TestTLSServerWithoutTLSConn(t *testing.T) {
 	client, server := net.Pipe(context.allocator)

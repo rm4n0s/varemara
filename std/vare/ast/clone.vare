@@ -204,7 +204,6 @@ func cloneSlice[T any](s []T, a mem.Allocator, f func(T, mem.Allocator) T) []T {
 	return out
 }
 
-
 func cloneComment(x *Comment, a mem.Allocator) *Comment {
 	if x == nil {
 		return nil

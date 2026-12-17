@@ -327,7 +327,7 @@ func checkNegotiatedProtocol(t *testing.T, cs ConnectionState, want string) {
 
 func TestHandshakeServerALPN(t *testing.T) {
 	test := serverTest{
-		name: "ALPN",
+		name:   "ALPN",
 		config: func(config *Config, a mem.Allocator) { config.NextProtos = proto1AndProto2 },
 		// The server's preferences should override the client.
 		validate: func(t *testing.T, cs ConnectionState) {
@@ -369,7 +369,7 @@ func TestHandshakeServerALPNNotConfigured(t *testing.T) {
 
 func TestHandshakeServerALPNFallback(t *testing.T) {
 	test := serverTest{
-		name: "ALPN-Fallback",
+		name:   "ALPN-Fallback",
 		config: func(config *Config, a mem.Allocator) { config.NextProtos = protoH2 },
 		validate: func(t *testing.T, cs ConnectionState) {
 			checkNegotiatedProtocol(t, cs, "")
@@ -418,8 +418,8 @@ func noCertificate(hello *ClientHelloInfo) *Certificate cant { return nil }
 // Certificates.
 func TestHandshakeServerSNIGetCertificateNotFound(t *testing.T) {
 	test := serverTest{
-		name: "SNI-GetCertificateNotFound",
-		config: func(config *Config, a mem.Allocator) { config.GetCertificate = noCertificate },
+		name:     "SNI-GetCertificateNotFound",
+		config:   func(config *Config, a mem.Allocator) { config.GetCertificate = noCertificate },
 		validate: checkServerName,
 	}
 	runServerTestTLS12(t, test)

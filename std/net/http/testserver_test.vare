@@ -338,19 +338,19 @@ func newTestRequest(t *testing.T, method, url string, body io.Reader) *Request {
 // A testConn is a connection whose other side is a text, and that keeps what is
 // written to it, in memory of the test.
 type testConn struct {
-	mu       sync.Mutex
-	in       string
-	out      bytes.Buffer
-	pause    time.Duration // before the bytes of later, if there are some
-	limit    time.Duration // the most that the pause lasts; testPauseCap when zero
-	later    string
-	deadline time.Time // for reading
+	mu            sync.Mutex
+	in            string
+	out           bytes.Buffer
+	pause         time.Duration // before the bytes of later, if there are some
+	limit         time.Duration // the most that the pause lasts; testPauseCap when zero
+	later         string
+	deadline      time.Time // for reading
 	writeDeadline time.Time
-	closed   bool
-	freed    bool
+	closed        bool
+	freed         bool
 
-	wroteLast bool // CloseWrite was called
-	timedOut  bool // a Read failed because its deadline had come
+	wroteLast bool   // CloseWrite was called
+	timedOut  bool   // a Read failed because its deadline had come
 	look      func() // called by Read, if not nil
 }
 
@@ -358,8 +358,10 @@ type dummyAddr struct{ name string }
 
 var testAddr = dummyAddr{"test-addr"}
 
-func (a *dummyAddr) Network() string                                           { return a.name }
-func (a *dummyAddr) String(al mem.Allocator = context.allocator) string { return strings.Clone(a.name, al) }
+func (a *dummyAddr) Network() string { return a.name }
+func (a *dummyAddr) String(al mem.Allocator = context.allocator) string {
+	return strings.Clone(a.name, al)
+}
 
 // testPauseCap is the longest that a pause of a testConn lasts, when its limit is
 // not set. The tests that need a pause that nothing but the end of the connection or
@@ -464,9 +466,9 @@ func (c *testConn) Free() {
 
 func (c *testConn) CloseWrite() cant { c.wroteLast = true }
 
-func (c *testConn) LocalAddr() net.Addr                    { return &testAddr }
-func (c *testConn) RemoteAddr() net.Addr                   { return &testAddr }
-func (c *testConn) SetDeadline(t time.Time) cant           { try c.SetReadDeadline(t) }
+func (c *testConn) LocalAddr() net.Addr          { return &testAddr }
+func (c *testConn) RemoteAddr() net.Addr         { return &testAddr }
+func (c *testConn) SetDeadline(t time.Time) cant { try c.SetReadDeadline(t) }
 func (c *testConn) SetWriteDeadline(t time.Time) cant {
 	c.mu.Lock()
 	defer c.mu.Unlock()

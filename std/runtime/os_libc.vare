@@ -230,7 +230,6 @@ func osPageFree(p unsafe.Pointer, n uintptr) {
 	munmap(p, n)
 }
 
-
 // Threads, with pthreads. Three functions are written in C, in a file
 // that the compiler adds to a program that reaches one of them (SPEC
 // §16.6): the start of a thread, whose function must have the form that

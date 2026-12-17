@@ -22,7 +22,7 @@ import (
 
 type eofReader struct{}
 
-func (n *eofReader) Close() cant             {}
+func (n *eofReader) Close() cant              {}
 func (n *eofReader) Read([]byte) int cant EOF { fail EOF("EOF") }
 
 // What a row of dumpTests puts into Request.Body.

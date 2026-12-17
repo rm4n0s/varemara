@@ -55,8 +55,8 @@ func yCbCrToYCbCrSIMD(m *image.YCbCr, p image.Point, yBlock, cbBlock, crBlock *b
 		ci := m.COffset(p.X, sy)
 		if half {
 			// p.X is even: its first number is the one of the first two pixels.
-			cb := simd.LoadPartU8x16(m.Cb[ci : ci+4]).Permute(0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0).WidenLo()
-			cr := simd.LoadPartU8x16(m.Cr[ci : ci+4]).Permute(0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0).WidenLo()
+			cb := simd.LoadPartU8x16(m.Cb[ci:ci+4]).Permute(0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0).WidenLo()
+			cr := simd.LoadPartU8x16(m.Cr[ci:ci+4]).Permute(0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0).WidenLo()
 			cb.WidenLo().AsI32x4().Store(cbBlock[8*j:])
 			cb.WidenHi().AsI32x4().Store(cbBlock[8*j+4:])
 			cr.WidenLo().AsI32x4().Store(crBlock[8*j:])

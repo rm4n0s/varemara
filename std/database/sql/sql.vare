@@ -573,7 +573,7 @@ type DB struct {
 	// connections in Stmt.css.
 	numClosed atomic.Uint64
 
-	mu                sync.Mutex            // protects following fields
+	mu                sync.Mutex           // protects following fields
 	freeConn          [dynamic]*driverConn // free connections ordered by returnedAt oldest to newest
 	connRequests      connRequestSet
 	numOpen           int // number of opened and pending open connections
@@ -646,8 +646,8 @@ type driverConn struct {
 
 	// guarded by db.mu
 	inUse      bool
-	dbmuClosed bool                   // same as closed, but guarded by db.mu, for removeClosedStmtLocked
-	returnedAt time.Time              // Time the connection was created or returned.
+	dbmuClosed bool                 // same as closed, but guarded by db.mu, for removeClosedStmtLocked
+	returnedAt time.Time            // Time the connection was created or returned.
 	onPut      [dynamic]*driverStmt // closed when conn is next returned
 
 	// refs is how many still point here: the pool until the connection is

@@ -111,9 +111,9 @@ type osFile struct {
 	alloc mem.Allocator
 }
 
-func (f *osFile) Read(b []byte) int cant                      { return try f.f.Read(b) }
-func (f *osFile) Seek(offset int64, whence int) int64 cant    { return try f.f.Seek(offset, whence) }
-func (f *osFile) Stat() fs.FileInfo cant                      { return try f.f.Stat() }
+func (f *osFile) Read(b []byte) int cant                   { return try f.f.Read(b) }
+func (f *osFile) Seek(offset int64, whence int) int64 cant { return try f.f.Seek(offset, whence) }
+func (f *osFile) Stat() fs.FileInfo cant                   { return try f.f.Stat() }
 func (f *osFile) ReadDir(n int, a mem.Allocator = context.allocator) []fs.DirEntry cant {
 	return try f.f.ReadDir(n, a)
 }
@@ -1012,8 +1012,8 @@ func (f *ioFile) Close() cant {
 	try file.Close()
 }
 
-func (f *ioFile) Read(b []byte) int cant   { return try f.file.Read(b) }
-func (f *ioFile) Stat() fs.FileInfo cant   { return try f.file.Stat() }
+func (f *ioFile) Read(b []byte) int cant { return try f.file.Read(b) }
+func (f *ioFile) Stat() fs.FileInfo cant { return try f.file.Stat() }
 
 func (f *ioFile) Seek(offset int64, whence int) int64 cant MissingSeek {
 	s, ok := f.file.(io.Seeker)

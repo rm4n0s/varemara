@@ -164,7 +164,7 @@ func TestWriter(t *testing.T) {
 		//  bsdtar -xvf writer-big-long.tar
 		//
 		// This file is in PAX format.
-		file:     "testdata/writer-big-long.tar.base64",
+		file: "testdata/writer-big-long.tar.base64",
 		tests: []testFnc{
 			testHeader{Header{
 				Typeflag: TypeReg,

@@ -540,15 +540,15 @@ func TestHostnameInSNI(t *testing.T) {
 // discardConn is a net.Conn that takes what is written and has nothing to read.
 type discardConn struct{}
 
-func (d *discardConn) Read(b []byte) int cant EOF         { fail EOF("nothing to read") }
-func (d *discardConn) Write(b []byte) int cant            { return len(b) }
-func (d *discardConn) Close() cant                        {}
-func (d *discardConn) Free()                              {}
-func (d *discardConn) LocalAddr() net.Addr                { return nil }
-func (d *discardConn) RemoteAddr() net.Addr               { return nil }
-func (d *discardConn) SetDeadline(t time.Time) cant       {}
-func (d *discardConn) SetReadDeadline(t time.Time) cant   {}
-func (d *discardConn) SetWriteDeadline(t time.Time) cant  {}
+func (d *discardConn) Read(b []byte) int cant EOF        { fail EOF("nothing to read") }
+func (d *discardConn) Write(b []byte) int cant           { return len(b) }
+func (d *discardConn) Close() cant                       {}
+func (d *discardConn) Free()                             {}
+func (d *discardConn) LocalAddr() net.Addr               { return nil }
+func (d *discardConn) RemoteAddr() net.Addr              { return nil }
+func (d *discardConn) SetDeadline(t time.Time) cant      {}
+func (d *discardConn) SetReadDeadline(t time.Time) cant  {}
+func (d *discardConn) SetWriteDeadline(t time.Time) cant {}
 
 // largeRSAKeyCertPEM contains a 8193 bit RSA key
 const largeRSAKeyCertPEM = `-----BEGIN CERTIFICATE-----

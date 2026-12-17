@@ -36,7 +36,9 @@ type Top struct {
 	Name string
 }
 
-func (t Top) Describe(prefix string, rest ...int) (string, int) { return t.Name, len(rest) + len(prefix) }
+func (t Top) Describe(prefix string, rest ...int) (string, int) {
+	return t.Name, len(rest) + len(prefix)
+}
 
 type Speaker interface {
 	Speak(words string) int
@@ -197,8 +199,8 @@ func TestPtrTo(t *testing.T) {
 	}
 	// A type that is only a part of another has its pointer, made for it.
 	tests := []struct {
-		typ  *runtime.Type
-		ptr  string
+		typ *runtime.Type
+		ptr string
 	}{
 		{find(t, "runtime_test.Vec"), "*runtime_test.Vec"},
 		{find(t, "struct { A int }"), "*struct { A int }"},

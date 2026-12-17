@@ -1706,7 +1706,6 @@ func templateJSRun16(s []byte) int {
 	return len(s)
 }
 
-
 // HTMLNonSpaceRun is the bytes of a URL of a srcset for html/template, up
 // to its white space: every byte but the tab, the newline, the form feed,
 // the carriage return and the space.

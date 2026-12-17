@@ -5456,7 +5456,7 @@ The difference is real: a file between 2,000 and 100,000 levels deep is a diagno
 
 **The question.** `gofmt` sorts the imports in the tree (`ast.SortImports`) before it prints; Go's `printer.Fprint` does not, and its `testdata` files have imports in any order. The step says the imports are sorted as `gofmt` sorts them, and `varemara fmt` (step 42.4) "parses, prints and compares".
 
-**What I chose.** `printer.SortImports(file, tree, a)` is the port of Go's function: it changes the tree in place (the order of the specs, their positions, the positions of the comments beside them, `File.Imports`), and `Fprint` does not call it. The command of step 42.4 calls `SortImports` and then `Fprint`; a test that wants the text of `Fprint` alone has it. Go's golden files are for `Fprint` alone and the ones that `gofmt` writes for `declarations` and `slow` need the sort, so `TestFiles` calls both, in the order of the command. Two things that Go does with the line table (`MergeLine`) are done another way: a duplicate that is dropped leaves a gap of lines that the printer does not see (it limits a gap to one empty line), and the closing parenthesis of the block is moved to the line after the last import unless a comment stands between them. The sort is stable where Go's is not (equal imports, one of which stays: they are the same text).
+**What I chose.** `printer.SortImports(file, tree, a)` is the port of Go's function: it changes the tree in place (the order of the specs, their positions, the positions of the comments beside them, `File.Imports`), and `Fprint` does not call it. The command of step 42.4 does not call it (QUESTIONS 620: the order of the imports is the order of initialization); a test that wants the text of `Fprint` alone has it. Go's golden files are for `Fprint` alone and the ones that `gofmt` writes for `declarations` and `slow` need the sort, so `TestFiles` calls both, in the order of the command. Two things that Go does with the line table (`MergeLine`) are done another way: a duplicate that is dropped leaves a gap of lines that the printer does not see (it limits a gap to one empty line), and the closing parenthesis of the block is moved to the line after the last import unless a comment stands between them. The sort is stable where Go's is not (equal imports, one of which stays: they are the same text).
 
 **If you choose otherwise.** Make `Fprint` call `SortImports` itself: one call for the command, and a tree that `Fprint` changes. Or make the sort a method of the tree.
 
@@ -5507,3 +5507,69 @@ The difference is real: a file between 2,000 and 100,000 levels deep is a diagno
 **What I chose.** None of them: the printer has the configuration of `gofmt` and prints a file. The tree of the parser is never incomplete, and Varemara has no `//line` directive and no build constraint in a comment. A tree that has syntax errors is printed with `BadExpr`, `BadStmt` and `BadDecl` for the places that the parser could not read, as Go's printer does, and the command of step 42.4 does not print such a tree (SPEC §25.1: the diagnostics and the exit code 2).
 
 **If you choose otherwise.** The configuration is two constants in `printer.vare` and `Fprint` (`tabwidth`, the flags of the tabwriter); a `Config` would carry them. `Fprint` of a node that is not a file is `printNode`, which already handles an expression, a statement, a declaration and a spec.
+
+## 620. `varemara fmt` does not sort the imports (2026-12-17, step 42.4)
+
+**The question.** `gofmt` sorts the imports of each block, and the printer of step 42.3 has `SortImports` for it (QUESTIONS 603). Should the command call it?
+
+**What I chose.** No. In Varemara the order of the import declarations is the order in which the packages are initialised (SPEC §6, §16.5), so sorting changes what a program does: with the imports sorted, `testdata/run/37.2-init-order` (whose want file is the order of the initialisations) failed. A formatter must not change the meaning of a program, so the command prints the tree as the parser made it; `printer.SortImports` stays for a tool that knows what it does (SPEC §25.1 says so). The 42.3 report's rule "call SortImports before Fprint" was written before this was seen; the printer itself is unchanged.
+
+**If you choose otherwise.** One line in `formatFile` (`printer.SortImports(tree, arena.Allocator())` before `Fprint`); the programs that have an init order that depends on the order of their imports would then need to say so in another way (a directive, or one import block each).
+
+## 621. Which files `varemara fmt` reads (2026-12-17, step 42.4)
+
+**The question.** The step says "for each file or directory (the current directory when none; `dir/...` for every directory below)".
+
+**What I chose.** A file is formatted whatever its name. A directory `dir` is the `.vare` files in it, not those below (as `go vet dir` and the tools that take a package); `dir/...` is the directory and every directory below it, in the order of the names, `/...` alone is the current directory and below. A name that starts with a dot (a file or a directory) is left out, as the Go tools do. A path that does not exist is `fmt: path: <message>` on stderr and the exit code 2, the other paths are still done. The files of a directory are read with one arena and each file with an arena of its own that goes when the file is done, so a repository takes the memory of its largest file.
+
+**If you choose otherwise.** `dir` as recursive too (as `gofmt dir`), which is a flag of `walk`; or `testdata` directories skipped as `go` does.
+
+## 622. What the recording of `fmt` holds (2026-12-17, step 42.4)
+
+**The question.** The step says the recording has `Formatted` and `Unchanged` "by their routes" and "no leaf of the writing of the recording itself", and (SPEC §17.5) that a recording holds no content of a file. Does it hold the name of a file?
+
+**What I chose.** The leaves that the tool grows itself, `Formatted(bytes: n)` and `Unchanged(bytes: n)`, hold the size of the text and no name and no content. The leaves of the library that the run meets (`os.Rename`, `os.CreateTemp`, `os.ReadFile` when they fail) hold the name as the program gave it, which SPEC §17.5 allows for values; the test (`TestRecording`) looks for the content of the files (`package p`, a statement, an import) and for the writing of the recording (`run.destiny`), not for names. The writing of the recording is done after `context.fate` is set to nil, so no leaf of it is in the tree.
+
+**If you choose otherwise.** Leave the names out of the library's leaves for the tools that record (a flag of `destiny.NewTree`), which is a change of the library and not of this step.
+
+## 623. The formatting of the repository (2026-12-17, step 42.4)
+
+**The question.** Task 3 says: run `varemara fmt` over `std`, `tools`, `examples`, `testdata/run`, `testdata/vtest` and commit the result. The 42.3 report counted 331 files that the printer would change, with the imports sorted.
+
+**What I chose.** Done, in this commit. Without the sort (QUESTIONS 620) the command changes 226 files (1616 lines added, 1523 removed): `std/net` 57, `testdata/run` 25, `std/crypto` 22 and the rest of `std` 117, `testdata/vtest` 5. I read the difference of about 30 files of all those groups (alignment of the fields of structs and of the comments after them, `n-remain` to `n - remain` in the metadata of `fail`, `1<<52-1` to `1<<52 - 1`, two statements on one line split, trailing blanks, parentheses of headers dropped) and nothing but the layout changes; `varemara fmt -l` over the five roots prints nothing afterwards, and a second `fmt` changes nothing. `std/embed_gen.go` and `tools/embed_gen.go` are made again by `go generate`. What the formatting moved: the want files of `testdata/vtest/55.2-sites` and `55.3-reports` (the lines and columns of the sites and of the reports, which moved by 1 to 3 lines and columns each, all read), and the test `TestCallDepthConnection` of `std/log/slog`, which counted on the line of a call that the formatter puts on another line: its calls are now one-line function literals, which the formatter keeps on a line. Every other test and golden is unchanged. The commit has the changes of layout only; no word of any file was changed by hand but those.
+
+**If you choose otherwise.** The formatting in a commit of its own is a `git revert` of the `.vare` files and the two want files; the command and its tests do not depend on it, except for `TestFmtOfTheRepository`.
+
+## 624. Where the test "formats one file of two" is (2026-12-17, step 42.4)
+
+**The question.** The step puts the test of the recording in `record_test.vare` ("a run that formats one file of two leaves a file that `destiny.Load` reads, with `Formatted` and `Unchanged`"), but the package `record` cannot import the tool (a package `main`).
+
+**What I chose.** `record_test.vare` tests the package alone with a function of its own that grows the two tags (`fakeTool`: the start, the end, the file that `destiny.Load` reads, the route of each tag, no file without the variable, `context.fate` nil, the unwritable file with its line on stderr); the run of the tool over two files (one formatted, one unchanged) with the variable set is `TestRecording` in `tools/fmt/main_test.vare` and `TestFmtCommand` in `internal/frontcompat/fmt_test.go` (the whole command, the file read by `destiny.Load`-like checks of the text).
+
+**If you choose otherwise.** A fixture package that both import, with the tags of the tool.
+
+## 625. The sweep of a failing allocator over `fmt` (2026-12-17, step 42.4)
+
+**The question.** Leak checks and "the failing-allocator sweep for the new command".
+
+**What I chose.** `TestOutOfMemory` in `tools/fmt/main_test.vare` runs the command (`-l`, `-d` and the rewriting over a directory with a file that has a mistake) with `mem.NewFailing` as the allocator, which refuses the request that the variable `FMT_OOM` names (`count` counts them: 521; the command runs in the directory of the test with the path `...`, so the number does not depend on the length of the name that `MkdirTemp` made), the arenas taking chunks of 64 bytes in it so that most blocks of the parser and the printer are requests of their own (`dirChunk` and `fileChunk`, 16 KB and 256 KB otherwise). Without the variable it does nothing. `internal/e2e.TestFmtOutOfMemory` starts it by `varemara test -run TestOutOfMemory tools/fmt` for each request (all 521 natively, a few seconds; the first, the second, the middle and the last with gcc and its sanitizers, which builds the test again each time, 25 s) and expects the panic `out of memory`, the exit code 2 and no other message; a number past the last request passes, the leak check of the test framework finding nothing. A request that the allocator refuses is a panic of the library (SPEC §11), so the command has no half-written file at that point: the file is written (temp file, rename) after the text is made.
+
+**If you choose otherwise.** A `-o` for `varemara test` that keeps the test program, so that the sweep builds it once and runs all requests in a second, and the sanitizer sweep over all of them.
+
+## 626. Flags that `gofmt` has and `varemara fmt` has not (2026-12-17, step 42.4)
+
+**The question.** The step names `-l` and `-d`; `gofmt` has `-w` (write), `-e` (all errors), `-s` (simplify), `-r` (rewrite).
+
+**What I chose.** `-l`, `-d` and `--` only. Without a flag the file is written, which is `-w` of gofmt, so there is no `-w`; all the errors of a file are always printed (the parser keeps going), so no `-e`; no simplification and no rewrite rule. `-l -d` together list and show. An unknown flag is `fmt: flag provided but not defined: -x`, the usage line and the exit code 2.
+
+**If you choose otherwise.** A `-w` that is ignored (for people who type it), or a `-s` for the simplifications that `gofmt -s` makes.
+
+## 627. `std/time` and `std/cancel` cannot be tested by `varemara test` at the base (2026-12-17, step 42.4)
+
+**The question.** While running the tests of every package after the formatting, `varemara test std/time` and `varemara test std/cancel` fail with `std/cancel/cancel.vare:46:2: import cycle: time imports thread, thread imports cancel, cancel imports time`.
+
+**What I chose.** Nothing: it is not caused by this step. The same message is printed by the compiler of the base commit (2a552e8e) and of step 42.2. The cycle is made by the tests of `std/time` (`sleep_test.vare` is of the package `time` and imports `thread`) and since step 41.11 `std/thread` imports `cancel` (`pool_hosted.vare`), which imports `time`. The two packages are `TestVaremaraTests/packages/std/time` and `.../std/cancel` of `internal/e2e` and fail there at the base, and here with the same message.
+
+**Status.** The cycle is already fixed on the branch fix/m41-review (commit 45cfb268), which this branch does not contain yet: this entry, and the two failing packages in the e2e of this step, go when the chain is rebased onto it.
+
+**If you choose otherwise.** Move the tests of `std/time` that start threads to the outer package `time_test`, which can import `thread`.

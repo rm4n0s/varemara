@@ -31,8 +31,8 @@ func (p Point) hidden() int                { return 0 }
 
 type Inner struct{ n int }
 
-func (i Inner) Get() int       { return i.n }
-func (i *Inner) Set(n int)     { i.n = n }
+func (i Inner) Get() int         { return i.n }
+func (i *Inner) Set(n int)       { i.n = n }
 func (i Inner) Add(a, b int) int { return i.n + a + b }
 
 type Outer struct {
@@ -64,9 +64,9 @@ func (c Celsius) Fahrenheit() float64 { return float64(c)*9/5 + 32 }
 
 type Small struct{ b byte }
 
-func (s Small) Byte() byte           { return s.b }
-func (s Small) With(b byte) Small    { return Small{b} }
-func (s Small) Pair() (byte, Small)  { return s.b, s }
+func (s Small) Byte() byte          { return s.b }
+func (s Small) With(b byte) Small   { return Small{b} }
+func (s Small) Pair() (byte, Small) { return s.b, s }
 
 type Distancer interface{ Dist(int) int }
 

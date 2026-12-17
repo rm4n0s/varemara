@@ -287,7 +287,7 @@ type Transport struct {
 	h2            *http2.Transport
 	h2cfg         h2TransportConfig
 	h2rt          h2RoundTripper
-	h2Map         bool                 // TLSNextProto is the Transport's own map
+	h2Map         bool                // TLSNextProto is the Transport's own map
 	shared        map[string]*secured // the TLS Configs that the connections share, by server name, when h2 is on
 
 	mu        sync.Mutex // guards what follows, and the fields for the pool of a persistConn
@@ -1287,11 +1287,11 @@ func breakOff(conn net.Conn) {
 // A secured is what a persistConn keeps of one TLS session: the Config that the
 // Transport made for it.
 type secured struct {
-	config tls.Config
-	name   string // the ServerName, when the Transport has set it
-	protos [dynamic]string // the NextProtos, when the Transport has left h2 out
-	adjusted []string     // the NextProtos, when the Transport has made them for HTTP/2
-	shared bool           // the Transport's, for every connection to the name: see Transport.secured
+	config   tls.Config
+	name     string          // the ServerName, when the Transport has set it
+	protos   [dynamic]string // the NextProtos, when the Transport has left h2 out
+	adjusted []string        // the NextProtos, when the Transport has made them for HTTP/2
+	shared   bool            // the Transport's, for every connection to the name: see Transport.secured
 }
 
 // free gives back what the Transport made for the session, and the session.
@@ -1580,10 +1580,10 @@ type persistConn struct {
 	sawEOF    bool         // whether we've seen EOF from conn
 	last      bool         // no other request comes after this one
 	isProxy   bool
-	reused    bool   // whether conn has had successful request/response and is being reused.
+	reused    bool          // whether conn has had successful request/response and is being reused.
 	wasIdle   bool          // the request that has the connection got it from the idle ones
 	idledFor  time.Duration // for how long it was idle then
-	proxyAuth string // the header Proxy-Authorization of every request
+	proxyAuth string        // the header Proxy-Authorization of every request
 
 	// The TLS session, when conn is one: what Response.TLS points to. The
 	// Responses that do so hold pc, so it is freed when refs comes to 0.

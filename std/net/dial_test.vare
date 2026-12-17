@@ -62,7 +62,9 @@ type otherAddr struct{}
 
 func (a *otherAddr) Network() string { return "other" }
 
-func (a *otherAddr) String(al mem.Allocator = context.allocator) string { return strings.Clone("there", al) }
+func (a *otherAddr) String(al mem.Allocator = context.allocator) string {
+	return strings.Clone("there", al)
+}
 
 func TestDialerLocalAddr(t *testing.T) {
 	if !supportsIPv4() || !supportsIPv6() {

@@ -101,7 +101,7 @@ func flipCase16(dst, src []byte, first byte) {
 			i = len(src) - 16
 		}
 		v := simd.LoadU8x16(src[i:])
-		(v ^ (v - base).Lt(letters).Select(flip, none)).Store(dst[i:])
+		(v ^ (v-base).Lt(letters).Select(flip, none)).Store(dst[i:])
 	}
 }
 
@@ -114,7 +114,7 @@ func flipCaseAVX2(dst, src []byte, first byte) {
 			i = len(src) - 32
 		}
 		v := simd.LoadU8x32(src[i:])
-		(v ^ (v - base).Lt(letters).Select(flip, none)).Store(dst[i:])
+		(v ^ (v-base).Lt(letters).Select(flip, none)).Store(dst[i:])
 	}
 }
 
@@ -141,8 +141,8 @@ func indexNotFold16(a, b string) int {
 			i = len(s) - 16
 		}
 		v, w := simd.LoadU8x16(s[i:]), simd.LoadU8x16(t[i:])
-		x := v | (v - base).Lt(letters).Select(small, none)
-		y := w | (w - base).Lt(letters).Select(small, none)
+		x := v | (v-base).Lt(letters).Select(small, none)
+		y := w | (w-base).Lt(letters).Select(small, none)
 		if m := x.Ne(y).Or((v | w).Ge(high)).Bits(); m != 0 {
 			return i + bits.TrailingZeros32(uint32(m))
 		}
@@ -161,8 +161,8 @@ func indexNotFoldAVX2(a, b string) int {
 			i = len(s) - 32
 		}
 		v, w := simd.LoadU8x32(s[i:]), simd.LoadU8x32(t[i:])
-		x := v | (v - base).Lt(letters).Select(small, none)
-		y := w | (w - base).Lt(letters).Select(small, none)
+		x := v | (v-base).Lt(letters).Select(small, none)
+		y := w | (w-base).Lt(letters).Select(small, none)
 		if m := x.Ne(y).Or((v | w).Ge(high)).Bits(); m != 0 {
 			return i + bits.TrailingZeros32(m)
 		}

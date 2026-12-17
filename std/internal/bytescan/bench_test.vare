@@ -30,79 +30,95 @@ var sizes = [...]struct {
 	n    int
 }{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
 
-func BenchmarkQuotedRun(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return QuotedRun(s, '"') }) }
-func BenchmarkQuotedRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return QuotedRunGeneric(s, '"') }) }
-func BenchmarkBackquoteRun(b *testing.B) { benchRun(b, "abcdefghij", BackquoteRun) }
-func BenchmarkBackquoteRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", BackquoteRunGeneric) }
-func BenchmarkJSONRun(b *testing.B) { benchRun(b, "abcdefghij", JSONRun) }
-func BenchmarkJSONRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", JSONRunGeneric) }
-func BenchmarkJSONHTMLRun(b *testing.B) { benchRun(b, "abcdefghij", JSONHTMLRun) }
-func BenchmarkJSONHTMLRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", JSONHTMLRunGeneric) }
-func BenchmarkHTMLRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLRun) }
-func BenchmarkHTMLRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLRunGeneric) }
-func BenchmarkMarkRun(b *testing.B) { benchRun(b, "abcdefghij", MarkRun) }
-func BenchmarkMarkRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", MarkRunGeneric) }
-func BenchmarkSpaceRun(b *testing.B) { benchRun(b, "    \n\t", SpaceRun) }
-func BenchmarkSpaceRunGeneric(b *testing.B) { benchRun(b, "    \n\t", SpaceRunGeneric) }
-func BenchmarkQuoteRun(b *testing.B) { benchRun(b, "abcdefghij", QuoteRun) }
-func BenchmarkQuoteRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", QuoteRunGeneric) }
-func BenchmarkUnreservedRun(b *testing.B) { benchRun(b, "abcdefghij", UnreservedRun) }
+func BenchmarkQuotedRun(b *testing.B) {
+	benchRun(b, "abcdefghij", func(s []byte) int { return QuotedRun(s, '"') })
+}
+func BenchmarkQuotedRunGeneric(b *testing.B) {
+	benchRun(b, "abcdefghij", func(s []byte) int { return QuotedRunGeneric(s, '"') })
+}
+func BenchmarkBackquoteRun(b *testing.B)         { benchRun(b, "abcdefghij", BackquoteRun) }
+func BenchmarkBackquoteRunGeneric(b *testing.B)  { benchRun(b, "abcdefghij", BackquoteRunGeneric) }
+func BenchmarkJSONRun(b *testing.B)              { benchRun(b, "abcdefghij", JSONRun) }
+func BenchmarkJSONRunGeneric(b *testing.B)       { benchRun(b, "abcdefghij", JSONRunGeneric) }
+func BenchmarkJSONHTMLRun(b *testing.B)          { benchRun(b, "abcdefghij", JSONHTMLRun) }
+func BenchmarkJSONHTMLRunGeneric(b *testing.B)   { benchRun(b, "abcdefghij", JSONHTMLRunGeneric) }
+func BenchmarkHTMLRun(b *testing.B)              { benchRun(b, "abcdefghij", HTMLRun) }
+func BenchmarkHTMLRunGeneric(b *testing.B)       { benchRun(b, "abcdefghij", HTMLRunGeneric) }
+func BenchmarkMarkRun(b *testing.B)              { benchRun(b, "abcdefghij", MarkRun) }
+func BenchmarkMarkRunGeneric(b *testing.B)       { benchRun(b, "abcdefghij", MarkRunGeneric) }
+func BenchmarkSpaceRun(b *testing.B)             { benchRun(b, "    \n\t", SpaceRun) }
+func BenchmarkSpaceRunGeneric(b *testing.B)      { benchRun(b, "    \n\t", SpaceRunGeneric) }
+func BenchmarkQuoteRun(b *testing.B)             { benchRun(b, "abcdefghij", QuoteRun) }
+func BenchmarkQuoteRunGeneric(b *testing.B)      { benchRun(b, "abcdefghij", QuoteRunGeneric) }
+func BenchmarkUnreservedRun(b *testing.B)        { benchRun(b, "abcdefghij", UnreservedRun) }
 func BenchmarkUnreservedRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", UnreservedRunGeneric) }
-func BenchmarkCTLFreeRun(b *testing.B) { benchRun(b, "abcdefghij", CTLFreeRun) }
-func BenchmarkCTLFreeRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", CTLFreeRunGeneric) }
-func BenchmarkPercentRun(b *testing.B) { benchRun(b, "abcdefghij", PercentRun) }
-func BenchmarkPercentRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", PercentRunGeneric) }
-func BenchmarkXMLRun(b *testing.B) { benchRun(b, "abcdefghij", XMLRun) }
-func BenchmarkXMLRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", XMLRunGeneric) }
-func BenchmarkXMLTextRun(b *testing.B) { benchRun(b, "abcdefghij", XMLTextRun) }
-func BenchmarkXMLTextRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", XMLTextRunGeneric) }
-func BenchmarkXMLDataRun(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return XMLDataRun(s, '"') }) }
-func BenchmarkXMLDataRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return XMLDataRunGeneric(s, '"') }) }
-func BenchmarkXMLCharRun(b *testing.B) { benchRun(b, "abcdefghij", XMLCharRun) }
-func BenchmarkXMLCharRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", XMLCharRunGeneric) }
-func BenchmarkXMLNameRun(b *testing.B) { benchRun(b, "abcdefghij", XMLNameRun) }
-func BenchmarkXMLNameRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", XMLNameRunGeneric) }
-func BenchmarkHTMLAttrRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLAttrRun) }
-func BenchmarkHTMLAttrRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLAttrRunGeneric) }
-func BenchmarkHTMLAttrNormRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLAttrNormRun) }
+func BenchmarkCTLFreeRun(b *testing.B)           { benchRun(b, "abcdefghij", CTLFreeRun) }
+func BenchmarkCTLFreeRunGeneric(b *testing.B)    { benchRun(b, "abcdefghij", CTLFreeRunGeneric) }
+func BenchmarkPercentRun(b *testing.B)           { benchRun(b, "abcdefghij", PercentRun) }
+func BenchmarkPercentRunGeneric(b *testing.B)    { benchRun(b, "abcdefghij", PercentRunGeneric) }
+func BenchmarkXMLRun(b *testing.B)               { benchRun(b, "abcdefghij", XMLRun) }
+func BenchmarkXMLRunGeneric(b *testing.B)        { benchRun(b, "abcdefghij", XMLRunGeneric) }
+func BenchmarkXMLTextRun(b *testing.B)           { benchRun(b, "abcdefghij", XMLTextRun) }
+func BenchmarkXMLTextRunGeneric(b *testing.B)    { benchRun(b, "abcdefghij", XMLTextRunGeneric) }
+func BenchmarkXMLDataRun(b *testing.B) {
+	benchRun(b, "abcdefghij", func(s []byte) int { return XMLDataRun(s, '"') })
+}
+func BenchmarkXMLDataRunGeneric(b *testing.B) {
+	benchRun(b, "abcdefghij", func(s []byte) int { return XMLDataRunGeneric(s, '"') })
+}
+func BenchmarkXMLCharRun(b *testing.B)             { benchRun(b, "abcdefghij", XMLCharRun) }
+func BenchmarkXMLCharRunGeneric(b *testing.B)      { benchRun(b, "abcdefghij", XMLCharRunGeneric) }
+func BenchmarkXMLNameRun(b *testing.B)             { benchRun(b, "abcdefghij", XMLNameRun) }
+func BenchmarkXMLNameRunGeneric(b *testing.B)      { benchRun(b, "abcdefghij", XMLNameRunGeneric) }
+func BenchmarkHTMLAttrRun(b *testing.B)            { benchRun(b, "abcdefghij", HTMLAttrRun) }
+func BenchmarkHTMLAttrRunGeneric(b *testing.B)     { benchRun(b, "abcdefghij", HTMLAttrRunGeneric) }
+func BenchmarkHTMLAttrNormRun(b *testing.B)        { benchRun(b, "abcdefghij", HTMLAttrNormRun) }
 func BenchmarkHTMLAttrNormRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLAttrNormRunGeneric) }
-func BenchmarkHTMLNospaceRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLNospaceRun) }
-func BenchmarkHTMLNospaceRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLNospaceRunGeneric) }
-func BenchmarkHTMLNospaceNormRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLNospaceNormRun) }
-func BenchmarkHTMLNospaceNormRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLNospaceNormRunGeneric) }
-func BenchmarkJSStrRun(b *testing.B) { benchRun(b, "abcdefghij", JSStrRun) }
-func BenchmarkJSStrRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", JSStrRunGeneric) }
-func BenchmarkJSStrNormRun(b *testing.B) { benchRun(b, "abcdefghij", JSStrNormRun) }
-func BenchmarkJSStrNormRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", JSStrNormRunGeneric) }
-func BenchmarkJSTmplRun(b *testing.B) { benchRun(b, "abcdefghij", JSTmplRun) }
-func BenchmarkJSTmplRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", JSTmplRunGeneric) }
-func BenchmarkJSRegexpRun(b *testing.B) { benchRun(b, "abcdefghij", JSRegexpRun) }
-func BenchmarkJSRegexpRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", JSRegexpRunGeneric) }
-func BenchmarkCSSRun(b *testing.B) { benchRun(b, "abcdefghij", CSSRun) }
-func BenchmarkCSSRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", CSSRunGeneric) }
-func BenchmarkURLNormRun(b *testing.B) { benchRun(b, "abcdefghij", URLNormRun) }
-func BenchmarkURLNormRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", URLNormRunGeneric) }
-func BenchmarkTemplateHTMLRun(b *testing.B) { benchRun(b, "abcdefghij", TemplateHTMLRun) }
+func BenchmarkHTMLNospaceRun(b *testing.B)         { benchRun(b, "abcdefghij", HTMLNospaceRun) }
+func BenchmarkHTMLNospaceRunGeneric(b *testing.B)  { benchRun(b, "abcdefghij", HTMLNospaceRunGeneric) }
+func BenchmarkHTMLNospaceNormRun(b *testing.B)     { benchRun(b, "abcdefghij", HTMLNospaceNormRun) }
+func BenchmarkHTMLNospaceNormRunGeneric(b *testing.B) {
+	benchRun(b, "abcdefghij", HTMLNospaceNormRunGeneric)
+}
+func BenchmarkJSStrRun(b *testing.B)               { benchRun(b, "abcdefghij", JSStrRun) }
+func BenchmarkJSStrRunGeneric(b *testing.B)        { benchRun(b, "abcdefghij", JSStrRunGeneric) }
+func BenchmarkJSStrNormRun(b *testing.B)           { benchRun(b, "abcdefghij", JSStrNormRun) }
+func BenchmarkJSStrNormRunGeneric(b *testing.B)    { benchRun(b, "abcdefghij", JSStrNormRunGeneric) }
+func BenchmarkJSTmplRun(b *testing.B)              { benchRun(b, "abcdefghij", JSTmplRun) }
+func BenchmarkJSTmplRunGeneric(b *testing.B)       { benchRun(b, "abcdefghij", JSTmplRunGeneric) }
+func BenchmarkJSRegexpRun(b *testing.B)            { benchRun(b, "abcdefghij", JSRegexpRun) }
+func BenchmarkJSRegexpRunGeneric(b *testing.B)     { benchRun(b, "abcdefghij", JSRegexpRunGeneric) }
+func BenchmarkCSSRun(b *testing.B)                 { benchRun(b, "abcdefghij", CSSRun) }
+func BenchmarkCSSRunGeneric(b *testing.B)          { benchRun(b, "abcdefghij", CSSRunGeneric) }
+func BenchmarkURLNormRun(b *testing.B)             { benchRun(b, "abcdefghij", URLNormRun) }
+func BenchmarkURLNormRunGeneric(b *testing.B)      { benchRun(b, "abcdefghij", URLNormRunGeneric) }
+func BenchmarkTemplateHTMLRun(b *testing.B)        { benchRun(b, "abcdefghij", TemplateHTMLRun) }
 func BenchmarkTemplateHTMLRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", TemplateHTMLRunGeneric) }
-func BenchmarkTemplateJSRun(b *testing.B) { benchRun(b, "abcdefghij", TemplateJSRun) }
-func BenchmarkTemplateJSRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", TemplateJSRunGeneric) }
-func BenchmarkHTMLNonSpaceRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLNonSpaceRun) }
+func BenchmarkTemplateJSRun(b *testing.B)          { benchRun(b, "abcdefghij", TemplateJSRun) }
+func BenchmarkTemplateJSRunGeneric(b *testing.B)   { benchRun(b, "abcdefghij", TemplateJSRunGeneric) }
+func BenchmarkHTMLNonSpaceRun(b *testing.B)        { benchRun(b, "abcdefghij", HTMLNonSpaceRun) }
 func BenchmarkHTMLNonSpaceRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLNonSpaceRunGeneric) }
-func BenchmarkHTMLSpaceAlnumRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLSpaceAlnumRun) }
-func BenchmarkHTMLSpaceAlnumRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLSpaceAlnumRunGeneric) }
-func BenchmarkIdentRun(b *testing.B) { benchRun(b, "abcdefghij", IdentRun) }
-func BenchmarkIdentRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", IdentRunGeneric) }
-func BenchmarkLineCommentRun(b *testing.B) { benchRun(b, "abcdefghij", LineCommentRun) }
-func BenchmarkLineCommentRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", LineCommentRunGeneric) }
-func BenchmarkBlockCommentRun(b *testing.B) { benchRun(b, "abcdefghij", BlockCommentRun) }
+func BenchmarkHTMLSpaceAlnumRun(b *testing.B)      { benchRun(b, "abcdefghij", HTMLSpaceAlnumRun) }
+func BenchmarkHTMLSpaceAlnumRunGeneric(b *testing.B) {
+	benchRun(b, "abcdefghij", HTMLSpaceAlnumRunGeneric)
+}
+func BenchmarkIdentRun(b *testing.B)               { benchRun(b, "abcdefghij", IdentRun) }
+func BenchmarkIdentRunGeneric(b *testing.B)        { benchRun(b, "abcdefghij", IdentRunGeneric) }
+func BenchmarkLineCommentRun(b *testing.B)         { benchRun(b, "abcdefghij", LineCommentRun) }
+func BenchmarkLineCommentRunGeneric(b *testing.B)  { benchRun(b, "abcdefghij", LineCommentRunGeneric) }
+func BenchmarkBlockCommentRun(b *testing.B)        { benchRun(b, "abcdefghij", BlockCommentRun) }
 func BenchmarkBlockCommentRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", BlockCommentRunGeneric) }
-func BenchmarkRawStringRun(b *testing.B) { benchRun(b, "abcdefghij", RawStringRun) }
-func BenchmarkRawStringRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", RawStringRunGeneric) }
-func BenchmarkStringRun(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return StringRun(s, '"') }) }
-func BenchmarkStringRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return StringRunGeneric(s, '"') }) }
-func BenchmarkDigitRun(b *testing.B) { benchRun(b, "0123456789", DigitRun) }
-func BenchmarkDigitRunGeneric(b *testing.B) { benchRun(b, "0123456789", DigitRunGeneric) }
-func BenchmarkHexDigitRun(b *testing.B) { benchRun(b, "0123456789abcdef", HexDigitRun) }
+func BenchmarkRawStringRun(b *testing.B)           { benchRun(b, "abcdefghij", RawStringRun) }
+func BenchmarkRawStringRunGeneric(b *testing.B)    { benchRun(b, "abcdefghij", RawStringRunGeneric) }
+func BenchmarkStringRun(b *testing.B) {
+	benchRun(b, "abcdefghij", func(s []byte) int { return StringRun(s, '"') })
+}
+func BenchmarkStringRunGeneric(b *testing.B) {
+	benchRun(b, "abcdefghij", func(s []byte) int { return StringRunGeneric(s, '"') })
+}
+func BenchmarkDigitRun(b *testing.B)           { benchRun(b, "0123456789", DigitRun) }
+func BenchmarkDigitRunGeneric(b *testing.B)    { benchRun(b, "0123456789", DigitRunGeneric) }
+func BenchmarkHexDigitRun(b *testing.B)        { benchRun(b, "0123456789abcdef", HexDigitRun) }
 func BenchmarkHexDigitRunGeneric(b *testing.B) { benchRun(b, "0123456789abcdef", HexDigitRunGeneric) }
-func BenchmarkBlankRun(b *testing.B) { benchRun(b, " \t\r", BlankRun) }
-func BenchmarkBlankRunGeneric(b *testing.B) { benchRun(b, " \t\r", BlankRunGeneric) }
+func BenchmarkBlankRun(b *testing.B)           { benchRun(b, " \t\r", BlankRun) }
+func BenchmarkBlankRunGeneric(b *testing.B)    { benchRun(b, " \t\r", BlankRunGeneric) }

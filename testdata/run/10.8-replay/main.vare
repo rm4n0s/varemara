@@ -75,7 +75,7 @@ func (w *Walk) move(in Pad) grows Crossed {
 	before := w.at / 100
 	w.at += in.Move + w.round.Slip
 	if w.at/100 != before {
-		grow Crossed(field: w.at/100)
+		grow Crossed(field: w.at / 100)
 	}
 }
 
