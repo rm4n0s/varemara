@@ -1,0 +1,146 @@
+// A call graph that comes back on itself, for "varemara cant -routes": nine
+// functions that each pass on the errors of the eight others and of
+// World.Run, which can fail with Done. There are 9! ways through the calls
+// and one route, World.Run.Done. See ../tangle for the same for "grows".
+package main
+
+import "destiny"
+
+type World struct{ fate *destiny.Tree }
+
+func main() {
+	w := &World{}
+	_ = w.Run()
+}
+
+func (w *World) Run() cant Done {
+	if w.fate == nil {
+		fail Done("done")
+	}
+	try f0()
+	try f1()
+	try f2()
+	try f3()
+	try f4()
+	try f5()
+	try f6()
+	try f7()
+	try f8()
+}
+
+func f0() cant {
+	try f1()
+	try f2()
+	try f3()
+	try f4()
+	try f5()
+	try f6()
+	try f7()
+	try f8()
+	var w World
+	try w.Run()
+}
+
+func f1() cant {
+	try f0()
+	try f2()
+	try f3()
+	try f4()
+	try f5()
+	try f6()
+	try f7()
+	try f8()
+	var w World
+	try w.Run()
+}
+
+func f2() cant {
+	try f0()
+	try f1()
+	try f3()
+	try f4()
+	try f5()
+	try f6()
+	try f7()
+	try f8()
+	var w World
+	try w.Run()
+}
+
+func f3() cant {
+	try f0()
+	try f1()
+	try f2()
+	try f4()
+	try f5()
+	try f6()
+	try f7()
+	try f8()
+	var w World
+	try w.Run()
+}
+
+func f4() cant {
+	try f0()
+	try f1()
+	try f2()
+	try f3()
+	try f5()
+	try f6()
+	try f7()
+	try f8()
+	var w World
+	try w.Run()
+}
+
+func f5() cant {
+	try f0()
+	try f1()
+	try f2()
+	try f3()
+	try f4()
+	try f6()
+	try f7()
+	try f8()
+	var w World
+	try w.Run()
+}
+
+func f6() cant {
+	try f0()
+	try f1()
+	try f2()
+	try f3()
+	try f4()
+	try f5()
+	try f7()
+	try f8()
+	var w World
+	try w.Run()
+}
+
+func f7() cant {
+	try f0()
+	try f1()
+	try f2()
+	try f3()
+	try f4()
+	try f5()
+	try f6()
+	try f8()
+	var w World
+	try w.Run()
+}
+
+func f8() cant {
+	try f0()
+	try f1()
+	try f2()
+	try f3()
+	try f4()
+	try f5()
+	try f6()
+	try f7()
+	var w World
+	try w.Run()
+}

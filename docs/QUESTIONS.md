@@ -5995,3 +5995,35 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** Three programs have a text file each, `internal/frontcompat/testdata/types/{generics,interfaces,closures}.want`, which the Go test writes (`-update-types`) and checks against `varemara dev check -types` and `dump types`. 33 programs have a line in `std/vare/load/testdata/programs.txt`: the path, the number of lines and the SHA-256 of what the compiler gives (the diagnostics, `exit N`, the types of the expressions, and what `internal/types` recorded: uses, definitions, selections, routes, instances); `TestPrograms` of `vare/load` computes the same text with `Load` and compares the hash, and the Go test `TestTypesPrograms` writes and checks the file. A difference says the number of lines and the hash; `dump types <path>` and `varemara dev check -types <path>` show the text.
 
 **If you choose otherwise.** 33 golden files of 30,000 lines in all would say at once where a difference is; the repository would have them for programs that are already in `testdata/run`.
+
+## 700. A sentence for CLAUDE.md: the two front ends change together (2026-12-17, step 42.8)
+
+**The question.** Step 42.8 asks for a sentence in the Conventions of the guide and, written again here, for the owner to add to `CLAUDE.md`, which an assistant does not change by itself. From this step on the compiler's lexer, parser, checker and routes have a port in Varemara that a Go test holds to them over every program of the repository.
+
+**What I chose.** The sentence is in the Conventions of `docs/IMPLEMENTATION.md` ("Tools and the front end in Varemara"). For `CLAUDE.md`, under "Port, don't invent" or "Layout", the owner may add: **"A change of `internal/lexer`, `internal/parser`, `internal/types` or `internal/routes` is made in `std/vare/...` in the same step; `go test ./internal/frontcompat` shows a difference."** `CLAUDE.md` is not changed here.
+
+**If you choose otherwise.** Without the sentence a step that changes the checker in Go leaves a difference that `TestTypesOfPrograms`, `TestErrorPrograms` or `TestCantOfPrograms` find, and the next step has to find out which of the two is right.
+
+## 701. `vare/load` calls `vare/routes`, and `CallGraph` is in `vare/load` (2026-12-17, step 42.8)
+
+**The question.** In Go `internal/build` checks the route literals (`checkRoutes`, after the checker, when the program has no diagnostic) and builds the call graph for the commands (`CallGraph`). `vare/load` is the port of the part of `internal/build` that a check needs. A test of `vare/routes` needs a loader to have the packages that it works on, and `vare/load` imports `vare/routes`.
+
+**What I chose.** `load.Config.Load` runs `routes.Check` as `build.Load` does (the same condition: no diagnostic since the load began), and `load.CallGraph(pkgs)` is the port of `build.CallGraph`. The tests of `vare/routes` are in `package routes_test`, the outer test package of the directory (SPEC §26.9, O45), which may import `vare/load` without a cycle. `PORT.md` of `vare/load` gives the check of routes as ported (it was left out in part C of 42.7 for this step).
+
+**If you choose otherwise.** A function value that `load` is given for the check would have kept the two packages apart, and Go does not have it.
+
+## 702. `TypeAndValue.StringValue` is new in `vare/types` (2026-12-17, step 42.8)
+
+**The question.** `routes` reads the value of a constant expression to see if it is a string (the name that `branch` gives a step). In Go the `Info` holds the `constant.Value` of `go/constant`, which `internal/routes` imports; the one of `vare/types` is in `vare/types/internal/constant`, a package that no other package can import.
+
+**What I chose.** One method, `func (tv TypeAndValue) StringValue() (string, bool)`, is added to `vare/types`: the string and `true` for a constant of a string kind. `PORT.md` of `vare/routes` has the row. It is the only difference of the interface of `vare/types` from `internal/types` that the step needs.
+
+**If you choose otherwise.** `internal/types` could have the method too, so that the two stay alike; nothing in the compiler would call it.
+
+## 703. The tests of 42.8 compare by hash, and the mutants of `vare/routes` (2026-12-18, step 42.8)
+
+**The question.** `TestFunctions` of `vare/routes` and the programs that `vare/load` checks would need a golden file for every function of every program: 113 functions with four commands each, and 16 more programs in `testdata/programs.txt` (49 now), a text of tens of thousands of lines. And 34 mutants of `vare/routes` that the tests do not kill.
+
+**What I chose.** The same as QUESTIONS 667: `testdata/functions.txt` and `programs.txt` hold the path, the number of lines and the SHA-256 of what the compiler gives, written by the Go tests (`-update-routes`, `-update-types`) and checked by the tests in Varemara; the three Go tests of `internal/frontcompat` (`TestTypesOfPrograms`, `TestErrorPrograms`, `TestCantOfPrograms`) compare the two front ends byte for byte over the whole repository. The 34 mutants are listed in `PORT.md` of `vare/routes`, "Mutation runs", by the reason that was read in the code; **none was shown equivalent by a program**, so they are not called proven, and the same caveat stands for the 35 of QUESTIONS 666.
+
+**If you choose otherwise.** Golden files per program say at once where a difference is, at the price of a repository with 100,000 more lines; a longer run of mutants (all of the lines, not 150) would shrink the list.

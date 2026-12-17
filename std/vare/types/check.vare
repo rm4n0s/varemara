@@ -18,6 +18,17 @@ type TypeAndValue struct {
 	Value constant.Value // its value when it is a constant, or nil
 }
 
+// StringValue returns the value of a constant expression of a string kind,
+// and reports whether the expression is one. (Varemara only: the compiler's
+// Go package gives go/constant's Value to every caller, and vare/routes cannot
+// name the type of this package's own constants.)
+func (tv TypeAndValue) StringValue() (string, bool) {
+	if tv.Value == nil || tv.Value.Kind() != constant.String {
+		return "", false
+	}
+	return constant.StringVal(tv.Value), true
+}
+
 // IsVoid reports whether the expression is a call of a function without a
 // result.
 func (tv TypeAndValue) IsVoid() bool { return tv.mode == novalue }

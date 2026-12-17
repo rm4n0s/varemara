@@ -30,8 +30,21 @@
 ../../../testdata/run/7.7-accepted 1320 99cf4b6f1207f0619e603824f6eb9cf87046629b16ee9f6a834e4547499a19c9
 ../../../testdata/run/7.8-packages 802 f4699e593ac32f2d34197e03952f0fff7cdde71cc236eba7ae55e80fac0f604e
 
-
 testdata/programs/routes 9 0ef49db6b16f8721d18eabb614ec10141ff423591b867b2816b837eb2a118f1f
-
 testdata/programs/methods 4 32f944dbf9d3d9805a71b619fa73f8bf67110f85a04f9947b906c211d1b19956
+../../../testdata/errors/10.2-route-names.vare 5 f4f0431f24f8beeb29378abbb40fa9e2985806153bdcc1785bc8809217b5fcd2
+../../../testdata/errors/10.2-routes.vare 6 4eba85d0acf3253b986e229b509b488af9006a989251b54fa4a6be92f3fc3c06
+../../../testdata/errors/10.3-routes.vare 5 21d3908aa96a3f8120fa7c0739b89ead01ab72d3635c4bcb330dce453b8b50f5
+../../../testdata/errors/37.2-init-route.vare 4 5264cdb269efc2a02ea69be9fc0acd1e48b8f2da5bd996cce0fc19d9d3d593e2
+../../../testdata/errors/7.7-routes.vare 16 0b2e3c7b5c75291fa286b30718ba8c6c0a6d7ea4b0f96c4e4c749a21ffa257b0
+../../../testdata/errors/9.1-routes.vare 6 99e955185febc246ecf85b94c424ea1f5a7c9d7439ecd383f1f8d33495185713
+../../../testdata/errors/7.6-routes.vare 36 d15e8f757bbdc6be32e998ce0dcb03bc1b56ecf781dbfb4b9c557e1764b29860
+../../../testdata/errors/38.4-forwarding-routes.vare 3 39496517a45a45f8c0455934ae31f6d8a524b6ea6fa6d0dc56a2d0eef625dc99
+../../../testdata/run/38.4-forwarding-routes 189 03981e18a1646eedcaa6c9862809044e96f6c5d997403e377be091189bb19a34
+../../../testdata/run/7.6-challenge 176 ff29fe6a124d62d4ed3ba932c125917febb08af7cc643c3ba05a6af1a9df9736
+../../../testdata/run/9.1-events 567 02aa0c07bddbcb6892c8ade0d2fa9de0335f7766f176a42e26574275afefc848
+../../../testdata/run/9.1-resume 878 9bb91bd1c3297476c272272f7b68d7009872a193960d3a4f419058d826ffb3f5
+../../../testdata/run/38.2-anon-routes 466 25160490c2ed11f7f00d3d4f7e71c8644fd53479ed463c09c073661e9351d5d9
+../../../testdata/run/38.2-promoted-routes 791 b8bb903fd0259d455d5333b0d240d27c42289b676816d66b35f96bf55a08b579
+../../../testdata/run/14.6-interface-value 126 8428ae9002fba6147ad11cab4ffbc45cf5e73f60c6a279ff0b7a34ac2fcfc34a
 

@@ -18,6 +18,9 @@
 //	dump check -load <path>  the program at path (a file or a directory), loaded with
 //	                     vare/load with the packages that it imports and checked: the
 //	                     diagnostics, as "varemara dev check <path>" writes them (step 42.7)
+//	dump cant [-tree] <dir> <Func>  every route from the function to a tag, one a line, as
+//	                     "varemara cant -routes <dir> <Func>" writes them; with -tree the tree that
+//	                     "varemara cant <dir> <Func>" draws (step 42.8)
 //	dump types <path>    the type of every expression of the packages of the program's own
 //	                     module, one a line, as "varemara dev check -types <path>" writes them
 //	                     (step 42.7)
@@ -51,7 +54,7 @@ const (
 	exitError       = 2 // the program could not do what it was asked
 )
 
-const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump universe"
+const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump cant [-tree] <dir> <Func> | dump universe"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -75,6 +78,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) == 2 && args[0] == "types" {
 		return typesOf(args[1], stdout, stderr)
+	}
+	if len(args) == 3 && args[0] == "cant" {
+		return cantOf(args[1], args[2], false, stdout, stderr)
+	}
+	if len(args) == 4 && args[0] == "cant" && args[1] == "-tree" {
+		return cantOf(args[2], args[3], true, stdout, stderr)
 	}
 	if len(args) >= 2 && args[0] == "check" {
 		return check(args[1:], stdout, stderr)

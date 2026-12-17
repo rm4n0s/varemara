@@ -1,0 +1,197 @@
+// Every way in which a function passes an error on, and the ways in
+// which it does not (step 7.9, SPEC §16.1): what "varemara cant"
+// follows. The program is only checked, never run.
+package main
+
+func a(n int) int cant A {
+	if n < 0 {
+		fail A("a")
+	}
+	return n
+}
+
+func b(n int) cant B {
+	if n < 0 {
+		fail B("b")
+	}
+}
+
+func c(n int) int cant C {
+	if n < 0 {
+		fail C("c")
+	}
+	return n
+}
+
+// Under try.
+func tried(n int) int cant {
+	return try a(n) + try c(n)
+}
+
+// The same call twice stands once.
+func twice(n int) int cant {
+	return try a(n) + try a(n+1)
+}
+
+// "fail f()".
+func failCall(n int) cant {
+	fail b(n)
+}
+
+// The error in a variable, and "fail e".
+func failVar(n int) int cant {
+	v, err := a(n)
+	fail err
+	return v
+}
+
+// The error as a result.
+func result(n int) error {
+	err := b(n)
+	return err
+}
+
+// The call of a function with an error among its results, as the
+// result: one result, and all of them.
+func whole(n int) error {
+	return result(n)
+}
+
+func pair(n int) (int, error) {
+	return moved(n)
+}
+
+// From one variable to another before it leaves.
+func moved(n int) (int, error) {
+	v, err := a(n)
+	other := err
+	last := other
+	return v, last
+}
+
+// A result with a name, and a plain return.
+func named(n int) (err error) {
+	err = b(n)
+	return
+}
+
+// Declared with var, and assigned again later: both calls.
+func later(n int) error {
+	var err = b(n)
+	if n > 5 {
+		_, err = c(n)
+	}
+	return err
+}
+
+// In the head of an if.
+func head(n int) cant {
+	if err := b(n); err != nil {
+		fail err
+	}
+}
+
+// Handled: nothing is passed on.
+func handled(n int) int {
+	v, err := a(n)
+	if err != nil {
+		return -1
+	}
+	return v
+}
+
+// One is handled and the other passed on.
+func half(n int) int cant {
+	v, err := a(n)
+	if err != nil {
+		v = 0
+	}
+	return v + try c(n)
+}
+
+// Thrown away.
+func dropped(n int) {
+	_ = b(n)
+	_, _ = a(n)
+}
+
+// A failure of its own in place of the other's.
+func own(n int) cant Own {
+	err := b(n)
+	if err != nil {
+		fail Own("own")
+	}
+}
+
+type Step interface {
+	Do(n int) int cant Stuck
+}
+
+type Slow struct{}
+
+func (Slow) Do(n int) int cant Stuck, Late {
+	if n < 0 {
+		fail Stuck("stuck")
+	}
+	if n > 9 {
+		fail Late("late")
+	}
+	return n
+}
+
+type Chain struct{ next Step }
+
+func (ch *Chain) Do(n int) int cant Stuck {
+	if ch.next == nil {
+		fail Stuck("no next step")
+	}
+	return try ch.next.Do(n)
+}
+
+// A method, by its type.
+func method(n int) int cant {
+	var s Slow
+	return try s.Do(n)
+}
+
+// A method of an interface: every method behind it.
+func through(s Step, n int) int cant {
+	return try s.Do(n)
+}
+
+// A function value: every function of its type that is a value.
+func value(f func(int) int cant, n int) int cant {
+	return try f(n)
+}
+
+// A function literal passes on for itself.
+func literal(n int) int cant {
+	f := func(m int) int cant Small {
+		if m < 1 {
+			fail Small("small")
+		}
+		return try a(m)
+	}
+	return try f(n)
+}
+
+// A generic function.
+func first[T any](list []T, n int) T cant {
+	return list[try a(n)]
+}
+
+func generic(n int) int cant {
+	var list [1]int
+	return try first(list[:], n)
+}
+
+func main() {
+	var s Slow
+	ch := Chain{next: s}
+	n, err := through(&ch, 1)
+	println(n, err == nil)
+	n, err = value(a, 1)
+	println(n, err == nil)
+	n, err = value(c, 1)
+	println(n, err == nil)
+}

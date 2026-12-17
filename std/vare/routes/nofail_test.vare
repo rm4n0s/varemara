@@ -1,0 +1,50 @@
+package routes_test
+
+import (
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"vare/load"
+	"vare/routes"
+	"vare/scanner"
+)
+
+// TestNoFail is the test of "varemara dev nofail" of cmd/varemara (step 42.8): the functions of
+// testdata/nofail that have a bare cant and cannot fail, one a line, as the command writes them.
+func TestNoFail(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	want, err := os.ReadFile("testdata/nofail/want.txt", context.temp)
+	if err != nil {
+		t.Fatalf("ReadFile: %s", err.Message)
+	}
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	conf := load.Config{Std: "../.."}
+	pkgs, lerr := conf.Load("testdata/nofail", set, diags)
+	if lerr != nil || diags.Len() != 0 {
+		t.Fatalf("Load: %v, %d diagnostics", lerr, diags.Len())
+	}
+	// The package at the path is the last one. The call graph has looked at the copies of its
+	// generic functions.
+	p := pkgs[len(pkgs)-1]
+	found := load.CallGraph(pkgs).NoFail(routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info})
+	sort.SliceStable(found, func(i, j int) bool {
+		x, y := set.Position(found[i].Pos), set.Position(found[j].Pos)
+		if x.File != y.File {
+			return x.File < y.File
+		}
+		return x.Line < y.Line
+	})
+	var got strings.Builder
+	for _, f := range found {
+		at := set.Position(f.Pos)
+		got.WriteString(strings.Concat(context.temp, at.File, ":", strconv.Itoa(at.Line), ": ", f.Name, " has cant and cannot fail\n"))
+	}
+	if got.String() != strings.FromBytes(want, context.temp) {
+		t.Errorf("the functions that cannot fail:\n%s\nwant:\n%s", got.String(), want)
+	}
+}
