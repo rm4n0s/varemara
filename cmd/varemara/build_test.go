@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"debug/elf"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,6 +157,66 @@ func TestCPUFeaturesOfTheFlag(t *testing.T) {
 	}
 }
 
+// TestDebugFlags checks who writes debug information (SPEC §25.5): build does
+// unless it is told not to, run and test do not unless they are told to.
+func TestDebugFlags(t *testing.T) {
+	tests := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"build"}, true},
+		{[]string{"build", "-debug"}, true},
+		{[]string{"build", "-no-debug"}, false},
+		{[]string{"run"}, false},
+		{[]string{"run", "-debug"}, true},
+		{[]string{"run", "-no-debug"}, false},
+		{[]string{"test"}, false},
+		{[]string{"test", "-debug"}, true},
+		{[]string{"test", "-no-debug"}, false},
+	}
+	for _, tt := range tests {
+		opts, _, err := buildFlags(tt.args[0], tt.args[1:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opts.Debug != tt.want {
+			t.Errorf("%v: Debug = %v, want %v", tt.args, opts.Debug, tt.want)
+		}
+	}
+}
+
+// TestBuildDebugSections builds with the command: the program has the sections
+// of a debugger by default, and none with -no-debug.
+func TestBuildDebugSections(t *testing.T) {
+	if runtime.GOOS+"/"+runtime.GOARCH != "linux/amd64" {
+		t.Skip("the native backend writes programs for linux/amd64")
+	}
+	for _, tt := range []struct {
+		flag string
+		want bool
+	}{{"-debug", true}, {"-no-debug", false}, {"", true}} {
+		out := filepath.Join(t.TempDir(), "program")
+		args := []string{"build", "-no-cache", "-o", out, buildData + "app"}
+		if tt.flag != "" {
+			args = slices.Insert(args, 1, tt.flag)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != exitOK {
+			t.Fatalf("%v: exit code %d: %s", args, code, stderr.String())
+		}
+		f, err := elf.Open(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.Section(".debug_line") != nil; got != tt.want {
+			t.Errorf("%q: has .debug_line: %v, want %v", tt.flag, got, tt.want)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // TestBuildCommandErrors checks the errors of the compiler that build and
 // run can end with, by their routes.
 func TestBuildCommandErrors(t *testing.T) {
@@ -172,6 +234,8 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: both sanitizers", []string{"build", "-sanitize", "-sanitize-threads", buildData + "app"}, tagSanitizersClash, "dispatch->cmdBuild->buildFlags.SanitizersClash"},
 		{"test: both sanitizers", []string{"test", "-sanitize-threads", "-sanitize"}, tagSanitizersClash, "dispatch->cmdTest->buildFlags.SanitizersClash"},
 		{"build: no such backend", []string{"build", "-backend", "llvm", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdBuild->runBuild->Build.NotImplemented"},
+		{"build: both -debug and -no-debug", []string{"build", "-debug", "-no-debug", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
+		{"run: both -debug and -no-debug", []string{"run", "-no-debug", "-debug", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags.BuildUsage"},
 		{"build: no such cache", []string{"build", "-cache", "global", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"build: the cache of a module that is not there", []string{"build", "-cache", "local", buildData + "none"}, build.TagModuleNotFound, "dispatch->cmdBuild->buildFlags->LocalCache->FindModule.ModuleNotFound"},
 		{"build: no such layer", []string{"build", "-backend", "native", "-layer", "linux", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},

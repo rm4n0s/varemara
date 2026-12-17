@@ -261,6 +261,11 @@ func entryName(opts Options, path, id string) string {
 		// (SPEC §22.3): the key of every other build is what it was.
 		parts = append(parts, "counters")
 	}
+	if opts.Debug {
+		// A program with debug information is another one. The key of every
+		// other build is what it was.
+		parts = append(parts, "debug")
+	}
 	key, err := json.Marshal(parts)
 	if err != nil {
 		return ""

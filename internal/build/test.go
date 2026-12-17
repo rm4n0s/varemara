@@ -140,12 +140,16 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	}
 	name, own, outerFiles := splitTests(files, set)
 	tested := &Package{Path: importPath, Name: name, Dir: dir, Source: shown, Std: library, Tested: true, Files: own, Assembly: assembly, Imports: map[string]*Package{}, loading: true}
+	if !library {
+		tested.Module = mod.Path
+	}
 	ld.pkgs[importPath] = tested
 	ld.untested = tested
 	var outer *Package
 	if len(outerFiles) > 0 {
 		outer = &Package{Path: importPath + outerSuffix, Name: name + outerSuffix, Dir: dir, Source: shown, Std: library, Files: outerFiles, Imports: map[string]*Package{}, outerOf: tested}
 		ld.outerPath = outer.Path
+		outer.Module = tested.Module
 	}
 	if importPath == "main" && len(files) > 0 {
 		diags.Add(files[0].Pos(), "a package with the import path main cannot be tested: give its module a %s with another path", ModFile)

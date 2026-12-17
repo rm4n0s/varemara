@@ -1,0 +1,231 @@
+package build
+
+import (
+	"bytes"
+	"debug/dwarf"
+	"debug/elf"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// debugModule writes the module mod with a program of two packages, in the
+// directory dir, and returns the directory of its program.
+func debugModule(t *testing.T, dir string) string {
+	t.Helper()
+	app := filepath.Join(dir, "app")
+	if err := os.MkdirAll(filepath.Join(dir, "text"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(app, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, ModFile, "module mod\n")
+	write(t, filepath.Join(dir, "text"), "text.vare", "package text\n\nfunc Width(n int) int {\n\tif n > 10 {\n\t\treturn 10\n\t}\n\treturn n * 2\n}\n")
+	write(t, app, "main.vare", "package main\n\nimport \"mod/text\"\n\nfunc main() {\n\tprintln(text.Width(40))\n\tprintln(text.Width(4))\n}\n")
+	return app
+}
+
+// debugSections returns the names of the sections that a debugger reads.
+func debugSections(t *testing.T, program []byte) []string {
+	t.Helper()
+	f, err := elf.NewFile(bytes.NewReader(program))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range f.Sections {
+		if strings.HasPrefix(s.Name, ".debug_") {
+			names = append(names, s.Name)
+		}
+	}
+	return names
+}
+
+// TestDebug builds a program with and without debug information: the sections
+// are only there when asked for, name the files by their place in the module, and the same
+// program is the same bytes wherever the module is.
+func TestDebug(t *testing.T) {
+	nativeOnly(t)
+	app := debugModule(t, t.TempDir())
+	plain, _ := cachedBuild(t, Options{Dir: app})
+	if got := debugSections(t, plain); len(got) > 0 {
+		t.Errorf("a build without debug information has %v", got)
+	}
+	debug, _ := cachedBuild(t, Options{Dir: app, Debug: true})
+	want := []string{".debug_abbrev", ".debug_info", ".debug_line", ".debug_frame"}
+	if got := debugSections(t, debug); !slices.Equal(got, want) {
+		t.Errorf("sections %v, want %v", got, want)
+	}
+	if len(debug) <= len(plain) {
+		t.Errorf("the program with debug information is %d bytes, the one without %d", len(debug), len(plain))
+	}
+
+	f, err := elf.NewFile(bytes.NewReader(debug))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.DWARF()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := d.Reader()
+	unit, err := r.Next()
+	if err != nil || unit == nil {
+		t.Fatalf("no unit: %v", err)
+	}
+	if got := unit.Val(dwarf.AttrName); got != "app/main.vare" {
+		t.Errorf("the unit is %v, want the file of the package main as a trace names it", got)
+	}
+	lines, err := d.LineReader(unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]bool{}
+	for _, f := range lines.Files() {
+		if f != nil {
+			files[f.Name] = true
+		}
+	}
+	for _, name := range []string{"app/main.vare", "text/text.vare", "std/runtime/start_hosted.vare"} {
+		if !files[name] {
+			t.Errorf("the table of lines has no file %s: %v", name, files)
+		}
+	}
+	// The lines of mod/text.Width are those of its statements.
+	var rows []dwarf.LineEntry
+	for {
+		var at dwarf.LineEntry
+		if err := lines.Next(&at); err != nil {
+			break
+		}
+		rows = append(rows, at)
+	}
+	var found []int
+	declared := false
+	for {
+		e, err := r.Next()
+		if err != nil || e == nil {
+			break
+		}
+		if e.Val(dwarf.AttrName) != "mod/text.Width" {
+			continue
+		}
+		declared = true
+		low := e.Val(dwarf.AttrLowpc).(uint64)
+		high := low + uint64(e.Val(dwarf.AttrHighpc).(int64))
+		for _, at := range rows {
+			if at.Address >= low && at.Address < high && !at.EndSequence && at.File.Name == "text/text.vare" {
+				found = append(found, at.Line)
+			}
+		}
+		if e.Val(dwarf.AttrDeclLine) != int64(3) {
+			t.Errorf("mod/text.Width is declared at line %v, want 3", e.Val(dwarf.AttrDeclLine))
+		}
+	}
+	if !declared {
+		t.Error("no function mod/text.Width")
+	}
+	for _, line := range []int{3, 4, 5, 7} {
+		if !slices.Contains(found, line) {
+			t.Errorf("mod/text.Width has no line %d: %v", line, found)
+		}
+	}
+
+	// The same module somewhere else gives the same bytes; the cache is the
+	// same too, and it keeps the program with debug information apart.
+	other := debugModule(t, filepath.Join(t.TempDir(), "deeper", "still"))
+	again, _ := cachedBuild(t, Options{Dir: other, Debug: true})
+	if !bytes.Equal(debug, again) {
+		t.Error("the same module in another directory gives another program")
+	}
+}
+
+// TestDebugCache says that the program with debug information and the one
+// without are two entries of the cache.
+func TestDebugCache(t *testing.T) {
+	nativeOnly(t)
+	app := debugModule(t, t.TempDir())
+	cache := t.TempDir()
+	var first [2][]byte
+	for i, debug := range []bool{false, true} {
+		var cached bool
+		first[i], cached = cachedBuild(t, Options{Dir: app, Cache: cache, Debug: debug})
+		if cached {
+			t.Errorf("debug %v: the build comes from the cache that another build wrote", debug)
+		}
+	}
+	for i, debug := range []bool{false, true} {
+		got, cached := cachedBuild(t, Options{Dir: app, Cache: cache, Debug: debug})
+		if !cached || !bytes.Equal(got, first[i]) {
+			t.Errorf("debug %v: cached %v, and the program is the one of the first build: %v", debug, cached, bytes.Equal(got, first[i]))
+		}
+	}
+	if bytes.Equal(first[0], first[1]) {
+		t.Error("the two programs are the same")
+	}
+}
+
+// TestDebugObject builds a program that uses C natively, which a C compiler
+// links: the debug information of the native part is in the linked program.
+func TestDebugObject(t *testing.T) {
+	nativeOnly(t)
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("gcc is not installed")
+	}
+	dir := t.TempDir()
+	write(t, dir, ModFile, "module mod\n")
+	write(t, dir, "main.vare", "//vare:include <stdlib.h>\npackage main\n\n//vare:extern abs\nfunc abs(x int32) int32\n\nfunc main() {\n\tprintln(abs(-5))\n}\n")
+	program, _ := cachedBuild(t, Options{Dir: dir, Debug: true, CC: "gcc", Backend: BackendNative})
+	if got := debugSections(t, program); !slices.Contains(got, ".debug_line") || !slices.Contains(got, ".debug_frame") {
+		t.Errorf("sections %v", got)
+	}
+	f, err := elf.NewFile(bytes.NewReader(program))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.DWARF()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit, err := d.Reader().Next()
+	if err != nil || unit == nil || unit.Val(dwarf.AttrProducer) != producer {
+		t.Fatalf("the first unit is %v (%v)", unit, err)
+	}
+	plain, _ := cachedBuild(t, Options{Dir: dir, CC: "gcc", Backend: BackendNative})
+	if got := debugSections(t, plain); len(got) > 0 {
+		t.Errorf("a build without debug information has %v", got)
+	}
+}
+
+// TestDebugCFlags says what the C compiler is given.
+func TestDebugCFlags(t *testing.T) {
+	tests := []struct {
+		mode  string
+		debug bool
+		want  string // the end of the flags
+	}{
+		{ModePlain, false, "-O0"},
+		{ModePlain, true, "-O0 -g"},
+		{ModeRelease, true, "-g"},
+		{ModeThreads, false, "-O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
+		{ModeThreads, true, "-O1 -g -fsanitize=thread -fno-omit-frame-pointer"},
+	}
+	for _, tt := range tests {
+		got := strings.Join(ccFlags("gcc", tt.mode, tt.debug), " ")
+		if !strings.HasSuffix(got, tt.want) {
+			t.Errorf("ccFlags(%s, %v) = %q, want it to end with %q", tt.mode, tt.debug, got, tt.want)
+		}
+		if tt.mode == ModeRelease && !tt.debug && strings.Contains(got, "-g") {
+			t.Errorf("a release without debug information has -g: %s", got)
+		}
+	}
+	for _, mode := range []string{ModeRelease, ModePlain} {
+		if got := strings.Join(ccFlags("gcc", mode, false), " "); strings.Contains(got, " -g") {
+			t.Errorf("%s without debug information has -g: %s", mode, got)
+		}
+	}
+}

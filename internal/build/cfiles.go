@@ -57,8 +57,8 @@ func sourceDir(p *Package) (string, bool) {
 // returns the objects. The files are not the compiler's output: a warning
 // in them is no error. A header is found next to the file that includes it.
 // It fails with the tag CCFailed when a file is wrong.
-func compileC(cc, mode, work string, files []string) ([]string, error) {
-	flags := append([]string{"-std=c11", "-O2", "-pthread"}, sanitizers(cc, mode)...)
+func compileC(cc, mode string, debug bool, work string, files []string) ([]string, error) {
+	flags := append(append([]string{"-std=c11", "-O2", "-pthread"}, sanitizers(cc, mode)...), cDebug(debug)...)
 	var objects []string
 	for i, file := range files {
 		object := filepath.Join(work, strconv.Itoa(i)+"_"+strings.TrimSuffix(filepath.Base(file), ".c")+".o")

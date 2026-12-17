@@ -39,6 +39,7 @@ type Package struct {
 	Name     string              // the name of its package clause
 	Dir      string              // where its files are: a directory, or the path inside the standard library
 	Source   string              // where its files are for the program itself (SPEC §9.3): its import path in the module, or "std/" and its path
+	Module   string              // the path of the module that it is a package of, which Source starts with; "" for a package of the standard library
 	Std      bool                // it is a package of the standard library
 	Tested   bool                // it is the package under test of a test program, with its test files (LoadTest)
 	Files    []*ast.File         // its files, in the order of their names
@@ -205,6 +206,9 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 	}
 	ld.syntaxErrors = diags.Len() > before
 	root := &Package{Path: importPath, Dir: dir, Source: shown, Std: c.library, Files: files, Assembly: assembly, Imports: map[string]*Package{}, loading: true}
+	if !c.library {
+		root.Module = mod.Path
+	}
 	root.Name = packageName(files)
 	ld.pkgs[importPath] = root
 	if program {
@@ -577,7 +581,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 	before := ld.diags.Len()
 	var err error
 	if dir, inModule := ld.moduleDir(importPath); inModule {
-		q.Dir = dir
+		q.Dir, q.Module = dir, ld.mod.Path
 		if info, statErr := os.Stat(q.Dir); statErr != nil || !info.IsDir() {
 			ld.diags.Add(pos, "package %s not found: the module %s has no directory %s", importPath, ld.mod.Path, q.Dir)
 			ld.pkgs[importPath] = nil

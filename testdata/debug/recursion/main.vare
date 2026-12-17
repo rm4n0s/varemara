@@ -1,0 +1,19 @@
+// A function that calls itself: the debugger walks the frames of every call
+// down to the program's start (SPEC §25.5).
+package main
+
+var calls int
+
+func fib(n int) int {
+	calls++
+	if n < 2 {
+		return n
+	}
+	return fib(n-1) + fib(n-2)
+}
+
+func main() {
+	if fib(6) != 8 {
+		panic("wrong fib")
+	}
+}

@@ -70,7 +70,7 @@ func buildNative(opts Options, pkgs []*Package, prog *lower.Program, res *Result
 		return err
 	}
 	objects = append(objects, calls...)
-	img, err := native.Compile(prog, native.Objects{Runtime: objects, Program: assembly(pkgs)}, native.Options{Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Linking: func() { opts.Timings.start(StageLink) }})
+	img, err := native.Compile(prog, native.Objects{Runtime: objects, Program: assembly(pkgs)}, native.Options{Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil {
 		return err
 	}

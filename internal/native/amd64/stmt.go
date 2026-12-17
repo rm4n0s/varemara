@@ -13,6 +13,12 @@ func (g *Gen) stmts(list []lower.Stmt) {
 
 func (g *Gen) stmt(s lower.Stmt) {
 	b := &g.Buf
+	// A statement that stands at the name of the function is one that the
+	// compiler wrote for it (its frame of the route): no statement of the
+	// source is there.
+	if pos := s.Pos(); pos != g.fn.Pos {
+		g.note(pos)
+	}
 	switch s := s.(type) {
 	case *lower.Assign:
 		g.assign(s.Dst, s.Src)

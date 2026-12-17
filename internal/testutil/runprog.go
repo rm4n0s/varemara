@@ -367,7 +367,10 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
 	needCPU(t, dir)
 	program := filepath.Join(t.TempDir(), "program")
-	args := append([]string{"build", "-o", program}, v.Flags...)
+	// Without debug information, which build writes unless told not to
+	// (SPEC §25.5): what these variants look at is what the program does, and
+	// a sanitizer with the whole of -g takes minutes on a long function.
+	args := append([]string{"build", "-no-debug", "-o", program}, v.Flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
 	run := func() []byte {
@@ -407,6 +410,37 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	// program did is in its state.
 	_ = cmd.Wait()
 	return Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: stderr.Bytes()}
+}
+
+// Native reports whether this machine is one that the native backend writes
+// programs for.
+func Native() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
+
+// NativeFor reports whether the native backend builds the program in dir: it
+// has no file "skip-native".
+func NativeFor(dir string) bool { return Variant{Name: "native", Native: true}.For(dir) }
+
+// BuildProgram builds the program in dir with the compiler at the path given,
+// the flags of the program (its file "flags") and the flags given, and returns
+// the path of the program that it wrote. The cache is not used. A program that
+// cannot be built fails the test; one that needs a feature that the processor
+// lacks skips it.
+func BuildProgram(t testing.TB, compiler, dir string, flags ...string) string {
+	t.Helper()
+	needCPU(t, dir)
+	program := filepath.Join(t.TempDir(), "program")
+	args := append([]string{"build", "-no-cache", "-o", program}, flags...)
+	args = append(args, programFlags(t, dir)...)
+	args = append(args, dir)
+	cmd := exec.Command(compiler, args...)
+	cmd.Env = CompilerEnv(compiler)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")) {
+			t.Skip("no C compiler is installed, and this program uses C")
+		}
+		t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return program
 }
 
 // RunProgram is the harness for one test program that runs: it builds

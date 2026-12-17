@@ -31,6 +31,7 @@ const (
 	stbGlobal    = 1
 	sttObject    = 1
 	sttFunc      = 2
+	sttSection   = 3
 )
 
 // A fileWriter collects the bytes of an ELF file for a machine with 64 bits

@@ -7,6 +7,8 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/obj/dwarf"
+	varesource "github.com/rm4n0s/varemara/internal/source"
 )
 
 // The generator writes the machine code of one function after the other
@@ -33,18 +35,25 @@ const FeaturesFunc = "vr_cpu_features"
 
 // A Gen writes functions into Buf, one after the other.
 type Gen struct {
-	Buf   Buf
+	Buf Buf
+	// Notes, when it is not nil, gets what a debugger needs of each function
+	// that is written (SPEC §25.5).
+	Notes *Notes
 	syms  Symbols
 	check *lower.Func // what a Panic calls, or nil
 
 	assumed cpu.Features // what every function may use (SPEC §5.4, -cpu)
 
-	fn     *lower.Func
-	locals map[*lower.Local]*slot
-	slots  []slot // the memory behind locals, used again for every function
-	blocks []bool // see scan
-	labels []openLabel
-	cold   []coldPanic
+	fn   *lower.Func
+	body dwarf.FrameRule // the rule of the frame while the body of the function runs
+	// bodyPending says that no statement of the function has started yet: the
+	// next place of the source is where its prologue ends (SPEC §25.5).
+	bodyPending bool
+	locals      map[*lower.Local]*slot
+	slots       []slot // the memory behind locals, used again for every function
+	blocks      []bool // see scan
+	labels      []openLabel
+	cold        []coldPanic
 
 	frame    int32 // the bytes of the frame that are given out, below rbp
 	maxFrame int32
@@ -154,10 +163,12 @@ func signed(t lower.Type) bool {
 // do yet.
 func (g *Gen) Func(f *lower.Func) error {
 	start, fixups := len(g.Buf.Code), len(g.Buf.Fixups)
+	lines, frame := g.Notes.mark()
 	g.wide, g.needWide = false, false
 	g.write(f)
 	if g.needWide {
 		g.Buf.Code, g.Buf.Fixups = g.Buf.Code[:start], g.Buf.Fixups[:fixups]
+		g.Notes.cut(lines, frame)
 		g.Buf.DropLabels()
 		g.wide, g.needWide = true, false
 		g.write(f)
@@ -196,33 +207,54 @@ func (g *Gen) write(f *lower.Func) {
 	g.scan(f)
 
 	b := &g.Buf
+	g.body = dwarf.RuleFramed
+	g.bodyPending = false
+	g.note(f.Pos)
+	g.Notes.rule(b.Len(), dwarf.RuleEntry)
 	b.Push(RBP)
+	g.Notes.rule(b.Len(), dwarf.RulePushed)
 	// The size of the frame is known at the end.
 	if g.wide {
 		// rbp is a multiple of 32, and what rsp was is kept below it.
+		g.body = dwarf.RuleWide
 		b.MovRR(W64, R11, RSP)
 		b.MovRR(W64, RBP, RSP)
 		b.AluRI(AND, W64, RBP, -32)
 		b.Lea(RSP, MemB(RBP, -0x7fffffff))
+		g.Notes.rule(b.Len(), dwarf.RuleSaved)
 	} else {
 		b.MovRR(W64, RBP, RSP)
+		g.Notes.rule(b.Len(), dwarf.RuleFramed)
 		b.AluRI(SUB, W64, RSP, 0x7fffffff)
 	}
 	sizeAt := b.Len() - 4
 	if g.wide {
 		b.MovMR(W64, MemB(RBP, g.alloc(8, 8)), R11)
+		g.Notes.rule(b.Len(), dwarf.RuleWide)
 	}
 	g.params()
 	g.variables()
 	if g.needWide {
 		return
 	}
+	// What stands behind the prologue is the code that the compiler wrote for
+	// the function; a debugger that is asked to stop in it stops at the first
+	// statement of the source.
+	g.bodyPending = true
+	bodyAt := b.Len()
 	g.stmts(f.Body)
+	if g.bodyPending && g.Notes != nil && f.Pos.IsValid() {
+		// A function without a statement of the source, as one that the
+		// compiler wrote is: the body starts where the prologue ends, and is
+		// on the line of the name.
+		g.Notes.Lines = append(g.Notes.Lines, LineNote{bodyAt, f.Pos, true})
+	}
 	if n := len(f.Body); n == 0 || !leaves(f.Body[n-1]) {
 		g.leave()
 	}
 	for i := 0; i < len(g.cold); i++ {
 		b.Bind(g.cold[i].at)
+		g.note(g.cold[i].panic.Pos())
 		g.panicNow(g.cold[i].panic)
 	}
 	size := (g.maxFrame + g.out + 15) &^ 15
@@ -238,11 +270,14 @@ func (g *Gen) leave() {
 	g.clearUpper()
 	if g.wide {
 		b.MovRM(W64, RSP, MemB(RBP, -8))
+		g.Notes.rule(b.Len(), dwarf.RulePushed)
 		b.Pop(RBP)
 	} else {
 		b.Leave()
 	}
+	g.Notes.rule(b.Len(), dwarf.RuleEntry)
 	b.Ret()
+	g.Notes.rule(b.Len(), g.body)
 }
 
 // leaves reports whether nothing runs after the statement s in its function.
@@ -424,3 +459,58 @@ func (g *Gen) variables() {
 // TagNativeNotYet is the tag of the error of a program that the native
 // backend cannot build yet.
 const TagNativeNotYet = "NativeNotYet"
+
+// Notes are what a debugger needs of the code that a generator wrote
+// (SPEC §25.5), by the offsets of the code in its buffer: the place in the
+// source of each statement, and how the frame of the caller is found.
+type Notes struct {
+	Lines []LineNote
+	Frame []FrameNote
+}
+
+// A LineNote says that the instruction at Off starts a statement of the source
+// at Pos. BodyStart is the first instruction after the prologue.
+type LineNote struct {
+	Off       int
+	Pos       varesource.Pos
+	BodyStart bool
+}
+
+// A FrameNote says that the rule holds from Off on.
+type FrameNote struct {
+	Off  int
+	Rule dwarf.FrameRule
+}
+
+// mark returns how much there is of each note now. It is safe on nil.
+func (n *Notes) mark() (lines, frame int) {
+	if n == nil {
+		return 0, 0
+	}
+	return len(n.Lines), len(n.Frame)
+}
+
+// cut forgets the notes after the marks: the code that they were for is gone.
+func (n *Notes) cut(lines, frame int) {
+	if n != nil {
+		n.Lines, n.Frame = n.Lines[:lines], n.Frame[:frame]
+	}
+}
+
+// note notes that a statement at pos starts here. A position that is none is
+// no place: the code that the compiler wrote stays with the statement before
+// it.
+func (g *Gen) note(pos varesource.Pos) {
+	if g.Notes == nil || !pos.IsValid() {
+		return
+	}
+	g.Notes.Lines = append(g.Notes.Lines, LineNote{g.Buf.Len(), pos, g.bodyPending})
+	g.bodyPending = false
+}
+
+// rule notes the frame rule that holds from off. It is safe on nil.
+func (n *Notes) rule(off int, r dwarf.FrameRule) {
+	if n != nil {
+		n.Frame = append(n.Frame, FrameNote{off, r})
+	}
+}

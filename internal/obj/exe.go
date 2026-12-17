@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 )
 
 // A Section names one of the parts that a program in memory has.
@@ -47,6 +49,7 @@ type Image struct {
 	Notes   uint64 // how many bytes at the start of ROData are notes of ELF, which a loader looks for
 	Entry   uint64 // where the program starts: an offset into Text
 	Symbols []Symbol
+	Debug   *dwarf.Program // what a debugger is told of the code (SPEC §25.5); or nil for none
 }
 
 // DefaultBase is the address of the first byte of an executable when the
@@ -102,13 +105,18 @@ func roundUp(n, to uint64) uint64 { return (n + to - 1) / to * to }
 // WriteExecutable writes the image as a static executable of Linux on
 // x86-64 (SPEC §16.4): an ELF file with a segment for the code, one for the
 // data that nothing writes and one for the rest, one more that points at the
-// notes when there are some, and the names of the symbols for a debugger. References between the sections were resolved by
+// notes when there are some, the names of the symbols for a debugger, and what
+// else it reads when the image has it (Image.Debug). References between the sections were resolved by
 // the caller, with the addresses of LayoutOf.
 //
 // It fails with the tag ExeWriteFailed when w does.
 func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 	l := LayoutOf(img, opts)
 	var f fileWriter
+	var debug []dwarf.Section
+	if img.Debug != nil {
+		debug = dwarf.Write(img.Debug)
+	}
 
 	// The headers.
 	segments := uint16(4)
@@ -120,8 +128,8 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 		entry:   l.Addr(Text, img.Entry),
 		phnum:   segments,
 		shoff:   0, // filled in below
-		shnum:   8,
-		shstrnd: 7,
+		shnum:   uint16(8 + len(debug)),
+		shstrnd: uint16(7 + len(debug)),
 	})
 	f.phdr(segment{kind: ptLoad, flags: pfR | pfX, offset: l.start[Text], addr: l.Addr(Text, 0), file: l.size[Text], mem: l.size[Text], align: PageSize})
 	f.phdr(segment{kind: ptLoad, flags: pfR, offset: l.start[ROData], addr: l.Addr(ROData, 0), file: l.size[ROData], mem: l.size[ROData], align: PageSize})
@@ -158,6 +166,15 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 	symtabSize := f.len() - symtab
 	strtabStart := f.len()
 	f.bytes(names.data)
+
+	// What a debugger reads: sections that are not loaded, and so have no
+	// address. A place that holds an address of the code has it now.
+	text := l.Addr(Text, 0)
+	debugAt := make([]uint64, len(debug))
+	for i, s := range debug {
+		debugAt[i] = f.len()
+		f.bytes(s.Resolve(text))
+	}
 	shstrtab := f.len()
 	var heads strtab
 	heads.add("")
@@ -180,6 +197,9 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 		section{name: heads.add(".symtab"), kind: shtSymtab, offset: symtab, size: symtabSize, link: 6, info: 1, align: 8, entry: symSize},
 		section{name: heads.add(".strtab"), kind: shtStrtab, offset: strtabStart, size: uint64(len(names.data)), align: 1},
 	)
+	for i, s := range debug {
+		list = append(list, section{name: heads.add(s.Name), kind: shtProgBits, offset: debugAt[i], size: uint64(len(s.Data)), align: 1})
+	}
 	list = append(list, section{name: heads.add(".shstrtab"), kind: shtStrtab, offset: shstrtab, size: 0, align: 1})
 	list[len(list)-1].size = uint64(len(heads.data))
 	f.bytes(heads.data)

@@ -38,6 +38,8 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.NoBoundsCheck, "no-bounds-check", false, "")
 	fs.BoolVar(&opts.NoFate, "no-fate", false, "")
 	fs.BoolVar(&opts.NoSIMD, "no-simd", false, "")
+	debug := fs.Bool("debug", false, "")
+	noDebug := fs.Bool("no-debug", false, "")
 	features := fs.String("cpu", "", "")
 	noCache := fs.Bool("no-cache", false, "")
 	cache := fs.String("cache", "", "")
@@ -77,6 +79,12 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 			return opts, nil, err
 		}
 	}
+	if *debug && *noDebug {
+		return opts, nil, errors.New(tagBuildUsage, "-debug and -no-debug cannot be used together", "command", command)
+	}
+	// What a debugger reads is written by build and not by run and test, which
+	// are to stay fast (SPEC §25.5).
+	opts.Debug = *debug || command == "build" && !*noDebug
 	if opts.Sanitize && opts.Threads {
 		return opts, nil, errors.New(tagSanitizersClash, "-sanitize and -sanitize-threads cannot be used together: a C compiler builds a program with the one or with the other", "command", command)
 	}

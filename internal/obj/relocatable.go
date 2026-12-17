@@ -2,9 +2,12 @@ package obj
 
 import (
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 )
 
 // The numbers of the format that only an object file uses.
@@ -35,6 +38,7 @@ type UnitSection struct {
 	Align  uint64 // its address will be a multiple of it; 0 is 1
 	Code   bool   // the processor runs it
 	Writes bool   // the program writes to it, or the system when it loads it
+	Debug  bool   // a debugger reads it: it is not a part of the program in memory
 }
 
 // UndefinedSection is the Section of a symbol that another file defines.
@@ -47,6 +51,10 @@ type UnitSymbol struct {
 	Offset  uint64
 	Size    uint64
 	Global  bool // other files see it; a symbol of UndefinedSection is always one
+	// OfSection says that the symbol is the start of its section, as the
+	// format has it, and not a name: a place that refers to a section of
+	// its own file does it through one.
+	OfSection bool
 }
 
 // A RelocKind says how a linker fills in a Reloc.
@@ -88,6 +96,9 @@ func WriteObject(w io.Writer, u *Unit) error {
 	list := []section{{}}
 	for _, s := range u.Sections {
 		flags := uint64(shfAlloc)
+		if s.Debug {
+			flags = 0
+		}
 		if s.Code {
 			flags |= shfExecInstr
 		}
@@ -124,13 +135,19 @@ func WriteObject(w io.Writer, u *Unit) error {
 			if (s.Global || s.Section == UndefinedSection) != global {
 				continue
 			}
-			out := symbol{name: names.add(s.Name), value: s.Offset, size: s.Size, section: shnUndef}
+			out := symbol{value: s.Offset, size: s.Size, section: shnUndef}
+			if !s.OfSection {
+				out.name = names.add(s.Name)
+			}
 			kind := uint8(sttNoType)
 			if s.Section != UndefinedSection {
 				out.section = uint16(s.Section + 1)
 				kind = sttObject
 				if u.Sections[s.Section].Code {
 					kind = sttFunc
+				}
+				if s.OfSection {
+					kind = sttSection
 				}
 			}
 			bind := uint8(stbLocal)
@@ -185,3 +202,46 @@ func WriteObject(w io.Writer, u *Unit) error {
 // TagObjectWriteFailed is the tag of the error of an object file that cannot
 // be written.
 const TagObjectWriteFailed = "ObjectWriteFailed"
+
+// AddDebug adds what a debugger reads (SPEC §25.5) to the unit, which has the
+// code of the program in its section number text: the sections of the
+// program, and the places that the linker fills in with the address of the
+// code or with the place of another of these sections.
+func (u *Unit) AddDebug(p *dwarf.Program, text int) {
+	sections := dwarf.Write(p)
+	if len(sections) == 0 {
+		return
+	}
+	first := len(u.Sections)
+	// A symbol for the start of each section that a place refers to.
+	symbol := map[string]int{}
+	section := func(name string, index int) int {
+		if at, ok := symbol[name]; ok {
+			return at
+		}
+		symbol[name] = len(u.Symbols)
+		u.Symbols = append(u.Symbols, UnitSymbol{Section: index, OfSection: true})
+		return symbol[name]
+	}
+	for i, s := range sections {
+		u.Sections = append(u.Sections, UnitSection{Name: s.Name, Data: s.Data, Align: 1, Debug: true})
+		for _, r := range s.Relocs {
+			rel := Reloc{Section: first + i, Offset: r.Offset, Kind: RelocAbs64}
+			if r.Size == 4 {
+				rel.Kind = RelocAbs32
+			}
+			var value uint64
+			for j := range r.Size {
+				value |= uint64(s.Data[r.Offset+uint64(j)]) << (8 * j)
+			}
+			rel.Addend = int64(value)
+			if r.Target == dwarf.ToText {
+				rel.Symbol = section(".text", text)
+			} else {
+				at := slices.IndexFunc(sections, func(o dwarf.Section) bool { return o.Name == r.Section })
+				rel.Symbol = section(r.Section, first+at)
+			}
+			u.Relocs = append(u.Relocs, rel)
+		}
+	}
+}

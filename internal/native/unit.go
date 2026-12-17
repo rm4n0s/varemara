@@ -23,11 +23,21 @@ type unit struct {
 	starts []int // where the code of each function starts and ends in buf
 	ends   []int
 	buf    amd64.Buf
+	// With debug information: what the generator noted, and how much of it
+	// belongs to each function (the end of each).
+	notes     *amd64.Notes
+	lineEnds  []int
+	frameEnds []int
 }
 
 // write generates the code of the unit.
-func (u *unit) write(g *amd64.Gen) error {
+func (u *unit) write(g *amd64.Gen, debug bool) error {
 	g.Buf = amd64.Buf{}
+	g.Notes = nil
+	if debug {
+		g.Notes = &amd64.Notes{}
+		u.notes = g.Notes
+	}
 	for _, f := range u.funcs {
 		// What lies between two functions is never run.
 		for g.Buf.Len()%codeAlign != 0 {
@@ -38,6 +48,10 @@ func (u *unit) write(g *amd64.Gen) error {
 			return err
 		}
 		u.ends = append(u.ends, g.Buf.Len())
+		if debug {
+			u.lineEnds = append(u.lineEnds, len(g.Notes.Lines))
+			u.frameEnds = append(u.frameEnds, len(g.Notes.Frame))
+		}
 	}
 	u.buf = g.Buf
 	return nil
@@ -72,7 +86,7 @@ func (l *linker) code(p *lower.Program, workers int) error {
 		work := errors.Async(func() error {
 			g := <-free
 			defer func() { free <- g }()
-			return u.write(g)
+			return u.write(g, l.debug != nil)
 		})
 		wg.Go(func() { errs[i] = work() })
 	}
@@ -95,6 +109,9 @@ func (l *linker) code(p *lower.Program, workers int) error {
 		text = append(text, u.buf.Code...)
 		for i, f := range u.funcs {
 			l.define(f, at+u.starts[i], at+u.ends[i])
+			if l.debug != nil {
+				l.note(u, i, f, at)
+			}
 		}
 		for _, f := range u.buf.Fixups {
 			l.fixups[obj.Text] = append(l.fixups[obj.Text], fixup{uint64(at), f})

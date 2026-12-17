@@ -1,0 +1,11 @@
+break main.total
+break main.vare:8
+run
+backtrace
+continue
+backtrace
+info line main.square
+delete
+tbreak main.vare:21
+continue
+next

@@ -30,8 +30,14 @@ const relRO = ".data.rel.ro"
 // processors, and linking is as for Compile. It fails with the tag
 // NativeNotYet.
 func CompileUnit(p *lower.Program, assumed cpu.Features, linking func()) (*obj.Unit, error) {
+	return CompileUnitDebug(p, assumed, linking, nil)
+}
+
+// CompileUnitDebug is CompileUnit for a unit that also has what a debugger
+// reads (SPEC §25.5), when debug is not nil.
+func CompileUnitDebug(p *lower.Program, assumed cpu.Features, linking func(), debug *Debug) (*obj.Unit, error) {
 	l := newLinker()
-	l.unit, l.cpu = true, assumed
+	l.unit, l.cpu, l.debug = true, assumed, debug
 	l.number(p)
 	objects, err := l.addFeatures(p, Objects{}, 0, "")
 	if err != nil {
@@ -48,7 +54,11 @@ func CompileUnit(p *lower.Program, assumed cpu.Features, linking func()) (*obj.U
 	if id, ok := l.names[amd64.FeaturesFunc]; ok {
 		l.symbols[id].global = false
 	}
-	return l.asUnit(), nil
+	u := l.asUnit()
+	if dbg := l.program(); dbg != nil {
+		u.AddDebug(dbg, int(obj.Text))
+	}
+	return u, nil
 }
 
 // asUnit is the image as an object file: its sections, the symbols that

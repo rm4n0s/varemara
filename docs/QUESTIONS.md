@@ -6627,3 +6627,59 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What remains for you to decide.** (a) A form for a result that is a view of the receiver (`vet:result 1 borrow` of the receiver), which would close a kind of slot of the audit (QUESTIONS 888); (b) a form for what a block holds (the fields that a `Free` frees), which is deep ownership and the next step toward the cases that were missed; (c) whether the contracts of the library are a task of their own, and in which packages first; (d) whether a project may require `ownership` and `missingownership` to pass (a policy of the project, which vet already supports by its exit code). A mandatory borrow checker, automatic cleanup and a change of assignment stay outside, for a separate decision of the language.
 
 **If you choose otherwise.** Each of (1) to (3) is a step of its own; none needs (a) to (d) first.
+
+## 720. The names of the files in the debug information (2026-12-17, step 43.1)
+
+**The question.** SPEC §25.5 shows `file cmd/brake/filter.vare, line 31` for a stop, and §22.12 wants the same bytes from the same inputs wherever the build ran. A trace (§9.3, `fileNames`) names a file by the import path of its package, which starts with the path of the module (`example.com/brake/cmd/brake/filter.vare`), and a report of memory does the same (QUESTIONS 561). Which name does DWARF carry?
+
+**What I chose.** The place in the module: `cmd/brake/filter.vare`, `main.vare` at the root, and `std/runtime/start_hosted.vare` for the library (`debugNames` in `internal/build/build.go`; `Package.Module` is new, the path of the module that a package belongs to). A debugger started in the directory of the module then finds the source with no setting, which the example of §25.5 needs, and the name of the module is no input of the sections: the same module under another name has the same `.debug_*` bytes (tested; the executable itself differs, since its traces name the module). The directory of the build is not written at all: the compile unit has no `DW_AT_comp_dir`, and the directory table of the line table has one empty entry, so a name is relative to where the debugger runs.
+
+**If you choose otherwise.** Take the names of a trace (`fileNames`): one naming of files in the compiler, and the module path in front of every file of the program; a debugger then needs `set substitute-path <module path> <module directory>` or `directory`. It is one function (`debugNames`).
+
+## 721. The language of the compile unit (2026-12-17, step 43.1)
+
+**The question.** DWARF has no code for Varemara, and a code that no debugger knows (`DW_LANG_lo_user`) makes gdb say `unknown` and read names and types as it does for no language.
+
+**What I chose.** `DW_LANG_C11` (0x1d), so that gdb and lldb treat the program as C: the names of the functions have dots (`main.add`, `mod/text.Width`) and gdb takes `break mod/text.Width` as written (tested with gdb 18.1); the types and the printers of step 43.2 stand on the C types of a debugger. `info frame` and `info source` say `source language c`.
+
+**If you choose otherwise.** A code of the vendor range, with `scripts/gdb/varemara.py` (step 43.2) registering a language by that number, or `DW_LANG_Go` (0x16) if the debuggers should print values as Go does; one constant, `languageC11` in `internal/obj/dwarf/abbrev.go`.
+
+## 722. Through C: what `-g` does, and what a program that uses C has (2026-12-17, step 43.1)
+
+**The question.** `build` writes debug information and `run` and `test` do not (§25.5). Through C the flag is `-g`, which plain builds always had (`-O0 -g`) and the others did not; the sanitizers have `-g1` for their reports.
+
+**What I chose.** `-debug` (the default of `build`) is `-g` for the C compiler in every mode, `-g` in place of `-g1` with a sanitizer; without it (`run`, `test`, `-no-debug`) a plain build has no `-g` any more, a release has none as before, and the sanitizers keep `-g1`, which their reports need. So `varemara run -backend c` is a little faster than before and `build -release` has the `-g` that `build` writes by default. The test harness (`internal/testutil`) builds its variants with `-no-debug`, so that they are what they were (a sanitizer with the whole `-g` takes minutes on a long function with clang). `CCFlags(cc, mode)` is the flags of a build as they were before this step (`-g` in the plain mode), `ccFlags(cc, mode, debug)` the new one. The C that the compiler writes for a native program that uses C (`start.c`, `threads.c`, the glue of the headers) has no `-g`: the Varemara part of such a program is the object file with its own sections, and `-g` on the glue made the executable depend on the work directory and made `llvm-dwarfdump --verify` find an error in what gcc wrote for `atoi` (an inlined call site). The files of C that a package brings do get `-g`. A build through C with `-debug` is told `-ffile-prefix-map=<work directory>=.` and the same for the current directory, so the C file is `./program.c` and the same program built from two directories (both with `.` as the directory of the program) is the same bytes with gcc and with clang (tested). The `#line` directives (§16.5) still have the names that the C backend writes today (the path as the program was named on the command line), so the lines of a program through C are not named as the native ones are and a build that names its directory another way is another file; step 32.1 (the same program from the same source, `-ffile-prefix-map` and the C file always `program.c`) is the one that makes them the same.
+
+**If you choose otherwise.** Keep `-g` in the plain mode for `run` and `test` too (`ccFlags(..., mode == ModePlain || debug)`), or give the sanitizers `-g1` always (`debugLevel`).
+
+## 723. `build` writes debug information for every native target, also for an object file (2026-12-17, step 43.1)
+
+**The question.** `build` writes debug information by default. A freestanding program is an object file for the user's own link step, or an executable with `-entry`; a program that uses C is an object file that a C compiler links.
+
+**What I chose.** The same rule for all of them: the sections `.debug_*` are in the object file (not loaded, no flag `SHF_ALLOC`), with the places that the linker fills in as relocations against the start of `.text` and of the sections (`obj.Unit.AddDebug`), and in the executable of `-entry` as in any other. `native.Join` joins them like any other section. The tests link the object with gcc and clang, as a position-independent program and as one that is not, and read the addresses back. A user whose link script rejects sections that are not loaded writes `-no-debug`.
+
+**If you choose otherwise.** Debug information only for the executables of the operating system (`opts.Target == ""`), and `-debug` to ask for it in an object file.
+
+## 724. `-checked` and the debug information (2026-12-17, step 43.1)
+
+**The question.** SPEC §22.4 and P69 say that `-checked` writes no debug information and that `-checked -debug` is refused. The flag `-checked` does not exist yet.
+
+**What I chose.** Nothing in this step: the rule is in step 29.1, which adds `-checked` and says that it alone is as `-no-debug`.
+
+**If you choose otherwise.** None needed.
+
+## 725. The golden outputs of gdb are those of the gdb of this machine (2026-12-17, step 43.1)
+
+**The question.** `testdata/debug/*/want.txt` is what `gdb` says for the commands of `gdb.txt`, with the addresses taken out. Another version of gdb words some lines differently (`info frame`, the text of a breakpoint with several locations).
+
+**What I chose.** The goldens are those of GNU gdb 18.1 (Fedora 45), the one here. The test is skipped, with the message `gdb is not installed`, without gdb, and fails on a gdb that words a line otherwise; `-update` writes the file again, and it is then read. The commands were chosen to be those that a person uses first (`break` by function and by line, `run`, `backtrace` in its forms, `frame`, `info frame`, `info line`, `tbreak`, `next`, `ignore`) and that need no variable, which step 43.2 adds.
+
+**If you choose otherwise.** One golden file for each version of gdb that the owner uses, or a comparison that reads only the lines that name a function and a line.
+
+## 726. Which instruction a debugger stops at in a function (2026-12-17, step 43.1)
+
+**The question.** gdb stops for `break main.add` at the address that the line table marks with `prologue_end` or, without that, at the second row of the function. The functions of the native backend have a prologue of the frame, the stores of the parameters, the code that the compiler writes for the frame of the route (statements that stand at the name of the function), and then the first statement of the source.
+
+**What I chose.** The row marked `prologue_end` is the first statement that has a position other than that of the name of the function, so a stop is on the first line of the body, after the frame of the route is set up (`main.total` stops at `t := 0`, not at `func total(...) {`). A function with no statement of the source (a method wrapper for an interface, a function of the compiler) has the row where its prologue ends, on the line of its name. The wrapper of a method with a value receiver that an interface calls has the name of the method, so `break main.Rect.Area` has two locations, the wrapper and the method, as `testdata/debug/methods` shows.
+
+**If you choose otherwise.** Give the wrappers a name of their own (`main.Rect.Area-wrapper`, as Go writes `-fm` for a method value), which makes one location for each break.

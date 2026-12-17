@@ -12,6 +12,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/obj"
+	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 )
 
 // codeAlign is the number that the address of every function is a multiple
@@ -31,6 +32,10 @@ type linker struct {
 	unit    bool             // it makes an object file (CompileUnit)
 	cpu     cpu.Features     // what every function may use (SPEC §5.4, -cpu)
 	front   map[sectionKey]place
+	debug   *Debug       // what a debugger is told, or nil for nothing
+	funcs   []dwarf.Func // for debug: the functions that have code, by address
+	files   map[string]int
+	sources []string // the files of funcs
 }
 
 // bootPrefix is the start of the names of the sections that stand in front of
@@ -102,6 +107,7 @@ type Options struct {
 	Exe     obj.ExeOptions // where the program will be in memory: WriteExecutable must get the same
 	CPU     cpu.Features   // what every function may use besides the instructions of all processors (SPEC §5.4, -cpu)
 	NeedCPU bool           // the program ends with a message on a processor without those of CPU
+	Debug   *Debug         // the image has what a debugger reads (SPEC §25.5), or nil
 	Linking func()         // called when the code is written and the rest begins, for who measures the stages; or nil
 }
 
@@ -110,7 +116,7 @@ type Options struct {
 // which the test of this package writes with the encoder.
 func compile(p *lower.Program, objects Objects, opts Options, workers int, start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
 	l := newLinker()
-	l.cpu = opts.CPU
+	l.cpu, l.debug = opts.CPU, opts.Debug
 	l.number(p)
 	entry := opts.Entry
 	if start != nil {
@@ -141,6 +147,7 @@ func compile(p *lower.Program, objects Objects, opts Options, workers int, start
 	if err := l.resolve(entry, opts.Exe); err != nil {
 		return nil, err
 	}
+	l.img.Debug = l.program()
 	return l.img, nil
 }
 

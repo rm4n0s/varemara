@@ -67,6 +67,7 @@ type Options struct {
 	NoSIMD        bool         // -no-simd: every operation on a vector as a loop over its elements (SPEC §5.4)
 	CPU           cpu.Features // -cpu: what the program may assume of the processor besides what all of its target have (SPEC §5.4)
 	NoFate        bool         // -no-fate: the program is built without its grow statements (SPEC §10.4)
+	Debug         bool         // -debug: the program has what a debugger reads (SPEC §25.5): the lines, the functions and the frames, natively; the C compiler's -g through C
 	Library       bool         // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool         // the program of "varemara test": the package of Dir with its tests (LoadTest)
 	MemSites      bool         // with Test, and -mem-history N above 0: every memory operation of the program carries its source position (SPEC §27.2, lower.Options.Sites)
@@ -239,7 +240,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnit(prog, opts.CPU, nil); err != nil {
+		if unit, err = native.CompileUnitDebug(prog, opts.CPU, nil, debugOf(opts, pkgs, res.Set)); err != nil {
 			return res, err
 		}
 		opts.Timings.start(StageWrite)
@@ -281,7 +282,7 @@ func Build(opts Options) (*Result, error) {
 	if err != nil || res.Diags.Len() > 0 {
 		return res, err
 	}
-	compiled, err := compileC(cc, mode, work, cfiles)
+	compiled, err := compileC(cc, mode, opts.Debug, work, cfiles)
 	if err != nil {
 		return res, err
 	}
@@ -299,7 +300,13 @@ func Build(opts Options) (*Result, error) {
 	}
 	compiled = append(compiled, assembled...)
 	srcs = append(append(append(srcs, objects...), compiled...), linkFlags...)
-	flags := CCFlags(cc, mode)
+	// What the native backend wrote has its own debug information; the C of
+	// the program beside it is the glue that the compiler wrote, which has
+	// none, and the files of the packages, which are compiled one by one.
+	flags := ccFlags(cc, mode, opts.Debug && !isNative)
+	if opts.Debug && !isNative {
+		flags = append(flags, debugPaths(work)...)
+	}
 	if opts.CPU != 0 {
 		object, err := compileCheck(cc, work, opts.Keep, flags, opts.CPU)
 		if err != nil {
@@ -401,6 +408,53 @@ func coverFiles(pkgs []*Package, set *source.Set, test bool) map[string]bool {
 		}
 	}
 	return files
+}
+
+// debugOf returns what the native backend is asked for when the build has
+// debug information, or nil. The names of the files are those of a trace
+// (SPEC §9.3), which are the same wherever the compiler ran (SPEC §22.12).
+func debugOf(opts Options, pkgs []*Package, set *source.Set) *native.Debug {
+	if !opts.Debug {
+		return nil
+	}
+	names := debugNames(pkgs, set)
+	d := &native.Debug{Producer: producer, Position: func(p source.Pos) (string, int) {
+		at := set.Position(p)
+		file, ok := names[at.File]
+		if !ok {
+			return "", 0
+		}
+		return file, at.Line
+	}}
+	if root := pkgs[len(pkgs)-1]; len(root.Files) > 0 {
+		d.Name = names[set.Position(root.Files[0].FileStart).File]
+	}
+	return d
+}
+
+// producer is what the debug information says wrote the program.
+const producer = "varemara"
+
+// debugNames returns the name that the debug information gives each file of
+// the program, by its name in the set: for a file of a module its place in the
+// module, `cmd/brake/filter.vare`, so that a debugger that is started in the
+// directory of the module finds it; for one of the standard library
+// `std/` and its path. The name does not depend on where the compiler ran or
+// on the name of the module (SPEC §22.12).
+func debugNames(pkgs []*Package, set *source.Set) map[string]string {
+	names := map[string]string{}
+	for _, p := range pkgs {
+		dir := p.Source
+		if p.Module != "" && !p.Std {
+			dir = strings.TrimPrefix(strings.TrimPrefix(p.Source, p.Module), "/")
+		}
+		for _, f := range p.Files {
+			if name := set.Position(f.FileStart).File; name != "" {
+				names[name] = path.Join(dir, filepath.Base(name))
+			}
+		}
+	}
+	return names
 }
 
 // writeParts writes the files of the program for the C compiler into dir: the

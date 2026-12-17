@@ -1,0 +1,8 @@
+break main.Rect.Area
+break main.Square.Area
+run
+backtrace
+continue
+backtrace
+info symbol $pc
+continue

@@ -1,0 +1,24 @@
+// A loop that calls a function: the lines of its statements, a stop on a
+// line and in a function, and the frames of the calls (SPEC §25.5).
+package main
+
+var sum int
+
+func square(n int) int {
+	return n * n
+}
+
+func total(limit int) int {
+	t := 0
+	for i := 1; i <= limit; i++ {
+		t += square(i)
+	}
+	return t
+}
+
+func main() {
+	sum = total(4)
+	if sum != 30 {
+		panic("wrong sum")
+	}
+}

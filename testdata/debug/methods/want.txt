@@ -1,0 +1,29 @@
+Breakpoint 1 at 0xADDR: main.Rect.Area. (2 locations)
+Breakpoint 2 at 0xADDR: main.Square.Area. (2 locations)
+
+Breakpoint 1.2, main.Rect.Area () at main.vare:11
+11	func (r Rect) Area() int {
+#0  main.Rect.Area () at main.vare:11
+#1  0xADDR in main.sum () at main.vare:24
+#2  0xADDR in main.main.func1 () at main.vare:36
+#3  0xADDR in main.apply () at main.vare:30
+#4  0xADDR in main.main () at main.vare:35
+#5  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:37
+#6  0xADDR in runtime.rt0 () at std/runtime/start_hosted.vare:29
+#7  0xADDR in _start ()
+
+Breakpoint 1.1, main.Rect.Area () at main.vare:12
+12		return r.w * r.h
+#0  main.Rect.Area () at main.vare:12
+#1  0xADDR in main.Rect.Area () at main.vare:11
+#2  0xADDR in main.sum () at main.vare:24
+#3  0xADDR in main.main.func1 () at main.vare:36
+#4  0xADDR in main.apply () at main.vare:30
+#5  0xADDR in main.main () at main.vare:35
+#6  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:37
+#7  0xADDR in runtime.rt0 () at std/runtime/start_hosted.vare:29
+#8  0xADDR in _start ()
+main_Rect_Area + 61 in section .text of PROGRAM
+
+Breakpoint 2.2, main.Square.Area () at main.vare:17
+17	func (s *Square) Area() int {

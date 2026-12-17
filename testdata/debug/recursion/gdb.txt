@@ -1,0 +1,9 @@
+break main.vare:9
+ignore 1 8
+run
+backtrace
+backtrace 3
+backtrace -2
+frame 2
+info frame
+continue
