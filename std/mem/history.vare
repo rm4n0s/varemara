@@ -326,21 +326,30 @@ func (t *Tracking) resized(p, q unsafe.Pointer, b tracked, newSize uintptr) {
 // Only the last N of them can stay in the ring: the first of a larger
 // number are counted as evicted at once, without taking a route for them.
 func (t *Tracking) retireAll() {
-	skip := len(t.blocks) - t.histCap
+	count := 0
+	for _, b := range t.blocks {
+		if !b.readout {
+			count++
+		}
+	}
+	skip := count - t.histCap
 	var freed []runtime.Step
-	if len(t.blocks) > 0 {
+	if count > 0 {
 		freed = runtime.OwnRoute(t.backing, runtime.CaptureRoute(t.backing, 2)) // without retireAll and FreeAll
 	}
 	i := 0
 	for p, b := range t.blocks {
 		delete(t.blocks, p)
-		if i < skip {
+		if b.readout { // a readout of the Tracking is no part of the history
+			free(b.steps, t.backing)
+		} else if i < skip {
 			free(b.steps, t.backing)
 			t.addEvicted()
+			i++
 		} else {
 			t.keep(released{base: uintptr(p), size: b.size, alloc: b.steps, freed: runtime.CopyRoute(t.backing, freed), reason: ByFreeAll})
+			i++
 		}
-		i++
 		t.backing.Free(p)
 	}
 	free(freed, t.backing)
@@ -524,7 +533,11 @@ func (t *Tracking) dropHistory() {
 // Allocates: the slice and the texts of the routes are one block of a,
 // which the caller frees with the slice. It returns nil when the ring is
 // empty, and when a has no memory. When a is the Tracking itself the
-// block is one of its blocks in use, as that of Leaks is.
+// block is one of its blocks in use, as that of Leaks is, but it is no
+// part of the history: taking it drops no record, and freeing it adds
+// none, so the ring is what it was before the call. (An allocator of
+// another kind that takes its memory from the Tracking has no such
+// promise: its blocks are the program's.)
 func (t *Tracking) Released(a Allocator = context.allocator) []Release {
 	n := t.ringN
 	if n == 0 {
@@ -536,7 +549,7 @@ func (t *Tracking) Released(a Allocator = context.allocator) []Release {
 		r := &t.ring[(t.ringFirst+i)%len(t.ring)]
 		text += routeBytes(r.alloc) + routeBytes(r.freed)
 	}
-	p := a.Alloc(head+text, unsafe.Alignof(Release{}))
+	p := t.readoutAlloc(a, head+text, unsafe.Alignof(Release{}))
 	if p == nil {
 		return nil
 	}
@@ -558,7 +571,9 @@ func (t *Tracking) Released(a Allocator = context.allocator) []Release {
 // details, in the order in which they were asked: the first N of them.
 // Allocates: the slice and the texts of the routes are one block of a,
 // which the caller frees with the slice. It returns nil when there is
-// none, and when a has no memory.
+// none, and when a has no memory. When a is the Tracking itself the block
+// is one of its blocks in use, no part of the history, as that of
+// Released is.
 func (t *Tracking) Incidents(a Allocator = context.allocator) []Incident {
 	n := len(t.incidents)
 	if n == 0 {
@@ -573,7 +588,7 @@ func (t *Tracking) Incidents(a Allocator = context.allocator) []Incident {
 			text += routeBytes(t.bad[in.asked])
 		}
 	}
-	p := a.Alloc(head+text, unsafe.Alignof(Incident{}))
+	p := t.readoutAlloc(a, head+text, unsafe.Alignof(Incident{}))
 	if p == nil {
 		return nil
 	}

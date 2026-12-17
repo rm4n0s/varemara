@@ -443,8 +443,12 @@ func TestHistoryOmitted(t *testing.T) {
 // given, which the caller frees with the slice, and nothing of the
 // history is left in the block of the tracker.
 func TestHistoryOwnership(t *testing.T) {
-	a := newHistory(t, 4, context.allocator)
-	defer a.Destroy()
+	r := recycler{inner: context.allocator, mode: moves}
+	a := newHistory(t, 4, &r)
+	defer func() {
+		a.Destroy()
+		r.drain()
+	}()
 	p := allocBuffer(a)
 	release(p, a)
 	releaseAgain(p, a)
@@ -472,9 +476,18 @@ func TestHistoryOwnership(t *testing.T) {
 	if a.Live() != 2 || len(rel) != 1 || len(list) != 2 {
 		t.Errorf("reading into the tracker: %d blocks", a.Live())
 	}
+	if a.Retained() != 1 || a.Evicted() != 0 || a.Reused() != 0 || a.Omitted() != 0 {
+		t.Errorf("after reading into the tracker: %d retained, %d evicted, %d reused, %d omitted; want 1, 0, 0, 0", a.Retained(), a.Evicted(), a.Reused(), a.Omitted())
+	}
+	if rel[0].Reason != mem.ByFree || len(rel[0].Alloc) == 0 || len(rel[0].Freed) == 0 {
+		t.Errorf("the release read into the tracker is %v, %q, %q", rel[0].Reason, string(rel[0].Alloc), string(rel[0].Freed))
+	}
 	free(rel, a)
 	free(list, a)
 	counts(t, "the tracker", a, 0, 0, 2)
+	if a.Retained() != 1 || a.Evicted() != 0 {
+		t.Errorf("after freeing the readouts: %d retained, %d evicted; want 1, 0 (a readout is no release)", a.Retained(), a.Evicted())
+	}
 	// An allocator without memory gives nothing, and no panic.
 	refusing := mem.NewFailing(0)
 	if a.Released(refusing.Allocator()) != nil || a.Incidents(refusing.Allocator()) != nil {
@@ -767,4 +780,144 @@ func sweepChecks(t *testing.T, capacity, n, mode int, a, outer *mem.Tracking, en
 	a.Destroy()
 	counts(t, "the allocator under it", outer, 0, 0, 0)
 	outer.Destroy()
+}
+
+// readingSetup makes a tracker with a history of one release over a
+// recycler (reuse_test.vare), which gives a freed block to the next
+// request of its room: a block of size bytes is allocated and freed
+// twice, so that the ring has its release and the tracker its incident
+// and its bad free, and a block of 1000 bytes stays in use.
+func readingSetup(t *testing.T, r *recycler, size uintptr) (a *mem.Tracking, p unsafe.Pointer) {
+	a = newHistory(t, 1, r)
+	_ = born(a, 1000)
+	p = born(a, size)
+	gone(a, p)
+	gone(a, p)
+	return a, p
+}
+
+// readInto reads what kind says (0 Released, 1 Incidents, 2 Leaks, 3
+// BadFrees) of the tracker a into the allocator from, checks the readout
+// of the setup of readingSetup, and returns the address of its block, nil
+// when there is none.
+func readInto(t *testing.T, kind int, a *mem.Tracking, from mem.Allocator, p unsafe.Pointer, size uintptr) unsafe.Pointer {
+	switch kind {
+	case 0:
+		rel := a.Released(from)
+		if len(rel) != 1 {
+			t.Errorf("Released: %d releases, want 1", len(rel))
+			return nil
+		}
+		if rel[0].Base != uintptr(p) || rel[0].Size != size || rel[0].Reason != mem.ByFree {
+			t.Errorf("Released: base %v size %d reason %v; want the release of the block", rel[0].Base == uintptr(p), rel[0].Size, rel[0].Reason)
+		}
+		routeIs(t, "Released: the route of the allocation", rel[0].Alloc, "readingSetup->born")
+		routeIs(t, "Released: the route of the free", rel[0].Freed, "readingSetup->gone")
+		return unsafe.Pointer(&rel[0])
+	case 1:
+		list := a.Incidents(from)
+		if len(list) != 1 {
+			t.Errorf("Incidents: %d incidents, want 1", len(list))
+			return nil
+		}
+		incidentIs(t, "Incidents", list[0], mem.OpFree, mem.AfterRelease, "free", size)
+		routeIs(t, "Incidents: the route of the allocation", list[0].Alloc, "readingSetup->born")
+		routeIs(t, "Incidents: the route of the first free", list[0].Freed, "readingSetup->gone")
+		routeIs(t, "Incidents: the route of the second free", list[0].Asked, "readingSetup->gone")
+		return unsafe.Pointer(&list[0])
+	case 2:
+		leaks := a.Leaks(from)
+		if len(leaks) != 1 {
+			t.Errorf("Leaks: %d leaks, want 1", len(leaks))
+			return nil
+		}
+		if leaks[0].Size != 1000 {
+			t.Errorf("Leaks: size %d, want 1000", leaks[0].Size)
+		}
+		routeIs(t, "Leaks: the route", leaks[0].Route, "readingSetup->born")
+		return unsafe.Pointer(&leaks[0])
+	}
+	bad := a.BadFrees(from)
+	if len(bad) != 1 {
+		t.Errorf("BadFrees: %d routes, want 1", len(bad))
+		return nil
+	}
+	routeIs(t, "BadFrees: the route", bad[0], "readingSetup->gone")
+	return unsafe.Pointer(&bad[0])
+}
+
+// TestHistoryReadsIntoItself: a readout that is a block of the tracker it
+// reads changes nothing of what it reads, whether the allocator under the
+// tracker gives that block the address of the release that the ring holds
+// (the recycler does), and so does freeing it afterwards: it is no
+// release of the program. The size of the freed block is chosen so that
+// the readout asks for the same room and gets its address.
+func TestHistoryReadsIntoItself(t *testing.T) {
+	for kind, name := range []string{"Released", "Incidents", "Leaks", "BadFrees"} {
+		t.Run(name, func(t *testing.T) { readsIntoItself(t, kind) })
+	}
+}
+
+// readsIntoItself is one case of TestHistoryReadsIntoItself.
+func readsIntoItself(t *testing.T, kind int) {
+	// What the readout takes: read once into another tracker.
+	r0 := recycler{inner: context.allocator, mode: moves}
+	a0, p0 := readingSetup(t, &r0, 16)
+	reader := mem.NewTracking(context.allocator, true)
+	readInto(t, kind, a0, reader, p0, 16)
+	size := reader.Bytes()
+	reader.FreeAll()
+	reader.Destroy()
+	a0.Destroy()
+	r0.drain()
+	// The same, with the block that was freed asking for the same
+	// room as the readout.
+	r := recycler{inner: context.allocator, mode: moves}
+	a, p := readingSetup(t, &r, size)
+	block := readInto(t, kind, a, a, p, size)
+	if block != p {
+		t.Errorf("the readout is not at the address of the release: the test does not recycle")
+	}
+	if a.Retained() != 1 || a.Evicted() != 0 || a.Reused() != 0 {
+		t.Errorf("after the readout: %d retained, %d evicted, %d reused; want 1, 0, 0", a.Retained(), a.Evicted(), a.Reused())
+	}
+	if block != nil {
+		a.Free(block)
+	}
+	counts(t, "after the free of the readout", a, 1, 1000, 1)
+	if a.Retained() != 1 || a.Evicted() != 0 || a.Reused() != 0 {
+		t.Errorf("after the free: %d retained, %d evicted, %d reused; want 1, 0, 0", a.Retained(), a.Evicted(), a.Reused())
+	}
+	reader = mem.NewTracking(context.allocator, true)
+	rel := a.Released(reader)
+	if len(rel) != 1 || rel[0].Base != uintptr(p) || rel[0].Size != size {
+		t.Errorf("the ring does not hold the release of the block any more")
+	} else {
+		routeIs(t, "the route of the free that the ring keeps", rel[0].Freed, "readingSetup->gone")
+	}
+	reader.FreeAll()
+	reader.Destroy()
+	a.Destroy()
+	r.drain()
+}
+
+// TestHistoryReadoutFreeAll: a readout of the tracker that is still in use
+// when FreeAll runs is given back with the other blocks and is no release
+// of the program: the ring holds the release before it and the block that
+// FreeAll retired, and nothing else.
+func TestHistoryReadoutFreeAll(t *testing.T) {
+	a := newHistory(t, 4, context.allocator)
+	defer a.Destroy()
+	_ = allocBuffer(a)
+	other := allocBuffer(a)
+	release(other, a)
+	rel := a.Released(a)
+	if len(rel) != 1 || a.Live() != 2 {
+		t.Fatalf("%d releases, %d blocks in use; want 1 and 2", len(rel), a.Live())
+	}
+	a.FreeAll()
+	counts(t, "after FreeAll", a, 0, 0, 0)
+	if a.Retained() != 2 || a.Evicted() != 0 || a.Reused() != 0 {
+		t.Errorf("%d retained, %d evicted, %d reused; want 2, 0, 0", a.Retained(), a.Evicted(), a.Reused())
+	}
 }
