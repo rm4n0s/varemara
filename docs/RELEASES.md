@@ -24,7 +24,7 @@ Memory source locations, SPEC §27.2 (milestone M55). With `varemara test -mem-h
 
 **What is not there**
 
-- A position for the memory of an error (`fail`) and for the growth by `append` and by a map store: they read `unavailable` (QUESTIONS 511, 517, 521).
+- A position for the memory of an error (`fail`, and the copy of `err.Clone`) and for the growth by `append` and by a map store: they read `unavailable` (QUESTIONS 511, 517, 521).
 - Checks of memory by `varemara vet`, the sanitizer routes and ownership contracts (M56 to M59).
 - Positions for a program that is no test: only `varemara test -mem-history` builds a program with them (QUESTIONS 519).
 
