@@ -109,7 +109,9 @@ func testFuzz(opts build.Options, f fuzzArgs, programArgs []string, stdout, stde
 	}
 	row, _ := lookupTool(tools, "fuzz")
 	args := []string{"-program", opts.Output, "-func", found[0], "-dir", dir, "-fuzztime", f.span, "-fuzzseed", seed, "-pkg", pkg}
-	return cmdTool(host, row, args, stdout, stderr)
+	// The tool starts the workers: a signal that the compiler gets ends them all, and the
+	// deferred removal of the work directory above runs.
+	return cmdToolWith(host, row, args, stdout, stderr, runProgramGroup)
 }
 
 // parseFuzzList reads what the program of the tests writes for -fuzz-list: the

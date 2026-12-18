@@ -79,6 +79,12 @@ func runTool(table []tool, name string, args []string, stdout, stderr io.Writer)
 // The exit code of the command is the exit code of the tool. It fails with the
 // tags of ToolHost.Build, Source and Std, and ProgramStartFailed.
 func cmdTool(host *build.ToolHost, t tool, args []string, stdout, stderr io.Writer) (int, error) {
+	return cmdToolWith(host, t, args, stdout, stderr, runProgram)
+}
+
+// cmdToolWith is cmdTool with the function that runs the program of the tool
+// (runProgram, or runProgramGroup for a tool that starts processes of its own).
+func cmdToolWith(host *build.ToolHost, t tool, args []string, stdout, stderr io.Writer, run func(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error)) (int, error) {
 	program, _, err := host.Build(t.dir)
 	if err != nil {
 		return exitError, err
@@ -87,7 +93,7 @@ func cmdTool(host *build.ToolHost, t tool, args []string, stdout, stderr io.Writ
 	if err != nil {
 		return exitError, err
 	}
-	return runProgram(program, "", append(slices.Clone(t.args), args...), host.Env(stdDir), stdout, stderr)
+	return run(program, "", append(slices.Clone(t.args), args...), host.Env(stdDir), stdout, stderr)
 }
 
 // devTool runs "varemara dev tool <name>": it builds the tool, or the package
