@@ -81,6 +81,7 @@ type allocID struct {
 	fresh bool   // an object that this function made: no other allocator is it
 	id    int    // which object, when fresh
 	arena bool   // an arena: free gives nothing back
+	fixed bool   // a fixed buffer: free gives back only the block that was given out last
 	text  string // how the code names it
 }
 
@@ -1068,7 +1069,7 @@ func (f *flow) take(g *flow, limit int, a mem.Allocator) {
 
 // sameAlloc reports whether two allocators are the same to the walk.
 func sameAlloc(a, b allocID) bool {
-	return a.known == b.known && a.fresh == b.fresh && a.id == b.id && a.arena == b.arena && a.text == b.text
+	return a.known == b.known && a.fresh == b.fresh && a.id == b.id && a.arena == b.arena && a.fixed == b.fixed && a.text == b.text
 }
 
 // sameOrigin reports whether two origins are the same to the walk.
@@ -1547,13 +1548,13 @@ func (f *flow) objectAllocator(x ast.Expr, label string) allocID {
 	if t == nil || !isAllocatorObject(t) {
 		return allocID{}
 	}
-	arena := isArena(t)
+	arena, fixed := isArena(t), isFixed(t)
 	o := f.originOf(x)
 	if o.kind == originObject || o.kind == originAlloc {
-		return allocID{known: true, fresh: true, id: o.id, arena: arena, text: label}
+		return allocID{known: true, fresh: true, id: o.id, arena: arena, fixed: fixed, text: label}
 	}
 	if id, isIdent := unparen(x).(*ast.Ident); isIdent && f.pre[f.p.info.Uses[id]] {
-		return allocID{known: true, arena: arena, text: label}
+		return allocID{known: true, arena: arena, fixed: fixed, text: label}
 	}
 	return allocID{}
 }
@@ -1585,6 +1586,14 @@ func isAllocatorObject(t types.Type) bool {
 func isArena(t types.Type) bool {
 	n := named(t)
 	return n != nil && n.Obj().Pkg() != nil && isMemPath(n.Obj().Pkg().Path()) && n.Obj().Name() == "Arena"
+}
+
+// isFixed reports whether the type, or the type that it points to, is mem.Fixed: its Free gives
+// back the block that was given out last, and does nothing for any other block (so a second free,
+// or a free after FreeAll, does no harm that the walk could tell from a free that has effect).
+func isFixed(t types.Type) bool {
+	n := named(t)
+	return n != nil && n.Obj().Pkg() != nil && isMemPath(n.Obj().Pkg().Path()) && n.Obj().Name() == "Fixed"
 }
 
 // isMemPath reports whether the import path is the package of the allocators: mem, or runtime,
