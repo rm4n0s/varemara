@@ -181,3 +181,41 @@ func afterEnd(a mem.Allocator, n int) {
 	panic("end")
 	free(p, a)
 }
+
+// A resume block is an ordinary block that always runs (SPEC §8.4): its returns and its
+// defers are the ones of a block, not statements that run one after the other.
+func resumeClean(c bool) {
+	pl := here()
+	defer free(pl)
+	p := new(T)
+	resume pl {
+		if c {
+			free(p)
+			return
+		}
+	}
+	free(p)
+}
+
+func resumeDefer(c bool) int {
+	pl := here()
+	defer free(pl)
+	p := new(T)
+	n := 0
+	resume pl {
+		defer free(p)
+		n = p.n
+	}
+	return n
+}
+
+// The block runs, so what it frees is freed after it.
+func resumeFrees() {
+	pl := here()
+	defer free(pl)
+	p := new(T)
+	resume pl {
+		free(p)
+	}
+	free(p) // VET "free of p"
+}
