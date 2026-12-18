@@ -49,6 +49,21 @@ func which(a, b mem.Allocator, tp *mem.Tracking, n int) {
 	probe(v1) // ALLOC "known t1.Allocator() fresh 0"
 }
 
+// Locked, Failing and StackFallback pass the calls that they cannot serve on to their backing
+// allocator, so a block of the backing allocator is theirs to free: they are not known.
+func passing(a mem.Allocator, buf []byte) {
+	l := mem.NewLocked(a)
+	probe(l.Allocator()) // ALLOC "unknown"
+	f := mem.NewFailing(10, a)
+	probe(f.Allocator()) // ALLOC "unknown"
+	s := mem.NewStackFallback(buf, a)
+	probe(s.Allocator()) // ALLOC "unknown"
+	var t mem.Tracking
+	probe(t.Allocator()) // ALLOC "known t.Allocator() fresh 0"
+	fx := mem.NewFixed(buf)
+	probe(fx.Allocator()) // ALLOC "known fx.Allocator() fresh 1"
+}
+
 // context.allocator is what the function assigned to it, and unknown after a branch that may have.
 func contexts(a mem.Allocator, n int) {
 	var t1, t2 mem.Tracking

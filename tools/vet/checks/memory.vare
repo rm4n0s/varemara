@@ -787,14 +787,16 @@ func isPointer(t types.Type) bool {
 }
 
 // isAllocatorObject reports whether the type, or the type that it points to, is one of the
-// allocators of the package mem that has the method Allocator.
+// allocators of the package mem that has the method Allocator and that serves its own blocks
+// and no others: a Locked, a Failing and a StackFallback pass what they cannot serve on to the
+// allocator behind them, so a block of that allocator may be freed through them (SPEC §12.1).
 func isAllocatorObject(t types.Type) bool {
 	n := named(t)
 	if n == nil || n.Obj().Pkg() == nil || !isMemPath(n.Obj().Pkg().Path()) {
 		return false
 	}
 	switch n.Obj().Name() {
-	case "Arena", "Tracking", "Pool", "Fixed", "Failing", "StackFallback", "Locked":
+	case "Arena", "Tracking", "Pool", "Fixed":
 		return true
 	}
 	return false

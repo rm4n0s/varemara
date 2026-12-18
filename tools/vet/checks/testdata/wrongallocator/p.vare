@@ -120,3 +120,23 @@ func arenas(n int) {
 	free(q, context.temp)
 	defer ar.Destroy()
 }
+
+// A Locked, a Failing and a StackFallback pass a free that they cannot serve on to the
+// allocator behind them (SPEC §12.1 asks for a Locked over the allocator of threads).
+func passOn(buf []byte, n int) {
+	b := make([]byte, 100)
+	l := mem.NewLocked(context.allocator)
+	context.allocator = l.Allocator()
+	q := new(T)
+	free(b)
+	free(q, l.Allocator())
+	p := new(T, l.Allocator())
+	free(p, mem.Heap())
+	l.Destroy()
+	f := mem.NewFailing(10, mem.Heap())
+	r := new(T, f.Allocator())
+	free(r)
+	sf := mem.NewStackFallback(buf, mem.Heap())
+	u := make([]byte, n, sf.Allocator())
+	free(u, mem.Heap())
+}
