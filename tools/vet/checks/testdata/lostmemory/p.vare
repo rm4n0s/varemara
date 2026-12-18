@@ -76,3 +76,13 @@ func fine(s string, a mem.Allocator) *Box {
 	_ = new([0]int)
 	return b
 }
+
+// Memory dropped from an arena is not a leak: the arena gives all of it back together.
+func fromArenas(n int) {
+	ar := mem.NewArena(1024)
+	_ = new(Box, context.temp)
+	_ = make([]int, n, context.temp)
+	_ = new(Box, ar.Allocator())
+	_ = new(Box) // VET "the result of new is new memory and is dropped"
+	ar.Destroy()
+}
