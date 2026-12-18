@@ -58,7 +58,7 @@ func (p *pass) droppedBlocks(s *ast.AssignStmt) {
 		return // "_, ok := new(T)" asks whether there is room, and is no leak that the code shows
 	}
 	n := 0
-	f := &flow{p: p, next: &n}
+	f := &flow{p: p, next: &n, tmp: allocID{known: true, arena: true, text: "context.temp"}}
 	for i, rhs := range s.Rhs {
 		call, ok := unparen(rhs).(*ast.CallExpr)
 		if !ok || !isBlank(s.Lhs[i]) || !f.allocating(call) {
