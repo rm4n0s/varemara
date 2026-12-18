@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -302,5 +303,89 @@ func TestFuzzToolRace(t *testing.T) {
 	out := stdout.String() + stderr.String()
 	if err != nil || !strings.Contains(stdout.String(), "PASS\nok  \t") || strings.Contains(out, "ThreadSanitizer") {
 		t.Errorf("the tests under the thread sanitizer: %v\n%s", err, out)
+	}
+}
+
+// pids returns the processes whose command line has the text, one line each.
+func pids(text string) []string {
+	out, _ := exec.Command("pgrep", "-af", text).Output()
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// TestFuzzSignal: a SIGTERM to "varemara test -fuzz" in the middle of a run ends the tool and
+// its worker too (they are a process group of their own, which the compiler ends), the compiler
+// exits with 143 (128 plus the signal), and the directory /tmp/varemara-fuzz-* that it made is gone.
+func TestFuzzSignal(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	fixture := filepath.Join(fuzzDir, "42.11-clean")
+	v := fuzzVariants(t, fixture)[0]
+	dir := copyPackage(t, "42.11-clean")
+	tmp := filepath.Dir(dir)
+	args := append(append([]string{"test"}, v.Flags...), "-fuzz", "FuzzCount", "-fuzztime", "120s", "-fuzzseed", "5", ".")
+	cmd := exec.Command(compiler, args...)
+	cmd.Dir = dir
+	cmd.Env = append(testutil.CompilerEnv(compiler), "TMPDIR="+tmp)
+	// Files, not pipes: a tool that is left holds a pipe open, and Wait would wait for it too.
+	outFile, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = outFile.Close() }()
+	cmd.Stdout, cmd.Stderr = outFile, outFile
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	output := func() string {
+		data, _ := os.ReadFile(outFile.Name())
+		return string(data)
+	}
+	finished := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(finished)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		for _, line := range pids(tmp) {
+			if pid, _, ok := strings.Cut(line, " "); ok {
+				_ = exec.Command("kill", "-KILL", pid).Run()
+			}
+		}
+	})
+	// The tool and its worker run: both have the directory of the run in their command lines.
+	deadline := time.Now().Add(90 * time.Second)
+	for len(pids(tmp)) < 2 {
+		select {
+		case <-finished:
+			t.Fatalf("the run ended before the signal:\n%s", output())
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no tool and no worker after 90 s: %v", pids(tmp))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-finished:
+	case <-time.After(20 * time.Second):
+		t.Errorf("the compiler did not end 20 s after SIGTERM")
+	}
+	if code := cmd.ProcessState.ExitCode(); code != 143 {
+		t.Errorf("exit code %d, want 143:\n%s", code, output())
+	}
+	if left := pids(tmp); len(left) > 0 {
+		t.Errorf("processes are left after SIGTERM: %q", left)
+	}
+	if dirs, _ := filepath.Glob(filepath.Join(tmp, "varemara-fuzz-*")); len(dirs) > 0 {
+		t.Errorf("the work directory is left: %v", dirs)
 	}
 }

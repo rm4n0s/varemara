@@ -1,8 +1,15 @@
 package main
 
 import (
+	"io"
+	"os"
+	"os/exec"
 	"reflect"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // TestParseFuzzList: what the program of the tests writes for -fuzz-list.
@@ -48,5 +55,50 @@ func TestFuzzToolIsInternal(t *testing.T) {
 	}
 	if _, found, err := runTool(tools, "fuzz", nil, nil, nil); found || err != nil {
 		t.Errorf("runTool(fuzz) found a command for a user: %v, %v", found, err)
+	}
+}
+
+// TestRunProgramGroup: a SIGTERM that the compiler gets while a program runs in a group of its
+// own ends the whole group, also the part that ignores SIGTERM (it gets the SIGKILL after
+// groupGrace), and the call returns 143 with nothing left of the group; a program that ends by
+// itself returns its own exit code.
+func TestRunProgramGroup(t *testing.T) {
+	for _, tt := range []struct {
+		name, script string
+		slow         bool // ignores SIGTERM: ends with the SIGKILL
+	}{
+		{"a program and its child", "sleep MARK & wait", false},
+		{"a child that ignores SIGTERM", "trap '' TERM; sleep MARK & wait", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mark := strconv.Itoa(1000 + time.Now().Nanosecond()%100000)
+			script := strings.ReplaceAll(tt.script, "MARK", mark+".5")
+			go func() {
+				// Once the program runs.
+				deadline := time.Now().Add(10 * time.Second)
+				for time.Now().Before(deadline) {
+					if out, _ := exec.Command("pgrep", "-f", "sleep "+mark).Output(); len(out) > 0 {
+						break
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+				_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			}()
+			start := time.Now()
+			code, err := runProgramGroup("sh", "", []string{"-c", script}, nil, io.Discard, io.Discard)
+			if err != nil || code != 128+int(syscall.SIGTERM) && code != 128+int(syscall.SIGKILL) {
+				t.Errorf("runProgramGroup = %d, %v; want 143 (or 137)", code, err)
+			}
+			if took := time.Since(start); took > groupGrace+5*time.Second {
+				t.Errorf("it took %v", took)
+			}
+			if out, _ := exec.Command("pgrep", "-f", "sleep "+mark).Output(); len(out) > 0 {
+				t.Errorf("a process of the group is left: %s", out)
+			}
+		})
+	}
+	code, err := runProgramGroup("sh", "", []string{"-c", "exit 7"}, nil, io.Discard, io.Discard)
+	if err != nil || code != 7 {
+		t.Errorf("a program that ends by itself: %d, %v; want 7", code, err)
 	}
 }
