@@ -1,0 +1,20 @@
+package panics
+
+// Parse panics for a text that starts with "FUZ": three conditions on the input,
+// each of which reaches code that the one before it did not.
+func Parse(s string) int {
+	n := 0
+	if len(s) > 2 {
+		if s[0] == 'F' {
+			n++
+			if s[1] == 'U' {
+				n++
+				if s[2] == 'Z' {
+					var a []int
+					return a[n]
+				}
+			}
+		}
+	}
+	return n
+}

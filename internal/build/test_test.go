@@ -48,6 +48,12 @@ func TestLoadTest(t *testing.T) {
 			"import (\n\ttested \"8.1-pass\"\n\t\"testing\"\n\t\"fmt\"\n)\n\nfunc main() {\n\ttesting.SetFormat(fmt.Appendf, fmt.Appendln)\n\ttests := [...]testing.Test{\n" +
 				"\t\t{Name: \"TestAdd\", F: tested.TestAdd},\n\t\t{Name: \"TestDiv\", F: tested.TestDiv},\n\t\t{Name: \"TestHalf\", F: tested.TestHalf},\n" +
 				"\t}\n\ttesting.Main(\"8.1-pass\", tests[:])\n}\n", ""},
+		{"a fuzz function, with its tests: the fuzz functions are handed over with the host", vtestdata + "42.11-seeds", "example.org/seeds",
+			"import (\n\ttested \"example.org/seeds\"\n\t\"testing\"\n\t\"fmt\"\n\t\"testing/fuzzhost\"\n)\n\nfunc main() {\n\ttesting.SetFormat(fmt.Appendf, fmt.Appendln)\n\tfuzzers := [...]testing.Fuzzer{\n\t\t{Name: \"FuzzSplit\", F: tested.FuzzSplit},\n\t}\n\ttesting.SetFuzzers(fuzzers[:], fuzzhost.Host())\n\ttests := [...]testing.Test{\n" +
+				"\t\t{Name: \"TestSplit\", F: tested.TestSplit},\n" +
+				"\t}\n\ttesting.Main(\"example.org/seeds\", tests[:])\n}\n", ""},
+		{"a function with the name of a fuzz function and another signature", testdata + "tests-fuzz-signature", "tests-fuzz-signature",
+			"", testdata + "tests-fuzz-signature/sign_test.vare:5:6: wrong signature for FuzzOfATest, must be: func FuzzOfATest(f *testing.F)\n"},
 		{"no tests", vtestdata + "8.1-notests", "8.1-notests",
 			"import \"testing\"\n\nfunc main() {\n\ttesting.Main(\"8.1-notests\", nil)\n}\n", ""},
 		{"a program with tests", vtestdata + "8.1-program", "example.com/shop",

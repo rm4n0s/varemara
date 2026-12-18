@@ -1,0 +1,10 @@
+package panics
+
+import "testing"
+
+func FuzzParse(f *testing.F) {
+	f.Add("1+2")
+	f.Fuzz(func(t *testing.T, src string) {
+		_ = Parse(src) // must not panic, whatever src is
+	})
+}

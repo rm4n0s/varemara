@@ -1,0 +1,278 @@
+// Package fuzzhost is what the fuzz functions of a test program need of the
+// library that testing cannot import (SPEC §25.4, step 42.11): the files of
+// inputs in Go's format ("go test fuzz v1"), the call of the function that
+// takes an input, whatever types its arguments have, and the reading of the
+// directory testdata/fuzz/<Name>. The function main that "varemara test"
+// writes for a package with a fuzz function hands Host to testing.SetFuzzers;
+// tools/fuzz uses Marshal and Unmarshal for the files that it writes and reads.
+//
+// The format is Go's, the one of cmd/go: the line "go test fuzz v1" and a line
+// for each argument, the name of its type and its value in the way of Go's
+// source, []byte("a\x00"), string("b"), int(-3), byte('c'), float64(1.5),
+// bool(true). It is written anew after internal/fuzz/encoding.go of Go, with no
+// parser of Go's syntax: see PORT.md.
+package fuzzhost
+
+import (
+	"math"
+	"mem"
+	"strconv"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// version is the first line of a file.
+const version = "go test fuzz v1"
+
+// nan64 are the bits of math.NaN(), which a file writes as NaN; the NaN of a
+// float32 that has the bits of float32(math.NaN()) is written so too, and any
+// other as its bits.
+const nan64 = 0x7FF8000000000001
+
+// Marshal returns the file of the input in Go's format: the line "go test fuzz
+// v1" and a line for each argument. It is memory of a.
+func Marshal(args []testing.FuzzValue, a mem.Allocator = context.allocator) []byte {
+	var b strings.Builder
+	defer b.Free()
+	b.WriteString(version)
+	b.WriteString("\n")
+	for _, v := range args {
+		writeValue(&b, v)
+		b.WriteString("\n")
+	}
+	return strings.Bytes(b.String(), a)
+}
+
+// writeValue writes one argument in the form of a line.
+func writeValue(b *strings.Builder, v testing.FuzzValue) {
+	switch v.Kind {
+	case testing.FuzzBytes:
+		b.WriteString("[]byte(")
+		b.WriteString(strconv.Quote(strings.FromBytes(v.Bytes, context.temp), context.temp))
+		b.WriteString(")")
+	case testing.FuzzString:
+		b.WriteString("string(")
+		b.WriteString(strconv.Quote(strings.FromBytes(v.Bytes, context.temp), context.temp))
+		b.WriteString(")")
+	case testing.FuzzBool:
+		if v.Int != 0 {
+			b.WriteString("bool(true)")
+		} else {
+			b.WriteString("bool(false)")
+		}
+	case testing.FuzzInt32:
+		// A rune when it has a character, as Go does; any other int32.
+		if utf8.ValidRune(rune(v.Int)) {
+			b.WriteString("rune(")
+			b.WriteString(strconv.QuoteRune(rune(v.Int), context.temp))
+			b.WriteString(")")
+			return
+		}
+		writeNumber(b, v)
+	case testing.FuzzUint8:
+		b.WriteString("byte(")
+		b.WriteString(strconv.QuoteRune(rune(v.Uint), context.temp))
+		b.WriteString(")")
+	case testing.FuzzFloat32:
+		if bits := uint32(v.Uint); math.IsNaN(v.Float) && bits != math.Float32bits(float32(math.NaN())) {
+			b.WriteString("math.Float32frombits(0x")
+			b.WriteString(strconv.FormatUint(uint64(bits), 16, context.temp))
+			b.WriteString(")")
+			return
+		}
+		writeNumber(b, v)
+	case testing.FuzzFloat64:
+		if math.IsNaN(v.Float) && v.Uint != nan64 {
+			b.WriteString("math.Float64frombits(0x")
+			b.WriteString(strconv.FormatUint(v.Uint, 16, context.temp))
+			b.WriteString(")")
+			return
+		}
+		writeNumber(b, v)
+	default:
+		writeNumber(b, v)
+	}
+}
+
+// writeNumber writes an integer or a float as "type(value)".
+func writeNumber(b *strings.Builder, v testing.FuzzValue) {
+	b.WriteString(v.Kind.String())
+	b.WriteString("(")
+	switch v.Kind {
+	case testing.FuzzInt, testing.FuzzInt8, testing.FuzzInt16, testing.FuzzInt32, testing.FuzzInt64:
+		b.WriteString(strconv.FormatInt(v.Int, 10, context.temp))
+	case testing.FuzzUint, testing.FuzzUint8, testing.FuzzUint16, testing.FuzzUint32, testing.FuzzUint64:
+		b.WriteString(strconv.FormatUint(v.Uint, 10, context.temp))
+	case testing.FuzzFloat32:
+		b.WriteString(strconv.FormatFloat(v.Float, 'g', -1, 32, context.temp))
+	case testing.FuzzFloat64:
+		b.WriteString(strconv.FormatFloat(v.Float, 'g', -1, 64, context.temp))
+	}
+	b.WriteString(")")
+}
+
+// Unmarshal reads the file of an input. The bytes of its values are memory of
+// a. It returns what is wrong with the file, and no values, when it is not one
+// of Go's.
+func Unmarshal(data []byte, a mem.Allocator = context.allocator) ([]testing.FuzzValue, string) {
+	if len(data) == 0 {
+		return nil, "cannot unmarshal empty string"
+	}
+	text := strings.FromBytes(data, context.temp)
+	lines := strings.Split(text, "\n", context.temp)
+	if len(lines) < 2 {
+		return nil, "must include version and at least one value"
+	}
+	if first := strings.TrimSuffix(lines[0], "\r"); first != version {
+		return nil, strings.Concat(context.temp, "unknown encoding version: ", first)
+	}
+	values := make([dynamic]testing.FuzzValue, 0, len(lines), a)
+	for _, line := range lines[1:] {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		v, wrong := parseValue(line, a)
+		if wrong != "" {
+			free(values)
+			return nil, strings.Concat(context.temp, "malformed line ", strconv.Quote(line, context.temp), ": ", wrong)
+		}
+		values = append(values, v)
+	}
+	return values[:], ""
+}
+
+// parseValue reads one line, "type(value)".
+func parseValue(line string, a mem.Allocator) (testing.FuzzValue, string) {
+	var none testing.FuzzValue
+	open := strings.IndexByte(line, '(')
+	if open < 0 || !strings.HasSuffix(line, ")") {
+		return none, "expected call expression"
+	}
+	typ := strings.TrimSpace(line[:open])
+	arg := strings.TrimSpace(line[open+1 : len(line)-1])
+	switch typ {
+	case "[]byte", "string":
+		text, wrong := unquote(arg, typ)
+		if wrong != "" {
+			return none, wrong
+		}
+		kind := testing.FuzzBytes
+		if typ == "string" {
+			kind = testing.FuzzString
+		}
+		return testing.FuzzValue{Kind: kind, Bytes: strings.Bytes(text, a)}, ""
+	case "bool":
+		switch arg {
+		case "true":
+			return testing.FuzzValue{Kind: testing.FuzzBool, Int: 1}, ""
+		case "false":
+			return testing.FuzzValue{Kind: testing.FuzzBool}, ""
+		}
+		return none, "true or false required for type bool"
+	case "byte", "rune":
+		if arg == "" || arg[0] != '\'' {
+			if typ == "rune" {
+				return integer(arg, testing.FuzzInt32, 32)
+			}
+			return unsigned(arg, testing.FuzzUint8, 8)
+		}
+		if len(arg) < 2 || arg[len(arg)-1] != '\'' {
+			return none, "malformed character literal, missing single quotes"
+		}
+		code, _, tail, err := strconv.UnquoteChar(arg[1:len(arg)-1], '\'')
+		if err != nil {
+			return none, err.Message
+		}
+		if tail != "" {
+			return none, "malformed character literal, more than one character"
+		}
+		if typ == "rune" {
+			return testing.FuzzValue{Kind: testing.FuzzInt32, Int: int64(code)}, ""
+		}
+		if code >= 256 {
+			return none, "can only encode single byte to a byte type"
+		}
+		return testing.FuzzValue{Kind: testing.FuzzUint8, Uint: uint64(code)}, ""
+	case "int":
+		return integer(arg, testing.FuzzInt, 64)
+	case "int8":
+		return integer(arg, testing.FuzzInt8, 8)
+	case "int16":
+		return integer(arg, testing.FuzzInt16, 16)
+	case "int32":
+		return integer(arg, testing.FuzzInt32, 32)
+	case "int64":
+		return integer(arg, testing.FuzzInt64, 64)
+	case "uint":
+		return unsigned(arg, testing.FuzzUint, 64)
+	case "uint8":
+		return unsigned(arg, testing.FuzzUint8, 8)
+	case "uint16":
+		return unsigned(arg, testing.FuzzUint16, 16)
+	case "uint32":
+		return unsigned(arg, testing.FuzzUint32, 32)
+	case "uint64":
+		return unsigned(arg, testing.FuzzUint64, 64)
+	case "float32":
+		return float(arg, 32)
+	case "float64":
+		return float(arg, 64)
+	case "math.Float32frombits":
+		v, wrong := unsigned(arg, testing.FuzzUint32, 32)
+		if wrong != "" {
+			return none, wrong
+		}
+		return testing.FuzzValue{Kind: testing.FuzzFloat32, Float: float64(math.Float32frombits(uint32(v.Uint))), Uint: v.Uint}, ""
+	case "math.Float64frombits":
+		v, wrong := unsigned(arg, testing.FuzzUint64, 64)
+		if wrong != "" {
+			return none, wrong
+		}
+		return testing.FuzzValue{Kind: testing.FuzzFloat64, Float: math.Float64frombits(v.Uint), Uint: v.Uint}, ""
+	}
+	return none, "expected []byte or primitive type"
+}
+
+// unquote reads the literal of a string.
+func unquote(arg, typ string) (string, string) {
+	if arg == "" || arg[0] != '"' && arg[0] != '`' {
+		return "", strings.Concat(context.temp, "string literal required for type ", typ)
+	}
+	s, err := strconv.Unquote(arg, context.temp)
+	if err != nil {
+		return "", err.Message
+	}
+	return s, ""
+}
+
+// integer reads a signed integer of the width.
+func integer(arg string, kind testing.FuzzKind, bits int) (testing.FuzzValue, string) {
+	n, err := strconv.ParseInt(arg, 0, bits)
+	if err != nil {
+		return testing.FuzzValue{}, strings.Concat(context.temp, "integer literal required for ", kind.String(), ": ", err.Message)
+	}
+	return testing.FuzzValue{Kind: kind, Int: n}, ""
+}
+
+// unsigned reads an unsigned integer of the width.
+func unsigned(arg string, kind testing.FuzzKind, bits int) (testing.FuzzValue, string) {
+	n, err := strconv.ParseUint(arg, 0, bits)
+	if err != nil {
+		return testing.FuzzValue{}, strings.Concat(context.temp, "integer literal required for ", kind.String(), ": ", err.Message)
+	}
+	return testing.FuzzValue{Kind: kind, Uint: n}, ""
+}
+
+// float reads a float of the width: a literal, an integer, +Inf, -Inf or NaN.
+func float(arg string, bits int) (testing.FuzzValue, string) {
+	f, err := strconv.ParseFloat(arg, bits)
+	if err != nil {
+		return testing.FuzzValue{}, strings.Concat(context.temp, "float or integer literal required: ", err.Message)
+	}
+	if bits == 32 {
+		return testing.FuzzValue{Kind: testing.FuzzFloat32, Float: f, Uint: uint64(math.Float32bits(float32(f)))}, ""
+	}
+	return testing.FuzzValue{Kind: testing.FuzzFloat64, Float: f, Uint: math.Float64bits(f)}, ""
+}

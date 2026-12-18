@@ -1,0 +1,91 @@
+package fuzzmisuse
+
+import "testing"
+
+// Each fuzz function of this file is used wrongly in a way of its own, and fails.
+
+// FuzzTwice calls f.Fuzz twice.
+func FuzzTwice(f *testing.F) {
+	f.Add("a")
+	f.Fuzz(func(t *testing.T, s string) {})
+	f.Fuzz(func(t *testing.T, s string) {})
+}
+
+// FuzzAddAfter calls f.Add after f.Fuzz.
+func FuzzAddAfter(f *testing.F) {
+	f.Fuzz(func(t *testing.T, s string) {})
+	f.Add("a")
+}
+
+// FuzzBadAdd gives f.Add a value of a type that a fuzz function cannot take.
+func FuzzBadAdd(f *testing.F) {
+	f.Add(struct{}{})
+	f.Fuzz(func(t *testing.T, s string) {})
+}
+
+// FuzzCount gives f.Add two values for a function that takes one.
+func FuzzCount(f *testing.F) {
+	f.Add("a", 1)
+	f.Fuzz(func(t *testing.T, s string) {})
+}
+
+// FuzzKind gives f.Add a number for a function that takes a string.
+func FuzzKind(f *testing.F) {
+	f.Add(1)
+	f.Fuzz(func(t *testing.T, s string) {})
+}
+
+// FuzzNoArgument has a function with nothing after the *testing.T.
+func FuzzNoArgument(f *testing.F) {
+	f.Fuzz(func(t *testing.T) {})
+}
+
+// FuzzWrongType has a function with a type that a fuzz function cannot take.
+func FuzzWrongType(f *testing.F) {
+	f.Fuzz(func(t *testing.T, m map[string]int) {})
+}
+
+// FuzzNotFunction gives f.Fuzz what is no function.
+func FuzzNotFunction(f *testing.F) {
+	f.Fuzz(5)
+}
+
+// FuzzErrorf fails with f.Errorf, and goes on.
+func FuzzErrorf(f *testing.F) {
+	f.Errorf("it failed: %d", 1)
+	f.Error("and again")
+	if !f.Failed() {
+		f.Fatal("the fuzz function says that it did not fail")
+	}
+}
+
+// FuzzFatalf fails with f.Fatalf, which ends it.
+func FuzzFatalf(f *testing.F) {
+	f.Fatalf("it failed: %d", 1)
+	f.Errorf("not here")
+}
+
+// FuzzFatal fails with f.Fatal.
+func FuzzFatal(f *testing.F) {
+	f.Fatal("it failed")
+}
+
+// FuzzFail fails with f.Fail, and goes on.
+func FuzzFail(f *testing.F) {
+	f.Fail()
+	f.Log("after the failure")
+}
+
+// FuzzFailNow fails with f.FailNow, which ends it.
+func FuzzFailNow(f *testing.F) {
+	f.FailNow()
+	f.Log("not here")
+}
+
+// FuzzFunctionFails has a function that fails for its input.
+func FuzzFunctionFails(f *testing.F) {
+	f.Add("a")
+	f.Fuzz(func(t *testing.T, s string) {
+		t.Errorf("the function fails for %q", s)
+	})
+}

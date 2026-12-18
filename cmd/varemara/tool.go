@@ -19,6 +19,10 @@ type tool struct {
 	name string   // the name of the command: "fmt"
 	dir  string   // the package of the module tools: "fmt", or "mod" for "get"
 	args []string // the arguments that go in front of those of the user
+
+	// internal says that no user can call it: the compiler starts it itself
+	// (fuzz, by "test -fuzz"), and "varemara <name>" is an unknown command.
+	internal bool
 }
 
 // tools is the table of the tools that the compiler has. Each of the steps that
@@ -29,6 +33,7 @@ var tools = []tool{
 	{name: "fmt", dir: "fmt"},
 	{name: "vet", dir: "vet"},
 	{name: "doc", dir: "doc"},
+	{name: "fuzz", dir: "fuzz", internal: true},
 }
 
 // lookupTool returns the row for a command name in table.
@@ -55,7 +60,7 @@ func toolHost() (*build.ToolHost, error) {
 // caller goes on to say "unknown command".
 func runTool(table []tool, name string, args []string, stdout, stderr io.Writer) (int, bool, error) {
 	t, ok := lookupTool(table, name)
-	if !ok {
+	if !ok || t.internal {
 		return 0, false, nil
 	}
 	host, err := toolHost()

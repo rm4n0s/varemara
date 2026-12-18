@@ -1,0 +1,4 @@
+package corpusbad
+
+// Len is the length of the text.
+func Len(s string) int { return len(s) }

@@ -1,0 +1,14 @@
+package corpusbad
+
+import "testing"
+
+// FuzzBad has two inputs of f.Add and a file that is not one of Go's, one that has
+// other types than the function, and one that is good.
+func FuzzBad(f *testing.F) {
+	f.Add("one")
+	f.Fuzz(func(t *testing.T, s string) {
+		if Len(s) < 0 {
+			t.Errorf("a length below 0")
+		}
+	})
+}

@@ -1,0 +1,11 @@
+package seeds
+
+// Split cuts the text at the first comma.
+func Split(s string) (head, tail string) {
+	for i := 0; i < len(s); i++ {
+		if s[i] == ',' {
+			return s[:i], s[i+1:]
+		}
+	}
+	return s, ""
+}

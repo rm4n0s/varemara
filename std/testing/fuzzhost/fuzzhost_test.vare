@@ -1,0 +1,392 @@
+package fuzzhost
+
+import (
+	"math"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+)
+
+// Each test makes an arena, which is the memory of everything that it makes:
+//
+//	a := mem.NewArena(64 * mem.KB)
+//	defer a.Destroy()
+//	context.allocator, context.temp = a, a
+//
+// (the context is the one of the function that sets it, so a helper cannot do it).
+
+func bytesOf(s string) []byte { return strings.Bytes(s, context.allocator) }
+
+func text(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+// everyKindFile is the file that Go writes for the input of everyKind.
+const everyKindFile = "go test fuzz v1\n" +
+	"[]byte(\"a\\x00\\xff\\n\")\n" +
+	"string(\"say \\\"hi\\\"\\t\")\n" +
+	"bool(true)\n" +
+	"bool(false)\n" +
+	"int(-42)\n" +
+	"int8(-128)\n" +
+	"int16(32767)\n" +
+	"rune('x')\n" +
+	"int32(-5)\n" +
+	"int64(-9223372036854775808)\n" +
+	"uint(7)\n" +
+	"byte('a')\n" +
+	"byte('È')\n" +
+	"uint16(65535)\n" +
+	"uint32(2147483648)\n" +
+	"uint64(18446744073709551615)\n" +
+	"float32(1.5)\n" +
+	"float64(0.1)\n" +
+	"float64(-Inf)\n"
+
+// everyKind is an input with a value of each type.
+func everyKind() []testing.FuzzValue {
+	args := make([]testing.FuzzValue, 19, context.allocator)
+	args[0] = testing.FuzzValue{Kind: testing.FuzzBytes, Bytes: bytesOf("a\x00\xff\n")}
+	args[1] = testing.FuzzValue{Kind: testing.FuzzString, Bytes: bytesOf("say \"hi\"\t")}
+	args[2] = testing.FuzzValue{Kind: testing.FuzzBool, Int: 1}
+	args[3] = testing.FuzzValue{Kind: testing.FuzzBool}
+	args[4] = testing.FuzzValue{Kind: testing.FuzzInt, Int: -42}
+	args[5] = testing.FuzzValue{Kind: testing.FuzzInt8, Int: -128}
+	args[6] = testing.FuzzValue{Kind: testing.FuzzInt16, Int: 32767}
+	args[7] = testing.FuzzValue{Kind: testing.FuzzInt32, Int: 'x'}
+	args[8] = testing.FuzzValue{Kind: testing.FuzzInt32, Int: -5}
+	args[9] = testing.FuzzValue{Kind: testing.FuzzInt64, Int: math.MinInt64}
+	args[10] = testing.FuzzValue{Kind: testing.FuzzUint, Uint: 7}
+	args[11] = testing.FuzzValue{Kind: testing.FuzzUint8, Uint: 'a'}
+	args[12] = testing.FuzzValue{Kind: testing.FuzzUint8, Uint: 200}
+	args[13] = testing.FuzzValue{Kind: testing.FuzzUint16, Uint: 65535}
+	args[14] = testing.FuzzValue{Kind: testing.FuzzUint32, Uint: 1 << 31}
+	args[15] = testing.FuzzValue{Kind: testing.FuzzUint64, Uint: math.MaxUint64}
+	args[16] = testing.FuzzValue{Kind: testing.FuzzFloat32, Float: 1.5, Uint: uint64(math.Float32bits(1.5))}
+	args[17] = testing.FuzzValue{Kind: testing.FuzzFloat64, Float: 0.1, Uint: math.Float64bits(0.1)}
+	args[18] = testing.FuzzValue{Kind: testing.FuzzFloat64, Float: math.Inf(-1), Uint: math.Float64bits(math.Inf(-1))}
+	return args
+}
+
+func TestMarshal(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	args, want := everyKind(), everyKindFile
+	if got := text(Marshal(args)); got != want {
+		t.Errorf("Marshal:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestUnmarshal(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	want, file := everyKind(), everyKindFile
+	got, wrong := Unmarshal(bytesOf(file))
+	if wrong != "" {
+		t.Fatalf("Unmarshal: %s", wrong)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%d values, want %d", len(got), len(want))
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if g.Kind != w.Kind || g.Int != w.Int || g.Uint != w.Uint || g.Float != w.Float || text(g.Bytes) != text(w.Bytes) {
+			t.Errorf("value %d: %v, want %v", i, g, w)
+		}
+	}
+	// What it writes is what it read.
+	if again := strings.FromBytes(Marshal(got), context.temp); again != file {
+		t.Errorf("the file again:\n%s\nwant:\n%s", again, file)
+	}
+}
+
+// TestGoFiles reads the forms that Go writes and that Marshal does not: a rune
+// as a number, hexadecimal numbers, a raw string, a float written as bits, a
+// byte as a number, and the end of line of Windows.
+func TestGoFiles(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	file := "go test fuzz v1\r\n" +
+		"rune(65)\n" +
+		"int(0x10)\n" +
+		"string(`raw\\n`)\n" +
+		"byte(65)\n" +
+		"float64(3)\n" +
+		"math.Float64frombits(0x7ff8000000000002)\n" +
+		"math.Float32frombits(0x3fc00000)\n" +
+		"float32(NaN)\n" +
+		"\n" +
+		"  float64(+Inf)  \n"
+	got, wrong := Unmarshal(bytesOf(file))
+	if wrong != "" {
+		t.Fatalf("Unmarshal: %s", wrong)
+	}
+	if len(got) != 9 {
+		t.Fatalf("%d values, want 9", len(got))
+	}
+	if got[0].Kind != testing.FuzzInt32 || got[0].Int != 65 {
+		t.Errorf("rune(65): %v", got[0])
+	}
+	if got[1].Int != 16 || text(got[2].Bytes) != "raw\\n" || got[3].Kind != testing.FuzzUint8 || got[3].Uint != 65 || got[4].Float != 3 {
+		t.Errorf("hex, raw, byte, float: %v %v %v %v", got[1], got[2], got[3], got[4])
+	}
+	if !math.IsNaN(got[5].Float) || got[5].Uint != 0x7ff8000000000002 {
+		t.Errorf("a NaN with its bits: %v %x", got[5].Float, got[5].Uint)
+	}
+	if got[6].Float != 1.5 || got[6].Kind != testing.FuzzFloat32 {
+		t.Errorf("float32 from bits: %v", got[6])
+	}
+	if !math.IsNaN(got[7].Float) || !math.IsInf(got[8].Float, 1) {
+		t.Errorf("NaN and +Inf: %v %v", got[7], got[8])
+	}
+	// The NaN that has other bits than the usual one is written as its bits.
+	again := strings.FromBytes(Marshal(got[5:6]), context.temp)
+	if again != "go test fuzz v1\nmath.Float64frombits(0x7ff8000000000002)\n" {
+		t.Errorf("the NaN again: %q", again)
+	}
+}
+
+func TestUnmarshalErrors(t *testing.T) {
+	for _, tt := range []struct{ name, file, want string }{
+		{"empty", "", "empty"},
+		{"no value", "go test fuzz v1", "at least one value"},
+		{"version", "go test fuzz v2\nint(1)\n", "unknown encoding version: go test fuzz v2"},
+		{"not a call", "go test fuzz v1\n1\n", "expected call expression"},
+		{"type", "go test fuzz v1\nstruct(1)\n", "expected []byte or primitive type"},
+		{"bool", "go test fuzz v1\nbool(1)\n", "true or false"},
+		{"string", "go test fuzz v1\nstring(5)\n", "string literal required"},
+		{"quote", "go test fuzz v1\nstring(\"a)\n", "invalid syntax"},
+		{"int", "go test fuzz v1\nint(a)\n", "integer literal required"},
+		{"range", "go test fuzz v1\nint8(200)\n", "out of range"},
+		{"uint", "go test fuzz v1\nuint(-1)\n", "integer literal required"},
+		{"byte", "go test fuzz v1\nbyte('\\u0100')\n", "single byte"},
+		{"quotes", "go test fuzz v1\nbyte('a)\n", "single quotes"},
+		{"float", "go test fuzz v1\nfloat64(x)\n", "float or integer literal"},
+		{"bits", "go test fuzz v1\nmath.Float64frombits(-1)\n", "integer literal"},
+	} {
+		check := func() {
+			a := mem.NewArena(64 * mem.KB)
+			defer a.Destroy()
+			context.allocator, context.temp = a, a
+			_, wrong := Unmarshal(bytesOf(tt.file))
+			if !strings.Contains(wrong, tt.want) {
+				t.Errorf("%s: %q, want a text with %q", tt.name, wrong, tt.want)
+			}
+		}
+		check()
+	}
+}
+
+func fuzzFunc(t *testing.T, s string, n int) {}
+
+type named string
+
+func TestKinds(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	kinds, wrong := kindsOf(func(t *testing.T, a []byte, b string, c bool, d int8, e uint64, f float32) {})
+	if wrong != "" || len(kinds) != 6 || kinds[0] != testing.FuzzBytes || kinds[1] != testing.FuzzString || kinds[5] != testing.FuzzFloat32 {
+		t.Errorf("kindsOf: %v, %q", kinds, wrong)
+	}
+	for _, tt := range []struct {
+		name string
+		ff   any
+		want string
+	}{
+		{"no function", 5, "must be a function"},
+		{"no value", func(t *testing.T) {}, "at least one more"},
+		{"no t", func(a string) {}, "*testing.T as its first"},
+		{"a result", func(t *testing.T, a string) int { return 0 }, "no result"},
+		{"variadic", func(t *testing.T, a ...string) {}, "variadic"},
+		{"a type with a name", func(t *testing.T, a named) {}, "named"},
+		{"a struct", func(t *testing.T, a struct{}) {}, "struct"},
+		{"a slice of strings", func(t *testing.T, a []string) {}, "[]string"},
+	} {
+		_, wrong := kindsOf(tt.ff)
+		if !strings.Contains(wrong, tt.want) {
+			t.Errorf("%s: %q, want a text with %q", tt.name, wrong, tt.want)
+		}
+	}
+}
+
+func TestCall(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	var seen string
+	var number int
+	var flag bool
+	var small int8
+	var big uint64
+	var real float32
+	var raw []byte
+	ff := func(t *testing.T, a []byte, s string, n int, b bool, i int8, u uint64, f float32) {
+		raw, seen, number, flag, small, big, real = a, s, n, b, i, u, f
+	}
+	args := []testing.FuzzValue{
+		{Kind: testing.FuzzBytes, Bytes: bytesOf("xy")},
+		{Kind: testing.FuzzString, Bytes: bytesOf("text")},
+		{Kind: testing.FuzzInt, Int: -3},
+		{Kind: testing.FuzzBool, Int: 1},
+		{Kind: testing.FuzzInt8, Int: -7},
+		{Kind: testing.FuzzUint64, Uint: 1 << 40},
+		{Kind: testing.FuzzFloat32, Float: 2.5},
+	}
+	Call(ff, t, args)
+	if text(raw) != "xy" || seen != "text" || number != -3 || !flag || small != -7 || big != 1<<40 || real != 2.5 {
+		t.Errorf("Call gave %q %q %d %v %d %d %v", text(raw), seen, number, flag, small, big, real)
+	}
+}
+
+func TestCorpusFiles(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	dir, err := os.MkdirTemp("", "fuzzhost-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	for _, f := range []struct{ name, text string }{{"b", "two"}, {"a", "one"}, {".hidden", "no"}} {
+		if err := os.WriteFile(strings.Concat(context.allocator, dir, "/", f.name), bytesOf(f.text), 0o644); err != nil {
+			t.Fatal(err.Route())
+		}
+	}
+	if err := os.Mkdir(strings.Concat(context.allocator, dir, "/sub"), 0o755); err != nil {
+		t.Fatal(err.Route())
+	}
+	files := corpusFiles(dir)
+	if len(files) != 2 || files[0].Name != "a" || text(files[0].Data) != "one" || files[1].Name != "b" {
+		t.Errorf("corpusFiles: %v", files)
+	}
+	if got := corpusFiles(strings.Concat(context.allocator, dir, "/none")); len(got) != 0 {
+		t.Errorf("a directory that is not there: %v", got)
+	}
+}
+
+// TestHost: the host that main gives to testing has every function.
+func TestHost(t *testing.T) {
+	h := Host()
+	if h.Kinds == nil || h.Call == nil || h.Marshal == nil || h.Unmarshal == nil || h.Corpus == nil {
+		t.Errorf("Host: %v", h)
+	}
+}
+
+// TestNaNs: a float32 NaN with the usual bits is written as NaN and with others
+// as its bits, and what is written is read back with the same bits.
+func TestNaNs(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	usual := math.Float32bits(float32(math.NaN()))
+	for _, tt := range []struct {
+		name string
+		v    testing.FuzzValue
+		want string
+	}{
+		{"float32 NaN", testing.FuzzValue{Kind: testing.FuzzFloat32, Float: math.NaN(), Uint: uint64(usual)}, "float32(NaN)"},
+		{"float32 NaN with other bits", testing.FuzzValue{Kind: testing.FuzzFloat32, Float: math.NaN(), Uint: 0x7fc00001}, "math.Float32frombits(0x7fc00001)"},
+		{"float64 NaN", testing.FuzzValue{Kind: testing.FuzzFloat64, Float: math.NaN(), Uint: 0x7ff8000000000001}, "float64(NaN)"},
+		{"float32 +Inf", testing.FuzzValue{Kind: testing.FuzzFloat32, Float: math.Inf(1), Uint: uint64(math.Float32bits(float32(math.Inf(1))))}, "float32(+Inf)"},
+	} {
+		file := text(Marshal([]testing.FuzzValue{tt.v}))
+		if file != strings.Concat(context.temp, "go test fuzz v1\n", tt.want, "\n") {
+			t.Errorf("%s: written as %q, want %q", tt.name, file, tt.want)
+		}
+		got, wrong := Unmarshal(bytesOf(file))
+		if wrong != "" || len(got) != 1 || got[0].Kind != tt.v.Kind || math.IsNaN(got[0].Float) != math.IsNaN(tt.v.Float) {
+			t.Errorf("%s: read as %v, %q", tt.name, got, wrong)
+		}
+		if tt.v.Kind == testing.FuzzFloat32 && math.IsNaN(tt.v.Float) && len(got) == 1 && got[0].Uint != tt.v.Uint {
+			t.Errorf("%s: the bits are %x, want %x", tt.name, got[0].Uint, tt.v.Uint)
+		}
+	}
+}
+
+// TestMoreForms: the forms of a line that the other tests leave out: the names
+// uint8 and the bits of a float32, a file with a version and nothing else, and
+// what is said for a line that is not a conversion or has a wrong character.
+func TestMoreForms(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	got, wrong := Unmarshal(bytesOf("go test fuzz v1\nuint8(5)\nint8(-3)\nint16(300)\nint64(9)\nuint(1)\nuint16(2)\nuint32(3)\nuint64(4)\n"))
+	if wrong != "" || len(got) != 8 || got[0].Kind != testing.FuzzUint8 || got[0].Uint != 5 || got[1].Int != -3 || got[2].Int != 300 || got[3].Kind != testing.FuzzInt64 ||
+		got[4].Kind != testing.FuzzUint || got[5].Kind != testing.FuzzUint16 || got[6].Kind != testing.FuzzUint32 || got[7].Kind != testing.FuzzUint64 || got[7].Uint != 4 {
+		t.Errorf("the names of the types: %v, %q", got, wrong)
+	}
+	got, wrong = Unmarshal(bytesOf("go test fuzz v1\n"))
+	if wrong != "" || len(got) != 0 {
+		t.Errorf("a version and nothing else: %v, %q", got, wrong)
+	}
+	for _, tt := range []struct{ name, line, want string }{
+		{"no parenthesis", "int", "expected call expression"},
+		{"one that is not closed", "int(1", "expected call expression"},
+		{"no closing quote", "byte('a)", "single quotes"},
+		{"an empty character", "byte('')", "invalid syntax"},
+		{"two characters", "byte('ab')", "more than one character"},
+		{"two characters of a rune", "rune('ab')", "more than one character"},
+		{"one quote", "byte(')", "single quotes"},
+		{"a bad escape", "rune('\\q')", "invalid syntax"},
+		{"a character that is not a byte", "byte('Ā')", "single byte"},
+		{"a bad number of bits", "math.Float32frombits(x)", "integer literal"},
+		{"a bad number of bits of 64", "math.Float64frombits(x)", "integer literal"},
+		{"no name of a type", "(1)", "expected []byte or primitive type"},
+		{"a name of a type", "map(1)", "expected []byte or primitive type"},
+	} {
+		_, wrong := Unmarshal(bytesOf(strings.Concat(context.temp, "go test fuzz v1\n", tt.line, "\n")))
+		if !strings.Contains(wrong, tt.want) {
+			t.Errorf("%s: %q, want a text with %q", tt.name, wrong, tt.want)
+		}
+	}
+}
+
+// TestEveryKind: the kind of each type that a fuzz function may take.
+func TestEveryKind(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	kinds, wrong := kindsOf(func(t *testing.T, a []byte, b string, c bool, d int, e int8, f int16, g int32, h int64, i uint, j uint8, k uint16, l uint32, m uint64, n float32, o float64) {
+	})
+	want := []testing.FuzzKind{testing.FuzzBytes, testing.FuzzString, testing.FuzzBool, testing.FuzzInt, testing.FuzzInt8, testing.FuzzInt16, testing.FuzzInt32, testing.FuzzInt64,
+		testing.FuzzUint, testing.FuzzUint8, testing.FuzzUint16, testing.FuzzUint32, testing.FuzzUint64, testing.FuzzFloat32, testing.FuzzFloat64}
+	if wrong != "" || len(kinds) != len(want) {
+		t.Fatalf("kindsOf: %v, %q", kinds, wrong)
+	}
+	for i := range want {
+		if kinds[i] != want[i] {
+			t.Errorf("argument %d: %v, want %v", i, kinds[i], want[i])
+		}
+	}
+}
+
+// TestCorpusFilesOthers: a file that cannot be read is left out, and a directory
+// that is not there gives no list at all.
+func TestCorpusFilesOthers(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	dir, err := os.MkdirTemp("", "fuzzhost-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	for _, f := range []struct {
+		name string
+		mode os.FileMode
+	}{{"open", 0o644}, {"locked", 0o000}} {
+		if err := os.WriteFile(strings.Concat(context.allocator, dir, "/", f.name), bytesOf("x"), f.mode); err != nil {
+			t.Fatal(err.Route())
+		}
+	}
+	files := corpusFiles(dir)
+	if len(files) != 1 || files[0].Name != "open" {
+		t.Errorf("a file that cannot be read: %v", files)
+	}
+	if got := corpusFiles(strings.Concat(context.allocator, dir, "/none")); got != nil {
+		t.Errorf("a directory that is not there: %v", got)
+	}
+}

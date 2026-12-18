@@ -1,0 +1,282 @@
+// Command fuzz is what "varemara test -fuzz" starts (SPEC §25.4, step 42.11): it
+// starts the program of the tests, built with the counters of statements (SPEC
+// §22.3), as a worker of one fuzz function, sends it inputs through a pipe, and
+// keeps the ones that reached a counter that was zero to make the next from.
+//
+//	fuzz -program <path> -func <Name> -dir <directory of the package> -fuzztime <time> -fuzzseed <n> [-pkg <import path>]
+//
+// It has a row in the table of the tools of the compiler that no user can call.
+// -fuzztime is a time ("10s") or a number of runs ("1000x"). The inputs come from
+// f.Add (the worker says them first) and from the files under testdata/fuzz/<Name>;
+// the next is made of one of those that reached something new, or of the seeds,
+// with the random numbers of tools/fuzz and -fuzzseed, so that a run can be made
+// again. When the function fails, or the worker ends, the input is made small,
+// written to testdata/fuzz/<Name>/<hash>, and the lines of §25.4 are printed.
+//
+// The exit code is 0 when no input failed, 1 when one did, and 2 for a call that
+// is wrong or a worker that cannot work. The tool has no recording.
+package main
+
+import (
+	"io"
+	"mem"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The exit codes.
+const (
+	exitOK    = 0
+	exitFail  = 1 // an input failed
+	exitError = 2 // the call is wrong, or the worker cannot work
+)
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// say writes the text to w. A text that cannot be written is lost.
+func say(w io.Writer, text string) {
+	_, _ = io.WriteString(w, text)
+}
+
+// The chunk that the arena of a run takes from the allocator.
+var arenaChunk uintptr = 1 * mem.MB
+
+// A call is what the command line says.
+type call struct {
+	program string
+	name    string
+	dir     string
+	pkg     string
+	seed    uint64
+	time    time.Duration // for a run of a time; 0 for a run of a number of inputs
+	count   int           // the number of inputs, for a run of those
+}
+
+// parse reads the arguments, and returns what is wrong with them.
+func parse(args []string, a mem.Allocator) (call, string) {
+	c := call{dir: "."}
+	span := ""
+	for i := 0; i < len(args); i++ {
+		if i+1 >= len(args) {
+			return c, strings.Concat(a, "fuzz: flag needs an argument: ", args[i])
+		}
+		value := args[i+1]
+		switch args[i] {
+		case "-program":
+			c.program = value
+		case "-func":
+			c.name = value
+		case "-dir":
+			c.dir = value
+		case "-pkg":
+			c.pkg = value
+		case "-fuzztime":
+			span = value
+		case "-fuzzseed":
+			n, err := strconv.ParseUint(value, 10, 64)
+			if err != nil {
+				return c, strings.Concat(a, "fuzz: -fuzzseed takes a number: ", value)
+			}
+			c.seed = n
+		default:
+			return c, strings.Concat(a, "fuzz: flag provided but not defined: ", args[i])
+		}
+		i++
+	}
+	if c.program == "" || c.name == "" || span == "" {
+		return c, "usage: fuzz -program <path> -func <Name> -dir <directory> -fuzztime <time> -fuzzseed <n>"
+	}
+	if n, ok := strings.CutSuffix(span, "x"); ok {
+		count, err := strconv.Atoi(n)
+		if err != nil || count < 1 {
+			return c, strings.Concat(a, "fuzz: -fuzztime takes a time or a number of runs, 10s or 1000x: ", span)
+		}
+		c.count = count
+		return c, ""
+	}
+	d, err := time.ParseDuration(span)
+	if err != nil || d <= 0 {
+		return c, strings.Concat(a, "fuzz: -fuzztime takes a time or a number of runs, 10s or 1000x: ", span)
+	}
+	c.time = d
+	return c, ""
+}
+
+// A session is the state of the fuzzing of one function.
+type session struct {
+	c        call
+	stdout   io.Writer
+	r        rng
+	w        *worker
+	kinds    []testing.FuzzKind
+	corpus   [][]testing.FuzzValue // the inputs that the next are made of
+	execs    int
+	interest int // the inputs that reached something new in this run
+	start    time.Time
+	lastSay  time.Time
+}
+
+// run does the work of the command, with the arguments after "fuzz".
+func run(args []string, stdout, stderr io.Writer) int {
+	arena := mem.NewArena(arenaChunk)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	c, wrong := parse(args, context.allocator)
+	if wrong != "" {
+		say(stderr, strings.Concat(context.temp, wrong, "\n"))
+		return exitError
+	}
+	s := ptr(context.allocator, session{c: c, stdout: stdout, r: rng{state: c.seed}, start: time.Now()})
+	s.lastSay = s.start
+	w, wrong := startWorker(c.program, c.name, c.dir, context.allocator)
+	if w == nil {
+		say(stderr, strings.Concat(context.temp, "fuzz: ", wrong, "\n"))
+		return exitError
+	}
+	s.w = w
+	s.kinds = w.kinds
+	defer func() { s.w.stop() }()
+
+	// The inputs to start from: the seeds of f.Add, the files of the directory,
+	// and for a function with none the zero value of each argument.
+	files, names, bad := readInputs(c.dir, c.name, s.kinds, context.allocator)
+	for _, b := range bad {
+		say(stderr, strings.Concat(context.temp, "fuzz: ", b, "\n"))
+	}
+	var seeds [][]testing.FuzzValue
+	var labels []string
+	for i := range w.seeds {
+		seeds = appendTo(seeds, context.allocator, w.seeds[i])
+		labels = appendTo(labels, context.allocator, strings.Concat(context.allocator, "seed#", strconv.Itoa(i, context.temp)))
+	}
+	seeds = appendAll(seeds, context.allocator, files)
+	labels = appendAll(labels, context.allocator, names)
+	if len(seeds) == 0 {
+		seeds = appendTo(seeds, context.allocator, zeroInput(s.kinds, context.allocator))
+		labels = appendTo(labels, context.allocator, "the zero values")
+	}
+	s.progress(len(seeds), true)
+	for i, in := range seeds {
+		a := s.w.send(in)
+		s.execs++
+		if a.kind != answerOK {
+			// A seed that fails is a failure that is known: it is shown, and not
+			// made smaller or written again.
+			return s.report(a, labels[i], false, stderr)
+		}
+		s.corpus = appendTo(s.corpus, context.allocator, cloneInput(in, context.allocator))
+		freeAll(context.temp)
+	}
+
+	for !s.done() {
+		pick := s.corpus[s.r.intn(len(s.corpus))]
+		in := mutate(pick, &s.r, s.corpus)
+		a := s.w.send(in)
+		s.execs++
+		switch a.kind {
+		case answerOK:
+			if a.news > 0 {
+				s.interest++
+				s.corpus = appendTo(s.corpus, context.allocator, cloneInput(in, context.allocator))
+			}
+		case answerBroken:
+			say(stderr, strings.Concat(context.temp, "fuzz: ", a.text, "\n"))
+			return exitError
+		default:
+			return s.failed(in, a, stderr)
+		}
+		freeAll(context.temp)
+		if s.execs&255 == 0 {
+			s.progress(len(s.corpus), false)
+		}
+	}
+	s.progress(len(s.corpus), true)
+	if c.pkg != "" {
+		say(stdout, strings.Concat(context.temp, "PASS\nok  \t", c.pkg, "\n"))
+	} else {
+		say(stdout, "PASS\n")
+	}
+	return exitOK
+}
+
+// done reports whether the run has used its time, or its number of inputs.
+func (s *session) done() bool {
+	if s.c.count > 0 {
+		return s.execs >= s.c.count
+	}
+	return time.Since(s.start) >= s.c.time
+}
+
+// progress writes the line of the state of the run, when three seconds have
+// passed since the last, or always with force.
+func (s *session) progress(total int, force bool) {
+	now := time.Now()
+	if !force && now.Sub(s.lastSay) < 3*time.Second {
+		return
+	}
+	s.lastSay = now
+	elapsed := now.Sub(s.start)
+	secs := int(elapsed / time.Second)
+	rate := 0
+	if elapsed > 0 {
+		rate = int(float64(s.execs) / elapsed.Seconds())
+	}
+	line := strings.Concat(context.temp, "fuzz: elapsed: ", strconv.Itoa(secs, context.temp), "s, execs: ", strconv.Itoa(s.execs, context.temp),
+		" (", strconv.Itoa(rate, context.temp), "/sec), new interesting: ", strconv.Itoa(s.interest, context.temp),
+		" (total: ", strconv.Itoa(total, context.temp), ")\n")
+	say(s.stdout, line)
+}
+
+// failed handles an input that made the function fail: it makes the input small,
+// writes it to the directory and says so.
+func (s *session) failed(in []testing.FuzzValue, a answer, stderr io.Writer) int {
+	small, a := s.minimize(in, a)
+	path, wrong := writeInput(s.c.dir, s.c.name, small)
+	if wrong != "" {
+		say(stderr, strings.Concat(context.temp, "fuzz: the failing input cannot be written: ", wrong, "\n"))
+	}
+	return s.report(a, path, true, stderr)
+}
+
+// report writes the lines of a failure and returns the exit code. what is the
+// path of the file that was written, or the name of the seed that failed; written
+// says which.
+func (s *session) report(a answer, what string, written bool, stderr io.Writer) int {
+	var b strings.Builder
+	defer b.Free()
+	secs := time.Since(s.start).Seconds()
+	b.WriteString(strings.Concat(context.temp, "--- FAIL: ", s.c.name, " (", strconv.FormatFloat(secs, 'f', 2, 64, context.temp), "s)\n"))
+	if a.text != "" {
+		for _, line := range strings.Split(strings.TrimSuffix(a.text, "\n"), "\n", context.temp) {
+			if strings.HasPrefix(line, "    ") {
+				b.WriteString(line)
+			} else {
+				b.WriteString("    ")
+				b.WriteString(line)
+			}
+			b.WriteString("\n")
+		}
+	}
+	if a.how != "" {
+		b.WriteString(strings.Concat(context.temp, "    ", a.how, "\n"))
+	}
+	if written && what != "" {
+		b.WriteString(strings.Concat(context.temp, "    Failing input written to ", what, "\n"))
+	} else if !written {
+		b.WriteString(strings.Concat(context.temp, "    Failure while testing the seed corpus entry ", what, "\n"))
+	}
+	b.WriteString("FAIL\n")
+	if s.c.pkg != "" {
+		b.WriteString(strings.Concat(context.temp, "FAIL\t", s.c.pkg, "\n"))
+	}
+	say(s.stdout, b.String())
+	return exitFail
+}

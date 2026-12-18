@@ -1,0 +1,4 @@
+package fuzztypes
+
+// Twice returns n doubled.
+func Twice(n int) int { return 2 * n }

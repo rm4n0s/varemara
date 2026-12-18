@@ -1,0 +1,25 @@
+package clean
+
+import "testing"
+
+func TestCount(t *testing.T) {
+	if Count("banana") != 3 {
+		t.Errorf("Count(banana) = %d", Count("banana"))
+	}
+}
+
+// FuzzCount cannot fail.
+func FuzzCount(f *testing.F) {
+	f.Add("banana")
+	f.Fuzz(func(t *testing.T, s string) {
+		if Count(s) < 0 {
+			t.Fatalf("a negative count")
+		}
+	})
+}
+
+// FuzzOther is a second fuzz function: -fuzz Count names one of them.
+func FuzzOther(f *testing.F) {
+	f.Add(1)
+	f.Fuzz(func(t *testing.T, n int) {})
+}

@@ -1,0 +1,217 @@
+package testing
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// The worker of tools/fuzz (SPEC §25.4, step 42.11). The program of the tests
+// is started with the variable VAREMARA_FUZZ_WORKER set to the name of a fuzz
+// function, and then does nothing else than that function's work: it talks to
+// the tool through its standard input and its standard output, in lines, and
+// takes no other input.
+//
+// It starts with a handshake, one line each:
+//
+//	types <kind>,<kind>,...     the types of the arguments of the function
+//	seed <hex>                  an input of f.Add, the bytes of a file "go test fuzz v1" in hex
+//	ready
+//
+// and then reads inputs from its standard input: the length of the file in four
+// bytes, the lowest first, and the bytes of the file in Go's format. It runs the
+// function with each and answers with one line on its standard output:
+//
+//	ok <n>                      n counters of statements were reached by this input for the first time
+//	fail <message>              the input failed: the lines that the test wrote, with "\n" for an end of line and "\\" for a backslash
+//
+// A function that panics ends the process: the panic is on the standard error
+// output and the exit code is 2, and the tool takes the input that it sent last
+// as the failing one. The worker ends with the exit code 0 when its standard
+// input ends. A line that starts with "error " says that the worker cannot work
+// (no such function, a function that does not call Fuzz).
+
+// workerEnv is the variable that makes the program a worker, and workerChunk is
+// the size of the blocks of the arena of one input.
+const (
+	workerEnv   = "VAREMARA_FUZZ_WORKER="
+	workerChunk = 64 * 1024
+	workerMax   = 1 << 26 // the longest file that the worker takes
+)
+
+// workerName returns the name of the fuzz function that the program is a worker
+// of, or "" for a program that is not one.
+func workerName() string {
+	for i := 0; ; i++ {
+		e := runtime.Env(i)
+		if e == "" {
+			return ""
+		}
+		if len(e) > len(workerEnv) && e[:len(workerEnv)] == workerEnv {
+			return e[len(workerEnv):]
+		}
+	}
+}
+
+// say writes the text to the standard output of the program, which is the pipe
+// to the tool.
+func say(text string) {
+	runtime.Output(text)
+}
+
+// runWorker runs the fuzz function name as a worker and does not return.
+func runWorker(pkg, name string) {
+	var fz *Fuzzer
+	for i := range fuzzers {
+		if fuzzers[i].Name == name {
+			fz = &fuzzers[i]
+		}
+	}
+	if fz == nil {
+		say("error no fuzz function ")
+		say(name)
+		say(" in ")
+		say(pkg)
+		say("\n")
+		runtime.Exit(2)
+	}
+	setup := mem.NewArena(workerChunk, mem.Heap())
+	context.allocator = setup
+	context.temp = setup
+	t := T{name: name}
+	t.out.init()
+	f := F{t: &t, name: name, worker: true}
+	f.seeds = make([dynamic][]FuzzValue, 0, 4, context.temp)
+	t.run(func(t *T) { fz.F(&f) })
+	if t.failed {
+		// The function failed before it was given an input.
+		say("error ")
+		say(escape(t.out.string()))
+		say("\n")
+		runtime.Exit(2)
+	}
+	say("error the fuzz function ")
+	say(name)
+	say(" did not call f.Fuzz\n")
+	runtime.Exit(2)
+}
+
+// work is F.Fuzz in a worker: the handshake, and then the inputs.
+func (f *F) work(ff any, kinds []FuzzKind) {
+	var line buffer
+	line.init()
+	line.text("types ")
+	for i, k := range kinds {
+		if i > 0 {
+			line.char(',')
+		}
+		line.text(k.String())
+	}
+	line.char('\n')
+	for i := range f.seeds {
+		line.text("seed ")
+		hexInto(&line, fuzzHost.Marshal(f.seeds[i]))
+		line.char('\n')
+	}
+	line.text("ready\n")
+	say(line.string())
+	line.free()
+
+	setup := context.temp
+	reached := runtime.CoverReached()
+	for {
+		var header [4]byte
+		if !readFull(header[:]) {
+			runtime.Exit(0)
+		}
+		n := int(header[0]) | int(header[1])<<8 | int(header[2])<<16 | int(header[3])<<24
+		if n < 0 || n > workerMax {
+			say("error the input is too long\n")
+			runtime.Exit(2)
+		}
+		input := mem.NewArena(workerChunk, mem.Heap())
+		context.allocator = input
+		context.temp = input
+		data := make([]byte, n, context.temp)
+		if !readFull(data) {
+			runtime.Exit(0)
+		}
+		args, wrong := fuzzHost.Unmarshal(data)
+		if wrong == "" {
+			wrong = mismatch(kinds, args)
+		}
+		var answer buffer
+		answer.init()
+		if wrong != "" {
+			answer.text("fail ")
+			answer.text(escape(wrong))
+			answer.char('\n')
+		} else {
+			t := T{name: f.name}
+			t.out.init()
+			t.run(func(t *T) { fuzzHost.Call(ff, t, args) })
+			if t.failed {
+				answer.text("fail ")
+				answer.text(escape(t.out.string()))
+				answer.char('\n')
+			} else {
+				now := runtime.CoverReached()
+				answer.text("ok ")
+				answer.int(int64(now - reached))
+				answer.char('\n')
+				reached = now
+			}
+			t.out.free()
+		}
+		say(answer.string())
+		answer.free()
+		context.allocator = setup
+		context.temp = setup
+		input.Destroy()
+	}
+}
+
+// readFull fills p from the standard input, and reports false when the input
+// ended before it was full.
+func readFull(p []byte) bool {
+	for len(p) > 0 {
+		n, errno := runtime.FileRead(0, p)
+		if errno == 4 {
+			continue
+		}
+		if errno != 0 || n <= 0 {
+			return false
+		}
+		p = p[n:]
+	}
+	return true
+}
+
+// hexInto writes the bytes in hexadecimal.
+func hexInto(b *buffer, p []byte) {
+	const digits = "0123456789abcdef"
+	for _, c := range p {
+		b.char(digits[c>>4])
+		b.char(digits[c&15])
+	}
+}
+
+// escape returns the text on one line: "\n" for an end of line and "\\" for a
+// backslash. It is memory of context.temp.
+func escape(s string) string {
+	out := make([dynamic]byte, 0, len(s)+16, context.temp)
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\n':
+			out = append(out, '\\', 'n')
+		case '\\':
+			out = append(out, '\\', '\\')
+		default:
+			out = append(out, s[i])
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return unsafe.String(&out[0], len(out))
+}

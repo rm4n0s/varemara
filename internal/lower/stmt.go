@@ -17,6 +17,10 @@ type target struct {
 
 // stmts lowers a list of statements.
 func (l *lowerer) stmts(list []ast.Stmt) {
+	if l.coverOn() {
+		l.stmtsCounted(list)
+		return
+	}
 	for _, s := range list {
 		l.stmt(s, "")
 	}

@@ -1,0 +1,151 @@
+package fuzzhost
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// Host returns what testing asks of this package (testing.FuzzHost): the
+// function main that "varemara test" writes for a package with a fuzz function
+// hands it to testing.SetFuzzers. Everything that its functions make is memory
+// of context.temp, which the test frees as a whole.
+func Host() testing.FuzzHost {
+	return testing.FuzzHost{Kinds: kindsOf, Call: Call, Marshal: marshalTemp, Unmarshal: unmarshalTemp, Corpus: corpusFiles}
+}
+
+// marshalTemp is Marshal in memory of context.temp.
+func marshalTemp(args []testing.FuzzValue) []byte { return Marshal(args, context.temp) }
+
+// unmarshalTemp is Unmarshal in memory of context.temp, with the text of its
+// failure.
+func unmarshalTemp(data []byte) ([]testing.FuzzValue, string) {
+	return Unmarshal(data, context.temp)
+}
+
+// kindOf returns the kind of an argument of a fuzz function: the types that Go
+// allows, []byte, string, bool, the integers and the floats, with no name of
+// their own.
+func kindOf(typ reflect.Type) (testing.FuzzKind, bool) {
+	if typ.PkgPath() != "" {
+		return 0, false
+	}
+	switch typ.Kind() {
+	case reflect.Slice:
+		if typ.Name() == "" && typ.Elem().Kind() == reflect.Uint8 && typ.Elem().PkgPath() == "" {
+			return testing.FuzzBytes, true
+		}
+	case reflect.String:
+		return testing.FuzzString, true
+	case reflect.Bool:
+		return testing.FuzzBool, true
+	case reflect.Int:
+		return testing.FuzzInt, true
+	case reflect.Int8:
+		return testing.FuzzInt8, true
+	case reflect.Int16:
+		return testing.FuzzInt16, true
+	case reflect.Int32:
+		return testing.FuzzInt32, true
+	case reflect.Int64:
+		return testing.FuzzInt64, true
+	case reflect.Uint:
+		return testing.FuzzUint, true
+	case reflect.Uint8:
+		return testing.FuzzUint8, true
+	case reflect.Uint16:
+		return testing.FuzzUint16, true
+	case reflect.Uint32:
+		return testing.FuzzUint32, true
+	case reflect.Uint64:
+		return testing.FuzzUint64, true
+	case reflect.Float32:
+		return testing.FuzzFloat32, true
+	case reflect.Float64:
+		return testing.FuzzFloat64, true
+	}
+	return 0, false
+}
+
+// kindsOf returns the kinds of the arguments of the function ff after its
+// *testing.T, or what is wrong with ff.
+func kindsOf(ff any) ([]testing.FuzzKind, string) {
+	typ := reflect.TypeOf(ff)
+	if typ == nil || typ.Kind() != reflect.Func {
+		return nil, "the argument of f.Fuzz must be a function"
+	}
+	if typ.IsVariadic() || typ.NumOut() != 0 {
+		return nil, "the function of f.Fuzz must have no result and no variadic parameter"
+	}
+	if typ.NumIn() < 2 || typ.In(0) != reflect.TypeOf((*testing.T)(nil)) {
+		return nil, "the function of f.Fuzz must have a *testing.T as its first parameter and at least one more"
+	}
+	kinds := make([]testing.FuzzKind, typ.NumIn()-1, context.temp)
+	for i := range kinds {
+		k, ok := kindOf(typ.In(i + 1))
+		if !ok {
+			return nil, strings.Concat(context.temp, "the function of f.Fuzz has a parameter of the type ", typ.In(i+1).String(), ": the types are []byte, string, bool, the integers and the floats")
+		}
+		kinds[i] = k
+	}
+	return kinds, ""
+}
+
+// valueOf makes the argument of the type typ that a FuzzValue stands for.
+func valueOf(typ reflect.Type, v testing.FuzzValue) reflect.Value {
+	x := reflect.New(typ, context.temp).Elem()
+	switch v.Kind {
+	case testing.FuzzBytes:
+		x.SetBytes(v.Bytes)
+	case testing.FuzzString:
+		x.SetString(strings.FromBytes(v.Bytes, context.temp))
+	case testing.FuzzBool:
+		x.SetBool(v.Int != 0)
+	case testing.FuzzInt, testing.FuzzInt8, testing.FuzzInt16, testing.FuzzInt32, testing.FuzzInt64:
+		x.SetInt(v.Int)
+	case testing.FuzzUint, testing.FuzzUint8, testing.FuzzUint16, testing.FuzzUint32, testing.FuzzUint64:
+		x.SetUint(v.Uint)
+	case testing.FuzzFloat32, testing.FuzzFloat64:
+		x.SetFloat(v.Float)
+	}
+	return x
+}
+
+// Call calls the function ff of f.Fuzz with t and the values, which must have
+// the kinds that kindsOf gave for it. A panic of ff is the panic of Call.
+func Call(ff any, t *testing.T, args []testing.FuzzValue) {
+	fn := reflect.ValueOf(ff)
+	typ := fn.Type()
+	in := make([]reflect.Value, len(args)+1, context.temp)
+	in[0] = reflect.ValueOf(t)
+	for i := range args {
+		in[i+1] = valueOf(typ.In(i+1), args[i])
+	}
+	if _, err := fn.Call(in, context.temp); err != nil {
+		t.Fatalf("fuzzhost: the call of the fuzz function failed: %s", err.Message)
+	}
+}
+
+// corpusFiles returns the files of the directory dir, by their names: none for
+// a directory that is not there, and none for a file that cannot be read.
+func corpusFiles(dir string) []testing.FuzzFile {
+	entries, err := os.ReadDir(dir, context.temp)
+	if err != nil {
+		return nil
+	}
+	files := make([dynamic]testing.FuzzFile, 0, len(entries), context.temp)
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.JoinIn(context.temp, dir, name), context.temp)
+		if err != nil {
+			continue
+		}
+		files = append(files, testing.FuzzFile{Name: strings.Clone(name, context.temp), Data: data})
+	}
+	return files[:]
+}

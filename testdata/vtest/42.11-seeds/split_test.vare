@@ -1,0 +1,23 @@
+package seeds
+
+import "testing"
+
+func TestSplit(t *testing.T) {
+	head, tail := Split("a,b")
+	if head != "a" || tail != "b" {
+		t.Errorf("Split: %q, %q", head, tail)
+	}
+}
+
+// FuzzSplit: whatever the text is, the two parts and the comma are the text.
+func FuzzSplit(f *testing.F) {
+	f.Add("a,b", 1)
+	f.Add("", 0)
+	f.Fuzz(func(t *testing.T, s string, n int) {
+		head, tail := Split(s)
+		if len(head)+len(tail) > len(s) {
+			t.Errorf("Split(%q) is longer than the text: %q, %q", s, head, tail)
+		}
+		_ = n
+	})
+}

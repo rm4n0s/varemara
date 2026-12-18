@@ -1,0 +1,239 @@
+package e2e
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
+)
+
+// fuzzDir holds the packages with a fuzz function that "varemara test -fuzz" runs
+// (step 42.11, SPEC §25.4): one directory each.
+const fuzzDir = "../../testdata/fuzzrun"
+
+// fuzzOutcome is what one run of the compiler said.
+type fuzzOutcome struct {
+	stdout, stderr string
+	exit           int
+	took           time.Duration
+}
+
+// fuzzRun runs "varemara test" with the flags in the package dir, as a command of the
+// shell would, under timeout -k, and returns what it said.
+func fuzzRun(t *testing.T, compiler, dir string, limit string, flags ...string) fuzzOutcome {
+	t.Helper()
+	args := append([]string{"-k", "5", limit, compiler, "test"}, flags...)
+	cmd := exec.Command("timeout", append(args, ".")...)
+	cmd.Dir = dir
+	// The programs that the compiler makes and starts are in a directory of the
+	// test, so that noneLeft can tell them from those of others.
+	cmd.Env = append(testutil.CompilerEnv(compiler), "TMPDIR="+filepath.Dir(dir))
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	start := time.Now()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait() // an exit code that is not 0 is an answer
+	return fuzzOutcome{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode(), time.Since(start)}
+}
+
+// copyPackage copies the package of testdata/fuzzrun/<name> to a directory of the
+// test: a run writes its failing inputs into the directory of the package.
+func copyPackage(t *testing.T, name string) string {
+	t.Helper()
+	src := filepath.Join(fuzzDir, name)
+	dst := filepath.Join(t.TempDir(), name)
+	err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dst, rel), data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+// noneLeft fails the test when a process of the run is still there: every program
+// that the compiler started is in a directory below the one of the package.
+func noneLeft(t *testing.T, dir string) {
+	t.Helper()
+	out, _ := exec.Command("pgrep", "-f", filepath.Dir(dir)).Output()
+	if len(bytes.TrimSpace(out)) > 0 {
+		t.Errorf("processes are left after the run in %s: %s", dir, out)
+	}
+}
+
+// fuzzVariants returns the variants in which a fixture runs: the ones of every
+// test program, and the thread sanitizer for a directory with a file tsan.
+func fuzzVariants(t *testing.T, dir string) []testutil.Variant {
+	t.Helper()
+	var list []testutil.Variant
+	for _, v := range testutil.Variants(t) {
+		if v.For(dir) && !v.Vectors {
+			list = append(list, v)
+		}
+	}
+	if len(list) == 0 {
+		t.Skip("no variant to build the tests with")
+	}
+	return list
+}
+
+// TestFuzzFindsThePanic: a fuzz function with a panic behind three conditions on the
+// input is found within 30 seconds with -fuzzseed 1; the input is made small and written
+// to testdata/fuzz/FuzzParse; the next "varemara test" without -fuzz fails with that file;
+// the same seed gives the same file again; and nothing is left.
+func TestFuzzFindsThePanic(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	fixture := filepath.Join(fuzzDir, "42.11-panic")
+	for _, v := range fuzzVariants(t, fixture) {
+		t.Run(v.Name, func(t *testing.T) {
+			t.Parallel()
+			dir := copyPackage(t, "42.11-panic")
+			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzParse", "-fuzztime", "30s", "-fuzzseed", "1")
+			out := fuzzRun(t, compiler, dir, "120", flags...)
+			if out.exit != 1 {
+				t.Fatalf("exit code %d, want 1; stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
+			}
+			for _, want := range []string{"--- FAIL: FuzzParse (", "panic: index out of range [2] with length 0", "    Failing input written to testdata/fuzz/FuzzParse/", "\nFAIL\nFAIL\texample.org/panic\n"} {
+				if !strings.Contains(out.stdout, want) {
+					t.Errorf("the output has no %q:\n%s", want, out.stdout)
+				}
+			}
+			files, err := filepath.Glob(filepath.Join(dir, "testdata", "fuzz", "FuzzParse", "*"))
+			if err != nil || len(files) != 1 {
+				t.Fatalf("the files of the failing inputs: %v, %v", files, err)
+			}
+			data, err := os.ReadFile(files[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != "go test fuzz v1\nstring(\"FUZ\")\n" {
+				t.Errorf("the failing input is %q, want string(\"FUZ\")", data)
+			}
+			if len(filepath.Base(files[0])) != 8 {
+				t.Errorf("the name of the file is %q, want 8 digits of the hash", filepath.Base(files[0]))
+			}
+			// From now on the file is an input of every run of the tests.
+			again := fuzzRun(t, compiler, dir, "120", append(append([]string{}, v.Flags...), "-v")...)
+			if again.exit == 0 || !strings.Contains(again.stdout+again.stderr, "panic: index out of range [2] with length 0") || !strings.Contains(again.stdout, "=== RUN   FuzzParse/"+filepath.Base(files[0])+"\n") {
+				t.Errorf("the next test: exit code %d, stdout:\n%s\nstderr:\n%s", again.exit, again.stdout, again.stderr)
+			}
+			// The same seed, the same input: in another copy of the package.
+			other := copyPackage(t, "42.11-panic")
+			if second := fuzzRun(t, compiler, other, "120", flags...); second.exit != 1 {
+				t.Errorf("the second run: exit code %d\n%s", second.exit, second.stdout)
+			}
+			files2, _ := filepath.Glob(filepath.Join(other, "testdata", "fuzz", "FuzzParse", "*"))
+			if len(files2) != 1 || filepath.Base(files2[0]) != filepath.Base(files[0]) {
+				t.Errorf("the second run wrote %v, the first %v", files2, files)
+			}
+			noneLeft(t, dir)
+			noneLeft(t, other)
+		})
+	}
+}
+
+// TestFuzzCannotFail: a fuzz function that cannot fail ends with PASS after -fuzztime 2s, with
+// the lines of progress; -fuzz that names two functions, or none, is a mistake; and nothing
+// is left.
+func TestFuzzCannotFail(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	fixture := filepath.Join(fuzzDir, "42.11-clean")
+	for _, v := range fuzzVariants(t, fixture) {
+		t.Run(v.Name, func(t *testing.T) {
+			t.Parallel()
+			dir := copyPackage(t, "42.11-clean")
+			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzCount", "-fuzztime", "2s", "-fuzzseed", "5")
+			out := fuzzRun(t, compiler, dir, "120", flags...)
+			if out.exit != 0 || !strings.HasSuffix(out.stdout, "PASS\nok  \texample.org/clean\n") || !strings.Contains(out.stdout, "fuzz: elapsed: ") || !strings.Contains(out.stdout, ", execs: ") {
+				t.Errorf("exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
+			}
+			if files, _ := filepath.Glob(filepath.Join(dir, "testdata", "fuzz", "*", "*")); len(files) != 0 {
+				t.Errorf("files were written: %v", files)
+			}
+			// A number of runs ends it too.
+			byCount := fuzzRun(t, compiler, dir, "120", append(append([]string{}, v.Flags...), "-fuzz", "FuzzOther", "-fuzztime", "300x", "-fuzzseed", "2")...)
+			if byCount.exit != 0 || !strings.Contains(byCount.stdout, "execs: 301 ") && !strings.Contains(byCount.stdout, "execs: 300 ") {
+				t.Errorf("300x: exit code %d, stdout:\n%s\nstderr:\n%s", byCount.exit, byCount.stdout, byCount.stderr)
+			}
+			if v.Native {
+				for _, tt := range []struct{ pattern, want string }{{"Fuzz", "matches more than one fuzz function"}, {"Nothing", "no fuzz function"}} {
+					bad := fuzzRun(t, compiler, dir, "120", append(append([]string{}, v.Flags...), "-fuzz", tt.pattern, "-fuzztime", "1s")...)
+					if bad.exit != 2 || !strings.Contains(bad.stderr, tt.want) {
+						t.Errorf("-fuzz %s: exit code %d, stderr:\n%s", tt.pattern, bad.exit, bad.stderr)
+					}
+				}
+			}
+			noneLeft(t, dir)
+		})
+	}
+}
+
+// TestFuzzKinds: a function with a text, a number, a boolean and bytes; the input that fails is
+// made small in each of them, and written in Go's format.
+func TestFuzzKinds(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	fixture := filepath.Join(fuzzDir, "42.11-kinds")
+	for _, v := range fuzzVariants(t, fixture) {
+		t.Run(v.Name, func(t *testing.T) {
+			t.Parallel()
+			dir := copyPackage(t, "42.11-kinds")
+			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzCheck", "-fuzztime", "30s", "-fuzzseed", "1")
+			out := fuzzRun(t, compiler, dir, "120", flags...)
+			if out.exit != 1 || !strings.Contains(out.stdout, "kinds_test.vare:9: Check(\"!\", 101, true) failed\n") {
+				t.Fatalf("exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
+			}
+			files, _ := filepath.Glob(filepath.Join(dir, "testdata", "fuzz", "FuzzCheck", "*"))
+			if len(files) != 1 {
+				t.Fatalf("files: %v", files)
+			}
+			data, err := os.ReadFile(files[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "go test fuzz v1\nstring(\"!\")\nint(101)\nbool(true)\n[]byte(\"\")\n"; string(data) != want {
+				t.Errorf("the failing input is:\n%s\nwant:\n%s", data, want)
+			}
+			noneLeft(t, dir)
+		})
+	}
+}
+
+// TestFuzzThreads: the counters of a program whose threads run the same code are added to
+// by all of them, and the thread sanitizer sees no race (the directory has a file tsan).
+func TestFuzzThreads(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	fixture := filepath.Join(fuzzDir, "42.11-threads")
+	for _, v := range fuzzVariants(t, fixture) {
+		t.Run(v.Name, func(t *testing.T) {
+			t.Parallel()
+			dir := copyPackage(t, "42.11-threads")
+			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzSum", "-fuzztime", "3s", "-fuzzseed", "3")
+			out := fuzzRun(t, compiler, dir, "180", flags...)
+			if out.exit != 0 || !strings.HasSuffix(out.stdout, "PASS\nok  \texample.org/threads\n") || strings.Contains(out.stdout+out.stderr, "ThreadSanitizer") {
+				t.Errorf("exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
+			}
+			noneLeft(t, dir)
+		})
+	}
+}

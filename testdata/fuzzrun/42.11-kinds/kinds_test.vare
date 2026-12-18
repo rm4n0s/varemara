@@ -1,0 +1,12 @@
+package kinds
+
+import "testing"
+
+func FuzzCheck(f *testing.F) {
+	f.Add("hi", 5, false, []byte{'x'})
+	f.Fuzz(func(t *testing.T, s string, n int, flag bool, data []byte) {
+		if !Check(s, n, flag, data) {
+			t.Errorf("Check(%q, %d, %v) failed", s, n, flag)
+		}
+	})
+}

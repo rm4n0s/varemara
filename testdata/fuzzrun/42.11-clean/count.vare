@@ -1,0 +1,12 @@
+package clean
+
+// Count is the number of the letters a in the text.
+func Count(s string) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == 'a' {
+			n++
+		}
+	}
+	return n
+}

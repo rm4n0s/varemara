@@ -1,0 +1,5 @@
+--- FAIL: FuzzAdd (0.00s)
+    --- FAIL: FuzzAdd/3f9d2c01 (0.00s)
+        add_test.vare:11: Add(-3, 5) = 5, Add(5, -3) = 2
+FAIL
+FAIL	example.org/corpusfail

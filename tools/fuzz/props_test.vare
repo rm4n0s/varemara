@@ -1,0 +1,739 @@
+package main
+
+import (
+	"math"
+	"mem"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The properties of each change that the mutator makes, one change at a time (the choice
+// of the change is the random number that mutateBytes, mutateInt and mutateFloat take, and
+// these tests give it), and of the parts of the work of the tool that the runs against the
+// fake worker do not look at by themselves.
+
+// TestSplitMix64: the numbers of the generator are those of its published form.
+func TestSplitMix64(t *testing.T) {
+	r := rng{state: 0}
+	for i, want := range [...]uint64{0xE220A8397B1DCDAF, 0x6E789E6AA1B965F4, 0x06C45D188009454F} {
+		if got := r.next(); got != want {
+			t.Errorf("number %d of the seed 0: %#x, want %#x", i, got, want)
+		}
+	}
+	// The intn of a number that is above 1 is the number modulo it.
+	r = rng{state: 0}
+	if got := r.intn(1000); got != int(0xE220A8397B1DCDAF%1000) {
+		t.Errorf("intn(1000) = %d", got)
+	}
+	// And intn of 2 is a number that is 0 or 1 (not "n <= 1 gives 0" for 2).
+	r = rng{state: 7}
+	seen := [2]bool{}
+	for i := 0; i < 50; i++ {
+		seen[r.intn(2)] = true
+	}
+	if !seen[0] || !seen[1] {
+		t.Errorf("intn(2) gave only %v", seen)
+	}
+}
+
+// TestChanges: half of the inputs have one value changed, the others one to four.
+func TestChanges(t *testing.T) {
+	r := rng{state: 3}
+	var counts [6]int
+	for i := 0; i < 8000; i++ {
+		n := changes(&r)
+		if n < 1 || n > 4 {
+			t.Fatalf("changes = %d", n)
+		}
+		counts[n]++
+	}
+	// 1: 1/3 + 2/3 * 1/4 = 1/2, and 1/6 each for 2, 3 and 4.
+	if counts[1] < 3700 || counts[1] > 4300 {
+		t.Errorf("one value: %d of 8000", counts[1])
+	}
+	for n := 2; n <= 4; n++ {
+		if counts[n] < 1100 || counts[n] > 1600 {
+			t.Errorf("%d values: %d of 8000", n, counts[n])
+		}
+	}
+}
+
+func TestWrapKinds(t *testing.T) {
+	for _, tt := range []struct {
+		k    testing.FuzzKind
+		n    int64
+		want int64
+	}{
+		{testing.FuzzInt, -5, -5}, {testing.FuzzInt64, math.MinInt64, math.MinInt64}, {testing.FuzzInt8, 200, -56}, {testing.FuzzInt16, 40000, -25536}, {testing.FuzzInt32, 1 << 31, -1 << 31},
+	} {
+		if got := wrapInt(tt.n, tt.k); got != tt.want {
+			t.Errorf("wrapInt(%d, %v) = %d, want %d", tt.n, tt.k, got, tt.want)
+		}
+	}
+	for _, tt := range []struct {
+		k    testing.FuzzKind
+		n    int64
+		want uint64
+	}{
+		{testing.FuzzUint, -1, math.MaxUint64}, {testing.FuzzUint64, -2, math.MaxUint64 - 1}, {testing.FuzzUint8, 300, 44}, {testing.FuzzUint16, -1, 65535}, {testing.FuzzUint32, 1 << 32, 0},
+	} {
+		if got := wrapUint(tt.n, tt.k); got != tt.want {
+			t.Errorf("wrapUint(%d, %v) = %d, want %d", tt.n, tt.k, got, tt.want)
+		}
+	}
+}
+
+func TestMutateIntBy(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	r := rng{state: 5}
+	isInteresting := func(n int64) bool {
+		for _, x := range interestingInts {
+			if x == n {
+				return true
+			}
+		}
+		return false
+	}
+	for i := 0; i < 300; i++ {
+		const n = 1000
+		if got := mutateIntBy(0, n, &r); got <= n || got > n+35 {
+			t.Fatalf("op 0: %d", got)
+		}
+		if got := mutateIntBy(1, n, &r); got >= n || got < n-35 {
+			t.Fatalf("op 1: %d", got)
+		}
+		if got := mutateIntBy(2, n, &r); !isInteresting(got) {
+			t.Fatalf("op 2: %d is not one that matters", got)
+		}
+		got := mutateIntBy(3, n, &r)
+		diff := uint64(got ^ n)
+		if diff == 0 || diff&(diff-1) != 0 {
+			t.Fatalf("op 3: %d differs from %d by more than a bit", got, n)
+		}
+		if got := mutateIntBy(4, n, &r); got != -n {
+			t.Fatalf("op 4: %d", got)
+		}
+		if got := mutateIntBy(6, n, &r); got != 2*n {
+			t.Fatalf("op 6: %d", got)
+		}
+	}
+	// A number of any size: of all sizes.
+	big := false
+	for i := 0; i < 50; i++ {
+		if got := mutateIntBy(5, 1000, &r); got > 1<<40 || got < -1<<40 {
+			big = true
+		}
+	}
+	if !big {
+		t.Errorf("op 5 gave only small numbers")
+	}
+	// The choice of mutateInt takes all seven.
+	seen := map[string]bool{}
+	for i := 0; i < 2000; i++ {
+		got := mutateInt(1000, &r)
+		switch {
+		case got > 1000 && got <= 1035:
+			seen["up"] = true
+		case got < 1000 && got >= 965:
+			seen["down"] = true
+		case got == 2000:
+			seen["double"] = true
+		case got == -1000:
+			seen["negative"] = true
+		}
+	}
+	for _, k := range []string{"up", "down", "double", "negative"} {
+		if !seen[k] {
+			t.Errorf("mutateInt never gave %s", k)
+		}
+	}
+}
+
+func TestMutateFloatBy(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	r := rng{state: 9}
+	one := func(op int, kind testing.FuzzKind, f float64) testing.FuzzValue {
+		v := testing.FuzzValue{Kind: kind, Float: f}
+		mutateFloatBy(op, &v, &r)
+		return v
+	}
+	for _, tt := range []struct {
+		op   int
+		want float64
+	}{{0, 11}, {1, 9}, {2, 20}, {3, 5}, {4, -10}} {
+		if got := one(tt.op, testing.FuzzFloat64, 10); got.Float != tt.want || got.Uint != math.Float64bits(tt.want) {
+			t.Errorf("op %d: %v (%x), want %v", tt.op, got.Float, got.Uint, tt.want)
+		}
+	}
+	if got := one(0, testing.FuzzFloat32, 0.1); got.Float != float64(float32(1.1)) || got.Uint != uint64(math.Float32bits(float32(1.1))) {
+		t.Errorf("a float32: %v %x", got.Float, got.Uint)
+	}
+	for i := 0; i < 200; i++ {
+		// op 5 is a whole number, op 6 is one in [0, 1), op 7 is one that matters.
+		if got := one(5, testing.FuzzFloat64, 10.5).Float; got != math.Trunc(got) {
+			t.Fatalf("op 5: %v is not a whole number", got)
+		}
+		if got := one(6, testing.FuzzFloat64, 10.5).Float; got < 0 || got >= 1 {
+			t.Fatalf("op 6: %v", got)
+		}
+	}
+	specials := map[float64]bool{}
+	nan := false
+	for i := 0; i < 400; i++ {
+		got := one(7, testing.FuzzFloat64, 10.5).Float
+		if math.IsNaN(got) {
+			nan = true
+		}
+		specials[got] = true
+	}
+	if !nan || !specials[0] || !specials[math.Inf(1)] || !specials[1e-10] || len(specials) < 9 {
+		t.Errorf("op 7 gave %d values, a NaN: %v", len(specials), nan)
+	}
+	// mutateFloat takes the choice itself.
+	diff := false
+	for i := 0; i < 20; i++ {
+		v := testing.FuzzValue{Kind: testing.FuzzFloat64, Float: 10}
+		mutateFloat(&v, &r)
+		if v.Float != 10 {
+			diff = true
+		}
+	}
+	if !diff {
+		t.Errorf("mutateFloat never changed a float")
+	}
+}
+
+func bytesOfText(s string) []byte { return strings.Bytes(s, context.allocator) }
+
+func str(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+// differing counts the places where the two have a different byte.
+func differing(a, b []byte) int {
+	n := 0
+	for i := range a {
+		if i < len(b) && a[i] != b[i] {
+			n++
+		}
+	}
+	return n
+}
+
+func TestMutateBytesBy(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	r := rng{state: 13}
+	in := bytesOfText("abcdefghijklmnopqrstuvwxyz0123456789")
+	n := len(in)
+	other := make([][]testing.FuzzValue, 1, context.allocator)
+	other[0] = make([]testing.FuzzValue, 1, context.allocator)
+	other[0][0] = testing.FuzzValue{Kind: testing.FuzzBytes, Bytes: bytesOfText("PIECE-OF-ANOTHER")}
+	for i := 0; i < 300; i++ {
+		// 0: one bit of one byte.
+		got := mutateBytesBy(0, in, 0, &r, nil)
+		if len(got) != n || differing(in, got) != 1 {
+			t.Fatalf("op 0: %q", got)
+		}
+		// 1: one byte, or none that differs when it is set to what it was.
+		if got = mutateBytesBy(1, in, 0, &r, nil); len(got) != n || differing(in, got) > 1 {
+			t.Fatalf("op 1: %q", got)
+		}
+		// 2: a byte that matters.
+		got = mutateBytesBy(2, in, 0, &r, nil)
+		if len(got) != n || differing(in, got) > 1 {
+			t.Fatalf("op 2: %q", got)
+		}
+		for k := range got {
+			if got[k] != in[k] && !hasByte(interestingBytes[:], got[k]) {
+				t.Fatalf("op 2: %q has a byte that does not matter", got)
+			}
+		}
+		// 3: one to four bytes are inserted, and the rest stays in order.
+		if got = mutateBytesBy(3, in, 0, &r, nil); len(got) < n+1 || len(got) > n+4 || !keepsOrder(in, got) {
+			t.Fatalf("op 3: %q", got)
+		}
+		// 4: one to eight bytes go.
+		if got = mutateBytesBy(4, in, 0, &r, nil); len(got) > n-1 || len(got) < n-8 || !keepsOrder(got, in) {
+			t.Fatalf("op 4: %q", got)
+		}
+		// 5: a range is repeated: up to sixteen bytes more.
+		if got = mutateBytesBy(5, in, 0, &r, nil); len(got) < n+1 || len(got) > n+16 || !keepsOrder(in, got) {
+			t.Fatalf("op 5: %q", got)
+		}
+		// 6: two bytes swap: the same bytes.
+		got = mutateBytesBy(6, in, 0, &r, nil)
+		if len(got) != n || differing(in, got) > 2 || !sameBytes(in, got) {
+			t.Fatalf("op 6: %q", got)
+		}
+		// 7: a byte moves by up to four.
+		got = mutateBytesBy(7, in, 0, &r, nil)
+		if len(got) != n || differing(in, got) > 1 {
+			t.Fatalf("op 7: %q", got)
+		}
+		for k := range got {
+			if d := int(got[k]) - int(in[k]); d < -4 || d > 4 {
+				t.Fatalf("op 7: %q moved a byte by %d", got, d)
+			}
+		}
+		// 8: a part of the other input is put in.
+		got = mutateBytesBy(8, in, 0, &r, other)
+		if len(got) < n+1 || len(got) > n+16 || !keepsOrder(in, got) {
+			t.Fatalf("op 8: %q", got)
+		}
+		// 9: the bytes that are there are overwritten by some of the other's.
+		got = mutateBytesBy(9, in, 0, &r, other)
+		if len(got) != n || differing(in, got) > 16 {
+			t.Fatalf("op 9: %q", got)
+		}
+		// 10: it is cut short.
+		if got = mutateBytesBy(10, in, 0, &r, nil); len(got) >= n || str(got) != str(in[:len(got)]) {
+			t.Fatalf("op 10: %q", got)
+		}
+		// 11: one to six printable bytes.
+		got = mutateBytesBy(11, in, 0, &r, nil)
+		if len(got) < n+1 || len(got) > n+6 || !keepsOrder(in, got) {
+			t.Fatalf("op 11: %q", got)
+		}
+		for _, c := range got {
+			if c < ' ' || c > '~' {
+				t.Fatalf("op 11: %q has a byte that is not printable", got)
+			}
+		}
+	}
+	// An empty string: a bit, a byte, a swap, a cut and the others that need bytes change nothing; an insertion works.
+	for _, op := range []int{0, 1, 2, 4, 5, 6, 7, 10} {
+		if got := mutateBytesBy(op, nil, 0, &r, nil); len(got) != 0 {
+			t.Errorf("op %d of nothing: %q", op, got)
+		}
+	}
+	for _, op := range []int{3, 11} {
+		if got := mutateBytesBy(op, nil, 0, &r, nil); len(got) == 0 {
+			t.Errorf("op %d of nothing gave nothing", op)
+		}
+	}
+	// One byte: no swap that changes it, and no overwrite of nothing.
+	one := bytesOfText("x")
+	if got := mutateBytesBy(6, one, 0, &r, nil); str(got) != "x" {
+		t.Errorf("a swap of one byte: %q", got)
+	}
+	if got := mutateBytesBy(9, nil, 0, &r, other); len(got) != 0 {
+		t.Errorf("an overwrite of nothing: %q", got)
+	}
+	// The other input has to have bytes at this place, and the piece has to fit.
+	if got := mutateBytesBy(8, in, 0, &r, nil); str(got) != str(in) {
+		t.Errorf("a piece of an empty pool: %q", got)
+	}
+	if got := mutateBytesBy(8, in, 3, &r, other); str(got) != str(in) {
+		t.Errorf("a piece of a place that the other has not: %q", got)
+	}
+	// What is repeated or inserted stays within the longest string.
+	long := make([]byte, maxBytes, context.allocator)
+	if got := mutateBytesBy(3, long, 0, &r, nil); len(got) != maxBytes {
+		t.Errorf("an insertion in a string of the longest size: %d bytes", len(got))
+	}
+	half := make([]byte, maxBytes/2, context.allocator)
+	if got := mutateBytesBy(5, half, 0, &r, nil); len(got) != maxBytes/2 {
+		t.Errorf("a repetition in a string of half of the longest size: %d bytes", len(got))
+	}
+	almost := make([]byte, maxBytes/2-1, context.allocator)
+	if got := mutateBytesBy(5, almost, 0, &r, nil); len(got) <= maxBytes/2-1 {
+		t.Errorf("a repetition in a string that can grow: %d bytes", len(got))
+	}
+	bigPool := make([][]testing.FuzzValue, 1, context.allocator)
+	bigPool[0] = make([]testing.FuzzValue, 1, context.allocator)
+	bigPool[0][0] = testing.FuzzValue{Kind: testing.FuzzBytes, Bytes: make([]byte, 100, context.allocator)}
+	near := make([]byte, maxBytes-100, context.allocator)
+	if got := mutateBytesBy(8, near, 0, &r, bigPool); len(got) != len(near) {
+		t.Errorf("a piece that would make the string too long: %d bytes", len(got))
+	}
+	// And mutateBytes takes the choice itself: all the changes in 3000 tries.
+	kinds := map[string]bool{}
+	for i := 0; i < 3000; i++ {
+		got := mutateBytes(in, 0, &r, other)
+		switch {
+		case len(got) > n:
+			kinds["longer"] = true
+		case len(got) < n:
+			kinds["shorter"] = true
+		case str(got) != str(in):
+			kinds["changed"] = true
+		}
+	}
+	if len(kinds) != 3 {
+		t.Errorf("the changes of mutateBytes: %v", kinds)
+	}
+}
+
+func hasByte(list []byte, c byte) bool {
+	for _, x := range list {
+		if x == c {
+			return true
+		}
+	}
+	return false
+}
+
+// keepsOrder reports whether the bytes of short are, in order, the ones of long
+// (long has more).
+func keepsOrder(short, long []byte) bool {
+	i := 0
+	for _, c := range long {
+		if i < len(short) && short[i] == c {
+			i++
+		}
+	}
+	return i == len(short)
+}
+
+func sameBytes(a, b []byte) bool {
+	var ca, cb [256]int
+	for _, c := range a {
+		ca[c]++
+	}
+	for _, c := range b {
+		cb[c]++
+	}
+	return ca == cb
+}
+
+func TestPieceOf(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	r := rng{state: 1}
+	in := make([]testing.FuzzValue, 3, context.allocator)
+	in[0] = testing.FuzzValue{Kind: testing.FuzzBytes, Bytes: bytesOfText("bytes")}
+	in[1] = testing.FuzzValue{Kind: testing.FuzzString, Bytes: bytesOfText("text")}
+	in[2] = testing.FuzzValue{Kind: testing.FuzzInt, Int: 4}
+	pool := [][]testing.FuzzValue{in}
+	for _, tt := range []struct {
+		name  string
+		pool  [][]testing.FuzzValue
+		index int
+		want  string
+	}{
+		{"no pool", nil, 0, ""}, {"bytes", pool, 0, "bytes"}, {"a string", pool, 1, "text"}, {"a number", pool, 2, ""}, {"past the end", pool, 3, ""},
+	} {
+		if got := pieceOf(tt.pool, tt.index, &r); str(got) != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestMutateCopies(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	in := make([]testing.FuzzValue, 2, context.allocator)
+	in[0] = testing.FuzzValue{Kind: testing.FuzzBytes, Bytes: bytesOfText("keep me")}
+	in[1] = testing.FuzzValue{Kind: testing.FuzzBytes} // no bytes at all
+	r := rng{state: 21}
+	for i := 0; i < 500; i++ {
+		out := mutate(in, &r, nil)
+		if str(in[0].Bytes) != "keep me" || len(in[1].Bytes) != 0 {
+			t.Fatalf("the input was changed: %q %q", in[0].Bytes, in[1].Bytes)
+		}
+		if len(out) != 2 {
+			t.Fatalf("the input has %d values", len(out))
+		}
+	}
+	// A value of bytes is a copy, so that a change of it is no change of the other.
+	out := mutate(in, &r, nil)
+	if len(out[0].Bytes) > 0 && &out[0].Bytes[0] == &in[0].Bytes[0] {
+		t.Errorf("the bytes of the new input are the bytes of the old")
+	}
+}
+
+func TestFloatBits(t *testing.T) {
+	if got := floatBits(1.5, testing.FuzzFloat32); got != uint64(math.Float32bits(1.5)) {
+		t.Errorf("float32: %x", got)
+	}
+	if got := floatBits(0.1, testing.FuzzFloat32); got != uint64(math.Float32bits(float32(0.1))) {
+		t.Errorf("float32 of a float that does not fit: %x", got)
+	}
+	if got := floatBits(0.1, testing.FuzzFloat64); got != math.Float64bits(0.1) {
+		t.Errorf("float64: %x", got)
+	}
+}
+
+func TestSign(t *testing.T) {
+	for _, tt := range []struct{ n, want int64 }{{-9, -1}, {-1, -1}, {0, 1}, {1, 1}, {7, 1}} {
+		if got := sign(tt.n); got != tt.want {
+			t.Errorf("sign(%d) = %d, want %d", tt.n, got, tt.want)
+		}
+	}
+}
+
+func needsThree(sh *shrinker, cand []testing.FuzzValue) bool { return len(cand[0].Bytes) == 3 }
+
+func needsTwo(sh *shrinker, cand []testing.FuzzValue) bool { return len(cand[0].Bytes) == 2 }
+
+func atLeastFive(sh *shrinker, cand []testing.FuzzValue) bool { return cand[0].Uint >= 5 }
+
+func TestShrinkDetails(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	tmp := scratch()
+	defer tmp.Destroy()
+	context.allocator, context.temp = a, tmp
+	value := func(kind testing.FuzzKind, text string) []testing.FuzzValue {
+		in := make([]testing.FuzzValue, 1, context.allocator)
+		in[0] = testing.FuzzValue{Kind: kind, Bytes: bytesOfText(text)}
+		return in
+	}
+	// The ranges, the long ones first: for four bytes that all can go, two and then the two.
+	var lengths [64]int // the lengths that the check was asked about
+	asked := 0
+	noteLength := func(sh *shrinker, cand []testing.FuzzValue) bool {
+		if asked < len(lengths) {
+			lengths[asked] = len(cand[0].Bytes)
+			asked++
+		}
+		return true
+	}
+	sh := &shrinker{check: noteLength, until: time.Now().Add(minimizeTime)}
+	got, _ := sh.shrink(value(testing.FuzzString, "abcd"))
+	if len(got[0].Bytes) != 0 || asked < 2 || lengths[0] != 2 || lengths[1] != 0 {
+		t.Errorf("four bytes that all can go: %q after %d tries, asked about the lengths %v", got[0].Bytes, asked, lengths[:asked])
+	}
+	// A byte is 0 when the failure does not need it, and not otherwise.
+	sh = &shrinker{check: needsThree, until: time.Now().Add(minimizeTime)}
+	if got, _ = sh.shrink(value(testing.FuzzString, "abc")); str(got[0].Bytes) != "000" {
+		t.Errorf("three bytes that are needed: %q", got[0].Bytes)
+	}
+	// The tries: the passes end when nothing changes (two bytes that stay; the ranges take 2 and
+	// the zeros 2 in the first pass, and the ranges 2 in the second).
+	sh = &shrinker{check: needsTwo, until: time.Now().Add(minimizeTime)}
+	got, _ = sh.shrink(value(testing.FuzzString, "ab"))
+	if str(got[0].Bytes) != "00" || sh.tries != 6 {
+		t.Errorf("two bytes that are needed: %q after %d tries, want 00 after 6", got[0].Bytes, sh.tries)
+	}
+	// A byte that is 0 is not tried again.
+	sh = &shrinker{check: needsThree, until: time.Now().Add(minimizeTime)}
+	got, _ = sh.shrink(value(testing.FuzzString, "000"))
+	if str(got[0].Bytes) != "000" || sh.tries != 4 {
+		t.Errorf("zeros: %q after %d tries", got[0].Bytes, sh.tries)
+	}
+	// A number goes down by one at least, to the one that still fails.
+	sh = &shrinker{check: atLeastFive, until: time.Now().Add(minimizeTime)}
+	in := make([]testing.FuzzValue, 1, context.allocator)
+	in[0] = testing.FuzzValue{Kind: testing.FuzzUint, Uint: 6}
+	if got, _ = sh.shrink(in); got[0].Uint != 5 {
+		t.Errorf("a number that has to stay at 5 or more: %d", got[0].Uint)
+	}
+	// A number that the failure does not need is 0: the first that is tried is kept.
+	in[0].Uint = 100
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(minimizeTime)}
+	if got, _ = sh.shrink(in); got[0].Uint != 0 || sh.tries != 1 {
+		t.Errorf("a number that is not needed: %d after %d tries, want 0 after 1", got[0].Uint, sh.tries)
+	}
+	in[0] = testing.FuzzValue{Kind: testing.FuzzInt, Int: -100}
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(minimizeTime)}
+	if got, _ = sh.shrink(in); got[0].Int != 0 || sh.tries != 1 {
+		t.Errorf("a negative number that is not needed: %d after %d tries", got[0].Int, sh.tries)
+	}
+	// A float: 0 first, and its bits are those of the float.
+	in[0] = testing.FuzzValue{Kind: testing.FuzzFloat64, Float: 3.7, Uint: floatBits(3.7, testing.FuzzFloat64)}
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(minimizeTime)}
+	if got, _ = sh.shrink(in); got[0].Float != 0 || got[0].Uint != 0 || sh.tries != 1 {
+		t.Errorf("a float that is not needed: %v %x after %d tries", got[0].Float, got[0].Uint, sh.tries)
+	}
+	sh = &shrinker{check: realNumber, until: time.Now().Add(minimizeTime)}
+	in[0] = testing.FuzzValue{Kind: testing.FuzzFloat32, Float: 5.5, Uint: floatBits(5.5, testing.FuzzFloat32)}
+	if got, _ = sh.shrink(in); got[0].Float != 5 || got[0].Uint != floatBits(5, testing.FuzzFloat32) {
+		t.Errorf("a float that is made whole: %v %x", got[0].Float, got[0].Uint)
+	}
+	// What shrinkValue says: that it changed something, and that it did not.
+	in[0] = testing.FuzzValue{Kind: testing.FuzzBool, Int: 1}
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(minimizeTime), best: in}
+	if !sh.shrinkValue(0) || sh.best[0].Int != 0 {
+		t.Errorf("a boolean that goes to false")
+	}
+	in[0] = testing.FuzzValue{Kind: testing.FuzzFloat64}
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(minimizeTime), best: in}
+	if sh.shrinkValue(0) {
+		t.Errorf("a float that is 0 is said to change")
+	}
+	in[0] = testing.FuzzValue{Kind: testing.FuzzFloat64, Float: 2.5, Uint: floatBits(2.5, testing.FuzzFloat64)}
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(minimizeTime), best: in}
+	if !sh.shrinkValue(0) {
+		t.Errorf("a float that goes to 0 is said not to change")
+	}
+	in[0] = testing.FuzzValue{Kind: testing.FuzzString, Bytes: bytesOfText("abc")}
+	sh = &shrinker{check: needsThree, until: time.Now().Add(minimizeTime), best: in}
+	if !sh.shrinkValue(0) {
+		t.Errorf("bytes that become zeros are said not to change")
+	}
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(minimizeTime), best: in}
+	in[0].Bytes = bytesOfText("abcdef")
+	if !sh.shrinkValue(0) || len(sh.best[0].Bytes) != 0 {
+		t.Errorf("bytes that go are said not to change")
+	}
+	// The end of the work: the tries, and the time.
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(time.Hour)}
+	if sh.over() {
+		t.Errorf("a work that has all its tries is over")
+	}
+	sh.tries = minimizeTries - 1
+	if sh.over() {
+		t.Errorf("a work that has one try is over")
+	}
+	sh.tries = minimizeTries
+	if !sh.over() || sh.fails(in) || sh.tries != minimizeTries {
+		t.Errorf("a work that has no try left: over %v, tries %d", sh.over(), sh.tries)
+	}
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(time.Hour)}
+	if !sh.fails(in) || sh.tries != 1 {
+		t.Errorf("a try: tries %d", sh.tries)
+	}
+}
+
+func TestParseMore(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	full := [...]string{"-program", "p", "-func", "F", "-fuzztime", "1x"}
+	if c, wrong := parse(full[:], context.allocator); wrong != "" || c.count != 1 || c.name != "F" || c.program != "p" || c.dir != "." {
+		t.Errorf("a call with all that it needs, one input: %+v, %q", c, wrong)
+	}
+	for _, drop := range [...]int{0, 2, 4} { // each of the three flags that are needed
+		var args [4]string
+		k := 0
+		for i := 0; i < 6; i += 2 {
+			if i != drop {
+				args[k], args[k+1] = full[i], full[i+1]
+				k += 2
+			}
+		}
+		if _, wrong := parse(args[:], context.allocator); !strings.HasPrefix(wrong, "usage: fuzz") {
+			t.Errorf("a call without %s: %q", full[drop], wrong)
+		}
+	}
+	for _, span := range [...]string{"0x", "-3x", "x", "abc", "0s", "-1s", "2.5x"} {
+		list := [...]string{"-program", "p", "-func", "F", "-fuzztime", span}
+		if _, wrong := parse(list[:], context.allocator); !strings.Contains(wrong, "-fuzztime takes a time or a number of runs") {
+			t.Errorf("-fuzztime %s: %q", span, wrong)
+		}
+	}
+	list := [...]string{"-program", "p", "-func", "F", "-fuzztime", "3s", "-fuzzseed", "-4"}
+	if _, wrong := parse(list[:], context.allocator); !strings.Contains(wrong, "-fuzzseed takes a number") {
+		t.Errorf("-fuzzseed -4: %q", wrong)
+	}
+	list2 := [...]string{"-program", "p", "-func", "F", "-fuzztime", "3s", "-fuzzseed", "7", "-dir", "d", "-pkg", "x/y"}
+	if c, wrong := parse(list2[:], context.allocator); wrong != "" || c.seed != 7 || c.dir != "d" || c.pkg != "x/y" || c.time != 3*time.Second {
+		t.Errorf("all the flags: %+v, %q", c, wrong)
+	}
+}
+
+// TestProgress: the line of the state is written at the start and at the end, and in between only
+// when three seconds passed since the last.
+func TestProgress(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	now := time.Now()
+	var out strings.Builder
+	defer out.Free()
+	s := &session{stdout: &out, start: now.Add(-10 * time.Second), lastSay: now, execs: 1000, interest: 2}
+	s.progress(5, false)
+	if out.Len() != 0 {
+		t.Errorf("a line before three seconds: %q", out.String())
+	}
+	s.progress(5, true)
+	line := out.String()
+	if !strings.HasPrefix(line, "fuzz: elapsed: 10s, execs: 1000 (9") && !strings.HasPrefix(line, "fuzz: elapsed: 10s, execs: 1000 (10") || !strings.HasSuffix(line, "/sec), new interesting: 2 (total: 5)\n") {
+		t.Errorf("the line: %q", line)
+	}
+	out.Reset()
+	s.progress(5, false) // the last line was just now
+	if out.Len() != 0 {
+		t.Errorf("a line right after one: %q", out.String())
+	}
+	s.lastSay = now.Add(-4 * time.Second)
+	s.progress(5, false)
+	if out.Len() == 0 {
+		t.Errorf("no line after four seconds")
+	}
+	out.Reset()
+	s.progress(5, false)
+	if out.Len() != 0 {
+		t.Errorf("a line right after the one of four seconds: %q", out.String())
+	}
+}
+
+var _ = mem.KB
+
+// TestRandomBytes: half of the bytes of a random string are bytes that matter, and the others are any.
+func TestRandomBytes(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	r := rng{state: 17}
+	got := randomBytes(&r, 6000)
+	if len(got) != 6000 {
+		t.Fatalf("%d bytes", len(got))
+	}
+	matter, other := 0, 0
+	for _, c := range got {
+		if hasByte(interestingBytes[:], c) {
+			matter++
+		} else {
+			other++
+		}
+	}
+	// Half are from the list, and the others are any byte, 24 of 256 of which are in it too.
+	if matter < 3000 || matter > 3600 || other < 2400 {
+		t.Errorf("%d bytes that matter and %d that do not", matter, other)
+	}
+}
+
+// TestMutateTouches: an input of many values has at most four of them changed.
+func TestMutateTouches(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	in := make([]testing.FuzzValue, 12, context.allocator)
+	for i := range in {
+		in[i] = testing.FuzzValue{Kind: testing.FuzzInt64, Int: 1000}
+	}
+	r := rng{state: 23}
+	most := 0
+	for i := 0; i < 3000; i++ {
+		out := mutate(in, &r, nil)
+		n := 0
+		for k := range out {
+			if out[k].Int != in[k].Int {
+				n++
+			}
+		}
+		most = max(most, n)
+	}
+	if most != 4 {
+		t.Errorf("the most values that a change touched: %d, want 4", most)
+	}
+}
+
+func never2(sh *shrinker, cand []testing.FuzzValue) bool { return false }
+
+// TestShrinkStops: a number that cannot be made smaller is tried three times and left.
+func TestShrinkStops(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	tmp := scratch()
+	defer tmp.Destroy()
+	context.allocator, context.temp = a, tmp
+	in := make([]testing.FuzzValue, 1, context.allocator)
+	for _, kind := range [...]testing.FuzzKind{testing.FuzzInt, testing.FuzzUint} {
+		in[0] = testing.FuzzValue{Kind: kind, Int: 5, Uint: 5}
+		sh := &shrinker{check: never2, until: time.Now().Add(minimizeTime)}
+		got, _ := sh.shrink(in)
+		if got[0].Int != 5 || got[0].Uint != 5 || sh.tries != 3 {
+			t.Errorf("%v: %d %d after %d tries, want 5 5 after 3", kind, got[0].Int, got[0].Uint, sh.tries)
+		}
+	}
+}

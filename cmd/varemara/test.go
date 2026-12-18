@@ -84,6 +84,15 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		// No argument is the package of the current directory, as in a build.
 		dir = "."
 	}
+	if pattern := fs.Lookup("fuzz").Value.String(); pattern != "" {
+		// One package: a fuzz function is found in the package of a directory.
+		if strings.HasSuffix(filepath.ToSlash(dir), "...") {
+			return exitError, errors.New(tagBuildUsage, "-fuzz is for one package: name a directory, not dir/...", "command", "test")
+		}
+		opts.Dir = dir
+		fz := fuzzArgs{pattern: pattern, span: fs.Lookup("fuzztime").Value.String(), seed: fs.Lookup("fuzzseed").Value.String()}
+		return testFuzz(opts, fz, programArgs, stdout, stderr)
+	}
 	if root, ok := strings.CutSuffix(filepath.ToSlash(dir), "..."); ok && (root == "" || strings.HasSuffix(root, "/")) {
 		// Benchmarks are measured one package after the other, and what
 		// they print is what the call is for.

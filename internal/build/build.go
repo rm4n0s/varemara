@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/rm4n0s/errors"
 
@@ -69,6 +70,7 @@ type Options struct {
 	Library       bool         // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool         // the program of "varemara test": the package of Dir with its tests (LoadTest)
 	MemSites      bool         // with Test, and -mem-history N above 0: every memory operation of the program carries its source position (SPEC §27.2, lower.Options.Sites)
+	Counters      bool         // the program has the counters of statements (SPEC §22.3, §25.4, lower.Options.CoverFiles): the package under test of a test, otherwise the packages that are not the library's. No flag of the command line sets it but -fuzz of "test"
 	Cache         string       // the directory of the cache (UserCache, LocalCache), or "" to build without one
 	Timings       *Timings     // measures the stages (-timings), or nil
 	Loader        Config       // where the packages come from
@@ -189,6 +191,9 @@ func Build(opts Options) (*Result, error) {
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 		lowerOpts.Sites = opts.MemSites
+	}
+	if opts.Counters {
+		lowerOpts.CoverFiles = coverFiles(pkgs, res.Set, opts.Test)
 	}
 	prog, err := lower.Lower(lowered, res.Set, res.Diags, lowerOpts)
 	if err != nil {
@@ -373,6 +378,26 @@ func fileNames(pkgs []*Package, set *source.Set) map[string]string {
 		}
 	}
 	return names
+}
+
+// coverFiles returns the files whose statements get counters (lower.Options.
+// CoverFiles): in the program of a test the files of the package under test
+// that are no test files, in any other the files of the packages that are not
+// the library's, test files being none of them.
+func coverFiles(pkgs []*Package, set *source.Set, test bool) map[string]bool {
+	files := map[string]bool{}
+	for _, p := range pkgs {
+		if test && !p.Tested || !test && (p.Std || p.Path == lower.RuntimePath) {
+			continue
+		}
+		for _, f := range p.Files {
+			name := set.Position(f.FileStart).File
+			if name != "" && !strings.HasSuffix(name, TestSuffix) && !strings.HasSuffix(name, TestMainFile) {
+				files[name] = true
+			}
+		}
+	}
+	return files
 }
 
 // writeParts writes the files of the program for the C compiler into dir: the

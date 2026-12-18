@@ -1,0 +1,237 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// Making a failing input small (SPEC §25.4, after internal/fuzz/minimize.go of
+// Go): while the function still fails, a value is made shorter (a byte string
+// loses ranges, the large ones first), and then simpler (a byte becomes '0', a
+// number 0 or half). A change stays when the function fails with the new input,
+// in any way: the worker answers that it failed, or it ends. It stops when
+// nothing changes any more, after 5,000 tries, or after twenty seconds.
+
+// The limits of the work: the tests make the time shorter.
+const minimizeTries = 5000
+
+var minimizeTime = 20 * time.Second
+
+// A shrinker holds what the work needs. check says whether the function fails
+// with an input: the worker does (viaWorker), and a test says it with a function
+// of its own.
+type shrinker struct {
+	s     *session
+	check func(sh *shrinker, cand []testing.FuzzValue) bool
+	tries int
+	until time.Time
+	best  []testing.FuzzValue
+	last  answer
+}
+
+// minimize returns the smallest input that it finds that makes the function
+// fail, and the answer for it.
+func (s *session) minimize(in []testing.FuzzValue, a answer) ([]testing.FuzzValue, answer) {
+	sh := &shrinker{s: s, check: viaWorker, until: time.Now().Add(minimizeTime), last: a}
+	return sh.shrink(in)
+}
+
+// shrink makes the input small.
+func (sh *shrinker) shrink(in []testing.FuzzValue) ([]testing.FuzzValue, answer) {
+	sh.best = cloneInput(in, context.allocator)
+	for pass := 0; pass < 4; pass++ {
+		changed := false
+		for i := range sh.best {
+			if sh.shrinkValue(i) {
+				changed = true
+			}
+		}
+		if !changed || sh.over() {
+			break
+		}
+	}
+	return sh.best, sh.last
+}
+
+// over reports whether the work has used up its tries or its time.
+func (sh *shrinker) over() bool {
+	return sh.tries >= minimizeTries || time.Now().After(sh.until)
+}
+
+// fails reports whether the function fails with the input.
+func (sh *shrinker) fails(cand []testing.FuzzValue) bool {
+	if sh.over() {
+		return false
+	}
+	sh.tries++
+	return sh.check(sh, cand)
+}
+
+// viaWorker runs the input with the worker and reports whether the function
+// fails with it. A worker that has ended is started again.
+func viaWorker(sh *shrinker, cand []testing.FuzzValue) bool {
+	s := sh.s
+	if s.w.dead {
+		w, wrong := startWorker(s.c.program, s.c.name, s.c.dir, context.allocator)
+		if w == nil {
+			sh.tries = minimizeTries
+			_ = wrong
+			return false
+		}
+		s.w = w
+	}
+	a := s.w.send(cand)
+	if a.kind == answerFail || a.kind == answerDead {
+		sh.last = answer{kind: a.kind, text: copyText(a.text), how: copyText(a.how)}
+		return true
+	}
+	return false
+}
+
+// copyText returns the text in memory of the allocator, which stays when the
+// scratch memory is given back.
+func copyText(s string) string {
+	if s == "" {
+		return ""
+	}
+	return strings.Clone(s, context.allocator)
+}
+
+// accept makes the candidate the best input, in memory that stays.
+func (sh *shrinker) accept(cand []testing.FuzzValue) {
+	sh.best = cloneInput(cand, context.allocator)
+	freeAll(context.temp)
+}
+
+// with returns a copy of the best input in which the value i is v, in memory of
+// context.temp.
+func (sh *shrinker) with(i int, v testing.FuzzValue) []testing.FuzzValue {
+	cand := make([]testing.FuzzValue, len(sh.best), context.temp)
+	copy(cand, sh.best)
+	cand[i] = v
+	return cand
+}
+
+// shrinkValue makes the value i smaller and simpler, and reports whether it
+// changed.
+func (sh *shrinker) shrinkValue(i int) bool {
+	v := sh.best[i]
+	changed := false
+	switch v.Kind {
+	case testing.FuzzBytes, testing.FuzzString:
+		changed = sh.shrinkBytes(i)
+	case testing.FuzzBool:
+		if v.Int != 0 {
+			cand := v
+			cand.Int = 0
+			if sh.fails(sh.with(i, cand)) {
+				sh.accept(sh.with(i, cand))
+				changed = true
+			}
+		}
+	case testing.FuzzFloat32, testing.FuzzFloat64:
+		for _, f := range [...]float64{0, float64(int64(v.Float))} {
+			if f == v.Float {
+				continue
+			}
+			cand := v
+			cand.Float = f
+			cand.Uint = floatBits(f, v.Kind)
+			if sh.fails(sh.with(i, cand)) {
+				sh.accept(sh.with(i, cand))
+				changed = true
+				break
+			}
+		}
+	case testing.FuzzInt, testing.FuzzInt8, testing.FuzzInt16, testing.FuzzInt32, testing.FuzzInt64:
+		for sh.best[i].Int != 0 && !sh.over() {
+			cur := sh.best[i]
+			moved := false
+			for _, n := range [...]int64{0, cur.Int / 2, cur.Int - sign(cur.Int)} {
+				if n == cur.Int {
+					continue
+				}
+				cand := cur
+				cand.Int = n
+				if sh.fails(sh.with(i, cand)) {
+					sh.accept(sh.with(i, cand))
+					changed, moved = true, true
+					break
+				}
+			}
+			if !moved {
+				break
+			}
+		}
+	default:
+		for sh.best[i].Uint != 0 && !sh.over() {
+			cur := sh.best[i]
+			moved := false
+			for _, n := range [...]uint64{0, cur.Uint / 2, cur.Uint - 1} {
+				if n == cur.Uint {
+					continue
+				}
+				cand := cur
+				cand.Uint = n
+				if sh.fails(sh.with(i, cand)) {
+					sh.accept(sh.with(i, cand))
+					changed, moved = true, true
+					break
+				}
+			}
+			if !moved {
+				break
+			}
+		}
+	}
+	return changed
+}
+
+// sign returns 1 for a positive number and -1 for a negative one.
+func sign(n int64) int64 {
+	if n < 0 {
+		return -1
+	}
+	return 1
+}
+
+// shrinkBytes makes the bytes of the value i shorter, and then simpler.
+func (sh *shrinker) shrinkBytes(i int) bool {
+	changed := false
+	// Ranges, the long ones first.
+	for chunk := (len(sh.best[i].Bytes) + 1) / 2; chunk >= 1 && !sh.over(); chunk /= 2 {
+		pos := 0
+		for pos+chunk <= len(sh.best[i].Bytes) && !sh.over() {
+			cur := sh.best[i]
+			shorter := make([]byte, len(cur.Bytes)-chunk, context.temp)
+			copy(shorter, cur.Bytes[:pos])
+			copy(shorter[pos:], cur.Bytes[pos+chunk:])
+			cand := cur
+			cand.Bytes = shorter
+			if sh.fails(sh.with(i, cand)) {
+				sh.accept(sh.with(i, cand))
+				changed = true
+				continue
+			}
+			pos += chunk
+		}
+	}
+	// Bytes that are '0'.
+	for pos := 0; pos < len(sh.best[i].Bytes) && !sh.over(); pos++ {
+		cur := sh.best[i]
+		if cur.Bytes[pos] == '0' {
+			continue
+		}
+		same := make([]byte, len(cur.Bytes), context.temp)
+		copy(same, cur.Bytes)
+		same[pos] = '0'
+		cand := cur
+		cand.Bytes = same
+		if sh.fails(sh.with(i, cand)) {
+			sh.accept(sh.with(i, cand))
+			changed = true
+		}
+	}
+	return changed
+}
