@@ -3,52 +3,52 @@
     sites_test.vare:57: alloc: 8 bytes, TestTwoOnALine at 55.2-sites/sites_test.vare:99:10
     sites_test.vare:57: alloc: 8 bytes, TestTwoOnALine at 55.2-sites/sites_test.vare:99:23
     sites_test.vare:73: free: by free, allocated at 55.2-sites/sites_test.vare:99:10, freed at 55.2-sites/sites_test.vare:101:2
-    sites_test.vare:73: free: by free, allocated at 55.2-sites/sites_test.vare:99:23, freed at 55.2-sites/sites_test.vare:101:14
+    sites_test.vare:73: free: by free, allocated at 55.2-sites/sites_test.vare:99:23, freed at 55.2-sites/sites_test.vare:102:2
 === RUN   TestNested
 --- PASS: TestNested (0.00s)
-    sites_test.vare:57: outer: 8 bytes, TestNested at 55.2-sites/sites_test.vare:147:7
-    sites_test.vare:57: inner: 8 bytes, counter.Alloc at 55.2-sites/sites_test.vare:115:9
-    sites_test.vare:73: outer: by free, allocated at 55.2-sites/sites_test.vare:147:7, freed at 55.2-sites/sites_test.vare:150:2
-    sites_test.vare:73: inner: by free, allocated at 55.2-sites/sites_test.vare:115:9, freed at 55.2-sites/sites_test.vare:121:2
-    sites_test.vare:153: calls of the counter: 8
+    sites_test.vare:57: outer: 8 bytes, TestNested at 55.2-sites/sites_test.vare:148:7
+    sites_test.vare:57: inner: 8 bytes, counter.Alloc at 55.2-sites/sites_test.vare:116:9
+    sites_test.vare:73: outer: by free, allocated at 55.2-sites/sites_test.vare:148:7, freed at 55.2-sites/sites_test.vare:151:2
+    sites_test.vare:73: inner: by free, allocated at 55.2-sites/sites_test.vare:116:9, freed at 55.2-sites/sites_test.vare:122:2
+    sites_test.vare:154: calls of the counter: 8
 === RUN   TestExplicitFree
 --- PASS: TestExplicitFree (0.00s)
-    sites_test.vare:85: after free: free after release, allocated at 55.2-sites/sites_test.vare:162:7, freed at 55.2-sites/sites_test.vare:163:2, asked at 55.2-sites/sites_test.vare:164:2
-    sites_test.vare:85: after free: resize after release, allocated at 55.2-sites/sites_test.vare:162:7, freed at 55.2-sites/sites_test.vare:163:2, asked at 55.2-sites/sites_test.vare:165:2
-    sites_test.vare:170: bad free at 55.2-sites/sites_test.vare:164:2
-    sites_test.vare:170: bad free at 55.2-sites/sites_test.vare:165:2
+    sites_test.vare:85: after free: free after release, allocated at 55.2-sites/sites_test.vare:163:7, freed at 55.2-sites/sites_test.vare:164:2, asked at 55.2-sites/sites_test.vare:165:2
+    sites_test.vare:85: after free: resize after release, allocated at 55.2-sites/sites_test.vare:163:7, freed at 55.2-sites/sites_test.vare:164:2, asked at 55.2-sites/sites_test.vare:166:2
+    sites_test.vare:171: bad free at 55.2-sites/sites_test.vare:165:2
+    sites_test.vare:171: bad free at 55.2-sites/sites_test.vare:166:2
 === RUN   TestDeferred
 --- PASS: TestDeferred (0.00s)
-    sites_test.vare:73: returns: by free, allocated at 55.2-sites/sites_test.vare:188:7, freed at 55.2-sites/sites_test.vare:189:8
-    sites_test.vare:73: fails: by free, allocated at 55.2-sites/sites_test.vare:178:7, freed at 55.2-sites/sites_test.vare:179:8
-    sites_test.vare:73: method: by free, allocated at 55.2-sites/sites_test.vare:195:7, freed at 55.2-sites/sites_test.vare:196:8
-    sites_test.vare:220: live: 0 0 0
+    sites_test.vare:73: returns: by free, allocated at 55.2-sites/sites_test.vare:189:7, freed at 55.2-sites/sites_test.vare:190:8
+    sites_test.vare:73: fails: by free, allocated at 55.2-sites/sites_test.vare:179:7, freed at 55.2-sites/sites_test.vare:180:8
+    sites_test.vare:73: method: by free, allocated at 55.2-sites/sites_test.vare:196:7, freed at 55.2-sites/sites_test.vare:197:8
+    sites_test.vare:221: live: 0 0 0
 === RUN   TestHelpers
 --- PASS: TestHelpers (0.00s)
-    sites_test.vare:57: helpers: 80 bytes, TestHelpers at 55.2-sites/sites_test.vare:232:7
+    sites_test.vare:57: helpers: 80 bytes, TestHelpers at 55.2-sites/sites_test.vare:233:7
     sites_test.vare:57: helpers: 208 bytes, TestHelpers at unavailable
     sites_test.vare:57: helpers: 256 bytes, TestHelpers at unavailable
-    sites_test.vare:73: helpers: by free, allocated at unavailable, freed at 55.2-sites/sites_test.vare:239:2
-    sites_test.vare:73: helpers: by free, allocated at 55.2-sites/sites_test.vare:232:7, freed at 55.2-sites/sites_test.vare:239:2
     sites_test.vare:73: helpers: by free, allocated at unavailable, freed at 55.2-sites/sites_test.vare:240:2
+    sites_test.vare:73: helpers: by free, allocated at 55.2-sites/sites_test.vare:233:7, freed at 55.2-sites/sites_test.vare:240:2
+    sites_test.vare:73: helpers: by free, allocated at unavailable, freed at 55.2-sites/sites_test.vare:241:2
 === RUN   TestResize
 --- PASS: TestResize (0.00s)
-    sites_test.vare:57: moved: 96 bytes, TestResize at 55.2-sites/sites_test.vare:283:7
-    sites_test.vare:291: freeAll: by resize, allocated at 55.2-sites/sites_test.vare:283:7, freed at 55.2-sites/sites_test.vare:284:7
-    sites_test.vare:291: freeAll: by freeAll, allocated at 55.2-sites/sites_test.vare:283:7, freed at 55.2-sites/sites_test.vare:287:2
+    sites_test.vare:57: moved: 96 bytes, TestResize at 55.2-sites/sites_test.vare:284:7
+    sites_test.vare:292: freeAll: by resize, allocated at 55.2-sites/sites_test.vare:284:7, freed at 55.2-sites/sites_test.vare:285:7
+    sites_test.vare:292: freeAll: by freeAll, allocated at 55.2-sites/sites_test.vare:284:7, freed at 55.2-sites/sites_test.vare:288:2
 === RUN   TestBranch
 --- PASS: TestBranch (0.00s)
-    sites_test.vare:57: branch: 8 bytes, late at 55.2-sites/sites_test.vare:305:9
+    sites_test.vare:57: branch: 8 bytes, late at 55.2-sites/sites_test.vare:306:9
 === RUN   TestSweep
 --- PASS: TestSweep (0.00s)
 === RUN   TestUnavailable
 --- PASS: TestUnavailable (0.00s)
 === RUN   TestThreads
 --- PASS: TestThreads (0.00s)
-    sites_test.vare:520: workerA: 2 blocks: 55.2-sites/sites_test.vare:468:11 55.2-sites/sites_test.vare:469:11
-    sites_test.vare:521: workerB: 1 blocks: 55.2-sites/sites_test.vare:473:11
+    sites_test.vare:521: workerA: 2 blocks: 55.2-sites/sites_test.vare:469:11 55.2-sites/sites_test.vare:470:11
+    sites_test.vare:522: workerB: 1 blocks: 55.2-sites/sites_test.vare:474:11
 === RUN   TestFailInOperand
 --- PASS: TestFailInOperand (0.00s)
-    sites_test.vare:567: error: allocated at unavailable, freed at 55.2-sites/sites_test.vare:539:2
+    sites_test.vare:568: error: allocated at unavailable, freed at 55.2-sites/sites_test.vare:540:2
 PASS
 ok  	55.2-sites
