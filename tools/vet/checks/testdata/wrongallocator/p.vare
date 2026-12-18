@@ -1,0 +1,122 @@
+package main
+
+import "mem"
+
+type T struct{ n int }
+
+func main() {}
+
+func pick() mem.Allocator { return nil }
+
+// These free a block through an allocator that is not the one that gave it out.
+func wrong(a mem.Allocator, n int) {
+	var t1, t2 mem.Tracking
+	p := new(T, t1.Allocator())
+	free(p, t2.Allocator()) // VET "free of p: p was allocated at testdata/wrongallocator/p.vare:14:7 with t1.Allocator() and is freed with t2.Allocator()"
+	q := new(T, t1.Allocator())
+	free(q) // VET "q was allocated at testdata/wrongallocator/p.vare:16:7 with t1.Allocator() and is freed with context.allocator"
+	r := new(T, a)
+	free(r, t1.Allocator()) // VET "r was allocated at testdata/wrongallocator/p.vare:18:7 with a and is freed with t1.Allocator()"
+	s := make([]int, n, t1.Allocator())
+	defer free(s, t2.Allocator()) // VET "free of s"
+	tr := mem.NewTracking(a)
+	x := new(T, tr.Allocator())
+	free(x, a) // VET "free of x"
+	y := new(T)
+	free(y, tr.Allocator()) // VET "y was allocated at testdata/wrongallocator/p.vare:25:7 with context.allocator and is freed with tr.Allocator()"
+	ar := mem.NewArena(1024)
+	z := new(T, ar.Allocator())
+	free(z, context.temp) // VET "z was allocated at testdata/wrongallocator/p.vare:28:7 with ar.Allocator() and is freed with context.temp"
+}
+
+func contexts(a mem.Allocator) {
+	var t1, t2 mem.Tracking
+	context.allocator = t1.Allocator()
+	p := new(T)
+	context.allocator = t2.Allocator()
+	free(p) // VET "p was allocated at testdata/wrongallocator/p.vare:35:7 with context.allocator (t1.Allocator()) and is freed with context.allocator (t2.Allocator())"
+	q := new(T, a)
+	context.allocator = a
+	free(q)
+}
+
+// These free through the same allocator, or through one that may be the same.
+func fine(a, b mem.Allocator, n int) {
+	var t1, t2 mem.Tracking
+	p := new(T, a)
+	free(p, a)
+	q := new(T, a)
+	free(q, b)
+	r := new(T)
+	free(r)
+	s := new(T)
+	free(s, context.allocator)
+	t := new(T, context.allocator)
+	free(t)
+	a1 := t1.Allocator()
+	a2 := t1.Allocator()
+	u := new(T, a1)
+	free(u, a2)
+	b1 := a1
+	v := new(T, b1)
+	free(v, a1)
+	w := new(T, t1.Allocator())
+	free(w, t1.Allocator())
+	x := new(T, pick())
+	free(x, t2.Allocator())
+	y := new(T, t2.Allocator())
+	free(y, pick())
+	c1 := t1.Allocator()
+	c1 = pick()
+	z := new(T, t1.Allocator())
+	free(z, c1)
+	e := new(T, a)
+	free(e, context.allocator)
+	f := new(T)
+	free(f, a)
+}
+
+// The context of a defer statement is the context of the free, whatever the function assigns
+// to context.allocator afterwards, and a branch that assigns it makes it unknown.
+func captured(a mem.Allocator, n int) {
+	var t1, t2 mem.Tracking
+	context.allocator = t1.Allocator()
+	p := new(T)
+	defer free(p)
+	context.allocator = t2.Allocator()
+	q := new(T)
+	defer free(q)
+	r := new(T, t1.Allocator())
+	defer free(r) // VET "r was allocated at testdata/wrongallocator/p.vare:89:7 with t1.Allocator() and is freed with context.allocator (t2.Allocator())"
+}
+
+func branched(a mem.Allocator, n int) {
+	var t1, t2 mem.Tracking
+	context.allocator = t1.Allocator()
+	p := new(T)
+	if n > 0 {
+		context.allocator = t2.Allocator()
+	}
+	free(p)
+}
+
+// A map, a dynamic array and a cloned function are freed through the allocator that they hold.
+func holders(a mem.Allocator, n int) {
+	var t1 mem.Tracking
+	m := make(map[string]int, t1.Allocator())
+	free(m)
+	d := make([dynamic]int, t1.Allocator())
+	free(d)
+	f := func() {}
+	g := clone(f, t1.Allocator())
+	free(g)
+}
+
+func arenas(n int) {
+	ar := mem.NewArena(1024)
+	p := new(T, ar.Allocator())
+	free(p, ar.Allocator())
+	q := new(T, context.temp)
+	free(q, context.temp)
+	defer ar.Destroy()
+}

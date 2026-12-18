@@ -1,0 +1,57 @@
+## The compiler of d45e45e2 (step 56.1) knows no such checks
+-checks doublefree: exit 2 vet: no check is called doublefree
+-checks useafterfree: exit 2 vet: no check is called useafterfree
+-checks wrongallocator: exit 2 vet: no check is called wrongallocator
+
+## a branch keeps the frees that it made (memory.vare)
+exit 1
+--- FAIL: TestDoublefree (0.00s)
+--- FAIL: TestReleases (0.00s)
+--- FAIL: TestUseafterfree (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## a free through an arena counts (memory.vare)
+exit 1
+--- FAIL: TestDoublefree (0.00s)
+--- FAIL: TestReleases (0.00s)
+--- FAIL: TestUseafterfree (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## a slice that may be empty counts (memory.vare)
+exit 1
+--- FAIL: TestDoublefree (0.00s)
+--- FAIL: TestReleases (0.00s)
+--- FAIL: TestUseafterfree (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## two names for one object are two (memory.vare)
+exit 1
+--- FAIL: TestWrongallocator (0.00s)
+--- FAIL: TestWrongallocatorMessages (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## a deferred free is not reported at its block end (doublefree.vare)
+exit 1
+--- FAIL: TestDoublefree (0.00s)
+--- FAIL: TestDoublefreeMessages (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## a write is read (memory.vare)
+exit 1
+--- FAIL: TestUseafterfree (0.00s)
+--- FAIL: TestUseafterfreeMessages (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## the context of a deferred free is the one at its end (wrongallocator.vare)
+exit 1
+--- FAIL: TestWrongallocator (0.00s)
+--- FAIL: TestWrongallocatorMessages (0.00s)
+FAIL
+FAIL	tools/vet/checks
+

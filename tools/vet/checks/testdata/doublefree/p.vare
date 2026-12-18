@@ -1,0 +1,183 @@
+package main
+
+import "mem"
+
+type T struct{ n int }
+
+func main() {}
+
+func mayFail() error { return nil }
+
+// These release a block that is already gone.
+func twice(a mem.Allocator, n int) {
+	p := new(T)
+	free(p)
+	free(p) // VET "free of p: p was allocated at testdata/doublefree/p.vare:13:7 and freed at testdata/doublefree/p.vare:14:2"
+	q := new(T, a)
+	free(q, a)
+	free(q, a) // VET "q was allocated at testdata/doublefree/p.vare:16:7"
+	s := make([]int, 4, a)
+	free(s, a)
+	free(s, a) // VET "free of s"
+	t := make([]int, n, 8, a)
+	free(t, a)
+	free(t, a) // VET "free of t"
+}
+
+func alias(a mem.Allocator) {
+	p := new(T, a)
+	q := p
+	free(p, a)
+	free(q, a) // VET "q aliases p allocated at testdata/doublefree/p.vare:28:7 and freed at testdata/doublefree/p.vare:30:2"
+	r := new(T, a)
+	s := r
+	t := s
+	free(t, a)
+	free(r, a) // VET "r aliases t"
+}
+
+func deferred(a mem.Allocator, n int) {
+	p := new(T, a)
+	defer free(p, a) // VET "deferred free of p runs at the end of its block: p was allocated at testdata/doublefree/p.vare:40:7 and freed at testdata/doublefree/p.vare:42:2"
+	free(p, a)
+	q := new(T, a)
+	free(q, a)
+	defer free(q, a) // VET "deferred free of q: q was allocated at"
+	r := new(T, a)
+	defer free(r, a) // VET "deferred free of r runs at the end of its block"
+	defer free(r, a)
+	if n > 0 {
+		x := new(T, a)
+		defer free(x, a) // VET "deferred free of x runs at the end of its block"
+		free(x, a)
+	}
+	y := new(T, a)
+	defer free(y, a) // VET "deferred free of y runs at the end of its block: y was allocated at"
+	if n > 1 {
+		free(y, a)
+		return
+	}
+	{
+		z := new(T, a)
+		defer free(z, a) // VET "deferred free of z runs"
+		free(z, a)
+	}
+}
+
+func inBranch(a mem.Allocator, n int) {
+	if n > 0 {
+		p := new(T, a)
+		free(p, a)
+		free(p, a) // VET "free of p"
+	}
+	for i := 0; i < n; i++ {
+		q := new(T, a)
+		free(q, a)
+		free(q, a) // VET "free of q"
+	}
+}
+
+// These release a block once, or are not known to release one twice.
+func fine(a mem.Allocator, n int, tr *mem.Tracking, ar *mem.Arena) {
+	p := new(T, a)
+	free(p, a)
+	p = new(T, a)
+	free(p, a)
+	q := new(T, a)
+	if n > 0 {
+		free(q, a)
+	}
+	free(q, a)
+	r := new(T, a)
+	if n > 0 {
+		free(r, a)
+		return
+	}
+	free(r, a)
+	s := make([]int, n, a)
+	free(s, a)
+	free(s, a)
+	z := make([]int, 0, a)
+	free(z, a)
+	free(z, a)
+	var np *T
+	free(np)
+	free(np)
+	free(nil)
+	e := new(struct{}, a)
+	free(e, a)
+	free(e, a)
+	w, ok := new(T, a)
+	_ = ok
+	free(w, a)
+	free(w, a)
+	m := make(map[string]int, a)
+	free(m)
+	free(m)
+	d := make([dynamic]int, a)
+	free(d)
+	free(d)
+	err := mayFail()
+	free(err)
+	free(err)
+	moved := mayFail()
+	other := moved
+	free(other)
+	free(moved)
+}
+
+func arenas(n int) {
+	ar := mem.NewArena(1024)
+	p := new(T, ar.Allocator())
+	free(p, ar.Allocator())
+	free(p, ar.Allocator())
+	q := new(T, context.temp)
+	free(q, context.temp)
+	free(q, context.temp)
+	r := new(T, ar.Allocator())
+	free(r)
+	free(r)
+	defer ar.Destroy()
+}
+
+func once(a mem.Allocator, n int) {
+	p := new(T, a)
+	defer free(p, a)
+	p.n = 1
+	{
+		q := new(T, a)
+		defer free(q, a)
+	}
+	x := new(T, a)
+	free(x, a)
+	for i := 0; i < n; i++ {
+		x = new(T, a)
+		free(x, a)
+	}
+	y := new(T, a)
+	f := func() { free(y, a) }
+	free(y, a)
+	f()
+	z := new(T, a)
+	free(z, a)
+	z = nil
+	free(z, a)
+}
+
+// What follows a return, a break or a panic is not reached.
+func afterEnd(a mem.Allocator, n int) {
+	p := new(T, a)
+	free(p, a)
+	if n > 0 {
+		return
+		free(p, a)
+	}
+	for {
+		q := new(T, a)
+		free(q, a)
+		break
+		free(q, a)
+	}
+	panic("end")
+	free(p, a)
+}

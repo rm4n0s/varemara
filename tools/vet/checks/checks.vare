@@ -53,6 +53,10 @@ const (
 	ByMessage   = "bymessage"
 	ViewFree    = "viewfree"
 	StdMethods  = "stdmethods"
+
+	DoubleFree     = "doublefree"
+	UseAfterFree   = "useafterfree"
+	WrongAllocator = "wrongallocator"
 )
 
 // The name that the findings of a comment //vare:vet-ignore with a mistake have. It is not a
@@ -63,7 +67,8 @@ const ignoreName = "ignore"
 //
 // Allocates: the list is a block of a.
 func Names(a mem.Allocator = context.allocator) []string {
-	return joined(a, []string{Printf, LostMemory, DeferBlock, CopyLock, Unreachable, SelfAssign}, []string{StructTag, Shadow, ByMessage, ViewFree, StdMethods})
+	first := joined(context.temp, []string{Printf, LostMemory, DeferBlock, CopyLock, Unreachable, SelfAssign}, []string{StructTag, Shadow, ByMessage, ViewFree, StdMethods})
+	return joined(a, first, []string{DoubleFree, UseAfterFree, WrongAllocator})
 }
 
 // Known reports whether name is the name of a check.
@@ -74,6 +79,32 @@ func Known(name string) bool {
 		}
 	}
 	return false
+}
+
+// Scratch is where the scratch arenas of the checks take their chunks from; nil means the heap.
+// A caller has no reason to set it: the tests of the failing allocator do, so that the request
+// of an arena is refused as any other is.
+var Scratch mem.Allocator
+
+// ScratchChunk, when it is more than 0, is the size of the chunks of the scratch arenas, in
+// place of 1 MB for a check and 64 KB for a function: a test makes it small, so that the
+// blocks of a walk are requests of their own.
+var ScratchChunk uintptr
+
+// scratchChunk returns the chunk of a scratch arena: ScratchChunk, or size.
+func scratchChunk(size uintptr) uintptr {
+	if ScratchChunk > 0 {
+		return ScratchChunk
+	}
+	return size
+}
+
+// scratchBacking returns the allocator that the chunks of a scratch arena come from.
+func scratchBacking() mem.Allocator {
+	if Scratch != nil {
+		return Scratch
+	}
+	return mem.Heap()
 }
 
 // A pass is a check running over one package.
@@ -87,20 +118,45 @@ type pass struct {
 	// generic type, and the checks read it in place of the files of the package; nil for the
 	// package itself.
 	only *ast.File
+	out   mem.Allocator // the allocator of the findings: Run's own, while a check runs in a scratch one
 }
 
 // report adds a finding of the check that runs, at pos. The text is one block of the
 // allocator of the context.
 func (p *pass) report(pos scanner.Pos, parts ...string) {
 	at := p.prog.Set.Position(pos)
-	p.found = appendTo(p.found, context.allocator, Finding{
+	message := strings.Concat(context.temp, parts...)
+	for _, f := range p.found {
+		if f.Pos == pos && f.Check == p.check && f.Message == message {
+			return // the same thing on another path of the function
+		}
+	}
+	p.found = appendTo(p.found, p.out, Finding{
 		Check:   p.check,
 		Pos:     pos,
-		File:    strings.Clone(at.File, context.allocator),
+		File:    strings.Clone(at.File, p.out),
 		Line:    at.Line,
 		Col:     at.Col,
-		Message: strings.Concat(context.allocator, parts...),
+		Message: strings.Clone(message, p.out),
 	})
+}
+
+// runScratch runs the check with a scratch arena of its own, in context.temp and in
+// context.allocator, which goes when the check has run: what a check needs while it runs is
+// not held until the end of the program, as the sum of every check over every package. The
+// findings are blocks of p.out, the allocator that Run was given. The arena takes its chunks
+// from the heap, because the allocator of a run is an arena whose free gives nothing back.
+func (p *pass) runScratch(name string) {
+	scratch := mem.NewArena(scratchChunk(1*mem.MB), scratchBacking())
+	if scratch == nil {
+		panic("out of memory")
+	}
+	defer scratch.Destroy()
+	context.temp = scratch.Allocator()
+	// ast.Inspect asks context.allocator for the list of the children of each node, and gives
+	// it back; in the arena of a run that gives nothing back, so a walk of a tree would stay.
+	context.allocator = scratch.Allocator()
+	p.run(name)
 }
 
 // run runs the check name over the package of p.
@@ -129,6 +185,12 @@ func (p *pass) run(name string) {
 		viewFree(p)
 	case StdMethods:
 		stdMethods(p)
+	case DoubleFree:
+		doubleFree(p)
+	case UseAfterFree:
+		useAfterFree(p)
+	case WrongAllocator:
+		wrongAllocator(p)
 	}
 }
 
@@ -150,10 +212,10 @@ func Run(prog *Program, names []string, a mem.Allocator = context.allocator) []F
 		if pkg.Result == nil || pkg.Result.Info == nil {
 			continue
 		}
-		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info})
+		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info, out: a})
 		for _, name := range Names(context.temp) {
 			if has(names, name) {
-				p.run(name)
+				p.runScratch(name)
 			}
 		}
 		p.runInstances(names)

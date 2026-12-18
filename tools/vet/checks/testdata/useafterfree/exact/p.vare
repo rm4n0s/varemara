@@ -1,0 +1,22 @@
+package main
+
+import "mem"
+
+type T struct{ n int }
+
+func main() {}
+
+func f(a mem.Allocator) {
+	p := new(T, a)
+	q := p
+	free(p, a)
+	println(p.n)
+	p.n = 1
+	println(q.n)
+	s := make([]int, 4, a)
+	free(s, a)
+	for range s {
+		println()
+	}
+	_ = *p
+}

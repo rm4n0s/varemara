@@ -1,0 +1,16 @@
+package checks
+
+import "testing"
+
+func TestUseafterfree(t *testing.T) { checkDir(t, "useafterfree") }
+
+// TestUseafterfreeMessages: the whole text of each finding.
+func TestUseafterfreeMessages(t *testing.T) {
+	checkMessages(t, "testdata/useafterfree/exact", "useafterfree", []string{
+		"13:10: read of p.n: p was allocated at testdata/useafterfree/exact/p.vare:10:7 and freed at testdata/useafterfree/exact/p.vare:12:2",
+		"14:2: write to p.n: p was allocated at testdata/useafterfree/exact/p.vare:10:7 and freed at testdata/useafterfree/exact/p.vare:12:2",
+		"15:10: read of q.n: q aliases p allocated at testdata/useafterfree/exact/p.vare:10:7 and freed at testdata/useafterfree/exact/p.vare:12:2",
+		"18:12: range over s: s was allocated at testdata/useafterfree/exact/p.vare:16:7 and freed at testdata/useafterfree/exact/p.vare:17:2",
+		"21:6: read of *p: p was allocated at testdata/useafterfree/exact/p.vare:10:7 and freed at testdata/useafterfree/exact/p.vare:12:2",
+	})
+}

@@ -12,6 +12,8 @@ func main() {}
 func newBox(n int, a mem.Allocator = context.allocator) *Box {
 	b := new(Box, a)
 	b.n = n
+	_, okb := new(Box)
+	_ = okb
 	_ = new(struct{})
 	_ = make([]int, 0)
 	_ = make([]struct{}, 4)

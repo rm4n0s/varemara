@@ -1,0 +1,26 @@
+package main
+
+import "mem"
+
+type T struct{ n int }
+
+func main() {}
+
+func f(a mem.Allocator) {
+	p := new(T, a)
+	free(p, a)
+	free(p, a)
+	q := new(T, a)
+	r := q
+	free(q, a)
+	free(r, a)
+	s := new(T, a)
+	defer free(s, a)
+	free(s, a)
+	t := new(T, a)
+	free(t, a)
+	defer free(t, a)
+	u := new(T, a)
+	defer free(u, a)
+	defer free(u, a)
+}
