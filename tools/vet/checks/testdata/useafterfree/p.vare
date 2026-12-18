@@ -268,3 +268,22 @@ func deferPanic() {
 	free(p)
 	p.n = 1 // VET "write to p.n"
 }
+
+// A grow statement evaluates its arguments where it stands (SPEC §10.1).
+func growRead(a mem.Allocator) grows Hit {
+	p := new(T, a)
+	grow Hit(n: p.n)
+	free(p, a)
+	q := new(T, a)
+	free(q, a)
+	grow Hit(n: q.n) // VET "read of q.n"
+}
+
+// A switch runs its init statement first, and its cases are branches.
+func switchInit(a mem.Allocator, n int) {
+	p := new(T, a)
+	switch free(p, a); n {
+	case 0:
+		p.n = 1 // VET "write to p.n"
+	}
+}
