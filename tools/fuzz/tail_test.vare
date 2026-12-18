@@ -1,0 +1,53 @@
+package main
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+// TestTail: a tail holds the last bytes that were written to it, in their order, and says how
+// many came before them; one write may be longer than the whole ring.
+func TestTail(t *testing.T) {
+	tests := []struct {
+		name   string
+		size   int
+		writes []string
+		want   string
+	}{
+		{"nothing", 4, nil, ""},
+		{"fits", 8, []string{"abc", "de"}, "abcde"},
+		{"fills", 5, []string{"abc", "de"}, "abcde"},
+		{"wraps", 5, []string{"abc", "def"}, "(the first 1 bytes of the standard error output are left out)\nbcdef"},
+		{"many", 4, []string{"a", "b", "c", "d", "e", "f", "g"}, "(the first 3 bytes of the standard error output are left out)\ndefg"},
+		{"longer than the ring", 4, []string{"xy", "abcdefghij"}, "(the first 8 bytes of the standard error output are left out)\nghij"},
+		{"longer than the ring, once", 3, []string{"abcdef"}, "(the first 3 bytes of the standard error output are left out)\ndef"},
+		{"wrapped, then longer", 4, []string{"abc", "de", "0123456"}, "(the first 8 bytes of the standard error output are left out)\n3456"},
+		{"empty write", 4, []string{"ab", "", "c"}, "abc"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			arena := mem.NewArena(4 * mem.KB)
+			defer arena.Destroy()
+			tl := newTail(arena, tt.size)
+			for _, w := range tt.writes {
+				n, err := tailWrite(tl, w, arena)
+				if err != "" || n != len(w) {
+					t.Fatalf("Write(%q) = %d, %q", w, n, err)
+				}
+			}
+			if got := tl.String(arena); got != tt.want {
+				t.Errorf("after %q: %q, want %q", tt.writes, got, tt.want)
+			}
+		})
+	}
+}
+
+// tailWrite calls Write of the tail with a text, and returns what it gave and the failure's words.
+func tailWrite(tl *tail, s string, a mem.Allocator) (int, string) {
+	n, err := tl.Write(strings.Bytes(s, a))
+	if err != nil {
+		return n, err.Message
+	}
+	return n, ""
+}

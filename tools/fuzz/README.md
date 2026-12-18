@@ -12,6 +12,7 @@ fuzz -program <path> -func <Name> -dir <directory of the package> -fuzztime <tim
 |---|---|
 | `main.vare` | the command line, the session (the seeds, the loop of inputs, the line `fuzz: elapsed: ...` every three seconds), and the report of a failure |
 | `worker.vare` | the program of the tests as a worker: the start (`VAREMARA_FUZZ_WORKER`), the lines `types`, `seed` and `ready`, the input as four bytes of length and a file in Go's format, the answer `ok <n>` or `fail <message>`, the timer of an input (10 seconds), and what a dead worker says (its standard error output, the exit status) |
+| `tail.vare` | where the standard error output of a worker goes while it runs: the last 64 KB of it, read on the thread that os/exec copies on, so a worker that prints a lot is never stopped by a full pipe (M42 review, finding 1) |
 | `mutate.vare` | the random numbers (SplitMix64 with `-fuzzseed`) and the changes of an input: the bytes of a string, the numbers, the floats, the booleans |
 | `minimize.vare` | the making of a failing input small: ranges of a byte string, then simpler bytes and numbers, within 5,000 tries or 20 seconds |
 | `corpus.vare` | the files of `testdata/fuzz/<Name>`: reading them (a file that is not Go's, or has other types, is named and left out), the name of a new one (the first eight hexadecimal digits of the SHA-256 of its contents), writing it |

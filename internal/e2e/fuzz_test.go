@@ -237,3 +237,30 @@ func TestFuzzThreads(t *testing.T) {
 		})
 	}
 }
+
+// TestFuzzNoisy: a fuzz function that writes more than 64 KB to its standard error output (a
+// pipe holds that much) passes after -fuzztime 2s, like one that is silent: the tool reads what
+// the worker writes while it runs, so the worker is never stopped by a full pipe and taken for a
+// crash, and no failing input is written.
+func TestFuzzNoisy(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	fixture := filepath.Join(fuzzDir, "42.11-noisy")
+	for _, v := range fuzzVariants(t, fixture) {
+		t.Run(v.Name, func(t *testing.T) {
+			t.Parallel()
+			dir := copyPackage(t, "42.11-noisy")
+			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzNoisy", "-fuzztime", "2s", "-fuzzseed", "1")
+			out := fuzzRun(t, compiler, dir, "120", flags...)
+			if out.exit != 0 || !strings.HasSuffix(out.stdout, "PASS\nok  \texample.org/noisy\n") || strings.Contains(out.stdout, "did not end in") {
+				t.Errorf("exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
+			}
+			if files, _ := filepath.Glob(filepath.Join(dir, "testdata", "fuzz", "*", "*")); len(files) != 0 {
+				t.Errorf("files were written: %v", files)
+			}
+			if out.took > 30*time.Second {
+				t.Errorf("the run took %v, a stopped worker waits for the timer of an input", out.took)
+			}
+			noneLeft(t, dir)
+		})
+	}
+}

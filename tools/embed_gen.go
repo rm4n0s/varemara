@@ -12,7 +12,7 @@ import "embed"
 //go:embed vare.mod
 //go:embed doc/html.vare doc/main.vare doc/text.vare
 //go:embed fmt/diff.vare fmt/main.vare
-//go:embed fuzz/corpus.vare fuzz/main.vare fuzz/memory.vare fuzz/minimize.vare fuzz/mutate.vare fuzz/worker.vare
+//go:embed fuzz/corpus.vare fuzz/main.vare fuzz/memory.vare fuzz/minimize.vare fuzz/mutate.vare fuzz/tail.vare fuzz/worker.vare
 //go:embed internal/dump/cant.vare internal/dump/load.vare internal/dump/main.vare
 //go:embed internal/record/record.vare
 //go:embed vet/main.vare

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io"
 	"mem"
 	"os"
 	"os/exec"
@@ -41,7 +40,7 @@ type worker struct {
 	cmd     exec.Cmd
 	in      *os.File // the standard input of the process, which the tool writes
 	out     *os.File // its standard output, which the tool reads
-	errs    *os.File // its standard error output
+	errs    *tail    // its standard error output: the last of it
 	pending [dynamic]byte
 	kinds   []testing.FuzzKind
 	seeds   [][]testing.FuzzValue
@@ -83,9 +82,10 @@ func startWorker(program, name, dir string, a mem.Allocator) (*worker, string) {
 	if w.out, err = w.cmd.StdoutPipe(); err != nil {
 		return nil, err.Message
 	}
-	if w.errs, err = w.cmd.StderrPipe(); err != nil {
-		return nil, err.Message
-	}
+	// A pipe that nobody reads while the worker runs would stop a worker that
+	// prints more than it holds, and the timer would take that for a crash.
+	w.errs = newTail(a, tailSize)
+	w.cmd.Stderr = w.errs
 	w.pending = make([dynamic]byte, 0, 256, a)
 	if err = w.cmd.Start(); err != nil {
 		return nil, err.Message
@@ -252,14 +252,11 @@ func (w *worker) finish() (string, string) {
 	w.dead = true
 	w.timeout = atomic.LoadInt32(&watchFired) != 0
 	w.timer.Stop()
+	_ = w.cmd.Wait() // which waits for the thread that copies the standard error output
 	text := ""
 	if w.errs != nil {
-		data, err := io.ReadAll(w.errs, context.temp)
-		if err == nil || len(data) > 0 {
-			text = strings.FromBytes(data, context.temp)
-		}
+		text = w.errs.String(context.temp)
 	}
-	_ = w.cmd.Wait()
 	how := "the program of the tests ended"
 	if w.timeout {
 		how = strings.Concat(context.temp, "the fuzz function did not end in ", inputTime.String())
