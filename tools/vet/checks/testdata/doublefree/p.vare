@@ -982,3 +982,27 @@ func secondTurnClean(a mem.Allocator, n int, xs []int) {
 		free(v, a)
 	}
 }
+
+// A case that falls through goes on in the next one with what it has done.
+func fallsThrough(a mem.Allocator, k int) {
+	p := new(T, a)
+	switch k {
+	case 1:
+		free(p, a)
+		fallthrough
+	case 2:
+		free(p, a) // VET "free of p"
+	default:
+		println()
+	}
+	q := new(T, a)
+	switch k {
+	case 1:
+		println()
+		fallthrough
+	case 2:
+		free(q, a)
+	}
+	free(q, a)
+}
+

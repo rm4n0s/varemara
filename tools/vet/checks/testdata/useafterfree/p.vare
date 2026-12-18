@@ -750,3 +750,17 @@ func nextTurnClean(a mem.Allocator, n int) {
 		ar.Reset()
 	}
 }
+
+func fallsThroughUse(a mem.Allocator, k int) {
+	p := new(Holder, a)
+	switch k {
+	case 1:
+		free(p, a)
+		fallthrough
+	case 2:
+		p.n = 1 // VET "write to p.n"
+	case 3:
+		p.n = 2
+	}
+}
+

@@ -217,7 +217,7 @@ func facts(a mem.Allocator, n int, param []int, ps []*T, pm map[*T]int) {
 		sw = new(T, a)
 		fallthrough
 	case 2:
-		probe(sw) // ORIGIN "unknown"
+		probe(sw) // ORIGIN "alloc 3 at 217:8 by a (named) from 0 | unknown"
 	}
 	probe(sw) // ORIGIN "unknown"
 	sv := &local
