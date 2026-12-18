@@ -2909,7 +2909,7 @@ cmd/brake/log.vare:14:2: vet(printf): Sprintf has 2 values for 3 verbs
 cmd/brake/main.vare:31:3: vet(lostmemory): the result of strings.Concat is new memory and is dropped
 cmd/brake/poll.vare:9:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function
 ```
-The first checks: `printf`, `lostmemory`, `deferblock`, `copylock` (a mutex that is copied), `unreachable`, `selfassign`, `structtag`, `shadow` of an error, `bymessage` (deciding by the text of an error, §9.5), `viewfree` (freeing a view that was not allocated), and `stdmethods` (a method named `UnmarshalJSON`, `UnmarshalText` or `UnmarshalBinary` whose signature is not that of its interface, so that the type is silently decoded by its shape; O50). `-checks a,b` chooses. M56, M57 and M59 extend the same checks and command (§27.3, §27.5). Use `varemara vet -checks missingownership dir/...` to list gaps in ownership contracts.
+The first checks: `printf`, `lostmemory`, `deferblock`, `copylock` (a mutex that is copied), `unreachable`, `selfassign`, `structtag`, `shadow` of an error, `bymessage` (deciding by the text of an error, §9.5), `viewfree` (freeing a view that was not allocated), and `stdmethods` (a method named `UnmarshalJSON`, `UnmarshalText` or `UnmarshalBinary` whose signature is not that of its interface, so that the type is silently decoded by its shape; O50). `-checks a,b` chooses. Since 0.8.4 the checks of memory of §27.3 are in it: `doublefree`, `useafterfree`, `wrongallocator` and `stackescape`, with `viewfree` and `lostmemory` as that section extends them. M57 and M59 extend the same checks and command (§27.3, §27.5). Use `varemara vet -checks missingownership dir/...` to list gaps in ownership contracts.
 
 ### 25.3 `varemara doc`
 ```

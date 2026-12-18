@@ -24,3 +24,10 @@ func f(a mem.Allocator) {
 	defer free(u, a)
 	defer free(u, a)
 }
+
+func g(a mem.Allocator) {
+	v := new(T, a)
+	defer free(v, a)
+	defer free(v, a)
+	defer free(v, a)
+}

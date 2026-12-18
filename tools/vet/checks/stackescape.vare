@@ -1,0 +1,48 @@
+package checks
+
+import (
+	"strings"
+	"vare/ast"
+)
+
+// stackEscape finds a return of memory that is gone when the function has returned (SPEC §11.2,
+// §27.3), by the ways that the compiler's own refusal (a "return &x", a slice literal, a slice
+// of an array of the function, all written in the return statement) does not reach:
+//
+//   - a name that holds the address of a variable of the function, the address of a literal, a
+//     slice literal or a slice of an array of the function: "p := &x" and later "return p";
+//   - a result that is a block which a pending "defer free" of the function releases before
+//     the caller can use it: "p := new(T); defer free(p); return p", a view of it, and a named
+//     result that a bare "return" gives back.
+//
+// A parameter, a result of a call, a block that nothing releases, a string constant and a
+// variable of the function around a function literal are not found. A deferred free through an
+// arena does nothing, so it is no finding.
+func stackEscape(p *pass) {
+	p.eachFunc(func(typ *ast.FuncType, body *ast.BlockStmt) {
+		p.walkWith(typ, body, &visitors{
+			ret: func(f *flow, s *ast.ReturnStmt) {
+				for _, e := range f.resultExprs(s) {
+					o := f.originOf(e)
+					name := text(e)
+					pos := e.Pos()
+					if len(s.Results) == 0 {
+						pos = s.Pos() // a bare return gives back the named results
+					}
+					switch {
+					case o.kind == originLocal && o.dies:
+						why := o.what
+						if _, isName := unparen(e).(*ast.Ident); isName {
+							why = strings.Concat(context.temp, why, ", set at ", p.where(o.site))
+						}
+						p.report(pos, "return of ", name, ": ", name, " is ", why, ", which is gone when the function returns; take the memory from an allocator")
+					case o.kind == originAlloc:
+						if d, ok := f.pendingFree(o.id); ok {
+							p.report(pos, "return of ", name, ": the block of ", name, ", allocated at ", p.where(o.site), ", is freed by the deferred call at ", p.where(d.call.Pos()), " before the caller can use it")
+						}
+					}
+				}
+			},
+		})
+	})
+}

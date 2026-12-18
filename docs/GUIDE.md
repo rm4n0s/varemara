@@ -1077,6 +1077,41 @@ done
 ```
 
 Compare the ones with the same count and look at the spread before the difference. The numbers of the library's own tests are in `docs/RELEASES.md`, 0.8.2.
+
+**Checking memory before you run: `varemara vet`.** A report of a test says what went wrong when the test ran; `varemara vet dir/...` reads the code and says what it can tell without running it (SPEC §25.2, §27.3). It prints a line `file:line:col: vet(check): message` for each finding and ends with the exit code 1; with none the exit code is 0, and a mistake of the program (a type error, or the compiler's own refusal of `return &x`) is printed as the compiler prints it, with the exit code 2, and nothing is vetted. `-checks a,b` chooses the checks; a line that is meant gets `//vare:vet-ignore <check> <reason>` at its end, and the comment without a reason is a finding of its own. The checks of memory are:
+
+| Check | What it finds |
+|---|---|
+| `doublefree` | a block that is released twice, through any name that stands for it, also by a `defer free(p)` that will release it again |
+| `useafterfree` | `*p`, `p.f`, `s[i]` or a `range` of a block that was freed on the way |
+| `viewfree` | a free of what is no block: the address of a variable or of a literal, a slice literal, a string constant, a slice of a local array, `s[1:]` |
+| `wrongallocator` | a free through an allocator that is provably not the one that gave the block |
+| `stackescape` | a return of an address or a view of a local through a name (`p := &x; return p`), or of a block that a pending `defer free` releases before the caller can use it |
+| `lostmemory` | a result that is new memory and is dropped |
+
+```text
+$ varemara vet ./...
+box/main.vare:9:9: vet(stackescape): return of b: the block of b, allocated at box/main.vare:7:7, is freed by the deferred call at box/main.vare:8:8 before the caller can use it
+```
+
+```vare
+package main
+
+type Box struct{ n int }
+
+// first gives back a block that its own deferred free releases before the caller can use it.
+func first() *Box {
+	b := new(Box)
+	defer free(b)
+	return b
+}
+
+func main() {
+	println(first() != nil)
+}
+```
+
+A message names the earlier sites of the block (`q aliases p allocated at main.vare:4:7 and freed at main.vare:6:2`), so the cause is on the screen. What the checks **do not** do is as much a part of them: they follow the statements of one function in the order they run, with `new`, `make` and `clone` as the origin of a block, and say nothing when they are not sure. A free that an `if` or a `switch` makes is not known after it; a variable whose address is taken, that a function literal captures or that a method with a pointer receiver changes is not followed; a parameter, a global, a field, an element and the result of a call are not blocks that the check knows; nil, an empty string, a value of no bytes (`new(struct{})`, `make([]T, 0)`) and a slice whose length may be 0 are no memory to free; what an arena gives out is never freed by its `free`, so it is no finding; a map and a dynamic array are emptied by their free and freed through the allocator that they hold; an error is nil after its free; a variable of a generic function is not seen (QUESTIONS 834); and two allocators are different only when one is an object that the function made and the other is older. A finding is evidence of a mistake on the path that it names; the absence of one is not a proof. Control flow and aliases through calls are the next step of the checks (M57). `varemara vet std/... tools/...` finds nothing, and the sources of the library are checked by the same command.
 `varemara test dir/...` tests every package below a directory.
 
 **A test file of another package**, as in Go, says `package x_test` in the directory of the package `x`. Those files are a package of their own, which imports `x`, sees what it exports, and may import a package that imports `x`. It is how a test uses such a package, and how a package that `testing` itself imports has tests beside its code. The tests of `x` run first; the ledger asks for the tags of `x`, and a test of either package marks them. A test file of `package x` may export a name for these tests.

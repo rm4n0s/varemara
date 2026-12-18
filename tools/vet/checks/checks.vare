@@ -57,6 +57,7 @@ const (
 	DoubleFree     = "doublefree"
 	UseAfterFree   = "useafterfree"
 	WrongAllocator = "wrongallocator"
+	StackEscape    = "stackescape"
 )
 
 // The name that the findings of a comment //vare:vet-ignore with a mistake have. It is not a
@@ -68,7 +69,7 @@ const ignoreName = "ignore"
 // Allocates: the list is a block of a.
 func Names(a mem.Allocator = context.allocator) []string {
 	first := joined(context.temp, []string{Printf, LostMemory, DeferBlock, CopyLock, Unreachable, SelfAssign}, []string{StructTag, Shadow, ByMessage, ViewFree, StdMethods})
-	return joined(a, first, []string{DoubleFree, UseAfterFree, WrongAllocator})
+	return joined(a, first, []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape})
 }
 
 // Known reports whether name is the name of a check.
@@ -187,6 +188,8 @@ func (p *pass) run(name string) {
 		useAfterFree(p)
 	case WrongAllocator:
 		wrongAllocator(p)
+	case StackEscape:
+		stackEscape(p)
 	}
 }
 

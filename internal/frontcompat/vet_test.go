@@ -133,3 +133,65 @@ func TestVetFixturesBuild(t *testing.T) {
 		}
 	}
 }
+
+// TestVetMemoryChecks: the memory checks of SPEC §27.3 as a user runs them (step 56.3): the
+// findings in the order of the lines, the selection by -checks, the comment with a reason that
+// silences one, and a mistake of the compiler (a direct "return &x"), which is the compiler's
+// and is no finding.
+func TestVetMemoryChecks(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	env := testutil.CompilerEnv(compiler)
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const body = "package m\n\nimport \"mem\"\n\ntype T struct{ n int }\n\nfunc f(a mem.Allocator) *int {\n\tvar x int\n\tfree(&x)\n\tp := new(T, a)\n\tfree(p, a)\n\tfree(p, a)\n\tprintln(p.n)\n\t_ = new(T)\n\ty := 1\n\tr := &y\n\treturn r%s\n}\n"
+	write("vare.mod", "module example.org/vetmem\n")
+	write("m/m.vare", strings.Replace(body, "%s", "", 1))
+	write("n/n.vare", strings.Replace(strings.Replace(body, "package m", "package n", 1), "%s", " //vare:vet-ignore stackescape the address is for the test", 1))
+	write("d/d.vare", "package d\n\nfunc f() *int {\n\tx := 1\n\treturn &x\n}\n")
+	const (
+		view   = "m/m.vare:9:2: vet(viewfree): free of &x: the address of the local variable x\n"
+		double = "m/m.vare:12:2: vet(doublefree): free of p: p was allocated at m/m.vare:10:7 and freed at m/m.vare:11:2\n"
+		after  = "m/m.vare:13:10: vet(useafterfree): read of p.n: p was allocated at m/m.vare:10:7 and freed at m/m.vare:11:2\n"
+		lost   = "m/m.vare:14:6: vet(lostmemory): the result of new is new memory and is dropped\n"
+		escape = "m/m.vare:17:9: vet(stackescape): return of r: r is the address of the local variable y, set at m/m.vare:16:7, which is gone when the function returns; take the memory from an allocator\n"
+	)
+	vetRun := func(args ...string) outcome {
+		t.Helper()
+		out, err := run(env, dir, compiler, append([]string{"vet"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for _, tt := range []struct {
+		name   string
+		args   []string
+		exit   int
+		stdout string
+	}{
+		{"every check", []string{"m"}, 1, view + double + after + lost + escape},
+		{"the checks of M56 by name", []string{"-checks", "doublefree,useafterfree,viewfree,stackescape,wrongallocator,lostmemory", "m"}, 1, view + double + after + lost + escape},
+		{"one check", []string{"-checks", "doublefree", "m"}, 1, double},
+		{"a finding with its comment", []string{"n"}, 1, strings.ReplaceAll(view+double+after+lost, "m/m.vare", "n/n.vare")},
+	} {
+		out := vetRun(tt.args...)
+		if out.exit != tt.exit || string(out.stdout) != tt.stdout {
+			t.Errorf("%s: exit code %d, stdout %q (stderr %q), want %d and %q", tt.name, out.exit, out.stdout, out.stderr, tt.exit, tt.stdout)
+		}
+	}
+	if out := vetRun("-checks", "stackescape", "n"); out.exit != 0 || len(out.stdout) != 0 {
+		t.Errorf("the comment with its reason: exit code %d, stdout %q", out.exit, out.stdout)
+	}
+	if out := vetRun("d"); out.exit != 2 || len(out.stdout) != 0 || !strings.Contains(string(out.stderr), "cannot return the address of x") {
+		t.Errorf("a direct return of an address: exit code %d, stdout %q, stderr %q", out.exit, out.stdout, out.stderr)
+	}
+}
