@@ -14,7 +14,7 @@ import (
 // look at another type, and not at an outer variable that is only written or that nobody reads
 // behind the block, which is a shadow that does no harm.
 func shadow(p *pass) {
-	for _, file := range p.pkg.Files {
+	for _, file := range p.files() {
 		for _, d := range file.Decls {
 			if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil {
 				p.shadowsIn(fd)

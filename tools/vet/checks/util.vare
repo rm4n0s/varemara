@@ -39,21 +39,28 @@ func typeText(t types.Type) string {
 func (p *pass) callee(call *ast.CallExpr) *types.Func {
 	switch fun := unparen(call.Fun).(type) {
 	case *ast.Ident:
-		f, _ := p.info.Uses[fun].(*types.Func)
-		return f
+		return p.funcOf(fun)
 	case *ast.IndexExpr:
 		if id, ok := unparen(fun.X).(*ast.Ident); ok {
-			f, _ := p.info.Uses[id].(*types.Func)
-			return f
+			return p.funcOf(id)
 		}
 	case *ast.SelectorExpr:
 		if sel := p.info.Selections[fun]; sel != nil {
 			return sel.Method()
 		}
-		f, _ := p.info.Uses[fun.Sel].(*types.Func)
-		return f
+		return p.funcOf(fun.Sel)
 	}
 	return nil
+}
+
+// funcOf returns the function that the identifier names: when it names a generic function, the
+// instance that the call makes (Info.Instances), which has the type arguments in its signature.
+func (p *pass) funcOf(id *ast.Ident) *types.Func {
+	if inst := p.info.Instances[id]; inst != nil {
+		return inst
+	}
+	f, _ := p.info.Uses[id].(*types.Func)
+	return f
 }
 
 // builtin returns the name of the builtin function that the call names ("free", "new"), or

@@ -15,9 +15,9 @@ import (
 
 // ptr returns a pointer to a new variable of the allocator a that holds v:
 // what Go's &T{...} is.
-func ptr[T any](a mem.Allocator, v T) *T {
+func ptr[T any](a mem.Allocator, v T) *T { //vare:vet-ignore copylock the argument of ptr is a new value at every call, and copying it into its new memory is how a value is made
 	p := new(T, a)
-	*p = v
+	*p = v //vare:vet-ignore copylock the argument of ptr is a new value at every call, and copying it into its new memory is how a value is made
 	return p
 }
 

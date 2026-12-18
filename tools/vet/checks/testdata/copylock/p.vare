@@ -98,3 +98,16 @@ func tried() int cant {
 	b.n++
 	return b.n + c.n
 }
+
+// A generic function is checked in its instances: v points to a Counter there.
+func copyGeneric[T any](v *T) {
+	w := *v // VET "assignment copies lock value to w"
+	_ = w
+}
+
+func useGeneric() {
+	var c Counter
+	copyGeneric(&c)
+	var n int
+	copyGeneric(&n)
+}

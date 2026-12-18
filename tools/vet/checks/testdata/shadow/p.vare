@@ -91,3 +91,19 @@ func ofPackage() {
 }
 
 func run() error { return nil }
+
+// A generic function is checked in its instances.
+func shadowGeneric[T any](v T) int {
+	err := run()
+	if true {
+		err := run() // VET "declaration of err shadows the one at"
+		_ = err
+	}
+	if err != nil {
+		return 1
+	}
+	_ = v
+	return 0
+}
+
+func useGeneric() int { return shadowGeneric(1) }

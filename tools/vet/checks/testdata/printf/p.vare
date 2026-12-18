@@ -85,3 +85,16 @@ func prints(n int, s string) {
 	fmt.Print("x\n")
 	fmt.Println("%%")
 }
+
+// A generic function is checked in its instances (SPEC 5.3): the type of v is the type
+// argument, and a mistake that does not depend on it is one finding, not one for each copy.
+func showGeneric[T any](v T) string {
+	fmt.Sprintf("%d %d", 1)     // VET "Sprintf has 1 value for 2 verbs"
+	return fmt.Sprintf("%d", v) // VET "Sprintf format %d has arg v of wrong type string"
+}
+
+func useGeneric() {
+	_ = showGeneric("x")
+	_ = showGeneric(1)
+	_ = showGeneric(2.5)
+}
