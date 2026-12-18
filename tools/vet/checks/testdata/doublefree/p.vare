@@ -1012,7 +1012,7 @@ func containers(a mem.Allocator) {
 	m := make(map[int]int, a)
 	m2 := m
 	free(m)
-	free(m) // free of nil
+	free(m)  // free of nil
 	free(m2) // VET "free of m2: m2 aliases m"
 	d := make([dynamic]int, 2, 4, a)
 	d2 := d
@@ -1059,7 +1059,6 @@ func poolAndFixed(buf []byte) {
 	free(r, fx.Allocator())
 	defer free(r, fx.Allocator())
 }
-
 
 // An else-if chain is one statement with several arms: each starts from the state where no
 // condition before it held, and what holds after it is what holds at the end of every arm.

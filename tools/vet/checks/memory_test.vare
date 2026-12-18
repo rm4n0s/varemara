@@ -135,7 +135,7 @@ func probeMarks(t *testing.T, dir, mark string, describe func(f *flow, e ast.Exp
 	}
 	got := make(map[string]string, context.temp)
 	said := make(map[scanner.Pos]string, context.temp) // what each call said: a second walk of a loop says it again
-	keep := context.temp // the walk has a scratch arena of its own in context.temp
+	keep := context.temp                               // the walk has a scratch arena of its own in context.temp
 	for _, pkg := range prog.Packages {
 		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info, out: context.allocator})
 		p.eachFunc(func(typ *ast.FuncType, body *ast.BlockStmt) {
