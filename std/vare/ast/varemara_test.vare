@@ -269,3 +269,118 @@ func nodesOf(f reflect.Value, into map[Node]bool) {
 		}
 	}
 }
+
+// TestWalkMakesNoRequest: Walk and Inspect ask the allocator of the context for nothing (review of M42,
+// finding 7: they used to make a list of the children of each node), so that they work with an
+// allocator that refuses, and a walk of a big tree keeps nothing of an arena.
+func TestWalkMakesNoRequest(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	tree := f2()
+	want := strings.Count(f2Dump, "\n")
+
+	counting := mem.NewFailing(-1, mem.Heap())
+	context.allocator = counting.Allocator()
+	count := 0
+	Inspect(tree, func(n Node) bool {
+		if n != nil {
+			count++
+		}
+		return true
+	})
+	Inspect(tree, func(n Node) bool { _, isBlock := n.(*BlockStmt); return !isBlock })
+	var v nodeCounter
+	Walk(&v, tree)
+	if count != want || v.n != want {
+		t.Errorf("Inspect visited %d nodes and Walk %d, want %d", count, v.n, want)
+	}
+	if got := counting.Allocations(); got != 0 {
+		t.Errorf("Walk and Inspect made %d requests of the allocator, want 0", got)
+	}
+
+	refusing := mem.NewFailing(0, mem.Heap())
+	context.allocator = refusing.Allocator()
+	count = 0
+	Inspect(tree, func(n Node) bool {
+		if n != nil {
+			count++
+		}
+		return true
+	})
+	if count != want {
+		t.Errorf("under an allocator that refuses, Inspect visited %d nodes, want %d", count, want)
+	}
+}
+
+// nodeCounter is a visitor that counts the nodes.
+type nodeCounter struct{ n int }
+
+func (c *nodeCounter) Visit(node Node) Visitor {
+	if node == nil {
+		return nil
+	}
+	c.n++
+	return c
+}
+
+// directChildren is a visitor that keeps the nodes directly below the one that Walk starts with.
+type directChildren struct {
+	root Node
+	got  *[dynamic]Node
+}
+
+func (d *directChildren) Visit(node Node) Visitor {
+	switch {
+	case node == nil:
+		return nil
+	case node == d.root:
+		return d
+	}
+	*d.got = append(*d.got, node)
+	return nil
+}
+
+// TestWalkOrderIsChildren: Walk goes through the children of every kind of node in the order that
+// children gives, which Dump uses (Walk has its own switch, for it makes no list).
+func TestWalkOrderIsChildren(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	for name, n := range samples() {
+		var got [dynamic]Node
+		Walk(&directChildren{n, &got}, n)
+		list := children(n, context.allocator)
+		if len(got) != len(list) {
+			t.Errorf("%s: Walk visits %d children, children has %d", name, len(got), len(list))
+			continue
+		}
+		for i, c := range list {
+			if got[i] != c.node {
+				t.Errorf("%s: child %d is a %s, children has a %s", name, i, typeName(got[i]), typeName(c.node))
+			}
+		}
+		free(list)
+	}
+}
+
+// TestWalkDeep: Walk goes down 1,900 levels, as deep as a file can be that the parser takes (its limit is
+// 2,000), with the stack of the program: Walk calls itself through walkChildren for each level.
+func TestWalkDeep(t *testing.T) {
+	arena := mem.NewArena(1 * mem.MB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	id := new(Ident)
+	id.Name = "x"
+	var x Expr = id
+	for range 1900 {
+		p := new(ParenExpr)
+		p.X = x
+		x = p
+	}
+	var v nodeCounter
+	Walk(&v, x)
+	if v.n != 1901 {
+		t.Errorf("Walk visited %d nodes, want 1901", v.n)
+	}
+}

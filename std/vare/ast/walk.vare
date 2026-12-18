@@ -355,18 +355,535 @@ type Visitor interface {
 // first. The comments of a file that are not attached to a declaration
 // (File.Comments) are not visited.
 //
-// Allocates: the list of the children of each node is memory of
-// context.allocator, which Walk gives back before it returns.
+// Allocates: nothing. (It used to make a list of the children of each node, which
+// a walk of a big tree kept in an arena and which an allocator that refuses could
+// not give; review of M42, finding 7.) The order is that of children, which Dump uses.
 func Walk(v Visitor, node Node) {
 	if v = v.Visit(node); v == nil {
 		return
 	}
-	list := children(node, context.allocator)
-	for _, c := range list {
-		Walk(v, c.node)
-	}
-	free(list)
+	walkChildren(v, node)
 	v.Visit(nil)
+}
+
+// walkChildren calls Walk with v for each node directly below n, in the order that children
+// gives (a test checks it for every kind of node). It panics for a node type it does not
+// know. Each kind of node has a function of its own (walkCallExpr, ...), so that the frame of
+// this one, which is on the stack for every level of the tree, has nothing but the pointer of
+// the case. Measured with a tree of nested parentheses (TestWalkDeep): with all the cases in
+// one switch the native program ran out of stack at about 2,700 levels, which is too close to
+// the 2,000 that the parser takes; with a function for each kind it does so at about 9,300
+// natively and 13,400 with gcc and the sanitizers. It is a fifth slower than the one switch
+// (200 and 161 microseconds for the tree of expr.vare), and four times faster than the lists were.
+func walkChildren(v Visitor, n Node) {
+	switch n := n.(type) {
+	case *Comment, *Directive, *BadExpr, *Ident, *BasicLit, *Ellipsis, *ContextExpr, *BadStmt, *EmptyStmt, *BadDecl:
+		// no children
+	case *CommentGroup:
+		walkCommentGroup(v, n)
+	case *Field:
+		walkField(v, n)
+	case *FieldList:
+		walkFieldList(v, n)
+	case *FuncLit:
+		walkFuncLit(v, n)
+	case *CompositeLit:
+		walkCompositeLit(v, n)
+	case *ParenExpr:
+		walkParenExpr(v, n)
+	case *SelectorExpr:
+		walkSelectorExpr(v, n)
+	case *IndexExpr:
+		walkIndexExpr(v, n)
+	case *SliceExpr:
+		walkSliceExpr(v, n)
+	case *TypeAssertExpr:
+		walkTypeAssertExpr(v, n)
+	case *CallExpr:
+		walkCallExpr(v, n)
+	case *StarExpr:
+		walkStarExpr(v, n)
+	case *UnaryExpr:
+		walkUnaryExpr(v, n)
+	case *BinaryExpr:
+		walkBinaryExpr(v, n)
+	case *KeyValueExpr:
+		walkKeyValueExpr(v, n)
+	case *TryExpr:
+		walkTryExpr(v, n)
+	case *RouteStep:
+		walkRouteStep(v, n)
+	case *RouteLit:
+		walkRouteLit(v, n)
+	case *ArrayType:
+		walkArrayType(v, n)
+	case *SliceType:
+		walkSliceType(v, n)
+	case *DynamicArrayType:
+		walkDynamicArrayType(v, n)
+	case *MapType:
+		walkMapType(v, n)
+	case *StructType:
+		walkStructType(v, n)
+	case *CantClause:
+		walkCantClause(v, n)
+	case *GrowsClause:
+		walkGrowsClause(v, n)
+	case *FuncType:
+		walkFuncType(v, n)
+	case *InterfaceType:
+		walkInterfaceType(v, n)
+	case *MetaPair:
+		walkMetaPair(v, n)
+	case *TagCall:
+		walkTagCall(v, n)
+	case *DeclStmt:
+		walkDeclStmt(v, n)
+	case *LabeledStmt:
+		walkLabeledStmt(v, n)
+	case *ExprStmt:
+		walkExprStmt(v, n)
+	case *IncDecStmt:
+		walkIncDecStmt(v, n)
+	case *AssignStmt:
+		walkAssignStmt(v, n)
+	case *DeferStmt:
+		walkDeferStmt(v, n)
+	case *ReturnStmt:
+		walkReturnStmt(v, n)
+	case *BranchStmt:
+		walkBranchStmt(v, n)
+	case *BlockStmt:
+		walkBlockStmt(v, n)
+	case *IfStmt:
+		walkIfStmt(v, n)
+	case *CaseClause:
+		walkCaseClause(v, n)
+	case *SwitchStmt:
+		walkSwitchStmt(v, n)
+	case *TypeSwitchStmt:
+		walkTypeSwitchStmt(v, n)
+	case *ForStmt:
+		walkForStmt(v, n)
+	case *RangeStmt:
+		walkRangeStmt(v, n)
+	case *FailStmt:
+		walkFailStmt(v, n)
+	case *GrowStmt:
+		walkGrowStmt(v, n)
+	case *ResumeStmt:
+		walkResumeStmt(v, n)
+	case *ImportSpec:
+		walkImportSpec(v, n)
+	case *ValueSpec:
+		walkValueSpec(v, n)
+	case *TypeSpec:
+		walkTypeSpec(v, n)
+	case *GenDecl:
+		walkGenDecl(v, n)
+	case *FuncDecl:
+		walkFuncDecl(v, n)
+	case *File:
+		walkFile(v, n)
+	default:
+		panic(fmt.Sprintf("ast: unknown node type %T", n))
+	}
+}
+
+func walkCommentGroup(v Visitor, n *CommentGroup) {
+	for _, x := range n.List {
+		Walk(v, x)
+	}
+}
+
+func walkField(v Visitor, n *Field) {
+	if n.Doc != nil {
+		Walk(v, n.Doc)
+	}
+	walkIdents(v, n.Names)
+	if n.Type != nil {
+		Walk(v, n.Type)
+	}
+	if n.Default != nil {
+		Walk(v, n.Default)
+	}
+	if n.Tag != nil {
+		Walk(v, n.Tag)
+	}
+}
+
+func walkFieldList(v Visitor, n *FieldList) {
+	for _, f := range n.List {
+		Walk(v, f)
+	}
+}
+
+func walkFuncLit(v Visitor, n *FuncLit) {
+	Walk(v, n.Type)
+	Walk(v, n.Body)
+}
+
+func walkCompositeLit(v Visitor, n *CompositeLit) {
+	if n.Type != nil {
+		Walk(v, n.Type)
+	}
+	walkExprs(v, n.Elts)
+}
+
+func walkParenExpr(v Visitor, n *ParenExpr) {
+	Walk(v, n.X)
+}
+
+func walkSelectorExpr(v Visitor, n *SelectorExpr) {
+	Walk(v, n.X)
+	Walk(v, n.Sel)
+}
+
+func walkIndexExpr(v Visitor, n *IndexExpr) {
+	Walk(v, n.X)
+	walkExprs(v, n.Indices)
+}
+
+func walkSliceExpr(v Visitor, n *SliceExpr) {
+	Walk(v, n.X)
+	if n.Low != nil {
+		Walk(v, n.Low)
+	}
+	if n.High != nil {
+		Walk(v, n.High)
+	}
+	if n.Max != nil {
+		Walk(v, n.Max)
+	}
+}
+
+func walkTypeAssertExpr(v Visitor, n *TypeAssertExpr) {
+	Walk(v, n.X)
+	if n.Type != nil {
+		Walk(v, n.Type)
+	}
+}
+
+func walkCallExpr(v Visitor, n *CallExpr) {
+	Walk(v, n.Fun)
+	walkExprs(v, n.Args)
+}
+
+func walkStarExpr(v Visitor, n *StarExpr) {
+	Walk(v, n.X)
+}
+
+func walkUnaryExpr(v Visitor, n *UnaryExpr) {
+	Walk(v, n.X)
+}
+
+func walkBinaryExpr(v Visitor, n *BinaryExpr) {
+	Walk(v, n.X)
+	Walk(v, n.Y)
+}
+
+func walkKeyValueExpr(v Visitor, n *KeyValueExpr) {
+	Walk(v, n.Key)
+	Walk(v, n.Value)
+}
+
+func walkTryExpr(v Visitor, n *TryExpr) {
+	Walk(v, n.X)
+}
+
+func walkRouteStep(v Visitor, n *RouteStep) {
+	walkIdents(v, n.Names)
+}
+
+func walkRouteLit(v Visitor, n *RouteLit) {
+	for _, s := range n.Steps {
+		Walk(v, s)
+	}
+}
+
+func walkArrayType(v Visitor, n *ArrayType) {
+	if n.Len != nil {
+		Walk(v, n.Len)
+	}
+	Walk(v, n.Elt)
+}
+
+func walkSliceType(v Visitor, n *SliceType) {
+	Walk(v, n.Elt)
+}
+
+func walkDynamicArrayType(v Visitor, n *DynamicArrayType) {
+	Walk(v, n.Elt)
+}
+
+func walkMapType(v Visitor, n *MapType) {
+	Walk(v, n.Key)
+	Walk(v, n.Value)
+}
+
+func walkStructType(v Visitor, n *StructType) {
+	Walk(v, n.Fields)
+}
+
+func walkCantClause(v Visitor, n *CantClause) {
+	walkIdents(v, n.Tags)
+}
+
+func walkGrowsClause(v Visitor, n *GrowsClause) {
+	walkIdents(v, n.Tags)
+}
+
+func walkFuncType(v Visitor, n *FuncType) {
+	if n.Params != nil {
+		Walk(v, n.Params)
+	}
+	if n.Results != nil {
+		Walk(v, n.Results)
+	}
+	if n.Cant != nil {
+		Walk(v, n.Cant)
+	}
+	if n.Grows != nil {
+		Walk(v, n.Grows)
+	}
+}
+
+func walkInterfaceType(v Visitor, n *InterfaceType) {
+	Walk(v, n.Methods)
+}
+
+func walkMetaPair(v Visitor, n *MetaPair) {
+	Walk(v, n.Key)
+	Walk(v, n.Value)
+}
+
+func walkTagCall(v Visitor, n *TagCall) {
+	Walk(v, n.Tag)
+	if n.Message != nil {
+		Walk(v, n.Message)
+	}
+	for _, p := range n.Pairs {
+		Walk(v, p)
+	}
+}
+
+func walkDeclStmt(v Visitor, n *DeclStmt) {
+	Walk(v, n.Decl)
+}
+
+func walkLabeledStmt(v Visitor, n *LabeledStmt) {
+	Walk(v, n.Label)
+	Walk(v, n.Stmt)
+}
+
+func walkExprStmt(v Visitor, n *ExprStmt) {
+	Walk(v, n.X)
+}
+
+func walkIncDecStmt(v Visitor, n *IncDecStmt) {
+	Walk(v, n.X)
+}
+
+func walkAssignStmt(v Visitor, n *AssignStmt) {
+	walkExprs(v, n.Lhs)
+	walkExprs(v, n.Rhs)
+}
+
+func walkDeferStmt(v Visitor, n *DeferStmt) {
+	Walk(v, n.Call)
+}
+
+func walkReturnStmt(v Visitor, n *ReturnStmt) {
+	walkExprs(v, n.Results)
+}
+
+func walkBranchStmt(v Visitor, n *BranchStmt) {
+	if n.Label != nil {
+		Walk(v, n.Label)
+	}
+}
+
+func walkBlockStmt(v Visitor, n *BlockStmt) {
+	walkStmts(v, n.List)
+}
+
+func walkIfStmt(v Visitor, n *IfStmt) {
+	if n.Init != nil {
+		Walk(v, n.Init)
+	}
+	Walk(v, n.Cond)
+	Walk(v, n.Body)
+	if n.Else != nil {
+		Walk(v, n.Else)
+	}
+}
+
+func walkCaseClause(v Visitor, n *CaseClause) {
+	walkExprs(v, n.List)
+	walkStmts(v, n.Body)
+}
+
+func walkSwitchStmt(v Visitor, n *SwitchStmt) {
+	if n.Init != nil {
+		Walk(v, n.Init)
+	}
+	if n.Tag != nil {
+		Walk(v, n.Tag)
+	}
+	Walk(v, n.Body)
+}
+
+func walkTypeSwitchStmt(v Visitor, n *TypeSwitchStmt) {
+	if n.Init != nil {
+		Walk(v, n.Init)
+	}
+	Walk(v, n.Assign)
+	Walk(v, n.Body)
+}
+
+func walkForStmt(v Visitor, n *ForStmt) {
+	if n.Init != nil {
+		Walk(v, n.Init)
+	}
+	if n.Cond != nil {
+		Walk(v, n.Cond)
+	}
+	if n.Post != nil {
+		Walk(v, n.Post)
+	}
+	Walk(v, n.Body)
+}
+
+func walkRangeStmt(v Visitor, n *RangeStmt) {
+	if n.Key != nil {
+		Walk(v, n.Key)
+	}
+	if n.Value != nil {
+		Walk(v, n.Value)
+	}
+	Walk(v, n.X)
+	Walk(v, n.Body)
+}
+
+func walkFailStmt(v Visitor, n *FailStmt) {
+	if n.Call != nil {
+		Walk(v, n.Call)
+	}
+	if n.X != nil {
+		Walk(v, n.X)
+	}
+}
+
+func walkGrowStmt(v Visitor, n *GrowStmt) {
+	if n.Call != nil {
+		Walk(v, n.Call)
+	}
+}
+
+func walkResumeStmt(v Visitor, n *ResumeStmt) {
+	Walk(v, n.Place)
+	Walk(v, n.Body)
+}
+
+func walkImportSpec(v Visitor, n *ImportSpec) {
+	if n.Doc != nil {
+		Walk(v, n.Doc)
+	}
+	if n.Name != nil {
+		Walk(v, n.Name)
+	}
+	Walk(v, n.Path)
+}
+
+func walkValueSpec(v Visitor, n *ValueSpec) {
+	if n.Doc != nil {
+		Walk(v, n.Doc)
+	}
+	walkDirectives(v, n.Directives)
+	walkIdents(v, n.Names)
+	if n.Type != nil {
+		Walk(v, n.Type)
+	}
+	walkExprs(v, n.Values)
+}
+
+func walkTypeSpec(v Visitor, n *TypeSpec) {
+	if n.Doc != nil {
+		Walk(v, n.Doc)
+	}
+	walkDirectives(v, n.Directives)
+	Walk(v, n.Name)
+	if n.TypeParams != nil {
+		Walk(v, n.TypeParams)
+	}
+	if n.Type != nil {
+		Walk(v, n.Type)
+	}
+}
+
+func walkGenDecl(v Visitor, n *GenDecl) {
+	if n.Doc != nil {
+		Walk(v, n.Doc)
+	}
+	walkDirectives(v, n.Directives)
+	for _, s := range n.Specs {
+		Walk(v, s)
+	}
+}
+
+func walkFuncDecl(v Visitor, n *FuncDecl) {
+	if n.Doc != nil {
+		Walk(v, n.Doc)
+	}
+	walkDirectives(v, n.Directives)
+	if n.Recv != nil {
+		Walk(v, n.Recv)
+	}
+	Walk(v, n.Name)
+	if n.TypeParams != nil {
+		Walk(v, n.TypeParams)
+	}
+	Walk(v, n.Type)
+	if n.Body != nil {
+		Walk(v, n.Body)
+	}
+}
+
+func walkFile(v Visitor, n *File) {
+	if n.Doc != nil {
+		Walk(v, n.Doc)
+	}
+	walkDirectives(v, n.Directives)
+	if n.Name != nil {
+		Walk(v, n.Name)
+	}
+	for _, d := range n.Decls {
+		Walk(v, d)
+	}
+}
+
+func walkIdents(v Visitor, list []*Ident) {
+	for _, x := range list {
+		Walk(v, x)
+	}
+}
+
+func walkExprs(v Visitor, list []Expr) {
+	for _, x := range list {
+		Walk(v, x)
+	}
+}
+
+func walkStmts(v Visitor, list []Stmt) {
+	for _, x := range list {
+		Walk(v, x)
+	}
+}
+
+func walkDirectives(v Visitor, list []*Directive) {
+	for _, d := range list {
+		Walk(v, d)
+	}
 }
 
 // inspector is the visitor of Inspect. It is a struct that Walk gets by its
