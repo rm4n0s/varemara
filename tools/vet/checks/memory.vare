@@ -104,7 +104,8 @@ type release struct {
 	by       string // for a block that its allocator took back all together: "ar.Reset()"
 }
 
-// A pending is a "defer free(x)" that has not run yet.
+// A pending is a "defer free(x)", or a deferred call that takes back all the blocks of an
+// allocator ("defer ar.Reset()", "defer freeAll(context.temp)"), that has not run yet.
 type pending struct {
 	call      *ast.CallExpr
 	o         origin
@@ -112,6 +113,7 @@ type pending struct {
 	used      allocID // the allocator at the defer statement
 	effective bool    // it will release a block
 	reported  bool    // the block was released before the defer statement: already said
+	takes     bool    // it takes back every block of the allocator "used", and frees no one block
 }
 
 // An accessKind says how an expression uses the memory that it leads to.
@@ -376,6 +378,19 @@ func (f *flow) resultExprs(s *ast.ReturnStmt) []ast.Expr {
 	return list
 }
 
+// pendingTakeBack returns the deferred call that takes back every block of the allocator, in
+// any block that is open, and will do so when the function returns.
+func (f *flow) pendingTakeBack(a allocID) (pending, bool) {
+	for i := len(f.frames) - 1; i >= 0; i-- {
+		for _, d := range f.frames[i] {
+			if d.takes && sameAllocator(d.used, a) {
+				return d, true
+			}
+		}
+	}
+	return pending{}, false
+}
+
 // pendingFree returns the deferred free that is pending for the block, in any block that is
 // open, and will release it when the function returns.
 func (f *flow) pendingFree(id int) (pending, bool) {
@@ -526,6 +541,10 @@ func (f *flow) onTry() {
 		fr := f.frames[i]
 		for j := len(fr) - 1; j >= 0; j-- {
 			d := fr[j]
+			if d.takes {
+				added = appendAll(added, context.temp, f.takeBack(d.used, d.call.Pos(), d.name, true))
+				continue
+			}
 			f.vis.exit(f, &d)
 			if _, gone := f.released[d.o.id]; d.effective && !gone {
 				f.released[d.o.id] = release{site: d.call.Pos(), name: d.name, deferred: true}
@@ -544,13 +563,15 @@ func (f *flow) onCall(call *ast.CallExpr) {
 	if f.vis.call != nil {
 		f.vis.call(f, call)
 	}
-	if f.p.builtin(call) == "" && call != f.deferred {
-		f.methodReset(call)
+	if f.p.builtin(call) == "" {
+		if a, ok := f.resetTarget(call); ok {
+			f.takeBackBy(a, call)
+		}
 	}
 	switch f.p.builtin(call) {
 	case "freeAll":
-		if call != f.deferred && len(call.Args) == 1 {
-			f.takeBack(f.allocOf(call.Args[0]), call.Pos(), text(call))
+		if len(call.Args) == 1 {
+			f.takeBackBy(f.allocOf(call.Args[0]), call)
 		}
 	case "panic":
 		if call != f.deferred { // "defer panic(x)" runs at the end of the block, not here
@@ -583,46 +604,63 @@ func (f *flow) onExpr(e ast.Expr) {
 	f.vis.expr(f, e, use)
 }
 
-// methodReset follows a call of the method that takes back every block of an allocator that the
-// walk knows: Reset, FreeAll and Destroy of an arena, FreeAll of a tracker, a pool and a fixed
-// buffer. A call that is made through an interface, or on an object that the walk does not
-// know, takes back nothing that it knows.
-func (f *flow) methodReset(call *ast.CallExpr) {
+// takeBackBy follows a call that takes back every block of the allocator: now, or at the end of
+// its block when it is deferred (its receiver or argument was evaluated at the defer statement).
+func (f *flow) takeBackBy(a allocID, call *ast.CallExpr) {
+	if call != f.deferred {
+		f.takeBack(a, call.Pos(), text(call), false)
+		return
+	}
+	if !a.known || !(a.arena || a.fresh) {
+		return
+	}
+	top := len(f.frames) - 1
+	f.frames[top] = appendTo(f.frames[top], context.temp, pending{call: call, name: text(call), used: a, takes: true})
+}
+
+// resetTarget returns the allocator that a call of the method that takes back every block of an
+// allocator that the walk knows takes back: Reset, FreeAll and Destroy of an arena, FreeAll of a
+// tracker, a pool and a fixed buffer. A call that is made through an interface, or on an object
+// that the walk does not know, takes back nothing that it knows.
+func (f *flow) resetTarget(call *ast.CallExpr) (allocID, bool) {
 	sel, ok := unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok || len(call.Args) != 0 {
-		return
+		return allocID{}, false
 	}
 	t := f.p.info.TypeOf(sel.X)
 	if t == nil || !isAllocatorObject(t) {
-		return
+		return allocID{}, false
 	}
 	switch sel.Sel.Name {
 	case "FreeAll":
 	case "Reset", "Destroy":
 		if !isArena(t) {
-			return
+			return allocID{}, false
 		}
 	default:
-		return
+		return allocID{}, false
 	}
-	f.takeBack(f.objectAllocator(sel.X, strings.Concat(context.temp, text(sel.X), ".Allocator()")), call.Pos(), text(call))
+	return f.objectAllocator(sel.X, strings.Concat(context.temp, text(sel.X), ".Allocator()")), true
 }
 
 // takeBack records that the allocator took back all its blocks: every block that the walk knows
 // to be one of its own is released, for every name and view of it, by the call. A block that
 // is allocated after the call is another block.
-func (f *flow) takeBack(a allocID, site scanner.Pos, by string) {
+func (f *flow) takeBack(a allocID, site scanner.Pos, by string, deferred bool) []int {
 	if !a.known || !(a.arena || a.fresh) {
-		return // an allocator that may be the heap, whose FreeAll takes nothing back
+		return nil // an allocator that may be the heap, whose FreeAll takes nothing back
 	}
+	var added []int
 	for _, o := range f.facts {
 		if o.kind != originAlloc || !sameAllocator(o.aid, a) {
 			continue
 		}
 		if _, gone := f.released[o.id]; !gone {
-			f.released[o.id] = release{site: site, by: by}
+			f.released[o.id] = release{site: site, by: by, deferred: deferred}
+			added = appendTo(added, context.temp, o.id)
 		}
 	}
+	return added
 }
 
 // sameAllocator reports whether two allocators are one that the walk knows: the same object that
@@ -673,7 +711,11 @@ func (f *flow) release(call *ast.CallExpr) {
 // allocated and where it was freed, and the name that was freed when it is another one.
 func (f *flow) history(name string, o origin, rel release) string {
 	if rel.by != "" {
-		return strings.Concat(context.temp, name, " was allocated at ", f.p.where(o.site), " and released by ", rel.by, " at ", f.p.where(rel.site))
+		by := rel.by
+		if rel.deferred {
+			by = strings.Concat(context.temp, "the deferred ", by)
+		}
+		return strings.Concat(context.temp, name, " was allocated at ", f.p.where(o.site), " and released by ", by, " at ", f.p.where(rel.site))
 	}
 	how := " and freed at "
 	if rel.deferred {
@@ -712,6 +754,10 @@ func (f *flow) runFrame(i int) {
 	fr := f.frames[i]
 	for j := len(fr) - 1; j >= 0; j-- {
 		d := fr[j]
+		if d.takes {
+			f.takeBack(d.used, d.call.Pos(), d.name, true)
+			continue
+		}
 		if f.vis.exit != nil {
 			f.vis.exit(f, &d)
 		}

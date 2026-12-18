@@ -793,3 +793,26 @@ func tempRestored(ar *mem.Arena) {
 	freeAll(context.temp)
 	q.n = 1 // VET "released by freeAll(context.temp) at"
 }
+
+// A deferred call that takes back an allocator's blocks runs at the end of its block.
+func deferredReset(a mem.Allocator) {
+	ar := mem.NewArena(1024, a)
+	var q *Holder
+	{
+		defer ar.Reset()
+		q = new(Holder, ar.Allocator())
+		q.n = 1
+	}
+	q.n = 2 // VET "released by the deferred ar.Reset() at"
+	ar.Destroy()
+}
+
+func deferredResetClean(a mem.Allocator) {
+	ar := mem.NewArena(1024, a)
+	defer ar.Destroy()
+	q := new(Holder, ar.Allocator())
+	q.n = 1
+	defer freeAll(context.temp)
+	r := new(Holder, context.temp)
+	r.n = 2
+}

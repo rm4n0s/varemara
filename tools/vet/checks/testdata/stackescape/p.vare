@@ -221,3 +221,52 @@ func failing(a mem.Allocator, n int) (*T, int) {
 	}
 	return p, 0
 }
+
+// These give back a block of an allocator that a deferred call takes back before the caller can
+// use it.
+func arenaDestroy(a mem.Allocator) *T {
+	ar := mem.NewArena(1024, a)
+	defer ar.Destroy()
+	p := new(T, ar.Allocator())
+	return p // VET "the block of p, allocated at testdata/stackescape/p.vare:230:7, is taken back by the deferred call ar.Destroy() at testdata/stackescape/p.vare:229:8 before the caller"
+}
+
+func arenaResetParameter(ar *mem.Arena) *T {
+	defer ar.Reset()
+	p := new(T, ar.Allocator())
+	return p // VET "is taken back by the deferred call ar.Reset() at"
+}
+
+func tempBlock() *T {
+	p := new(T, context.temp)
+	defer freeAll(context.temp)
+	return p // VET "is taken back by the deferred call freeAll(context.temp) at"
+}
+
+func arenaViews(a mem.Allocator) []int {
+	ar := mem.NewArena(1024, a)
+	defer ar.Destroy()
+	s := make([]int, 4, ar.Allocator())
+	return s[1:] // VET "return of s[1:]"
+}
+
+// Another allocator's block, a copy made for the caller and a block that is used up before the
+// deferred call are no findings.
+func arenaOther(a mem.Allocator) *T {
+	ar := mem.NewArena(1024, a)
+	defer ar.Destroy()
+	p := new(T, ar.Allocator())
+	p.n = 1
+	q := new(T, a)
+	q.n = p.n
+	return q
+}
+
+func tempSwitched(ar *mem.Arena) *T {
+	p := new(T, context.temp)
+	old := context.temp
+	context.temp = ar.Allocator()
+	defer freeAll(context.temp)
+	context.temp = old
+	return p
+}
