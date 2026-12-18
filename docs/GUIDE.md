@@ -18,7 +18,8 @@ This guide has every difference from Go that a program meets, in the order of th
 14. [Programs without an operating system](#14-programs-without-an-operating-system)
 15. [The two backends](#15-the-two-backends)
 16. [Vectors](#16-vectors)
-17. [Not yet in 0.8](#17-not-yet-in-08)
+17. [Tools](#17-tools)
+18. [Not yet in 0.8](#18-not-yet-in-08)
 
 ## 1. Source files
 
@@ -2017,6 +2018,86 @@ func main() {
 - **The library has them already.** `strings`, `bytes`, `strconv`, `unicode/utf8`, the encodings, the hashes, the ciphers and many more of its functions use vectors, with the same results as Go's code; a program changes nothing for that. [SIMD.md](SIMD.md) has the numbers.
 - **Nothing is turned into a vector by itself** by the native backend: write the loop with `simd` where it matters, keep the plain one beside it, and compare the two in a test. [`examples/simd-sum`](../examples/simd-sum), [`simd-find`](../examples/simd-find) and [`simd-gray`](../examples/simd-gray) do that, and [SPEC §5.4](SPEC.md) has all the functions.
 
-## 17. Not yet in 0.8
+## 17. Tools
+
+`varemara` has four tools that are programs in Varemara, built the first time that they are asked for (SPEC §25). They read the files of the package in the current directory; a pattern is a directory, or `dir/...` for every package below it.
+
+**`varemara fmt`** writes one layout, Go's `gofmt`, and keeps every comment. `-l` lists the files that it would change and ends with the exit code 1 when there are some; `-d` shows the change as a diff; without a flag it writes the files.
+
+```text
+$ varemara fmt -l ./...
+brake/filter.vare
+$ varemara fmt -d brake/filter.vare
+-  var sum int32
+-  for _, x := range xs { sum += x }
++	var sum int32
++	for _, x := range xs {
++		sum += x
++	}
+$ varemara fmt brake/filter.vare && varemara fmt -l ./...
+$
+```
+
+**`varemara vet`** finds what compiles and is probably wrong, one line for each finding, `file:line:column: vet(check): message`, and the exit code 1 when it found any. `-checks printf,selfassign` runs some of them. A finding that is meant is ended by a comment `//vare:vet-ignore <check> <reason>` on its line.
+
+```vare
+func Describe(sum, limit int32) string {
+	if sum > limit {
+		sum = sum
+	}
+	return fmt.Sprintf("sum %d of %d samples", sum)
+}
+```
+
+```text
+$ varemara vet ./...
+brake/filter.vare:32:3: vet(selfassign): self-assignment of sum to sum
+brake/filter.vare:34:9: vet(printf): Sprintf has 1 value for 2 verbs
+```
+
+**`varemara doc`** shows the comment and the declaration of a package, of a name in it, or of a method, and for a function the last line `can't:` with what it can fail with, which only Varemara can say. `-all` prints a whole package; `-html dir` writes the pages of a module.
+
+```text
+$ varemara doc example.org/brake/brake.Scale
+package brake // import "example.org/brake/brake"
+
+func Scale(xs []int32, k int32, a mem.Allocator = context.allocator) []int32
+    Scale returns the samples times k, in memory of a.
+```
+
+**Fuzzing** is `varemara test -fuzz`. A fuzz function is Go's: `f.Add` gives inputs to start from, and `f.Fuzz` takes the function that tests one, with the types `[]byte`, `string`, `bool`, the integers and the floats after the `*testing.T`. Without `-fuzz` an ordinary `varemara test` runs it once for each `f.Add` and for each file of `testdata/fuzz/<Name>/`.
+
+```vare
+func Parse(s string) int {
+	n := 0
+	if len(s) > 2 && s[0] == 'F' && s[1] == 'U' && s[2] == 'Z' {
+		var a []int
+		return a[n] // a panic, for the three bytes only
+	}
+	return n
+}
+
+func FuzzParse(f *testing.F) {
+	f.Add("1+2")
+	f.Fuzz(func(t *testing.T, s string) {
+		_ = Parse(s) // must not panic, whatever s is
+	})
+}
+```
+
+`varemara test -fuzz FuzzParse -fuzztime 30s -fuzzseed 1 .` builds the tests with counters of statements, and sends inputs to the program until one reaches a counter that was zero (it is kept to make the next) or the function fails. `-fuzztime` is a time or a number of inputs (`1000x`); the same `-fuzzseed` makes the same inputs. A failing input is made small and written under `testdata/fuzz`, and from then on every `varemara test` runs it:
+
+```text
+fuzz: elapsed: 0s, execs: 0 (0/sec), new interesting: 0 (total: 1)
+--- FAIL: FuzzParse (0.61s)
+    panic: index out of range [2] with length 0
+    fuzzing process terminated unexpectedly: exit status 2
+    Failing input written to testdata/fuzz/FuzzParse/6e9dbf60
+FAIL
+```
+
+A panic ends the program, as it does in any test, so the report is the panic and its route, and the file keeps the input that caused it. Each input runs in an arena of its own that is destroyed after it, so memory that one input does not free is not a failure of the run: a function that must not leak checks that itself.
+
+## 18. Not yet in 0.8
 
 The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

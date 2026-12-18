@@ -12,7 +12,7 @@ import (
 
 // version is the version of the last finished milestone
 // (docs/IMPLEMENTATION.md, rule 14).
-const version = "0.8.2"
+const version = "0.8.3"
 
 // backends are the backends that this compiler has (SPEC §16.3), each with its
 // targets. %s is the machine of the compiler: that is what gcc and clang

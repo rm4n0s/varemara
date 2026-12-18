@@ -2,6 +2,40 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.3 (2026-12-18)
+
+Tools for source code, SPEC §25 (milestone M42). Four tools are programs in Varemara, built on the first call and kept in the cache: `varemara fmt`, `varemara vet`, `varemara doc` and `varemara test -fuzz`. They stand on the front end of the compiler written again in the library (`vare/token` to `vare/doc`), which a program can import as it imports `go/parser`. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.2 builds and runs as before; the tests report as before unless `-fuzz` is given.
+
+**What is new**
+
+- **The front end in Varemara** (steps 42.1 to 42.8). `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/load` and `vare/routes` are ports of the compiler's own packages, and a test runs both front ends over every source file of the repository and compares the tokens, the trees, the type of every expression, the diagnostics and what each function can fail with (`internal/frontcompat`). A tool is a package `main` of the module `tools`, which the compiler carries inside itself; `varemara dev tool <name>` builds one.
+- **`varemara fmt [-l] [-d] [path ...]`** (step 42.4, SPEC §25.1). One layout, the one of `gofmt`, with every comment kept. `-l` lists the files that it would change (exit 1 when there are some), `-d` prints the diff, and no flag writes the files. `varemara fmt -l std tools examples` prints nothing.
+- **`varemara vet [-checks a,b] [pattern ...]`** (step 42.9, SPEC §25.2). `printf`, `lostmemory`, `deferblock`, `copylock`, `unreachable`, `selfassign`, `structtag`, `shadow`, `bymessage`, `viewfree` and `stdmethods`, one line for each finding, ended by a comment `//vare:vet-ignore <check> <reason>`. `varemara vet std/... tools/...` finds nothing.
+- **`varemara doc [-all] <name>` and `varemara doc -html <dir>`** (step 42.10, SPEC §25.3). The comment and the declaration of a package, a name or a method, and for a function the last line `can't:` with the tags it can fail with; the pages of a module as files, with links and no script.
+- **Fuzzing** (step 42.11, SPEC §25.4). `testing.F` (`Add`, `Fuzz`), Go's files of inputs (`testdata/fuzz/<Name>/`), and `varemara test -fuzz <regexp> [-fuzztime 10s|1000x] [-fuzzseed n]`: the compiler builds the tests with counters of statements and a hidden tool sends inputs to the program as a worker, keeps the ones that reach a counter that was zero, makes a failing input small and writes it under `testdata/fuzz`. A panic behind three conditions of the input is found in under a second with `-fuzzseed 1`. The counters (`build.Options.Counters`, `std/runtime/cover.vare`) are the ones that `-cover` will stand on.
+- **The guides.** `docs/GUIDE.md` has a section "Tools" with an example of each tool, and the last section of `docs/AI_GUIDE.md` ("Before you say that it is done") has `varemara fmt -l` and `varemara vet`.
+
+**What is not there**
+
+- The checks of memory of `vet` (M56 to M59), the language server and the playground (M45), `-cover` and `varemara cover` (step 27.8), and a flag that turns the counters on outside `-fuzz`.
+- `varemara doc` does not reflow comments and has no examples or notes.
+
+**What it costs**
+
+- A program without a fuzz function does not carry `testing/fuzzhost`, and the counters exist only for `-fuzz`: the six reference programs are the same to the byte, natively and in the C (but for the paths in the `#line` lines of the C).
+- The first call of a tool builds it and keeps the program in the cache of the user; the next calls run it.
+
+**What changes**
+
+- **`varemara version` prints `0.8.3`.**
+- The routes of the panic of a test are what they were: `Main` is the same loop, and the fuzz functions come after the tests.
+
+**Known limits**
+
+- The mutation runs of the new Varemara code leave survivors, listed in the READMEs of the packages (`tools/fuzz`, `std/testing/fuzzhost`) and in QUESTIONS 714 and 719, **none shown equivalent by a program**; `std/testing/worker.vare` was not mutated at all (its loop is run by the end-to-end tests only).
+- A fuzz function that panics ends the program (no `recover`): the report is the panic and its route. Each input runs in an arena that is destroyed after it, so a leak of one input is not a failure.
+- The front ends agree on every file of the repository, but the checker of `vare/types` has no object for a name inside the body of a generic function (`Info.ObjectOf` is nil there): a known gap of the checker that the review of the milestone has.
+
 ## 0.8.2 (2026-12-17)
 
 Memory source locations, SPEC §27.2 (milestone M55). With `varemara test -mem-history N` a report says where: the file, the line and the column of the call that allocated a block, of the call that released it and of the call that was wrong, on the native backend and through C, with the sanitizers too. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.1 builds and runs as before; the tests report as before unless the flag is given.

@@ -1542,3 +1542,5 @@ The test runs every length from 0 to a few vectors, and slices that start at eve
 9. Read the specification once more, sentence by sentence, not the code: every effect that it names has an assertion that fails without it.
 10. Every change of state is tested as a whole: what changes, what stays, the limits, the refusals, and what happens at once (O5, O6).
 11. Every function of yours that touches the outside grows an outcome (L3), unless the library does it for you, and no value of an outcome carries content (L4).
+12. `varemara fmt -l dir/...` prints nothing: run `varemara fmt dir/...` to write the layout, and read the diff of what it changed.
+13. `varemara vet dir/...` finds nothing, or every finding is repaired or ended by `//vare:vet-ignore <check> <reason>` with a reason that a reader accepts.
