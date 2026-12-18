@@ -6155,3 +6155,22 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** The same harness (a copy of the tree for each worker, a process group for each mutant, `timeout -k 10`). `testing/fuzzhost` (`corpus`, `host`): 149 lines, 24 survivors of the first run, **2** after the tests, and a repair (`byte('ab')` was accepted). `tools/fuzz` (`main`, `mutate`, `minimize`, `corpus`, `worker`): 430 mutants, 140 survivors of the first run; from scratch after the tests, 428 mutants, 48 survivors, **45** after three more tests (the lines are in `tools/fuzz/README.md`). `testing/fuzz.vare`: 66 lines; the first run, with the packages under `testdata/vtest` as the tests, was **no result** (57 survivors: those packages are built with the compiler's own copy of `testing`, so the mutated copy is not the one that they run); with the tests of the package `testing` itself (`fuzz_test.vare`, a stub host) and the three vtest packages whose output must stay the same, 9 do not compile, 4 survived, and **3** after one more test (`fuzz.vare:314`, the `return` after `f.work`, which never returns; `:396`, the size of a list; `:398`, the `return` after the match of a name that is unique). `testing/worker.vare`: 51 mutants, 4 do not compile, 11 stopped, **36 survived: the protocol loop of the worker is run by the end-to-end tests (`internal/e2e.TestFuzz*`), which the harness does not run, so nothing is claimed for it** (the e2e tests pass, in all variants, but not as a mutation result). The Go files of the step (`internal/lower/cover.go`, `internal/build/test.go`, `cmd/varemara/testfuzz.go`) are not mutated: the harness is for Varemara.
 
 **If you choose otherwise.** A mutation of `worker.vare` through the e2e tests needs a compiler built for each mutant (a minute each, with `go generate ./std`), about 36 of them for the survivors; I did not do it.
+
+## 770. The two lines for the "Definition of done" of `CLAUDE.md` (2026-12-18, step 42.12)
+
+**The question.** Step 42.12, task 2, asks for the two lines that the owner may add to the "Definition of done" of `CLAUDE.md`, now that the tools exist. `CLAUDE.md` is the owner's file, so I do not change it.
+
+**What I chose.** The two lines, for the owner to add (each is run from the root of the repository, with the compiler of the branch, and is checked by a test: `internal/frontcompat.TestFmtOfTheRepository` and `TestVetOfTheRepository`):
+
+- `varemara fmt -l std tools examples` prints nothing (the layout of every `.vare` file of the library, the tools and the examples is the one that the formatter writes; `testdata/run/...` and `testdata/vtest/...` are held to it too in the checks of the steps)
+- `varemara vet std/... tools/...` finds nothing (a finding is repaired, or ended by `//vare:vet-ignore <check> <reason>`)
+
+**If you choose otherwise.** `go run ./cmd/varemara` runs the same commands during development, as the other lines of "Commands" do; the second line takes about 20 seconds and 4 GB natively, so it may belong to the milestone's checks and not to every step.
+
+## 771. Where the section "Tools" of `docs/GUIDE.md` stands (2026-12-18, step 42.12)
+
+**The question.** The guide follows the order of the specification, sections 4 to 15, and ends with "Vectors" and "Not yet in 0.8"; the plan asks for a section "Tools" with an example of each of the four tools.
+
+**What I chose.** Section 17 "Tools", and "Not yet in 0.8" becomes 18 (the contents list is changed; nothing else refers to the number). The four examples are the output of the tools on a small module (`fmt -l` and `-d`, a `vet` with a `selfassign` and a `printf` finding, `doc` of a function, a fuzz function and the lines of a failing run); the blocks of the language are compiled by `docs/docs_test.go`, and the output of a tool is `text`, which is not run. For `AI_GUIDE.md` the last section has two more lines, 12 and 13.
+
+**If you choose otherwise.** The guide could stay as it is and a separate `docs/TOOLS.md` hold the examples; the plan names the guide.
