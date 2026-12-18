@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -172,5 +173,54 @@ func TestMemProfileOfTesting(t *testing.T) {
 	rows := memRows(t, file)
 	if len(rows) == 0 || !strings.HasSuffix(rows[0], "  grab") {
 		t.Errorf("the rows of the table: %q", rows)
+	}
+}
+
+// TestProfilePathFailure: a relative path of a profile is made absolute from the
+// directory of the process, and a process whose directory was removed has none:
+// "test" says so with a tag of its own, for each of the two flags, and runs
+// nothing.
+func TestProfilePathFailure(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the directory of a process that was removed cannot be read on Linux only")
+	}
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(gone); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chdir(old); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	t.Setenv("PWD", gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Getwd(); err == nil {
+		t.Skip("the system still gives the directory of a process that was removed")
+	}
+	for _, flag := range []string{"-cpuprofile", "-memprofile"} {
+		t.Run(flag, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code, err := dispatch([]string{"test", flag, "x.prof", "."}, &stdout, &stderr)
+			appErr, ok := errors.FromError(err)
+			if code != exitError || !ok || appErr.Tag != tagProfilePath || !appErr.HasRoute("dispatch->cmdTest->profileArgs.ProfilePath") {
+				t.Fatalf("exit %d, %v", code, err)
+			}
+			if appErr.Metadata["flag"] != flag {
+				t.Errorf("the metadata is %v, want the flag %s", appErr.Metadata, flag)
+			}
+			if stdout.Len() != 0 || stderr.Len() != 0 {
+				t.Errorf("something was run: stdout %q, stderr %q", stdout.String(), stderr.String())
+			}
+		})
 	}
 }

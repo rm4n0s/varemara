@@ -310,6 +310,10 @@ const tagNoPackages = "NoPackages"
 // tagMemProfileUnguarded is the tag of the call of -memprofile with -no-leak-check.
 const tagMemProfileUnguarded = "MemProfileUnguarded"
 
+// tagProfilePath is the failure to make the path of a profile absolute: the
+// directory of the process, which a relative path starts from, cannot be read.
+const tagProfilePath = "ProfilePath"
+
 // profileArgs returns the arguments that make the program of the tests write its
 // profiles: "-cpuprofile" and "-memprofile", each with the path of its file,
 // which is made absolute here since the program runs in the directory of the
@@ -326,7 +330,7 @@ func profileArgs(fs *flag.FlagSet) ([]string, error) {
 		}
 		abs, err := filepath.Abs(path)
 		if err != nil {
-			return nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", "test")
+			return nil, errors.NewErr(tagProfilePath, err).SetMetadata("command", "test", "flag", "-"+name, "file", path)
 		}
 		args = append(args, "-"+name, abs)
 	}
