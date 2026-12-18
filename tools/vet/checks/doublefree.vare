@@ -9,8 +9,9 @@ import "vare/ast"
 // The block must be known: made by new, make or clone in this function, whole (not "s[1:]"
 // nor "s[i:]"), with memory (not nil, not a length that may be 0), freed through an allocator
 // that is not an arena (an arena's free does nothing), and still held by the same walk: a
-// release in a branch is not known after it. A map or a dynamic array that free emptied is
-// no block, and an error is nil after its free.
+// release in a branch is not known after it. A map or a dynamic array is freed through the
+// allocator that it holds: the name that was freed is nil and its free does nothing, a copy
+// of it is the block that is gone. An error is nil after its free.
 func doubleFree(p *pass) {
 	p.eachFunc(func(typ *ast.FuncType, body *ast.BlockStmt) {
 		p.walkWith(typ, body, &visitors{

@@ -58,7 +58,8 @@ type origin struct {
 	// maybeEmpty: a slice whose length and capacity are not known to be more than 0, so it may
 	// have no memory, and free gives nothing back for it. container: a map, a dynamic array or a
 	// cloned function, which free frees through the allocator that it holds (so free names none
-	// for it) and which a free empties.
+	// for it) and which a free leaves nil in the variable that it names: a copy still holds the
+	// block that was given back.
 	maybeEmpty bool
 	container  bool
 	aid        allocID // the allocator of the block, as followed
@@ -681,7 +682,14 @@ func sameAllocator(a, b allocID) bool {
 func (f *flow) freeTarget(call *ast.CallExpr) (origin, allocID, bool) {
 	o := f.originOf(call.Args[0])
 	used := f.freeAllocator(call)
-	ok := o.kind == originAlloc && !o.maybeNil && !o.maybeEmpty && !o.container && !o.aid.arena && !used.arena && o.exact && o.low == 0
+	ok := o.kind == originAlloc && !o.maybeNil && !o.maybeEmpty && !o.aid.arena && o.exact && o.low == 0
+	if o.container {
+		// A map or a dynamic array is freed through the allocator that it holds, and a deferred
+		// free takes what the variable holds when the block ends, which may be another one.
+		ok = ok && call != f.deferred
+	} else {
+		ok = ok && !used.arena
+	}
 	return o, used, ok
 }
 
@@ -697,13 +705,13 @@ func (f *flow) freeAllocator(call *ast.CallExpr) allocID {
 // release records the free of a block by a call that runs now.
 func (f *flow) release(call *ast.CallExpr) {
 	o, _, ok := f.freeTarget(call)
-	if o.kind == originAlloc && o.container {
-		// free empties a map and a dynamic array: the name holds nothing afterwards.
-		f.give(call.Args[0], origin{kind: originNothing, site: call.Pos()})
-		return
-	}
 	if _, gone := f.released[o.id]; ok && !gone {
 		f.released[o.id] = release{site: call.Pos(), name: text(call.Args[0])} // the first free stays the cause
+	}
+	if o.kind == originAlloc && o.container {
+		// free leaves the variable that it names nil (SPEC §9.6): that name holds nothing
+		// afterwards. A copy of the map or of the array has the memory that was given back.
+		f.give(call.Args[0], origin{kind: originNothing, site: call.Pos()})
 	}
 }
 
@@ -1888,8 +1896,20 @@ func (f *flow) allocation(call *ast.CallExpr) origin {
 			o.maybeEmpty = !(isLen && n > 0) && !(isCap && c > 0)
 		}
 		switch t.Underlying().(type) {
-		case *types.Map, *types.Dynamic:
+		case *types.Map:
 			o.container = true
+		case *types.Dynamic:
+			o.container = true
+			// With neither a length nor a capacity that is more than 0 it holds no memory yet.
+			n, isLen := 0, false
+			c, isCap := 0, false
+			if len(args) > 1 {
+				n, isLen = intLit(args[1])
+			}
+			if len(args) > 2 {
+				c, isCap = intLit(args[2])
+			}
+			o.maybeEmpty = !(isLen && n > 0) && !(isCap && c > 0)
 		}
 	case "clone":
 		o.container = true
