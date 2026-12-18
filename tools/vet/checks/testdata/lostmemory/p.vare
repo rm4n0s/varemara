@@ -75,8 +75,8 @@ func fine(s string, a mem.Allocator) *Box {
 	otherMem(mem.Arena{})
 	newBox(4, a).n++
 	var own Box
-	own.Init(1)           // the receiver comes back: nothing is new
-	_ = own.Init(2)       // and so it does here
+	own.Init(1)     // the receiver comes back: nothing is new
+	_ = own.Init(2) // and so it does here
 	var v Value
 	v.Reset()
 	// What is made in context.temp is emptied by the caller.

@@ -57,9 +57,9 @@ func more(n int, x any, e error, s string, only OnlyError) cant {
 	fmt.Sprintf("%v", only)
 	fmt.Sprintf("%s", only) // VET "Sprintf format %s has arg only of wrong type p.OnlyError"
 	fmt.Sprintf("%d %v", only, only)
-	fmt.Sprintf("%[3]d", n, n)       // VET "Sprintf reads arg #3, but call has 2 args"
-	fmt.Sprintf("%[0]d", n)          // VET "Sprintf format has an invalid argument index"
-	fmt.Sprintf("%[x]d", n)          // VET "Sprintf format has an invalid argument index"
+	fmt.Sprintf("%[3]d", n, n) // VET "Sprintf reads arg #3, but call has 2 args"
+	fmt.Sprintf("%[0]d", n)    // VET "Sprintf format has an invalid argument index"
+	fmt.Sprintf("%[x]d", n)    // VET "Sprintf format has an invalid argument index"
 	fmt.Sprintf("%[2]*[1]d", n, n)
 	fmt.Sprintf("%.[3]*d", n, n) // VET "Sprintf reads arg #3, but call has 2 args"
 	fmt.Sprintf("%d %s", x, x)
