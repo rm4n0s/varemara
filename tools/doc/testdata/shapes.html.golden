@@ -56,7 +56,7 @@
 <div class="doc"><p>A Kind says what a shape is.</p>
 </div>
 <a id="KindRect"></a><a id="KindCircle"></a><pre>const (
-	<a href="#KindRect">KindRect</a> <a href="#Kind">Kind</a> = iota
+	<a href="#KindRect">KindRect</a> <a href="#Kind">Kind</a> = iota // a rectangle
 	<a href="#KindCircle">KindCircle</a>
 )</pre>
 <div class="doc"><p>The kinds of a shape.</p>
@@ -76,7 +76,7 @@
 <div class="doc"></div>
 <h3 id="Rect">type Rect</h3>
 <pre>type <a href="#Rect">Rect</a> struct {
-	W, H float64
+	W, H float64 // the sides
 	At   <a href="example.org_docs_geom.html#Point">geom.Point</a>
 
 	// contains filtered or unexported fields

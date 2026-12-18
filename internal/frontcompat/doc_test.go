@@ -26,6 +26,12 @@ func TestDocCommand(t *testing.T) {
 	if out.exit != 0 || len(out.stderr) != 0 || !strings.HasPrefix(text, "package os // import \"os\"\n\nfunc ReadFile(name string, a mem.Allocator = context.allocator) []byte cant\n    ReadFile reads the named file") || !strings.Contains(text, "\n\ncan't: ") || !strings.Contains(text, "OpenFile.NotExist") {
 		t.Errorf("os.ReadFile: exit code %d, stdout:\n%s\nstderr: %s", out.exit, text, out.stderr)
 	}
+	// The comments inside a group of constants are part of its text (finding 6 of the review of M42).
+	out = docRun("os.O_RDONLY")
+	text = string(out.stdout)
+	if out.exit != 0 || !strings.Contains(text, "\t// Exactly one of O_RDONLY, O_WRONLY, or O_RDWR must be specified.\n\tO_RDONLY int = runtime.O_RDONLY // open the file read-only.\n") || !strings.HasSuffix(text, "    Flags to OpenFile wrapping those of the underlying system. Not all\n    flags may be implemented on a given system.\n") {
+		t.Errorf("os.O_RDONLY: exit code %d, stdout:\n%s", out.exit, text)
+	}
 	if out := docRun("os.NoSuchName"); out.exit != 1 || len(out.stdout) != 0 || string(out.stderr) != "doc: no such name: os.NoSuchName\n" {
 		t.Errorf("a name that does not exist: exit code %d, stdout %q, stderr %q", out.exit, out.stdout, out.stderr)
 	}

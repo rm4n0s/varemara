@@ -304,7 +304,7 @@ func TestTypesAndTheirParts(t *testing.T) {
 	if kind.Doc != "A Kind is a kind." || valueNames(kind.Consts) != "KindA,KindB" || kind.Consts[0].Doc != "The kinds." {
 		t.Errorf("Kind: doc %q, constants %q", kind.Doc, valueNames(kind.Consts))
 	}
-	if want := "const (\n\tKindA Kind = iota\n\tKindB\n)"; kind.Consts[0].Decl != want {
+	if want := "const (\n\tKindA Kind = iota // the first\n\tKindB\n)"; kind.Consts[0].Decl != want {
 		t.Errorf("the constants of Kind:\n%s\nwant\n%s", kind.Consts[0].Decl, want)
 	}
 	rect := byName["Rect"]
@@ -425,7 +425,7 @@ func TestComments(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]string{
-		"A1": "Group doc.", "B1": "First doc.", "C1": "Spec doc.", "D": "Starts with an empty line.", "Other": "",
+		"A1": "Group doc.", "B1": "", "C1": "Group doc of two.", "D": "Starts with an empty line.", "Other": "",
 	} {
 		if docs[name] != want {
 			t.Errorf("the comment of %s is %q, want %q", name, docs[name], want)
@@ -515,7 +515,7 @@ func TestOtherComments(t *testing.T) {
 	for _, v := range p.Vars {
 		docs[v.Names[0]] = v.Doc
 	}
-	for name, want := range map[string]string{"E1": "E2 doc.", "G1": "Only doc.", "H1": "Group wins."} {
+	for name, want := range map[string]string{"E1": "", "G1": "Only doc.", "H1": "Group wins."} {
 		if docs[name] != want {
 			t.Errorf("the comment of %s is %q, want %q", name, docs[name], want)
 		}
@@ -555,6 +555,73 @@ func TestFilteredTypes(t *testing.T) {
 		"Tiny":          "type Tiny struct {\n\t// contains filtered or unexported fields\n}",
 		"TinyInterface": "type TinyInterface interface {\n\t// contains filtered or unexported methods\n}",
 		"Embeds":        "type Embeds struct {\n\tA int\n\n\t// contains filtered or unexported fields\n}",
+	} {
+		if decls[name] != want {
+			t.Errorf("the declaration of %s is %q, want %q", name, decls[name], want)
+		}
+	}
+}
+
+const fifth = `package p
+
+// The flags.
+const (
+	// Exactly one of A or B must be given.
+	A int = 1 // the first
+	B int = 2
+	hidden int = 3 // not shown
+	// C is more.
+	C int = 4 // the last
+)
+
+// Limit has a comment at its end.
+const Limit = 10 // the limit
+
+// A Conf is a configuration.
+type Conf struct {
+	// Name is the name.
+	Name string // the name, again
+	Port int    // the port
+	secret int // not shown
+
+	// Mode is the mode.
+	Mode int
+}
+
+type Shown interface {
+	// Open opens.
+	Open() // at the end
+	hidden() // not shown
+}
+`
+
+// TestKeptComments: the comments inside a declaration (the ones above the specs of a group, the ones
+// at the end of a line, those of the fields) are part of its text, as "go doc" shows them; those of
+// what is left out are not.
+func TestKeptComments(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	context.allocator = a
+	p := read(t, a, fifth)
+	if len(p.Consts) != 2 {
+		t.Fatalf("%d groups of constants", len(p.Consts))
+	}
+	for i, want := range []string{
+		"const (\n\t// Exactly one of A or B must be given.\n\tA int = 1 // the first\n\tB int = 2\n\n\t// C is more.\n\tC int = 4 // the last\n)",
+		"const Limit = 10 // the limit",
+	} {
+		if p.Consts[i].Decl != want {
+			t.Errorf("the group %d is %q, want %q", i, p.Consts[i].Decl, want)
+		}
+	}
+	decls := make(map[string]string, a)
+	for _, ty := range p.Types {
+		decls[ty.Name] = ty.Decl
+	}
+	for name, want := range map[string]string{
+		"Conf":  "type Conf struct {\n\t// Name is the name.\n\tName string // the name, again\n\tPort int    // the port\n\n\t// Mode is the mode.\n\tMode int\n\n\t// contains filtered or unexported fields\n}",
+		"Shown": "type Shown interface {\n\t// Open opens.\n\tOpen() // at the end\n\n\t// contains filtered or unexported methods\n}",
 	} {
 		if decls[name] != want {
 			t.Errorf("the declaration of %s is %q, want %q", name, decls[name], want)

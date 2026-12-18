@@ -77,6 +77,7 @@ func New(name, importPath string, files []*ast.File, set *scanner.Set, a mem.All
 	}
 	// The types first: the constants and the functions that belong to one need it.
 	for _, f := range files {
+		r.comments = f.Comments
 		for _, d := range f.Decls {
 			if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.Type {
 				r.typeDecl(pkg, g)
@@ -84,6 +85,7 @@ func New(name, importPath string, files []*ast.File, set *scanner.Set, a mem.All
 		}
 	}
 	for _, f := range files {
+		r.comments = f.Comments
 		for _, d := range f.Decls {
 			switch d := d.(type) {
 			case *ast.GenDecl:
@@ -149,8 +151,42 @@ func (p *Package) Has(name string) bool {
 
 // A reader is the state of New.
 type reader struct {
-	set   *scanner.Set
-	types map[string]*Type // the exported types, by name
+	set      *scanner.Set
+	types    map[string]*Type    // the exported types, by name
+	comments []*ast.CommentGroup // every comment of the file that is read, in order
+}
+
+// A span is a part of a file whose comments belong to a declaration that is printed: from the
+// start of an item (its comment above it, when it has one) to its end and what follows on the
+// line of its end.
+type span struct {
+	from, to scanner.Pos
+}
+
+// spanOf returns the span of an item that has the comment doc above it, or none.
+func spanOf(doc *ast.CommentGroup, pos, end scanner.Pos) span {
+	if doc != nil {
+		pos = doc.Pos()
+	}
+	return span{pos, end}
+}
+
+// commentsIn returns the comments of the file that lie in the spans, or that start on the line
+// at which one ends (the comment at the end of a line): what a declaration printed from some
+// of its parts has of the comments of the whole.
+func (r *reader) commentsIn(spans []span) []*ast.CommentGroup {
+	var found []*ast.CommentGroup
+	for _, g := range r.comments {
+		for _, sp := range spans {
+			inside := g.Pos() >= sp.from && g.End() <= sp.to
+			atEnd := g.Pos() >= sp.to && r.set.Position(g.Pos()).Line == r.set.Position(sp.to).Line
+			if inside || atEnd {
+				found = appendTo(found, context.temp, g)
+				break
+			}
+		}
+	}
+	return found
 }
 
 // Text returns the text of a comment: the markers of the comments are taken off ("//", one
@@ -286,17 +322,11 @@ func (r *reader) value(g *ast.GenDecl, specs []ast.Spec) *Value {
 	if len(v.Names) == 0 {
 		return nil
 	}
+	// The comment of the declaration describes it. Without one, the comment above the only spec
+	// that is shown does; when several are shown, theirs are in the text of the declaration.
 	doc := g.Doc
-	if first := specs[0].(*ast.ValueSpec); first.Doc != nil && (doc == nil || len(g.Specs) > 1) {
-		doc = first.Doc
-	}
-	if doc == nil {
-		for _, spec := range specs {
-			if d := spec.(*ast.ValueSpec).Doc; d != nil {
-				doc = d
-				break
-			}
-		}
+	if doc == nil && len(keep) == 1 {
+		doc = keep[0].(*ast.ValueSpec).Doc
 	}
 	v.Doc = Text(doc, context.allocator)
 	v.Decl = r.valueText(g, keep)
@@ -361,7 +391,7 @@ func (r *reader) exprText(e ast.Expr) string {
 	name := ptr(context.temp, ast.Ident{NamePos: e.Pos(), Name: "x"})
 	spec := ptr(context.temp, ast.ValueSpec{Names: one(context.temp, name), Type: e})
 	decl := ptr(context.temp, ast.GenDecl{Tok: token.Var, TokPos: e.Pos(), Specs: one(context.temp, ast.Spec(spec))})
-	return r.print(e.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(decl)) }, "var x ")
+	return r.print(e.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(decl)) }, "var x ", nil)
 }
 
 // funcText returns the signature of the function as text: the declaration without its comment
@@ -369,7 +399,7 @@ func (r *reader) exprText(e ast.Expr) string {
 func (r *reader) funcText(d *ast.FuncDecl) string {
 	c := ptr(context.temp, *d)
 	c.Doc, c.Directives, c.Body = nil, nil, nil
-	return r.print(d.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(c)) }, "")
+	return r.print(d.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(c)) }, "", nil)
 }
 
 // valueText returns the declaration of the specs: "const A = 1", or the group of the ones that
@@ -378,17 +408,26 @@ func (r *reader) valueText(g *ast.GenDecl, specs []ast.Spec) string {
 	c := ptr(context.temp, *g)
 	c.Doc, c.Directives = nil, nil
 	c.Specs = nil
+	var spans []span
 	for _, s := range specs {
-		vs := ptr(context.temp, *(s.(*ast.ValueSpec)))
+		orig := s.(*ast.ValueSpec)
+		vs := ptr(context.temp, *orig)
 		vs.Doc, vs.Directives = nil, nil
 		c.Specs = appendTo(c.Specs, context.temp, ast.Spec(vs))
+		// The comment above a spec is in the text when the group is, not when the one spec that
+		// is left is printed alone (its comment is then the description).
+		if len(specs) > 1 {
+			spans = appendTo(spans, context.temp, spanOf(orig.Doc, orig.Pos(), orig.End()))
+		} else {
+			spans = appendTo(spans, context.temp, spanOf(nil, orig.Pos(), orig.End()))
+		}
 	}
 	if len(c.Specs) == 1 {
 		c.Lparen, c.Rparen = scanner.NoPos, scanner.NoPos
 	} else if !c.Lparen.IsValid() {
 		c.Lparen, c.Rparen = c.TokPos, c.TokPos
 	}
-	return r.print(g.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(c)) }, "")
+	return r.print(g.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(c)) }, "", spans)
 }
 
 // typeText returns the declaration of the type, without the fields and the methods that are
@@ -397,18 +436,19 @@ func (r *reader) typeText(g *ast.GenDecl, ts *ast.TypeSpec) string {
 	spec := ptr(context.temp, *ts)
 	spec.Doc, spec.Directives = nil, nil
 	hidden := false
+	var spans []span
 	switch t := spec.Type.(type) {
 	case *ast.StructType:
 		c := ptr(context.temp, *t)
-		c.Fields, hidden = exportedFields(t.Fields)
+		c.Fields, hidden = exportedFields(t.Fields, &spans)
 		spec.Type = c
 	case *ast.InterfaceType:
 		c := ptr(context.temp, *t)
-		c.Methods, hidden = exportedFields(t.Methods)
+		c.Methods, hidden = exportedFields(t.Methods, &spans)
 		spec.Type = c
 	}
 	d := ptr(context.temp, ast.GenDecl{TokPos: g.TokPos, Tok: token.Type, Specs: one(context.temp, ast.Spec(spec))})
-	text := r.print(g.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(d)) }, "")
+	text := r.print(g.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(d)) }, "", spans)
 	if !hidden {
 		return text
 	}
@@ -424,7 +464,10 @@ func (r *reader) typeText(g *ast.GenDecl, ts *ast.TypeSpec) string {
 	case strings.HasSuffix(text, "{\n}"):
 		return strings.Concat(context.allocator, strings.TrimSuffix(text, "}"), "\t", comment, "\n}")
 	case strings.HasSuffix(text, "\n}"):
-		return strings.Concat(context.allocator, strings.TrimSuffix(text, "}"), "\n\t", comment, "\n}")
+		// One empty line before the comment: the printer may have put one before the brace, when
+		// the field that was left out came between the last one and the brace.
+		body := strings.TrimRight(strings.TrimSuffix(text, "}"), "\n")
+		return strings.Concat(context.allocator, body, "\n\n\t", comment, "\n}")
 	}
 	return text
 }
@@ -432,7 +475,7 @@ func (r *reader) typeText(g *ast.GenDecl, ts *ast.TypeSpec) string {
 // exportedFields returns the fields of the list that a user can use (an exported name, an
 // embedded exported type, a method of an interface that is exported), and whether some were left
 // out.
-func exportedFields(list *ast.FieldList) (*ast.FieldList, bool) {
+func exportedFields(list *ast.FieldList, spans *[]span) (*ast.FieldList, bool) {
 	if list == nil {
 		return nil, false
 	}
@@ -462,6 +505,7 @@ func exportedFields(list *ast.FieldList) (*ast.FieldList, bool) {
 			keep = ptr(context.temp, cf)
 		}
 		c.List = appendTo(c.List, context.temp, keep)
+		*spans = appendTo(*spans, context.temp, spanOf(f.Doc, f.Pos(), f.End()))
 	}
 	return ptr(context.temp, c), hidden
 }
@@ -478,11 +522,12 @@ func isQualified(e ast.Expr) bool {
 // print writes the file that fill makes with the declarations of a package clause and returns
 // its text without the package clause: what vare/printer makes of the declaration. prefix is
 // what the text must start with that fill did not give (for exprText: "var x ", which is
-// taken off again).
-func (r *reader) print(at scanner.Pos, fill func(file *ast.File), prefix string) string {
+// taken off again). The comments of the file that lie in the spans are the comments of the tree.
+func (r *reader) print(at scanner.Pos, fill func(file *ast.File), prefix string, spans []span) string {
 	file := r.set.File(at)
 	tree := ptr(context.temp, ast.File{Name: &ast.Ident{NamePos: at, Name: "p"}, Package: at, FileStart: file.Pos(0), FileEnd: file.Pos(len(file.Content))})
 	fill(tree)
+	tree.Comments = r.commentsIn(spans)
 	var out strings.Builder
 	defer out.Free()
 	if err := printer.Fprint(&out, file, tree, context.temp); err != nil {
