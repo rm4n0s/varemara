@@ -27,11 +27,12 @@ Debuggers and profiles, SPEC §25.5 and §25.6 (milestone M43). A program that `
 - A program that does not profile is the same to the byte, natively, as it was (the six reference programs, `docs/IMPLEMENTED.md`, steps 43.4 and 43.5). One that imports `runtime/pprof` links the exported handler of the signal (`runtime.ProfileNote`) even when it never starts a CPU profile; nothing else of the CPU profile is in it: no table of functions, no timer, no frame pointer in the C.
 - A CPU profile costs a signal and a walk of at most 64 frames a hundred times a second; `fib(40)` takes the same processor time with and without it, inside the noise (about 2.0 s). The samples are a buffer of 8 MB.
 - A memory profile of `n` blocks of `r` routes takes, at the moment it is written, four blocks of memory: a copy of the blocks, the names of the steps of the `r` routes, the locations of one sample and the message, which the compressor then packs. It is given back before the function returns.
-- Debug information is about a quarter more bytes in the file and a few percent more time to build; see `docs/BENCHMARKS.md` for the numbers and for which of them are noise.
+- Debug information is more bytes in the file: natively +38% for the programs of the measurement (+27% to +47% for the six reference programs of `docs/IMPLEMENTED.md`, step 43.2), through `gcc -O0` +76% and through `gcc -O2` +230%; and a few percent more time to build natively (4% to 8%), a fifth of the time of the C compiler through C with `-release`. See `docs/BENCHMARKS.md` for the numbers and for which of them are noise.
 
 **What changes**
 
 - **`varemara version` prints `0.8.8`.**
+- **The files that `varemara build` writes are larger**, by the numbers above, because `build` writes debug information by default (SPEC §25.5); `-no-debug` writes none, and `run` and `test` write none by default. A release is made with `-no-debug`, or the file is stripped (`strip`).
 - `varemara test` takes `-memprofile file`, and the program of the tests that it builds has `runtime/pprof` and `os` for it; the key of the cache of a test program with the flag is another one.
 - `docs/GUIDE.md` has a section 18, "Profiles and debuggers", after 17, "Tools" (the section "Not yet in 0.8" is 19).
 
