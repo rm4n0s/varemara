@@ -46,6 +46,10 @@ Memory: `ast.Inspect` asks `context.allocator` for the children of each node and
 
 The tests of the command: `TestMemoryChecks` and `TestRecordingMemory` (`main_test.vare`: every check in the order of the lines, selection, a comment with its reason and without one, one `Found` for each finding), `TestVetMemoryChecks` (`internal/frontcompat`: the same with the compiler's own binary), `TestVetOfTheRepository` (`varemara vet std/... tools/...` finds nothing, with all the fifteen checks). The sweep of the failing allocator adds `stackescape` and a function that returns the address of a local.
 
+## Aliases and views (step 57.1)
+
+The walk of `memory.vare` follows a block by the number of its allocation, so every name, copy and view of it is one block and the storage is kept apart from the variable that holds it: `q := p; p = new(T)` leaves `q` with the old block, a swap (`p, q = q, p`) and every parallel assignment read the right sides first, and a block freed under one name is freed under all of them with the first release as the cause. Step 57.1 adds the views that lead into a block: the address of a field, of an element and of an element of an array field of a block that the walk knows (`&p.n`, `&p.in.k`, `&p.arr[2]`, `&s[i]`, `&*p`), and a slice of an array field (`p.arr[:]`). Such a view is stale when the block is freed (`useafterfree`) and is not a block of its own: its free releases nothing, and it is not "inside" the block for `viewfree`, since a field at offset 0 starts where the block starts. A field that an embedded pointer leads to is in another block and is not followed (`len(sel.Path()) == 1`).
+
 ## Mutation runs
 
 Each run changes one line of a file of `tools/vet/checks` (an operator, a condition, the deletion of a statement), tests the packages `tools/vet/checks` and then `tools/vet` (the second only for a mutant that the first does not kill), and says whether a test failed. Every mutant runs in a process group of its own under `timeout -k 10`. A mutant that does not compile or that stops the tests with a crash counts as killed.
@@ -101,3 +105,7 @@ Four of the survivors had a test written for them afterwards (a `resume` whose p
 - `free` of a container returns before a line that its `ok` already stops (`:520`), an interface variable that `set` does not follow (`:381`, `:380`), `f.forgetIn(s)` of the statements of the default case (`:683`).
 - The scratch arenas (`checks.vare:98`, `:155`, `memory.vare:177`, `:181`, `:593`): only the failing-allocator sweep and the peak of memory can tell them; the sweep is not run for each mutant.
 - The others (`memory.vare:305`, `:755`, `:798`, `:1028`) are guards of the same kinds: a field or a nil that the checker does not give, an allocator that is not known where it is set, a `break` after which the next line gives the same answer. I have not shown any of them equivalent.
+
+### Step 57.1 (the views of a block, `interior` and `interiorBase` of `memory.vare`)
+
+One run of 59 sampled mutants of the new lines (the same harness): 41 stopped by a test, 4 that do not compile or crash, **14 survived**. Tests were added afterwards for the ones about behaviour (`&*p` and the address of an element of a pointer to an array, the field that an embedded pointer leads to, a view that is freed before its block) and each was seen to fail with its mutant; the run was **not repeated**. What is left: the nil guards (`sel == nil`, `t == nil`, `base == nil`: the checker gives a selection and a type to every expression of a program that it accepted) and the `||` of the guard on `sel.Method()` and `sel.Obj()` (a field has an object and no method); none is shown equivalent by a program.

@@ -243,3 +243,54 @@ func growFree(a mem.Allocator) grows Hit {
 	grow Hit(n: len("ab"))
 	free(p, a) // VET "free of p"
 }
+
+// A name that was rebound is no second name for the block that it held (step 57.1).
+func rebindDouble(a mem.Allocator) {
+	p := new(T, a)
+	q := p
+	p = new(T, a)
+	free(q, a)
+	free(p, a)
+	r := new(T, a)
+	s := r
+	r = new(T, a)
+	free(s, a)
+	free(s, a) // VET "free of s: s was allocated at"
+	free(r, a)
+}
+
+// A swap, with the old right sides, and a view that is rebound.
+func swapDouble(a mem.Allocator) {
+	p := new(T, a)
+	q := new(T, a)
+	p, q = q, p
+	free(p, a)
+	free(q, a)
+	r := new(T, a)
+	t := new(T, a)
+	r, t = t, r
+	free(r, a)
+	free(t, a)
+	free(r, a) // VET "free of r"
+}
+
+func sameNameFresh(a mem.Allocator) {
+	p := new(T, a)
+	free(p, a)
+	p = new(T, a)
+	free(p, a)
+	q := new(T, a)
+	free(q, a)
+	q = new(T, a)
+	q = new(T, a)
+	free(q, a)
+}
+
+// The address of a field is a view of the block, not the block: freeing it is not a release of
+// the block, so the free of the block is not a second one (a bad free is not what this check finds).
+func viewNotBlock(a mem.Allocator) {
+	p := new(T, a)
+	q := &p.n
+	free(q, a)
+	free(p, a)
+}

@@ -6011,3 +6011,11 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** Only `Arena`, `Tracking`, `Pool` and `Fixed` are objects that count as different from every older allocator; the `Allocator()` of the other three is unknown, so it says nothing (the constructors `mem.NewLocked`, `NewFailing`, `NewStackFallback` give no object either). A `Tracking` passes nothing on in the same sense (it frees through its backing the blocks that it gave, and reports a free of any other block), which is why it stays.
 
 **If you choose otherwise.** The three could be taken as their backing allocator (`NewLocked(a)` is `a` for a free), which would find a block of `a` freed with another allocator through them; the walk has no such rule and the case is rare.
+
+## 852. Views of a block that lead from inside it (2026-12-18, step 57.1)
+
+**The question.** Step 57.1 asks to "follow copies and views" and to relate the release of one name to the use of another. What the walk of 56.3 followed was the name, the copy and the slice (`s[1:]`); which more are views of a block that is freed?
+
+**What I chose.** The address of a field of a pointer's target, of an element of a slice or of an array field, and of what a pointer points to (`&p.n`, `&p.in.k`, `&p.arr[i]`, `&s[i]`, `&*p`), and a slice of an array field (`p.arr[:]`), when the pointer or the slice is a block that the walk knows. Each is the origin of the block with `exact` false, so it is stale with the block, a free of it is not a release of the block (and `doublefree` does not call a free of the address of a field a second free: that is a bad free, which is for `viewfree` and the tracker), and it is not "inside the block" for `viewfree` (a field at offset 0 is where the block starts). The field that an embedded pointer leads to is not followed: the selection must have a path of one field. A struct that holds a pointer to a block (`x.p = p; free(p); x.p.n`) is a field that the walk does not know, so it says nothing; that is the limit that the guide names.
+
+**If you choose otherwise.** `&p.n` could be a view that starts at the field's offset (from the layout of the struct: `types.Sizes`) and be "inside" for `viewfree` when the offset is above 0; I did not, since the offset of an embedded or padded field is a fact of the layout that no test of the language fixes.
