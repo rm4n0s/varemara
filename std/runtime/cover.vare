@@ -1,0 +1,74 @@
+package runtime
+
+import "unsafe"
+
+// The counters of statements (SPEC §22.3, §25.4). A program that was built with
+// counters (a build with Options.Counters: the program of "varemara test
+// -fuzz") has a word of 64 bits for each run of statements that are always
+// executed together, which the run adds to by an atomic operation, and a table
+// with the place of each. The compiler writes the three functions that say
+// where they are (internal/lower, cover.go); the bodies here are those of every
+// other program: no counter. The functions of this file are no counters
+// themselves: the package runtime has none.
+
+// coverCount returns how many counters the program has. The compiler writes the
+// body.
+func coverCount() int { return 0 }
+
+// coverCounters returns the address of the first counter, an array of
+// coverCount words of 64 bits. The compiler writes the body.
+func coverCounters() unsafe.Pointer { return nil }
+
+// coverPositions returns the address of the table of coverCount entries, each
+// the place of its counter: a File string and the Line, Col, EndLine and EndCol
+// of the statements, all int. The compiler writes the body.
+func coverPositions() unsafe.Pointer { return nil }
+
+// atomicLoadUint64 reads a counter. The compiler writes the body.
+func atomicLoadUint64(addr *uint64) uint64 {
+	return *addr
+}
+
+// CoverCount returns how many counters the program has: 0 for a program that
+// was not built with them.
+func CoverCount() int { return coverCount() }
+
+// CoverReached returns how many counters are not zero: how many of the runs of
+// statements of the program have run at least once.
+func CoverReached() int {
+	n := 0
+	words := coverCounters()
+	for i := 0; i < coverCount(); i++ {
+		if atomicLoadUint64((*uint64)(unsafe.Add(words, uintptr(i)*8))) != 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// CoverCounter returns the value of the counter i, and 0 for a number that the
+// program has no counter for.
+func CoverCounter(i int) uint64 {
+	if i < 0 || i >= coverCount() {
+		return 0
+	}
+	return atomicLoadUint64((*uint64)(unsafe.Add(coverCounters(), uintptr(i)*8)))
+}
+
+// CoverPosition returns the place of the statements that the counter i counts:
+// the file as the program names it in a trace, and the line and the column of
+// the first statement and of the end of the last. It returns "" and zeros for
+// a number that the program has no counter for.
+func CoverPosition(i int) (file string, line, col, endLine, endCol int) {
+	if i < 0 || i >= coverCount() {
+		return "", 0, 0, 0, 0
+	}
+	p := unsafe.Add(coverPositions(), uintptr(i)*(unsafe.Sizeof(file)+4*unsafe.Sizeof(line)))
+	file = *(*string)(p)
+	q := unsafe.Add(p, unsafe.Sizeof(file))
+	line = *(*int)(q)
+	col = *(*int)(unsafe.Add(q, unsafe.Sizeof(line)))
+	endLine = *(*int)(unsafe.Add(q, 2*unsafe.Sizeof(line)))
+	endCol = *(*int)(unsafe.Add(q, 3*unsafe.Sizeof(line)))
+	return file, line, col, endLine, endCol
+}

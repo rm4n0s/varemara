@@ -1,0 +1,726 @@
+package main
+
+import (
+	"math"
+	"mem"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/fuzzhost"
+	"time"
+)
+
+// The tests of "fuzz": the call, the source of numbers, the changes of an input, the
+// files of inputs, the making of a failing input small, and the whole run against a
+// program that speaks the protocol of the worker (testdata/fakeworker), which is built
+// with the compiler that the variable VAREMARA names.
+
+// scratch makes the arena of a test, the memory of everything that it makes; the test
+// sets it in its own context (the context is the one of the function that sets it).
+func scratch() *mem.Arena { return mem.NewArena(256 * mem.KB) }
+
+func TestParse(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	good := []string{"-program", "/p/tests", "-func", "FuzzX", "-dir", "/d", "-fuzztime", "10s", "-fuzzseed", "42", "-pkg", "example.org/x"}
+	c, wrong := parse(good, a)
+	if wrong != "" || c.program != "/p/tests" || c.name != "FuzzX" || c.dir != "/d" || c.seed != 42 || c.time != 10*time.Second || c.count != 0 || c.pkg != "example.org/x" {
+		t.Errorf("parse: %v, %q", c, wrong)
+	}
+	c, wrong = parse([]string{"-program", "p", "-func", "F", "-fuzztime", "250x"}, a)
+	if wrong != "" || c.count != 250 || c.time != 0 || c.dir != "." {
+		t.Errorf("a number of runs: %v, %q", c, wrong)
+	}
+	for _, tt := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"nothing", nil, "usage: fuzz"},
+		{"no time", []string{"-program", "p", "-func", "F"}, "usage: fuzz"},
+		{"no value", []string{"-program"}, "flag needs an argument: -program"},
+		{"a flag that is none", []string{"-w", "x"}, "flag provided but not defined: -w"},
+		{"a seed that is no number", []string{"-fuzzseed", "x"}, "-fuzzseed takes a number"},
+		{"a time that is none", []string{"-program", "p", "-func", "F", "-fuzztime", "soon"}, "-fuzztime takes a time"},
+		{"a time of nothing", []string{"-program", "p", "-func", "F", "-fuzztime", "0s"}, "-fuzztime takes a time"},
+		{"no runs", []string{"-program", "p", "-func", "F", "-fuzztime", "0x"}, "-fuzztime takes a time"},
+	} {
+		_, wrong := parse(tt.args, a)
+		if !strings.Contains(wrong, tt.want) {
+			t.Errorf("%s: %q, want a text with %q", tt.name, wrong, tt.want)
+		}
+	}
+}
+
+func TestRNG(t *testing.T) {
+	a, b := rng{state: 1}, rng{state: 1}
+	other := rng{state: 2}
+	same, differs := true, false
+	for i := 0; i < 100; i++ {
+		x, y, z := a.next(), b.next(), other.next()
+		if x != y {
+			same = false
+		}
+		if x != z {
+			differs = true
+		}
+	}
+	if !same || !differs {
+		t.Errorf("the same seed gives the same numbers: %v; another seed gives others: %v", same, differs)
+	}
+	var counts [10]int
+	r := rng{state: 5}
+	for i := 0; i < 10000; i++ {
+		n := r.intn(10)
+		if n < 0 || n > 9 {
+			t.Fatalf("intn(10) = %d", n)
+		}
+		counts[n]++
+	}
+	for n, c := range counts {
+		if c < 700 || c > 1300 {
+			t.Errorf("intn(10) gave %d %d times of 10000", n, c)
+		}
+	}
+	if r.intn(0) != 0 || r.intn(1) != 0 || r.intn(-3) != 0 {
+		t.Errorf("intn of a number that is not above 1 is not 0")
+	}
+}
+
+func TestWrap(t *testing.T) {
+	for _, tt := range []struct {
+		n    int64
+		kind testing.FuzzKind
+		want int64
+	}{
+		{200, testing.FuzzInt8, -56},
+		{-129, testing.FuzzInt8, 127},
+		{70000, testing.FuzzInt16, 4464},
+		{1 << 33, testing.FuzzInt32, 0},
+		{-5, testing.FuzzInt64, -5},
+		{-5, testing.FuzzInt, -5},
+	} {
+		if got := wrapInt(tt.n, tt.kind); got != tt.want {
+			t.Errorf("wrapInt(%d, %v) = %d, want %d", tt.n, tt.kind, got, tt.want)
+		}
+	}
+	for _, tt := range []struct {
+		n    int64
+		kind testing.FuzzKind
+		want uint64
+	}{
+		{-1, testing.FuzzUint8, 255},
+		{256, testing.FuzzUint8, 0},
+		{-1, testing.FuzzUint16, 65535},
+		{-1, testing.FuzzUint32, 1<<32 - 1},
+		{-1, testing.FuzzUint64, 1<<64 - 1},
+	} {
+		if got := wrapUint(tt.n, tt.kind); got != tt.want {
+			t.Errorf("wrapUint(%d, %v) = %d, want %d", tt.n, tt.kind, got, tt.want)
+		}
+	}
+}
+
+// sample is an input with a value of each kind that a change treats differently.
+func sample() []testing.FuzzValue {
+	in := make([]testing.FuzzValue, 8, context.allocator)
+	in[0] = testing.FuzzValue{Kind: testing.FuzzBytes, Bytes: strings.Bytes("hello", context.allocator)}
+	in[1] = testing.FuzzValue{Kind: testing.FuzzString, Bytes: strings.Bytes("world!", context.allocator)}
+	in[2] = testing.FuzzValue{Kind: testing.FuzzBool}
+	in[3] = testing.FuzzValue{Kind: testing.FuzzInt8, Int: 5}
+	in[4] = testing.FuzzValue{Kind: testing.FuzzUint16, Uint: 500}
+	in[5] = testing.FuzzValue{Kind: testing.FuzzInt, Int: -1000}
+	in[6] = testing.FuzzValue{Kind: testing.FuzzFloat32, Float: 1.5, Uint: floatBits(1.5, testing.FuzzFloat32)}
+	in[7] = testing.FuzzValue{Kind: testing.FuzzFloat64, Float: 2.5, Uint: floatBits(2.5, testing.FuzzFloat64)}
+	return in
+}
+
+func TestMutate(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	in := sample()
+	pool := make([][]testing.FuzzValue, 2, context.allocator)
+	pool[0], pool[1] = sample(), sample()
+	pool[1][0].Bytes = strings.Bytes("another input", context.allocator)
+	r := rng{state: 11}
+	changed := [8]bool{}
+	for i := 0; i < 3000; i++ {
+		out := mutate(in, &r, pool)
+		if len(out) != len(in) {
+			t.Fatalf("the input has %d values, want %d", len(out), len(in))
+		}
+		for k := range out {
+			v := out[k]
+			if v.Kind != in[k].Kind {
+				t.Fatalf("value %d is of kind %v, want %v", k, v.Kind, in[k].Kind)
+			}
+			switch v.Kind {
+			case testing.FuzzBytes, testing.FuzzString:
+				if len(v.Bytes) > maxBytes {
+					t.Fatalf("value %d has %d bytes", k, len(v.Bytes))
+				}
+				if strings.FromBytes(v.Bytes, context.temp) != strings.FromBytes(in[k].Bytes, context.temp) {
+					changed[k] = true
+				}
+			case testing.FuzzBool:
+				if v.Int != 0 && v.Int != 1 {
+					t.Fatalf("a boolean of %d", v.Int)
+				}
+				changed[k] = changed[k] || v.Int != in[k].Int
+			case testing.FuzzInt8:
+				if v.Int < -128 || v.Int > 127 {
+					t.Fatalf("an int8 of %d", v.Int)
+				}
+				changed[k] = changed[k] || v.Int != in[k].Int
+			case testing.FuzzUint16:
+				if v.Uint > 65535 {
+					t.Fatalf("a uint16 of %d", v.Uint)
+				}
+				changed[k] = changed[k] || v.Uint != in[k].Uint
+			case testing.FuzzInt:
+				changed[k] = changed[k] || v.Int != in[k].Int
+			case testing.FuzzFloat32:
+				if v.Uint != floatBits(v.Float, testing.FuzzFloat32) || v.Float != float64(float32(v.Float)) && !math.IsNaN(v.Float) {
+					t.Fatalf("a float32 of %v with the bits %x", v.Float, v.Uint)
+				}
+				changed[k] = changed[k] || v.Float != in[k].Float
+			case testing.FuzzFloat64:
+				if v.Uint != floatBits(v.Float, testing.FuzzFloat64) && !math.IsNaN(v.Float) {
+					t.Fatalf("a float64 of %v with the bits %x", v.Float, v.Uint)
+				}
+				changed[k] = changed[k] || v.Float != in[k].Float
+			}
+		}
+		// What was given is what it was.
+		if strings.FromBytes(in[0].Bytes, context.temp) != "hello" || in[3].Int != 5 {
+			t.Fatalf("the input that was given is changed")
+		}
+	}
+	for k, c := range changed {
+		if !c {
+			t.Errorf("value %d was never changed in 3000 tries", k)
+		}
+	}
+	// The same seed, the same inputs.
+	one, two := rng{state: 99}, rng{state: 99}
+	for i := 0; i < 50; i++ {
+		x, y := mutate(in, &one, pool), mutate(in, &two, pool)
+		if strings.FromBytes(fuzzhost.Marshal(x, context.temp), context.temp) != strings.FromBytes(fuzzhost.Marshal(y, context.temp), context.temp) {
+			t.Fatalf("the same seed made two inputs, the try %d", i)
+		}
+	}
+	if got := mutate(nil, &r, pool); len(got) != 0 {
+		t.Errorf("a change of an input with no value: %v", got)
+	}
+}
+
+// TestMutateBytes: the changes that matter for a string are all made, and an empty
+// string can get bytes.
+func TestMutateBytes(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	r := rng{state: 3}
+	longer, shorter, same, grown := false, false, false, false
+	for i := 0; i < 2000; i++ {
+		out := mutateBytes(strings.Bytes("abcdefghij", context.allocator), 0, &r, nil)
+		switch {
+		case len(out) > 10:
+			longer = true
+		case len(out) < 10:
+			shorter = true
+		default:
+			same = true
+		}
+		if len(mutateBytes(nil, 0, &r, nil)) > 0 {
+			grown = true
+		}
+	}
+	if !longer || !shorter || !same || !grown {
+		t.Errorf("longer %v, shorter %v, as long %v, an empty string that got bytes %v", longer, shorter, same, grown)
+	}
+	if got := splice(strings.Bytes("abcdef", context.allocator), 2, 2, strings.Bytes("XYZ", context.allocator)); strings.FromBytes(got, context.temp) != "abXYZef" {
+		t.Errorf("splice: %q", got)
+	}
+}
+
+func TestHashName(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	if got := hashName(strings.Bytes("abc", context.allocator)); got != "ba7816bf" {
+		t.Errorf("hashName(abc) = %q, want ba7816bf", got)
+	}
+	in := make([]testing.FuzzValue, 1, context.allocator)
+	in[0] = testing.FuzzValue{Kind: testing.FuzzString, Bytes: strings.Bytes("FUZ", context.allocator)}
+	if got := hashName(fuzzhost.Marshal(in, context.temp)); got != "6e9dbf60" {
+		t.Errorf("the name of the input FUZ is %q, want 6e9dbf60", got)
+	}
+}
+
+func TestInputs(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	dir, err := os.MkdirTemp("", "fuzz-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	kinds := make([]testing.FuzzKind, 2, context.allocator)
+	kinds[0], kinds[1] = testing.FuzzString, testing.FuzzInt
+	in := make([]testing.FuzzValue, 2, context.allocator)
+	in[0] = testing.FuzzValue{Kind: testing.FuzzString, Bytes: strings.Bytes("a\"b", context.allocator)}
+	in[1] = testing.FuzzValue{Kind: testing.FuzzInt, Int: -7}
+	path, wrong := writeInput(dir, "FuzzX", in)
+	if wrong != "" || !strings.HasPrefix(path, "testdata/fuzz/FuzzX/") || len(path) != len("testdata/fuzz/FuzzX/")+8 {
+		t.Fatalf("writeInput: %q, %q", path, wrong)
+	}
+	// A file that is not Go's, one with other kinds, and a hidden one.
+	where := corpusDir(dir, "FuzzX")
+	for _, f := range [][2]string{{"zz-text", "text\n"}, {"zz-kinds", "go test fuzz v1\nint(1)\nint(2)\n"}, {".hidden", "go test fuzz v1\nstring(\"h\")\nint(1)\n"}} {
+		if err := os.WriteFile(strings.Concat(context.temp, where, "/", f[0]), strings.Bytes(f[1], context.temp), 0o644); err != nil {
+			t.Fatal(err.Route())
+		}
+	}
+	if err := os.WriteFile(strings.Concat(context.temp, where, "/yy-locked"), strings.Bytes("go test fuzz v1\nstring(\"l\")\nint(1)\n", context.temp), 0o000); err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := os.Mkdir(strings.Concat(context.temp, where, "/yy-dir"), 0o755); err != nil {
+		t.Fatal(err.Route())
+	}
+	inputs, names, bad := readInputs(dir, "FuzzX", kinds, a)
+	if len(inputs) != 1 || len(names) != 1 || names[0] != path[len("testdata/fuzz/FuzzX/"):] {
+		t.Fatalf("readInputs: %d inputs, %v names", len(inputs), names)
+	}
+	if got := inputs[0]; len(got) != 2 || strings.FromBytes(got[0].Bytes, context.temp) != "a\"b" || got[1].Int != -7 {
+		t.Errorf("the input that was read: %v", got)
+	}
+	if len(bad) != 2 || !strings.HasPrefix(bad[0], "zz-kinds: the values are not those") || !strings.HasPrefix(bad[1], "zz-text: malformed") && !strings.HasPrefix(bad[1], "zz-text: unknown encoding") {
+		t.Errorf("the files that cannot be used: %v", bad)
+	}
+	// The same input again is the same file.
+	if again, _ := writeInput(dir, "FuzzX", in); again != path {
+		t.Errorf("the same input twice: %q and %q", again, path)
+	}
+	none, _, _ := readInputs(dir, "FuzzNone", kinds, a)
+	if len(none) != 0 {
+		t.Errorf("a directory that is not there has %d inputs", len(none))
+	}
+	zero := zeroInput(kinds, a)
+	if len(zero) != 2 || zero[0].Kind != testing.FuzzString || zero[1].Kind != testing.FuzzInt || len(zero[0].Bytes) != 0 {
+		t.Errorf("zeroInput: %v", zero)
+	}
+	copied := cloneInput(in, a)
+	copied[0].Bytes[0] = 'Z'
+	if in[0].Bytes[0] != 'a' {
+		t.Errorf("cloneInput shares the bytes")
+	}
+	if !sameKinds(in, kinds) || sameKinds(in[:1], kinds) {
+		t.Errorf("sameKinds")
+	}
+}
+
+func TestWords(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	if got := unescape("one\\ntwo\\\\n\\x"); got != "one\ntwo\\nx" {
+		t.Errorf("unescape: %q", got)
+	}
+	if got := strings.FromBytes(unhex("00ff7a", a), context.temp); got != "\x00\xffz" {
+		t.Errorf("unhex: %q", got)
+	}
+	if kindNamed("[]byte") != testing.FuzzBytes || kindNamed("uint16") != testing.FuzzUint16 || kindNamed("float64") != testing.FuzzFloat64 || kindNamed("x") != 0 {
+		t.Errorf("kindNamed")
+	}
+}
+
+// The checks of the makers of small inputs: a function that says whether the
+// function under test fails with an input.
+
+func hasFUZ(sh *shrinker, cand []testing.FuzzValue) bool {
+	return strings.Contains(strings.FromBytes(cand[0].Bytes, context.temp), "FUZ")
+}
+
+func bigNumber(sh *shrinker, cand []testing.FuzzValue) bool {
+	return cand[0].Int > 100 && cand[1].Uint > 7 && cand[2].Int != 0
+}
+
+func realNumber(sh *shrinker, cand []testing.FuzzValue) bool {
+	return cand[0].Float > 3.5 || cand[0].Float < -3.5
+}
+
+func never(sh *shrinker, cand []testing.FuzzValue) bool { return false }
+
+func TestShrinkBytes(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	tmp := scratch() // not the memory of the allocator: the work gives its scratch memory back
+	defer tmp.Destroy()
+	context.allocator, context.temp = a, tmp
+	in := make([]testing.FuzzValue, 1, context.allocator)
+	in[0] = testing.FuzzValue{Kind: testing.FuzzString, Bytes: strings.Bytes("a long text with FUZ in the middle of it, and more after", context.allocator)}
+	sh := &shrinker{check: hasFUZ, until: time.Now().Add(minimizeTime)}
+	got, _ := sh.shrink(in)
+	if strings.FromBytes(got[0].Bytes, context.temp) != "FUZ" {
+		t.Errorf("the small input is %q, want FUZ", got[0].Bytes)
+	}
+	// Bytes are simplified where the failure does not need them.
+	in[0].Bytes = strings.Bytes("xFUZy", context.allocator)
+	sh = &shrinker{check: hasFUZ, until: time.Now().Add(minimizeTime)}
+	got, _ = sh.shrink(in)
+	if strings.FromBytes(got[0].Bytes, context.temp) != "FUZ" {
+		t.Errorf("the small input is %q, want FUZ", got[0].Bytes)
+	}
+	// A string that has nothing to remove is the same, and an input that fails
+	// only when it is whole stays whole.
+	in[0].Bytes = strings.Bytes("FUZ", context.allocator)
+	sh = &shrinker{check: hasFUZ, until: time.Now().Add(minimizeTime)}
+	if got, _ = sh.shrink(in); strings.FromBytes(got[0].Bytes, context.temp) != "FUZ" {
+		t.Errorf("FUZ: %q", got[0].Bytes)
+	}
+	sh = &shrinker{check: never, until: time.Now().Add(minimizeTime)}
+	in[0].Bytes = strings.Bytes("whole text", context.allocator)
+	if got, _ = sh.shrink(in); strings.FromBytes(got[0].Bytes, context.temp) != "whole text" {
+		t.Errorf("a failure that does not repeat: %q", got[0].Bytes)
+	}
+	// A single byte can go too.
+	in[0].Bytes = strings.Bytes("q", context.allocator)
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(minimizeTime)}
+	if got, _ = sh.shrink(in); len(got[0].Bytes) != 0 {
+		t.Errorf("a failure that needs no byte: %q", got[0].Bytes)
+	}
+}
+
+func alwaysFails(sh *shrinker, cand []testing.FuzzValue) bool { return true }
+
+func TestShrinkNumbers(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	tmp := scratch() // not the memory of the allocator: the work gives its scratch memory back
+	defer tmp.Destroy()
+	context.allocator, context.temp = a, tmp
+	in := make([]testing.FuzzValue, 3, context.allocator)
+	in[0] = testing.FuzzValue{Kind: testing.FuzzInt, Int: 123456}
+	in[1] = testing.FuzzValue{Kind: testing.FuzzUint8, Uint: 200}
+	in[2] = testing.FuzzValue{Kind: testing.FuzzBool, Int: 1}
+	sh := &shrinker{check: bigNumber, until: time.Now().Add(minimizeTime)}
+	got, _ := sh.shrink(in)
+	if got[0].Int != 101 || got[1].Uint != 8 || got[2].Int != 1 {
+		t.Errorf("the small input: %d %d %d, want 101 8 1", got[0].Int, got[1].Uint, got[2].Int)
+	}
+	// A boolean that the failure does not need is false.
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(minimizeTime)}
+	got, _ = sh.shrink(in)
+	if got[0].Int != 0 || got[1].Uint != 0 || got[2].Int != 0 {
+		t.Errorf("a failure that needs nothing: %d %d %d", got[0].Int, got[1].Uint, got[2].Int)
+	}
+	f := make([]testing.FuzzValue, 1, context.allocator)
+	f[0] = testing.FuzzValue{Kind: testing.FuzzFloat64, Float: 123.75, Uint: floatBits(123.75, testing.FuzzFloat64)}
+	sh = &shrinker{check: realNumber, until: time.Now().Add(minimizeTime)}
+	got, _ = sh.shrink(f)
+	if got[0].Float != 123 {
+		t.Errorf("a float: %v, want 123", got[0].Float)
+	}
+	// Few tries, and a time that is over: the work stops where it is.
+	in[0].Int = 123456
+	sh = &shrinker{check: alwaysFails, until: time.Now().Add(-time.Second)}
+	if got, _ = sh.shrink(in); got[0].Int != 123456 {
+		t.Errorf("a time that is over: %d", got[0].Int)
+	}
+}
+
+// build builds the program of testdata/fakeworker with the compiler that the
+// variable VAREMARA names, into a directory, and returns its path; "" with the
+// test skipped when there is no compiler.
+func build(t *testing.T, dir string) string {
+	compiler := os.Getenv("VAREMARA")
+	if compiler == "" {
+		t.Fatalf("the variable VAREMARA names no compiler: \"varemara test\" sets it")
+	}
+	out := strings.Concat(context.allocator, dir, "/fakeworker")
+	cmd := exec.Command(compiler, "build", "-o", out, testdata("fakeworker"))
+	if text, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("varemara build: %s\n%s", err.Message, strings.FromBytes(text, context.temp))
+	}
+	return out
+}
+
+// testdata returns the path of a directory of testdata from where the test runs.
+func testdata(name string) string {
+	return strings.Concat(context.allocator, "testdata/", name)
+}
+
+// callOf makes the arguments of a call of the tool.
+func callOf(program, name, dir, span string) []string {
+	args := make([]string, 12, context.allocator)
+	list := [...]string{"-program", program, "-func", name, "-dir", dir, "-fuzztime", span, "-fuzzseed", "1", "-pkg", "example.org/x"}
+	copy(args, list[:])
+	return args
+}
+
+// runCall runs the tool and returns the exit code and what it wrote.
+func runCall(args []string) (int, string, string) {
+	out, errs := strings.NewBuilder(context.allocator), strings.NewBuilder(context.allocator) // not the arena of the run
+	defer out.Free()
+	defer errs.Free()
+	code := run(args, &out, &errs)
+	return code, strings.Clone(out.String(), context.allocator), strings.Clone(errs.String(), context.allocator)
+}
+
+func TestRun(t *testing.T) {
+	a := mem.NewArena(4 * mem.MB)
+	defer a.Destroy()
+	context.allocator = a
+	dir, err := os.MkdirTemp("", "fuzz-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	program := build(t, dir)
+
+	// A function that can fail: found, made small, written, and the lines of §25.4.
+	code, out, errs := runCall(callOf(program, "Find", dir, "20s"))
+	if code != exitFail || errs != "" {
+		t.Fatalf("Find: exit code %d, stderr %q, stdout:\n%s", code, errs, out)
+	}
+	for _, want := range []string{"fuzz: elapsed: 0s, execs: 0 (0/sec), new interesting: 0 (total: 1)\n", "--- FAIL: Find (", "    the function failed for FUZ\n    second line\n", "    Failing input written to testdata/fuzz/Find/", "FAIL\nFAIL\texample.org/x\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Find: the output has no %q:\n%s", want, out)
+		}
+	}
+	files, err := os.ReadDir(strings.Concat(context.allocator, dir, "/testdata/fuzz/Find"), context.allocator)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("the files of the failing inputs: %v, %v", files, err)
+	}
+	data, err := os.ReadFile(strings.Concat(context.allocator, dir, "/testdata/fuzz/Find/", files[0].Name()), context.allocator)
+	if err != nil || strings.FromBytes(data, context.temp) != "go test fuzz v1\nstring(\"FUZ\")\nint(0)\n" {
+		t.Errorf("the failing input: %q, %v", data, err)
+	}
+	// The same seed, the same file; and the file is an input of the next run, which fails with it.
+	code, out, _ = runCall(callOf(program, "Find", dir, "5s"))
+	if code != exitFail || !strings.Contains(out, strings.Concat(context.temp, "Failure while testing the seed corpus entry ", files[0].Name())) {
+		t.Errorf("the next run: exit code %d:\n%s", code, out)
+	}
+
+	// A worker that ends: what it left on its standard error output is the message.
+	code, out, _ = runCall(callOf(program, "Die", dir, "20s"))
+	if code != exitFail || !strings.Contains(out, "    panic: index out of range [3] with length 3\n    route: main->Find\n    fuzzing process terminated unexpectedly: exit status 2\n") {
+		t.Errorf("Die: exit code %d:\n%s", code, out)
+	}
+	if _, err := os.Stat(strings.Concat(context.allocator, dir, "/testdata/fuzz/Die")); err != nil {
+		t.Errorf("Die wrote no file: %s", err.Message)
+	}
+
+	// A function that cannot fail ends with PASS, by the number of its runs and by its time.
+	code, out, errs = runCall(callOf(program, "Clean", dir, "500x"))
+	if code != exitOK || errs != "" || !strings.HasSuffix(out, "PASS\nok  \texample.org/x\n") || !strings.Contains(out, "execs: 501 ") && !strings.Contains(out, "execs: 500 ") {
+		t.Errorf("Clean 500x: exit code %d, stderr %q, stdout:\n%s", code, errs, out)
+	}
+	started := time.Now()
+	code, out, _ = runCall(callOf(program, "Clean", dir, "1s"))
+	if code != exitOK || time.Since(started) > 5*time.Second || !strings.HasSuffix(out, "PASS\nok  \texample.org/x\n") {
+		t.Errorf("Clean 1s: exit code %d after %v:\n%s", code, time.Since(started), out)
+	}
+
+	// No input of f.Add and no file: it starts from the zero values.
+	code, out, _ = runCall(callOf(program, "NoSeed", dir, "100x"))
+	if code != exitOK || !strings.Contains(out, "(total: 1)\n") {
+		t.Errorf("NoSeed: exit code %d:\n%s", code, out)
+	}
+
+	// What the function prints is not an answer.
+	code, out, _ = runCall(callOf(program, "Print", dir, "200x"))
+	if code != exitOK || !strings.HasSuffix(out, "PASS\nok  \texample.org/x\n") {
+		t.Errorf("Print: exit code %d:\n%s", code, out)
+	}
+
+	// A worker that cannot work, and a program that is no program.
+	code, _, errs = runCall(callOf(program, "Broken", dir, "100x"))
+	if code != exitError || !strings.Contains(errs, "fuzz: this fuzz function cannot work: no counters\n") {
+		t.Errorf("Broken: exit code %d, stderr %q", code, errs)
+	}
+	code, _, errs = runCall(callOf(strings.Concat(context.allocator, dir, "/none"), "Clean", dir, "100x"))
+	if code != exitError || !strings.HasPrefix(errs, "fuzz: ") {
+		t.Errorf("a program that is not there: exit code %d, stderr %q", code, errs)
+	}
+	if code, _, errs = runCall(nil); code != exitError || !strings.HasPrefix(errs, "usage: fuzz") {
+		t.Errorf("no arguments: exit code %d, stderr %q", code, errs)
+	}
+}
+
+// TestHang: a function that does not end for an input is a failure, in the time that the
+// worker has for an input.
+func TestHang(t *testing.T) {
+	a := mem.NewArena(4 * mem.MB)
+	defer a.Destroy()
+	context.allocator = a
+	dir, err := os.MkdirTemp("", "fuzz-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	program := build(t, dir)
+	inputTime, minimizeTime = 400*time.Millisecond, 3*time.Second
+	defer func() { inputTime, minimizeTime = 10*time.Second, 20*time.Second }()
+	// The seed has no H, so only a change that adds one can hang the function.
+	code, out, _ := runCall(callOf(program, "Hang", dir, "20s"))
+	if code != exitFail || !strings.Contains(out, "    the fuzz function did not end in 400ms\n") {
+		t.Errorf("Hang: exit code %d:\n%s", code, out)
+	}
+	// A program that does not say anything when it starts is ended too, by the timer of the start.
+	started := time.Now()
+	code, _, errs := runCall(callOf(program, "Silent", dir, "20x"))
+	if code != exitError || !strings.Contains(errs, "did not start as a worker: the fuzz function did not end in 400ms") || time.Since(started) > 5*time.Second {
+		t.Errorf("Silent: exit code %d after %v, stderr %q", code, time.Since(started), errs)
+	}
+	// And nothing of all this is left running.
+	if left := children(); left != "" {
+		t.Errorf("processes left: %q", left)
+	}
+}
+
+// children returns the processes that are children of this one (the ps of the system).
+func children() string {
+	cmd := exec.Command("ps", "--ppid", strconv.Itoa(os.Getpid(), context.temp), "-o", "pid=,stat=,comm=")
+	out, _ := cmd.Output()
+	left := ""
+	for _, line := range strings.Split(strings.FromBytes(out, context.temp), "\n", context.temp) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasSuffix(line, " ps") { // the ps that asks
+			left = strings.Concat(context.temp, left, line, "; ")
+		}
+	}
+	return left
+}
+
+// TestRunModes: the other ways in which a worker behaves, and what the tool says of each.
+func TestRunModes(t *testing.T) {
+	a := mem.NewArena(8 * mem.MB)
+	defer a.Destroy()
+	context.allocator = a
+	dir, err := os.MkdirTemp("", "fuzz-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	program := build(t, dir)
+
+	// The directory of the worker is the one that it is given.
+	code, out, _ := runCall(callOf(program, "Dir", dir, "20s"))
+	if code != exitFail || !strings.Contains(out, strings.Concat(context.temp, "    ", dir)) {
+		t.Errorf("Dir: exit code %d:\n%s", code, out)
+	}
+	// A worker that says an input of f.Add that is no file.
+	code, _, errs := runCall(callOf(program, "BadSeed", dir, "20x"))
+	if code != exitError || !strings.HasPrefix(errs, "fuzz: a seed of f.Add: must include version") {
+		t.Errorf("BadSeed: exit code %d, stderr %q", code, errs)
+	}
+	// An answer that is an error, in the run.
+	code, _, errs = runCall(callOf(program, "Reject", dir, "20x"))
+	if code != exitError || errs != "fuzz: the input is rejected\n" {
+		t.Errorf("Reject: exit code %d, stderr %q", code, errs)
+	}
+	// An answer that is no answer, for a seed.
+	code, out, _ = runCall(callOf(program, "BadOK", dir, "20x"))
+	if code != exitFail || !strings.Contains(out, "    ok x\n") || !strings.Contains(out, "seed corpus entry seed#0\n") {
+		t.Errorf("BadOK: exit code %d:\n%s", code, out)
+	}
+	// A worker that ends with the code 0, and one that is ended by a signal.
+	code, out, _ = runCall(callOf(program, "Quit", dir, "20x"))
+	if code != exitFail || !strings.Contains(out, "    the program of the tests ended\n") || strings.Contains(out, "exit status") || strings.Contains(out, "signal") {
+		t.Errorf("Quit: exit code %d:\n%s", code, out)
+	}
+	code, out, _ = runCall(callOf(program, "Signal", dir, "20x"))
+	if code != exitFail || !strings.Contains(out, "    fuzzing process terminated unexpectedly: it was ended by a signal\n") {
+		t.Errorf("Signal: exit code %d:\n%s", code, out)
+	}
+	// A function with no seed that fails for the zero values.
+	code, out, _ = runCall(callOf(program, "Zero", dir, "20x"))
+	if code != exitFail || !strings.Contains(out, "    zero\n") || !strings.Contains(out, "Failure while testing the seed corpus entry the zero values\n") {
+		t.Errorf("Zero: exit code %d:\n%s", code, out)
+	}
+	// What the line of the state says: at the start, at the end, and not in between before three seconds.
+	code, out, _ = runCall(callOf(program, "Clean", dir, "600x"))
+	if code != exitOK || strings.Count(out, "fuzz: elapsed:") != 2 || !strings.Contains(out, "execs: 600 (") || !strings.Contains(out, "new interesting: 0 (total: 1)\n") {
+		t.Errorf("Clean 600x: exit code %d:\n%s", code, out)
+	}
+	code, out, _ = runCall(callOf(program, "Clean", dir, "1x"))
+	if code != exitOK || !strings.Contains(out, "execs: 1 (") {
+		t.Errorf("Clean 1x: exit code %d:\n%s", code, out)
+	}
+	// A run that lasts: a line each three seconds, with the same total.
+	code, out, _ = runCall(callOf(program, "Clean", dir, "4s"))
+	if code != exitOK || strings.Count(out, "fuzz: elapsed:") != 3 || strings.Count(out, "(total: 1)\n") != 3 {
+		t.Errorf("Clean 4s: exit code %d:\n%s", code, out)
+	}
+	if left := children(); left != "" {
+		t.Errorf("processes left after the runs: %q", left)
+	}
+	// An input that cannot be written is still shown.
+	locked := strings.Concat(context.allocator, dir, "/locked")
+	if err := os.Mkdir(locked, 0o755); err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := os.WriteFile(strings.Concat(context.allocator, locked, "/testdata"), strings.Bytes("a file", context.allocator), 0o644); err != nil {
+		t.Fatal(err.Route())
+	}
+	code, out, errs = runCall(callOf(program, "Find", locked, "20s"))
+	if code != exitFail || !strings.HasPrefix(errs, "fuzz: the failing input cannot be written: ") || strings.Contains(out, "Failing input written to") || !strings.Contains(out, "--- FAIL: Find") {
+		t.Errorf("an input that cannot be written: exit code %d, stderr %q, stdout:\n%s", code, errs, out)
+	}
+	// A file that cannot be written into: what went wrong, and no path.
+	if err := os.MkdirAll(strings.Concat(context.allocator, dir, "/ro/testdata/fuzz/FuzzRO"), 0o755); err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := os.Chmod(strings.Concat(context.allocator, dir, "/ro/testdata/fuzz/FuzzRO"), 0o555); err != nil {
+		t.Fatal(err.Route())
+	}
+	one := make([]testing.FuzzValue, 1, context.allocator)
+	one[0] = testing.FuzzValue{Kind: testing.FuzzInt, Int: 1}
+	if path, wrong := writeInput(strings.Concat(context.allocator, dir, "/ro"), "FuzzRO", one); path != "" || wrong == "" {
+		t.Errorf("writeInput into a directory that cannot be written: %q, %q", path, wrong)
+	}
+	_ = os.Chmod(strings.Concat(context.allocator, dir, "/ro/testdata/fuzz/FuzzRO"), 0o755)
+	// A worker that ended and cannot be started again: the work of making an input small stops.
+	dead := &session{c: call{program: strings.Concat(context.allocator, dir, "/none"), name: "x", dir: dir}, w: &worker{dead: true}}
+	sh := &shrinker{s: dead, check: viaWorker, until: time.Now().Add(minimizeTime)}
+	if viaWorker(sh, one) || sh.tries != minimizeTries {
+		t.Errorf("a worker that cannot be started again: tries %d", sh.tries)
+	}
+	// A call that is wrong says so, and only that.
+	code, out, errs = runCall(strings.Split("-bogus x", " ", context.allocator))
+	if code != exitError || errs != "fuzz: flag provided but not defined: -bogus\n" || out != "" {
+		t.Errorf("a flag that is not one: exit code %d, stderr %q, stdout %q", code, errs, out)
+	}
+}
+
+func TestWorkerText(t *testing.T) {
+	a := scratch()
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	for _, tt := range []struct{ in, want string }{{"plain", "plain"}, {"a\\nb", "a\nb"}, {"back\\\\slash", "back\\slash"}, {"end\\", "end\\"}, {"\\n", "\n"}, {"\\x", "x"}} {
+		if got := unescape(tt.in); got != tt.want {
+			t.Errorf("unescape(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+	got := unhex("00ff0a1f", context.allocator)
+	if len(got) != 4 || got[0] != 0 || got[1] != 0xff || got[2] != 0x0a || got[3] != 0x1f {
+		t.Errorf("unhex: %v", got)
+	}
+	if got := unhex("zz", context.allocator); len(got) != 1 || got[0] != 0 {
+		t.Errorf("unhex of what is no hexadecimal: %v", got)
+	}
+	for i, name := range [...]string{"[]byte", "string", "bool", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float32", "float64"} {
+		if k := kindNamed(name); k != testing.FuzzKind(i+1) {
+			t.Errorf("kindNamed(%q) = %v", name, k)
+		}
+	}
+	if kindNamed("map") != 0 {
+		t.Errorf("a kind that is not one")
+	}
+}

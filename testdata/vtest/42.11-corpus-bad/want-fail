@@ -1,0 +1,6 @@
+--- FAIL: FuzzBad (0.00s)
+    --- FAIL: FuzzBad/a-text (0.00s)
+    --- FAIL: FuzzBad/b-types (0.00s)
+    --- FAIL: FuzzBad/d-count (0.00s)
+FAIL
+FAIL	example.org/corpusbad

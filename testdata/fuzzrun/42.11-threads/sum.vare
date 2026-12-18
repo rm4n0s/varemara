@@ -1,0 +1,14 @@
+package threads
+
+// Sum adds the bytes of the text, with a branch that is taken for some of them.
+func Sum(s string) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] > 'm' {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}

@@ -1,0 +1,14 @@
+package corpusfail
+
+import "testing"
+
+// FuzzAdd: Add is commutative. The file of testdata/fuzz/FuzzAdd that a fuzz run
+// would have written has a negative number, and the test fails with it.
+func FuzzAdd(f *testing.F) {
+	f.Add(1, 2)
+	f.Fuzz(func(t *testing.T, a, b int) {
+		if Add(a, b) != Add(b, a) {
+			t.Errorf("Add(%d, %d) = %d, Add(%d, %d) = %d", a, b, Add(a, b), b, a, Add(b, a))
+		}
+	})
+}

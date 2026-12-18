@@ -1,0 +1,69 @@
+// The counters of statements (step 42.11, SPEC §22.3). Lowered as every
+// program of this directory is, it has no counter; lowered with
+// Options.CoverFiles (cover.lir, cover.table) each run of statements that are
+// always executed together has a counter in front of it.
+package main
+
+func note() {}
+
+// sum: the first run is the two statements before the loop, the body of the
+// loop is a run of its own, and the statement after the loop starts the last.
+func sum(n int) int {
+	total := 0
+	i := 0
+	for i < n {
+		total += i
+		i++
+	}
+	total *= 2
+	return total
+}
+
+// pick: each branch of the if is a run, and so is the statement after it.
+func pick(n int) int {
+	if n > 3 {
+		note()
+		n--
+	} else {
+		n++
+	}
+	n *= 2
+	return n
+}
+
+// early: the statement after the return in the branch is not there, the
+// run after the if starts a new counter.
+func early(n int) {
+	if n < 0 {
+		return
+	}
+	note()
+}
+
+// closure: the body of a function literal has its own run.
+func closure(n int) int {
+	f := func(x int) int {
+		x++
+		return x
+	}
+	return f(n)
+}
+
+// cases: each clause of a switch is a run.
+func cases(n int) int {
+	switch n {
+	case 1:
+		n++
+		n++
+	case 2:
+		n--
+	default:
+		note()
+	}
+	return n
+}
+
+func main() {
+	println(sum(3), pick(4), cases(1), closure(1))
+	early(1)
+}

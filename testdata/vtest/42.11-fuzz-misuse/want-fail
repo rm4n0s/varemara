@@ -1,0 +1,17 @@
+--- FAIL: FuzzTwice (0.00s)
+--- FAIL: FuzzAddAfter (0.00s)
+--- FAIL: FuzzBadAdd (0.00s)
+--- FAIL: FuzzCount (0.00s)
+--- FAIL: FuzzKind (0.00s)
+--- FAIL: FuzzNoArgument (0.00s)
+--- FAIL: FuzzWrongType (0.00s)
+--- FAIL: FuzzNotFunction (0.00s)
+--- FAIL: FuzzErrorf (0.00s)
+--- FAIL: FuzzFatalf (0.00s)
+--- FAIL: FuzzFatal (0.00s)
+--- FAIL: FuzzFail (0.00s)
+--- FAIL: FuzzFailNow (0.00s)
+--- FAIL: FuzzFunctionFails (0.00s)
+    --- FAIL: FuzzFunctionFails/seed#0 (0.00s)
+FAIL
+FAIL	example.org/fuzzmisuse

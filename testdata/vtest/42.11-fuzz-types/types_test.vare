@@ -1,0 +1,42 @@
+package fuzztypes
+
+import "testing"
+
+// FuzzAll has an argument of each type that a fuzz function may take, and two inputs of
+// f.Add that give each of them a value: the function checks the values that it is given.
+func FuzzAll(f *testing.F) {
+	if f.Name() != "FuzzAll" {
+		f.Errorf("the name is %q", f.Name())
+	}
+	f.Helper()
+	f.Log("a line of the report")
+	f.Add([]byte{'a', 0}, "s", true, -5, int8(-8), int16(-16), int32(-32), int64(-64), uint(5), uint8(8), uint16(16), uint32(32), uint64(64), float32(1.5), float64(2.5))
+	f.Add([]byte{}, "", false, 0, int8(0), int16(0), int32(0), int64(0), uint(0), uint8(0), uint16(0), uint32(0), uint64(0), float32(0), float64(0))
+	if f.Failed() {
+		f.Fatal("the fuzz function has failed")
+	}
+	calls := 0
+	f.Fuzz(func(t *testing.T, a []byte, b string, c bool, d int, e int8, g int16, h int32, i int64, j uint, k uint8, l uint16, m uint32, n uint64, o float32, p float64) {
+		calls++
+		if c {
+			if len(a) != 2 || a[0] != 'a' || a[1] != 0 || b != "s" || d != -5 || e != -8 || g != -16 || h != -32 || i != -64 || j != 5 || k != 8 || l != 16 || m != 32 || n != 64 || o != 1.5 || p != 2.5 {
+				t.Errorf("the first input: %v %q %v %d %d %d %d %d %d %d %d %d %d %v %v", a, b, c, d, e, g, h, i, j, k, l, m, n, o, p)
+			}
+			return
+		}
+		if len(a) != 0 || b != "" || d != 0 || e != 0 || g != 0 || h != 0 || i != 0 || j != 0 || k != 0 || l != 0 || m != 0 || n != 0 || o != 0 || p != 0 {
+			t.Errorf("the second input: %v %q %v %d", a, b, c, d)
+		}
+	})
+	_ = calls
+}
+
+// FuzzTwice uses the function of the package, and has an input of f.Add that is an int.
+func FuzzTwice(f *testing.F) {
+	f.Add(21)
+	f.Fuzz(func(t *testing.T, n int) {
+		if Twice(n) != n+n {
+			t.Errorf("Twice(%d) = %d", n, Twice(n))
+		}
+	})
+}

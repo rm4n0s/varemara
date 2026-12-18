@@ -155,6 +155,16 @@ func TestTypesOutOfMemory(t *testing.T) {
 // like) of the package in dir (see TestFmtOutOfMemory); least is the fewest requests that
 // the count may be.
 func sweepPackageOutOfMemory(t *testing.T, dir, env, test string, least int) {
+	sweepPackageOutOfMemoryTolerating(t, dir, env, test, least, 0, "out of memory")
+}
+
+// sweepPackageOutOfMemoryTolerating is the sweep with two differences for a command that
+// waits for a process: the last tolerated requests are those of a failure value that the
+// runtime makes when the command fails ("fail Exit(...)" in os/exec.Cmd.Wait), which the
+// command discards, so that a run that refuses one of them goes on; and the panic of a
+// request may also have the text alternative (time.AfterFunc has its own: "time: AfterFunc:
+// out of memory"), besides "out of memory".
+func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, least, tolerated int, alternative string) {
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	type variant struct {
@@ -171,18 +181,22 @@ func sweepPackageOutOfMemory(t *testing.T, dir, env, test string, least int) {
 	}}}
 	if _, err := exec.LookPath("gcc"); err == nil && !testing.Short() {
 		variants = append(variants, variant{"gcc-sanitize", []string{"-backend", "c", "-cc", "gcc", "-sanitize"}, func(requests int) []int {
-			return []int{0, 1, requests / 2, requests - 1}
+			return []int{0, 1, requests / 2, requests - 1 - tolerated}
 		}})
 	}
 	for _, v := range variants {
 		t.Run(v.name, func(t *testing.T) {
+			// The command is ended by the panic in most runs, so what a test of the package
+			// makes in the temporary directory (tools/fuzz makes a directory and a program) is not
+			// removed by its defers: the directory is one of this test, which removes it.
+			tmp := t.TempDir()
 			run := func(oom string) (stdout, stderr string, exit int) {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 				defer cancel()
 				args := append([]string{"test"}, v.flags...)
 				args = append(args, "-run", test, "-v", dir)
 				cmd := exec.CommandContext(ctx, compiler, args...)
-				cmd.Env = append(os.Environ(), env+"="+oom, "XDG_CACHE_HOME="+cache, "ASAN_OPTIONS=detect_leaks=0")
+				cmd.Env = append(os.Environ(), env+"="+oom, "XDG_CACHE_HOME="+cache, "TMPDIR="+tmp, "ASAN_OPTIONS=detect_leaks=0")
 				var out, errOut bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errOut
 				err := cmd.Run()
@@ -201,10 +215,11 @@ func sweepPackageOutOfMemory(t *testing.T, dir, env, test string, least int) {
 				t.Fatalf("%s=count: exit code %d, stdout %q, stderr %q", env, exit, counted, stderr)
 			}
 			t.Logf("%d requests", requests)
-			for _, n := range v.pick(requests) {
+			for _, n := range v.pick(requests - tolerated) {
 				stdout, stderr, exit := run(strconv.Itoa(n))
-				if exit != 2 || strings.Contains(stdout, "PASS") || !strings.HasPrefix(stderr, "backend: "+backend(stderr)+"\npanic: out of memory\n") ||
-					strings.Count(stderr, "panic:") != 1 {
+				head := "backend: " + backend(stderr) + "\npanic: "
+				refused := strings.HasPrefix(stderr, head+"out of memory\n") || strings.HasPrefix(stderr, head+alternative+"\n")
+				if exit != 2 || strings.Contains(stdout, "PASS") || !refused || strings.Count(stderr, "panic:") != 1 {
 					t.Fatalf("request %d refused: exit code %d, stdout %q, stderr %q", n, exit, stdout, stderr)
 				}
 			}
@@ -231,4 +246,15 @@ func TestDocOutOfMemory(t *testing.T) {
 func backend(stderr string) string {
 	first, _, _ := strings.Cut(stderr, "\n")
 	return strings.TrimPrefix(first, "backend: ")
+}
+
+// TestFuzzOutOfMemory is the same sweep over tools/fuzz (step 42.11): the test TestOutOfMemory
+// of the package starts the tool against a worker (testdata/fakeworker) that does not
+// fail and one that does, in an arena whose chunks are small, with an allocator that refuses
+// the request that FUZZ_OOM names. The last request is the failure value of the Wait of the
+// worker that was killed, which the tool discards (stop in worker.vare), so that its
+// refusal is not a panic; and the timer of an input is time.AfterFunc, whose panic has
+// its own text.
+func TestFuzzOutOfMemory(t *testing.T) {
+	sweepPackageOutOfMemoryTolerating(t, filepath.Join("..", "..", "tools", "fuzz"), "FUZZ_OOM", "TestOutOfMemory", 100, 1, "time: AfterFunc: out of memory")
 }

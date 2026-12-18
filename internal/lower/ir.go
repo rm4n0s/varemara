@@ -46,6 +46,12 @@ type Program struct {
 	// a program with a table has at least that one. Each position is there
 	// once.
 	Sites []SitePos
+
+	// Counters is the table of the counters of statements (SPEC §22.3,
+	// cover.go), made only when Options.CoverFiles is set: the counter with
+	// the index i is the word i of the array runtime.cover_counters, and
+	// this is where its statements stand. Each place is there once.
+	Counters []CoverPos
 }
 
 // The values of CallStmt.Site (SPEC §27.2). A number above SiteUnavailable

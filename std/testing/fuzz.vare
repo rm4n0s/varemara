@@ -1,0 +1,401 @@
+package testing
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// Fuzzing (SPEC §25.4, step 42.11). A fuzz function is "func FuzzXxx(f
+// *testing.F)" in a test file: it gives the inputs that it starts from with
+// f.Add and the function that takes an input with f.Fuzz, as in Go.
+//
+//	func FuzzParse(f *testing.F) {
+//		f.Add("1+2")
+//		f.Fuzz(func(t *testing.T, src string) {
+//			_, _ = Parse(src) // must not panic, whatever src is
+//		})
+//	}
+//
+// "varemara test" runs a fuzz function as a test: its function is called
+// once for each input of Add and for each file under testdata/fuzz/<Name>/,
+// each a test of its own (FuzzParse/seed#0, FuzzParse/<file>). With -fuzz the
+// compiler builds the program with the counters of statements (SPEC §22.3) and
+// starts tools/fuzz, which starts the program again as a worker of one fuzz
+// function (the variable VAREMARA_FUZZ_WORKER, worker.go), and sends it new
+// inputs.
+//
+// testing cannot import reflect, or any package that a package of the library
+// that is tested may be imported by: the function that takes the inputs is
+// called, and the files are read and written, by the package testing/fuzzhost,
+// which the function main of a test program with fuzz functions hands to
+// SetFuzzers. The values of an input are FuzzValues, which that package makes
+// of the file and calls the function with.
+
+// A FuzzKind is the type of one argument of a fuzz function, the types that Go
+// allows.
+type FuzzKind int
+
+// The types of the arguments of a fuzz function.
+const (
+	FuzzBytes FuzzKind = iota + 1 // []byte
+	FuzzString
+	FuzzBool
+	FuzzInt
+	FuzzInt8
+	FuzzInt16
+	FuzzInt32 // also rune
+	FuzzInt64
+	FuzzUint
+	FuzzUint8 // also byte
+	FuzzUint16
+	FuzzUint32
+	FuzzUint64
+	FuzzFloat32
+	FuzzFloat64
+)
+
+// kindNames are the names of the types, as Go's files write them.
+var kindNames = [...]string{"", "[]byte", "string", "bool", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float32", "float64"}
+
+// String returns the name of the type: "[]byte", "string", "int", ...
+func (k FuzzKind) String() string {
+	if k < 1 || int(k) >= len(kindNames) {
+		return "?"
+	}
+	return kindNames[k]
+}
+
+// A FuzzValue is one argument of an input: its type, and its value in the field
+// that the type says: Bytes for a []byte or a string, Int for a bool (0 or 1)
+// and a signed integer, Uint for an unsigned one, and for a float Float, with
+// Uint the bits of the float of its width (so that a NaN keeps its bits).
+type FuzzValue struct {
+	Kind  FuzzKind
+	Int   int64
+	Uint  uint64
+	Float float64
+	Bytes []byte
+}
+
+// A FuzzFile is a file of a directory of inputs: its name and its bytes.
+type FuzzFile struct {
+	Name string
+	Data []byte
+}
+
+// A FuzzHost is what testing asks of testing/fuzzhost. Whatever they make is
+// memory of context.temp.
+type FuzzHost struct {
+	// Kinds returns the types of the arguments of the function ff after the
+	// *testing.T, or the text of what is wrong with ff.
+	Kinds func(ff any) (kinds []FuzzKind, wrong string)
+	// Call calls ff with t and the values, which have the types of Kinds.
+	Call func(ff any, t *T, args []FuzzValue)
+	// Marshal writes an input in the format of Go's files, "go test fuzz v1".
+	Marshal func(args []FuzzValue) []byte
+	// Unmarshal reads a file of that format, or returns the text of what is
+	// wrong with it.
+	Unmarshal func(data []byte) (args []FuzzValue, wrong string)
+	// Corpus returns the files of the directory dir, by name; none for a
+	// directory that is not there.
+	Corpus func(dir string) []FuzzFile
+}
+
+// A Fuzzer is one fuzz function of a package: its name and its function. The
+// compiler writes the list of them for SetFuzzers.
+type Fuzzer struct {
+	Name string
+	F    func(f *F)
+}
+
+// The fuzz functions of the program and what runs them, as SetFuzzers gave them.
+var (
+	fuzzers  []Fuzzer
+	fuzzHost FuzzHost
+)
+
+// SetFuzzers hands the fuzz functions of the package and the functions of
+// testing/fuzzhost to the tests: Main runs each fuzz function as a test, after
+// the tests, and a worker (VAREMARA_FUZZ_WORKER) runs the one that it is told
+// to. The function main that the compiler writes calls it before Main when the
+// package has a fuzz function.
+func SetFuzzers(list []Fuzzer, host FuzzHost) {
+	fuzzers = list
+	fuzzHost = host
+}
+
+// F is what a fuzz function is given: it takes the inputs that the function
+// starts from, and the function that tests an input.
+type F struct {
+	t      *T
+	name   string
+	worker bool // the program is a worker of tools/fuzz
+	fuzzed bool
+	seeds  [dynamic][]FuzzValue
+}
+
+// Name returns the name of the fuzz function.
+func (f *F) Name() string { return f.name }
+
+// Fail notes that the fuzz function failed. It goes on.
+func (f *F) Fail() { f.t.failed = true }
+
+// Failed reports whether the fuzz function has failed.
+func (f *F) Failed() bool { return f.t.failed }
+
+// FailNow notes that the fuzz function failed and ends it at once.
+func (f *F) FailNow() { f.t.FailNow() }
+
+// Helper is there for the code that Go has: the line of a report is the line of
+// the call, as it is for a test.
+func (f *F) Helper() {}
+
+// Logf notes a line of the report of the fuzz function: see T.Logf.
+//
+//vare:caller
+func (f *F) Logf(format string, args ...any) {
+	file, line := runtime.Caller()
+	f.t.logf(file, line, format, args)
+}
+
+// Log is Logf for values without a format: see T.Log.
+//
+//vare:caller
+func (f *F) Log(args ...any) {
+	file, line := runtime.Caller()
+	f.t.log(file, line, args)
+}
+
+// Errorf is Logf, and the fuzz function has failed. It goes on.
+//
+//vare:caller
+func (f *F) Errorf(format string, args ...any) {
+	file, line := runtime.Caller()
+	f.t.logf(file, line, format, args)
+	f.t.failed = true
+}
+
+// Error is Log, and the fuzz function has failed. It goes on.
+//
+//vare:caller
+func (f *F) Error(args ...any) {
+	file, line := runtime.Caller()
+	f.t.log(file, line, args)
+	f.t.failed = true
+}
+
+// Fatalf is Logf, and the fuzz function has failed and ends at once.
+//
+//vare:caller
+func (f *F) Fatalf(format string, args ...any) {
+	file, line := runtime.Caller()
+	f.t.logf(file, line, format, args)
+	f.t.FailNow()
+}
+
+// Fatal is Log, and the fuzz function has failed and ends at once.
+//
+//vare:caller
+func (f *F) Fatal(args ...any) {
+	file, line := runtime.Caller()
+	f.t.log(file, line, args)
+	f.t.FailNow()
+}
+
+// Add gives an input that the function starts from: one value for each argument
+// of the function that Fuzz is given, of the same types. It is called before
+// Fuzz.
+//
+//vare:caller
+func (f *F) Add(args ...any) {
+	file, line := runtime.Caller()
+	if f.fuzzed {
+		f.t.logf(file, line, "testing: f.Add was called after f.Fuzz", nil)
+		f.t.FailNow()
+	}
+	values := make([]FuzzValue, len(args), context.temp)
+	for i := range args {
+		v, ok := fuzzValueOf(args[i])
+		if !ok {
+			f.t.logf(file, line, "testing: unsupported type for an argument of f.Add: the types of a fuzz function are []byte, string, bool, the integers and the floats", nil)
+			f.t.FailNow()
+		}
+		values[i] = v
+	}
+	f.seeds = append(f.seeds, values)
+}
+
+// fuzzValueOf makes the FuzzValue of an argument of Add.
+func fuzzValueOf(a any) (FuzzValue, bool) {
+	switch x := a.(type) {
+	case []byte:
+		return FuzzValue{Kind: FuzzBytes, Bytes: cloneBytes(x)}, true
+	case string:
+		return FuzzValue{Kind: FuzzString, Bytes: cloneString(x)}, true
+	case bool:
+		if x {
+			return FuzzValue{Kind: FuzzBool, Int: 1}, true
+		}
+		return FuzzValue{Kind: FuzzBool}, true
+	case int:
+		return FuzzValue{Kind: FuzzInt, Int: int64(x)}, true
+	case int8:
+		return FuzzValue{Kind: FuzzInt8, Int: int64(x)}, true
+	case int16:
+		return FuzzValue{Kind: FuzzInt16, Int: int64(x)}, true
+	case int32:
+		return FuzzValue{Kind: FuzzInt32, Int: int64(x)}, true
+	case int64:
+		return FuzzValue{Kind: FuzzInt64, Int: x}, true
+	case uint:
+		return FuzzValue{Kind: FuzzUint, Uint: uint64(x)}, true
+	case uint8:
+		return FuzzValue{Kind: FuzzUint8, Uint: uint64(x)}, true
+	case uint16:
+		return FuzzValue{Kind: FuzzUint16, Uint: uint64(x)}, true
+	case uint32:
+		return FuzzValue{Kind: FuzzUint32, Uint: uint64(x)}, true
+	case uint64:
+		return FuzzValue{Kind: FuzzUint64, Uint: x}, true
+	case float32:
+		return FuzzValue{Kind: FuzzFloat32, Float: float64(x), Uint: uint64(float32bits(x))}, true
+	case float64:
+		return FuzzValue{Kind: FuzzFloat64, Float: x, Uint: float64bits(x)}, true
+	}
+	return FuzzValue{}, false
+}
+
+// cloneBytes returns a copy of p in memory of context.temp.
+func cloneBytes(p []byte) []byte {
+	out := make([]byte, len(p), context.temp)
+	copy(out, p)
+	return out
+}
+
+// cloneString returns the bytes of s in memory of context.temp.
+func cloneString(s string) []byte {
+	out := make([]byte, len(s), context.temp)
+	for i := 0; i < len(s); i++ {
+		out[i] = s[i]
+	}
+	return out
+}
+
+// float64bits and float32bits are math.Float64bits and math.Float32bits,
+// which testing cannot import.
+func float64bits(f float64) uint64 { return *(*uint64)(unsafe.Pointer(&f)) }
+func float32bits(f float32) uint32 { return *(*uint32)(unsafe.Pointer(&f)) }
+
+// Fuzz is given the function that takes an input: its first parameter is a
+// *testing.T, and the others are of the types of FuzzKind. It is called once
+// for each input of Add and for each file under testdata/fuzz/<Name>/, each as
+// a test of its own, FuzzXxx/seed#0 and FuzzXxx/<file>; in a worker of
+// tools/fuzz it is called for each input that the tool sends.
+//
+//vare:caller
+func (f *F) Fuzz(ff any) {
+	file, line := runtime.Caller()
+	if f.fuzzed {
+		f.t.logf(file, line, "testing: f.Fuzz was called more than once", nil)
+		f.t.FailNow()
+	}
+	f.fuzzed = true
+	if fuzzHost.Kinds == nil {
+		f.t.logf(file, line, "testing: no fuzz host: the program was not built by varemara test", nil)
+		f.t.FailNow()
+	}
+	kinds, wrong := fuzzHost.Kinds(ff)
+	if wrong != "" {
+		f.t.logf(file, line, "testing: %s", []any{wrong})
+		f.t.FailNow()
+	}
+	if f.worker {
+		f.work(ff, kinds)
+		return
+	}
+	for i := range f.seeds {
+		seed := f.seeds[i]
+		if wrong := mismatch(kinds, seed); wrong != "" {
+			f.t.logf(file, line, "testing: f.Add of seed#%d: %s", []any{i, wrong})
+			f.t.FailNow()
+		}
+		var name buffer
+		name.init()
+		name.text("seed#")
+		name.int(int64(i))
+		f.t.Run(name.string(), func(t *T) { fuzzHost.Call(ff, t, seed) })
+		name.free()
+	}
+	dir := "testdata/fuzz/"
+	dir = joinName(dir, f.name)
+	for _, file := range fuzzHost.Corpus(dir) {
+		data := file.Data
+		f.t.Run(file.Name, func(t *T) {
+			args, wrong := fuzzHost.Unmarshal(data)
+			if wrong != "" {
+				t.Fatalf("testing: malformed corpus file %s: %s", file.Name, wrong)
+			}
+			if wrong := mismatch(kinds, args); wrong != "" {
+				t.Fatalf("testing: corpus file %s: %s", file.Name, wrong)
+			}
+			fuzzHost.Call(ff, t, args)
+		})
+	}
+}
+
+// joinName returns a and b in one string of context.temp.
+func joinName(a, b string) string {
+	out := make([]byte, len(a)+len(b), context.temp)
+	for i := 0; i < len(a); i++ {
+		out[i] = a[i]
+	}
+	for i := 0; i < len(b); i++ {
+		out[len(a)+i] = b[i]
+	}
+	return unsafe.String(&out[0], len(out))
+}
+
+// mismatch returns "" when the values have the kinds, and what differs otherwise.
+func mismatch(kinds []FuzzKind, args []FuzzValue) string {
+	if len(args) != len(kinds) {
+		var b buffer
+		b.init()
+		b.text("wrong number of values: the fuzz function takes ")
+		b.int(int64(len(kinds)))
+		b.text(" and the input has ")
+		b.int(int64(len(args)))
+		out := joinName(b.string(), "")
+		b.free()
+		return out
+	}
+	for i := range kinds {
+		if args[i].Kind != kinds[i] {
+			var b buffer
+			b.init()
+			b.text("mismatched types: value ")
+			b.int(int64(i))
+			b.text(" is ")
+			b.text(args[i].Kind.String())
+			b.text(", the fuzz function takes ")
+			b.text(kinds[i].String())
+			out := joinName(b.string(), "")
+			b.free()
+			return out
+		}
+	}
+	return ""
+}
+
+// runFuzzTest is the body of the test of a fuzz function: Main lists the fuzz
+// functions after the tests, each as a Test whose name is the function's, and
+// this finds it by that name.
+func runFuzzTest(t *T) {
+	for i := range fuzzers {
+		if fuzzers[i].Name == t.name {
+			f := F{t: t, name: t.name}
+			f.seeds = make([dynamic][]FuzzValue, 0, 4, context.temp)
+			fuzzers[i].F(&f)
+			return
+		}
+	}
+}

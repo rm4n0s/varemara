@@ -1,0 +1,118 @@
+package main
+
+import (
+	"crypto/sha256"
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fuzzhost"
+)
+
+// The files of inputs (SPEC §25.4): the directory testdata/fuzz/<Name> of the
+// package, in Go's format "go test fuzz v1" (testing/fuzzhost). A failing input
+// is written there under the first eight hexadecimal digits of the SHA-256 of
+// its file, and from then on runs with every "varemara test".
+
+// corpusDir returns the directory of the inputs of the fuzz function name of the
+// package in dir.
+func corpusDir(dir, name string) string {
+	return filepath.JoinIn(context.temp, dir, "testdata", "fuzz", name)
+}
+
+// hashName returns the name of the file of an input: the first four bytes of the
+// SHA-256 of its text, in hexadecimal.
+func hashName(file []byte) string {
+	sum := sha256.Sum256(file)
+	const digits = "0123456789abcdef"
+	out := make([]byte, 8, context.temp)
+	for i := 0; i < 4; i++ {
+		out[2*i] = digits[sum[i]>>4]
+		out[2*i+1] = digits[sum[i]&15]
+	}
+	return strings.FromBytes(out, context.temp)
+}
+
+// readInputs returns the inputs of the files of the directory of the fuzz
+// function name, whose values have the kinds, and their names. A file that is
+// not one of Go's, or has other kinds, is not an input that this run can use:
+// it is named in bad, with what is wrong.
+func readInputs(dir, name string, kinds []testing.FuzzKind, a mem.Allocator) (inputs [][]testing.FuzzValue, names, bad []string) {
+	where := corpusDir(dir, name)
+	entries, err := os.ReadDir(where, context.temp)
+	if err != nil {
+		return nil, nil, nil
+	}
+	for _, e := range entries {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.JoinIn(context.temp, where, e.Name()), context.temp)
+		if err != nil {
+			continue
+		}
+		args, wrong := fuzzhost.Unmarshal(data, a)
+		if wrong == "" && !sameKinds(args, kinds) {
+			wrong = "the values are not those of the fuzz function"
+		}
+		if wrong != "" {
+			bad = appendTo(bad, a, strings.Concat(a, e.Name(), ": ", wrong))
+			continue
+		}
+		inputs = appendTo(inputs, a, args)
+		names = appendTo(names, a, strings.Clone(e.Name(), a))
+	}
+	return inputs, names, bad
+}
+
+// sameKinds reports whether the values have the kinds.
+func sameKinds(args []testing.FuzzValue, kinds []testing.FuzzKind) bool {
+	if len(args) != len(kinds) {
+		return false
+	}
+	for i := range args {
+		if args[i].Kind != kinds[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// writeInput writes the input as a file of the directory of the fuzz function
+// and returns its path, relative to dir, or what went wrong.
+func writeInput(dir, name string, args []testing.FuzzValue) (path, wrong string) {
+	file := fuzzhost.Marshal(args, context.temp)
+	where := corpusDir(dir, name)
+	if err := os.MkdirAll(where, 0o755); err != nil {
+		return "", err.Message
+	}
+	base := hashName(file)
+	if err := os.WriteFile(filepath.JoinIn(context.temp, where, base), file, 0o644); err != nil {
+		return "", err.Message
+	}
+	return filepath.JoinIn(context.temp, "testdata", "fuzz", name, base), ""
+}
+
+// zeroInput returns the input of the zero value of each kind: where a fuzz
+// function has none, a run starts from it.
+func zeroInput(kinds []testing.FuzzKind, a mem.Allocator) []testing.FuzzValue {
+	out := make([]testing.FuzzValue, len(kinds), a)
+	for i, k := range kinds {
+		out[i] = testing.FuzzValue{Kind: k}
+	}
+	return out
+}
+
+// cloneInput returns a copy of the input in memory of a.
+func cloneInput(args []testing.FuzzValue, a mem.Allocator) []testing.FuzzValue {
+	out := make([]testing.FuzzValue, len(args), a)
+	for i := range args {
+		out[i] = args[i]
+		if len(args[i].Bytes) > 0 {
+			out[i].Bytes = make([]byte, len(args[i].Bytes), a)
+			copy(out[i].Bytes, args[i].Bytes)
+		}
+	}
+	return out
+}

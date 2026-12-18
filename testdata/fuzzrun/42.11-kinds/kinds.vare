@@ -1,0 +1,15 @@
+package kinds
+
+// Check fails for a number above 100 with the flag set and a text that has a '!'.
+func Check(s string, n int, flag bool, data []byte) bool {
+	if n > 100 {
+		if flag {
+			for i := 0; i < len(s); i++ {
+				if s[i] == '!' {
+					return false
+				}
+			}
+		}
+	}
+	return len(data) >= 0
+}

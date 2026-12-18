@@ -1,0 +1,9 @@
+package corpusfail
+
+// Add is wrong for a negative number.
+func Add(a, b int) int {
+	if a < 0 {
+		return b
+	}
+	return a + b
+}

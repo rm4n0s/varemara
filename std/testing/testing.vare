@@ -339,6 +339,7 @@ func Main(pkg string, tests []Test) {
 	pattern := ""
 	host := ""
 	withBench := false
+	listFuzz := false
 	bench := benchState{procs: 1, time: 1e9}
 	for i := 1; i < runtime.NumArgs(); i++ {
 		switch runtime.Arg(i) {
@@ -371,7 +372,30 @@ func Main(pkg string, tests []Test) {
 		case "-bench-host":
 			i++
 			host = runtime.Arg(i)
+		case "-fuzz-list":
+			listFuzz = true
 		}
+	}
+
+	// "varemara test -fuzz" asks which fuzz functions the package has (fuzz.vare).
+	if listFuzz {
+		var names buffer
+		names.init()
+		names.text("package ")
+		names.text(pkg)
+		names.char('\n')
+		for i := range fuzzers {
+			names.text(fuzzers[i].Name)
+			names.char('\n')
+		}
+		names.flush()
+		names.free()
+		runtime.Exit(0)
+	}
+
+	// A worker of tools/fuzz runs one fuzz function and nothing else.
+	if name := workerName(); name != "" {
+		runWorker(pkg, name)
 	}
 
 	// The ledger asks about every tag of the package: it is kept only
@@ -401,6 +425,17 @@ func Main(pkg string, tests []Test) {
 	}
 	ran := 0
 	failed := false
+	if len(fuzzers) > 0 {
+		// The fuzz functions run as tests after the others (fuzz.vare).
+		all := make([dynamic]Test, 0, len(tests)+len(fuzzers))
+		for i := range tests {
+			all = append(all, tests[i])
+		}
+		for i := range fuzzers {
+			all = append(all, Test{Name: fuzzers[i].Name, F: runFuzzTest})
+		}
+		tests = all[:]
+	}
 	for i := range tests {
 		test := &tests[i]
 		if !contains(test.Name, only) {

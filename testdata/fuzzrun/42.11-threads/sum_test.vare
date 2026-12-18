@@ -1,0 +1,27 @@
+package threads
+
+import (
+	"testing"
+	"thread"
+)
+
+// FuzzSum calls Sum from four threads at once: the counters that Sum has are
+// added to by all of them, and the thread sanitizer must see no race.
+func FuzzSum(f *testing.F) {
+	f.Add("hello")
+	f.Fuzz(func(t *testing.T, s string) {
+		var threads [4]*thread.Thread
+		for i := range threads {
+			th, err := thread.Start(func() cant { _ = Sum(s) }, context.temp)
+			if err != nil {
+				t.Fatalf("thread.Start: %s", err.Message)
+			}
+			threads[i] = th
+		}
+		for _, th := range threads {
+			if err := th.Join(); err != nil {
+				t.Errorf("Join: %s", err.Message)
+			}
+		}
+	})
+}

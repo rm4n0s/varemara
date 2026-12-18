@@ -1,0 +1,282 @@
+package main
+
+import (
+	"io"
+	"mem"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/fuzzhost"
+	"time"
+)
+
+// The worker (SPEC §25.4, std/testing/worker.vare): the program of the tests,
+// started again for one fuzz function, which takes inputs through its standard
+// input and answers each with a line on its standard output.
+
+// The kinds of answer.
+const (
+	answerOK     = iota // the input ran: news counters were reached for the first time
+	answerFail          // the function failed: text is what the test wrote
+	answerDead          // the worker ended, or did not answer in time: text is what it left
+	answerBroken        // the worker cannot work, or said what the tool does not know: text says so
+)
+
+// An answer is what a worker said of one input.
+type answer struct {
+	kind int
+	news int
+	text string // what the test wrote, or what the program left on its standard error output
+	how  string // how the program ended, for an answer that says it did
+}
+
+// The longest that a worker has for one input; the tests make it shorter.
+var inputTime = 10 * time.Second
+
+// A worker is a process of the program of the tests.
+type worker struct {
+	cmd     exec.Cmd
+	in      *os.File // the standard input of the process, which the tool writes
+	out     *os.File // its standard output, which the tool reads
+	errs    *os.File // its standard error output
+	pending [dynamic]byte
+	kinds   []testing.FuzzKind
+	seeds   [][]testing.FuzzValue
+	timer   *time.Timer
+	dead    bool
+	timeout bool // the timer ended it
+}
+
+// The worker that the timer ends when its input takes too long, and whether it
+// did: the function that the timer calls is no closure, so they are variables
+// of the program. Only the thread that starts a worker and the timer touch them.
+var (
+	watched    *os.Process
+	watchFired int32
+)
+
+// expired is what the timer calls: it ends the process of the worker that was
+// asked for an answer.
+func expired() {
+	atomic.StoreInt32(&watchFired, 1)
+	if p := watched; p != nil {
+		_ = p.Kill()
+	}
+}
+
+// startWorker starts the program as a worker of the fuzz function name, in the
+// directory dir, and reads what it says first: the types of the function, the
+// inputs of f.Add and "ready". It returns what is wrong when it cannot.
+func startWorker(program, name, dir string, a mem.Allocator) (*worker, string) {
+	w := ptr(a, worker{})
+	w.cmd = exec.CommandIn(a, program)
+	w.cmd.Dir = dir
+	w.cmd.Env = appendTo(os.Environ(a), a, strings.Concat(a, "VAREMARA_FUZZ_WORKER=", name))
+	var wrong string
+	var err error
+	if w.in, err = w.cmd.StdinPipe(); err != nil {
+		return nil, err.Message
+	}
+	if w.out, err = w.cmd.StdoutPipe(); err != nil {
+		return nil, err.Message
+	}
+	if w.errs, err = w.cmd.StderrPipe(); err != nil {
+		return nil, err.Message
+	}
+	w.pending = make([dynamic]byte, 0, 256, a)
+	if err = w.cmd.Start(); err != nil {
+		return nil, err.Message
+	}
+	watched = &w.cmd.Process
+	w.timer = time.AfterFunc(inputTime, expired, a)
+	for {
+		line, ok := w.readLine()
+		if !ok {
+			text, how := w.finish()
+			return nil, strings.Concat(a, "the program of the tests did not start as a worker: ", how, "\n", text)
+		}
+		switch {
+		case strings.HasPrefix(line, "types "):
+			for _, k := range strings.Split(line[len("types "):], ",", context.temp) {
+				w.kinds = appendTo(w.kinds, a, kindNamed(k))
+			}
+		case strings.HasPrefix(line, "seed "):
+			data := unhex(line[len("seed "):], context.temp)
+			args, bad := fuzzhost.Unmarshal(data, a)
+			if bad != "" {
+				wrong = strings.Concat(a, "a seed of f.Add: ", bad)
+			} else {
+				w.seeds = appendTo(w.seeds, a, args)
+			}
+		case line == "ready":
+			w.timer.Stop()
+			if wrong != "" {
+				w.stop()
+				return nil, wrong
+			}
+			return w, ""
+		case strings.HasPrefix(line, "error "):
+			w.stop()
+			return nil, unescape(line[len("error "):])
+		}
+	}
+}
+
+// kindNamed returns the kind with the name that the worker wrote.
+func kindNamed(name string) testing.FuzzKind {
+	for k := testing.FuzzBytes; k <= testing.FuzzFloat64; k++ {
+		if k.String() == name {
+			return k
+		}
+	}
+	return 0
+}
+
+// unhex returns the bytes that the hexadecimal text stands for.
+func unhex(s string, a mem.Allocator) []byte {
+	out := make([]byte, len(s)/2, a)
+	for i := range out {
+		out[i] = byte(hexDigit(s[2*i])<<4 | hexDigit(s[2*i+1]))
+	}
+	return out
+}
+
+func hexDigit(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	}
+	return 0
+}
+
+// unescape is the opposite of the escape of the worker: "\n" for an end of line
+// and "\\" for a backslash.
+func unescape(s string) string {
+	out := make([dynamic]byte, 0, len(s), context.temp)
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			if s[i] == 'n' {
+				out = append(out, '\n')
+				continue
+			}
+		}
+		out = append(out, s[i])
+	}
+	return strings.FromBytes(out[:], context.temp)
+}
+
+// readLine reads a line of the standard output of the worker. A line that is
+// empty is no line: the worker starts each of its own with an end of line, so
+// that what the program under test prints cannot join it. It reports false when
+// the worker has ended.
+func (w *worker) readLine() (string, bool) {
+	for {
+		at := -1
+		for i := range w.pending {
+			if w.pending[i] == '\n' {
+				at = i
+				break
+			}
+		}
+		if at >= 0 {
+			line := strings.FromBytes(w.pending[:at], context.temp)
+			rest := len(w.pending) - at - 1
+			copy(w.pending[:rest], w.pending[at+1:])
+			w.pending = w.pending[:rest]
+			if line != "" {
+				return line, true
+			}
+			continue
+		}
+		var buf [4096]byte
+		n, err := w.out.Read(buf[:])
+		if n > 0 {
+			w.pending = append(w.pending, buf[:n]...)
+			continue
+		}
+		if err != nil {
+			return "", false
+		}
+	}
+}
+
+// send gives the worker the input and reads its answer.
+func (w *worker) send(args []testing.FuzzValue) answer {
+	file := fuzzhost.Marshal(args, context.temp)
+	frame := make([]byte, 4+len(file), context.temp)
+	n := len(file)
+	frame[0], frame[1], frame[2], frame[3] = byte(n), byte(n>>8), byte(n>>16), byte(n>>24)
+	copy(frame[4:], file)
+	atomic.StoreInt32(&watchFired, 0)
+	watched = &w.cmd.Process
+	w.timer.Reset(inputTime)
+	defer w.timer.Stop()
+	if _, err := w.in.Write(frame); err != nil {
+		return w.ended()
+	}
+	for {
+		line, ok := w.readLine()
+		if !ok {
+			return w.ended()
+		}
+		switch {
+		case strings.HasPrefix(line, "ok "):
+			news, err := strconv.Atoi(line[len("ok "):])
+			if err != nil {
+				return answer{kind: answerBroken, text: line}
+			}
+			return answer{kind: answerOK, news: news}
+		case strings.HasPrefix(line, "fail "):
+			return answer{kind: answerFail, text: unescape(line[len("fail "):])}
+		case strings.HasPrefix(line, "error "):
+			return answer{kind: answerBroken, text: unescape(line[len("error "):])}
+		}
+	}
+}
+
+// ended is the answer of a worker that is gone.
+func (w *worker) ended() answer {
+	text, how := w.finish()
+	return answer{kind: answerDead, text: text, how: how}
+}
+
+// finish waits for the process, which has ended or was ended, and returns what
+// it left: its standard error output and how it ended.
+func (w *worker) finish() (string, string) {
+	w.dead = true
+	w.timeout = atomic.LoadInt32(&watchFired) != 0
+	w.timer.Stop()
+	text := ""
+	if w.errs != nil {
+		data, err := io.ReadAll(w.errs, context.temp)
+		if err == nil || len(data) > 0 {
+			text = strings.FromBytes(data, context.temp)
+		}
+	}
+	_ = w.cmd.Wait()
+	how := "the program of the tests ended"
+	if w.timeout {
+		how = strings.Concat(context.temp, "the fuzz function did not end in ", inputTime.String())
+	} else if code := w.cmd.ProcessState.ExitCode(); code > 0 {
+		how = strings.Concat(context.temp, "fuzzing process terminated unexpectedly: exit status ", strconv.Itoa(code, context.temp))
+	} else if code < 0 {
+		how = "fuzzing process terminated unexpectedly: it was ended by a signal"
+	}
+	return text, how
+}
+
+// stop ends the worker, if it still runs, and gives back what it holds.
+func (w *worker) stop() {
+	if !w.dead {
+		_ = w.cmd.Process.Kill()
+		w.dead = true
+	}
+	w.timer.Stop()
+	_ = w.cmd.Wait()
+}

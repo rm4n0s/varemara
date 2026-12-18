@@ -62,6 +62,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		fs.Bool("no-lock", false, "")
 		fs.String("bench", "", "")
 		fs.String("benchtime", "", "")
+		fs.String("fuzz", "", "")
+		fs.String("fuzztime", "10s", "")
+		fs.String("fuzzseed", "", "")
 	}
 	err := fs.Parse(args)
 	if err != nil {

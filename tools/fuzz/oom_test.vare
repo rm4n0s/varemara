@@ -1,0 +1,76 @@
+package main
+
+import (
+	"mem"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// TestOutOfMemory is the test of the failing allocator (SPEC §27.6). It does nothing, but
+// for a Go test (internal/e2e.TestFuzzOutOfMemory) that starts the tests of this package
+// once for each request that the command makes, with the number of the one that is
+// refused in the variable FUZZ_OOM: out of memory is a panic in the library (SPEC §11),
+// so one run can refuse only one request, and the test expects the panic "out of memory"
+// every time. With FUZZ_OOM=count the test says how many requests the run makes
+// ("FUZZ_OOM_COUNT=n"), and a number past the last request is a run that works. The
+// command runs twice: against a worker that never fails, and against one that fails for
+// every input but the first, so that the changes, the making of the failing input small, the
+// file and the report are there. The worker is the program of testdata/fakeworker, built
+// before the allocator is changed.
+func TestOutOfMemory(t *testing.T) {
+	value := os.Getenv("FUZZ_OOM")
+	if value == "" {
+		return // run by internal/e2e.TestFuzzOutOfMemory, which sets FUZZ_OOM
+	}
+	base := context.allocator // the allocator of the test, which reports what is left
+	after := -1
+	if value != "count" {
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			t.Fatalf("FUZZ_OOM is no number: %q", value)
+		}
+		after = n
+	}
+	setup := mem.NewArena(256 * mem.KB) // what the test needs is not what is measured
+	defer setup.Destroy()
+	context.allocator = setup
+	dir, err := os.MkdirTemp("", "fuzz-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	program := build(t, dir)
+	good := callOf(program, "Clean", dir, "12x")
+	failing := callOf(program, "Late", dir, "12x")
+	// Files of inputs for the first function: one that is used, and one that is not.
+	corpus := corpusDir(dir, "Clean")
+	if err := os.MkdirAll(corpus, 0o755); err != nil {
+		t.Fatal(err.Route())
+	}
+	for _, f := range [][2]string{{"a-good", "go test fuzz v1\nstring(\"x\")\nint(2)\n"}, {"b-bad", "not a file of inputs\n"}} {
+		if err := os.WriteFile(strings.Concat(context.allocator, corpus, "/", f[0]), strings.Bytes(f[1], context.allocator), 0o644); err != nil {
+			t.Fatal(err.Route())
+		}
+	}
+	arenaChunk = 256
+	defer func() { arenaChunk = 1 * mem.MB }()
+	limit := mem.NewFailing(after, base)
+	out, errs := strings.NewBuilder(setup), strings.NewBuilder(setup) // the arena of the run is not theirs
+	defer out.Free()
+	defer errs.Free()
+	context.allocator = limit.Allocator()
+	// The first run names the file that is not one of Go's; the second of the failing function writes a file,
+	// and the third finds it among the seeds and fails with it.
+	codes := [3]int{run(good, &out, &errs), run(failing, &out, &errs), run(failing, &out, &errs)}
+	context.allocator = setup
+	if value == "count" {
+		t.Logf("FUZZ_OOM_COUNT=%d", limit.Allocations())
+	} else {
+		t.Logf("FUZZ_OOM_DONE: no request was refused")
+	}
+	if codes != [3]int{exitOK, exitFail, exitFail} || errs.String() != "fuzz: b-bad: unknown encoding version: not a file of inputs\n" {
+		t.Errorf("exit codes %v, standard error output %q\n%s", codes, errs.String(), out.String())
+	}
+}

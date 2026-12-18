@@ -1,0 +1,310 @@
+package main
+
+import (
+	"math"
+	"testing"
+)
+
+// The source of numbers and the changes of an input. tools/fuzz has a source of
+// random numbers of its own, and the flag -fuzzseed, so that a run can be made
+// again with the same numbers (SPEC §25.4). The changes are those of Go's
+// mutator (internal/fuzz/mutator.go) in a smaller form: for a byte string a
+// bit is flipped, a byte is set, inserted, removed or swapped, a range is
+// repeated, cut or replaced by one of another input; a number is moved by a
+// small amount, set to a value that often matters, or has a bit flipped; a
+// boolean is turned.
+
+// rng is splitmix64: one word of state, and the same numbers for the same seed.
+type rng struct {
+	state uint64
+}
+
+// next returns the next number: SplitMix64 (Steele, Lea and Flood, "Fast splittable
+// pseudorandom number generators", OOPSLA 2014), written anew after the published
+// method (NOTICE).
+func (r *rng) next() uint64 {
+	r.state += 0x9E3779B97F4A7C15
+	z := r.state
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+	return z ^ (z >> 31)
+}
+
+// intn returns a number from 0 to n-1; 0 for an n that is not above 0.
+func (r *rng) intn(n int) int {
+	if n <= 1 {
+		return 0
+	}
+	return int(r.next() % uint64(n))
+}
+
+// maxBytes is the longest byte string that a change makes.
+const maxBytes = 1 << 16
+
+// interestingBytes are the bytes that often are the edge of a condition.
+var interestingBytes = [...]byte{0, 1, 2, 7, 8, 9, 10, 13, ' ', '"', '\'', '(', ')', '0', '9', 'A', 'Z', '\\', 'a', 'z', 0x7f, 0x80, 0xfe, 0xff}
+
+// interestingInts are the numbers that often are the edge of a condition.
+var interestingInts = [...]int64{0, 1, -1, 2, 3, 7, 8, 15, 16, 31, 32, 63, 64, 100, 127, 128, 255, 256, 1000, 1024, 4096, 32767, 32768, 65535, 65536, 1 << 31, 1<<31 - 1, -1 << 31, 1<<63 - 1, -1 << 63}
+
+// mutate returns a copy of args with one to four of its values changed, in
+// memory of context.temp. pool is the inputs that the run keeps, of which a
+// change may take a part.
+func mutate(args []testing.FuzzValue, r *rng, pool [][]testing.FuzzValue) []testing.FuzzValue {
+	out := make([]testing.FuzzValue, len(args), context.temp)
+	for i := range args {
+		out[i] = args[i]
+		if len(args[i].Bytes) > 0 {
+			out[i].Bytes = make([]byte, len(args[i].Bytes), context.temp)
+			copy(out[i].Bytes, args[i].Bytes)
+		}
+	}
+	if len(out) == 0 {
+		return out
+	}
+	for k, times := 0, changes(r); k < times; k++ {
+		i := r.intn(len(out))
+		mutateValue(&out[i], i, r, pool)
+	}
+	return out
+}
+
+// changes returns how many values of an input a change touches: one in half of
+// the inputs, and one to four in the others.
+func changes(r *rng) int {
+	times := 1 + r.intn(4)
+	if r.intn(3) == 0 {
+		times = 1
+	}
+	return times
+}
+
+// mutateValue changes one value; index is its place in the input.
+func mutateValue(v *testing.FuzzValue, index int, r *rng, pool [][]testing.FuzzValue) {
+	switch v.Kind {
+	case testing.FuzzBytes, testing.FuzzString:
+		v.Bytes = mutateBytes(v.Bytes, index, r, pool)
+	case testing.FuzzBool:
+		v.Int = 1 - v.Int
+	case testing.FuzzFloat32, testing.FuzzFloat64:
+		mutateFloat(v, r)
+	case testing.FuzzInt, testing.FuzzInt8, testing.FuzzInt16, testing.FuzzInt32, testing.FuzzInt64:
+		v.Int = wrapInt(mutateInt(v.Int, r), v.Kind)
+	default:
+		v.Uint = uint64(wrapUint(mutateInt(int64(v.Uint), r), v.Kind))
+	}
+}
+
+// bits returns the width of the integer kind.
+func bits(k testing.FuzzKind) uint {
+	switch k {
+	case testing.FuzzInt8, testing.FuzzUint8:
+		return 8
+	case testing.FuzzInt16, testing.FuzzUint16:
+		return 16
+	case testing.FuzzInt32, testing.FuzzUint32:
+		return 32
+	}
+	return 64
+}
+
+// wrapInt makes n a number of the signed kind: the bits that it has, sign
+// extended.
+func wrapInt(n int64, k testing.FuzzKind) int64 {
+	b := bits(k)
+	if b == 64 {
+		return n
+	}
+	shift := 64 - b
+	return (n << shift) >> shift
+}
+
+// wrapUint makes n a number of the unsigned kind: the bits that it has.
+func wrapUint(n int64, k testing.FuzzKind) uint64 {
+	b := bits(k)
+	if b == 64 {
+		return uint64(n)
+	}
+	return uint64(n) & (1<<b - 1)
+}
+
+// mutateInt changes a number: a small step, a value that matters, a bit, or a
+// number of any size.
+func mutateInt(n int64, r *rng) int64 {
+	return mutateIntBy(r.intn(7), n, r)
+}
+
+// mutateIntBy is the change number op of mutateInt.
+func mutateIntBy(op int, n int64, r *rng) int64 {
+	switch op {
+	case 0:
+		return n + int64(1+r.intn(35))
+	case 1:
+		return n - int64(1+r.intn(35))
+	case 2:
+		return interestingInts[r.intn(len(interestingInts))]
+	case 3:
+		return n ^ (1 << uint(r.intn(64)))
+	case 4:
+		return -n
+	case 5:
+		return int64(r.next())
+	}
+	return n * 2
+}
+
+// mutateFloat changes a float.
+func mutateFloat(v *testing.FuzzValue, r *rng) {
+	mutateFloatBy(r.intn(8), v, r)
+}
+
+// mutateFloatBy is the change number op of mutateFloat.
+func mutateFloatBy(op int, v *testing.FuzzValue, r *rng) {
+	f := v.Float
+	switch op {
+	case 0:
+		f += 1
+	case 1:
+		f -= 1
+	case 2:
+		f *= 2
+	case 3:
+		f /= 2
+	case 4:
+		f = -f
+	case 5:
+		f = float64(mutateInt(int64(f), r))
+	case 6:
+		f = float64(int64(r.next()>>11)) / float64(int64(1)<<53)
+	default:
+		special := [...]float64{0, 1, -1, 0.5, 1e10, 1e-10, 3.4e38, math.Inf(1), math.Inf(-1), math.NaN()}
+		f = special[r.intn(len(special))]
+	}
+	v.Float = f
+	if v.Kind == testing.FuzzFloat32 {
+		v.Float = float64(float32(f))
+	}
+	v.Uint = floatBits(v.Float, v.Kind)
+}
+
+// splice returns the bytes b with the n bytes at the place at taken out and the
+// bytes insert put in their place, in memory of context.temp.
+func splice(b []byte, at, n int, insert []byte) []byte {
+	out := make([]byte, len(b)-n+len(insert), context.temp)
+	copy(out, b[:at])
+	copy(out[at:], insert)
+	copy(out[at+len(insert):], b[at+n:])
+	return out
+}
+
+// randomBytes returns k bytes of the source, some of which are bytes that
+// matter.
+func randomBytes(r *rng, k int) []byte {
+	out := make([]byte, k, context.temp)
+	for i := range out {
+		if r.intn(2) == 0 {
+			out[i] = byte(r.next())
+		} else {
+			out[i] = interestingBytes[r.intn(len(interestingBytes))]
+		}
+	}
+	return out
+}
+
+// mutateBytes returns the bytes with a change, in memory of context.temp.
+func mutateBytes(b []byte, index int, r *rng, pool [][]testing.FuzzValue) []byte {
+	return mutateBytesBy(r.intn(12), b, index, r, pool)
+}
+
+// mutateBytesBy is the change number op of mutateBytes.
+func mutateBytesBy(op int, b []byte, index int, r *rng, pool [][]testing.FuzzValue) []byte {
+	out := splice(b, 0, 0, nil)
+	n := len(out)
+	switch op {
+	case 0: // flip a bit
+		if n > 0 {
+			out[r.intn(n)] ^= 1 << uint(r.intn(8))
+		}
+	case 1: // set a byte
+		if n > 0 {
+			out[r.intn(n)] = byte(r.next())
+		}
+	case 2: // set a byte that matters
+		if n > 0 {
+			out[r.intn(n)] = interestingBytes[r.intn(len(interestingBytes))]
+		}
+	case 3: // insert bytes
+		out = splice(out, r.intn(n+1), 0, randomBytes(r, 1+r.intn(4)))
+	case 4: // remove a range
+		if n > 0 {
+			at := r.intn(n)
+			out = splice(out, at, 1+r.intn(min(n-at, 8)), nil)
+		}
+	case 5: // repeat a range
+		if n > 0 && n < maxBytes/2 {
+			at := r.intn(n)
+			k := 1 + r.intn(min(n-at, 16))
+			out = splice(out, at, 0, out[at:at+k])
+		}
+	case 6: // swap two bytes
+		if n > 1 {
+			i, j := r.intn(n), r.intn(n)
+			out[i], out[j] = out[j], out[i]
+		}
+	case 7: // move a byte a little
+		if n > 0 {
+			i := r.intn(n)
+			out[i] = byte(int(out[i]) + r.intn(9) - 4)
+		}
+	case 8: // take a part of another input
+		if other := pieceOf(pool, index, r); len(other) > 0 && n+len(other) < maxBytes {
+			from := r.intn(len(other))
+			k := 1 + r.intn(len(other)-from)
+			out = splice(out, r.intn(n+1), 0, other[from:from+k])
+		}
+	case 9: // overwrite with a part of another input
+		if other := pieceOf(pool, index, r); len(other) > 0 && n > 0 {
+			at := r.intn(n)
+			from := r.intn(len(other))
+			for j := 0; at+j < n && from+j < len(other) && j < 16; j++ {
+				out[at+j] = other[from+j]
+			}
+		}
+	case 10: // cut it short
+		if n > 0 {
+			out = out[:r.intn(n)]
+		}
+	default: // a few printable bytes
+		k := 1 + r.intn(6)
+		text := make([]byte, k, context.temp)
+		for j := range text {
+			text[j] = byte(' ' + r.intn(95))
+		}
+		out = splice(out, r.intn(n+1), 0, text)
+	}
+	if len(out) > maxBytes {
+		out = out[:maxBytes]
+	}
+	return out
+}
+
+// pieceOf returns the bytes of the value with the number index of an input of
+// the pool, when it has bytes there: nil otherwise.
+func pieceOf(pool [][]testing.FuzzValue, index int, r *rng) []byte {
+	if len(pool) == 0 {
+		return nil
+	}
+	in := pool[r.intn(len(pool))]
+	if index >= len(in) || (in[index].Kind != testing.FuzzBytes && in[index].Kind != testing.FuzzString) {
+		return nil
+	}
+	return in[index].Bytes
+}
+
+// floatBits returns the bits of the float of the kind.
+func floatBits(f float64, k testing.FuzzKind) uint64 {
+	if k == testing.FuzzFloat32 {
+		return uint64(math.Float32bits(float32(f)))
+	}
+	return math.Float64bits(f)
+}

@@ -1,0 +1,7 @@
+package fuzzsign
+
+import "testing"
+
+func FuzzOfATest(t *testing.T) {}
+
+func FuzzGood(f *testing.F) {}

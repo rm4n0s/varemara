@@ -1,0 +1,394 @@
+package testing
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// The tests of the fuzz functions that need no process (SPEC §25.4, step 42.11): F, with a host
+// that these tests make, and the functions that it calls. The worker (worker.vare) is run by
+// internal/e2e.TestFuzz*, and the real host is testing/fuzzhost.
+
+// bs returns the bytes of the text, in memory of context.temp, and str the text of the bytes.
+func bs(s string) []byte {
+	out := make([]byte, len(s), context.temp)
+	for i := 0; i < len(s); i++ {
+		out[i] = s[i]
+	}
+	return out
+}
+
+func str(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// pair makes the input of a string and a number.
+func pair(s string, n int64) []FuzzValue {
+	out := make([]FuzzValue, 2, context.temp)
+	out[0] = FuzzValue{Kind: FuzzString, Bytes: bs(s)}
+	out[1] = FuzzValue{Kind: FuzzInt, Int: n}
+	return out
+}
+
+// kinded makes an input whose values have the kinds, and no more.
+func kinded(kinds ...FuzzKind) []FuzzValue {
+	out := make([]FuzzValue, len(kinds), context.temp)
+	for i, k := range kinds {
+		out[i] = FuzzValue{Kind: k}
+	}
+	return out
+}
+
+// The stub host: its function takes a string and an int; its files are text: "ok" for the input
+// ("x", 1), "fail" for one that makes the function fail, "kinds" for an input with the wrong
+// types, "count" for one with too few values, and any other is no file of inputs.
+type stubCalls struct {
+	calls int
+	dir   string
+}
+
+var stub stubCalls
+
+func stubKinds(ff any) ([]FuzzKind, string) {
+	if _, ok := ff.(int); ok {
+		return nil, "the argument of f.Fuzz must be a function"
+	}
+	out := make([]FuzzKind, 2, context.temp)
+	out[0], out[1] = FuzzString, FuzzInt
+	return out, ""
+}
+
+func stubCall(ff any, t *T, args []FuzzValue) {
+	stub.calls++
+	if len(args) == 2 && args[1].Int == 99 {
+		t.Errorf("the call fails for 99")
+	}
+}
+
+func stubUnmarshal(data []byte) ([]FuzzValue, string) {
+	switch str(data) {
+	case "ok":
+		return pair("x", 1), ""
+	case "fail":
+		return pair("x", 99), ""
+	case "kinds":
+		return kinded(FuzzInt, FuzzInt), ""
+	case "count":
+		return kinded(FuzzString), ""
+	}
+	return nil, "not a file of inputs"
+}
+
+func stubMarshal(args []FuzzValue) []byte { return bs("marshal") }
+
+var stubFiles []FuzzFile
+
+func stubCorpus(dir string) []FuzzFile {
+	stub.dir = dir
+	return stubFiles
+}
+
+func useStub() {
+	stub = stubCalls{}
+	fuzzHost = FuzzHost{Kinds: stubKinds, Call: stubCall, Marshal: stubMarshal, Unmarshal: stubUnmarshal, Corpus: stubCorpus}
+}
+
+// failedWith runs f in a test of its own and returns whether that test failed, and what it said.
+func failedWith(name string, f func(t *T)) (bool, string) {
+	sub := T{name: name}
+	sub.out.init()
+	sub.run(f)
+	text := str(bs(sub.out.string())) // in memory of context.temp: the buffer goes
+	sub.out.free()
+	failed := sub.failed
+	return failed, text
+}
+
+func TestKindNames(t *T) {
+	for k, want := range [...]string{"?", "[]byte", "string", "bool", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float32", "float64", "?"} {
+		if got := FuzzKind(k).String(); got != want {
+			t.Errorf("kind %d is %q, want %q", k, got, want)
+		}
+	}
+	if FuzzKind(-1).String() != "?" || FuzzKind(100).String() != "?" {
+		t.Errorf("a kind that is not one has a name")
+	}
+}
+
+func TestFuzzValueOf(t *T) {
+	bytes := bs("ab")
+	tests := []struct {
+		in   any
+		want FuzzValue
+	}{
+		{bytes, FuzzValue{Kind: FuzzBytes, Bytes: bs("ab")}},
+		{"cd", FuzzValue{Kind: FuzzString, Bytes: bs("cd")}},
+		{true, FuzzValue{Kind: FuzzBool, Int: 1}},
+		{false, FuzzValue{Kind: FuzzBool}},
+		{-5, FuzzValue{Kind: FuzzInt, Int: -5}},
+		{int8(-8), FuzzValue{Kind: FuzzInt8, Int: -8}},
+		{int16(-16), FuzzValue{Kind: FuzzInt16, Int: -16}},
+		{int32(-32), FuzzValue{Kind: FuzzInt32, Int: -32}},
+		{int64(-64), FuzzValue{Kind: FuzzInt64, Int: -64}},
+		{uint(5), FuzzValue{Kind: FuzzUint, Uint: 5}},
+		{uint8(8), FuzzValue{Kind: FuzzUint8, Uint: 8}},
+		{uint16(16), FuzzValue{Kind: FuzzUint16, Uint: 16}},
+		{uint32(32), FuzzValue{Kind: FuzzUint32, Uint: 32}},
+		{uint64(64), FuzzValue{Kind: FuzzUint64, Uint: 64}},
+		{float32(1.5), FuzzValue{Kind: FuzzFloat32, Float: 1.5, Uint: 0x3fc00000}},
+		{2.5, FuzzValue{Kind: FuzzFloat64, Float: 2.5, Uint: 0x4004000000000000}},
+	}
+	for i, tt := range tests {
+		got, ok := fuzzValueOf(tt.in)
+		if !ok || got.Kind != tt.want.Kind || got.Int != tt.want.Int || got.Uint != tt.want.Uint || got.Float != tt.want.Float || str(got.Bytes) != str(tt.want.Bytes) {
+			t.Errorf("value %d: %v %v, want %v", i, got, ok, tt.want)
+		}
+	}
+	if _, ok := fuzzValueOf(struct{}{}); ok {
+		t.Errorf("a struct is a value of an input")
+	}
+	// The bytes are a copy.
+	got, _ := fuzzValueOf(bytes)
+	bytes[0] = 'Z'
+	if str(got.Bytes) != "ab" {
+		t.Errorf("the bytes of a value are the bytes of the argument: %q", got.Bytes)
+	}
+	if str(cloneBytes(nil)) != "" || str(cloneString("")) != "" || str(cloneString("xyz")) != "xyz" || str(cloneBytes(bs("xyz"))) != "xyz" {
+		t.Errorf("the copies of bytes")
+	}
+}
+
+func TestMismatch(t *T) {
+	kinds := []FuzzKind{FuzzString, FuzzInt}
+	if got := mismatch(kinds, []FuzzValue{{Kind: FuzzString}, {Kind: FuzzInt}}); got != "" {
+		t.Errorf("values that fit: %q", got)
+	}
+	if got := mismatch(kinds, []FuzzValue{{Kind: FuzzString}}); got != "wrong number of values: the fuzz function takes 2 and the input has 1" {
+		t.Errorf("a missing value: %q", got)
+	}
+	if got := mismatch(kinds, []FuzzValue{{Kind: FuzzString}, {Kind: FuzzInt}, {Kind: FuzzInt}}); got != "wrong number of values: the fuzz function takes 2 and the input has 3" {
+		t.Errorf("a value too many: %q", got)
+	}
+	if got := mismatch(kinds, []FuzzValue{{Kind: FuzzString}, {Kind: FuzzBool}}); got != "mismatched types: value 1 is bool, the fuzz function takes int" {
+		t.Errorf("a wrong type: %q", got)
+	}
+	if got := mismatch(kinds, []FuzzValue{{Kind: FuzzInt8}, {Kind: FuzzInt}}); got != "mismatched types: value 0 is int8, the fuzz function takes string" {
+		t.Errorf("a wrong first type: %q", got)
+	}
+	if got := mismatch(nil, nil); got != "" {
+		t.Errorf("nothing for nothing: %q", got)
+	}
+	if got := joinName("ab", "cd"); got != "abcd" {
+		t.Errorf("joinName: %q", got)
+	}
+	if got := joinName("ab", ""); got != "ab" || joinName("", "cd") != "cd" {
+		t.Errorf("joinName with an empty part: %q", got)
+	}
+}
+
+func TestFuzzerList(t *T) {
+	fuzzers = nil
+	defer func() { fuzzers, fuzzHost = nil, FuzzHost{} }()
+	list := []Fuzzer{{Name: "FuzzA", F: func(f *F) {}}, {Name: "FuzzB", F: func(f *F) { f.Log("B ran") }}}
+	SetFuzzers(list, FuzzHost{Marshal: stubMarshal})
+	if len(fuzzers) != 2 || fuzzHost.Marshal == nil || fuzzHost.Kinds != nil {
+		t.Errorf("SetFuzzers: %d fuzzers, host %v", len(fuzzers), fuzzHost.Marshal != nil)
+	}
+	// runFuzzTest finds the fuzz function by the name of its test, and runs it.
+	failed, text := failedWith("FuzzB", runFuzzTest)
+	if failed || text != "B ran" && text != "" && len(text) == 0 {
+		t.Errorf("FuzzB: %v %q", failed, text)
+	}
+	if !contains(text, "B ran") {
+		t.Errorf("FuzzB did not run: %q", text)
+	}
+	failed, text = failedWith("FuzzNone", runFuzzTest)
+	if failed || text != "" {
+		t.Errorf("a name that is no fuzz function: %v %q", failed, text)
+	}
+}
+
+func TestFuzzAdd(t *T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	useStub()
+	var f F
+	failed, text := failedWith("FuzzX", func(t *T) {
+		f = F{t: t, name: "FuzzX"}
+		f.seeds = make([dynamic][]FuzzValue, 0, 4, context.temp)
+		f.Add("a", 1)
+		f.Add("b", 2)
+	})
+	if failed || len(f.seeds) != 2 || len(f.seeds[0]) != 2 || f.seeds[1][1].Int != 2 || str(f.seeds[0][0].Bytes) != "a" {
+		t.Errorf("two inputs: %v %q, %d seeds", failed, text, len(f.seeds))
+	}
+	failed, text = failedWith("FuzzX", func(t *T) {
+		f = F{t: t, name: "FuzzX", fuzzed: true}
+		f.Add("a")
+	})
+	if !failed || !contains(text, "f.Add was called after f.Fuzz") {
+		t.Errorf("Add after Fuzz: %v %q", failed, text)
+	}
+	failed, text = failedWith("FuzzX", func(t *T) {
+		f = F{t: t, name: "FuzzX"}
+		f.seeds = make([dynamic][]FuzzValue, 0, 4, context.temp)
+		f.Add(struct{}{})
+	})
+	if !failed || !contains(text, "unsupported type for an argument of f.Add") || len(f.seeds) != 0 {
+		t.Errorf("Add of a struct: %v %q", failed, text)
+	}
+}
+
+func TestFuzzRuns(t *T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	run := func(files []FuzzFile, seeds ...[]FuzzValue) (bool, string, int) {
+		useStub()
+		stubFiles = files
+		failed, text := failedWith("FuzzX", func(t *T) {
+			f := F{t: t, name: "FuzzX"}
+			f.seeds = make([dynamic][]FuzzValue, 0, 4, context.temp)
+			for _, s := range seeds {
+				f.seeds = append(f.seeds, s)
+			}
+			f.Fuzz(func(t *T, s string, n int) {})
+		})
+		return failed, text, stub.calls
+	}
+	seed := pair("s", 3)
+	// Two seeds and two files: each is a call, and the directory is asked for.
+	failed, text, calls := run([]FuzzFile{{Name: "one", Data: bs("ok")}, {Name: "two", Data: bs("ok")}}, seed, seed)
+	if failed || calls != 4 || stub.dir != "testdata/fuzz/FuzzX" {
+		t.Errorf("seeds and files: %v %q %d %q", failed, text, calls, stub.dir)
+	}
+	// A file that makes the function fail, one that cannot be read, one with other types, one with another number of values.
+	for _, tt := range []struct {
+		file, want string
+	}{{"fail", "the call fails for 99"}, {"nonsense", "malformed corpus file bad: not a file of inputs"}, {"kinds", "corpus file bad: mismatched types: value 0 is int"}, {"count", "corpus file bad: wrong number of values"}} {
+		failed, text, _ = run([]FuzzFile{{Name: "bad", Data: bs(tt.file)}})
+		if !failed || !contains(text, tt.want) {
+			t.Errorf("the file %s: %v %q, want a text with %q", tt.file, failed, text, tt.want)
+		}
+	}
+	// A seed with the wrong types is the failure of the function, and nothing is called.
+	failed, text, calls = run(nil, kinded(FuzzInt, FuzzInt))
+	if !failed || !contains(text, "f.Add of seed#0: mismatched types") || calls != 0 {
+		t.Errorf("a seed with wrong types: %v %q %d", failed, text, calls)
+	}
+	// Fuzz sets that it was called: Add after it, and Fuzz again, fail.
+	useStub()
+	failed, text = failedWith("FuzzX", func(t *T) {
+		f := F{t: t, name: "FuzzX"}
+		f.Fuzz(func(t *T, s string, n int) {})
+		if !f.fuzzed {
+			t.Errorf("Fuzz did not note that it was called")
+		}
+		f.Add("a", 1)
+	})
+	if !failed || !contains(text, "f.Add was called after f.Fuzz") || contains(text, "did not note") {
+		t.Errorf("Add after a Fuzz that ran: %v %q", failed, text)
+	}
+	failed, text = failedWith("FuzzX", func(t *T) {
+		f := F{t: t, name: "FuzzX"}
+		f.Fuzz(func(t *T, s string, n int) {})
+		f.Fuzz(func(t *T, s string, n int) {})
+	})
+	if !failed || !contains(text, "f.Fuzz was called more than once") {
+		t.Errorf("Fuzz after a Fuzz that ran: %v %q", failed, text)
+	}
+	// Fuzz twice, with what is not a function, and with no host.
+	failed, text = failedWith("FuzzX", func(t *T) {
+		f := F{t: t, name: "FuzzX", fuzzed: true}
+		f.Fuzz(func(t *T, s string, n int) {})
+	})
+	if !failed || !contains(text, "f.Fuzz was called more than once") {
+		t.Errorf("Fuzz twice: %v %q", failed, text)
+	}
+	useStub()
+	failed, text = failedWith("FuzzX", func(t *T) {
+		f := F{t: t, name: "FuzzX"}
+		f.Fuzz(5)
+	})
+	if !failed || !contains(text, "the argument of f.Fuzz must be a function") {
+		t.Errorf("Fuzz of a number: %v %q", failed, text)
+	}
+	fuzzHost = FuzzHost{}
+	failed, text = failedWith("FuzzX", func(t *T) {
+		f := F{t: t, name: "FuzzX"}
+		f.Fuzz(func(t *T, s string) {})
+	})
+	if !failed || !contains(text, "no fuzz host") {
+		t.Errorf("Fuzz with no host: %v %q", failed, text)
+	}
+	fuzzHost = FuzzHost{}
+}
+
+func TestFuzzReports(t *T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	var f F
+	for _, tt := range []struct {
+		name   string
+		do     func(f *F)
+		failed bool
+		text   string
+	}{
+		{"Logf", func(f *F) { f.Logf("a %d", 1) }, false, "a 1"},
+		{"Log", func(f *F) { f.Log("b", 2) }, false, "b 2"},
+		{"Errorf", func(f *F) { f.Errorf("c %d", 3) }, true, "c 3"},
+		{"Error", func(f *F) { f.Error("d") }, true, "d"},
+		{"Fatalf", func(f *F) { f.Fatalf("e"); f.Logf("not here") }, true, "e"},
+		{"Fatal", func(f *F) { f.Fatal("g"); f.Logf("not here") }, true, "g"},
+		{"Fail", func(f *F) { f.Fail(); f.Logf("here") }, true, "here"},
+		{"FailNow", func(f *F) { f.FailNow(); f.Logf("not here") }, true, ""},
+		{"Helper", func(f *F) { f.Helper() }, false, ""},
+	} {
+		failed, text := failedWith("FuzzX", func(t *T) {
+			f = F{t: t, name: "FuzzX"}
+			tt.do(&f)
+		})
+		if failed != tt.failed || tt.text != "" && !contains(text, tt.text) || contains(text, "not here") {
+			t.Errorf("%s: %v %q", tt.name, failed, text)
+		}
+	}
+	failed, _ := failedWith("FuzzX", func(t *T) {
+		f = F{t: t, name: "FuzzName"}
+		if f.Name() != "FuzzName" || f.Failed() {
+			t.Errorf("Name %q, Failed %v", f.Name(), f.Failed())
+		}
+		f.Fail()
+		if !f.Failed() {
+			t.Errorf("Failed after Fail is false")
+		}
+	})
+	if !failed {
+		t.Errorf("the test of a fuzz function that failed did not fail")
+	}
+}
+
+func TestWorkerLines(t *T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	for _, tt := range [...]struct{ in, want string }{{"plain", "plain"}, {"a\nb", "a\\nb"}, {"back\\slash", "back\\\\slash"}, {"\n\\", "\\n\\\\"}, {"", ""}} {
+		if got := escape(tt.in); got != tt.want {
+			t.Errorf("escape(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+	var b buffer
+	b.init()
+	hexInto(&b, bs("\x00\x0f\xa5\xff"))
+	if got := b.string(); got != "000fa5ff" {
+		t.Errorf("hexInto: %q", got)
+	}
+	b.free()
+	if workerName() != "" {
+		t.Errorf("this program is a worker: %q", workerName())
+	}
+}

@@ -31,6 +31,12 @@ const TestingPath = "testing"
 // benchmarks of -bench by their names.
 const RegexpPath = "regexp"
 
+// FuzzHostPath is the import path of the package testing/fuzzhost, which the
+// program of a package with a fuzz function has (SPEC §25.4): it calls the
+// function that takes an input and reads and writes the files of inputs, which
+// testing cannot, since it may not import reflect.
+const FuzzHostPath = "testing/fuzzhost"
+
 // FmtPath is the import path of the package fmt, which writes the
 // lines of the tests when the library has it.
 const FmtPath = "fmt"
@@ -185,6 +191,17 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 			return nil, err
 		}
 	}
+	// A fuzz function is written "func FuzzXxx(f *testing.F)" in a test file:
+	// a program that has one, or a name that may be one, has the package that
+	// calls it.
+	var fuzzPkg *Package
+	if hasFuzzNames(files, set) {
+		if importPath == FuzzHostPath {
+			fuzzPkg = tested
+		} else if fuzzPkg, err = ld.load(FuzzHostPath, source.NoPos, root); err != nil {
+			return nil, err
+		}
+	}
 	var regexpPkg *Package
 	if c.Bench {
 		if regexpPkg, err = ld.load(RegexpPath, source.NoPos, root); err != nil {
@@ -205,6 +222,9 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	if fmtPkg == nil || regexpPkg == nil {
 		inside.benchmarks, beside.benchmarks = nil, nil
 	}
+	if fuzzPkg == nil {
+		inside.fuzzers, beside.fuzzers = nil, nil
+	}
 	count := inside.len() + beside.len()
 	withFmt := fmtPkg != nil && count > 0
 	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: testMain(importPath, inside, beside, withFmt)})
@@ -221,6 +241,9 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	}
 	if withFmt {
 		root.Imports[FmtPath] = fmtPkg
+	}
+	if len(inside.fuzzers)+len(beside.fuzzers) > 0 && importPath != FuzzHostPath {
+		root.Imports[FuzzHostPath] = fuzzPkg
 	}
 	ld.check(root, runtime)
 	ld.order = append(ld.order, root)
@@ -267,10 +290,10 @@ func splitTests(files []*ast.File, set *source.Set) (name string, own, outer []*
 // The tests and the benchmarks of one package of a test program, by their
 // names.
 type testNames struct {
-	tests, benchmarks []string
+	tests, benchmarks, fuzzers []string
 }
 
-func (n testNames) len() int { return len(n.tests) + len(n.benchmarks) }
+func (n testNames) len() int { return len(n.tests) + len(n.benchmarks) + len(n.fuzzers) }
 
 // testsOf returns the tests and the benchmarks of the package p; none for
 // a nil p.
@@ -278,7 +301,7 @@ func testsOf(p, testing *Package, set *source.Set, diags *source.Diagnostics) te
 	if p == nil {
 		return testNames{}
 	}
-	return testNames{testFuncs(p, testing, testKind, set, diags), testFuncs(p, testing, benchmarkKind, set, diags)}
+	return testNames{testFuncs(p, testing, testKind, set, diags), testFuncs(p, testing, benchmarkKind, set, diags), testFuncs(p, testing, fuzzKind, set, diags)}
 }
 
 // StdModule is the path of the module that the standard library is
@@ -353,6 +376,7 @@ type testFuncKind struct {
 var (
 	testKind      = testFuncKind{"Test", "T", "t"}
 	benchmarkKind = testFuncKind{"Benchmark", "B", "b"}
+	fuzzKind      = testFuncKind{"Fuzz", "F", "f"}
 )
 
 // isName reports whether name is the name of a test: Test, or Test
@@ -416,6 +440,23 @@ func (k testFuncKind) isSignature(fn *types.Func, testing *Package) bool {
 	return named.Obj().Name() == k.typ && named.Obj().Pkg() == testing.Result.Pkg
 }
 
+// hasFuzzNames reports whether a test file of files has a function whose name
+// is one of a fuzz function: Fuzz, and a name that does not start with a small
+// letter.
+func hasFuzzNames(files []*ast.File, set *source.Set) bool {
+	for _, file := range files {
+		if !strings.HasSuffix(set.Position(file.FileStart).File, TestSuffix) {
+			continue
+		}
+		for _, decl := range file.Decls {
+			if fdecl, ok := decl.(*ast.FuncDecl); ok && fdecl.Recv == nil && fdecl.Name != nil && fuzzKind.isName(fdecl.Name.Name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // testMain writes the package main of a test program: its function main
 // hands the tests of the package with the import path given, and behind
 // them those of its outer test package, by their names, to testing.Main,
@@ -438,7 +479,9 @@ func testMain(importPath string, inside, outer testNames, withFmt bool) []byte {
 	tested := "tested"
 	printer := "fmt"
 	matcher := "regexp"
+	host := "fuzzhost"
 	benchmarks := len(inside.benchmarks) + len(outer.benchmarks)
+	fuzzers := len(inside.fuzzers) + len(outer.fuzzers)
 	switch {
 	case importPath == TestingPath:
 		tested = "testing"
@@ -446,6 +489,8 @@ func testMain(importPath string, inside, outer testNames, withFmt bool) []byte {
 		printer = tested
 	case importPath == RegexpPath && inside.len() > 0:
 		matcher = tested
+	case importPath == FuzzHostPath && inside.len() > 0:
+		host = tested
 	}
 	b.WriteString("import (\n")
 	if inside.len() > 0 && importPath != TestingPath {
@@ -460,6 +505,9 @@ func testMain(importPath string, inside, outer testNames, withFmt bool) []byte {
 	}
 	if benchmarks > 0 && matcher == "regexp" {
 		fmt.Fprintf(&b, "\t%q\n", RegexpPath)
+	}
+	if fuzzers > 0 && host == "fuzzhost" {
+		fmt.Fprintf(&b, "\t%q\n", FuzzHostPath)
 	}
 	b.WriteString(")\n\n")
 	b.WriteString("func main() {\n")
@@ -476,6 +524,17 @@ func testMain(importPath string, inside, outer testNames, withFmt bool) []byte {
 		}
 		b.WriteString("\t}\n")
 		fmt.Fprintf(&b, "\ttesting.SetBenchmarks(benchmarks[:], %s.MatchString)\n", matcher)
+	}
+	if fuzzers > 0 {
+		b.WriteString("\tfuzzers := [...]testing.Fuzzer{\n")
+		for _, name := range inside.fuzzers {
+			fmt.Fprintf(&b, "\t\t{Name: %q, F: %s.%s},\n", name, tested, name)
+		}
+		for _, name := range outer.fuzzers {
+			fmt.Fprintf(&b, "\t\t{Name: %q, F: outer.%s},\n", name, name)
+		}
+		b.WriteString("\t}\n")
+		fmt.Fprintf(&b, "\ttesting.SetFuzzers(fuzzers[:], %s.Host())\n", host)
 	}
 	if len(inside.tests)+len(outer.tests) == 0 {
 		fmt.Fprintf(&b, "\ttesting.Main(%q, nil)\n}\n", importPath)

@@ -1,0 +1,174 @@
+func main_note(ctx *Context) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_note_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_sum(ctx *Context, n int64) int64 {
+	var frame Frame
+	var total int64
+	var i int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_sum_step)
+	(*ctx).route = &frame
+	atomic add(&@runtime_cover_counters[1], 1:uint64)
+	total = 0
+	i = 0
+	loop L1 {
+		if !(i < n) {
+			break L1
+		}
+		atomic add(&@runtime_cover_counters[2], 1:uint64)
+		total = (total + i)
+		i = (i + 1)
+	}
+	atomic add(&@runtime_cover_counters[3], 1:uint64)
+	total = (total * 2)
+	(*ctx).route = frame.parent
+	return total
+}
+
+func main_pick(ctx *Context, n int64) int64 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_pick_step)
+	(*ctx).route = &frame
+	atomic add(&@runtime_cover_counters[4], 1:uint64)
+	if (n > 3) {
+		atomic add(&@runtime_cover_counters[5], 1:uint64)
+		call main_note(ctx)
+		n = (n - 1)
+	} else {
+		atomic add(&@runtime_cover_counters[6], 1:uint64)
+		n = (n + 1)
+	}
+	atomic add(&@runtime_cover_counters[7], 1:uint64)
+	n = (n * 2)
+	(*ctx).route = frame.parent
+	return n
+}
+
+func main_early(ctx *Context, n int64) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_early_step)
+	(*ctx).route = &frame
+	atomic add(&@runtime_cover_counters[14], 1:uint64)
+	if (n < 0) {
+		atomic add(&@runtime_cover_counters[15], 1:uint64)
+		(*ctx).route = frame.parent
+		return
+	}
+	atomic add(&@runtime_cover_counters[16], 1:uint64)
+	call main_note(ctx)
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_closure(ctx *Context, n int64) int64 {
+	var frame Frame
+	var f FuncValue
+	var t FuncValue
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_closure_step)
+	(*ctx).route = &frame
+	atomic add(&@runtime_cover_counters[13], 1:uint64)
+	t.code = convert(ptr, main_closure_func1)
+	t.env = nil
+	f = t
+	t_1 = f.code
+	t_2 = f.env
+	if (t_1 == nil) {
+		panic NilFunc()
+	}
+	t_3 = call convert(func(*Context, ptr, int64) int64, t_1)(ctx, t_2, n)
+	(*ctx).route = frame.parent
+	return t_3
+}
+
+func main_cases(ctx *Context, n int64) int64 {
+	var frame Frame
+	var t int64
+	var sel int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_cases_step)
+	(*ctx).route = &frame
+	atomic add(&@runtime_cover_counters[8], 1:uint64)
+	t = n
+	sel = 2
+	block L1 {
+		if (t == 1) {
+			sel = 0
+			break L1
+		}
+		if (t == 2) {
+			sel = 1
+			break L1
+		}
+	}
+	block L2 {
+		if (sel == 0) {
+			atomic add(&@runtime_cover_counters[9], 1:uint64)
+			n = (n + 1)
+			n = (n + 1)
+			break L2
+		}
+		if (sel == 1) {
+			atomic add(&@runtime_cover_counters[10], 1:uint64)
+			n = (n - 1)
+			break L2
+		}
+		if (sel == 2) {
+			atomic add(&@runtime_cover_counters[11], 1:uint64)
+			call main_note(ctx)
+		}
+	}
+	atomic add(&@runtime_cover_counters[12], 1:uint64)
+	(*ctx).route = frame.parent
+	return n
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var t int64
+	var t_1 int64
+	var t_2 int64
+	var t_3 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	atomic add(&@runtime_cover_counters[0], 1:uint64)
+	t = call main_sum(ctx, 3)
+	t_1 = call main_pick(ctx, 4)
+	t_2 = call main_cases(ctx, 1)
+	t_3 = call main_closure(ctx, 1)
+	call runtime_printInt(ctx, t)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, t_1)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, t_2)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, t_3)
+	call runtime_printNewline(ctx)
+	call main_early(ctx, 1)
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_closure_func1(ctx *Context, env ptr, x int64) int64 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_closure_func1_step)
+	(*ctx).route = &frame
+	atomic add(&@runtime_cover_counters[17], 1:uint64)
+	x = (x + 1)
+	(*ctx).route = frame.parent
+	return x
+}
+

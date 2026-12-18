@@ -51,6 +51,11 @@ type Options struct {
 	// for no other.
 	Sites bool
 
+	// CoverFiles asks for the counters of statements (SPEC §22.3, §25.4,
+	// cover.go): the names, as the set has them, of the files whose
+	// statements are counted. Nil is a program without counters.
+	CoverFiles map[string]bool
+
 	// CPU is what the program may assume of the processor besides what all of
 	// its target have (SPEC §5.4, -cpu), with everything that comes with it.
 	CPU cpu.Features
@@ -227,11 +232,13 @@ type lowerer struct {
 	resultPtrs []*Local // the parameters that results are written through, when there are several
 	cur        *[]Stmt  // the list that statements are added to
 	pos        source.Pos
-	site       int             // the site that the memory operations of the builtin being lowered carry, or NoSite (site.go)
-	siteIDs    map[SitePos]int // the number of each position of Program.Sites
-	siteFrame  *Struct         // the type of the frame variable of a step, with Options.Sites (site.go)
-	noSite     *Assign         // the last store of NoSite into the word of a frame, which a store of a number replaces when it comes right behind it
-	targets    []*target       // the loops and switches around the statement being lowered
+	site       int              // the site that the memory operations of the builtin being lowered carry, or NoSite (site.go)
+	siteIDs    map[SitePos]int  // the number of each position of Program.Sites
+	siteFrame  *Struct          // the type of the frame variable of a step, with Options.Sites (site.go)
+	coverIDs   map[CoverPos]int // the number of each place of Program.Counters (cover.go)
+	counters   *Global          // the array of the counters, once the first one was written (cover.go)
+	noSite     *Assign          // the last store of NoSite into the word of a frame, which a store of a number replaces when it comes right behind it
+	targets    []*target        // the loops and switches around the statement being lowered
 	labels     int
 
 	// Maps (map.go).
@@ -1403,6 +1410,7 @@ func (l *lowerer) start() {
 	}
 	l.writeCurrentContext()
 	l.writeSites()
+	l.writeCover()
 	l.writeCallEqual()
 	l.writeCallHash()
 	l.writeOutcomes()

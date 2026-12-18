@@ -428,3 +428,59 @@ func TestCacheMemSites(t *testing.T) {
 		t.Errorf("the entry of a test without positions is %s, want %s", got, hashOf(old))
 	}
 }
+
+// TestCacheCounters builds the program of a test with and without the counters of
+// statements (SPEC §22.3, §25.4), one after the other and again: each is a build of its
+// own, so that the second kind never finds the entry of the first, and each is served
+// from the cache the second time. The key of every build without counters is what it
+// was before them.
+func TestCacheCounters(t *testing.T) {
+	nativeOnly(t)
+	cache := t.TempDir()
+	build := func(opts Options) bool {
+		t.Helper()
+		opts.Dir, opts.Test, opts.Cache = vtestdata+"8.1-pass", true, cache
+		opts.Output = filepath.Join(t.TempDir(), "tests")
+		res, err := Build(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Diags.Len() > 0 {
+			t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
+		}
+		return res.Cached
+	}
+	for _, s := range []struct {
+		name       string
+		counters   bool
+		wantCached bool
+	}{
+		{"plain, the first time", false, false},
+		{"with counters, the first time: no entry of the plain one", true, false},
+		{"plain again", false, true},
+		{"with counters again", true, true},
+	} {
+		if got := build(Options{Counters: s.counters}); got != s.wantCached {
+			t.Errorf("%s: from the cache %v, want %v", s.name, got, s.wantCached)
+		}
+	}
+
+	id := "id"
+	if entryName(Options{Test: true}, "app", id) == entryName(Options{Test: true, Counters: true}, "app", id) {
+		t.Error("the test with counters has the entry of the test without them")
+	}
+	if entryName(Options{}, "app", id) == entryName(Options{Counters: true}, "app", id) {
+		t.Error("a program with counters has the entry of the one without them")
+	}
+	abs, err := filepath.Abs("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := json.Marshal([]any{cacheFormat, id, abs, true, false, false, false, false, cpu.Features(0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entryName(Options{Test: true}, "app", id); got != hashOf(old) {
+		t.Errorf("the entry of a test without counters is %s, want %s", got, hashOf(old))
+	}
+}

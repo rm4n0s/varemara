@@ -1,0 +1,59 @@
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// The helpers that Go has as language (append on a slice, &T{...}), as in
+// std/vare/doc/memory.vare: what the tool keeps is memory of the allocator that
+// the call names, and the arena of the run frees it at once.
+
+// A sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// appendTo is Go's append(s, x) for a slice whose memory is a's: nil stays nil
+// until the first element is added.
+func appendTo[E any](s []E, a mem.Allocator, x E) []E {
+	n := len(s)
+	if cap(s)-n < 1 {
+		var e E
+		c := 2 * cap(s)
+		if c < 4 {
+			c = 4
+		}
+		var p unsafe.Pointer
+		if cap(s) > 0 {
+			p = unsafe.Pointer(&s[:1][0])
+		}
+		q := a.Resize(p, uintptr(cap(s))*unsafe.Sizeof(e), uintptr(c)*unsafe.Sizeof(e), unsafe.Alignof(e))
+		if q == nil {
+			panic("out of memory")
+		}
+		h := sliceHeader{data: q, len: n, cap: c}
+		s = *(*[]E)(unsafe.Pointer(&h))
+	}
+	s = s[:n+1]
+	s[n] = x
+	return s
+}
+
+// appendAll is Go's append(s, more...) for a slice whose memory is a's.
+func appendAll[E any](s []E, a mem.Allocator, more []E) []E {
+	for _, x := range more {
+		s = appendTo(s, a, x)
+	}
+	return s
+}
+
+// ptr returns a pointer to a new variable of the allocator a that holds v: what
+// Go's &T{...} is.
+func ptr[T any](a mem.Allocator, v T) *T {
+	p := new(T, a)
+	*p = v
+	return p
+}
