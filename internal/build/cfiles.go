@@ -53,12 +53,23 @@ func sourceDir(p *Package) (string, bool) {
 	return p.Dir, err == nil && info.IsDir()
 }
 
+// cFileFlags returns the flags that a file of C of a package is compiled with:
+// -g when the build is asked for debug information, but not with a sanitizer,
+// whose -g1 stays (ccFlags).
+func cFileFlags(cc, mode string, debug bool) []string {
+	flags := append([]string{"-std=c11", "-O2", "-pthread"}, sanitizers(cc, mode)...)
+	if len(sanitizers(cc, mode)) == 0 {
+		flags = append(flags, cDebug(debug)...)
+	}
+	return flags
+}
+
 // compileC compiles each file of C into an object file in work, and
 // returns the objects. The files are not the compiler's output: a warning
 // in them is no error. A header is found next to the file that includes it.
 // It fails with the tag CCFailed when a file is wrong.
 func compileC(cc, mode string, debug bool, work string, files []string) ([]string, error) {
-	flags := append(append([]string{"-std=c11", "-O2", "-pthread"}, sanitizers(cc, mode)...), cDebug(debug)...)
+	flags := cFileFlags(cc, mode, debug)
 	var objects []string
 	for i, file := range files {
 		object := filepath.Join(work, strconv.Itoa(i)+"_"+strings.TrimSuffix(filepath.Base(file), ".c")+".o")

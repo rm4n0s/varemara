@@ -53,10 +53,12 @@ const (
 // traps, which need no library: a finding is then an illegal instruction
 // in place of a report.
 //
-// The sanitizers get -g1, the lines without the variables: that is what a
-// report shows, and with -g clang works for minutes on where each variable
-// of a long function is after the optimizer (105 seconds for the tests of
-// fmt, 17 with -g1).
+// The sanitizers get -g1, the lines without the variables, whether or not the
+// build is asked for debug information (SPEC §25.5): that is what a report
+// shows, and with -g the C compiler works for minutes on where each variable
+// of a long function is after the optimizer (the tests of fmt through clang
+// with -sanitize: 84 seconds with -g1 and 347 with -g, on a busy machine;
+// the review of M43, finding 7).
 //
 // A release is built without the pass of gcc that looks for loops which
 // work out a CRC, where the compiler has it: gcc 16.2 makes a function that
@@ -69,8 +71,8 @@ func CCFlags(cc, mode string) []string {
 // ccFlags is CCFlags for a build with or without debug information (SPEC
 // §25.5): the flag -g, with the lines of the Varemara source that the
 // directives #line give. A sanitizer needs the lines for its reports, so a
-// build with it has them whichever is asked, and the whole -g when it is
-// asked.
+// build with it has them whichever is asked, and never the whole -g, which
+// costs the C compiler several times as long.
 func ccFlags(cc, mode string, debug bool) []string {
 	flags := append(cgen.Flags(), "-pthread")
 	switch mode {
@@ -81,24 +83,15 @@ func ccFlags(cc, mode string, debug bool) []string {
 		}
 		return append(flags, cDebug(debug)...)
 	case ModeThreads:
-		return append(flags, "-O1", debugLevel(debug), "-fsanitize=thread", "-fno-omit-frame-pointer")
+		return append(flags, "-O1", "-g1", "-fsanitize=thread", "-fno-omit-frame-pointer")
 	case ModeSanitize:
-		flags = append(flags, "-O1", debugLevel(debug), "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all")
+		flags = append(flags, "-O1", "-g1", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all")
 		if !linksUBSan(cc) {
 			flags = append(flags, "-fsanitize-trap=undefined")
 		}
 		return flags
 	}
 	return append(append(flags, "-O0"), cDebug(debug)...)
-}
-
-// debugLevel is the flag of a build with a sanitizer: -g1 for the reports,
-// -g when the build is asked for debug information.
-func debugLevel(debug bool) string {
-	if debug {
-		return "-g"
-	}
-	return "-g1"
 }
 
 // cDebug returns the flags of the C compiler for debug information.

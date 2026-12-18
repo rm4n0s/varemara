@@ -218,7 +218,11 @@ func TestDebugCFlags(t *testing.T) {
 		{ModePlain, true, "-O0 -g"},
 		{ModeRelease, true, "-g"},
 		{ModeThreads, false, "-O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
-		{ModeThreads, true, "-O1 -g -fsanitize=thread -fno-omit-frame-pointer"},
+		// A sanitizer has -g1 whichever is asked: with the whole of -g the C
+		// compiler takes several times as long (the review of M43, finding 7).
+		{ModeThreads, true, "-O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
+		{ModeSanitize, true, "-O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"},
+		{ModeSanitize, false, "-O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"},
 	}
 	for _, tt := range tests {
 		got := strings.Join(ccFlags("gcc", tt.mode, tt.debug), " ")
@@ -232,6 +236,29 @@ func TestDebugCFlags(t *testing.T) {
 	for _, mode := range []string{ModeRelease, ModePlain} {
 		if got := strings.Join(ccFlags("gcc", mode, false), " "); strings.Contains(got, " -g") {
 			t.Errorf("%s without debug information has -g: %s", mode, got)
+		}
+	}
+}
+
+// TestDebugCFileFlags: the C files of a package have -g with debug information,
+// and with a sanitizer -g1 only, as the C of the program has.
+func TestDebugCFileFlags(t *testing.T) {
+	for _, tt := range []struct {
+		mode  string
+		debug bool
+		g     string
+	}{
+		{ModePlain, true, "-g"}, {ModePlain, false, ""}, {ModeRelease, true, "-g"},
+		{ModeSanitize, true, "-g1"}, {ModeSanitize, false, "-g1"}, {ModeThreads, true, "-g1"},
+	} {
+		var got string
+		for _, f := range cFileFlags("gcc", tt.mode, tt.debug) {
+			if strings.HasPrefix(f, "-g") {
+				got += f
+			}
+		}
+		if got != tt.g {
+			t.Errorf("cFileFlags(%s, %v) has %q, want %q", tt.mode, tt.debug, got, tt.g)
 		}
 	}
 }
