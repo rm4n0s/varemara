@@ -266,6 +266,11 @@ func entryName(opts Options, path, id string) string {
 		// that write it (SPEC §25.6): it is another program.
 		parts = append(parts, "cpu-profile")
 	}
+	if opts.Test && opts.Loader.MemProfile {
+		// So does the one that can write a memory profile, and it is not the
+		// same program as the one with the CPU profile.
+		parts = append(parts, "mem-profile")
+	}
 	if opts.Debug {
 		// A program with debug information is another one. The key of every
 		// other build is what it was.

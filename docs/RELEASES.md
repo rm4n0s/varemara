@@ -2,6 +2,45 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.8 (2026-12-18)
+
+Debuggers and profiles, SPEC §25.5 and §25.6 (milestone M43). A program that `varemara build` writes can be stopped, read and stepped in `gdb` and `lldb`, and the time and the memory of a program can be measured with the tool that Go programmers know: `varemara test -cpuprofile` and `-memprofile` write files in the format of `pprof`, `varemara prof` prints them, and `go tool pprof` reads them too. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.7 builds and runs as before. **The number is the one that the plan gives M43 (`docs/IMPLEMENTATION.md`, rule 14); M43 is published after M42 and the milestones M56 to M59, so the final number is fixed when it is, if the order changes.**
+
+**What is new**
+
+- **Lines and functions** (step 43.1). The native backend writes DWARF 5 sections for a debugger: one compile unit, a subprogram for every function that has code (named as a route prints it: `main.add`, `mod/text.Width`), the table of lines with `prologue_end` at the first statement, and the table of frames for every instruction of every function, so that `break main.add`, `break file:line`, `backtrace` and `finish` work from any instruction. `varemara build` writes it; `run` and `test` do not. `-debug` and `-no-debug` say otherwise.
+- **Variables and types** (step 43.2). Every parameter, receiver, named result and variable has its name, its type and its place in the frame, visible where its block is; the types of §21 (a string, a slice, a dynamic array, an interface, a map, an error, a function value) are the structs that the spec gives. `scripts/gdb/varemara.py` prints them the way a person reads them.
+- **What it costs** (step 43.3). `scripts/bench-compile.sh -debug` measures the size and the time of a build with and without the information; `docs/BENCHMARKS.md` has six measurements, with the load of the machine for each and a verdict on which rows are noise.
+- **The CPU profile** (step 43.4). `pprof.StartCPUProfile(w)` and `StopCPUProfile()`: a timer that counts the processor time of all threads sends `SIGPROF` a hundred times a second, and the handler walks the frames of the thread that it interrupted (it allocates nothing and takes no lock). `varemara test -cpuprofile file` profiles the tests and benchmarks of one package. A program that does not start a CPU profile is the same bytes as before.
+- **The memory profile** (step 43.5). `pprof.WriteHeapProfile(w, t)` writes the blocks that the tracking allocator `t` still holds, one sample for each route that allocated them, with the number of blocks and their bytes (`inuse_objects`, `inuse_space`); `pprof.WriteHeapBlocks(w, blocks)` does it for a list of blocks. `varemara test -memprofile file` keeps, for every test, the size and the route of the blocks that it left, and writes them all when the tests end: the file shows what the tests leaked, test by test, and has no sample when nothing leaked. It is for one package, needs the leak check, and can be given with `-cpuprofile`.
+- **`varemara prof [-n rows] file`** (steps 43.4 and 43.5): `flat`, `flat%` and `cum%` for each function. For a CPU profile `flat` is seconds; for a memory profile it is bytes, with the unit that fits (`4kB`, `1.43MB`, `300B`). The numbers are those of `go tool pprof -top`.
+
+**What is not there**
+
+- `varemara prof` as a command of the program `varemara`: the tools of M42 are not in this milestone, so the tool is run as `varemara run tools/prof -- file` until they are (`docs/QUESTIONS.md`, 750).
+- Debug information through C beyond the C compiler's own `-g`; other systems than Linux on x86-64 (step 36.9); a debugger that reads the stack of a thread that is not the one that stopped.
+- Go's other profiles (goroutines, locks, the scheduler), the labels, and the allocations of all time: a tracking allocator knows what it holds and not what it gave out.
+- The profile of memory of a program that has no tracking allocator: the profile reads one that the program holds.
+
+**What it costs**
+
+- A program that does not profile is the same to the byte, natively, as it was (the six reference programs, `docs/IMPLEMENTED.md`, steps 43.4 and 43.5). One that imports `runtime/pprof` links the exported handler of the signal (`runtime.ProfileNote`) even when it never starts a CPU profile; nothing else of the CPU profile is in it: no table of functions, no timer, no frame pointer in the C.
+- A CPU profile costs a signal and a walk of at most 64 frames a hundred times a second; `fib(40)` takes the same processor time with and without it, inside the noise (about 2.0 s). The samples are a buffer of 8 MB.
+- A memory profile of `n` blocks of `r` routes takes, at the moment it is written, four blocks of memory: a copy of the blocks, the names of the steps of the `r` routes, the locations of one sample and the message, which the compressor then packs. It is given back before the function returns.
+- Debug information is about a quarter more bytes in the file and a few percent more time to build; see `docs/BENCHMARKS.md` for the numbers and for which of them are noise.
+
+**What changes**
+
+- **`varemara version` prints `0.8.8`.**
+- `varemara test` takes `-memprofile file`, and the program of the tests that it builds has `runtime/pprof` and `os` for it; the key of the cache of a test program with the flag is another one.
+- `docs/GUIDE.md` has a section 18, "Profiles and debuggers", after 17, "Tools" (the section "Not yet in 0.8" is 19).
+
+**Known limits**
+
+- A name of a function with `->` in it is two functions in a memory profile: the route of the tracking allocator is a text.
+- A memory profile written by `go tool pprof` shows "Main binary filename not available": it has no addresses to look up.
+- A CPU profile of more than about 15 minutes at 100 Hz loses its last samples and says so (`runtime/pprof.lostProfileEvent`).
+- A function that the C compiler of a release puts into its caller has no row of its own in a CPU profile.
 ## 0.8.7 (2026-12-19)
 
 Ownership contracts, SPEC §27.5 (milestone M59). A function or a method can say in its documentation comment what it does with a pointer, a slice or a string that it is given, and what its results are; `varemara vet` holds the function and every caller to it. Nothing changes for the compiler: the contracts are comments, and a program of 0.8.6 builds, runs and vets as before. Linux on x86-64 is the one system, as in 0.8.

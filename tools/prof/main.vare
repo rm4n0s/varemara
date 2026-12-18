@@ -1,7 +1,7 @@
-// Command prof is "varemara prof" (SPEC §25.6, step 43.4): it reads a profile
-// that "varemara test -cpuprofile" or runtime/pprof wrote (the format of the tool
-// pprof, packed with gzip) and prints the functions in which the program spent
-// its time.
+// Command prof is "varemara prof" (SPEC §25.6, steps 43.4 and 43.5): it reads a
+// profile that "varemara test -cpuprofile", "-memprofile" or runtime/pprof wrote
+// (the format of the tool pprof, packed with gzip) and prints the functions in
+// which the program spent its time, or that hold its memory.
 //
 //	varemara prof [-n rows] file
 //
@@ -10,7 +10,10 @@
 //	     0.95s  21.5%  62.7%  parse.Reader.next
 //
 // "flat" is what the function itself was running for: the samples whose
-// innermost frame is in it (SPEC §25.6). "flat%" is that as a share of all the
+// innermost frame is in it (SPEC §25.6). In a memory profile it is the bytes that
+// the function allocated and that are still held ("4kB", "1.43MB", "300B": the
+// last kind of value of the file, inuse_space), and a function that holds
+// nothing is no row. "flat%" is that as a share of all the
 // samples, and "cum%" is the sum of the shares from the first row down to this
 // one: how much of the time the rows up to here make. The rows are sorted by
 // "flat", the most first, and by name when two are equal. -n gives the number of
@@ -110,7 +113,8 @@ type row struct {
 	flat int64
 }
 
-// print writes the table of the profile: the functions with the most time first.
+// print writes the table of the profile: the functions with the most time first;
+// with the bytes of a memory profile, the most bytes.
 func print(p *profile, rows int, w io.Writer) {
 	temp := context.temp
 	flat := make(map[string]int64)
@@ -123,7 +127,9 @@ func print(p *profile, rows int, w io.Writer) {
 	list := make([dynamic]row, 0, len(flat))
 	defer free(list)
 	for name, v := range flat {
-		list = append(list, row{name, v})
+		if v != 0 {
+			list = append(list, row{name, v}) // a function that holds nothing is no row, as in pprof
+		}
 	}
 	slices.SortFunc(list[:], func(a, b row) int {
 		switch {
@@ -151,13 +157,39 @@ func print(p *profile, rows int, w io.Writer) {
 	}
 }
 
-// amount writes a value of the unit: seconds for nanoseconds, the number for the
-// others.
+// amount writes a value of the unit: seconds for nanoseconds, bytes with the
+// unit that fits them (size) for bytes, the number for the others.
 func amount(v int64, unit string, a mem.Allocator) string {
-	if unit == "nanoseconds" {
+	switch unit {
+	case "nanoseconds":
 		return fmt.SprintfIn(a, "%.2fs", float64(v)/1e9)
+	case "bytes":
+		return size(v, a)
 	}
 	return strconv.FormatInt(v, 10, a)
+}
+
+// sizeUnits are the units of bytes, each 1024 times the one before it.
+var sizeUnits = [...]string{"B", "kB", "MB", "GB", "TB", "PB"}
+
+// size writes a number of bytes as the tool pprof does for a value: with the
+// largest unit that the value is at least one of, two decimals and no ".00"
+// ("1.43MB", "2kB", "300B"), and 0 alone for nothing.
+func size(v int64, a mem.Allocator) string {
+	f := float64(v)
+	i := 0
+	for i+1 < len(sizeUnits) && f >= 1024 {
+		f /= 1024
+		i++
+	}
+	n := fmt.SprintfIn(a, "%.2f", f)
+	if len(n) > 3 && n[len(n)-3:] == ".00" {
+		n = n[:len(n)-3]
+	}
+	if n == "0" {
+		return n
+	}
+	return fmt.SprintfIn(a, "%s%s", n, sizeUnits[i])
 }
 
 // share writes v as a share of total, with a decimal.

@@ -235,6 +235,32 @@ func SetCPUProfile(start ProfileFunc, stop func() string) {
 	stopProfile = stop
 }
 
+// A HeapBlock is a block that a test left behind: its size in bytes, and its
+// route as the tracking allocator has it, from the function of the test to the
+// function that allocated it, with "->" between the names (SPEC §25.6).
+type HeapBlock struct {
+	Size  uintptr
+	Route string
+}
+
+// A MemProfileFunc writes the memory profile of "varemara test -memprofile": it
+// takes the path of the file and the blocks that the tests left, and answers ""
+// when it worked and the name of the tag of the error when not. The function
+// that the package main of a test program written for the flag has makes the
+// file and calls runtime/pprof, which testing does not import.
+type MemProfileFunc func(path string, blocks []HeapBlock) string
+
+// The function that SetMemProfile gave; nil in a program that was not built for
+// the flag.
+var writeMemProfile MemProfileFunc
+
+// SetMemProfile gives Main the function that writes the memory profile, which
+// "-memprofile file" asks for. The function main that the compiler writes for
+// "varemara test -memprofile" calls it before Main.
+func SetMemProfile(write MemProfileFunc) {
+	writeMemProfile = write
+}
+
 // SetFormat makes the tests write the lines of Errorf and Logf with f
 // and those of Error and Log with ln: fmt.Appendf and fmt.Appendln. The
 // function main that the compiler writes for "varemara test" calls it
@@ -353,7 +379,10 @@ func (t *T) endLine(at int) {
 // "-benchtime nx"; "-bench-procs n" is the end of their names, and "-bench-host
 // text" what the report says about the machine. "-cpuprofile file" writes the
 // CPU profile of the tests and benchmarks to the file, in the format of the tool
-// pprof (SPEC §25.6): a program that was not built for it fails.
+// pprof (SPEC §25.6): a program that was not built for it fails. "-memprofile
+// file" writes the memory that the tests left behind, with the routes that
+// allocated it, in the same format when the tests have ended; it needs the leak
+// check.
 func Main(pkg string, tests []Test) {
 	verbose := false
 	leakCheck := true
@@ -364,6 +393,7 @@ func Main(pkg string, tests []Test) {
 	pattern := ""
 	host := ""
 	profile := ""
+	memProfile := ""
 	withBench := false
 	listFuzz := false
 	bench := benchState{procs: 1, time: 1e9}
@@ -403,6 +433,9 @@ func Main(pkg string, tests []Test) {
 		case "-cpuprofile":
 			i++
 			profile = runtime.Arg(i)
+		case "-memprofile":
+			i++
+			memProfile = runtime.Arg(i)
 		}
 	}
 
@@ -442,6 +475,17 @@ func Main(pkg string, tests []Test) {
 	if history > 0 && !leakCheck {
 		// The history is a part of the tracker that -no-leak-check leaves out.
 		badHistory = "testing: -mem-history needs the leak check: it cannot be used with -no-leak-check\n"
+	}
+	if memProfile != "" {
+		if writeMemProfile == nil {
+			badHistory = "testing: -memprofile needs a program that was built for it (\"varemara test -memprofile\")\n"
+		} else if !leakCheck {
+			// What a test left is what the leak check finds.
+			badHistory = "testing: -memprofile needs the leak check: it cannot be used with -no-leak-check\n"
+		} else {
+			left.on = true
+			left.blocks = make([dynamic]HeapBlock, mem.Heap())
+		}
 	}
 	if badHistory != "" {
 		out.text(badHistory)
@@ -539,6 +583,14 @@ func Main(pkg string, tests []Test) {
 	if profiling {
 		if tag := stopProfile(); tag != "" {
 			out.text("testing: cannot write the CPU profile: ")
+			out.text(tag)
+			out.char('\n')
+			failed = true
+		}
+	}
+	if memProfile != "" {
+		if tag := writeMemProfile(memProfile, left.blocks[:]); tag != "" {
+			out.text("testing: cannot write the memory profile: ")
 			out.text(tag)
 			out.char('\n')
 			failed = true

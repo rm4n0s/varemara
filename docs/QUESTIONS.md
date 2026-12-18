@@ -6947,3 +6947,91 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** The walk cannot do harm: it reads only what `process_vm_readv` lets it read, goes on only to a frame that is above the one before, and stops at 64 frames, so a stack that is made of what the registers hold in the middle of the assembly of the start or the end of a thread is a wrong stack and no crash. The tests that look at samples (`TestWalkReachesTheStart`, `TestThreads`, `TestWideFrames`) count the stacks that end in no place that a stack ends in, and fail for more than one in fifty with the native backend (one in five with a C backend, whose sanitizers have most of the samples in their own code); the walk itself is held to every state by `std/runtime/profile_test.vare`, with no signal. My guess is a sample in the first instructions of `vr_thread_start` after `clone`, where `rbp` is still the parent's, but the chain that starts there is the parent's and ends in `runtime.rt0`, so I do not believe it; the owner may want it found.
 
 **If you choose otherwise.** A test that starts threads and samples only after each of them has run for a while would not see the start and the end of a thread; the thread sanitizer and the sanitizers of addresses saw no fault in any of the runs.
+
+## 780. Version 0.8.8, and no tag, no publication (2026-12-18, step 43.5)
+
+**The question.** The step ends with "Version `0.8.8`; tags; publish." The plan gives M43 the version 0.8.8 (`docs/IMPLEMENTATION.md`, rule 14), but M43 is published after M42 and the milestones M56 to M59, and the review of the milestone comes first (`CLAUDE.md`, "Agents and reviews").
+
+**What I chose.** The constant that `varemara version` prints is `0.8.8` (`cmd/varemara/run.go`, its test), `docs/RELEASES.md` has the section 0.8.8, and the section says that the final number is fixed at publication if the order changes. I made no tag, merged and pushed nothing, and did not bump anything else: tags and the publication are for after the review and after the rebase on M42.
+
+**If you choose otherwise.** If M43 is published in another place of the order, the number is in three files (`cmd/varemara/run.go`, `cmd/varemara/run_test.go`, the heading of the section of `docs/RELEASES.md`); `docs/IMPLEMENTATION.md` rule 14 has the list.
+
+## 781. `WriteHeapProfile` takes the tracking allocator (2026-12-18, step 43.5)
+
+**The question.** Go's `pprof.WriteHeapProfile(w)` reads the memory profile of its collector. Here there is no collector: the memory that is held is what a tracking allocator knows (SPEC §11.4, §15). The step gives the signature `WriteHeapProfile(w io.Writer, t *mem.Tracking) cant`.
+
+**What I chose.** That signature, with the tag `NoMemory` (a bare `cant` has no tag to fail with, SPEC §9.2, and the function has one thing of its own that it can't do: take the memory that the profile needs) and the error of the writer passed through. `WriteHeapBlocks(w, []HeapBlock)` is the same for blocks that a program keeps itself; `varemara test -memprofile` uses it, since `testing` cannot import `runtime/pprof` (QUESTIONS 755), so the program of the tests passes the blocks (`testing.SetMemProfile`, `testing.HeapBlock`). Both names are in `PORT.md`, "Changed".
+
+**If you choose otherwise.** `HeapBlock` could be `mem.Leak`, so that the two conversions go; `mem.Leak` has the position of the operation too, which a profile would not write, and the program of the tests would then import `mem` for it.
+
+## 782. Only `inuse_objects` and `inuse_space`, and no addresses (2026-12-18, step 43.5)
+
+**The question.** Go's heap profile has four kinds of values (`alloc_objects`, `alloc_space`, `inuse_objects`, `inuse_space`), a mapping and the address of each frame.
+
+**What I chose.** Two kinds: what is held now. A tracking allocator knows what it holds and what it freed, and keeps no count of the allocations of all time; it would need a counter for each route, and the step asks for the blocks that are held. The profile has no mapping and no addresses (the routes are texts of names: `mem.Leak.Route`), so `go tool pprof` prints `Main binary filename not available` and reads everything else (the table, `-traces`, `-sample_index=inuse_objects`). The tool of `tools/prof` counts the last of the kinds, as `pprof` does, which for the files of Go is `inuse_space` too (`tools/prof/testdata/heap.prof` has the four and is read with the last).
+
+**If you choose otherwise.** A mapping with `has_functions` set, as the CPU profile has, takes the notice away; it needs a range of addresses for the program that the route does not have. The counters of the allocations of all time would be fields of `tracked` and a count per route.
+
+## 783. A route is text (2026-12-18, step 43.5)
+
+**The question.** `mem.Leak.Route` is the names of the steps joined with `->`; the profile needs one function for each step.
+
+**What I chose.** The profile splits the text at each `->`, so a step whose name has `->` in it would be two functions. No function of a program has one (a name of a route is an identifier, a method as `Type.method`, a literal as `outer.func1`, a name of a branch that the program gave, SPEC §10), and a route that is empty is the function `(no route)`. The names have no package: the leak lines of a test say `TestHeader->NewHeader`, and the profile says the same, so a profile of a test shows the function that asked for the memory and the test that called it, and the steps between `main` and the test are left out as in the leak line. A program that writes the profile of a tracker in its own code has the steps from `main` on.
+
+**If you choose otherwise.** `Tracking` could give the steps as a list (`mem.Leak.Steps`), which it keeps (`runtime.Step`); that is a new field of a type that every program with a tracker has, and the six reference programs would change in size (QUESTIONS 483 is the same cost).
+
+## 784. What a test left, kept block by block, and the order of the file (2026-12-18, step 43.5)
+
+**The question.** The step says "for every test, the size and the route of the blocks that were still held when the test ended", and that the file is written "when the tests end".
+
+**What I chose.** `testing` notes each block when its test ends (a copy of its size and of its route, from the function of the test on, in memory of the heap), in the order of the tests and, in a test, of the allocation; and `testing.Main` gives all of them to the function that writes the file, after the tests and the benchmarks. A test that gave up (`FailNow`) is not looked at, as for the leak lines. The blocks of the tests that `Run` started are those of the test, since they share its tracker. The file groups the blocks of one route (the route starts at the test, so two tests have two samples) and sorts the samples by the text of the route, so the same tests give the same file but for the time. The copies are not given back: the program ends. The tracking allocators of the tests that left blocks are kept as before (`kept`), so a block that a later test frees through a pointer in a variable of the package is a block that the profile has already seen.
+
+**If you choose otherwise.** Reading `kept` at the end would show what is still held then and not when each test ended.
+
+## 785. The memory that the profile takes, and the compressor (2026-12-18, step 43.5)
+
+**The question.** The failing-allocator rule asks that every allocation of the new functions can be the one that fails.
+
+**What I chose.** `WriteHeapBlocks` takes, with the checked forms (`make(.., n)` with two results), a copy of the blocks to sort, the list of the steps of all the routes, the locations of one sample and one block for the message, whose size is the bound of the fields that it can have (a varint is at most 10 bytes, a message length at most 5): the writing then asks for nothing, which `TestHeapBound` checks for routes of 1 to 40 steps. Each failure is `NoMemory` and gives back what was made; `TestHeapNoMemory` makes every one of them fail in turn, through `build` and through `WriteHeapProfile` (which runs `WriteHeapBlocks`), and asks the allocator under the failing one for the blocks that are left. `compress/gzip` is the exception: it takes its memory when the first byte is written, and no memory there ends the program (SPEC P12), as in `StopCPUProfile`; the sweep stops before it. `WriteHeapProfile` has `Leaks` of the tracker as one more block, and a tracker that holds blocks but cannot be read (the slice is nil) is `NoMemory`.
+
+**If you choose otherwise.** An uncompressed profile (`pprof` reads both) would have no such exception; the CPU profile is compressed, and so is the file that Go writes.
+
+## 786. A program that imports `runtime/pprof` for the memory profile (2026-12-18, step 43.5)
+
+**The question.** Step 43.4 made a program that reaches `runtime.ProfileStart` another program (the table of functions, the timer, the frame pointer of the C). The package had `var startProfile = runtime.ProfileStart`, which every importer reached.
+
+**What I chose.** `startProfile` is nil, and `StartCPUProfile` takes `runtime.ProfileStart` when it is. So a program that imports the package and does not start a CPU profile does not reach it: `TestHeapProfileHasNoCPUProfile` (`testdata/lowercheck/profile-heap`) asks that the program has no `runtime.ProfileStart`, no table and no `StartCPUProfile`. The exported handler of the signal (`vr_profile_handler`, `//vare:export`) is always linked, with `runtime.ProfileNote` that it calls: a few KB that the program does not use. The program of `varemara test -memprofile` has `runtime/pprof` and `os` and no CPU profile unless `-cpuprofile` is given too (`TestTestMainMemProfile`).
+
+**If you choose otherwise.** The handler could be in a package of its own that only `StartCPUProfile` imports; `runtime/pprof` would then import it, and the dependency is the same one that links it.
+
+## 787. The units of bytes in `varemara prof` (2026-12-18, step 43.5)
+
+**The question.** `tools/prof` prints bytes in place of seconds for a memory profile. `go tool pprof -top` writes `1.43MB`, `4kB`, `300B`, and picks one unit for the table, in a way that I could not tell from its output (a table with 1000 bytes and 1.5 MB gave `kB` for all of them; one with 5 TB gave `TB`).
+
+**What I chose.** One value at a time: the largest unit that the value is at least one of (`B`, `kB`, `MB`, `GB`, `TB`, `PB`, 1024 times each), two decimals, no `.00`, and `0` alone. The numbers of the table and the shares are those of `go tool pprof -top -unit=B`; the unit of each row is not always the one that `pprof` gives the whole table. A function that holds nothing is no row, as in `pprof`. A profile that has no kind of values called `cpu` counts the last of its kinds, which for the heap profile of Go is `inuse_space` (`TestHeapGolden`, with a file that has the four kinds).
+
+**If you choose otherwise.** One unit for the table, chosen from the largest row, would make the column easy to compare; `-unit` as a flag would let the reader choose.
+
+## 788. The new section of `docs/GUIDE.md` is number 17 (2026-12-18, step 43.5)
+
+**The question.** The guide's sections follow the specification and end with "Not yet in 0.8". The step asks for "a section Profiles and debuggers".
+
+**What I chose.** It is section 17, before "Not yet in 0.8", which is 18; the table of contents and the link are changed. It has the debugger (steps 43.1 to 43.3, with the cost that `docs/BENCHMARKS.md` measured), the CPU profile and the memory profile, and the programs that write a profile themselves. The commands of the section are text blocks, since a command line is no program; the two blocks of Varemara are compiled by `docs/docs_test.go`. It says `varemara prof` as the step does; until the tools of M42 are in (QUESTIONS 750) the command is `varemara run tools/prof -- file`.
+
+**If you choose otherwise.** The section could be last, after "Not yet in 0.8", to keep the numbers.
+
+## 789. The refusals inside the program of the tests (2026-12-18, step 43.5)
+
+**The question.** `testing.Main` also refuses `-memprofile` when the program was not built for it, and with `-no-leak-check`; `varemara test` never lets either reach it (the first is `MemProfileUnguarded`, the second cannot happen since the command builds the program for the flag).
+
+**What I chose.** The refusals are in `Main`, as those of `-cpuprofile` and `-mem-history` are, for a test binary that somebody starts by hand; no test of mine starts one by hand (the command would build another), so those two lines are not covered by a test. The CLI refusal (`MemProfileUnguarded`) has its route test.
+
+**If you choose otherwise.** A test of `std/testing` that runs `Main` in a child process (`os/exec` is a package of the library) would cover both.
+
+## 790. One failed run of `std/runtime/pprof` that I could not read (2026-12-18, step 43.5)
+
+**The question.** In a batch of e2e runs of the step (`TestVaremaraTests/packages/std/runtime/pprof`, nine variants, run in the middle of other packages' runs, load average 4.9) the package was reported as failed (`--- FAIL: TestVaremaraTests/packages/std/runtime/pprof (98.93s)`); the lines of the report that say which variant and which test were filtered out of my log, and the run was not repeated with the output kept at that moment.
+
+**What I chose.** I ran the same command three times afterwards with the whole output kept (loads 4.9 to 32): no failure in any of them (27 variant runs, 9 each), and the package's own tests are the 22 of 43.4 and 43.5, nine of which are the new ones, none of which depends on time (the sampled tests of 43.4 do: QUESTIONS 759). I cannot say that it is one of those, or the heap tests; I record it with this evidence and go on, since the owner's priority is tools before library repairs. The e2e batch script of the step now keeps the whole output of a failing run.
+
+**If you choose otherwise.** Running the package in a loop with the output kept (a hundred runs of `go test ./internal/e2e -run TestVaremaraTests/packages/std/runtime/pprof$`, nine variants each) would show whether it is the sampled tests and under which load.

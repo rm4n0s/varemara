@@ -57,14 +57,14 @@ func TestTestMainProfile(t *testing.T) {
 	for _, tt := range []struct {
 		name         string
 		inside       testNames
-		withProfile  bool
+		withProfile  profileKind
 		wantStart    bool
 		wantImported []string
 	}{
-		{"no tests, without", none, false, false, nil},
-		{"no tests, with", none, true, true, []string{`profos "os"`, `profpprof "runtime/pprof"`}},
-		{"tests, without", one, false, false, nil},
-		{"tests, with", one, true, true, []string{`profos "os"`, `profpprof "runtime/pprof"`}},
+		{"no tests, without", none, 0, false, nil},
+		{"no tests, with", none, profileCPU, true, []string{`profos "os"`, `profpprof "runtime/pprof"`}},
+		{"tests, without", one, 0, false, nil},
+		{"tests, with", one, profileCPU, true, []string{`profos "os"`, `profpprof "runtime/pprof"`}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			text := string(testMain("pkg", tt.inside, testNames{}, false, tt.withProfile))
@@ -83,5 +83,83 @@ func TestTestMainProfile(t *testing.T) {
 				t.Errorf("a program without the profile mentions it:\n%s", text)
 			}
 		})
+	}
+}
+
+// TestCacheMemProfile: the program of a test that can write a memory profile is
+// another program than the one without it and than the one with the CPU profile
+// (step 43.5); the key of every other build is what it was.
+func TestCacheMemProfile(t *testing.T) {
+	const id = "id"
+	plain, cpu, memory, both := Options{Test: true}, Options{Test: true}, Options{Test: true}, Options{Test: true}
+	cpu.Loader.Profile = true
+	memory.Loader.MemProfile = true
+	both.Loader.Profile, both.Loader.MemProfile = true, true
+	seen := map[string]string{}
+	for name, opts := range map[string]Options{"plain": plain, "cpu": cpu, "mem": memory, "both": both} {
+		key := entryName(opts, "app", id)
+		if other, ok := seen[key]; ok {
+			t.Errorf("%s and %s have the entry %s", name, other, key)
+		}
+		seen[key] = name
+	}
+	build, buildMem := Options{}, Options{}
+	buildMem.Loader.MemProfile = true
+	if entryName(build, "app", id) != entryName(buildMem, "app", id) {
+		t.Error("a build that is no test has another entry with Loader.MemProfile")
+	}
+}
+
+// TestTestMainMemProfile: the package main of a test program gives testing the
+// function that writes the memory profile only when it is asked to, and has the
+// functions of the CPU profile only for the CPU profile: a program that writes
+// the memory that the tests left does not start a timer.
+func TestTestMainMemProfile(t *testing.T) {
+	one := testNames{tests: []string{"TestA"}}
+	for _, tt := range []struct {
+		name         string
+		inside       testNames
+		kind         profileKind
+		cpu, mem     bool
+		wantImported bool
+	}{
+		{"none", one, 0, false, false, false},
+		{"cpu", one, profileCPU, true, false, true},
+		{"mem", one, profileMem, false, true, true},
+		{"both", one, profileCPU | profileMem, true, true, true},
+		{"mem, no tests", testNames{}, profileMem, false, true, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			text := string(testMain("pkg", tt.inside, testNames{}, false, tt.kind))
+			if got := strings.Contains(text, "testing.SetCPUProfile(") || strings.Contains(text, "StartCPUProfile"); got != tt.cpu {
+				t.Errorf("has the CPU profile: %v, want %v\n%s", got, tt.cpu, text)
+			}
+			if got := strings.Contains(text, "testing.SetMemProfile(writeMemProfile)") && strings.Contains(text, "func writeMemProfile(path string, blocks []testing.HeapBlock) string"); got != tt.mem {
+				t.Errorf("has the memory profile: %v, want %v\n%s", got, tt.mem, text)
+			}
+			if got := strings.Contains(text, `profpprof "runtime/pprof"`) && strings.Contains(text, `profos "os"`); got != tt.wantImported {
+				t.Errorf("imports the packages: %v, want %v\n%s", got, tt.wantImported, text)
+			}
+		})
+	}
+}
+
+// TestProfileKinds: Config says which profiles a program has, and only when the
+// packages that write them were loaded.
+func TestProfileKinds(t *testing.T) {
+	for _, tt := range []struct {
+		cfg    Config
+		loaded bool
+		want   profileKind
+	}{
+		{Config{}, true, 0},
+		{Config{Profile: true}, true, profileCPU},
+		{Config{MemProfile: true}, true, profileMem},
+		{Config{Profile: true, MemProfile: true}, true, profileCPU | profileMem},
+		{Config{Profile: true, MemProfile: true}, false, 0},
+	} {
+		if got := tt.cfg.profileKinds(tt.loaded); got != tt.want {
+			t.Errorf("%+v loaded %v: %d, want %d", tt.cfg, tt.loaded, got, tt.want)
+		}
 	}
 }

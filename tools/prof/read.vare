@@ -364,7 +364,8 @@ func (p *profile) str(i int64) string {
 
 // choose returns the number of the value that the table counts: the processor
 // time of a CPU profile, and the last of the others (the one that pprof counts
-// when it is not told).
+// when it is not told): the bytes that are held (inuse_space) in a memory
+// profile, which Go writes after the allocations of all time.
 func (p *profile) choose() int {
 	for i, t := range p.types {
 		if p.str(t.kind) == "cpu" {

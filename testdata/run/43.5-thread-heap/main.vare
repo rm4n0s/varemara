@@ -1,0 +1,85 @@
+// A program whose four threads keep memory from a guarded tracking allocator,
+// and writes the memory profile of it when they have ended (step 43.5, SPEC
+// §25.6). The threads share context.allocator (SPEC §12.1), so the tracker is
+// guarded; the profile reads it when no thread uses it any more. The program is
+// run with the thread sanitizer (the file tsan), which finds a read of the notes
+// of the tracker that is not ordered after the writes of the threads.
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"fmt"
+	"io"
+	"mem"
+	"runtime/pprof"
+	"strings"
+	"thread"
+)
+
+// holdSmall keeps n blocks of 16 bytes.
+func holdSmall(n int) {
+	for i := 0; i < n; i++ {
+		_ = new([16]byte)
+	}
+}
+
+// holdLarge keeps n blocks of 1000 bytes.
+func holdLarge(n int) {
+	for i := 0; i < n; i++ {
+		_ = new([1000]byte)
+	}
+}
+
+func main() {
+	track := mem.NewTracking(mem.Heap(), true)
+	if track == nil || !track.Guard() {
+		panic("no tracking allocator")
+	}
+	heap := context.allocator
+	context.allocator = track
+	var threads [4]*thread.Thread
+	for i := range threads {
+		small := i%2 == 0
+		t, err := thread.Start(func() cant {
+			if small {
+				holdSmall(50)
+			} else {
+				holdLarge(50)
+			}
+		})
+		if err != nil {
+			panic(err.Tag.Name)
+		}
+		threads[i] = t
+	}
+	for _, t := range threads {
+		if err := t.Join(); err != nil {
+			panic(err.Tag.Name)
+		}
+	}
+	context.allocator = heap
+	fmt.Println("blocks held:", track.Live(), "bytes:", track.Bytes())
+
+	var profile bytes.Buffer
+	if err := pprof.WriteHeapProfile(&profile, track); err != nil {
+		panic(err.Tag.Name)
+	}
+	zr, err := gzip.NewReader(&profile)
+	if err != nil {
+		panic(err.Tag.Name)
+	}
+	data, err := io.ReadAll(&zr)
+	if err != nil {
+		panic(err.Tag.Name)
+	}
+	text := strings.FromBytes(data, context.temp)
+	for _, want := range []string{"holdSmall", "holdLarge", "inuse_space", "bytes"} {
+		fmt.Println(want, strings.Contains(text, want))
+	}
+	_ = zr.Close()
+	free(data)
+	profile.Free()
+	track.FreeAll()
+	track.Destroy()
+}

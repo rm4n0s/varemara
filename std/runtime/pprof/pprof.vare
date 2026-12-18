@@ -36,9 +36,12 @@ var cpu struct {
 	start   time.Time
 }
 
-// startProfile starts the profile of the runtime: a variable, so that a test can
-// make the system answer with an error.
-var startProfile = runtime.ProfileStart
+// startProfile starts the profile of the runtime when it is not nil: a variable,
+// so that a test can make the system answer with an error. It is nil and not
+// runtime.ProfileStart so that a program that imports this package for the
+// memory profile does not reach the function that starts a CPU profile: it has
+// no table of functions, no handler and no frame pointer (SPEC §25.6).
+var startProfile func(hz int, handler unsafe.Pointer, words int) int
 
 // The rate of the profile: Go's, "frequent enough to produce useful data, rare
 // enough not to bog down the system, and a nice round number to make it easy to
@@ -69,7 +72,11 @@ func StartCPUProfile(w io.Writer) cant AlreadyInUse, NoMemory, NotAvailable {
 	if cpu.running {
 		fail AlreadyInUse("cpu profiling already in use")
 	}
-	switch e := startProfile(cpuHz, unsafe.FuncAddr(onProfile), cpuWords); e {
+	start := startProfile
+	if start == nil {
+		start = runtime.ProfileStart
+	}
+	switch e := start(cpuHz, unsafe.FuncAddr(onProfile), cpuWords); e {
 	case 0:
 	case runtime.ProfileBusy:
 		fail AlreadyInUse("cpu profiling already in use")

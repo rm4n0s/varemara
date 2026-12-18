@@ -1,0 +1,21 @@
+package memory
+
+import "testing"
+
+// TestHeader leaves the block of 4096 bytes that NewHeader allocated.
+func TestHeader(t *testing.T) {
+	h := NewHeader()
+	h.bytes[0] = 1
+}
+
+// TestRows leaves three blocks of 100 bytes, which are one sample.
+func TestRows(t *testing.T) {
+	Rows()
+}
+
+// TestSum leaves nothing: it passes, and has no sample.
+func TestSum(t *testing.T) {
+	if Sum(4) != 6 {
+		t.Error("Sum(4) is not 6")
+	}
+}

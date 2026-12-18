@@ -19,7 +19,8 @@ This guide has every difference from Go that a program meets, in the order of th
 15. [The two backends](#15-the-two-backends)
 16. [Vectors](#16-vectors)
 17. [Tools](#17-tools)
-18. [Not yet in 0.8](#18-not-yet-in-08)
+18. [Profiles and debuggers](#18-profiles-and-debuggers)
+19. [Not yet in 0.8](#19-not-yet-in-08)
 
 ## 1. Source files
 
@@ -2223,7 +2224,74 @@ FAIL
 ```
 
 A panic ends the program, as it does in any test, so the report is the panic and its route, and the file keeps the input that caused it. Each input runs in an arena of its own that is destroyed after it, so memory that one input does not free is not a failure of the run: a function that must not leak checks that itself.
+## 18. Profiles and debuggers
 
-## 18. Not yet in 0.8
+Three tools look into a program that runs: a debugger (`gdb`, `lldb`), the profile of the time that it spends, and the profile of the memory that it holds. The first is for *where is it, and what does it hold*, the other two for *why is it slow* and *why is it big*. All three work on the native backend of Linux on x86-64, which is the system of 0.8.
+
+**A debugger** reads what `varemara build` writes into the program. `build` writes it, `run` and `test` do not, to stay fast; `-debug` and `-no-debug` say otherwise:
+
+```text
+$ varemara build -o brake ./cmd/brake && gdb -q ./brake
+(gdb) break filter.Apply
+Breakpoint 1 at 0x4012c0: file cmd/brake/filter.vare, line 31.
+(gdb) run
+Breakpoint 1, filter.Apply (xs=...) at cmd/brake/filter.vare:31
+(gdb) print sum
+$1 = 12
+```
+
+A function is named as a route prints it (`main.add`, `mod/text.Width`, `main.Rect.Area`), a line breakpoint (`break file:line`) stops at a statement, a parameter and a variable have the name of the source and are shown where their block is, and a type is shown as the struct of [SPEC §21](SPEC.md): a string is a `data` and a `len`, a slice a `data`, a `len` and a `cap`. `source scripts/gdb/varemara.py` in `gdb` shows a string, a slice, a dynamic array, a map and an error as a person wants to read them: `len 3, cap 3 = {1, 2, 3}`, `check.TooBig: "the number is too big"`. `lldb` shows the same variables as the C structs that they are, without printers. A program built through C has the C compiler's `-g`. The debug information is about a quarter more bytes in the file and a few percent more time to build (`docs/BENCHMARKS.md`, "What debug information costs", has the numbers, with the load of the machine for each, and says which of them are noise); it changes no byte of the code.
+
+**The time**, `varemara test -cpuprofile`. The program is asked a hundred times a second where it is, and the answers are counted:
+
+```text
+$ varemara test -bench Parse -cpuprofile cpu.prof ./parse
+$ varemara prof cpu.prof
+      flat  flat%   cum%  function
+     1.82s  41.2%  41.2%  bytes.IndexByte
+     0.95s  21.5%  62.7%  parse.Reader.next
+```
+
+`flat` is the time of the samples whose innermost frame is in the function itself, `flat%` its share of all of them, `cum%` the sum of the shares down to this row. `-n 5` prints five rows, `-n 0` all of them. The profile is of the time that the processor spent on all the threads, not of the time that waited. A function that the C compiler of `-release` put into its caller has no row of its own: its time is the caller's. `-cpuprofile` is for one package (a tree of packages is tested at the same time). A program that profiles itself calls `pprof.StartCPUProfile` and `pprof.StopCPUProfile`, with Go's names:
+
+```vare,fragment
+f := try os.Create("cpu.prof")
+defer func() { _ = f.Close() }()
+try pprof.StartCPUProfile(&f)
+// ... the program runs ...
+try pprof.StopCPUProfile() // writes the file
+```
+
+The file is in the format of `pprof`, so `go tool pprof -top cpu.prof` reads it as well, and gives the same numbers. A program that does not call `StartCPUProfile` has nothing of this: the same bytes as before.
+
+**The memory**, `varemara test -memprofile`. Every test runs with an allocator of its own that remembers the route of each block ([12](#12-tests)), and a test that leaves a block fails. With the flag the program keeps, for every test, the size and the route of the blocks that were still held when the test ended, and writes all of them when the tests end:
+
+```text
+$ varemara test -memprofile mem.prof ./buffer
+--- FAIL: TestBuffer (0.00s)
+    leak: 24 bytes in 3 blocks, TestBuffer->fill
+FAIL
+FAIL	example.org/kit/buffer
+$ varemara prof mem.prof
+      flat  flat%   cum%  function
+      24B  100.0%  100.0%  fill
+```
+
+The profile shows what the tests *leaked* and nothing else: a package with no leak gives a file with no sample, and the table is only its head. `varemara prof` prints bytes where the table of a CPU profile has seconds (`4kB`, `1.43MB`, `300B`: the unit that the value is at least one of, as `pprof` writes one value). The stack of a sample is the route that allocated the block, from the test down to the function that asked for the memory, which is the row of the table. The tests are still a failure; the flag only adds the file. `-memprofile` needs the leak check, so it cannot be given with `-no-leak-check`, and it is for one package like `-cpuprofile`; the two can be given together.
+
+A program writes the profile of any tracking allocator it holds, and not only in tests:
+
+```vare,fragment
+track := mem.NewTracking(mem.Heap(), true) // true: keep the route of each block
+context.allocator = track
+// ... the program runs ...
+f := try os.Create("mem.prof")
+defer func() { _ = f.Close() }()
+try pprof.WriteHeapProfile(&f, track)
+```
+
+Make the allocator with routes, or every block is one function, `(no route)`. Read it when no other thread uses it any more: the threads of a program share `context.allocator`, so guard the tracker (`track.Guard()`) and join the threads first. `go tool pprof -top -unit=B mem.prof` reads the file too (it says `inuse_space`, and `Main binary filename not available`, since the profile has no addresses to look up).
+
+## 19. Not yet in 0.8
 
 The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

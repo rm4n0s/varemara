@@ -1,0 +1,5 @@
+      flat  flat%   cum%  function
+       3MB  67.7%  67.7%  bytes.Buffer.grow
+    1.43MB  32.3%  99.9%  parse.Reader.next
+       2kB   0.0%  100.0%  parse.Parse
+      300B   0.0%  100.0%  main.main

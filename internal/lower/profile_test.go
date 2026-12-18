@@ -92,3 +92,25 @@ func TestProfileTableWritten(t *testing.T) {
 		}
 	}
 }
+
+// TestHeapProfileHasNoCPUProfile: a program that imports runtime/pprof for the
+// memory profile does not have what the CPU profile needs (step 43.5): nothing
+// reaches runtime.ProfileStart, so there is no table of the functions, and the
+// C compiler is not told to keep the frame pointer. The function that writes the
+// memory profile is in it.
+func TestHeapProfileHasNoCPUProfile(t *testing.T) {
+	prog, _ := loadProgramWith(t, "../../testdata/lowercheck/profile-heap", lower.Options{})
+	if funcByName(prog, "runtime__pprof_WriteHeapBlocks") == nil {
+		t.Error("the program does not have the function that it calls")
+	}
+	for _, name := range []string{"runtime_ProfileStart", "runtime_profileFuncCount", "runtime_profileFuncs", "runtime__pprof_StartCPUProfile"} {
+		if funcByName(prog, name) != nil {
+			t.Errorf("a program that writes a memory profile has %s", name)
+		}
+	}
+	for _, g := range prog.Globals {
+		if g.Symbol == "runtime_profile_funcs" {
+			t.Error("a program that writes a memory profile has the table of functions")
+		}
+	}
+}

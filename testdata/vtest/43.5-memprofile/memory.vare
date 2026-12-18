@@ -1,0 +1,40 @@
+// Package memory keeps memory from two places (step 43.5, SPEC §25.6): what
+// "varemara test -memprofile" writes is what the tests of it left behind, by the
+// route that allocated it.
+package memory
+
+// A Header is the block that NewHeader keeps.
+type Header struct {
+	bytes [4096]byte
+}
+
+// Row is one of the blocks that Rows keeps.
+type Row struct {
+	cells [100]byte
+}
+
+// NewHeader allocates a block of 4096 bytes and gives it to the caller, which does
+// not free it.
+func NewHeader() *Header {
+	return new(Header)
+}
+
+// Rows allocates three blocks of 100 bytes that nothing frees.
+func Rows() {
+	for i := 0; i < 3; i++ {
+		r := new(Row)
+		r.cells[0] = byte(i)
+	}
+}
+
+// Sum takes memory and gives it back.
+func Sum(n int) int {
+	s := make([]int, n)
+	defer free(s)
+	t := 0
+	for i := range s {
+		s[i] = i
+		t += s[i]
+	}
+	return t
+}

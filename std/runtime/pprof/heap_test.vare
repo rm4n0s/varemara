@@ -1,0 +1,535 @@
+package pprof
+
+import (
+	"bytes"
+	"compress/gzip"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// The tests of the memory profile (SPEC §25.6, step 43.5). The file is read
+// back with the reader of pprof_test.vare, which is not the reader of
+// tools/prof; tools/prof reads a file of this encoder in cmd/varemara.
+
+// A heapRow is a sample of a memory profile: the number of the blocks, and
+// their bytes.
+type heapRow struct {
+	objects, bytes uint64
+}
+
+// A heapFile is what a test reads of a memory profile: the stacks, the innermost
+// function first ("a < b < c"), and the values of each; the number of the
+// functions and of the locations; and the kinds of values.
+type heapFile struct {
+	stacks    map[string]heapRow
+	samples   int // the messages Sample
+	functions int
+	locations int
+	kinds     [dynamic]string // "inuse_objects/count", "inuse_space/bytes"
+	period    string          // the type of the period, "space/bytes"
+	strs      [dynamic]string
+	data      []byte
+}
+
+func (f *heapFile) free() {
+	free(f.stacks)
+	free(f.kinds)
+	free(f.strs)
+	free(f.data)
+}
+
+// readHeap reads the file that out holds, which is gzip, and checks it against
+// itself: every number that names a message names one that is there.
+func readHeap(t *testing.T, out *bytes.Buffer) heapFile {
+	var f heapFile
+	zr, err := gzip.NewReader(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = zr.Close() }()
+	f.data, err = io.ReadAll(&zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.stacks = map[string]heapRow{}
+	var types, samples, locs, funcs [dynamic][]byte
+	defer free(types)
+	defer free(samples)
+	defer free(locs)
+	defer free(funcs)
+	var period []byte
+	r := reader{b: f.data}
+	for r.more() {
+		num, _, body := r.field()
+		switch num {
+		case tagProfile_SampleType:
+			types = append(types, body)
+		case tagProfile_Sample:
+			samples = append(samples, body)
+		case tagProfile_Location:
+			locs = append(locs, body)
+		case tagProfile_Function:
+			funcs = append(funcs, body)
+		case tagProfile_StringTable:
+			f.strs = append(f.strs, strings.FromBytes(body, context.temp))
+		case tagProfile_PeriodType:
+			period = body
+		case tagProfile_Mapping:
+			t.Errorf("a memory profile has a mapping")
+		}
+	}
+	if len(f.strs) == 0 || f.strs[0] != "" {
+		t.Errorf("the first string of the table is not the empty one")
+	}
+	str := func(i uint64) string {
+		if i >= uint64(len(f.strs)) {
+			t.Errorf("a string index %d of %d", i, len(f.strs))
+			return ""
+		}
+		return f.strs[i]
+	}
+	pair := func(body []byte) string {
+		vt := reader{b: body}
+		var got [2]string
+		for vt.more() {
+			num, n, _ := vt.field()
+			got[num-1] = str(n)
+		}
+		return strings.Join(got[:], "/", context.temp)
+	}
+	for _, body := range types {
+		f.kinds = append(f.kinds, pair(body))
+	}
+	f.period = pair(period)
+
+	locFunc := map[uint64]uint64{}
+	defer free(locFunc)
+	for _, body := range locs {
+		lr := reader{b: body}
+		var id, fn uint64
+		for lr.more() {
+			num, n, b := lr.field()
+			switch num {
+			case tagLocation_ID:
+				id = n
+			case tagLocation_Line:
+				line := reader{b: b}
+				for line.more() {
+					if k, v, _ := line.field(); k == tagLine_FunctionID {
+						fn = v
+					}
+				}
+			case tagLocation_Address, tagLocation_MappingID:
+				t.Errorf("a location of a memory profile has the field %d", num)
+			}
+		}
+		locFunc[id] = fn
+	}
+	f.locations = len(locs)
+	names := map[uint64]string{}
+	defer free(names)
+	for _, body := range funcs {
+		fr := reader{b: body}
+		var id uint64
+		var name string
+		for fr.more() {
+			num, n, _ := fr.field()
+			switch num {
+			case tagFunction_ID:
+				id = n
+			case tagFunction_Name:
+				name = str(n)
+			}
+		}
+		if name == "" {
+			t.Errorf("function %d has no name", id)
+		}
+		names[id] = name
+	}
+	f.functions = len(funcs)
+	f.samples = len(samples)
+	for _, body := range samples {
+		sr := reader{b: body}
+		var ids, values [dynamic]uint64
+		for sr.more() {
+			num, n, b := sr.field()
+			switch num {
+			case tagSample_Location:
+				ids = packed(n, b, ids)
+			case tagSample_Value:
+				values = packed(n, b, values)
+			}
+		}
+		if len(values) != 2 || len(ids) == 0 {
+			t.Errorf("a sample has the values %v and the locations %v", values[:], ids[:])
+		} else {
+			var stack [dynamic]string
+			for _, id := range ids {
+				fn, ok := locFunc[id]
+				if !ok || names[fn] == "" {
+					t.Errorf("a sample names the location %d, which has no function", id)
+				}
+				stack = append(stack, names[fn])
+			}
+			key := strings.Join(stack[:], " < ", context.temp)
+			row := f.stacks[key]
+			f.stacks[key] = heapRow{row.objects + values[0], row.bytes + values[1]}
+			free(stack)
+		}
+		free(ids)
+		free(values)
+	}
+	return f
+}
+
+// holdA and holdB are the two places that a program keeps memory from.
+func holdA(a mem.Allocator, n int) {
+	for i := 0; i < n; i++ {
+		_ = a.Alloc(100, 8)
+	}
+}
+
+func holdB(a mem.Allocator) {
+	_ = a.Alloc(4096, 8)
+}
+
+// A program that keeps memory from two places has both rows, with their sizes:
+// holdA three blocks of 100 bytes, holdB one of 4096; and what was freed is not
+// there.
+func TestHeapTwoPlaces(t *testing.T) {
+	track := mem.NewTracking(mem.Heap(), true)
+	defer track.Destroy()
+	defer track.FreeAll() // what the test holds is given back before the tracker goes
+	holdA(track, 3)
+	holdB(track)
+	gone := track.Alloc(64, 8)
+	track.Free(gone)
+
+	var out bytes.Buffer
+	defer out.Free()
+	if err := WriteHeapProfile(&out, track); err != nil {
+		t.Fatal(err)
+	}
+	f := readHeap(t, &out)
+	defer f.free()
+	if len(f.kinds) != 2 || f.kinds[0] != "inuse_objects/count" || f.kinds[1] != "inuse_space/bytes" || f.period != "space/bytes" {
+		t.Errorf("the kinds of values are %v, the period %q", f.kinds[:], f.period)
+	}
+	// The route of a block ends with the function that asked: that function is
+	// the innermost frame of the stack.
+	var a, b heapRow
+	var rows int
+	for stack, row := range f.stacks {
+		rows++
+		switch {
+		case strings.HasPrefix(stack, "holdA < "):
+			a = row
+		case strings.HasPrefix(stack, "holdB < "):
+			b = row
+		default:
+			t.Errorf("a stack that is neither: %s", stack)
+		}
+		if !strings.HasSuffix(stack, " < main") && !strings.Contains(stack, "TestHeapTwoPlaces") {
+			t.Errorf("the stack does not come from the test: %s", stack)
+		}
+	}
+	if f.samples != 2 {
+		t.Errorf("%d samples, want one for each route", f.samples)
+	}
+	if rows != 2 || a != (heapRow{3, 300}) || b != (heapRow{1, 4096}) {
+		t.Errorf("%d rows, holdA %v, holdB %v: %v", rows, a, b, f.stacks)
+	}
+	if f.functions != f.locations {
+		t.Errorf("%d functions, %d locations", f.functions, f.locations)
+	}
+}
+
+// With nothing held there is no sample, and the file is a profile all the same.
+func TestHeapEmpty(t *testing.T) {
+	track := mem.NewTracking(mem.Heap(), true)
+	defer track.Destroy()
+	defer track.FreeAll() // what the test holds is given back before the tracker goes
+	var out bytes.Buffer
+	defer out.Free()
+	if err := WriteHeapProfile(&out, track); err != nil {
+		t.Fatal(err)
+	}
+	f := readHeap(t, &out)
+	defer f.free()
+	if len(f.stacks) != 0 || len(f.kinds) != 2 || f.functions != 0 {
+		t.Errorf("an empty tracker has %d stacks, %d functions, kinds %v", len(f.stacks), f.functions, f.kinds[:])
+	}
+}
+
+// A tracker without routes has blocks that came from nowhere that it knows: one
+// function for all of them.
+func TestHeapNoRoutes(t *testing.T) {
+	track := mem.NewTracking(mem.Heap(), false)
+	defer track.Destroy()
+	defer track.FreeAll()
+	_ = track.Alloc(10, 8)
+	_ = track.Alloc(20, 8)
+	var out bytes.Buffer
+	defer out.Free()
+	if err := WriteHeapProfile(&out, track); err != nil {
+		t.Fatal(err)
+	}
+	f := readHeap(t, &out)
+	defer f.free()
+	if row, ok := f.stacks[noRoute]; len(f.stacks) != 1 || !ok || row != (heapRow{2, 30}) {
+		t.Errorf("%v", f.stacks)
+	}
+}
+
+// build writes the message of the blocks at the time 7, and checks the bound that
+// it was given: the message is in the block that was made for it, which never
+// grew.
+func build(t *testing.T, blocks []HeapBlock) heap {
+	var h heap
+	if !h.build(blocks, 7) {
+		t.Fatal("no memory")
+	}
+	if len(h.pb.data) > h.bound || cap(h.pb.data) != h.bound {
+		t.Errorf("the message is %d bytes of a block of %d (bound %d)", len(h.pb.data), cap(h.pb.data), h.bound)
+	}
+	return h
+}
+
+// The blocks of one route are one sample; a function that several routes have is
+// one function; the order of the blocks does not matter; the innermost function
+// is first, and a route of one step has one location.
+func TestHeapGroups(t *testing.T) {
+	blocks := []HeapBlock{
+		{5, "main->load->read"},
+		{7, "main->parse"},
+		{1, "main->load->read"},
+		{100, ""},
+		{2, "main->load->read"},
+		{9, "main"},
+		{40, "main->parse"},
+		{3, ""},
+	}
+	before := make([]HeapBlock, len(blocks))
+	defer free(before)
+	copy(before, blocks)
+	h := build(t, blocks)
+	var out bytes.Buffer
+	defer out.Free()
+	zw := gzip.NewWriter(&out)
+	_, _ = zw.Write(h.pb.data[:])
+	_ = zw.Close()
+	h.free()
+	for i := range blocks {
+		if blocks[i] != before[i] {
+			t.Errorf("block %d was changed", i)
+		}
+	}
+	f := readHeap(t, &out)
+	defer f.free()
+	want := map[string]heapRow{
+		"read < load < main": {3, 8},
+		"parse < main":       {2, 47},
+		"main":               {1, 9},
+		noRoute:              {2, 103},
+	}
+	defer free(want)
+	if len(f.stacks) != len(want) || f.samples != len(want) {
+		t.Errorf("%d samples, stacks %v", f.samples, f.stacks)
+	}
+	for stack, row := range want {
+		if got, ok := f.stacks[stack]; !ok || got != row {
+			t.Errorf("%q is %v, want %v (%v)", stack, got, row, f.stacks)
+		}
+	}
+	// main, load, read, parse and the empty route.
+	if f.functions != 5 || f.locations != 5 {
+		t.Errorf("%d functions, %d locations", f.functions, f.locations)
+	}
+}
+
+// A message is as large as the bound says for routes of every depth, and for
+// names of every size, whatever the blocks.
+func TestHeapBound(t *testing.T) {
+	var blocks [dynamic]HeapBlock
+	defer free(blocks)
+	for depth := 1; depth <= 40; depth++ {
+		var parts [dynamic]string
+		for i := 0; i < depth; i++ {
+			parts = append(parts, strings.Repeat("f", 1+i*i, context.temp))
+		}
+		route := strings.Join(parts[:], "->", context.temp)
+		free(parts)
+		blocks = append(blocks, HeapBlock{Size: uintptr(depth) << 33, Route: route}, HeapBlock{Size: 1, Route: route})
+	}
+	h := build(t, blocks[:])
+	h.free()
+	for _, n := range []int{0, 1, 2} {
+		h := build(t, blocks[:n])
+		h.free()
+	}
+}
+
+// A request that has no memory is NoMemory, for every block that it asks of the
+// allocator, and what it made is given back.
+func TestHeapNoMemory(t *testing.T) {
+	blocks := []HeapBlock{{5, "main->a->b"}, {7, "main->a"}, {1, "main->c"}}
+	track := mem.NewTracking(mem.Heap(), true)
+	defer track.Destroy()
+	defer track.FreeAll() // what the test holds is given back before the tracker goes
+	holdA(track, 2)
+	holdB(track)
+
+	// What WriteHeapBlocks asks for before it writes a byte.
+	count := mem.NewFailing(-1)
+	saved := context.allocator
+	context.allocator = count.Allocator()
+	var h heap
+	ok := h.build(blocks, 7)
+	h.free()
+	context.allocator = saved
+	built := count.Allocations()
+	if !ok || built < 4 {
+		t.Fatalf("build asks for %d blocks (%v)", built, ok)
+	}
+	for n := 0; n < built; n++ {
+		under := mem.NewTracking(mem.Heap(), false)
+		f := mem.NewFailing(n, under)
+		context.allocator = f.Allocator()
+		var h heap
+		ok := h.build(blocks, 7)
+		h.free()
+		context.allocator = saved
+		if ok {
+			t.Errorf("with %d blocks of memory the profile was made", n)
+		}
+		if under.Live() != 0 {
+			t.Errorf("with %d blocks of memory, %d blocks were not given back", n, under.Live())
+		}
+		under.Destroy()
+	}
+
+	// The same through the functions: the blocks of the tracking allocator and
+	// the list of them are two more.
+	var out bytes.Buffer
+	defer out.Free()
+	for n := 0; n < built+2; n++ {
+		under := mem.NewTracking(mem.Heap(), false)
+		f := mem.NewFailing(n, under)
+		context.allocator = f.Allocator()
+		err := WriteHeapProfile(&out, track)
+		context.allocator = saved
+		if err == nil || !err.HasRoute(WriteHeapProfile.NoMemory) && !err.HasRoute(WriteHeapBlocks.NoMemory) {
+			t.Errorf("with %d blocks of memory: %v", n, err)
+		}
+		if under.Live() != 0 {
+			t.Errorf("with %d blocks of memory, %d blocks were not given back", n, under.Live())
+		}
+		under.Destroy()
+	}
+	if out.Len() != 0 {
+		t.Errorf("%d bytes were written by a profile that had no memory", out.Len())
+	}
+}
+
+// Everything that the profile took is given back, with the compressor, and the
+// blocks of the tracking allocator are as they were.
+func TestHeapGivesBack(t *testing.T) {
+	track := mem.NewTracking(mem.Heap(), true)
+	defer track.Destroy()
+	defer track.FreeAll() // what the test holds is given back before the tracker goes
+	holdA(track, 4)
+	holdB(track)
+	live, size := track.Live(), track.Bytes()
+
+	under := mem.NewTracking(mem.Heap(), true)
+	defer under.Destroy()
+	saved := context.allocator
+	context.allocator = under
+	var out bytes.Buffer
+	err := WriteHeapProfile(&out, track)
+	out.Free()
+	context.allocator = saved
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := under.Live(); n != 0 {
+		t.Errorf("%d blocks were not given back: %v", n, under.Leaks()[:])
+	}
+	if track.Live() != live || track.Bytes() != size {
+		t.Errorf("the tracker holds %d blocks of %d bytes, it held %d of %d", track.Live(), track.Bytes(), live, size)
+	}
+}
+
+// The error of the writer passes through untouched, and nothing is left.
+func TestHeapWriterFails(t *testing.T) {
+	track := mem.NewTracking(mem.Heap(), true)
+	defer track.Destroy()
+	defer track.FreeAll() // what the test holds is given back before the tracker goes
+	holdA(track, 2)
+	under := mem.NewTracking(mem.Heap(), true)
+	defer under.Destroy()
+	saved := context.allocator
+	context.allocator = under
+	for good := 0; good < 2; good++ {
+		w := fullWriter{good: good}
+		err := WriteHeapProfile(&w, track)
+		if good == 0 && (err == nil || !err.HasRoute(fullWriter.Write.Full)) {
+			t.Errorf("with %d good writes: %v", good, err)
+		}
+	}
+	context.allocator = saved
+	if n := under.Live(); n != 0 {
+		t.Errorf("%d blocks were not given back", n)
+	}
+}
+
+// A refuseFirst refuses its first request and passes the others on.
+type refuseFirst struct {
+	asked int
+	under mem.Allocator
+}
+
+func (r *refuseFirst) Alloc(size, align uintptr) unsafe.Pointer {
+	r.asked++
+	if r.asked == 1 {
+		return nil
+	}
+	return r.under.Alloc(size, align)
+}
+
+func (r *refuseFirst) Free(p unsafe.Pointer) { r.under.Free(p) }
+
+func (r *refuseFirst) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return r.under.Resize(p, oldSize, newSize, align)
+}
+
+func (r *refuseFirst) FreeAll() { r.under.FreeAll() }
+
+// A tracker that holds blocks and cannot be read, because the one request for
+// its leaks is refused while every later one would be given, is no empty
+// profile: it is NoMemory.
+func TestHeapReadFails(t *testing.T) {
+	track := mem.NewTracking(mem.Heap(), true)
+	defer track.Destroy()
+	defer track.FreeAll()
+	holdA(track, 2)
+	under := mem.NewTracking(mem.Heap(), false)
+	defer under.Destroy()
+	r := refuseFirst{under: under}
+	var out bytes.Buffer
+	defer out.Free()
+	saved := context.allocator
+	context.allocator = &r
+	err := WriteHeapProfile(&out, track)
+	context.allocator = saved
+	if err == nil || !err.HasRoute(WriteHeapProfile.NoMemory) {
+		t.Errorf("the blocks could not be read: %v", err)
+	}
+	free(err) // the error is a block of the allocator that it was made with
+	if out.Len() != 0 || under.Live() != 0 {
+		t.Errorf("%d bytes written, %d blocks left", out.Len(), under.Live())
+	}
+}

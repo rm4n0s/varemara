@@ -1,5 +1,7 @@
 package testing
 
+import "mem"
+
 func TestBelow(t *T) {
 	tests := [...]struct {
 		at   string
@@ -84,5 +86,50 @@ func TestGuarded(t *T) {
 		}
 		b.free()
 		inner.out.free()
+	}
+}
+
+// TestMemProfileKept: with the memory profile on (step 43.5), what a test left
+// behind is noted when it ends, block by block with its size and the route from
+// the function of the test on; a test that leaves nothing adds nothing; and
+// with the profile off nothing is noted.
+func TestMemProfileKept(t *T) {
+	run := func(name string, f func(t *T)) {
+		inner := T{name: name}
+		inner.out.init()
+		inner.guarded(f)
+		inner.out.free()
+	}
+	// The state of the program's own profile ("varemara test -memprofile
+	// std/testing" has it on) is put aside, and comes back.
+	saved := left
+	left = leftBehind{}
+	defer func() {
+		for _, b := range left.blocks {
+			free(b.Route, mem.Heap())
+		}
+		free(left.blocks)
+		left = saved
+	}()
+	run("TestOff", forgetful)
+	if len(left.blocks) != 0 {
+		t.Errorf("%d blocks were noted with the profile off", len(left.blocks))
+	}
+
+	left.on = true
+	left.blocks = make([dynamic]HeapBlock, mem.Heap())
+	run("TestForgetful", forgetful)
+	run("TestTidy", tidy)
+	run("TestQuitter", quitter)
+	want := [...]HeapBlock{{8, "forgetful"}, {32, "forgetful->grab"}, {32, "forgetful->grab"}}
+	if len(left.blocks) != len(want) {
+		t.Fatalf("%d blocks were noted: %v", len(left.blocks), left.blocks[:])
+	}
+	// The order of the blocks of one test is the order of the leaks of its
+	// tracker, which is the order of their allocation.
+	for i, w := range want {
+		if left.blocks[i] != w {
+			t.Errorf("block %d is %v, want %v", i, left.blocks[i], w)
+		}
 	}
 }

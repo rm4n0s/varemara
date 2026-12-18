@@ -1,0 +1,6 @@
+--- FAIL: TestHeader (0.00s)
+    leak: 4096 bytes, TestHeader->NewHeader
+--- FAIL: TestRows (0.00s)
+    leak: 300 bytes in 3 blocks, TestRows->Rows
+FAIL
+FAIL	43.5-memprofile

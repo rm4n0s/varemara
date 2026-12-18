@@ -39,13 +39,15 @@ import (
 // number of times of -benchtime (testbench.go). -cpuprofile file writes the
 // CPU profile of the tests and the benchmarks to the file, in the format of the
 // tool pprof, which "varemara prof" reads (SPEC §25.6); it is for one package.
+// -memprofile file writes the memory that the tests left behind, with the routes
+// that allocated it, in the same format; it is for one package too.
 func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	opts, fs, err := buildFlags("test", args)
 	if err != nil {
 		return exitError, err
 	}
 	if fs.NArg() > 1 {
-		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [-cpuprofile file] [dir | dir/...]", "command", "test")
+		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [-cpuprofile file] [-memprofile file] [dir | dir/...]", "command", "test")
 	}
 	if opts.NoFate {
 		return exitError, errors.New(tagNoFateInTest, "varemara test does not take -no-fate: a tree of such a program never gets a leaf, and the tests of its routes would all fail (SPEC §10.4)", "command", "test")
@@ -74,7 +76,7 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 	programArgs = append(programArgs, history...)
-	profile, err := cpuProfileArgs(fs)
+	profile, err := profileArgs(fs)
 	if err != nil {
 		return exitError, err
 	}
@@ -103,7 +105,7 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	}
 	if root, ok := strings.CutSuffix(filepath.ToSlash(dir), "..."); ok && (root == "" || strings.HasSuffix(root, "/")) {
 		if len(profile) > 0 {
-			return exitError, errors.New(tagBuildUsage, "-cpuprofile is for one package: the packages of a tree are tested at the same time, and each would write the file", "command", "test")
+			return exitError, errors.New(tagBuildUsage, profile[0]+" is for one package: the packages of a tree are tested at the same time, and each would write the file", "command", "test")
 		}
 		// Benchmarks are measured one package after the other, and what
 		// they print is what the call is for.
@@ -305,17 +307,28 @@ func testPackages(root string, opts build.Options, programArgs []string, atOnce 
 
 const tagNoPackages = "NoPackages"
 
-// cpuProfileArgs returns the arguments that make the program of the tests write
-// its CPU profile: "-cpuprofile" and the path of the file, which is made
-// absolute here since the program runs in the directory of the package.
-func cpuProfileArgs(fs *flag.FlagSet) ([]string, error) {
-	path := fs.Lookup("cpuprofile").Value.String()
-	if path == "" {
-		return nil, nil
+// tagMemProfileUnguarded is the tag of the call of -memprofile with -no-leak-check.
+const tagMemProfileUnguarded = "MemProfileUnguarded"
+
+// profileArgs returns the arguments that make the program of the tests write its
+// profiles: "-cpuprofile" and "-memprofile", each with the path of its file,
+// which is made absolute here since the program runs in the directory of the
+// package.
+func profileArgs(fs *flag.FlagSet) ([]string, error) {
+	var args []string
+	for _, name := range []string{"cpuprofile", "memprofile"} {
+		path := fs.Lookup(name).Value.String()
+		if path == "" {
+			continue
+		}
+		if name == "memprofile" && fs.Lookup("no-leak-check").Value.String() == "true" {
+			return nil, errors.New(tagMemProfileUnguarded, "-memprofile writes what the tests left, which the leak check of each test finds, and -no-leak-check runs the tests without it", "command", "test", "memprofile", path)
+		}
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", "test")
+		}
+		args = append(args, "-"+name, abs)
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", "test")
-	}
-	return []string{"-cpuprofile", abs}, nil
+	return args, nil
 }

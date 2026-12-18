@@ -1,0 +1,324 @@
+// Written for Varemara after the format that the tool pprof reads (profile.proto)
+// and after what Go's WriteHeapProfile writes of it (the sample types
+// inuse_objects and inuse_space, the order of the messages): the memory that is
+// still held, by the route that allocated it. The code is not Go's, which reads
+// the profile of its collector (NOTICE).
+
+package pprof
+
+import (
+	"compress/gzip"
+	"io"
+	"mem"
+	"slices"
+	"time"
+)
+
+// A HeapBlock is a block of memory that a program still holds: its size in bytes
+// and the route that allocated it, as the tracking allocator has it
+// (mem.Leak.Route): the names of the functions with "->" between them, from the
+// first function that the program wants to show to the function that asked for
+// the memory, which is the last. "TestLoad->Reader.next" is the block that
+// Reader.next allocated for TestLoad. A route that is empty (the tracking
+// allocator was made without routes, or had no memory to keep one) is a route
+// of its own, named noRoute in the profile.
+type HeapBlock struct {
+	Size  uintptr
+	Route string
+}
+
+// noRoute is the function that the blocks without a route are put in.
+const noRoute = "(no route)"
+
+// routeSeparator stands between the steps of a route.
+const routeSeparator = "->"
+
+// The strings that every memory profile has, in the order of the string table:
+// the empty one first, as the format wants, and then the names of the two kinds
+// of values and of their units. The names of the functions follow them.
+const (
+	strInuseObjects = 1
+	strCount        = 2
+	strInuseSpace   = 3
+	strBytes        = 4
+	strSpace        = 5
+	fixedStrings    = 6
+)
+
+// WriteHeapProfile writes the memory that the tracking allocator t still holds
+// to w, as a profile in the format of the tool pprof, packed with gzip: for each
+// route that allocated blocks that are still in use, the number of the blocks
+// (inuse_objects) and their size in bytes (inuse_space), with the route as the
+// stack of the sample, the function that asked for the memory first. "go tool
+// pprof" and "varemara prof" read it, and "varemara prof" prints the bytes in
+// place of seconds. A tracking allocator that holds nothing gives a profile with
+// no sample. The routes are those that t keeps, which it does only when it was
+// made with routes (mem.NewTracking(backing, true)); the blocks of one without
+// them are the function "(no route)".
+//
+// It reads t as Leaks does, so no other thread may use t meanwhile. It fails
+// with NoMemory, and nothing is written, when context.allocator has no memory
+// for what it needs to make the profile (WriteHeapBlocks). The error of w passes
+// through untouched.
+//
+// Allocates: the leaks of t, the list of blocks and the profile, from
+// context.allocator, and gives all of them back; the memory of the compressor
+// is one that no memory is a panic for (SPEC P12), as in StopCPUProfile.
+func WriteHeapProfile(w io.Writer, t *mem.Tracking) cant NoMemory {
+	leaks := t.Leaks()
+	if leaks == nil && t.Live() > 0 {
+		fail NoMemory("no memory to read the blocks that are in use")
+	}
+	defer free(leaks)
+	blocks, ok := make([]HeapBlock, len(leaks))
+	if !ok {
+		fail NoMemory("no memory for the list of blocks")
+	}
+	defer free(blocks)
+	for i := range leaks {
+		blocks[i] = HeapBlock{Size: leaks[i].Size, Route: string(leaks[i].Route)}
+	}
+	try WriteHeapBlocks(w, blocks)
+}
+
+// WriteHeapBlocks writes the blocks to w as WriteHeapProfile writes those of a
+// tracking allocator: blocks with one route are one sample. "varemara test
+// -memprofile" gives it the blocks that each test left behind. The slice is not
+// changed.
+//
+// It fails with NoMemory, and writes nothing, when context.allocator has no
+// memory for the lists and the message that it makes (they are all made before
+// the first byte is written, and given back in every case). The error of w
+// passes through untouched.
+//
+// Allocates: as WriteHeapProfile does.
+func WriteHeapBlocks(w io.Writer, blocks []HeapBlock) cant NoMemory {
+	var h heap
+	defer h.free()
+	if !h.build(blocks, time.Now().UnixNano()) {
+		fail NoMemory("no memory for the profile")
+	}
+	zw := gzip.NewWriter(w)
+	if _, err := zw.Write(h.pb.data[:]); err != nil {
+		_ = zw.Close()
+		fail err
+	}
+	try zw.Close()
+}
+
+// A heap is the profile of the blocks while it is made. Everything that it needs
+// is taken in build, before the first byte of the message is written, and the
+// message is written into one block that is as large as it can be, so that
+// writing it asks for no memory (the bound is checked by the tests).
+type heap struct {
+	sorted []HeapBlock // the blocks, by route
+	names  []string    // the names of the functions, each once, sorted: the number of a function is its place from 1
+	stack  []uint64    // the locations of the sample that is written, the innermost first
+	pb     protobuf
+	bound  int // the size that the message was given
+}
+
+// free gives back everything that the heap holds.
+func (h *heap) free() {
+	free(h.sorted)
+	free(h.names)
+	free(h.stack)
+	free(h.pb.data)
+	*h = heap{}
+}
+
+// cut returns the first step of the route, and what stands after the separator.
+func cut(route string) (step, rest string, more bool) {
+	for i := 0; i+len(routeSeparator) <= len(route); i++ {
+		if route[i:i+len(routeSeparator)] == routeSeparator {
+			return route[:i], route[i+len(routeSeparator):], true
+		}
+	}
+	return route, "", false
+}
+
+// steps returns the number of steps of the route: one for a route with no
+// separator, also for the empty one, which is noRoute.
+func steps(route string) int {
+	n := 1
+	for more := true; more; n++ {
+		_, route, more = cut(route)
+		if !more {
+			n--
+		}
+	}
+	return n
+}
+
+// routeOf returns the route that a block stands for.
+func routeOf(b HeapBlock) string {
+	if b.Route == "" {
+		return noRoute
+	}
+	return b.Route
+}
+
+// The numbers of a message of the profile: a varint is at most 10 bytes, and a
+// field one byte of tag and its value; the length of a message is a varint, here
+// of at most 5 bytes (a profile of 4 GB has no place in memory). They make the
+// bound of the message.
+const (
+	varintMax  = 10
+	fieldMax   = 1 + varintMax
+	messageMax = 1 + 5 // the tag and the length of a message
+)
+
+// build makes the profile of the blocks, taken at the time now (nanoseconds
+// since 1970), into h.pb.data. It reports whether there was memory; what it
+// made is in h, and free gives it back.
+func (h *heap) build(blocks []HeapBlock, now int64) bool {
+	var ok bool
+	if h.sorted, ok = make([]HeapBlock, len(blocks)); !ok {
+		return false
+	}
+	copy(h.sorted, blocks)
+	slices.SortFunc(h.sorted, func(a, b HeapBlock) int {
+		x, y := routeOf(a), routeOf(b)
+		switch {
+		case x < y:
+			return -1
+		case x > y:
+			return 1
+		}
+		return 0
+	})
+
+	// The routes that there are, and the steps of all of them.
+	groups, total, deepest := 0, 0, 0
+	for i := 0; i < len(h.sorted); i++ {
+		if i > 0 && routeOf(h.sorted[i]) == routeOf(h.sorted[i-1]) {
+			continue
+		}
+		groups++
+		n := steps(routeOf(h.sorted[i]))
+		total += n
+		if n > deepest {
+			deepest = n
+		}
+	}
+	names, ok := make([]string, total)
+	if !ok {
+		return false
+	}
+	h.names = names
+	if h.stack, ok = make([]uint64, deepest); !ok {
+		return false
+	}
+	at := 0
+	for i := 0; i < len(h.sorted); i++ {
+		if i > 0 && routeOf(h.sorted[i]) == routeOf(h.sorted[i-1]) {
+			continue
+		}
+		for route, more := routeOf(h.sorted[i]), true; more; {
+			var step string
+			step, route, more = cut(route)
+			names[at] = step
+			at++
+		}
+	}
+	slices.Sort(names)
+	unique := 0
+	text := 0
+	for i := range names {
+		if i > 0 && names[i] == names[i-1] {
+			continue
+		}
+		names[unique] = names[i]
+		text += len(names[i])
+		unique++
+	}
+	h.names = names[:unique]
+
+	// The most that the message can be: the two kinds of values, a message of
+	// each group with its values and its locations, the location and the
+	// function and the string of each name, the strings that every profile has,
+	// and the time and the period.
+	h.bound = 512 + groups*(messageMax+2*fieldMax+messageMax) + total*fieldMax +
+		unique*(2*messageMax+7*fieldMax+3*messageMax) + text + fixedStrings*(messageMax+16)
+	data, ok := make([dynamic]byte, 0, h.bound)
+	if !ok {
+		return false
+	}
+	h.pb.data = data
+
+	h.write(now)
+	return true
+}
+
+// find returns the number of the function of the name, from 1: the names are
+// sorted.
+func (h *heap) find(name string) uint64 {
+	i, _ := slices.BinarySearch(h.names, name)
+	return uint64(i + 1)
+}
+
+// write writes the message. Nothing in it asks for memory.
+func (h *heap) write(now int64) {
+	b := &h.pb
+	b.int64Opt(tagProfile_TimeNanos, now)
+	for _, kind := range [2][2]int64{{strInuseObjects, strCount}, {strInuseSpace, strBytes}} {
+		start := b.startMessage()
+		b.int64(tagValueType_Type, kind[0])
+		b.int64(tagValueType_Unit, kind[1])
+		b.endMessage(tagProfile_SampleType, start)
+	}
+	start := b.startMessage()
+	b.int64(tagValueType_Type, strSpace)
+	b.int64(tagValueType_Unit, strBytes)
+	b.endMessage(tagProfile_PeriodType, start)
+	b.int64(tagProfile_Period, 1)
+
+	for i := 0; i < len(h.sorted); {
+		route := routeOf(h.sorted[i])
+		count, size := 0, uintptr(0)
+		j := i
+		for ; j < len(h.sorted) && routeOf(h.sorted[j]) == route; j++ {
+			count++
+			size += h.sorted[j].Size
+		}
+		// The innermost function first, which is the last step of the route.
+		depth := steps(route)
+		for rest, more, k := route, true, depth-1; more; k-- {
+			var step string
+			step, rest, more = cut(rest)
+			h.stack[k] = h.find(step)
+		}
+		values := [2]int64{int64(count), int64(size)}
+		start := b.startMessage()
+		b.int64s(tagSample_Value, values[:])
+		b.uint64s(tagSample_Location, h.stack[:depth])
+		b.endMessage(tagProfile_Sample, start)
+		i = j
+	}
+
+	// A location and a function for each name, with the same number: the
+	// profile has no addresses, and the line of a function is not known here.
+	for i := range h.names {
+		id := uint64(i + 1)
+		start := b.startMessage()
+		b.uint64(tagLocation_ID, id)
+		line := b.startMessage()
+		b.uint64(tagLine_FunctionID, id)
+		b.endMessage(tagLocation_Line, line)
+		b.endMessage(tagProfile_Location, start)
+	}
+	for i := range h.names {
+		id := uint64(i + 1)
+		start := b.startMessage()
+		b.uint64(tagFunction_ID, id)
+		b.int64(tagFunction_Name, int64(fixedStrings+i))
+		b.int64(tagFunction_SystemName, int64(fixedStrings+i))
+		b.endMessage(tagProfile_Function, start)
+	}
+	for _, s := range [fixedStrings]string{"", "inuse_objects", "count", "inuse_space", "bytes", "space"} {
+		b.string(tagProfile_StringTable, s)
+	}
+	for _, name := range h.names {
+		b.string(tagProfile_StringTable, name)
+	}
+}

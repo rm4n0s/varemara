@@ -1,8 +1,8 @@
 # `runtime/pprof`, ported
 
-Source: Go 1.27.3, `reference/go/src/runtime/pprof` (`pprof.go` for the names and the documentation of `StartCPUProfile` and `StopCPUProfile`, `protobuf.go` for the encoder, and `proto.go` for the numbers of the fields and the order of the messages), BSD 3-Clause, see `third_party/go/LICENSE`. The messages that the package writes (`build.vare`) are written anew after the format of `profile.proto` (the tool `pprof` reads it); `NOTICE` says so.
+Source: Go 1.27.3, `reference/go/src/runtime/pprof` (`pprof.go` for the names and the documentation of `StartCPUProfile` and `StopCPUProfile`, `protobuf.go` for the encoder, and `proto.go` for the numbers of the fields and the order of the messages), BSD 3-Clause, see `third_party/go/LICENSE`. The messages that the package writes (`build.vare` for the CPU profile, `heap.vare` for the memory profile) are written anew after the format of `profile.proto` (the tool `pprof` reads it); `NOTICE` says so.
 
-The package writes the CPU profile of the program, the way Go's does: `StartCPUProfile(w)` and `StopCPUProfile()` (step 43.4, SPEC §25.6). The file is a message `Profile` of protocol buffers, packed with gzip, which `go tool pprof` and `varemara prof` read. `WriteHeapProfile` is step 43.5; the rest of Go's package (the profiles of goroutines, locks and the scheduler, the labels) is left out below.
+The package writes the CPU profile of the program, the way Go's does: `StartCPUProfile(w)` and `StopCPUProfile()` (step 43.4, SPEC §25.6). The file is a message `Profile` of protocol buffers, packed with gzip, which `go tool pprof` and `varemara prof` read. `WriteHeapProfile` (step 43.5) writes the memory that a tracking allocator holds; the rest of Go's package (the profiles of goroutines, locks and the scheduler, the labels) is left out below.
 
 `go run ./cmd/portcheck runtime/pprof` and `go run ./cmd/portcheck -outcomes runtime/pprof` print nothing for this package.
 
@@ -24,6 +24,10 @@ What it does not know: a function that the C compiler of a release puts into its
 | Go | Here | Why |
 |---|---|---|
 | `func StartCPUProfile(w io.Writer) error` | `func StartCPUProfile(w io.Writer) cant AlreadyInUse, NoMemory, NotAvailable` | `cant` in place of `error` (SPEC §17.1). `AlreadyInUse` is Go's `"cpu profiling already in use"`; `NoMemory` is what Go has no tag for; `NotAvailable` has the metadata `code` (the error number of the system, or `runtime.ProfileNoTable` and the like) |
+| `func WriteHeapProfile(w io.Writer) error` | `func WriteHeapProfile(w io.Writer, t *mem.Tracking) cant NoMemory` | Go reads the profile of its collector, which samples the allocations of the whole program (`runtime.MemProfileRate`); here the memory that is held is what a tracking allocator knows (SPEC §11.4), which the function is given. `NoMemory` is what Go has no tag for. The error of the writer passes through untouched |
+| (none) | `func WriteHeapBlocks(w io.Writer, blocks []HeapBlock) cant NoMemory`, `type HeapBlock struct { Size uintptr; Route string }` | the same profile for a list of blocks that a program keeps itself: `varemara test -memprofile` writes what its tests left, test by test, with it; the package `testing` cannot import this one, so the program of the tests passes the blocks (SPEC §25.6) |
+| `heap` profile, `alloc_objects`, `alloc_space`, `inuse_objects`, `inuse_space` | `inuse_objects` and `inuse_space` only | a tracking allocator knows what it holds and not what it gave out and took back: there are no allocations "of all time" to count |
+| the profile of the heap has the address of each frame, in a mapping, and `runtime.CallersFrames` looks up the names | the stack of a sample is the names of the route, one location and one function for each, and no mapping | the tracker keeps the names of the functions as text (`mem.Leak.Route`), not their addresses; `go tool pprof` says that the main binary is not available, and reads the rest. A name that has "->" in it would be two functions: no function of a program has one |
 | `func StopCPUProfile()` | `func StopCPUProfile() cant` | the file is written here, and the writer may fail; Go's panics with `"runtime/pprof: converting profile: ..."` in its goroutine. The error of the writer is passed on untouched. The memory is given back whatever happens. It does nothing when no profile runs |
 | a goroutine (`profileWriter`) reads the samples while the profile runs and writes them in the end | the samples are in a buffer of 8 MB, and `StopCPUProfile` writes them | no thread for a profile; a profile of more than about 15 minutes at 100 Hz loses its last samples, and says so (`lostProfileEvent`) |
 | `runtime.SetCPUProfileRate`, `runtime.readProfile` | `runtime.ProfileStart`, `ProfileStop`, `ProfileSamples`, `ProfileFree` and `ProfileNote` | the layer of this runtime; they are in `std/runtime/profile_hosted.vare` |
@@ -35,10 +39,9 @@ What it does not know: a function that the C compiler of a release puts into its
 
 | What | Why |
 |---|---|
-| `WriteHeapProfile` | step 43.5 (the memory profile, from the tracking allocator, SPEC §25.6) |
 | `Profile`, `NewProfile`, `Lookup`, `Profiles`, `Profile.Add`, `Profile.Count`, `Profile.Name`, `Profile.Remove`, `Profile.WriteTo` | Go's profiles that have a name (`goroutine`, `threadcreate`, `heap`, `allocs`, `block`, `mutex`) look into Go's scheduler and collector, which are not here (SPEC §17.2); a list of stacks that a program keeps itself has no use in a language where the memory is the program's |
 | `Do`, `ForLabels`, `Label`, `LabelSet`, `Labels`, `SetGoroutineLabels`, `WithLabels` | labels are kept on a goroutine and passed in a `context.Context`; there are neither |
-| `pprof_windows.go`, `proto_darwin.go`, `proto_windows.go`, `vminfo_darwin.go`, `defs_darwin*.go`, `elf.go`, `pe.go`, `pprof_rusage.go`, `protomem.go`, `map.go`, `label.go`, `runtime.go` | other systems; the symbols and mappings of the program of another system; the memory profile (43.5); the tables of labels and of stacks that the runtime of Go keeps |
+| `pprof_windows.go`, `proto_darwin.go`, `proto_windows.go`, `vminfo_darwin.go`, `defs_darwin*.go`, `elf.go`, `pe.go`, `pprof_rusage.go`, `protomem.go`, `map.go`, `label.go`, `runtime.go` | other systems; the symbols and mappings of the program of another system; the memory profile of Go's collector (`protomem.go` writes it from the records of its sampler; `heap.vare` writes the memory that a tracking allocator holds, anew); the tables of labels and of stacks that the runtime of Go keeps |
 | the tests of `pprof_test.go`, `proto_test.go`, `mprof_test.go`, `protomem_test.go`, `label_test.go`, `runtime_test.go`, `rusage_test.go`, `vminfo_darwin_test.go` | each is about Go's profiles, its runtime or its labels; what asks of a CPU profile that a hot function is the first row is in `testdata/run/43.4-thread-profile` and in `cmd/varemara/cpuprofile_test.go` |
 
 ## Errors and their tags
@@ -48,6 +51,7 @@ What it does not know: a function that the C compiler of a release puts into its
 | `fmt.Errorf("cpu profiling already in use")` | the tag `AlreadyInUse` of `StartCPUProfile` | none |
 | (none: Go has no memory to run out of) | the tag `NoMemory` of `StartCPUProfile` | none |
 | (none: Go's `SetCPUProfileRate` prints "runtime: cannot set cpu profile rate until previous profile has finished" and goes on) | the tag `NotAvailable` of `StartCPUProfile` | `code`: the error number of the system, or `runtime.ProfileBadArg`, `ProfileNoTable`, `ProfileNoSyscall` |
+| (none: Go has no memory to run out of) | the tag `NoMemory` of `WriteHeapProfile` and of `WriteHeapBlocks` | none |
 
 `StopCPUProfile` makes no error of its own: the error of the writer passes through it.
 
@@ -56,6 +60,7 @@ What it does not know: a function that the C compiler of a release puts into its
 - `StartCPUProfile(w)` allocates three blocks of `context.allocator` in `runtime.ProfileStart`: the state of the profile, the buffer of the samples (`1<<20` words) and the sorted table of the functions. The runtime keeps the allocator that it took them from, and `StopCPUProfile` gives all three back (`runtime.ProfileFree`) with it, whichever allocator the context has by then. No memory is `NoMemory`: what was made is given back (`TestNoMemory` asks the tracking allocator, and asks that every block of the start can be the one that fails).
 - `StopCPUProfile()` allocates the message (a dynamic array), the string table, the map of the stacks, the maps of the locations and of the strings and the lists of locations, functions and the packed integers, from `context.allocator`, and the compressor and its output from the same one, and gives all of them back before it returns. A request that has no memory ends the program (SPEC P12): the function has no `NoMemory` for it.
 - The handler allocates nothing.
+- `WriteHeapProfile(w, t)` allocates, from `context.allocator`, the leaks of `t` (`Leaks`: one block, the slice and the texts of the routes) and the list of blocks. `WriteHeapBlocks` allocates, before it writes a byte, a copy of the blocks to sort, the list of the steps of all their routes (sorted, to number the functions), the locations of one sample and the message, one block of the size that it can be at most, which the writing does not grow (`TestHeapBound` asks for it). That is four blocks, and the compressor's. A request that has no memory for one of the four is `NoMemory`, and what was made is given back (`TestHeapNoMemory` asks the allocator under it, and asks that every block can be the one that fails, through both functions). The compressor of `compress/gzip` takes its memory when the first byte is written, and no memory there ends the program (SPEC P12), as in `StopCPUProfile`. Everything is given back before the function returns (`TestHeapGivesBack`).
 
 ## Outcomes
 
@@ -92,5 +97,10 @@ The tests are written for the port: Go's tests are about the profiles that Go's 
 | `TestLostSamples` | a buffer of 4096 words is full in a fraction of a second: the lost samples are counted and are in the profile, which has as many samples as were taken |
 | `TestStopStopsTheTimer` | after `StopCPUProfile` the program goes on with the processor and is not ended by the signal that it has no handler for |
 | `TestWriterFails` | a writer that fails ends `StopCPUProfile` with its error, the memory is given back, and the next profile starts |
+| `TestHeapTwoPlaces` | a tracker that holds three blocks of 100 bytes from one function and one of 4096 from another, and a block that was freed: two samples with their sizes, the function that asked innermost, the sample types and the period, a function for each location |
+| `TestHeapEmpty`, `TestHeapNoRoutes` | no sample for a tracker that holds nothing; one function, `(no route)`, for the blocks of a tracker without routes |
+| `TestHeapGroups` | the blocks of one route are one sample with their count and bytes; a function that several routes have is one; the order of the blocks does not matter and the caller's slice is not changed; every message stays inside the bound it was given |
+| `TestHeapBound` | routes of 1 to 40 steps with names from 1 to 1,500 bytes and sizes of 2^33 and up: the message is in the block that was made for it, which never grew |
+| `TestHeapNoMemory`, `TestHeapReadFails`, `TestHeapGivesBack`, `TestHeapWriterFails` | every block of the profile in turn is the one that fails: `NoMemory`, nothing written, nothing left; the tracking allocator under it holds no block afterwards, also when the writer fails |
 
 `std/runtime/profile_test.vare` has the walk in every state that a function can be in when the signal comes, without a signal: before `push rbp`, after it, with the frame, at `leave`, `pop rbp` and `ret`, with `endbr64`, in a wide frame (before `and`, after it with `r11`, kept, at `pop rbp`), in the middle of a chain, in code with no frame, and the cases that end the walk. `testdata/run/43.4-thread-profile` is run with the thread sanitizer.

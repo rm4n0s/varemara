@@ -383,7 +383,7 @@ func TestNotAvailable(t *testing.T) {
 	for _, code := range []int{runtime.ProfileBadArg, runtime.ProfileNoTable, runtime.ProfileNoSyscall, 22} {
 		startProfile = func(hz int, handler unsafe.Pointer, words int) int { return code }
 		err := StartCPUProfile(&out)
-		startProfile = runtime.ProfileStart
+		startProfile = nil
 		if err == nil || !err.HasRoute(StartCPUProfile.NotAvailable) {
 			t.Errorf("the system answers %d: %v", code, err)
 		} else if got, ok := err.Int("code"); !ok || got != int64(code) {

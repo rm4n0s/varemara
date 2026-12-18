@@ -201,17 +201,19 @@ func TestCPUProfileFlagArgs(t *testing.T) {
 	}{
 		{[]string{"-cpuprofile", "cpu.prof"}, []string{"-cpuprofile", "ABS/cpu.prof"}},
 		{[]string{"-cpuprofile", "/tmp/cpu.prof"}, []string{"-cpuprofile", "/tmp/cpu.prof"}},
+		{[]string{"-memprofile", "/tmp/mem.prof"}, []string{"-memprofile", "/tmp/mem.prof"}},
+		{[]string{"-memprofile", "/tmp/mem.prof", "-cpuprofile", "/tmp/cpu.prof"}, []string{"-cpuprofile", "/tmp/cpu.prof", "-memprofile", "/tmp/mem.prof"}},
 		{nil, nil},
 	} {
 		_, fs, err := buildFlags("test", tt.args)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := cpuProfileArgs(fs)
+		got, err := profileArgs(fs)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if wd, werr := os.Getwd(); werr == nil && len(tt.want) == 2 {
+		if wd, werr := os.Getwd(); werr == nil && len(tt.want) == 2 && strings.Contains(tt.want[1], "ABS") {
 			tt.want[1] = strings.Replace(tt.want[1], "ABS", wd, 1)
 		}
 		if strings.Join(got, "\x00") != strings.Join(tt.want, "\x00") {

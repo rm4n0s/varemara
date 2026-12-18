@@ -1,6 +1,9 @@
 package testing
 
-import "mem"
+import (
+	"mem"
+	"unsafe"
+)
 
 // Leaks (SPEC §15). Every test runs with memory of its own: a tracking
 // allocator over the heap as context.allocator, which remembers the
@@ -40,6 +43,50 @@ import "mem"
 // kept holds the allocators of the tests that left blocks behind, so
 // that those blocks stay in use, and in reach, until the program ends.
 var kept [dynamic]*mem.Tracking
+
+// left is what the tests left behind, for "-memprofile" (SPEC §25.6): when it
+// is on, the size and the route of every block that a test held when it ended,
+// which Main writes as a profile when the tests have ended. The routes are
+// copies, in memory of the heap, since the blocks may be freed later and the
+// readout of the tracker is given back.
+var left leftBehind
+
+type leftBehind struct {
+	on     bool
+	blocks [dynamic]HeapBlock
+}
+
+// keep notes the blocks that the leaks of a test are: their sizes and their routes
+// from the function of the test on (the first base steps are left out). A
+// tracker that could not tell them (list is nil and it holds blocks) is noted
+// as one block of all its bytes, with no route.
+func (l *leftBehind) keep(list []mem.Leak, track *mem.Tracking, base int) {
+	if list == nil {
+		if track.Live() > 0 {
+			l.blocks = append(l.blocks, HeapBlock{Size: track.Bytes()})
+		}
+		return
+	}
+	for i := range list {
+		l.blocks = append(l.blocks, HeapBlock{Size: list[i].Size, Route: copyText(below(string(list[i].Route), base))})
+	}
+}
+
+// copyText returns a copy of s in memory of the heap; the empty string for one
+// that there is no memory for.
+func copyText(s string) string {
+	if s == "" {
+		return ""
+	}
+	b, ok := make([]byte, len(s), mem.Heap())
+	if !ok {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		b[i] = s[i]
+	}
+	return unsafe.String(&b[0], len(b))
+}
 
 // tempChunk is the size of a chunk of the temporary arena of a test, as
 // that of a program (SPEC §16.6).
@@ -147,6 +194,9 @@ type leaked struct {
 func (t *T) leaks(track *mem.Tracking, heap mem.Allocator) {
 	own := mem.Heap()
 	list := track.Leaks(heap)
+	if left.on {
+		left.keep(list, track, t.base)
+	}
 	groups := make([dynamic]leaked, own)
 	sited := t.sited
 	for i := range list {

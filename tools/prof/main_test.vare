@@ -48,6 +48,40 @@ func TestGolden(t *testing.T) {
 	}
 }
 
+// A memory profile (step 43.5) is counted in bytes, the last of its kinds of
+// values, and the table says them as "go tool pprof" does for one value:
+// testdata/heap.prof has the four kinds of Go's heap profile, and the
+// allocations of all time are ten times what is held, so a table that counted
+// them would say 30MB. A function that holds nothing is no row.
+func TestHeapGolden(t *testing.T) {
+	r := prof("testdata/heap.prof")
+	if r.code != exitOK || r.errors != "" {
+		t.Errorf("exit %d, errors %q", r.code, r.errors)
+	}
+	if w := want(t, "want-heap.txt"); r.out != w {
+		t.Errorf("the table is\n%swant\n%s", r.out, w)
+	}
+	if r := prof("-n", "2", "testdata/heap.prof"); r.code != exitOK || strings.Count(r.out, "\n") != 3 {
+		t.Errorf("-n 2: exit %d, %q", r.code, r.out)
+	}
+}
+
+// The units of bytes: the largest that the value is one of, two decimals and no
+// ".00", as the tool pprof writes one value.
+func TestSize(t *testing.T) {
+	for _, c := range []struct {
+		v    int64
+		want string
+	}{
+		{0, "0"}, {1, "1B"}, {300, "300B"}, {1023, "1023B"}, {1024, "1kB"}, {1025, "1kB"}, {1536, "1.50kB"},
+		{1048575, "1024kB"}, {1048576, "1MB"}, {1500000, "1.43MB"}, {3 << 30, "3GB"}, {5 << 40, "5TB"}, {3 << 50, "3PB"}, {1 << 62, "4096PB"},
+	} {
+		if got := size(c.v, context.temp); got != c.want {
+			t.Errorf("size(%d) is %q, want %q", c.v, got, c.want)
+		}
+	}
+}
+
 // -n gives the number of rows; 0 is all of them, and what is more than there are
 // is all of them too.
 func TestRows(t *testing.T) {

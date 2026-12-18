@@ -1,0 +1,18 @@
+// A program that writes a memory profile and no CPU profile (step 43.5): it
+// imports runtime/pprof, but nothing reaches runtime.ProfileStart, so it has no
+// table of its functions and is not built with the frame pointer.
+package main
+
+import (
+	"bytes"
+	"runtime/pprof"
+)
+
+func main() {
+	var out bytes.Buffer
+	blocks := []pprof.HeapBlock{{Size: 10, Route: "main->work"}}
+	if err := pprof.WriteHeapBlocks(&out, blocks); err != nil {
+		panic(err.Tag.Name)
+	}
+	println(out.Len())
+}

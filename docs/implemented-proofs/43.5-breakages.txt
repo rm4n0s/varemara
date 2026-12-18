@@ -1,0 +1,257 @@
+Step 43.5: the deliberate breakages of the step, each made, the matching test run (the output is what it printed, cut to its first lines), and undone.
+The script was run from the worktree of the step; none of the changes is in the commit.
+
+=== The writer (std/runtime/pprof/heap.vare, varemara test -run Heap std/runtime/pprof, native)
+
+### the innermost function is last (the route is not reversed)
+--- FAIL: TestHeapTwoPlaces (0.00s)
+    heap_test.vare:230: a stack that is neither: main < Main < T.guarded < T.within < T.run < TestHeapTwoPlaces < holdA
+    heap_test.vare:230: a stack that is neither: main < Main < T.guarded < T.within < T.run < TestHeapTwoPlaces < holdB
+    heap_test.vare:237: 2 rows, holdA {0 0}, holdB {0 0}: map[main < Main < T.guarded < T.within < T.run < TestHeapTwoPlaces < holdA:{3 300} main < Main < T.guarded < T.within < T.run < TestHeapTwoPlaces < holdB:{1 4096}]
+--- FAIL: TestHeapGroups (0.00s)
+    heap_test.vare:338: "read < load < main" is {0 0}, want {3 8} (map[(no route):{2 103} main:{1 9} main < load < read:{3 8} main < parse:{2 47}])
+    heap_test.vare:338: "parse < main" is {0 0}, want {2 47} (map[(no route):{2 103} main:{1 9} main < load < read:{3 8} main < parse:{2 47}])
+FAIL
+
+### every block is a sample of its own (no grouping)
+PASS
+ok  	runtime/pprof
+
+### the bound leaves out the text of the names
+--- FAIL: TestHeapBound (0.00s)
+    heap_test.vare:290: the message is 22737 bytes of a block of 30608 (bound 15304)
+FAIL
+FAIL	runtime/pprof
+
+### the bound is a third too small for the locations
+PASS
+ok  	runtime/pprof
+
+### a tracker that could not be read is an empty profile
+PASS
+ok  	runtime/pprof
+
+### the names are not given back
+--- FAIL: TestHeapTwoPlaces (0.00s)
+    leak: 224 bytes, TestHeapTwoPlaces->WriteHeapProfile->WriteHeapBlocks->heap.build
+--- FAIL: TestHeapNoRoutes (0.00s)
+    leak: 16 bytes, TestHeapNoRoutes->WriteHeapProfile->WriteHeapBlocks->heap.build
+--- FAIL: TestHeapGroups (0.00s)
+    leak: 112 bytes, TestHeapGroups->build->heap.build
+--- FAIL: TestHeapBound (0.00s)
+    leak: 13152 bytes in 3 blocks, TestHeapBound->build->heap.build
+
+### the error of the writer is lost
+--- FAIL: TestHeapWriterFails (0.00s)
+    heap_test.vare:474: with 0 good writes: <nil>
+FAIL
+FAIL	runtime/pprof
+
+### the function numbers start at 0 (one too few)
+--- FAIL: TestHeapTwoPlaces (0.00s)
+    heap_test.vare:170: a sample names the location 0, which has no function
+    heap_test.vare:170: a sample names the location 0, which has no function
+    heap_test.vare:230: a stack that is neither: TestHeapTwoPlaces < T.within < T.guarded < T.run < Main <  < holdB
+    heap_test.vare:233: the stack does not come from the test: holdA < T.within < T.guarded < T.run < Main <  < holdB
+    heap_test.vare:237: 2 rows, holdA {1 4096}, holdB {0 0}: map[TestHeapTwoPlaces < T.within < T.guarded < T.run < Main <  < holdB:{3 300} holdA < T.within < T.guarded < T.run < Main <  < holdB:{1 4096}]
+--- FAIL: TestHeapNoRoutes (0.00s)
+    heap_test.vare:170: a sample names the location 0, which has no function
+
+### the unit of the size is the number of blocks
+--- FAIL: TestHeapTwoPlaces (0.00s)
+    heap_test.vare:237: 2 rows, holdA {3 3}, holdB {1 1}: map[holdA < TestHeapTwoPlaces < T.run < T.within < T.guarded < Main < main:{3 3} holdB < TestHeapTwoPlaces < T.run < T.within < T.guarded < Main < main:{1 1}]
+--- FAIL: TestHeapNoRoutes (0.00s)
+    heap_test.vare:277: map[(no route):{2 2}]
+--- FAIL: TestHeapGroups (0.00s)
+    heap_test.vare:338: "read < load < main" is {3 3}, want {3 8} (map[(no route):{2 2} main:{1 1} parse < main:{2 2} read < load < main:{3 3}])
+    heap_test.vare:338: "parse < main" is {2 2}, want {2 47} (map[(no route):{2 2} main:{1 1} parse < main:{2 2} read < load < main:{3 3}])
+    heap_test.vare:338: "main" is {1 1}, want {1 9} (map[(no route):{2 2} main:{1 1} parse < main:{2 2} read < load < main:{3 3}])
+
+=== What the tests keep (std/testing/leak.vare, varemara test std/testing, native)
+
+### the tests keep nothing
+--- FAIL: TestMemProfileKept (0.00s)
+    leak_test.vare:123: 0 blocks were noted: []
+FAIL
+FAIL	testing
+
+### a test that leaves nothing is noted as one block
+--- FAIL: TestMemProfileKept (0.00s)
+    leak_test.vare:123: 4 blocks were noted: [{8 forgetful} {32 forgetful->grab} {32 forgetful->grab} {0 }]
+FAIL
+FAIL	testing
+
+### the route is kept from main on (not trimmed)
+--- FAIL: TestMemProfileLeaks (9.77s)
+    --- FAIL: TestMemProfileLeaks/native (9.77s)
+        memprofile_test.go:64: go tool pprof -traces has no "4096B   NewHeader\n             TestHeader\n-----":
+            Main binary filename not available.
+            Type: inuse_space
+            Time: 2026-12-18 04:39:29 EET
+            -----------+-------------------------------------------------------
+                 4096B   NewHeader
+
+### the profile is not written when the tests end
+--- FAIL: TestMemProfileLeaks (0.49s)
+    --- FAIL: TestMemProfileLeaks/native (0.49s)
+        memprofile_test.go:57: the file is 0 bytes, open /tmp/TestMemProfileLeaksnative3952253219/001/mem.prof: no such file or directory: it is no gzip
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/varemara	0.507s
+FAIL
+
+=== The tool (tools/prof, varemara test tools/prof, native)
+
+### a kilobyte is 1000 bytes
+--- FAIL: TestHeapGolden (0.00s)
+    main_test.vare:62: the table is
+              flat  flat%   cum%  function
+            3.15MB  67.7%  67.7%  bytes.Buffer.grow
+            1.50MB  32.3%  99.9%  parse.Reader.next
+            2.05kB   0.0%  100.0%  parse.Parse
+              300B   0.0%  100.0%  main.main
+        want
+
+### the .00 is not trimmed
+--- FAIL: TestHeapGolden (0.00s)
+    main_test.vare:62: the table is
+              flat  flat%   cum%  function
+            3.00MB  67.7%  67.7%  bytes.Buffer.grow
+            1.43MB  32.3%  99.9%  parse.Reader.next
+            2.00kB   0.0%  100.0%  parse.Parse
+           300.00B   0.0%  100.0%  main.main
+        want
+
+### a function that holds nothing is a row
+--- FAIL: TestHeapGolden (0.00s)
+    main_test.vare:62: the table is
+              flat  flat%   cum%  function
+               3MB  67.7%  67.7%  bytes.Buffer.grow
+            1.43MB  32.3%  99.9%  parse.Reader.next
+               2kB   0.0%  100.0%  parse.Parse
+              300B   0.0%  100.0%  main.main
+                 0   0.0%  100.0%  0x401f00
+
+### the first kind of value is counted, not the last
+--- FAIL: TestHeapGolden (0.00s)
+    main_test.vare:62: the table is
+              flat  flat%   cum%  function
+                50  41.7%  41.7%  bytes.Buffer.grow
+                30  25.0%  66.7%  parse.Reader.next
+                20  16.7%  83.3%  parse.Parse
+                10   8.3%  91.7%  0x401f00
+                10   8.3%  100.0%  main.main
+
+### bytes are written as a plain number
+--- FAIL: TestHeapGolden (0.00s)
+    main_test.vare:62: the table is
+              flat  flat%   cum%  function
+           3145728  67.7%  67.7%  bytes.Buffer.grow
+           1500000  32.3%  99.9%  parse.Reader.next
+              2048   0.0%  100.0%  parse.Parse
+               300   0.0%  100.0%  main.main
+        want
+
+=== The command (cmd/varemara, go test ./cmd/varemara)
+
+### -memprofile with -no-leak-check is accepted
+--- FAIL: TestMemProfileErrors (0.61s)
+    --- FAIL: TestMemProfileErrors/with_-no-leak-check (0.00s)
+        memprofile_test.go:143: exit 1, <nil>
+        memprofile_test.go:146: something was run: stdout "testing: -memprofile needs the leak check: it cannot be used with -no-leak-check\nFAIL\nFAIL\t43.5-memprofile\n", stderr ""
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/varemara	19.902s
+FAIL
+
+### -memprofile is accepted for a tree of packages
+--- FAIL: TestMemProfileErrors (1.32s)
+    --- FAIL: TestMemProfileErrors/for_every_package (0.72s)
+        memprofile_test.go:143: exit 1, <nil>
+        memprofile_test.go:146: something was run: stdout "ok  \tall\n--- FAIL: TestBad (0.00s)\n    bad_test.vare:5: always\nFAIL\nFAIL\tall/bad\nFAIL\tall/crash\nok  \tall/good/deep\nFAIL\tall/mistake\n?   \tall/none\t[no test files]\n", stderr "panic: in the middle\nroute: main->Main->T.guarded->T.within->T.run->TestCrash\ntestdata/testall/mistake/mistake_test.vare:5:42: undefined: nothing\n"
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/varemara	20.623s
+FAIL
+
+### -memprofile is not given to the program
+--- FAIL: TestCPUProfileFlagArgs (0.00s)
+    cpuprofile_test.go:220: [-memprofile /tmp/mem.prof]: [], want ["-memprofile" "/tmp/mem.prof"]
+    cpuprofile_test.go:220: [-memprofile /tmp/mem.prof -cpuprofile /tmp/cpu.prof]: ["-cpuprofile" "/tmp/cpu.prof"], want ["-cpuprofile" "/tmp/cpu.prof" "-memprofile" "/tmp/mem.prof"]
+--- FAIL: TestMemProfileLeaks (7.48s)
+    --- FAIL: TestMemProfileLeaks/native (0.48s)
+        memprofile_test.go:57: the file is 0 bytes, open /tmp/TestMemProfileLeaksnative4269751713/001/mem.prof: no such file or directory: it is no gzip
+    --- FAIL: TestMemProfileLeaks/gcc (2.44s)
+        memprofile_test.go:57: the file is 0 bytes, open /tmp/TestMemProfileLeaksgcc1650261595/001/mem.prof: no such file or directory: it is no gzip
+
+=== The program of the tests (internal/build, go test ./internal/build)
+
+### the program of the tests does not give testing the function
+--- FAIL: TestTestMainMemProfile (0.00s)
+    --- FAIL: TestTestMainMemProfile/mem (0.00s)
+        profile_test.go:138: has the memory profile: false, want true
+            // Written by the Varemara compiler for "varemara test". Do not edit.
+            package main
+            import (
+            	tested "pkg"
+            	"testing"
+
+### a program that writes the memory profile starts the CPU profile too
+--- FAIL: TestProfileKinds (0.00s)
+    profile_test.go:162: {Std:<nil> Layer: Bench:false Profile:false MemProfile:true library:false inputs:<nil> timings:<nil>} loaded true: 3, want 2
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build	0.013s
+FAIL
+
+### the cache key does not know the memory profile
+--- FAIL: TestCacheMemProfile (0.00s)
+    profile_test.go:102: mem and cpu have the entry 33da0827f5543f4af4b3b4e7525e8f59597a5e25852bd80f55a25ef8ad702d81
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build	0.013s
+FAIL
+
+=== No CPU profile in a memory profile (go test ./internal/lower)
+
+### a program that imports runtime/pprof has the start of the CPU profile
+--- FAIL: TestHeapProfileHasNoCPUProfile (0.28s)
+    profile_test.go:108: a program that writes a memory profile has runtime_ProfileStart
+    profile_test.go:108: a program that writes a memory profile has runtime_profileFuncCount
+    profile_test.go:108: a program that writes a memory profile has runtime_profileFuncs
+    profile_test.go:113: a program that writes a memory profile has the table of functions
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/lower	0.299s
+FAIL
+
+=== Three breakages that the first tests did not see (the output above: PASS)
+
+The three entries of the first run that print PASS are breakages that the tests of that time did not catch: "every block is a sample of its own" (the reader of the test summed the samples of one stack), "the bound is a third too small for the locations" (the bound is generous: a name takes about 35 bytes of the message and the bound allows 100, so a term cut by a third is still enough: the breakage was no breakage, and was replaced by "the message block is not reserved") and "a tracker that could not be read is an empty profile" (a sweep that refuses every request after the n-th makes the message fail too, so the one refusal that matters was not made). The tests were made stronger (the number of samples is asked, TestHeapBound asks that the block never grew, and TestHeapReadFails refuses only the first request), and the three were made again; their output is at the end of this file.
+
+=== The writer, again (std/runtime/pprof/heap.vare, with the tests that were made stronger)
+
+### every block is a sample of its own (no grouping)
+--- FAIL: TestHeapTwoPlaces (0.00s)
+    heap_test.vare:240: 4 samples, want one for each route
+--- FAIL: TestHeapGroups (0.00s)
+    heap_test.vare:340: 8 samples, stacks map[(no route):{2 103} main:{1 9} parse < main:{2 47} read < load < main:{3 8}]
+FAIL
+FAIL	runtime/pprof
+
+### the message block is not reserved (it grows as it is written)
+--- FAIL: TestHeapBound (0.00s)
+    heap_test.vare:296: the message is 22737 bytes of a block of 32768 (bound 512)
+FAIL
+FAIL	runtime/pprof
+
+### a tracker that could not be read is an empty profile
+--- FAIL: TestHeapReadFails (0.00s)
+    heap_test.vare:529: the blocks could not be read: <nil>
+    heap_test.vare:533: 106 bytes written, 1 blocks left
+FAIL
+FAIL	runtime/pprof
+
+=== A failure that the tests of the step found in the step (the tests of std/testing under -memprofile)
+
+### TestMemProfileKept taking the list of the program's own profile for its own (the first version of the test)
+$ varemara test -memprofile /tmp/s.prof std/testing
+--- FAIL: TestMemProfileKept (0.00s)
+    leak_test.vare:105: 18 blocks were noted with the profile off
+FAIL
+FAIL	testing
+(the test now puts the state of the program's profile aside and restores it; TestMemProfileOfTesting in cmd/varemara runs the package with the flag)

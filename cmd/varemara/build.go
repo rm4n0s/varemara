@@ -70,6 +70,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		fs.String("fuzztime", "10s", "")
 		fs.String("fuzzseed", "", "")
 		fs.String("cpuprofile", "", "")
+		fs.String("memprofile", "", "")
 	}
 	err := fs.Parse(args)
 	if err != nil {
@@ -100,6 +101,10 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	if command == "test" && fs.Lookup("cpuprofile").Value.String() != "" {
 		// The program of the tests writes the CPU profile (SPEC §25.6).
 		opts.Loader.Profile = true
+	}
+	if command == "test" && fs.Lookup("memprofile").Value.String() != "" {
+		// The program of the tests writes the memory that they left (SPEC §25.6).
+		opts.Loader.MemProfile = true
 	}
 	if opts.Backend == build.BackendNative {
 		// A C compiler is named for the C that a program uses.
