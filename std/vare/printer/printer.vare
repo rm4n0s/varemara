@@ -60,6 +60,33 @@ type position struct {
 	column int // column number, starting at 1 (byte count)
 }
 
+// maxDepth is the deepest that the printer goes into a tree: the number of nested calls of
+// expr1, stmt, fieldList and walkBinary, which are the functions with the big frames (a
+// frame of expr1 is 5.8 KB with gcc and no optimizer). The parser takes 2000 levels of nesting,
+// and the printer, with the 8 MB of the stack of the main thread, ran out of stack at 1,700
+// parentheses natively, at 1,070 under gcc with the sanitizers, and at 373 nested interface types
+// there (review of M42, finding 3; PORT.md, "Depth"). The limit is measured, with a margin
+// of two below the smallest of all of the constructs, backends and sanitizers; no file of the repository is
+// anywhere near it.
+const maxDepth = 500
+
+// enter goes one level deeper and reports whether it may: after maxDepth it makes the printer
+// print nothing and leaves tooDeep set; the caller returns at once and does not leave.
+func (p *printer) enter() bool {
+	if p.tooDeep {
+		return false
+	}
+	if p.depth >= maxDepth {
+		p.tooDeep = true
+		return false
+	}
+	p.depth++
+	return true
+}
+
+// leave takes back the level of enter.
+func (p *printer) leave() { p.depth-- }
+
 // isValid reports whether the position is valid.
 func (pos position) isValid() bool { return pos.line > 0 }
 
@@ -73,6 +100,12 @@ type commentInfo struct {
 type printer struct {
 	file  *scanner.File
 	alloc mem.Allocator // what the memory of a nested printer is taken from
+
+	// How deep the printer is in nested expressions, types, fields and statements, and whether
+	// it was asked to go deeper than maxDepth: it prints nothing more then, and Fprint fails
+	// with TooDeep (the stack of the program is not enough for any depth: see maxDepth).
+	depth   int
+	tooDeep bool
 
 	// Current state
 	output       [dynamic]byte // raw printer result
@@ -188,6 +221,9 @@ func (p *printer) commentSizeBefore(next position) int {
 // formatted construct, independent of pending (not yet emitted) whitespace
 // or comments.
 func (p *printer) recordLine(linePtr *int) {
+	if p.tooDeep {
+		return
+	}
 	p.linePtr = linePtr
 }
 
@@ -374,6 +410,9 @@ func (p *printer) setPos(pos scanner.Pos) {
 // space for best comment placement. Then, any leftover whitespace is
 // printed, followed by the actual token.
 func (p *printer) print(args ...any) {
+	if p.tooDeep {
+		return // nothing more is printed, and a pointer to the frame of a function that returned is not written through
+	}
 	for _, arg := range args {
 		// information about the current arg
 		var data string
@@ -701,11 +740,13 @@ func (p *trimmer) Write(data []byte) int {
 // The text of a tree with syntax errors is the text of what the parser could
 // build; it is no use as a source and the callers do not ask for it.
 //
-// Fprint fails with the tag PrintWriteFailed when w does.
+// Fprint fails with the tag PrintWriteFailed when w does, and with TooDeep, writing nothing,
+// when the tree nests deeper than the printer can go (maxDepth, about 500 levels of
+// expressions, types and statements inside each other: the parser takes 2000).
 //
 // Allocates: everything that the printer needs is memory of an arena over a,
 // which Fprint destroys before it returns; nothing of a is kept.
-func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator) cant PrintWriteFailed {
+func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator) cant PrintWriteFailed, TooDeep {
 	arena := newArena(64*mem.KB, a)
 	defer arena.Destroy()
 	scratch := arena.Allocator()
@@ -717,6 +758,9 @@ func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = c
 	var p printer
 	p.init(file, all, make(map[ast.Node]int, scratch), a)
 	p.printNode(tree, comments)
+	if p.tooDeep {
+		fail TooDeep("tree is nested too deeply to print")
+	}
 
 	// print outstanding comments
 	p.impliedSemi = false // EOF acts like a newline

@@ -1,6 +1,7 @@
 package frontcompat
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -179,7 +180,8 @@ func TestASTMalformed(t *testing.T) {
 
 // TestASTNesting: the two parsers give the same tree for a file nested as deeply
 // as the parser in Varemara accepts (its limit is 2000 levels, the compiler's
-// 100000: QUESTIONS 580), for each of the constructs that nest.
+// 100000: QUESTIONS 580), for each of the constructs that nest; "fmt" and "dump
+// types" do not crash on the same files (QUESTIONS 772).
 func TestASTNesting(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
@@ -198,6 +200,9 @@ func TestASTNesting(t *testing.T) {
 		"blocks":      "func f() {\n" + rep("{\n", 900) + rep("}\n", 900) + "}",
 		"ifs":         "func f() {\n" + rep("if x {\n", 450) + rep("}\n", 450) + "}",
 		"calls":       "var x = " + rep("f(", 600) + "1" + rep(")", 600),
+		// An interface and a function type cost three levels (QUESTIONS 772).
+		"interfaces": "var x " + rep("interface{ m(x ", 600) + "T" + rep(") }", 600),
+		"func types": "var x " + rep("func() ", 600) + "T",
 	}
 	dir := t.TempDir()
 	var files []string
@@ -220,7 +225,22 @@ func TestASTNesting(t *testing.T) {
 		if want.exit != 0 || len(want.stdout) < 1000 {
 			return fmt.Sprintf("the compiler's parser gave exit code %d and %d bytes: the source is wrong", want.exit, len(want.stdout))
 		}
-		return differ(want, got)
+		if why := differ(want, got); why != "" {
+			return why
+		}
+		// The printer and the checker take what the parser takes: each ends
+		// with an exit code, never with a crash of the stack (a signal gives
+		// the exit code -1) and never with a report of a sanitizer.
+		for _, cmd := range [][]string{{compiler, "fmt", "-l", file}, {dump, "types", file}} {
+			res, err := run(env, dir, cmd[0], cmd[1:]...)
+			if err != nil {
+				return err.Error()
+			}
+			if res.exit < 0 || res.exit > 2 || bytes.Contains(res.stderr, []byte("Sanitizer")) {
+				return fmt.Sprintf("%s: exit code %d, standard error output:\n%.300s", strings.Join(cmd[1:], " "), res.exit, res.stderr)
+			}
+		}
+		return ""
 	})
 }
 

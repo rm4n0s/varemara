@@ -81,9 +81,11 @@ type parser struct {
 // recover from the overflow, and this parser, and the walks of the tree after
 // it, call themselves once for every level of an expression, a type or a
 // statement. Measured with the native backend and with gcc and clang, plain and
-// sanitized (QUESTIONS 580): the parser ran out of stack at about 4,000 levels
-// when what is nested is parentheses or function literals, and at 16,000 when it
-// is unary operators, so 2000 is half of the lowest.
+// sanitized (QUESTIONS 580, 772): the parser ran out of stack at about 4,000
+// levels when what is nested is parentheses or function literals, at 16,000
+// when it is unary operators, and at 1,645 when it is interfaces (one in the
+// signature of a method of the other), which is why an interface counts as three
+// levels (parseInterfaceType): the lowest is then about 4,000, twice the limit.
 const maxNestLev = 2000
 
 // enter goes one level deeper; the caller takes the level back (leave).

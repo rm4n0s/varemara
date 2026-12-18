@@ -43,6 +43,12 @@ func (p *parser) tryType() ast.Expr {
 		star := p.expect(token.Mul)
 		return ptr(p.alloc, ast.StarExpr{Star: star, X: p.parseType()})
 	case token.Func:
+		// A function type in the result of a function type costs the checker after the parser
+		// more stack than a pointer does (it ran out at 1,873 repetitions of "func() " under gcc
+		// with the sanitizers): it counts as three levels, as an interface does (QUESTIONS 772).
+		p.enter()
+		p.enter()
+		defer func() { p.nestLev -= 2 }()
 		pos := p.expect(token.Func)
 		typ := p.parseSignature()
 		typ.Func = pos
@@ -582,6 +588,13 @@ func (p *parser) parseGrows() *ast.GrowsClause {
 // Interfaces
 
 func (p *parser) parseInterfaceType() *ast.InterfaceType {
+	// An interface inside an interface costs the parser, with the frames of a method, its
+	// signature, its parameters and their types, eight times what a pointer does: with the
+	// level of the type that holds it, it counts as three levels, so that the 2000 levels of
+	// nesting stay half of what the stack takes (QUESTIONS 580 and 772).
+	p.enter()
+	p.enter()
+	defer func() { p.nestLev -= 2 }()
 	pos := p.expect(token.Interface)
 	lbrace := p.expect(token.LBrace)
 	var list []*ast.Field

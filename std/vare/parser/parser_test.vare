@@ -540,18 +540,32 @@ func TestNesting(t *testing.T) {
 		src  func(n int) string
 		// levels is how many levels of nesting one repetition costs.
 		levels int
+		// exact is set when levels is what one repetition costs, not what it costs at the most.
+		exact bool
 	}{
 		{"parentheses", func(n int) string {
 			return strings.Concat(context.allocator, "var x = ", strings.Repeat("(", n), "1", strings.Repeat(")", n))
-		}, 3},
-		{"unary operators", func(n int) string { return strings.Concat(context.allocator, "var x = ", strings.Repeat("!", n), "x") }, 1},
-		{"binary operators", func(n int) string { return strings.Concat(context.allocator, "var x = 1", strings.Repeat(" + 1", n)) }, 1},
-		{"pointers", func(n int) string { return strings.Concat(context.allocator, "var x ", strings.Repeat("*", n), "T") }, 1},
-		{"slices", func(n int) string { return strings.Concat(context.allocator, "var x ", strings.Repeat("[]", n), "T") }, 1},
+		}, 3, false},
+		{"unary operators", func(n int) string { return strings.Concat(context.allocator, "var x = ", strings.Repeat("!", n), "x") }, 1, false},
+		{"binary operators", func(n int) string { return strings.Concat(context.allocator, "var x = 1", strings.Repeat(" + 1", n)) }, 1, false},
+		{"pointers", func(n int) string { return strings.Concat(context.allocator, "var x ", strings.Repeat("*", n), "T") }, 1, false},
+		{"slices", func(n int) string { return strings.Concat(context.allocator, "var x ", strings.Repeat("[]", n), "T") }, 1, false},
 		{"literals", func(n int) string {
 			return strings.Concat(context.allocator, "var x = T", strings.Repeat("{", n), strings.Repeat("}", n))
-		}, 1},
-		{"selectors", func(n int) string { return strings.Concat(context.allocator, "var x = a", strings.Repeat(".b", n)) }, 1},
+		}, 1, false},
+		{"selectors", func(n int) string { return strings.Concat(context.allocator, "var x = a", strings.Repeat(".b", n)) }, 1, false},
+		// An interface type costs the parser eight frames for each level (a method, its signature, its
+		// parameters and their types): it ran out of stack under gcc with the sanitizers at 1,645,
+		// and so it counts as three levels.
+		{"interfaces", func(n int) string {
+			return strings.Concat(context.allocator, "var x ", strings.Repeat("interface{ m(x ", n), "T", strings.Repeat(") }", n))
+		}, 3, true},
+		// A function type inside a function type (the result of one is the next) cost the checker
+		// after the parser, under gcc with the sanitizers, a stack that ran out at 1,873
+		// repetitions of "func() " with "dump types": it counts as three levels (QUESTIONS 772).
+		{"function types", func(n int) string {
+			return strings.Concat(context.allocator, "var x ", strings.Repeat("func() ", n), "T")
+		}, 3, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -568,6 +582,15 @@ func TestNesting(t *testing.T) {
 				t.Errorf("%d repetitions: %d declarations", under, len(tree.Decls))
 			}
 
+			// A construct whose cost is known is refused as soon as its levels pass the limit.
+			if tt.exact {
+				just := maxNestLev/tt.levels + 10
+				text = strings.Concat(context.allocator, "package p\n", tt.src(just), "\n")
+				_, diags = parse(t, "t.vare", strings.Bytes(text, context.allocator))
+				if len(diags) != 1 || !strings.HasSuffix(diags[0], ": exceeded max nesting depth") {
+					t.Errorf("%d repetitions of a construct of %d levels: diagnostics %q", just, tt.levels, diags)
+				}
+			}
 			over := maxNestLev + 10
 			text = strings.Concat(context.allocator, "package p\nvar before int\n", tt.src(over), "\n")
 			tree, diags = parse(t, "t.vare", strings.Bytes(text, context.allocator))
