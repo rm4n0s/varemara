@@ -83,6 +83,10 @@ func TestLibraryNames(t *testing.T) {
 		{"a package", []string{"strings"}, "strings"},
 		{"a function", []string{"os.ReadFile"}, "os-ReadFile"},
 		{"a method", []string{"os.File.Read"}, "os-File-Read"},
+		// The comments inside a declaration are part of it (finding 6 of the review of M42): the ones above the
+		// constants of a group and at the end of their lines, and the ones at the end of the fields of a struct.
+		{"a group of constants", []string{"os.O_RDONLY"}, "os-O_RDONLY"},
+		{"a struct", []string{"net/url.URL"}, "url-URL"},
 	}
 	for _, tt := range tests {
 		code, stdout, stderr := do(tt.args...)

@@ -32,7 +32,7 @@ type Kind int
     A Kind says what a shape is.
 
 const (
-	KindRect Kind = iota
+	KindRect Kind = iota // a rectangle
 	KindCircle
 )
     The kinds of a shape.
@@ -48,7 +48,7 @@ type Opaque struct {
 func (o Opaque) Visible() int
 
 type Rect struct {
-	W, H float64
+	W, H float64 // the sides
 	At   geom.Point
 
 	// contains filtered or unexported fields
