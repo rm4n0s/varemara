@@ -211,7 +211,7 @@ func TestParseFormat(t *testing.T) {
 		{"%[1]z", "z", true, badVerb},
 	}
 	for _, tt := range tests {
-		verbs, indexed, bad := parseFormat(tt.format)
+		verbs, indexed, _, bad := parseFormat(tt.format)
 		got := ""
 		for _, d := range verbs {
 			got = strings.Concat(context.temp, got, verbText(d.verb))
