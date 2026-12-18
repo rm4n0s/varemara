@@ -59,3 +59,118 @@ Then it builds everything that the repository has, without the cache, as many pr
 **What was measured.** 2026-12-12, the compiler of step 18.2, on the machine of step 14.7. A run time is the shortest of five runs, with the start of the process in it; a build time is one build of everything. A second measurement gave the same within eight percent for the programs and within twelve for the builds, but for the eight examples with `gcc -O2`, which took 7.6 seconds there.
 
 **What the numbers say.** A native program is as fast as one of `gcc -O0`, within nine percent either way: both keep every variable in memory and leave the code as it was written. The optimizer of gcc makes the same programs 2.3 to 4.7 times as fast, so `-release` is what a program is shipped with. For that the native build of everything takes a third of the time of `gcc -O0` and an eighth of the time of `gcc -O2`, and needs no C compiler. The tests of the library gain less, since running them is a part of the time: 14 seconds natively, 30 and 50 through gcc.
+
+## What debug information costs (step 43.3)
+
+`build` writes debug information and `run` and `test` do not (SPEC §25.5), so every build pays for it. `scripts/bench-compile.sh -debug` measures what it costs, for the programs of the first table of this document (`varemara dev gen-bench`, 1,000, 10,000 and 50,000 functions): it builds each program with `-no-debug` and with `-debug`, in turn (the order changes with every run, so that a change of the load of the machine hits both), each build from a cold cache, and writes, for each way of building, the size of the executable, and for the time of a build the median, the smallest and the largest of the runs. A time is the wall clock of the whole `varemara build` (for the C backend that is the C compiler too); the time of the processor (user and system, with every process that the build starts) is beside it, because the load of the machine changes it less; the peak of memory is that of the largest process; and the load average of the machine (one minute, `/proc/loadavg`) is read before each run. A row is called noisy when it has fewer than three runs, when the spread of the runs of either side is more than a fifth of its median, or when the runs without and the runs with debug information overlap, in which case the difference of the medians is a hint and no measurement. **This machine is shared**: the load average was between 4.6 and 49 during the first measurement, on 16 processors.
+
+The commands, which are the measurements below, one after the other:
+
+```
+scripts/bench-compile.sh -debug                               # measurement 1: the three ways, 5 builds of each native way and 3 of each way through C
+scripts/bench-compile.sh -debug -ways native -runs 15         # measurements 2, 3 and 4: the same command three times, one after the other
+scripts/bench-compile.sh -debug -ways o0,o2 -c-runs 7 1000    # measurement 5
+scripts/bench-compile.sh -debug -ways o0 -c-runs 5 10000      # measurement 6
+```
+
+### The size of the executable
+
+The sizes do not depend on the load, and are the same in all six measurements.
+
+| functions | build | without debug information, KB | with, KB | added, KB | added | of which in the sections `.debug_*`, KB |
+|---|---|---|---|---|---|---|
+| 1000 | native, cold cache | 649 | 897 | +247 | +38% | 247 |
+| 1000 | C, `gcc -O0` | 765 | 1345 | +580 | +76% | 580 |
+| 1000 | C, `gcc -O2` | 573 | 1908 | +1335 | +233% | 1334 |
+| 10000 | native, cold cache | 6183 | 8499 | +2316 | +37% | 2315 |
+| 10000 | C, `gcc -O0` | 7363 | 12967 | +5604 | +76% | 5603 |
+| 10000 | C, `gcc -O2` | 5451 | 18007 | +12556 | +230% | 12556 |
+| 50000 | native, cold cache | 30936 | 42590 | +11654 | +38% | 11653 |
+| 50000 | C, `gcc -O0` | 36828 | 65155 | +28327 | +77% | 28326 |
+| 50000 | C, `gcc -O2` | 27284 | 90171 | +62887 | +230% | 62886 |
+
+The sections are not loaded: the segments that the system maps are the same size with and without them (`TestDebug` in `internal/build` compares them), so a program that runs uses the same memory and starts as fast; the cost is the file, and a program that is shipped is made smaller with `-no-debug` or with `strip`.
+
+### The time of a native build
+
+The native build, from a cold cache, `-no-debug` against `-debug`. Measurement 1 had five runs of each; measurements 2, 3 and 4 had fifteen (the loads of the machine are in the table below). The differences are of the medians; "processor" is the user and system time of the build.
+
+| functions | measurement (runs) | wall without, ms: median (smallest to largest) | wall with, ms | wall, difference | processor without / with, ms | processor, difference | peak memory without / with, MB | load average before the runs | noisy |
+|---|---|---|---|---|---|---|---|---|---|
+| 1000 | 1 (5) | 397 (162 to 524) | 418 (163 to 513) | +5.3% | 520 / 570 | +9.6% | 73 / 75 | 4.98 to 6.34 | **yes**: spread 91%, ranges overlap |
+| 1000 | 2 (15) | 205 (176 to 234) | 213 (188 to 247) | +3.9% | 500 / 520 | +4.0% | 68 / 67 | 13.12 to 13.87 | **yes**: spread 28%, ranges overlap |
+| 1000 | 3 (15) | 278 (264 to 306) | 297 (255 to 328) | +6.8% | 520 / 550 | +5.8% | 73 / 73 | 15.90 to 15.99 | **yes**: spread 24%, ranges overlap |
+| 1000 | 4 (15) | 268 (237 to 289) | 271 (244 to 303) | +1.1% | 530 / 550 | +3.8% | 72 / 71 | 12.24 to 13.98 | **yes**: spread 21%, ranges overlap |
+| 10000 | 1 (5) | 1637 (1245 to 3315) | 2577 (1240 to 3834) | +57.4% | 2760 / 3199 | +15.9% | 302 / 334 | 6.93 to 11.90 | **yes**: spread 126%, ranges overlap |
+| 10000 | 2 (15) | 1219 (1129 to 1349) | 1293 (1198 to 1466) | +6.1% | 2540 / 2740 | +7.9% | 302 / 303 | 11.84 to 13.12 | **yes**: spread 20%, ranges overlap |
+| 10000 | 3 (15) | 1762 (1552 to 2113) | 1872 (1693 to 2301) | +6.2% | 2980 / 3160 | +6.0% | 302 / 322 | 15.57 to 18.02 | **yes**: spread 32%, ranges overlap |
+| 10000 | 4 (15) | 1576 (1499 to 1778) | 1680 (1631 to 1914) | +6.6% | 2880 / 3159 | +9.7% | 301 / 306 | 13.93 to 14.30 | **yes**: ranges overlap |
+| 50000 | 1 (5) | 13733 (13369 to 17546) | 15479 (14281 to 23817) | +12.7% | 17410 / 18630 | +7.0% | 1339 / 1550 | 28.41 to 32.55 | **yes**: spread 61%, ranges overlap |
+| 50000 | 2 (15) | 6070 (5857 to 6248) | 6452 (6225 to 6688) | +6.3% | 12469 / 13309 | +6.7% | 1442 / 1505 | 5.64 to 11.38 | **yes**: ranges overlap |
+| 50000 | 3 (15) | 9482 (8390 to 9980) | 9950 (9249 to 10836) | +4.9% | 15690 / 16599 | +5.8% | 1370 / 1520 | 16.71 to 19.87 | **yes**: ranges overlap |
+| 50000 | 4 (15) | 7210 (6152 to 8071) | 7815 (6305 to 8759) | +8.4% | 14030 / 14920 | +6.3% | 1414 / 1442 | 12.36 to 15.03 | **yes**: spread 31%, ranges overlap |
+
+### The time of a build through C
+
+Through `gcc`, with `-g` for `-debug` (SPEC §25.5), at `-O0` and at `-O2` (`-release`). Measurement 1 had three runs of each way; 5 and 6 are shorter programs with more runs.
+
+| functions | build | measurement (runs) | wall without, ms: median (smallest to largest) | wall with, ms | wall, difference | processor without / with, ms | processor, difference | peak memory without / with, MB | load average before the runs | noisy |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1000 | C, `gcc -O0` | 1 (3) | 2318 (2189 to 3478) | 3671 (1979 to 4105) | +58.4% | 2510 / 3620 | +44.2% | 124 / 134 | 6.34 to 8.95 | **yes**: spread 57%, ranges overlap |
+| 1000 | C, `gcc -O0` | 5 (7) | 2046 (1825 to 2236) | 2089 (1993 to 2546) | +2.1% | 2290 / 2350 | +2.6% | 124 / 134 | 10.78 to 11.76 | **yes**: spread 26%, ranges overlap |
+| 1000 | C, `gcc -O2` | 1 (3) | 6307 (6088 to 7070) | 7904 (7847 to 8316) | +25.3% | 6550 / 8139 | +24.3% | 184 / 248 | 6.83 to 8.95 | no |
+| 1000 | C, `gcc -O2` | 5 (7) | 6587 (6280 to 7319) | 8288 (7682 to 9215) | +25.8% | 6820 / 8480 | +24.3% | 184 / 248 | 8.64 to 10.78 | no |
+| 10000 | C, `gcc -O0` | 1 (3) | 20893 (19869 to 48802) | 31977 (31194 to 44975) | +53.1% | 21770 / 30390 | +39.6% | 875 / 931 | 15.27 to 43.26 | **yes**: spread 138%, ranges overlap |
+| 10000 | C, `gcc -O0` | 6 (5) | 19809 (19193 to 20831) | 21383 (21058 to 23216) | +7.9% | 20939 / 22330 | +6.6% | 875 / 931 | 9.74 to 14.69 | no |
+| 10000 | C, `gcc -O2` | 1 (3) | 116143 (74034 to 117640) | 143205 (138106 to 167354) | +23.3% | 105770 / 127080 | +20.1% | 862 / 1067 | 14.56 to 30.55 | **yes**: spread 37% |
+| 50000 | C, `gcc -O0` | 1 (3) | 207829 (156505 to 236734) | 192343 (164752 to 245184) | -7.5% | 163450 / 179090 | +9.6% | 3043 / 3537 | 19.36 to 38.32 | **yes**: spread 41%, ranges overlap |
+| 50000 | C, `gcc -O2` | 1 (3) | 812997 (530526 to 902494) | 989112 (538387 to 1243223) | +21.7% | 571880 / 678180 | +18.6% | 4426 / 5923 | 26.14 to 45.12 | **yes**: spread 71%, ranges overlap |
+
+### The stages of a native build
+
+`varemara build -timings` prints the time of each stage; the script runs it as often as the native way is built (without a cache), in turn, and takes the median of each stage. The program of the first line of each size is the one of 1,000 functions; the stages that debug information does not touch (parse, check, routes, link) are the same within the noise, and are left out here: the whole tables are the output of the script. The times of a stage are in milliseconds, without debug information, with, and the difference.
+
+| functions | stage | measurement 2 | measurement 3 | measurement 4 |
+|---|---|---|---|---|
+| 1000 | lower | 44.9 → 45.1 (+0.2) | 68.5 → 74.2 (+5.7) | 45.8 → 44.5 (-1.3) |
+| 1000 | generate | 3.9 → 9.1 (+5.2) | 10.3 → 12.5 (+2.2) | 6.0 → 8.8 (+2.8) |
+| 1000 | write | 1.5 → 4.7 (+3.2) | 1.7 → 7.7 (+6.0) | 1.2 → 5.0 (+3.8) |
+| 1000 | total | 151.3 → 159.8 (+8.5) | 262.6 → 274.0 (+11.4) | 162.8 → 170.8 (+8.0) |
+| 10000 | lower | 410.0 → 419.1 (+9.1) | 570.6 → 617.3 (+46.7) | 394.2 → 401.3 (+7.1) |
+| 10000 | generate | 43.5 → 81.6 (+38.1) | 75.0 → 135.3 (+60.3) | 48.5 → 81.7 (+33.2) |
+| 10000 | write | 18.0 → 45.5 (+27.5) | 19.2 → 63.3 (+44.1) | 16.5 → 48.4 (+31.9) |
+| 10000 | total | 1061.5 → 1139.0 (+77.5) | 1630.4 → 1736.8 (+106.4) | 1022.3 → 1100.5 (+78.2) |
+| 50000 | lower | 2511.0 → 2785.1 (+274.1) | 3094.6 → 3171.7 (+77.1) | 2620.4 → 2715.4 (+95.0) |
+| 50000 | generate | 286.7 → 522.2 (+235.5) | 344.8 → 580.9 (+236.1) | 280.8 → 513.3 (+232.5) |
+| 50000 | write | 95.1 → 244.7 (+149.6) | 115.0 → 251.4 (+136.4) | 93.7 → 246.5 (+152.8) |
+| 50000 | total | 6053.4 → 7702.8 (+1649.4) | 7622.5 → 8162.1 (+539.6) | 6328.3 → 6993.3 (+665.0) |
+
+### What was measured
+
+2026-12-17 and 2026-12-18, the compiler of step 43.3 (the code of step 43.2: this step changes the script and the tests), on the machine of step 14.7: an AMD Ryzen 9 6900HX with 16 threads and 61 GB of memory, Linux 7.3.8, gcc 16.2.1, Go 1.27.3, the governor `powersave` (the script builds for 10 seconds before it measures). Measurement 1 ran from 23:09 to 01:15 (7,550 seconds, most of it the builds of 50,000 functions with `gcc -O2`, which took 9 to 21 minutes each at that load), measurements 2, 3 and 4 followed it at 01:16, 01:26 and 01:37, 5 and 6 at 01:46 and 01:49. The load average of the machine, sampled every 20 seconds while a measurement ran, **on 16 processors that were shared with the tests of other sessions and with the measurement itself**:
+
+| measurement | load average, smallest to largest | mean |
+|---|---|---|
+| 1 | 4.6 to 49.2 | 32.7 |
+| 2 | 5.6 to 16.3 | 9.9 |
+| 3 | 14.3 to 33.3 | 18.5 |
+| 4, 5 and 6 | 8.8 to 15.6 | 12.1 |
+
+### Which numbers are noisy
+
+The script itself marks a row noisy (the last column), and these are what it marks and what I make of it:
+
+- **Measurement 1, all of it but one row.** Eight of nine rows are noisy. The wall time of `gcc -O0` for 10,000 functions varies from 19.9 to 48.8 seconds for the same build; for 50,000 functions the build with debug information is 7.5% *faster* than the one without. The differences of the wall time of that measurement mean nothing, but for `gcc -O2` at 1,000 functions (+25%, with no verdict against it) and at 10,000 (+23%, with a spread of 37%), which the processor time and the repeat in measurement 5 confirm). Not even the processor time is to be trusted under that load: `gcc -O0` for 1,000 and 10,000 functions has +44% and +40% in it, and +2.6% and +6.6% in measurements 5 and 6. Its native rows with five runs are of no use either: +57% for 10,000 functions has a spread of 126%, and the three of 15 runs that came after it say +6%.
+- **The native rows of measurements 2, 3 and 4 are all marked noisy**, because the smallest and the largest build of the two ways overlap (the builds of one way spread over 20% to 30% of their median, and the debug information is 4% to 8% of it). The medians of fifteen builds of three measurements agree with one another (the table above), and the three agree with the stages (below), but one of them alone is a hint: the difference of 1.1% for 1,000 functions in measurement 4 and the one of 6.8% in measurement 3 are the same quantity.
+- **The absolute times are not comparable between measurements, only the differences are.** The native build of 10,000 functions has a median of 1,219, 1,762 and 1,576 ms in measurements 2, 3 and 4, with loads of 12, 17 and 14, and 952 ms in the table of step 14.7 on a machine with nothing else to do.
+- **The stage times** have the same noise: `lower` for 50,000 functions is 274 ms longer in measurement 2 and 77 and 95 ms longer in 3 and 4, and the total of that stage table in measurement 2 (+1,649 ms) is no more to be believed than the wall times of the same measurement (+382 ms). `generate` and `write` are stable: +232 to +236 ms and +136 to +153 ms at 50,000 functions in all three.
+- **The peak of memory** is the peak of the largest process, and the native one varies with when the garbage collector ran: +0% to +16% between the same two ways. The peak of `gcc -O2` is stable and is a real figure (+35%, +24% and +34% for 1,000, 10,000 and 50,000 functions).
+- **The size of a file is exact**: it has no noise.
+- **Not measured:** `clang`, `varemara run` and `varemara test` (which write none), a build from a warm cache (the key has the flag, so it is a copy of the file), the arm64 backend (step 36.9 adds its rows to these tables), and the time that the debugger takes.
+
+### What the numbers say
+
+- **The file.** The sections are 37% to 38% of a native executable, 237 to 253 bytes for each function of these programs, the same share for 1,000 and for 50,000 functions. Through `gcc` they are 76% to 77% at `-O0` and 230% to 233% at `-O2`: an optimized program has many more places to write down, and `-release` is how a program is shipped. They are not loaded, so the program uses the same memory and starts as fast.
+- **The native build.** A build with debug information takes 4% to 8% more time of the wall and 4% to 10% more of the processor (the three measurements of fifteen builds; 1.1% for 1,000 functions in one wall time, and 9.7% of the processor for 10,000 in another). All of the extra is in two stages: `generate` takes 1.7 to 1.8 times as long (the notes of the lines, the frames and the variables) and `write` 2.2 to 2.6 times (the sections), 232 and 145 ms at 50,000 functions, together 7.5 microseconds for each function; `lower` takes a few percent more (the names and the types of the variables), but its noise is larger than that. The peak of memory is up to 11% higher in the measurements of fifteen builds.
+- **The C build.** `gcc` takes 3% to 10% more processor time with `-g` at `-O0` (2.6% for 1,000 functions, 6.6% for 10,000; 9.6% for 50,000 in a noisy row), and 19% to 24% more at `-O2` (24.3%, 24.3%, 20.1% and 18.6%), and its peak of memory 24% to 35% more.
+- **The choice of §25.5.** `build` writes the information and `run` and `test` do not. For the native backend the information costs 4% to 8% of a build that takes from 0.2 seconds (1,000 functions) to 6 to 10 seconds (50,000), and 38% of the file: a few hundredths of a second for a program of a thousand functions, which is why leaving it out of `run` and `test` saves little time and why writing it by default in `build` costs little. Through C with `-release` it costs a fifth of the time of the C compiler and a file three times as large, which is a reason to write `-no-debug` when a release is made (QUESTIONS 745).

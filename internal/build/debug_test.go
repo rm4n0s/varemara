@@ -68,6 +68,12 @@ func TestDebug(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The sections are not loaded: the segments that the system maps are the
+	// same size with and without them, so a program that runs pays nothing
+	// for them, not in memory and not in the time of its start.
+	if got, want := loadedBytes(t, debug), loadedBytes(t, plain); got != want {
+		t.Errorf("the segments that are loaded are %d bytes with debug information and %d without", got, want)
+	}
 	d, err := f.DWARF()
 	if err != nil {
 		t.Fatal(err)
@@ -328,4 +334,25 @@ func TestDebugVars(t *testing.T) {
 	if len(debugSections(t, plain)) != 0 {
 		t.Error("a build without debug information has sections")
 	}
+}
+
+// loadedBytes returns the bytes of the file that the segments of the program
+// that are loaded (PT_LOAD) take, in the file and in memory.
+func loadedBytes(t *testing.T, program []byte) [2]uint64 {
+	t.Helper()
+	f, err := elf.NewFile(bytes.NewReader(program))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total [2]uint64
+	for _, p := range f.Progs {
+		if p.Type == elf.PT_LOAD {
+			total[0] += p.Filesz
+			total[1] += p.Memsz
+		}
+	}
+	if total[0] == 0 {
+		t.Fatal("the program has no segment that is loaded")
+	}
+	return total
 }

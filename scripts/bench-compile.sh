@@ -2,25 +2,66 @@
 # Measures how long varemara takes to build programs of three sizes, and
 # prints the tables of docs/BENCHMARKS.md to the standard output.
 #
-#   scripts/bench-compile.sh [functions...]     (1000 10000 50000)
+#   scripts/bench-compile.sh [-runs n] [-warmup seconds] [functions...]
+#   scripts/bench-compile.sh -debug [-runs n] [-c-runs n] [-ways list] [-warmup seconds] [functions...]
 #
-# Each program is written by "varemara dev gen-bench" and built three times in
-# each way; the table has the median. Everything is done in a temporary
-# directory, with a cache of its own. Run it on a machine that does nothing
-# else.
+# The sizes are 1000 10000 50000 functions. Each program is written by
+# "varemara dev gen-bench" and built -runs times in each way (3 by default; the
+# table has the median). Everything is done in a temporary directory, with a
+# cache of its own. Run it on a machine that does nothing else.
+#
+# With -debug it measures what debug information costs (SPEC §25.5, step 43.3)
+# and prints other tables: for each program and each way of building (native
+# with a cold cache, and through gcc at -O0 and at -O2), the size of the
+# executable and the time of a build with -no-debug and with -debug, and the
+# stages of the native build. The two ways are built one after the other, in
+# turn, so that a change of the load of the machine hits both; every row has
+# the median of its runs and their smallest and largest, the time of the
+# processor besides the time of the wall (which the load of the machine does not
+# change as much), the load average of the machine before each run, and a
+# verdict on whether the row is noisy. -runs is the number of builds of the
+# native ways (5 by default) and -c-runs of the ways through C (3, because one
+# build of 50,000 functions with -O2 takes minutes). -ways is a list, with
+# commas, of the ways to measure among native, o0 and o2 (all three by default:
+# the native build, gcc -O0 and gcc -O2; the stages are of the native one).
+# -warmup is the seconds of
+# building before the first measurement (10): a processor that saves power is
+# slow for its first seconds of work.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+debug=0 runs="" crun=3 warmup=10 ways=native,o0,o2
+usage() {
+    echo "usage: scripts/bench-compile.sh [-debug] [-runs n] [-c-runs n] [-ways native,o0,o2] [-warmup seconds] [functions...]" >&2
+    exit 2
+}
+while [ $# -gt 0 ]; do
+    case $1 in
+    -debug) debug=1; shift ;;
+    -ways)
+        [ $# -ge 2 ] && [[ $2 =~ ^(native|o0|o2)(,(native|o0|o2))*$ ]] || usage
+        ways=$2
+        shift 2 ;;
+    -runs | -c-runs | -warmup)
+        [ $# -ge 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
+        case $1 in -runs) runs=$2 ;; -c-runs) crun=$2 ;; *) warmup=$2 ;; esac
+        shift 2 ;;
+    -*) usage ;;
+    *) break ;;
+    esac
+done
+[ -n "$runs" ] || { [ $debug = 1 ] && runs=5 || runs=3; }
+[ "$runs" -ge 1 ] && [ "$crun" -ge 1 ] || usage
+
 sizes=("$@")
 [ ${#sizes[@]} -gt 0 ] || sizes=(1000 10000 50000)
-runs=3
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export XDG_CACHE_HOME="$work/cache" VAREMARA_PRINT_FD=1
 go build -o "$work/varemara" ./cmd/varemara
 
-# ms <command...>: the milliseconds that the command takes.
+# ms <command...>: the tenths of a millisecond that the command takes.
 ms() {
     local start end
     start=$(date +%s%N)
@@ -34,6 +75,17 @@ ms() {
 median() {
     sort -n | sed -n "$(((runs + 1) / 2))p" | sed -E 's/^(.)$/0\1/; s/(.)$/.\1/'
 }
+
+# A processor that saves power is slow for its first seconds of work.
+warm_up() {
+    "$work/varemara" dev gen-bench -funcs 10000 -o "$work/warm"
+    local end=$((SECONDS + warmup))
+    while [ $SECONDS -lt $end ]; do
+        "$work/varemara" build -no-cache -backend native -o "$work/program" "$work/warm"
+    done
+}
+
+# ---- the tables of step 14.7: how long a build takes
 
 # row <size> <name> <before each build> <build flags...>
 row() {
@@ -53,37 +105,196 @@ row() {
     echo "| $size | $name | $build | $(($(stat -c %s "$work/program") / 1024)) | $run | \`$sum\` |"
 }
 
-# A processor that saves power is slow for its first seconds of work.
-"$work/varemara" dev gen-bench -funcs 10000 -o "$work/warm"
-end=$((SECONDS + 10))
-while [ $SECONDS -lt $end ]; do
-    "$work/varemara" build -no-cache -backend native -o "$work/program" "$work/warm"
-done
-
-echo "| functions | build | build time, ms | executable, KB | run time, ms | prints |"
-echo "|---|---|---|---|---|---|"
-for size in "${sizes[@]}"; do
-    "$work/varemara" dev gen-bench -funcs "$size" -o "$work/bench$size"
-    row "$size" "native, cold cache" cold -backend native
-    row "$size" "native, warm cache" warm -backend native
-    row "$size" "C, \`gcc -O0\`" cold -backend c -cc gcc
-    row "$size" "C, \`gcc -O2\`" cold -backend c -cc gcc -release
-    if [ "$(sort -u "$work/sums$size" | wc -l)" != 1 ]; then
-        echo "the programs of $size functions do not print the same" >&2
-        exit 1
-    fi
-done
-
-echo
-echo "| stage of the native build, ms |$(printf ' %s functions |' "${sizes[@]}")"
-echo "|---|$(printf -- '---|%.0s' "${sizes[@]}")"
-for size in "${sizes[@]}"; do
-    "$work/varemara" build -no-cache -timings -backend native -o "$work/program" "$work/bench$size" 2>"$work/stages$size"
-done
-while read -r stage _; do
-    line="| $stage |"
+compile_tables() {
+    warm_up
+    echo "| functions | build | build time, ms | executable, KB | run time, ms | prints |"
+    echo "|---|---|---|---|---|---|"
     for size in "${sizes[@]}"; do
-        line+=" $(awk -v s="$stage" '$1 == s { print $2 }' "$work/stages$size") |"
+        "$work/varemara" dev gen-bench -funcs "$size" -o "$work/bench$size"
+        row "$size" "native, cold cache" cold -backend native
+        row "$size" "native, warm cache" warm -backend native
+        row "$size" "C, \`gcc -O0\`" cold -backend c -cc gcc
+        row "$size" "C, \`gcc -O2\`" cold -backend c -cc gcc -release
+        if [ "$(sort -u "$work/sums$size" | wc -l)" != 1 ]; then
+            echo "the programs of $size functions do not print the same" >&2
+            exit 1
+        fi
     done
-    echo "$line"
-done <"$work/stages${sizes[0]}"
+
+    echo
+    echo "| stage of the native build, ms |$(printf ' %s functions |' "${sizes[@]}")"
+    echo "|---|$(printf -- '---|%.0s' "${sizes[@]}")"
+    for size in "${sizes[@]}"; do
+        "$work/varemara" build -no-cache -timings -backend native -o "$work/program" "$work/bench$size" 2>"$work/stages$size"
+    done
+    while read -r stage _; do
+        line="| $stage |"
+        for size in "${sizes[@]}"; do
+            line+=" $(awk -v s="$stage" '$1 == s { print $2 }' "$work/stages$size") |"
+        done
+        echo "$line"
+    done <"$work/stages${sizes[0]}"
+}
+
+# ---- the tables of step 43.3: what debug information costs
+
+command -v /usr/bin/time >/dev/null || { [ $debug = 0 ] || { echo "bench-compile.sh -debug needs GNU time (/usr/bin/time)" >&2; exit 1; }; }
+
+# load: the load average of the last minute, as a number with two decimals.
+load() { cut -d' ' -f1 /proc/loadavg; }
+
+# stats: the median, the smallest and the largest of the numbers on the
+# standard input (the mean of the two middle ones when there are two).
+stats() {
+    sort -n | awk '{ a[NR] = $1 } END { m = (NR % 2) ? a[(NR + 1) / 2] : (a[NR / 2] + a[NR / 2 + 1]) / 2; printf "%d %d %d\n", m, a[1], a[NR] }'
+}
+
+# median1: the median of the numbers on the standard input, with a decimal.
+median1() {
+    sort -n | awk '{ a[NR] = $1 } END { printf "%.1f\n", (NR % 2) ? a[(NR + 1) / 2] : (a[NR / 2] + a[NR / 2 + 1]) / 2 }'
+}
+
+# debug_bytes <executable>: the bytes of its sections .debug_*.
+debug_bytes() {
+    local total=0 name _ size
+    while read -r name _ _ _ size _; do
+        case $name in .debug_*) total=$((total + 0x$size)) ;; esac
+    done < <(readelf -SW "$1" | sed -E 's/\[ *[0-9]+\] *//')
+    echo $total
+}
+
+# measure <output file> <command...>: runs the command, and appends one line to
+# the file: the milliseconds of the wall, the milliseconds of the processor
+# (user and system, the children too), the peak of memory in KB and the load
+# average before the run.
+measure() {
+    local out=$1 start end user sys peak l
+    shift
+    l=$(load)
+    start=$(date +%s%N)
+    /usr/bin/time -f '%U %S %M' -o "$work/time" timeout -k 10 7200 "$@" >"$work/out" 2>"$work/err" || { cat "$work/err" >&2; exit 1; }
+    end=$(date +%s%N)
+    read -r user sys peak <"$work/time"
+    echo "$(((end - start) / 1000000)) $(awk -v u="$user" -v s="$sys" 'BEGIN { printf "%d", (u + s) * 1000 }') $peak $l" >>"$out"
+}
+
+# column <file> <n>: the column n of the lines of the file.
+column() { awk -v n="$2" '{ print $n }' "$1"; }
+
+# verdict <runs> <median without> <min> <max> <median with> <min> <max>: "no",
+# or what makes a row noisy: fewer than three runs (a spread cannot be known),
+# a spread of more than a fifth of the median on one side, or ranges that
+# overlap, in which case the difference of the medians says nothing.
+verdict() {
+    awk -v n="$1" -v m1="$2" -v lo1="$3" -v hi1="$4" -v m2="$5" -v lo2="$6" -v hi2="$7" 'BEGIN {
+        s1 = (hi1 - lo1) * 100 / m1; s2 = (hi2 - lo2) * 100 / m2
+        msg = ""
+        if (n < 3) msg = sprintf("only %d run%s", n, n == 1 ? "" : "s")
+        if (s1 > 20 || s2 > 20) msg = msg (msg == "" ? "" : ", ") sprintf("spread %d%%", (s1 > s2 ? s1 : s2))
+        if (n >= 2 && lo2 <= hi1 && lo1 <= hi2) msg = msg (msg == "" ? "" : ", ") "ranges overlap"
+        print (msg == "" ? "no" : "**yes**: " msg)
+    }'
+}
+
+# cost_row <size> <name> <runs> <build flags...>: builds the program of the size
+# <runs> times with -no-debug and with -debug, in turn, each from a cold cache,
+# and adds a row to the table of sizes and to the one of times.
+cost_row() {
+    local size=$1 name=$2 n=$3 i v
+    shift 3
+    local files="$work/cost"
+    rm -rf "$files" && mkdir -p "$files"
+    for ((i = 0; i < n; i++)); do
+        # The one that comes first changes with every run.
+        for v in $([ $((i % 2)) = 0 ] && echo "no yes" || echo "yes no"); do
+            rm -rf "$XDG_CACHE_HOME"
+            local flag=-no-debug
+            [ $v = yes ] && flag=-debug
+            measure "$files/$v" "$work/varemara" build "$@" "$flag" -o "$work/program.$v" "$work/bench$size"
+            stat -c %s "$work/program.$v" >>"$files/$v.size"
+            debug_bytes "$work/program.$v" >>"$files/$v.dbg"
+        done
+    done
+    # The two programs print the same (the debug information is no code).
+    local a b
+    a=$("$work/program.no") b=$("$work/program.yes")
+    [ "$a" = "$b" ] || { echo "the programs of $size functions, $name, do not print the same with and without debug information" >&2; exit 1; }
+    echo "$a" >>"$work/sums$size"
+
+    local w0 w0lo w0hi w1 w1lo w1hi c0 c1 m0 m1 s0 s1 d0 d1 l
+    read -r w0 w0lo w0hi < <(column "$files/no" 1 | stats)
+    read -r w1 w1lo w1hi < <(column "$files/yes" 1 | stats)
+    read -r c0 _ _ < <(column "$files/no" 2 | stats)
+    read -r c1 _ _ < <(column "$files/yes" 2 | stats)
+    read -r m0 _ _ < <(column "$files/no" 3 | stats)
+    read -r m1 _ _ < <(column "$files/yes" 3 | stats)
+    read -r s0 _ _ < <(column "$files/no.size" 1 | stats)
+    read -r s1 _ _ < <(column "$files/yes.size" 1 | stats)
+    read -r d0 _ _ < <(column "$files/no.dbg" 1 | stats)
+    read -r d1 _ _ < <(column "$files/yes.dbg" 1 | stats)
+    l=$(cat "$files/no" "$files/yes" | awk '{ print $4 }' | sort -n | awk '{ a[NR] = $1 } END { printf "%s to %s", a[1], a[NR] }')
+    awk -v size="$size" -v name="$name" -v s0="$s0" -v s1="$s1" -v d0="$d0" -v d1="$d1" 'BEGIN {
+        printf "| %s | %s | %.0f | %.0f | %+.0f | %+.0f%% | %.0f |\n", size, name, s0 / 1024, s1 / 1024, (s1 - s0) / 1024, (s1 - s0) * 100 / s0, (d1 - d0) / 1024
+    }' >>"$work/size-rows"
+    awk -v size="$size" -v name="$name" -v n="$n" -v w0="$w0" -v w0lo="$w0lo" -v w0hi="$w0hi" -v w1="$w1" -v w1lo="$w1lo" -v w1hi="$w1hi" \
+        -v c0="$c0" -v c1="$c1" -v m0="$m0" -v m1="$m1" -v l="$l" -v v="$(verdict "$n" "$w0" "$w0lo" "$w0hi" "$w1" "$w1lo" "$w1hi")" 'BEGIN {
+        printf "| %s | %s | %d | %d (%d to %d) | %d (%d to %d) | %+.1f%% | %d / %d | %.0f / %.0f | %s | %s |\n", size, name, n, w0, w0lo, w0hi, w1, w1lo, w1hi, (w1 - w0) * 100 / w0, c0, c1, m0 / 1024, m1 / 1024, l, v
+    }' >>"$work/time-rows"
+}
+
+# stage_rows: the stages of the native build with -no-debug and -debug, the
+# median of -runs builds each, one table for each size of program.
+stage_tables() {
+    local size i v stage
+    for size in "${sizes[@]}"; do
+        rm -f "$work/stage."*
+        for ((i = 0; i < runs; i++)); do
+            for v in $([ $((i % 2)) = 0 ] && echo "no yes" || echo "yes no"); do
+                local flag=-no-debug
+                [ $v = yes ] && flag=-debug
+                "$work/varemara" build -no-cache -timings -backend native "$flag" -o "$work/program.$v" "$work/bench$size" 2>"$work/stage.run"
+                awk -v v="$v" '{ print $1, $2 >> ("'"$work"'/stage." v "." $1) }' "$work/stage.run"
+            done
+        done
+        echo
+        echo "The stages of the native build of $size functions, ms (the median of $runs builds without a cache):"
+        echo
+        echo "| stage | without debug information | with | difference |"
+        echo "|---|---|---|---|"
+        while read -r stage _; do
+            local a b
+            a=$(column "$work/stage.no.$stage" 2 | median1)
+            b=$(column "$work/stage.yes.$stage" 2 | median1)
+            awk -v s="$stage" -v a="$a" -v b="$b" 'BEGIN { printf "| %s | %.1f | %.1f | %+.1f |\n", s, a, b, b - a }'
+        done <"$work/stage.run"
+    done
+}
+
+# way <name>: whether the way is one of those that -ways asks for.
+way() { [[ ",$ways," == *",$1,"* ]]; }
+
+cost_tables() {
+    warm_up
+    : >"$work/size-rows" && : >"$work/time-rows"
+    for size in "${sizes[@]}"; do
+        "$work/varemara" dev gen-bench -funcs "$size" -o "$work/bench$size"
+        : >"$work/sums$size"
+        way native && cost_row "$size" "native, cold cache" "$runs" -backend native
+        way o0 && cost_row "$size" "C, \`gcc -O0\`" "$crun" -backend c -cc gcc
+        way o2 && cost_row "$size" "C, \`gcc -O2\`" "$crun" -backend c -cc gcc -release
+        if [ "$(sort -u "$work/sums$size" | wc -l)" != 1 ]; then
+            echo "the programs of $size functions do not print the same" >&2
+            exit 1
+        fi
+    done
+    echo "| functions | build | executable without, KB | with, KB | added, KB | added | of which in .debug_* sections, KB |"
+    echo "|---|---|---|---|---|---|---|"
+    cat "$work/size-rows"
+    echo
+    echo "| functions | build | runs | wall without, ms: median (smallest to largest) | wall with, ms | wall, difference of the medians | processor without / with, ms | peak memory without / with, MB | load average before the runs | noisy |"
+    echo "|---|---|---|---|---|---|---|---|---|---|"
+    cat "$work/time-rows"
+    if way native; then stage_tables; fi
+}
+
+if [ $debug = 1 ]; then cost_tables; else compile_tables; fi

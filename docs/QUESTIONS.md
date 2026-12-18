@@ -6787,3 +6787,83 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** The name of the type of a variable is written as the source writes it, names of parameters included, since that is what the person who wrote the declaration sees (`add = {code = ..., env = ...}` has the type `func(a int) int`); and the package is the name of the package, not its import path (`main.Point`, `mem.Allocator`), which is how the source and a route name it; two packages with the same name are the case of QUESTIONS 738.
 
 **If you choose otherwise.** `types.ReflectString` (as `%T` prints: `func(int) int`, `main.Point`), which is what the runtime descriptions have, so a program that prints `%T` and a debugger agree.
+
+## 740. What a measurement of the cost is, on a machine that is shared (2026-12-17, step 43.3)
+
+**The question.** The step asks for the time of a build and the size of the executable, with and without debug information. The machine has 16 processors and runs the tests of other sessions: its load average was between 4.6 and 49 during the first measurement. A time of one build says little.
+
+**What I chose.** `scripts/bench-compile.sh -debug` builds each program with `-no-debug` and with `-debug` in turn (the one that comes first changes with every run), each from a cold cache, and writes the median of the runs with the smallest and the largest, the time of the processor beside the time of the wall, the peak of memory, and the load average before each run. A way that is built in a second is built 15 times (the native one), the ones through C 3 to 7 times (a build of 50,000 functions with `gcc -O2` takes 9 to 21 minutes at that load, and the script ran for 2 hours); the numbers are in `docs/BENCHMARKS.md` as six measurements, three of them repeats of one command, so that the repeat says how far a number moves. The load of the machine is in the document, with the mean of each measurement.
+
+**If you choose otherwise.** Measure on a machine that does nothing else (`taskset` and a quiet hour, as the first table of the document asks), with 15 runs for every way: the script has the flags (`-runs`, `-c-runs`, `-ways`), and a run of all of it with 15 runs for every way takes many hours.
+
+## 741. When a row is called noisy (2026-12-17, step 43.3)
+
+**The question.** The step says to say plainly which numbers are noisy. What is noisy?
+
+**What I chose.** The script marks a row noisy when it has fewer than three runs, when the spread of the runs of one of the two ways (largest minus smallest, over the median) is more than 20%, or when the runs of the two ways overlap: then the difference of the medians is a hint and not a measurement. By that rule 18 of the 21 rows of times in the document are noisy, among them every native row, since the builds vary by 20% to 30% and the effect is 4% to 8%. I did not weaken the rule so that the rows would look better; the document says in its place what the repeats agree on (the native rows of three measurements of 15 builds each say +1% to +8% of the wall and +4% to +10% of the processor) and what they do not (the first measurement of the native rows, with five builds, says +57% and +13% for two of the sizes).
+
+**If you choose otherwise.** A test of significance (Mann-Whitney) in place of the overlap, which would call the native rows significant and say how much. It needs the numbers of every run in the document, or an awk of 30 lines more in the script.
+
+## 742. Only `gcc`, only `-O0` and `-O2` (2026-12-17, step 43.3)
+
+**The question.** Through C there are two compilers and several levels.
+
+**What I chose.** `gcc` at `-O0` and at `-O2` (`-release`), as the table of step 14.7 has. `clang` is not measured: it would double a measurement that takes two hours. The sanitizers (`-g1` or `-g`, QUESTIONS 722) are not measured: a build with a sanitizer is a test, not a build that is shipped.
+
+**If you choose otherwise.** `-cc clang` is one more way in the script (a line each in `cost_tables`), and the numbers for it take the same time again.
+
+## 743. A warm cache is not measured (2026-12-17, step 43.3)
+
+**The question.** The first table of the document has a build with a warm cache, which takes 7 to 80 ms. Does the debug information change it?
+
+**What I chose.** It is not measured. The flag is in the key of the cache (step 43.1), so a program that was built with `-no-debug` and is built again with `-debug` is another entry of the cache, and a second `-debug` build of it copies the file, which costs what a warm build costs: the sections are a part of the file. I did not look at how much of a cold `-debug` build that follows a `-no-debug` one comes from the cache; the cold rows of the document are what is asked.
+
+**If you choose otherwise.** One more row in the script for each size: a warm build with each flag.
+
+## 744. The size of the executable, and what a user does about it (2026-12-17, step 43.3)
+
+**The question.** The sections are 38% of a native executable and 77% (`-O0`) to 233% (`-O2`) through C. Is that all in the file?
+
+**What I chose.** The size is the size of the file, and the part of it in the sections `.debug_*` (read with `readelf -SW`) is beside it; the two differ by under a kilobyte, so the debug information is all there is. The sections are not loaded: `TestDebug` of `internal/build` compares the sizes of the segments that are loaded (`PT_LOAD`, in the file and in memory) with and without them, and they are the same. A user who ships a program writes `-no-debug` or `strip`; compressed sections (`.zdebug`, `SHF_COMPRESSED`) and a table of strings that is written once (about a quarter smaller, QUESTIONS 737) are not done.
+
+**If you choose otherwise.** A later step may compress the sections (`SHF_COMPRESSED` with zlib, which `gdb`, `lldb` and `llvm-dwarfdump` read), at the cost of the time of `write` that the table shows.
+
+## 745. Should `build -release` through C write `-g` by default? (2026-12-17, step 43.3)
+
+**The question.** `build` writes debug information by default (§25.5), also with `-backend c -release`: there it takes a fifth more of the time of `gcc` (19% to 24% of the processor, and 24% to 35% more memory) and makes the file three times as large (+230%), where for the native backend it is 4% to 8% of the time and 38% of the file.
+
+**What I chose.** Nothing changes: the rule of §25.5 is one rule, and a release that is shipped is built with `-no-debug` or stripped. The numbers are what the owner decides on.
+
+**If you choose otherwise.** `-release` through C writes the information only with `-debug` (the default of `build` depends on the way: the one line `opts.Debug = !release` in `cmd/varemara/build.go`, and a sentence in §25.5), or `-g1`, the lines only, in a release (not measured here).
+
+## 746. The time of `run` and `test` (2026-12-17, step 43.3)
+
+**The question.** §25.5 leaves the information out of `run` and `test` "to stay fast". Does it?
+
+**What I chose.** The table says that for the native backend it would add 4% to 8% to a build (0.01 to 0.6 seconds for the programs of the document, the larger of them having 50,000 functions); not writing it saves that, and costs nothing else. The decision stands. A `run` of a program that crashes gets no source lines in a debugger, and the owner may want `run -debug` (the flag exists).
+
+**If you choose otherwise.** `run` and `test` write it too: a 6% change of their time, and a program that `gdb` can stop in without a second build.
+
+## 747. The rows of arm64 (2026-12-17, step 43.3)
+
+**The question.** The step says that step 36.9 adds the rows of arm64 to this table.
+
+**What I chose.** The script has a way for each backend that the machine has (`-ways native,o0,o2`): step 36.9 adds `arm64` to the list, with its own native build and the executable of that target, and the document gets the rows of it. The arm64 backend does not exist yet, so none is here.
+
+**If you choose otherwise.** None needed.
+
+## 748. The stages of a build, and what they show (2026-12-17, step 43.3)
+
+**The question.** Where does the time of a native build with debug information go?
+
+**What I chose.** The script prints the stages of `-timings` for both ways (the median of as many builds as the native way has runs): the extra time is in `generate` (1.7 to 1.8 times as long: the notes of the lines, the frames and the variables of each function, taken as the code is written) and in `write` (2.2 to 2.6 times: the sections), 232 and 145 ms for 50,000 functions, and in `lower`, where it is lost in the noise: `Options.Debug` makes a name and a type for each variable, and takes the types out of the program afterwards (QUESTIONS 727). `link` and the front end are the same. `generate` could write the notes into the buffer that it writes the code into and `write` could build the sections on several processors (the code is written by many, one unit each); neither is done: the cost is a few percent.
+
+**If you choose otherwise.** A step that writes `.debug_info` and `.debug_line` for each unit of functions on the processor that wrote its code, and joins them: the bytes would be the same (the units are in the order of the program), and `write` and the second half of `generate` would take the time of one unit.
+
+## 749. The script, and its test (2026-12-17, step 43.3)
+
+**The question.** The step says that the script runs to its end in the tests with one small program.
+
+**What I chose.** `cmd/varemara/benchscript_test.go` runs `scripts/bench-compile.sh` for the program of 100 functions with no warm-up and one to three runs (about 10 seconds each): with `-debug` (a row of sizes and a row of times for each way, the file with debug information larger than the one without, the sections in the file, the stages, and the verdict of a row with one run), without it (the four ways of the first table, the same number printed by all), with `-ways native` (only the native rows), and with arguments that are not arguments (the exit code 2 and the usage). The tests are skipped, with a message that names the tool, without `gcc`, `readelf`, `bash`, `go` or GNU `time`, and on a machine that is not Linux on x86-64. A measurement itself is not a test: its numbers are the machine's.
+
+**If you choose otherwise.** A test that also looks at the numbers (the file with debug information is larger by at least 20%) would fail on a program of 100 functions, where the sections are 42% of the file but the time is nothing; it would say little.
