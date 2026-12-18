@@ -435,9 +435,20 @@ func (f *flow) calls(n ast.Node) {
 		if _, isLit := n.(*ast.FuncLit); isLit {
 			return false // looked at as a function of its own
 		}
+		if call, isCall := n.(*ast.CallExpr); isCall && f.constantCall(call) {
+			return false // unsafe.Sizeof(p.n), len(p.arr): nothing is evaluated
+		}
 		stack = appendTo(stack, context.temp, n)
 		return true
 	})
+}
+
+// constantCall reports whether the checker took the call for a constant: unsafe.Sizeof,
+// Alignof and Offsetof, and len and cap of an array. Its operands are not evaluated, so they
+// read nothing of a block.
+func (f *flow) constantCall(call *ast.CallExpr) bool {
+	tv, ok := f.p.info.Types[call]
+	return ok && tv.IsConst()
 }
 
 // onCall tells the visitor of a call, and then applies what the call does: a free releases a
@@ -628,7 +639,9 @@ func (f *flow) stmt(s ast.Stmt) {
 		f.branch(s.Body.List)
 	case *ast.RangeStmt:
 		f.calls(s.X)
-		if f.vis.expr != nil && !f.dead {
+		// A range that takes no element ("for range s", "for i := range s") reads nothing of the
+		// block: the length and the indices are in the slice and not in the block.
+		if f.vis.expr != nil && !f.dead && takesElement(s) {
 			f.vis.expr(f, s.X, accessRange)
 		}
 		f.forgetIn(s)
@@ -1089,4 +1102,13 @@ func (f *flow) constructor(call *ast.CallExpr) origin {
 		return origin{}
 	}
 	return origin{kind: originObject, id: f.fresh(), site: call.Pos()}
+}
+
+// takesElement reports whether the range statement gives its elements to a variable.
+func takesElement(s *ast.RangeStmt) bool {
+	if s.Value == nil {
+		return false
+	}
+	id, ok := s.Value.(*ast.Ident)
+	return !ok || id.Name != "_"
 }

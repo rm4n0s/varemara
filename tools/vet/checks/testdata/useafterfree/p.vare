@@ -1,6 +1,9 @@
 package main
 
-import "mem"
+import (
+	"mem"
+	"unsafe"
+)
 
 type T struct {
 	n    int
@@ -18,7 +21,7 @@ func main() {}
 func uses(a mem.Allocator, n int) {
 	p := new(T, a)
 	free(p, a)
-	x := p.n // VET "read of p.n: p was allocated at testdata/useafterfree/p.vare:19:7 and freed at testdata/useafterfree/p.vare:20:2"
+	x := p.n // VET "read of p.n: p was allocated at testdata/useafterfree/p.vare:22:7 and freed at testdata/useafterfree/p.vare:23:2"
 	p.n = x  // VET "write to p.n: p was allocated"
 	*p = T{} // VET "write to *p"
 	y := *p  // VET "read of *p"
@@ -26,7 +29,7 @@ func uses(a mem.Allocator, n int) {
 	p.arr[1] = 2 // VET "p.arr"
 	p.n++        // VET "write to p.n"
 	q := p
-	println(q.n)  // VET "read of q.n: q aliases p allocated at testdata/useafterfree/p.vare:19:7 and freed at testdata/useafterfree/p.vare:20:2"
+	println(q.n)  // VET "read of q.n: q aliases p allocated at testdata/useafterfree/p.vare:22:7 and freed at testdata/useafterfree/p.vare:23:2"
 	z := p.next.n // VET "read of p.next"
 	_ = z
 }
@@ -41,8 +44,8 @@ func slices(a mem.Allocator, n int) {
 	for _, e := range s { // VET "range over s"
 		println(e)
 	}
-	for range v { // VET "range over v"
-		println()
+	for _, e := range v { // VET "range over v"
+		println(e)
 	}
 }
 
@@ -215,4 +218,46 @@ func resumeUses() {
 		free(p)
 	}
 	p.n = 1 // VET "write to p.n"
+}
+
+type Sized struct {
+	n   int
+	arr [4]int
+}
+
+// A range that takes no element, and an operand that is not evaluated, read nothing of the
+// block: the index of a slice is not in the block, nor is the size of a field or a constant
+// length.
+func noRead(a mem.Allocator, n int) int {
+	s := make([]int, 4, a)
+	free(s, a)
+	k := 0
+	for i := range s {
+		k += i
+	}
+	for range s {
+		k++
+	}
+	for i, _ := range s {
+		k += i
+	}
+	p := new(Sized, a)
+	free(p, a)
+	k += int(unsafe.Sizeof(p.n)) + int(unsafe.Sizeof(*p)) + int(unsafe.Alignof(p.arr)) + int(unsafe.Offsetof(p.arr))
+	k += len(p.arr) + cap(p.arr)
+	return k
+}
+
+// What is read after the free is still a use: the element of a range, a length that is not
+// a constant, a field.
+func reads(a mem.Allocator) int {
+	s := make([]int, 4, a)
+	free(s, a)
+	k := 0
+	for _, e := range s { // VET "range over s"
+		k += e
+	}
+	p := new(Sized, a)
+	free(p, a)
+	return k + p.n // VET "read of p.n"
 }
