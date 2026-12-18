@@ -92,7 +92,7 @@ func appendRDN(buf [dynamic]byte, rdn RelativeDistinguishedNameSET) [dynamic]byt
 		}
 
 		oidString := tv.Type.String()
-		defer strings.Free(oidString)
+		defer strings.Free(oidString) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		typeName := attributeTypeName(tv.Type)
 		value, isString := tv.Value.(string)
 		if typeName == "" {
@@ -124,7 +124,7 @@ func appendRDN(buf [dynamic]byte, rdn RelativeDistinguishedNameSET) [dynamic]byt
 			continue
 		}
 		valueString := fmt.Sprint(tv.Value)
-		defer strings.Free(valueString)
+		defer strings.Free(valueString) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		buf = appendEscaped(buf, valueString)
 	}
 	return buf

@@ -1,0 +1,139 @@
+package checks
+
+import (
+	"vare/ast"
+	"vare/token"
+)
+
+// unreachable finds a statement that follows one that ends the flow of its block: a return, a
+// fail, a break or a continue, a call of panic, an if whose two branches end it, a loop with
+// no condition and no break, and a switch with a default whose cases all end it. It reports
+// the first statement after that, once for the list. It does not look at the code of a
+// function that a name makes unreachable (a function that nobody calls), nor at a constant
+// condition ("for false"), which are other mistakes.
+func unreachable(p *pass) {
+	p.eachFile(func(file *ast.File) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.BlockStmt:
+				p.afterEnd(n.List)
+			case *ast.CaseClause:
+				p.afterEnd(n.Body)
+			}
+			return true
+		})
+	})
+}
+
+// afterEnd reports the first statement of the list that stands after a statement that ends
+// the flow.
+func (p *pass) afterEnd(list []ast.Stmt) {
+	for i, s := range list {
+		if !p.ends(s) {
+			continue
+		}
+		for _, next := range list[i+1:] {
+			if _, empty := next.(*ast.EmptyStmt); empty {
+				continue
+			}
+			p.report(next.Pos(), "unreachable code")
+			return
+		}
+		return
+	}
+}
+
+// ends reports whether the flow does not go on after the statement.
+func (p *pass) ends(s ast.Stmt) bool {
+	switch s := s.(type) {
+	case *ast.ReturnStmt:
+		return true
+	case *ast.FailStmt:
+		// "fail e" with an error that may be nil goes on when it is: only a tag with its
+		// message ("fail Bad(...)") always leaves.
+		return s.Call != nil
+	case *ast.BranchStmt:
+		return s.Tok == token.Break || s.Tok == token.Continue
+	case *ast.ExprStmt:
+		call, ok := unparen(s.X).(*ast.CallExpr)
+		return ok && p.builtin(call) == "panic"
+	case *ast.BlockStmt:
+		return p.listEnds(s.List)
+	case *ast.LabeledStmt:
+		return p.ends(s.Stmt)
+	case *ast.IfStmt:
+		if s.Else == nil {
+			return false
+		}
+		return p.listEnds(s.Body.List) && p.ends(s.Else)
+	case *ast.ForStmt:
+		return s.Cond == nil && !breaks(s.Body)
+	case *ast.SwitchStmt:
+		return p.casesEnd(s.Body)
+	case *ast.TypeSwitchStmt:
+		return p.casesEnd(s.Body)
+	}
+	return false
+}
+
+// listEnds reports whether the last statement of the list that is not empty ends the flow.
+func (p *pass) listEnds(list []ast.Stmt) bool {
+	for i := len(list) - 1; i >= 0; i-- {
+		if _, empty := list[i].(*ast.EmptyStmt); empty {
+			continue
+		}
+		return p.ends(list[i])
+	}
+	return false
+}
+
+// casesEnd reports whether a switch has a default, no break that leaves it, and every case
+// ends the flow.
+func (p *pass) casesEnd(body *ast.BlockStmt) bool {
+	hasDefault := false
+	for _, s := range body.List {
+		cc, ok := s.(*ast.CaseClause)
+		if !ok {
+			return false
+		}
+		if cc.List == nil {
+			hasDefault = true
+		}
+		if !p.listEnds(cc.Body) && !endsInFallthrough(cc.Body) {
+			return false
+		}
+	}
+	return hasDefault && !breaks(body)
+}
+
+// endsInFallthrough reports whether the list ends in a fallthrough.
+func endsInFallthrough(list []ast.Stmt) bool {
+	if len(list) == 0 {
+		return false
+	}
+	b, ok := list[len(list)-1].(*ast.BranchStmt)
+	return ok && b.Tok == token.Fallthrough
+}
+
+// breaks reports whether there is a break in the node, in a loop or a switch inside it too:
+// it does not tell which statement the break leaves, so a statement that has one is never
+// taken for one that does not end (no false report, a few missed ones). A function literal
+// is not looked into.
+func breaks(n ast.Node) bool {
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BranchStmt:
+			if n.Tok == token.Break {
+				found = true
+			}
+		}
+		return true
+	})
+	return found
+}

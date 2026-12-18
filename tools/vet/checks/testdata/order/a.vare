@@ -1,0 +1,8 @@
+package p
+
+func first(n int) {
+	n = n
+	for i := 0; i < n; i++ {
+		defer println(i)
+	}
+}

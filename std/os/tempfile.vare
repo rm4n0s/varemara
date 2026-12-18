@@ -152,7 +152,7 @@ func MkdirTemp(dir, pattern string, a mem.Allocator = context.allocator) string 
 			fail err
 		}
 		if IsNotExist(err) {
-			if _, err := Stat(dir); IsNotExist(err) {
+			if _, err := Stat(dir); IsNotExist(err) { //vare:vet-ignore shadow the inner error is handled inside its block
 				fail err
 			}
 		}

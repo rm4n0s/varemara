@@ -1424,7 +1424,7 @@ func (re *Regexp) UnmarshalText(text []byte, a mem.Allocator = context.allocator
 	home := re.home
 	re.home = nil // the Regexp itself stays
 	re.Free()
-	*re = *newRE
+	*re = *newRE //vare:vet-ignore copylock re is overwritten by a new Regexp whose lock nobody else holds
 	re.home = home
 	free(newRE, newRE.home)
 }

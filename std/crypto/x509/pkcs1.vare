@@ -65,7 +65,7 @@ func readPKCS1PrivateKey(der *cryptobyte.String, version *int, key *rsa.PrivateK
 			key.Primes = append(key.Primes, big.NewInt(0, a))
 			// We ignore the other two values because rsa will calculate them.
 			var ignored big.Int
-			defer ignored.Free()
+			defer ignored.Free() //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 			if !others.ReadASN1(&other, cryptobyte_asn1.SEQUENCE) ||
 				!other.ReadASN1Integer(&key.Primes[len(key.Primes)-1]) ||
 				!other.ReadASN1Integer(&ignored) || !other.ReadASN1Integer(&ignored) {

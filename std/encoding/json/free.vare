@@ -200,7 +200,7 @@ func freeEmbedding(sh *runtime.Shape, p unsafe.Pointer, a mem.Allocator) {
 		}
 		fp := unsafe.Add(holder, f.Offset)
 		at, moved := runtime.Realign(fp, f.Typ)
-		defer runtime.Restore(moved, fp, f.Typ)
+		defer runtime.Restore(moved, fp, f.Typ) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		freeValue(f.Typ, at, a)
 	}
 	// The pointers, the deepest first: a pointer lies in the block of the

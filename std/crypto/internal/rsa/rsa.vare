@@ -293,7 +293,7 @@ func checkPrivateKey(priv *PrivateKey) cant InvalidPrime, WrongProduct, InvalidC
 		fail InvalidPrime("crypto/rsa: invalid prime")
 	}
 	defer pMinus1.Free()
-	if _, err := dP.SetBytes(priv.dP, &pMinus1); err != nil {
+	if _, err := dP.SetBytes(priv.dP, &pMinus1); err != nil { //vare:vet-ignore shadow the inner error is handled inside its block
 		fail InvalidCRTExponent("crypto/rsa: invalid CRT exponent")
 	}
 	de.SetUint(uint(priv.pub.E)).ExpandFor(&pMinus1)

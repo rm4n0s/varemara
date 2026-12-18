@@ -1,0 +1,130 @@
+package checks
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"vare/load"
+	"vare/scanner"
+)
+
+// The tests of the checks. Each check has a directory testdata/<check> with the files of one
+// package; a line that the check must find ends with the comment
+//
+//	// VET "part of the message"
+//
+// and no other line may be found. The library that the packages import is the one that
+// VAREMARA_STD names (the tests of a tool run with it).
+
+// arena puts an arena of the test in the context and returns it.
+func arena(t *testing.T) *mem.Arena {
+	a := mem.NewArena(256 * mem.KB)
+	if a == nil {
+		t.Fatal("no memory")
+	}
+	return a
+}
+
+// loadDir loads and checks the package in the directory dir, with a mistake as a failure of
+// the test, and returns the program of its own packages (not those of the library).
+func loadDir(t *testing.T, dir string) *Program {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var conf load.Config
+	pkgs, err := conf.Load(dir, set, diags)
+	if err != nil {
+		t.Fatalf("Load %s: %s", dir, err.Route())
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		t.Fatalf("%s has a mistake: %s", dir, diags.List()[0].Msg)
+	}
+	prog := ptr(context.allocator, Program{Set: set})
+	for _, p := range pkgs {
+		if !p.Std {
+			prog.Packages = appendTo(prog.Packages, context.allocator, p)
+		}
+	}
+	return prog
+}
+
+// wantMark is the end of a line that a check must find.
+const wantMark = "// VET \""
+
+// expected returns the findings that the files of the program ask for: "file:line" and the
+// part of the message that the finding must have.
+func expected(prog *Program) map[string]string {
+	want := make(map[string]string, context.allocator)
+	for _, p := range prog.Packages {
+		for _, f := range p.Files {
+			file := prog.Set.File(f.Pos())
+			for i, line := range strings.Split(strings.FromBytes(file.Content, context.temp), "\n", context.temp) {
+				at := strings.LastIndex(line, wantMark)
+				if at < 0 {
+					continue
+				}
+				part := strings.TrimSuffix(line[at+len(wantMark):], "\"")
+				want[strings.Clone(strings.Concat(context.temp, file.Name, ":", strconv.Itoa(i+1)), context.allocator)] = strings.Clone(part, context.allocator)
+			}
+		}
+	}
+	return want
+}
+
+// checkDir runs the check over testdata/<name> and compares what it finds with the lines
+// that ask for a finding.
+func checkDir(t *testing.T, name string) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	prog := loadDir(t, filepath.Join("testdata", name))
+	want := expected(prog)
+	if len(want) == 0 {
+		t.Fatalf("testdata/%s asks for no finding", name)
+	}
+	got := make(map[string]bool, context.temp)
+	for _, f := range Run(prog, []string{name}) {
+		key := strings.Concat(context.temp, f.File, ":", strconv.Itoa(f.Line))
+		part, ok := want[key]
+		switch {
+		case f.Check != name:
+			t.Errorf("%s: a finding of the check %s", f.String(context.temp), f.Check)
+		case !ok:
+			t.Errorf("%s: no finding was asked for", f.String(context.temp))
+		case !strings.Contains(f.Message, part):
+			t.Errorf("%s: the message has not %q", f.String(context.temp), part)
+		case got[key]:
+			t.Errorf("%s: a second finding on the line", f.String(context.temp))
+		}
+		got[strings.Clone(key, context.temp)] = true
+	}
+	for key, part := range want {
+		if !got[key] {
+			t.Errorf("%s: %q was not found", key, part)
+		}
+	}
+}
+
+func TestNames(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	names := Names(context.temp)
+	if len(names) != 11 {
+		t.Fatalf("%d checks, want the 11 of SPEC §25.2", len(names))
+	}
+	for _, name := range names {
+		if !Known(name) {
+			t.Errorf("%s is not known", name)
+		}
+		if _, err := os.Stat(filepath.Join("testdata", name)); err != nil {
+			t.Errorf("the check %s has no directory testdata/%s", name, name)
+		}
+	}
+	if Known("nothing") || Known("ignore") {
+		t.Errorf("a name that is no check is known")
+	}
+}

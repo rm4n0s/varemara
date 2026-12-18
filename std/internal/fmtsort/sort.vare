@@ -161,9 +161,9 @@ func compare(aVal, bVal Value) int {
 			// The fields of a packed struct may lie where their values
 			// cannot be read.
 			x, movedX := runtime.Realign(unsafe.Add(a, f.Offset), f.Typ)
-			defer runtime.Unalign(movedX)
+			defer runtime.Unalign(movedX) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 			y, movedY := runtime.Realign(unsafe.Add(b, f.Offset), f.Typ)
-			defer runtime.Unalign(movedY)
+			defer runtime.Unalign(movedY) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 			if c := compare(Value{f.Typ, x}, Value{f.Typ, y}); c != 0 {
 				return c
 			}

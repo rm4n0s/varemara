@@ -821,7 +821,7 @@ func (d *decodeState) object(outer *runtime.Type, at unsafe.Pointer) bool {
 		// A field of a packed struct may lie where its value cannot be
 		// written: it is decoded in a copy.
 		at, moved := runtime.Realign(subp, subt)
-		defer runtime.Restore(moved, subp, subt)
+		defer runtime.Restore(moved, subp, subt) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		if destring {
 			ok = d.valueQuoted(subt, at)
 		} else {

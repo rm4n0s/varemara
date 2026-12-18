@@ -1,0 +1,91 @@
+package checks
+
+import (
+	"strings"
+	"vare/ast"
+	"vare/token"
+	"vare/types"
+)
+
+// byMessage finds a decision that is made by the text of an error (SPEC §9.5): a comparison, a
+// switch or a call of a function of the package strings that answers a question (a bool or a number) about the Message of an error or on what
+// its Error() gives. The text is for a person and changes with the words of a message, the
+// tag and the route (err.Tag, err.HasRoute, a switch of tags) do not. It does not look at a
+// message that is only printed, stored or passed on.
+func byMessage(p *pass) {
+	p.eachFile(func(file *ast.File) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.BinaryExpr:
+				switch n.Op {
+				case token.Eql, token.Neq, token.Lss, token.Leq, token.Gtr, token.Geq:
+					p.messageOf(n.X, "compared")
+					p.messageOf(n.Y, "compared")
+				}
+			case *ast.SwitchStmt:
+				if n.Tag != nil {
+					p.messageOf(n.Tag, "switched on")
+				}
+			case *ast.CallExpr:
+				if f := p.callee(n); f != nil && pkgPath(f) == "strings" && answers(f) {
+					for _, arg := range n.Args {
+						p.messageOf(arg, strings.Concat(context.temp, "given to strings.", f.Name()))
+					}
+				}
+			}
+			return true
+		})
+	})
+}
+
+// answers reports whether the function has a result that is a bool or an integer: it asks
+// something of its text, as Contains, HasPrefix, Index and Cut do, where Concat, Clone and
+// ToUpper only make text.
+func answers(f *types.Func) bool {
+	sig := f.Signature()
+	if sig == nil {
+		return false
+	}
+	for i := 0; i < sig.Results().Len(); i++ {
+		if b, ok := sig.Results().At(i).Type().Underlying().(*types.Basic); ok && b.Info()&(types.IsBoolean|types.IsInteger) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// messageOf reports the expression when it is the text of an error.
+func (p *pass) messageOf(e ast.Expr, how string) {
+	switch x := unparen(e).(type) {
+	case *ast.SelectorExpr:
+		if x.Sel.Name == "Message" && p.isErrorValue(x.X) {
+			p.report(x.Pos(), "the message of an error is ", how, ": decide by its tag or its route (SPEC §9.5)")
+		}
+	case *ast.CallExpr:
+		if sel, ok := unparen(x.Fun).(*ast.SelectorExpr); ok && sel.Sel.Name == "Error" && len(x.Args) == 0 && p.isErrorValue(sel.X) {
+			p.report(x.Pos(), "the text of an error is ", how, ": decide by its tag or its route (SPEC §9.5)")
+		}
+	}
+}
+
+// isErrorValue reports whether the expression is an error: of the type error, or of a type
+// that has the method Error.
+func (p *pass) isErrorValue(e ast.Expr) bool {
+	t := p.info.TypeOf(e)
+	if t == nil {
+		return false
+	}
+	if isError(t) {
+		return true
+	}
+	if iface, isInterface := t.Underlying().(*types.Interface); isInterface {
+		for i := 0; i < iface.NumExplicitMethods(); i++ {
+			if iface.ExplicitMethod(i).Name() == "Error" {
+				return true
+			}
+		}
+		return false
+	}
+	m := method(t, "Error")
+	return m != nil && m.Signature() != nil && m.Signature().Params().Len() == 0
+}

@@ -659,7 +659,7 @@ func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator)
 			// The connection speaks HTTP/2, and is in the pool of the HTTP/2
 			// transport now: the request goes there (and nowhere else).
 			dialed := h2RoundTripper{t: t, dialed: true}
-			resp, err := t.altRoundTrip(&dialed, req, a)
+			resp, err := t.altRoundTrip(&dialed, req, a) //vare:vet-ignore shadow the inner error is handled inside its block
 			if err != nil && http2.IsNoCachedConn(err) {
 				// The connection is gone (or never was, for a thread that
 				// waited): the host is not known to speak HTTP/2 any longer.

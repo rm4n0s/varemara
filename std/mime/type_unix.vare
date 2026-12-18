@@ -38,7 +38,7 @@ func loadMimeGlobsFile(filename string) cant {
 	for scanner.Scan() {
 		// Each line should be of format: weight:mimetype:glob[:morefields...]
 		fields := strings.Split(scanner.Text(), ":", heap)
-		defer free(fields, heap)
+		defer free(fields, heap) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		if len(fields) < 3 || len(fields[0]) < 1 || len(fields[2]) < 3 {
 			continue
 		} else if fields[0][0] == '#' || fields[2][0] != '*' || fields[2][1] != '.' {
@@ -84,7 +84,7 @@ func loadMimeFile(filename string) {
 	defer scanner.Free()
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text(), heap)
-		defer free(fields, heap)
+		defer free(fields, heap) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		if len(fields) <= 1 || fields[0][0] == '#' {
 			continue
 		}

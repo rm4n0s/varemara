@@ -1,0 +1,80 @@
+package p
+
+import (
+	"fmt"
+	"strings"
+	"log"
+	"mem"
+	"os"
+	"testing"
+)
+
+type Name string
+
+type Pair struct{ a, b int }
+
+type Shown struct{ n int }
+
+func (s Shown) String() string { return "shown" }
+
+func formats(a mem.Allocator, n int, s string, f float64, b bool, p *int, e error, names []string, vals []any, pair Pair, shown Shown, w *os.File, t *testing.T) cant {
+	fmt.Sprintf("%d %d %d", n, n) // VET "Sprintf has 2 values for 3 verbs"
+	fmt.Sprintf("%d", n, n)       // VET "Sprintf has 2 values for 1 verb"
+	fmt.Sprintf("hello")          // not one
+	fmt.Sprintf("%d", s)          // VET "Sprintf format %d has arg s of wrong type string"
+	fmt.Sprintf("%s", n)          // VET "Sprintf format %s has arg n of wrong type int"
+	fmt.Sprintf("%t", n)          // VET "format %t has arg n of wrong type int"
+	fmt.Sprintf("%f", n)          // VET "format %f has arg n of wrong type int"
+	fmt.Sprintf("%z", n)          // VET "Sprintf format %z has unknown verb z"
+	fmt.Sprintf("%", n)           // VET "format % ends with a missing verb"
+	fmt.Sprintf(s)                // VET "non-constant format string in call to Sprintf"
+	fmt.Sprintf("%*d", s, n)      // VET "uses non-int s as width or precision"
+	fmt.Sprintf("%d%%", 5)
+	fmt.Sprintf("%5.2f|%-8s|%x|%q|%v|%T|%p|%c|%U", f, s, n, s, e, pair, p, n, n)
+	fmt.Sprintf("%s %v %d", shown, shown, shown)
+	fmt.Sprintf("%s", e)
+	fmt.Sprintf("%s %q %x", names, names, strings.Bytes("x", context.temp))
+	fmt.Sprintf("%d", names) // VET "has arg names of wrong type []string"
+	fmt.Sprintf("%d %d", pair, &pair)
+	fmt.Sprintf("%s", Name("n"))
+	fmt.Sprintf("%[2]d %[1]d", n, n)
+	fmt.Sprintf("%d %d", vals...)
+	fmt.SprintfIn(a, "%d", s)     // VET "SprintfIn format %d has arg s of wrong type string"
+	try fmt.Fprintf(w, "%d\n", s) // VET "Fprintf format %d has arg s"
+	t.Errorf("%d", s)             // VET "Errorf format %d has arg s"
+	t.Logf("%d items", n, s)      // VET "Logf has 2 values for 1 verb"
+}
+
+type OnlyError struct{}
+
+func (OnlyError) Error() string { return "e" }
+
+func logf(format string, args ...string) {}
+
+func Println(a ...any) {}
+
+func more(n int, x any, e error, s string, only OnlyError) cant {
+	fmt.Sprintf("%s %v", only, only)
+	fmt.Sprintf("%d %s", x, x)
+	fmt.Sprintf("%d", e)
+	fmt.Sprintf("%*d", 5, n)
+	fmt.Sprintf("%.*f|%[1]d", 2, 1.5, n)
+	fmt.Sprintf("%*d", s, n) // VET "uses non-int s as width or precision"
+	fmt.Sprintf("%5", n)     // VET "format % ends with a missing verb"
+	fmt.Sprintf("%.*", n)    // VET "format % ends with a missing verb"
+	logf("%d", "x")
+	Println("100%d\n")
+	try fmt.Sscan(s, "%d")
+}
+
+func prints(n int, s string) {
+	fmt.Println()
+	fmt.Println("done\n")      // VET "Println arg list ends with redundant newline"
+	fmt.Println("count %d", n) // VET "Println call has possible formatting directive %d"
+	fmt.Sprint("value %s", s)  // VET "Sprint call has possible formatting directive %s"
+	log.Println("x\n")         // VET "Println arg list ends with redundant newline"
+	fmt.Println("100%", n)
+	fmt.Println("a", n, "b\n", "c")
+	fmt.Print("x\n")
+	fmt.Println("%%")
+}

@@ -1,0 +1,5 @@
+package checks
+
+import "testing"
+
+func TestLostmemory(t *testing.T) { checkDir(t, "lostmemory") }

@@ -1,0 +1,164 @@
+package checks
+
+import (
+	"strings"
+	"vare/ast"
+	"vare/types"
+)
+
+// copyLock finds a lock that is copied: a value of a type that is, or holds by value, one with
+// the methods Lock and Unlock of a pointer (sync.Mutex and sync.RWMutex, a struct that has one
+// in a field), where it is assigned, passed as an argument, returned, put in a literal, ranged
+// over, or declared as a parameter or a receiver. The copy has a lock of its own that is
+// locked or not as the original was, and the two no longer guard one thing. A value that a
+// call or a literal makes is new and is not a copy.
+func copyLock(p *pass) {
+	p.eachFile(func(file *ast.File) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncDecl:
+				p.lockParams(n.Recv, "receiver")
+				p.lockParams(n.Type.Params, "parameter")
+			case *ast.FuncLit:
+				p.lockParams(n.Type.Params, "parameter")
+			case *ast.AssignStmt:
+				for i, rhs := range n.Rhs {
+					if len(n.Lhs) == len(n.Rhs) && !isBlank(n.Lhs[i]) {
+						p.lockCopy(rhs, "assignment copies lock value to ", text(n.Lhs[i]))
+					}
+				}
+			case *ast.ValueSpec:
+				for _, v := range n.Values {
+					p.lockCopy(v, "variable declaration copies lock value")
+				}
+			case *ast.ReturnStmt:
+				for _, r := range n.Results {
+					p.lockCopy(r, "return copies lock value")
+				}
+			case *ast.CallExpr:
+				if p.builtin(n) != "" || p.isConversion(n) {
+					return true
+				}
+				for _, arg := range n.Args {
+					p.lockCopy(arg, "call of ", text(n.Fun), " copies lock value")
+				}
+			case *ast.CompositeLit:
+				for _, e := range n.Elts {
+					if kv, ok := e.(*ast.KeyValueExpr); ok {
+						e = kv.Value
+					}
+					p.lockCopy(e, "literal copies lock value")
+				}
+			case *ast.RangeStmt:
+				if n.Value != nil && !isBlank(n.Value) {
+					if t := p.info.TypeOf(n.Value); t != nil {
+						if lock := lockIn(t, nil); lock != "" {
+							p.report(n.Value.Pos(), "range var ", text(n.Value), " copies lock: ", typeText(t), " contains ", lock)
+						}
+					}
+				}
+			}
+			return true
+		})
+	})
+}
+
+// isConversion reports whether the call is a conversion: its function is a type.
+func (p *pass) isConversion(call *ast.CallExpr) bool {
+	tv, ok := p.info.Types[call.Fun]
+	return ok && tv.IsType()
+}
+
+// lockCopy reports the expression when its value is a lock that is copied by being read from
+// a variable, a field, an element or a pointer.
+func (p *pass) lockCopy(e ast.Expr, parts ...string) {
+	switch unparen(e).(type) {
+	case *ast.CompositeLit, *ast.CallExpr, *ast.FuncLit, *ast.BasicLit:
+		return
+	}
+	t := p.info.TypeOf(e)
+	if t == nil {
+		return
+	}
+	if tv, ok := p.info.Types[e]; ok && (tv.IsType() || tv.IsNil()) {
+		return
+	}
+	lock := lockIn(t, nil)
+	if lock == "" {
+		return
+	}
+	p.report(e.Pos(), strings.Concat(context.temp, joinStrings(parts), ": ", typeText(t), " contains ", lock))
+}
+
+// lockParams reports each parameter or receiver of the list whose type holds a lock by value.
+func (p *pass) lockParams(list *ast.FieldList, what string) {
+	if list == nil {
+		return
+	}
+	for _, f := range list.List {
+		t := p.info.TypeOf(f.Type)
+		if t == nil {
+			continue
+		}
+		if lock := lockIn(t, nil); lock != "" {
+			p.report(f.Type.Pos(), what, " passes lock by value: ", typeText(t), " contains ", lock)
+		}
+	}
+}
+
+// lockIn returns the name of the lock that a value of the type t holds by value, "sync.Mutex",
+// or "" when it holds none. seen is the named types being looked at, which a type that holds
+// itself by a pointer needs.
+func lockIn(t types.Type, seen map[*types.Named]bool) string {
+	if n, ok := t.(*types.Named); ok {
+		if seen[n] {
+			return ""
+		}
+		if seen == nil {
+			seen = make(map[*types.Named]bool, context.temp)
+		}
+		seen[n] = true
+		if isLock(n) {
+			return typeText(n)
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if lock := lockIn(u.Field(i).Type(), seen); lock != "" {
+				return lock
+			}
+		}
+	case *types.Array:
+		return lockIn(u.Elem(), seen)
+	}
+	return ""
+}
+
+// isLock reports whether a pointer to the named type has the methods Lock and Unlock and the
+// type itself has not: its methods are written for a pointer, so a copy is a mistake.
+func isLock(n *types.Named) bool {
+	lock, unlock := false, false
+	for i := 0; i < n.NumMethods(); i++ {
+		m := n.Method(i)
+		sig := m.Signature()
+		if sig == nil || sig.Recv() == nil {
+			continue
+		}
+		if _, isPtr := sig.Recv().Type().(*types.Pointer); !isPtr {
+			continue
+		}
+		switch m.Name() {
+		case "Lock":
+			lock = true
+		case "Unlock":
+			unlock = true
+		}
+	}
+	return lock && unlock
+}
+
+// joinStrings returns the parts one after the other, in memory of context.temp.
+func joinStrings(parts []string) string {
+	return strings.Concat(context.temp, parts...)
+}

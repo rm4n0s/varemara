@@ -1,0 +1,84 @@
+package checks
+
+import (
+	"vare/ast"
+	"vare/token"
+	"vare/types"
+)
+
+// lostMemory finds a call whose result is dropped, a statement of its own or assigned to _, of
+// a function that has a parameter of the type mem.Allocator and a result that is a pointer, a
+// slice, a string, a map or a dynamic array: the function made new memory for its caller, who
+// let go of the only name of it, so nobody can free it. It does not look at a function that
+// has no allocator parameter, whose memory comes from the context, or whose result is
+// something else (a count, an error).
+func lostMemory(p *pass) {
+	p.eachFile(func(file *ast.File) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ExprStmt:
+				if call, ok := unparen(n.X).(*ast.CallExpr); ok {
+					sig := p.ownsMemory(call)
+					for i := 0; sig != nil && i < sig.Results().Len(); i++ {
+						if owned(sig.Results().At(i).Type()) {
+							p.dropped(call)
+							break
+						}
+					}
+				}
+			case *ast.AssignStmt:
+				if len(n.Rhs) != 1 || (n.Tok != token.Assign && n.Tok != token.Define) {
+					return true
+				}
+				call, ok := unparen(n.Rhs[0]).(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sig := p.ownsMemory(call)
+				if sig == nil || sig.Results().Len() != len(n.Lhs) {
+					return true
+				}
+				for i, lhs := range n.Lhs {
+					if isBlank(lhs) && owned(sig.Results().At(i).Type()) {
+						p.dropped(call)
+						break
+					}
+				}
+			}
+			return true
+		})
+	})
+}
+
+// dropped reports the call as one whose result is dropped.
+func (p *pass) dropped(call *ast.CallExpr) {
+	p.report(call.Pos(), "the result of ", text(call.Fun), " is new memory and is dropped")
+}
+
+// ownsMemory returns the signature of the function that the call names when it has a
+// parameter of the type mem.Allocator, and nil for any other call.
+func (p *pass) ownsMemory(call *ast.CallExpr) *types.Signature {
+	f := p.callee(call)
+	if f == nil || f.Signature() == nil {
+		return nil
+	}
+	sig := f.Signature()
+	for i := 0; i < sig.Params().Len(); i++ {
+		if isAllocator(sig.Params().At(i).Type()) {
+			return sig
+		}
+	}
+	return nil
+}
+
+// owned reports whether a value of the type t is memory that somebody frees: a pointer, a
+// slice, a string, a map or a dynamic array.
+func owned(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Pointer, *types.Slice, *types.Map, *types.Dynamic:
+		return true
+	case *types.Basic:
+		return u.Kind() == types.String
+	}
+	return false
+}

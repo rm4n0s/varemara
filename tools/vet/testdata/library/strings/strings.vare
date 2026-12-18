@@ -1,0 +1,5 @@
+// Package strings is the library of the tests of vet, as small as it can be.
+package strings
+
+// Contains reports whether s has part.
+func Contains(s, part string) bool { return s == part }

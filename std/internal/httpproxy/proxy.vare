@@ -175,7 +175,7 @@ func parseProxy(proxy string, a mem.Allocator) *url.URL {
 		// proxy was bogus. Try prepending "http://" to it and
 		// see if that parses correctly. If not, we fall
 		// through and complain about the original one.
-		if proxyURL, err := url.Parse(strings.Concat(a, "http://", proxy), a); err == nil {
+		if proxyURL, err := url.Parse(strings.Concat(a, "http://", proxy), a); err == nil { //vare:vet-ignore shadow the inner error is handled inside its block
 			return proxyURL
 		}
 	}

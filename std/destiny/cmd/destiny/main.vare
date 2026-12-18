@@ -352,7 +352,7 @@ func run(args []string, out io.Writer) cant WriteFailed {
 	defer arena.Destroy()
 	o, files, err := parse(args, arena)
 	if err != nil && err.Tag == flag.FlagSet.Parse.Help { // -h was asked for: it is no mistake
-		if _, err := fmt.Fprintln(out, usage); err != nil {
+		if _, err := fmt.Fprintln(out, usage); err != nil { //vare:vet-ignore shadow the inner error is handled inside its block
 			fail WriteFailed("the output cannot be written", why: reason(err))
 		}
 		return
@@ -365,7 +365,7 @@ func run(args []string, out io.Writer) cant WriteFailed {
 	for _, name := range files {
 		// A recording and what is cut out of it go before the next one comes.
 		part := mem.NewArena(chunk)
-		defer part.Destroy()
+		defer part.Destroy() //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		tree := destiny.NewTree(part)
 		if err := read(name, tree, part); err != nil {
 			if err.Tag == read.OpenFailed {

@@ -563,7 +563,7 @@ candidateLoop:
 				continue
 			}
 
-			if err := c.CheckSignatureFrom(cert); err != nil {
+			if err := c.CheckSignatureFrom(cert); err != nil { //vare:vet-ignore shadow the inner error is handled inside its block
 				if hintCert == nil {
 					hint, hintCert = reasonText(err, a), cert
 				}
@@ -579,7 +579,7 @@ candidateLoop:
 			}
 
 			if candidate.constraint != nil {
-				if err := candidate.constraint(currentChain); err != nil {
+				if err := candidate.constraint(currentChain); err != nil { //vare:vet-ignore shadow the inner error is handled inside its block
 					if hintCert == nil {
 						hint, hintCert = reasonText(err, a), cert
 					}
@@ -846,7 +846,7 @@ func (c *Certificate) hostnameDetail(host string) string {
 				valid.WriteString(", ")
 			}
 			text := san.String()
-			defer strings.Free(text)
+			defer strings.Free(text) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 			valid.WriteString(text)
 		}
 	} else {

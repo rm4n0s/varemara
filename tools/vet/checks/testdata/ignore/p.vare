@@ -1,0 +1,25 @@
+package p
+
+func loops(n int) {
+	for i := 0; i < n; i++ {
+		defer println(i) //vare:vet-ignore deferblock the call is for this pass
+	}
+	for i := 0; i < n; i++ {
+		defer println(i)
+	}
+	for i := 0; i < n; i++ {
+		defer println(i) //vare:vet-ignore deferblock
+	}
+	for i := 0; i < n; i++ {
+		defer println(i) //vare:vet-ignore selfassign wrong check
+	}
+	for i := 0; i < n; i++ {
+		defer println(i) //vare:vet-ignore nothing a check that does not exist
+	}
+	for i := 0; i < n; i++ {
+		defer println(i) //vare:vet-ignore
+	}
+	for i := 0; i < n; i++ {
+		defer println(i) //vare:vet-ignore selfassign x, deferblock the reason
+	}
+}

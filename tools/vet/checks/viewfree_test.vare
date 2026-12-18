@@ -1,0 +1,5 @@
+package checks
+
+import "testing"
+
+func TestViewfree(t *testing.T) { checkDir(t, "viewfree") }

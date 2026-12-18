@@ -214,7 +214,7 @@ func (t *fsTester) checkDir(dir string) {
 
 	// Check that close does not report an error. (Go closes twice; here Close
 	// gives the memory of the file back.)
-	if err := f.Close(); err != nil {
+	if err := f.Close(); err != nil { //vare:vet-ignore shadow the inner error is handled inside its block
 		t.errorf("%s: Close: %v", dir, err)
 	}
 
@@ -238,7 +238,7 @@ func (t *fsTester) checkDir(dir string) {
 
 	// If fsys has ReadDir, check that it matches and is sorted.
 	if fsys, ok := t.fsys.(fs.ReadDirFS); ok {
-		list2, err := fsys.ReadDir(dir)
+		list2, err := fsys.ReadDir(dir) //vare:vet-ignore shadow the inner error is handled inside its block
 		if err != nil {
 			t.errorf("%s: fsys.ReadDir: %v", dir, err)
 			return
@@ -584,13 +584,13 @@ func (t *fsTester) checkFile(file string) {
 		return
 	}
 
-	if err := f.Close(); err != nil {
+	if err := f.Close(); err != nil { //vare:vet-ignore shadow the inner error is handled inside its block
 		t.errorf("%s: Close: %v", file, err)
 	}
 
 	// Check that ReadFile works if present.
 	if fsys, ok := t.fsys.(fs.ReadFileFS); ok {
-		data2, err := fsys.ReadFile(file)
+		data2, err := fsys.ReadFile(file) //vare:vet-ignore shadow the inner error is handled inside its block
 		if err != nil {
 			t.errorf("%s: fsys.ReadFile: %v", file, err)
 			return

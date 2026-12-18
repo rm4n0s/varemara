@@ -1,0 +1,43 @@
+package p
+
+import "mem"
+
+type A struct{}
+
+// These have the signature of the interfaces.
+func (a *A) UnmarshalJSON(data []byte, al mem.Allocator = context.allocator) cant {}
+func (a *A) UnmarshalText(data []byte, al mem.Allocator)                          {}
+
+type B struct{}
+
+func (b *B) UnmarshalJSON(data []byte) cant                     {}             // VET "method UnmarshalJSON(data []byte) cant should be UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant"
+func (b *B) UnmarshalText(text []byte) error                    { return nil } // VET "method UnmarshalText(text []byte) error should be UnmarshalText(data []byte, a mem.Allocator = context.allocator) cant"
+func (b *B) UnmarshalBinary(data string, al mem.Allocator) cant {}             // VET "method UnmarshalBinary(data string, al mem.Allocator) cant should be"
+
+type C struct{}
+
+func (c C) UnmarshalJSON(data []byte, al mem.Allocator) cant {}
+func (c C) UnmarshalBinary()                                 {} // VET "method UnmarshalBinary() should be"
+
+type E struct{}
+
+func (e *E) UnmarshalJSON(data []byte, n ...int) (int, error) { return 0, nil } // VET "method UnmarshalJSON(data []byte, n ...int) (int, error) should be"
+func (e *E) UnmarshalText(data []byte, n int = 3) (count int) { return 0 }      // VET "method UnmarshalText(data []byte, n int = 3) (count int) should be"
+func (e *E) UnmarshalBinary(data, more []byte) cant Bad, Worse { // VET "method UnmarshalBinary(data, more []byte) cant Bad, Worse should be"
+	if len(data) > 1 {
+		fail Bad("x")
+	}
+	fail Worse("y")
+}
+
+func (e *E) UnmarshalJSON2(data []int) {}
+
+type F struct{}
+
+func (f *F) UnmarshalJSON(data []int, al mem.Allocator) {} // VET "method UnmarshalJSON(data []int, al mem.Allocator) should be"
+
+// Another name, a function and a method of an interface are not looked at.
+type D struct{}
+
+func (d *D) Unmarshal(data []byte) error { return nil }
+func UnmarshalJSON(data []byte) error    { return nil }

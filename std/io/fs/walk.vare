@@ -80,7 +80,7 @@ func walkDir(fsys FS, name string, d DirEntry, walkDirFn WalkDirFunc) bool cant 
 
 	for _, d1 := range dirs {
 		name1 := path.Join(name, d1.Name())
-		defer strings.Free(name1)
+		defer strings.Free(name1) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		more := try walkDir(fsys, name1, d1, walkDirFn)
 		if !more {
 			break

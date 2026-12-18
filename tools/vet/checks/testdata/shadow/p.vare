@@ -1,0 +1,93 @@
+package p
+
+func shadowed() int {
+	n := 0
+	err := run()
+	if true {
+		err := run() // VET "declaration of err shadows the one at 5:2, which is read after this block"
+		_ = err
+	}
+	if err != nil {
+		n++
+	}
+	return n
+}
+
+// The outer error is not read behind the block.
+func notRead() {
+	err := run()
+	_ = err
+	if true {
+		err := run()
+		_ = err
+	}
+}
+
+// The outer error is only written behind the block.
+func onlyWritten() {
+	err := run()
+	_ = err
+	{
+		err := run()
+		_ = err
+	}
+	err = run()
+}
+
+// The variable of an if or a for statement shadows too, and a function literal.
+func inIf() {
+	err := run()
+	if err := run(); err != nil { // VET "declaration of err shadows"
+		_ = err
+	}
+	if err != nil {
+		return
+	}
+}
+
+func inLiteral() {
+	err := run()
+	func() {
+		err := run() // VET "declaration of err shadows"
+		_ = err
+	}()
+	_ = err
+}
+
+// Other types and other names are not looked at.
+func other() {
+	n := 1
+	err := run()
+	{
+		n := 2
+		_ = n
+		e := run()
+		_ = e
+	}
+	_, _ = n, err
+}
+
+// An inner variable of another type does not shadow an error.
+func otherType() {
+	err := run()
+	{
+		err := "text"
+		_ = err
+	}
+	if err != nil {
+		return
+	}
+}
+
+var global error
+
+// An error of the package is not one of the function.
+func ofPackage() {
+	{
+		global := run()
+		_ = global
+	}
+	_ = global
+}
+
+func run() error { return nil }

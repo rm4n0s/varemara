@@ -1,0 +1,163 @@
+package checks
+
+import (
+	"strconv"
+	"strings"
+	"vare/ast"
+	"vare/scanner"
+)
+
+// structTag finds a field tag that is not of the form `key:"value" key2:"value2"`, which is the
+// only one that encoding/json and the compiler read (SPEC P34); a tag with a bad form is not
+// read at all, without a word. It finds too a json or xml tag on a field that is not exported
+// (nobody reads it), and two fields of a struct whose json or xml tags have one name. It does
+// not look at what the options of a tag say.
+func structTag(p *pass) {
+	p.eachFile(func(file *ast.File) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			st, ok := n.(*ast.StructType)
+			if !ok || st.Fields == nil {
+				return true
+			}
+			p.structFields(st)
+			return true
+		})
+	})
+}
+
+// structFields checks the tags of the fields of one struct.
+func (p *pass) structFields(st *ast.StructType) {
+	seen := make(map[string]scanner.Pos, context.temp)
+	for _, f := range st.Fields.List {
+		if f.Tag == nil {
+			continue
+		}
+		value, err := strconv.Unquote(f.Tag.Value, context.temp)
+		if err != nil {
+			continue // the parser has said what is wrong with the literal
+		}
+		if msg := validTag(value); msg != "" {
+			p.report(f.Tag.Pos(), msg)
+			continue
+		}
+		fieldName := ""
+		if len(f.Names) > 0 {
+			fieldName = f.Names[0].Name
+		}
+		for _, key := range [...]string{"json", "xml"} {
+			v, ok := lookupTag(value, key)
+			if !ok {
+				continue
+			}
+			name, _, _ := strings.Cut(v, ",")
+			if name == "-" && v == "-" {
+				continue
+			}
+			if len(f.Names) > 0 && !isExportedName(fieldName) {
+				p.report(f.Tag.Pos(), "struct field ", fieldName, " has ", key, " tag but is not exported")
+				continue
+			}
+			if name == "" {
+				continue
+			}
+			id := strings.Concat(context.temp, key, ":", name)
+			if first, dup := seen[id]; dup {
+				at := p.prog.Set.Position(first)
+				p.report(f.Tag.Pos(), "struct field ", fieldName, " repeats ", key, " tag \"", name, "\" also at ", at.File, ":", itoa(at.Line))
+				continue
+			}
+			seen[strings.Clone(id, context.temp)] = f.Tag.Pos()
+		}
+	}
+}
+
+// isExportedName reports whether the name starts with an upper-case letter.
+func isExportedName(name string) bool {
+	return name != "" && name[0] >= 'A' && name[0] <= 'Z'
+}
+
+// validTag returns what is wrong with the tag, or "" for a good one: pairs of a key and a
+// quoted value, one space or more between them.
+func validTag(tag string) string {
+	for n := 0; tag != ""; n++ {
+		if n > 0 && tag[0] != ' ' {
+			// More restrictive than reflect, as in Go's check: `x:"foo",y:"bar"` reads as the
+			// pair x and a second key ",y".
+			return "key:\"value\" pairs not separated by spaces"
+		}
+		i := 0
+		for i < len(tag) && tag[i] == ' ' {
+			i++
+		}
+		tag = tag[i:]
+		if tag == "" {
+			break
+		}
+		i = 0
+		for i < len(tag) && tag[i] > ' ' && tag[i] != ':' && tag[i] != '"' && tag[i] != 0x7f {
+			i++
+		}
+		if i == 0 {
+			return "bad syntax for struct tag key"
+		}
+		if i+1 >= len(tag) || tag[i] != ':' {
+			return "bad syntax for struct tag pair"
+		}
+		if tag[i+1] != '"' {
+			return "bad syntax for struct tag value"
+		}
+		tag = tag[i+1:]
+		i = 1
+		for i < len(tag) && tag[i] != '"' {
+			if tag[i] == '\\' {
+				i++
+			}
+			i++
+		}
+		if i >= len(tag) {
+			return "bad syntax for struct tag value"
+		}
+		if _, err := strconv.Unquote(tag[:i+1], context.temp); err != nil {
+			return "bad syntax for struct tag value"
+		}
+		tag = tag[i+1:]
+	}
+	return ""
+}
+
+// lookupTag returns the value of the key in a tag that validTag has accepted.
+func lookupTag(tag, key string) (string, bool) {
+	for tag != "" {
+		i := 0
+		for i < len(tag) && tag[i] == ' ' {
+			i++
+		}
+		tag = tag[i:]
+		if tag == "" {
+			break
+		}
+		i = 0
+		for i < len(tag) && tag[i] > ' ' && tag[i] != ':' && tag[i] != '"' && tag[i] != 0x7f {
+			i++
+		}
+		name := tag[:i]
+		tag = tag[i+1:]
+		i = 1
+		for i < len(tag) && tag[i] != '"' {
+			if tag[i] == '\\' {
+				i++
+			}
+			i++
+		}
+		quoted := tag[:i+1]
+		tag = tag[i+1:]
+		if name == key {
+			value, err := strconv.Unquote(quoted, context.temp)
+			if err != nil {
+				return "", false
+			}
+			return value, true
+		}
+	}
+	return "", false
+}

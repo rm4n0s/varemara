@@ -1,0 +1,178 @@
+// Command vet is "varemara vet" (SPEC §25.2, step 42.9): it finds what compiles and is probably
+// wrong.
+//
+//	varemara vet [-checks a,b] [pattern ...]
+//
+// A pattern is a directory, which names the package in it, or a directory and "/..." (or "..."
+// for the current directory), which names every package in it and below it but those under a
+// directory testdata, one that starts with a dot or an underscore, and one that is a module
+// of its own. Without a pattern the command takes the current directory. The packages of
+// each module that the patterns name are loaded as one program (vare/load) and checked; with
+// a mistake the diagnostics are written to the standard error output and nothing is vetted.
+// Then each check (tools/vet/checks) looks at each package, and a finding is a line
+//
+//	file:line:col: vet(check): message
+//
+// on the standard output. -checks chooses the checks by their names, with commas between
+// them. A line that ends with the comment //vare:vet-ignore <check> <reason> is not reported
+// for that check. The exit code is 1 with a finding, 2 with a mistake of the program or of
+// the call, and 0 otherwise.
+//
+// The tool is recorded when the variable VAREMARA_RECORD names a file (SPEC §25,
+// tools/internal/record): each finding is a Found, with the name of its check and its line.
+package main
+
+import (
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"tools/internal/record"
+	"tools/vet/checks"
+	"vare/load"
+	"vare/scanner"
+)
+
+// The exit codes are those of the compiler (cmd/varemara).
+const (
+	exitOK    = 0
+	exitFound = 1 // a check found something
+	exitError = 2 // a mistake of the program or of the call
+)
+
+const usage = "usage: varemara vet [-checks a,b] [pattern ...]"
+
+func main() {
+	rec := record.Start()
+	context.fate = rec.Tree
+	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	context.fate = nil
+	rec.End()
+	os.Exit(code)
+}
+
+// The chunk that the arena of a run takes from the allocator. The test of memory makes it
+// small, so that each block is a request that can be refused.
+var arenaChunk uintptr = 4 * mem.MB
+
+// say writes the line to w. A line that cannot be written is lost: the command has no other
+// place to say so.
+func say(w io.Writer, line string) {
+	_, _ = io.WriteString(w, line)
+}
+
+// run does the work of the command, with the arguments after "vet", writing to stdout and
+// stderr, and returns the exit code.
+func run(args []string, stdout, stderr io.Writer) int {
+	arena := mem.NewArena(arenaChunk)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	var names []string
+	i := 0
+flags:
+	for ; i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "-"; i++ {
+		arg := args[i]
+		switch {
+		case arg == "--":
+			i++
+			break flags
+		case arg == "-checks" || arg == "--checks":
+			if i+1 >= len(args) {
+				say(stderr, strings.Concat(context.temp, "vet: flag needs an argument: -checks\n", usage, "\n"))
+				return exitError
+			}
+			i++
+			names = strings.Split(args[i], ",", arena.Allocator())
+		case strings.HasPrefix(arg, "-checks=") || strings.HasPrefix(arg, "--checks="):
+			_, value, _ := strings.Cut(arg, "=")
+			names = strings.Split(value, ",", arena.Allocator())
+		default:
+			say(stderr, strings.Concat(context.temp, "vet: flag provided but not defined: ", arg, "\n", usage, "\n"))
+			return exitError
+		}
+	}
+	for _, name := range names {
+		if !checks.Known(name) {
+			say(stderr, strings.Concat(context.temp, "vet: no check is called ", name, "\n"))
+			return exitError
+		}
+	}
+	patterns := args[i:]
+	if len(patterns) == 0 {
+		patterns = []string{"."}
+	}
+
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var conf load.Config
+	programs, err := conf.LoadPatterns(patterns, set, diags)
+	freeAll(context.temp)
+	if err != nil {
+		say(stderr, strings.Concat(context.temp, "vet: ", err.Message, "\n"))
+		return exitError
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			say(stderr, "vet: the diagnostics cannot be written\n")
+		}
+		return exitError
+	}
+	var all []checks.Finding
+	for _, program := range programs {
+		// The packages are checked one at a time, and what a package needed for a moment goes
+		// before the next one: the checks of a library as large as std keep no more than
+		// what their findings are.
+		for _, pkg := range program.Roots {
+			prog := ptr(context.allocator, checks.Program{Set: set, Packages: one(context.allocator, pkg)})
+			all = appendAll(all, checks.Run(prog, names))
+			freeAll(context.temp)
+		}
+	}
+	checks.Sort(all)
+	for _, f := range all {
+		say(stdout, strings.Concat(context.temp, f.String(context.temp), "\n"))
+		report(f)
+		freeAll(context.temp)
+	}
+	if len(all) > 0 {
+		return exitFound
+	}
+	return exitOK
+}
+
+// report records a finding: the name of its check and its line, and no file name and no text
+// (SPEC §17.5, "Values").
+func report(f checks.Finding) grows Found {
+	grow Found(check: f.Check, line: f.Line)
+}
+
+// appendAll adds the elements of more to the list s, in memory of the allocator of the
+// context.
+func appendAll[E any](s []E, more []E) []E {
+	if len(more) == 0 {
+		return s
+	}
+	list := make([]E, len(s)+len(more), context.allocator)
+	copy(list, s)
+	copy(list[len(s):], more)
+	return list
+}
+
+// one returns a list of the one element x, in memory of a.
+func one[E any](a mem.Allocator, x E) []E {
+	list := make([]E, 1, a)
+	list[0] = x
+	return list
+}
+
+// ptr returns a pointer to a new variable of the allocator a that holds v.
+func ptr[T any](a mem.Allocator, v T) *T {
+	p := new(T, a)
+	*p = v
+	return p
+}

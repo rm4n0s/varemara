@@ -1,0 +1,61 @@
+package p
+
+import (
+	"mem"
+	"strings"
+)
+
+type T struct{ n int }
+
+var global T
+
+var garr [4]int
+
+func frees(a mem.Allocator, n int, text string) {
+	var local T
+	free(&local)   // VET "the address of the local variable local"
+	free(&T{n: 1}) // VET "the address of a literal"
+	s := make([]int, 8, a)
+	free(s[1:])  // VET "a slice that starts at 1, inside its block"
+	free(s[2:4]) // VET "starts at 2"
+	str := strings.Clone(text, a)
+	free(str[3:]) // VET "a string that starts at 3"
+	var arr [4]int
+	free(arr[:]) // VET "a slice of the array arr, which is a variable of the function"
+	view := s[1:]
+	free(view) // VET "view is a slice that starts at 1"
+	p := &local
+	free(p)           // VET "p is the address of the local variable local"
+	defer free(s[1:]) // VET "starts at 1"
+}
+
+// These are blocks, or are not known to be anything else.
+func fine(a mem.Allocator, n, i int, text string) {
+	s := make([]int, 8, a)
+	free(s)
+	free(s[:n])
+	free(s[0:])
+	free(s[0:n])
+	free(s[i:])
+	t := new(T, a)
+	free(t)
+	free(&global)
+	str := strings.Clone(text, a)
+	free(str)
+	free(str[:2])
+	view := s[1:]
+	view = s
+	free(view)
+	var m map[string]int
+	free(m)
+	free(garr[:])
+	taken := s[1:]
+	pt := &taken
+	*pt = s
+	free(taken)
+	later := s[1:]
+	set := func() { later = s }
+	set()
+	free(later)
+	free(nil)
+}

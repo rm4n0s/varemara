@@ -356,7 +356,7 @@ func CommandIn(a mem.Allocator, name string, arg ...string) Cmd {
 			cmd.Path = lp
 		}
 	}
-	return cmd
+	return cmd //vare:vet-ignore copylock the Cmd is new and goes to the caller whole: no other copy holds its lock
 }
 
 // Free gives back the memory of the Cmd, and the files that [Cmd.StdinPipe],
@@ -817,7 +817,7 @@ func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 		if len(argv) == 0 {
 			argv = []string{c.Path}
 		}
-		c.Process = try os.StartProcess(c.Path, argv, &os.ProcAttr{Dir: c.Dir, Files: files, Env: env})
+		c.Process = try os.StartProcess(c.Path, argv, &os.ProcAttr{Dir: c.Dir, Files: files, Env: env}) //vare:vet-ignore copylock the Process is new: no other copy holds its lock
 		c.running = true
 	}
 	// The memory of the watcher is taken before the first thread runs, and

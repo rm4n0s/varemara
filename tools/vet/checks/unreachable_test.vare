@@ -1,0 +1,5 @@
+package checks
+
+import "testing"
+
+func TestUnreachable(t *testing.T) { checkDir(t, "unreachable") }

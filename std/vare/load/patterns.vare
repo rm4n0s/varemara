@@ -1,0 +1,231 @@
+package load
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"vare/scanner"
+	"vare/types"
+)
+
+// A Program is the packages of one module that a call of LoadPatterns loaded as one program
+// (step 42.9): the packages that the patterns named, and everything that they import.
+type Program struct {
+	Module   *Module    // the module that the named packages belong to
+	Packages []*Package // every package of the program, each after the ones it imports
+	Roots    []*Package // the packages that the patterns named, in the order of their directories
+}
+
+// ListPackages returns the directories in the directory root and below it, in the order in
+// which "root/..." names them: the directories that hold a source file, a directory before
+// those below it. A directory is left out with all that is below it when its name starts
+// with a dot or an underscore or is testdata; the root itself is never left out. A directory
+// that is a module of its own (it has a file vare.mod) is not left out, as it is in
+// ListPackages of internal/build (list.go), of which this is the port: a pattern names the
+// packages of every module below it, and LoadPatterns loads those of each module as one
+// program (SPEC §25.2).
+//
+// ListPackages fails with the tag PackageReadFailed when a directory cannot be read.
+//
+// Allocates: the list and the paths are blocks of a.
+func ListPackages(root string, a mem.Allocator = context.allocator) []string cant {
+	var list []string
+	try listDir(root, a, &list)
+	return list
+}
+
+// listDir adds dir to the list when it holds a source file, and then the directories below
+// it.
+func listDir(dir string, a mem.Allocator, list *[]string) cant PackageReadFailed {
+	entries, err := os.ReadDir(dir, context.temp)
+	if err != nil {
+		fail PackageReadFailed("the directory cannot be read", dir: dir, text: err.Message)
+	}
+	found := false
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), SourceExt) {
+			found = true
+		}
+	}
+	if found {
+		*list = appendTo(*list, a, strings.Clone(dir, a))
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" {
+			continue
+		}
+		try listDir(filepath.JoinIn(context.temp, dir, name), a, list)
+	}
+}
+
+// LoadPatterns loads and checks the packages that the patterns name. A pattern is a
+// directory, which names its package, or a directory and "/..." (or "..." for the current
+// directory), which name every package in it and below it (ListPackages), those of a module
+// that lies below it too. The packages of each module are loaded as one program, in the order of the first pattern that names a
+// package of the module: the packages of a module that holds a package main are loaded with
+// the package main under its import path, so that several of them can be in one program; the
+// packages of the standard library (the module std, with the package runtime in it) are
+// loaded as the library and have the flag Std.
+//
+// The files go to set, and every mistake of the programs to diags, as Load does. A directory
+// that names no package (it has no source file for this build) is left out when a pattern
+// with "/..." lists it, and is the error NoSourceFiles when the pattern names it itself.
+//
+// LoadPatterns fails with the tags of Load.
+//
+// Allocates: everything that it returns and keeps is a block of a.
+func (c *Config) LoadPatterns(patterns []string, set *scanner.Set, diags *scanner.Diagnostics, a mem.Allocator = context.allocator) []*Program cant {
+	context.allocator = a
+	var programs []*Program
+	var loaders []*loader
+	for _, pattern := range patterns {
+		var dirs []string
+		recursive := false
+		dir := pattern
+		if pattern == "..." {
+			dir, recursive = ".", true
+		} else if d, ok := strings.CutSuffix(pattern, "/..."); ok {
+			dir, recursive = d, true
+		}
+		if recursive {
+			dirs = try ListPackages(dir, a)
+		} else {
+			dirs = one(a, strings.Clone(dir, a))
+		}
+		for _, d := range dirs {
+			mod := try FindModule(d, set, diags)
+			ld := loaderOf(loaders, mod)
+			if ld == nil {
+				ld = c.newLoader(mod, !filepath.IsAbs(pattern), set, diags, a)
+				loaders = appendTo(loaders, a, ld)
+				programs = appendTo(programs, a, ptr(a, Program{Module: mod}))
+			}
+			program := programs[indexOf(loaders, ld)]
+			root := try ld.loadRoot(d, recursive)
+			if root != nil && !containsPackage(program.Roots, root) {
+				program.Roots = appendTo(program.Roots, a, root)
+			}
+		}
+	}
+	for i, ld := range loaders {
+		ld.finish(programs[i])
+	}
+	return programs
+}
+
+// loaderOf returns the loader of the module mod among the loaders, or nil.
+func loaderOf(loaders []*loader, mod *Module) *loader {
+	for _, ld := range loaders {
+		if ld.mod.Dir == mod.Dir {
+			return ld
+		}
+	}
+	return nil
+}
+
+// indexOf returns the place of ld among the loaders.
+func indexOf(loaders []*loader, ld *loader) int {
+	for i, l := range loaders {
+		if l == ld {
+			return i
+		}
+	}
+	return -1
+}
+
+// containsPackage reports whether p is in the list.
+func containsPackage(list []*Package, p *Package) bool {
+	for _, q := range list {
+		if q == p {
+			return true
+		}
+	}
+	return false
+}
+
+// newLoader makes the loader of a program of the module mod. The tree of the standard
+// library, which is the module std with the package runtime, is its own library.
+func (c *Config) newLoader(mod *Module, relative bool, set *scanner.Set, diags *scanner.Diagnostics, a mem.Allocator) *loader {
+	ld := ptr(a, loader{
+		set:      set,
+		diags:    diags,
+		mod:      mod,
+		std:      c.Std,
+		layer:    c.Layer,
+		pkgs:     make(map[string]*Package, a),
+		relative: relative,
+		before:   diags.Len(),
+	})
+	if ld.std == "" {
+		ld.std = os.Getenv(EnvStd)
+	}
+	if ld.layer == "" {
+		ld.layer = LayerLibc
+	}
+	if isStdModule(mod) {
+		ld.std = mod.Dir
+		ld.library = true
+	}
+	return ld
+}
+
+// isStdModule reports whether mod is the tree of the standard library: the module std with
+// the package runtime in it.
+func isStdModule(mod *Module) bool {
+	if mod.Path != StdModule {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(mod.Dir, types.RuntimePath))
+	return err == nil && info.IsDir()
+}
+
+// loadRoot loads the package in the directory dir, which a pattern named, as a package of
+// the program, and returns it: nil for a directory with no source file for this build, which
+// only a pattern that is not recursive reports.
+func (ld *loader) loadRoot(dir string, recursive bool) *Package cant {
+	a := context.allocator
+	abs := try filepath.Abs(dir, context.temp)
+	importPath := ld.mod.Path
+	if rel, err := filepath.Rel(ld.mod.Dir, abs, context.temp); err == nil && rel != "." {
+		importPath = cat(ld.mod.Path, "/", filepath.ToSlash(rel, context.temp))
+		if ld.library {
+			importPath = filepath.ToSlash(rel, context.temp)
+		}
+	}
+	importPath = strings.Clone(importPath, a)
+	probe := dir
+	if ld.library {
+		probe = filepath.Join(ld.mod.Dir, filepath.FromSlash(importPath, context.temp))
+	}
+	names := try ld.sources(probe)
+	if len(names) == 0 {
+		if !recursive {
+			try needFiles(names, dir)
+		}
+		return nil
+	}
+	if q, seen := ld.pkgs[importPath]; seen && q != nil {
+		return q // an earlier package imported it
+	}
+	ld.root = importPath
+	root := try ld.load(importPath, scanner.NoPos, ptr(a, Package{Path: ld.mod.Path, Std: ld.library}))
+	ld.root = ""
+	return root
+}
+
+// finish checks the packages of the program of ld, with the runtime on the side as Load does,
+// and fills in the program.
+func (ld *loader) finish(program *Program) {
+	order := ld.order
+	runtime := ld.pkgs[types.RuntimePath]
+	if runtime == nil && ld.hasStd(types.RuntimePath) {
+		ld.root = ""
+		if r, err := ld.load(types.RuntimePath, scanner.NoPos, ptr(context.allocator, Package{Path: ld.mod.Path, Std: true})); err == nil {
+			runtime = r
+		}
+	}
+	ld.checkAll(order, runtime, ld.before)
+	program.Packages = order
+}

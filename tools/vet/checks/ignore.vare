@@ -1,0 +1,59 @@
+package checks
+
+import (
+	"strings"
+	"vare/scanner"
+)
+
+// ignorePrefix starts the comment that a line ends with so that a check does not report it:
+// "//vare:vet-ignore <check> <reason>" (SPEC §25.2).
+const ignorePrefix = "//vare:vet-ignore"
+
+// The ignores of the files of one package: the check that each comment names, by the file
+// and the line that it stands on, and the mistakes of the comments.
+type ignores struct {
+	set      *scanner.Set
+	lines    map[string]string // "file:line" to the names of the checks, with a space around each
+	mistakes []Finding
+}
+
+// ignoresOf reads the comments //vare:vet-ignore of the files of the package of p. A comment
+// with no reason, no check or a check that does not exist is a finding of its own.
+func ignoresOf(p *pass) *ignores {
+	ig := ptr(context.temp, ignores{set: p.prog.Set, lines: make(map[string]string, context.temp)})
+	q := ptr(context.temp, pass{prog: p.prog, pkg: p.pkg, check: ignoreName})
+	for _, file := range p.pkg.Files {
+		for _, group := range file.Comments {
+			for _, c := range group.List {
+				if !strings.HasPrefix(c.Text, ignorePrefix) {
+					continue
+				}
+				rest := strings.TrimPrefix(c.Text, ignorePrefix)
+				if rest != "" && rest[0] != ' ' && rest[0] != '\t' {
+					continue // another directive: //vare:vet-ignorex
+				}
+				fields := strings.Fields(rest, context.temp)
+				switch {
+				case len(fields) == 0:
+					q.report(c.Pos(), "//vare:vet-ignore needs the name of a check and a reason")
+				case !Known(fields[0]):
+					q.report(c.Pos(), "//vare:vet-ignore names ", fields[0], ", which is no check")
+				case len(fields) < 2:
+					q.report(c.Pos(), "//vare:vet-ignore ", fields[0], " needs a reason")
+				default:
+					at := p.prog.Set.Position(c.Pos())
+					key := strings.Concat(context.temp, at.File, ":", itoa(at.Line))
+					ig.lines[key] = strings.Concat(context.temp, ig.lines[key], " ", fields[0], " ")
+				}
+			}
+		}
+	}
+	ig.mistakes = q.found
+	return ig
+}
+
+// covers reports whether a comment on the line of the finding names its check.
+func (ig *ignores) covers(f Finding) bool {
+	names := ig.lines[strings.Concat(context.temp, f.File, ":", itoa(f.Line))]
+	return strings.Contains(names, strings.Concat(context.temp, " ", f.Check, " "))
+}

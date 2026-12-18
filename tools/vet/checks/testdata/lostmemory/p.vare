@@ -1,0 +1,61 @@
+package p
+
+import (
+	"mem"
+	"strings"
+)
+
+type Box struct{ n int }
+
+func newBox(n int, a mem.Allocator = context.allocator) *Box {
+	b := new(Box, a)
+	b.n = n
+	return b
+}
+
+func words(s string, a mem.Allocator = context.allocator) []string {
+	return strings.Fields(s, a)
+}
+
+func both(s string, a mem.Allocator = context.allocator) (int, string) {
+	return len(s), strings.Clone(s, a)
+}
+
+func count(s string, a mem.Allocator = context.allocator) int { return len(s) }
+
+// Another type with the name Allocator, and another type of the package mem, are no allocator.
+type Allocator interface{ Alloc() }
+
+func otherAllocator(a Allocator) *Box { return nil }
+
+func otherMem(a mem.Arena) *Box { return nil }
+
+func noAllocator(s string) string { return s }
+
+func drops(s string) {
+	strings.Concat(context.allocator, s, s) // VET "the result of strings.Concat is new memory and is dropped"
+	newBox(1)                               // VET "the result of newBox is new memory"
+	_ = newBox(2)                           // VET "the result of newBox"
+	words(s)                                // VET "the result of words"
+	_, _ = both(s)                          // VET "the result of both"
+	n, _ := both(s)                         // VET "the result of both"
+	_ = n
+}
+
+// These keep the memory, or have none to keep.
+func fine(s string, a mem.Allocator) *Box {
+	b := newBox(3)
+	w := words(s)
+	_ = w
+	k, c := both(s)
+	_, _ = k, c
+	_ = count(s)
+	count(s)
+	noAllocator(s)
+	_ = noAllocator(s)
+	var other Allocator
+	otherAllocator(other)
+	otherMem(mem.Arena{})
+	newBox(4, a).n++
+	return b
+}

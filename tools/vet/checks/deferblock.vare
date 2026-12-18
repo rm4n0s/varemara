@@ -1,0 +1,31 @@
+package checks
+
+import "vare/ast"
+
+// deferBlock finds a defer in the body of a loop (SPEC §7): the deferred call runs at the end
+// of the block that holds it, so here at the end of each pass of the loop, which is what
+// somebody who comes from Go does not expect: Go runs it when the function ends. It does not
+// look at a defer in a block inside the body (an if, a switch, a block of its own): that
+// block is where the call runs, and it is not a loop.
+func deferBlock(p *pass) {
+	p.eachFile(func(file *ast.File) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			var body *ast.BlockStmt
+			switch n := n.(type) {
+			case *ast.ForStmt:
+				body = n.Body
+			case *ast.RangeStmt:
+				body = n.Body
+			}
+			if body == nil {
+				return true
+			}
+			for _, s := range body.List {
+				if d, ok := s.(*ast.DeferStmt); ok {
+					p.report(d.Pos(), "the deferred call runs at the end of this loop's body, not of the function")
+				}
+			}
+			return true
+		})
+	})
+}

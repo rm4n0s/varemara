@@ -386,7 +386,7 @@ func walkDir(path string, d fs.DirEntry, walkDirFn fs.WalkDirFunc) bool cant {
 
 	for _, d1 := range dirs {
 		path1 := Join(path, d1.Name())
-		defer strings.Free(path1)
+		defer strings.Free(path1) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		more := try walkDir(path1, d1, walkDirFn)
 		if !more {
 			break
@@ -416,7 +416,7 @@ func walk(path string, info fs.FileInfo, walkFn WalkFunc) bool cant {
 
 	for _, name := range names {
 		filename := Join(path, name.Name())
-		defer strings.Free(filename)
+		defer strings.Free(filename) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		fileInfo, err := os.Lstat(filename)
 		if err != nil {
 			// As in Go, a walk goes on after a file that it cannot

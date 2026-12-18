@@ -1,0 +1,59 @@
+package checks
+
+import (
+	"vare/ast"
+	"vare/token"
+)
+
+// selfAssign finds "x = x", "a.b = a.b" and "a[i] = a[i]": an assignment of a place to itself
+// does nothing, and is almost always a mistake of a name. It looks at plain assignments of
+// places that have no call in them; "x := x" is not one (it makes a new variable) and neither
+// is a place that a call makes.
+func selfAssign(p *pass) {
+	p.eachFile(func(file *ast.File) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			as, ok := n.(*ast.AssignStmt)
+			if !ok || as.Tok != token.Assign || len(as.Lhs) != len(as.Rhs) {
+				return true
+			}
+			for i, lhs := range as.Lhs {
+				if isBlank(lhs) || !plain(lhs) || !plain(as.Rhs[i]) {
+					continue
+				}
+				if x := text(lhs); x == text(as.Rhs[i]) {
+					p.report(lhs.Pos(), "self-assignment of ", x, " to ", x)
+				}
+			}
+			return true
+		})
+	})
+}
+
+// isBlank reports whether e is the blank identifier.
+func isBlank(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == "_"
+}
+
+// plain reports whether e is a name, a field, an element or a pointer that is followed, with
+// nothing in it that does work when it is read: no call and no receive.
+func plain(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.Ident, *ast.BasicLit:
+		return true
+	case *ast.ParenExpr:
+		return plain(e.X)
+	case *ast.SelectorExpr:
+		return plain(e.X)
+	case *ast.StarExpr:
+		return plain(e.X)
+	case *ast.IndexExpr:
+		for _, i := range e.Indices {
+			if !plain(i) {
+				return false
+			}
+		}
+		return plain(e.X)
+	}
+	return false
+}

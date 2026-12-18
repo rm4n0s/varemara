@@ -431,6 +431,157 @@ func TestLoadStd(t *testing.T) {
 	}
 }
 
+// TestListPackages checks which directories "root/..." names: those with a source file, a
+// directory before those below it, and not testdata, a directory with a dot or an underscore
+// at the start of its name; a module of its own is named too.
+func TestListPackages(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"main.vare", "package main\n",
+		"b/b.vare", "package b\n",
+		"a/a.vare", "package a\n",
+		"a/deep/deep.vare", "package deep\n",
+		"a/testdata/x.vare", "package x\n",
+		"_hidden/h.vare", "package h\n",
+		".dot/d.vare", "package d\n",
+		"sub/vare.mod", "module example.org/sub\n",
+		"sub/s.vare", "package s\n",
+		"empty/readme.txt", "no source\n",
+		"empty/in/in.vare", "package in\n",
+	)
+	defer tr.remove()
+	list, err := ListPackages(tr.dir)
+	if err != nil {
+		t.Fatalf("ListPackages: %s", err.Route())
+	}
+	var got []string
+	for _, dir := range list {
+		got = appendTo(got, context.temp, strings.TrimPrefix(strings.TrimPrefix(dir, tr.dir), "/"))
+	}
+	if want, have := ",a,a/deep,b,empty/in,sub", strings.Join(got, ",", context.temp); have != want {
+		t.Errorf("directories = %q, want %q", have, want)
+	}
+	if _, err := ListPackages(tr.in("no-such")); !err.HasRoute(ListPackages->listDir.PackageReadFailed) {
+		t.Errorf("a directory that is not there: unexpected failure path: %s", err.Route())
+	}
+}
+
+// TestLoadPatterns checks the loading of several packages as one program: two packages main
+// in one module, the package that one of them imports, a pattern for a directory, a second
+// module that is another program, and the files that a pattern leaves out.
+func TestLoadPatterns(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module example.org/m\n",
+		"cmd/one/main.vare", "package main\n\nimport \"example.org/m/lib\"\n\nfunc main() { lib.F() }\n",
+		"cmd/two/main.vare", "package main\n\nfunc main() {}\n",
+		"lib/lib.vare", "package lib\n\nfunc F() {}\n",
+		"lib/lib_test.vare", "package lib\n\nfunc broken( {\n",
+		"lib/testdata/t.vare", "package t\n\nfunc broken( {\n",
+		"other/vare.mod", "module example.org/other\n",
+		"other/o.vare", "package other\n",
+	)
+	defer tr.remove()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	conf := Config{Std: tr.in("no-library")}
+	programs, err := conf.LoadPatterns([]string{tr.in("cmd/..."), tr.in("lib"), tr.in("other")}, set, diags)
+	if err != nil {
+		t.Fatalf("LoadPatterns: %s", err.Route())
+	}
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics: %s", diags.Len(), diags.List()[0].Msg)
+	}
+	if len(programs) != 2 {
+		t.Fatalf("%d programs, want 2", len(programs))
+	}
+	m := programs[0]
+	if m.Module.Path != "example.org/m" || programs[1].Module.Path != "example.org/other" {
+		t.Errorf("modules %q and %q", m.Module.Path, programs[1].Module.Path)
+	}
+	if got, want := pathsOf(m.Roots), "example.org/m/cmd/one example.org/m/cmd/two example.org/m/lib"; got != want {
+		t.Errorf("roots = %q, want %q", got, want)
+	}
+	// lib is imported by cmd/one, so it starts before it; cmd/two comes after it.
+	if got, want := pathsOf(m.Packages), "example.org/m/lib example.org/m/cmd/one example.org/m/cmd/two"; got != want {
+		t.Errorf("packages = %q, want %q", got, want)
+	}
+	for _, p := range m.Packages {
+		if p.Result == nil || p.Std {
+			t.Errorf("package %s: checked %v, Std %v", p.Path, p.Result != nil, p.Std)
+		}
+	}
+	if got, want := pathsOf(programs[1].Roots), "example.org/other"; got != want {
+		t.Errorf("roots of the second program = %q, want %q", got, want)
+	}
+
+	// The tree as a whole names the packages of both modules: two programs.
+	all, err := conf.LoadPatterns([]string{tr.in("...")}, scanner.NewSet(), scanner.NewDiagnostics())
+	if err != nil {
+		t.Fatalf("LoadPatterns of the tree: %s", err.Route())
+	}
+	if len(all) != 2 || pathsOf(all[0].Roots) != "example.org/m/cmd/one example.org/m/cmd/two example.org/m/lib" || pathsOf(all[1].Roots) != "example.org/other" {
+		t.Errorf("the tree: %d programs, roots %q", len(all), pathsOf(all[0].Roots))
+	}
+
+	// A directory that a pattern names itself, and that has no source file, is a failure.
+	tr.add("empty/readme.txt", "none\n")
+	if _, err := conf.LoadPatterns([]string{tr.in("empty")}, scanner.NewSet(), scanner.NewDiagnostics()); !err.HasRoute(Config.LoadPatterns->loader.loadRoot->needFiles.NoSourceFiles) {
+		t.Errorf("a directory with no source: unexpected failure path: %s", err.Route())
+	}
+}
+
+// TestLoadPatternsStd checks the module of the library: its packages are loaded as the
+// library, under the import path that a program writes for them.
+func TestLoadPatternsStd(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"std/vare.mod", "module std\n",
+		"std/runtime/runtime.vare", "package runtime\n",
+		"std/greet/greet.vare", "package greet\n\nimport \"greet/deep\"\n\nfunc Hello() string { return deep.Name }\n",
+		"std/greet/deep/deep.vare", "package deep\n\nconst Name = \"x\"\n",
+		"std/net/internal/x/x.vare", "package x\n",
+	)
+	defer tr.remove()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	conf := Config{}
+	programs, err := conf.LoadPatterns([]string{tr.in("std/...")}, set, diags)
+	if err != nil {
+		t.Fatalf("LoadPatterns: %s", err.Route())
+	}
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics: %s", diags.Len(), diags.List()[0].Msg)
+	}
+	if len(programs) != 1 {
+		t.Fatalf("%d programs, want 1", len(programs))
+	}
+	if got, want := pathsOf(programs[0].Roots), "greet greet/deep net/internal/x runtime"; got != want {
+		t.Errorf("roots = %q, want %q", got, want)
+	}
+	for _, p := range programs[0].Packages {
+		if !p.Std || p.Result == nil {
+			t.Errorf("package %s: Std %v, checked %v", p.Path, p.Std, p.Result != nil)
+		}
+	}
+}
+
+// pathsOf returns the import paths of the packages, joined by a space.
+func pathsOf(list []*Package) string {
+	var paths []string
+	for _, p := range list {
+		paths = appendTo(paths, context.temp, p.Path)
+	}
+	return strings.Join(paths, " ", context.temp)
+}
+
 // TestLoadDiagnostics checks the mistakes that the loader finds, each as a diagnostic at the
 // import (SPEC §4.1, §4.2).
 func TestLoadDiagnostics(t *testing.T) {
