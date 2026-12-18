@@ -92,6 +92,14 @@ var Scratch mem.Allocator
 // blocks of a walk are requests of their own.
 var ScratchChunk uintptr
 
+// FactBudget is the most facts (what is known of a variable, a block, an allocator) that the
+// copies of the state for the branches that are open in one function hold at one time: the
+// arms of an "if" and of a "switch", the body of a loop. A function of
+// ordinary size is far below it. A branch that would pass it, inside others that are so deep
+// that the copies of what they know are many, starts knowing nothing: no finding comes from
+// it, and what it assigns is not known after it. A test makes it small to see that.
+var FactBudget = 50000
+
 // scratchChunk returns the chunk of a scratch arena: ScratchChunk, or size.
 func scratchChunk(size uintptr) uintptr {
 	if ScratchChunk > 0 {

@@ -163,6 +163,8 @@ type flow struct {
 	label    string                   // the label of the statement that is about to be followed
 	targets  []target                 // the loops and switches that are open, inner last
 	second   bool                     // this is the second walk of a loop body: it is not walked again
+	live     *int                     // the facts that the copies for the branches that are open hold
+	charged  int                      // how many of them this copy holds
 }
 
 // A backEdge is what the ends of the body of a loop have in common: the blocks that were made
@@ -232,7 +234,7 @@ func (p *pass) walkWith(typ *ast.FuncType, body *ast.BlockStmt, vis *visitors) {
 	defer local.Destroy()
 	context.temp = local.Allocator()
 	context.allocator = local.Allocator()
-	n := 0
+	n, live := 0, 0
 	f := &flow{
 		p:        p,
 		facts:    make(map[types.Object]origin, context.temp),
@@ -246,6 +248,7 @@ func (p *pass) walkWith(typ *ast.FuncType, body *ast.BlockStmt, vis *visitors) {
 		tmp:      allocID{known: true, arena: true, text: "context.temp"},
 		frames:   [][]pending{nil},
 		written:  make(map[ast.Expr]bool, context.temp),
+		live:     &live,
 	}
 	f.lo, f.hi = body.Pos(), body.End()
 	if typ != nil {
@@ -410,23 +413,49 @@ func (f *flow) pendingFree(id int) (pending, bool) {
 func (f *flow) copy() *flow { return f.copyTo(context.temp) }
 
 // copyTo is copy with the allocator a for everything that the copy has.
-func (f *flow) copyTo(a mem.Allocator) *flow {
+func (f *flow) copyTo(a mem.Allocator) *flow { return f.copyWith(a, false) }
+
+// copyForBranch returns the copy of the state for the arm of a statement or the body of a loop,
+// that uncharge gives back when the branch ends. The copies of the branches that are open
+// hold FactBudget facts at most: a function of 1,000 variables with 330 levels of branches
+// inside each other would else hold 330,000 copies of them. A branch that would pass it
+// starts with no fact: nothing is known in it, so nothing is found in it, and what it assigns
+// is not known after it.
+func (f *flow) copyForBranch() *flow {
+	n := len(f.facts) + len(f.released) + len(f.allocs) + len(f.pre)
+	if *f.live+n > FactBudget {
+		return f.copyWith(context.temp, true)
+	}
+	*f.live += n
+	g := f.copyWith(context.temp, false)
+	g.charged = n
+	return g
+}
+
+// uncharge gives back the facts of the copy g that copyForBranch made.
+func (f *flow) uncharge(g *flow) { *f.live -= g.charged }
+
+// copyWith is copyTo that holds no fact when bare.
+func (f *flow) copyWith(a mem.Allocator, bare bool) *flow {
 	g := ptr(a, *f)
+	g.charged = 0
 	g.facts = make(map[types.Object]origin, a)
-	for k, v := range f.facts {
-		g.facts[k] = v
-	}
 	g.released = make(map[int]release, a)
-	for k, v := range f.released {
-		g.released[k] = v
-	}
 	g.allocs = make(map[types.Object]allocID, a)
-	for k, v := range f.allocs {
-		g.allocs[k] = v
-	}
 	g.pre = make(map[types.Object]bool, a)
-	for k, v := range f.pre {
-		g.pre[k] = v
+	if !bare {
+		for k, v := range f.facts {
+			g.facts[k] = v
+		}
+		for k, v := range f.released {
+			g.released[k] = v
+		}
+		for k, v := range f.allocs {
+			g.allocs[k] = v
+		}
+		for k, v := range f.pre {
+			g.pre[k] = v
+		}
 	}
 	g.frames = make([][]pending, len(f.frames), a)
 	for i, fr := range f.frames {
@@ -456,6 +485,13 @@ func (f *flow) set(obj types.Object, o origin) {
 // forgetIn drops what is known about each variable that the statement assigns, in any of its
 // parts.
 func (f *flow) forgetIn(n ast.Node) {
+	// A walk of the whole statement, which a loop or a switch does at each of its levels, would
+	// else leave what it allocates in the arena of the level until the level ends: the levels
+	// inside each other would hold the walks of all the levels outside them.
+	scratch := scratchArena()
+	defer scratch.Destroy()
+	context.temp = scratch.Allocator()
+	context.allocator = scratch.Allocator()
 	ast.Inspect(n, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.AssignStmt:
@@ -890,6 +926,64 @@ func (f *flow) alternatives(arms []arm, exhaustive, leftEarly bool) {
 	}
 }
 
+// ifChain follows "if c1 {...} else if c2 {...} else if ... [else {...}]" as the arms of one
+// statement, one after the other, and not each inside the one before it (the tree has them so):
+// the state of the way where no condition so far held is kept beside f (rest) and each arm
+// starts from a copy of it, so the memory is that of f, rest, the arm and what the arms agree
+// on, whatever the number of arms. The condition and the init statement of the first "if" were
+// followed on f, as for any "if"; those of the others run on rest, once, when their turn comes.
+func (f *flow) ifChain(s *ast.IfStmt) {
+	limit := *f.next
+	parent := context.temp
+	whole := mem.NewArena(scratchChunk(8*mem.KB), scratchBacking())
+	if whole == nil {
+		panic("out of memory")
+	}
+	defer whole.Destroy()
+	context.temp = whole.Allocator()
+	context.allocator = whole.Allocator()
+	rest := f.copyTo(whole.Allocator())
+	var agreed *flow
+	possible := true // a way where no condition held is not ruled out by the conditions
+	exhaustive := false
+	for cur := s; ; {
+		if cur != s {
+			rest.stmt(cur.Init)
+			rest.calls(cur.Cond)
+		}
+		rest.runArm(arm{list: cur.Body.List, cond: cur.Cond, truth: true}, &agreed, whole.Allocator(), false)
+		if !rest.refine(cur.Cond, false, false) {
+			possible = false
+			break
+		}
+		rest.refine(cur.Cond, false, true)
+		next, more := cur.Else.(*ast.IfStmt)
+		if more {
+			cur = next
+			continue
+		}
+		if cur.Else != nil {
+			exhaustive = true
+			rest.runArm(arm{list: []ast.Stmt{cur.Else}}, &agreed, whole.Allocator(), false)
+		}
+		break
+	}
+	switch {
+	case exhaustive || !possible:
+		if agreed == nil {
+			f.dead = true
+			return
+		}
+		f.take(agreed, limit, parent)
+	default:
+		// No condition held is one more way.
+		f.take(rest, limit, parent)
+		if agreed != nil {
+			f.meet(agreed)
+		}
+	}
+}
+
 // runArm follows one arm on a copy of the state and meets what holds at its end with what the
 // arms before it agreed on (agreed, in the allocator whole), when the arm reaches its end.
 func (f *flow) runArm(a arm, agreed **flow, whole mem.Allocator, direct bool) {
@@ -903,7 +997,8 @@ func (f *flow) runArm(a arm, agreed **flow, whole mem.Allocator, direct bool) {
 	defer child.Destroy()
 	context.temp = child.Allocator()
 	context.allocator = child.Allocator()
-	g := f.copy()
+	g := f.copyForBranch()
+	defer f.uncharge(g)
 	g.frames = appendTo(g.frames, context.temp, []pending(nil))
 	if a.cond != nil {
 		g.refine(a.cond, a.truth, true)
@@ -1192,6 +1287,10 @@ func (f *flow) setNilness(id int, block bool) {
 // body of by a break: a break with no label that is not in a loop or a switch of its own, or a
 // break with the label of this one.
 func leavesBy(body *ast.BlockStmt, label string) bool {
+	scratch := scratchArena()
+	defer scratch.Destroy()
+	context.temp = scratch.Allocator()
+	context.allocator = scratch.Allocator()
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		if found {
@@ -1235,6 +1334,15 @@ func leavesByNested(n ast.Node, label string, found *bool) bool {
 	return false
 }
 
+// scratchArena returns a small arena for a walk of the tree that leaves nothing behind.
+func scratchArena() *mem.Arena {
+	a := mem.NewArena(scratchChunk(8*mem.KB), scratchBacking())
+	if a == nil {
+		panic("out of memory")
+	}
+	return a
+}
+
 // branch follows the block of a statement that runs at most once, on a copy of the facts: what
 // it assigns and what it frees is not known afterwards.
 func (f *flow) branch(list []ast.Stmt, back *backEdge) {
@@ -1249,7 +1357,8 @@ func (f *flow) branch(list []ast.Stmt, back *backEdge) {
 	defer child.Destroy()
 	context.temp = child.Allocator()
 	context.allocator = child.Allocator()
-	g := f.copy()
+	g := f.copyForBranch()
+	defer f.uncharge(g)
 	g.frames = appendTo(g.frames, context.temp, []pending(nil))
 	g.stmts(list)
 	g.pop()
@@ -1288,7 +1397,8 @@ func (f *flow) again(body *ast.BlockStmt, cond ast.Expr, label string, b *backEd
 	defer child.Destroy()
 	context.temp = child.Allocator()
 	context.allocator = child.Allocator()
-	g := f.copy()
+	g := f.copyForBranch()
+	defer f.uncharge(g)
 	g.second = true
 	for id, rel := range b.rel {
 		if _, gone := g.released[id]; !gone {
@@ -1347,6 +1457,10 @@ func (f *flow) stmt(s ast.Stmt) {
 	case *ast.IfStmt:
 		f.stmt(s.Init)
 		f.calls(s.Cond)
+		if _, chain := s.Else.(*ast.IfStmt); chain {
+			f.ifChain(s)
+			break
+		}
 		arms := []arm{{list: s.Body.List, cond: s.Cond, truth: true}}
 		if s.Else != nil {
 			arms = appendTo(arms, context.temp, arm{list: []ast.Stmt{s.Else}, cond: s.Cond, truth: false})

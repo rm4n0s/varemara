@@ -99,6 +99,69 @@ func deepProgram(depth int) string {
 	return strings.Concat(context.allocator, parts...)
 }
 
+// elifProgram is a function with vars pointers and an else-if chain of arms arms (nested in each
+// other in the tree), each of which frees one of the pointers, and a write through each of them
+// after the chain.
+func elifProgram(vars, arms int) string {
+	var parts []string
+	parts = appendTo(parts, context.allocator, "package main\n\nfunc k() int { return len(\"ab\") }\n\nfunc f() {\n")
+	for i := 0; i < vars; i++ {
+		parts = appendAll(parts, context.allocator, []string{"\tp", strconv.Itoa(i), " := new(int)\n"})
+	}
+	for i := 0; i < arms; i++ {
+		n := strconv.Itoa(i)
+		if i == 0 {
+			parts = appendAll(parts, context.allocator, []string{"\tif k() == 0 {\n\t\tfree(p0)\n"})
+			continue
+		}
+		parts = appendAll(parts, context.allocator, []string{"\t} else if k() == ", n, " {\n\t\tfree(p", strconv.Itoa(i % vars), ")\n"})
+	}
+	parts = appendTo(parts, context.allocator, "\t}\n")
+	for i := 0; i < vars; i++ {
+		parts = appendAll(parts, context.allocator, []string{"\t*p", strconv.Itoa(i), " = 1\n"})
+	}
+	parts = appendTo(parts, context.allocator, "}\n\nfunc main() { f() }\n")
+	return strings.Concat(context.allocator, parts...)
+}
+
+// nestProgram is a function with vars pointers at its top and depth ifs inside each other, each
+// of which writes through one of them.
+func nestProgram(vars, depth int) string {
+	var parts []string
+	parts = appendTo(parts, context.allocator, "package main\n\nfunc k() int { return len(\"ab\") }\n\nfunc f() {\n")
+	for i := 0; i < vars; i++ {
+		parts = appendAll(parts, context.allocator, []string{"\tp", strconv.Itoa(i), " := new(int)\n"})
+	}
+	for i := 0; i < depth; i++ {
+		parts = appendAll(parts, context.allocator, []string{"\tif k() == ", strconv.Itoa(i), " {\n\t\t*p", strconv.Itoa(i % vars), " = 1\n"})
+	}
+	for i := 0; i < depth; i++ {
+		parts = appendTo(parts, context.allocator, "\t}\n")
+	}
+	for i := 0; i < vars; i++ {
+		parts = appendAll(parts, context.allocator, []string{"\tfree(p", strconv.Itoa(i), ")\n"})
+	}
+	parts = appendTo(parts, context.allocator, "}\n\nfunc main() { f() }\n")
+	return strings.Concat(context.allocator, parts...)
+}
+
+// loopsProgram is a function with depth loops inside each other and a pointer that the innermost
+// one writes through.
+func loopsProgram(depth int) string {
+	var parts []string
+	parts = appendTo(parts, context.allocator, "package main\n\nfunc k() int { return len(\"ab\") }\n\nfunc f() {\n\tp := new(int)\n")
+	for i := 0; i < depth; i++ {
+		n := strconv.Itoa(i)
+		parts = appendAll(parts, context.allocator, []string{"\tfor i", n, " := 0; i", n, " < k(); i", n, "++ {\n"})
+	}
+	parts = appendTo(parts, context.allocator, "\t*p = 1\n")
+	for i := 0; i < depth; i++ {
+		parts = appendTo(parts, context.allocator, "\t}\n")
+	}
+	parts = appendTo(parts, context.allocator, "\tfree(p)\n}\n\nfunc main() { f() }\n")
+	return strings.Concat(context.allocator, parts...)
+}
+
 // mixedProgram is a function with depth levels of a loop, a switch and an if inside each other,
 // each with a pointer that it frees in one of its arms.
 func mixedProgram(depth int) string {
@@ -164,6 +227,75 @@ func TestBranchMemory(t *testing.T) {
 	if peak := peakOf(t, deepProgram(150)); peak > deep {
 		t.Errorf("150 ifs inside each other: the arenas of the walk had %d bytes out at one time, want at most %d", peak, deep)
 	}
+	// The copies for the branches that are open hold FactBudget facts at most: a branch past
+	// it knows nothing (and so finds nothing), and the memory stays where the budget puts it.
+	old := FactBudget
+	FactBudget = 1 << 30
+	unbudgeted := peakOf(t, nestProgram(100, 200))
+	FactBudget = 1000
+	budgeted := peakOf(t, nestProgram(100, 200))
+	FactBudget = old
+	t.Logf("100 variables and 200 ifs inside each other: %d bytes without a budget, %d with 1,000 facts", unbudgeted, budgeted)
+	if budgeted*2 > unbudgeted {
+		t.Errorf("100 variables and 200 ifs inside each other with a budget of 1,000 facts: %d bytes out at one time, %d without a budget: want less than half", budgeted, unbudgeted)
+	}
+	// The walk of a whole statement that a loop or a switch makes at its level (what it assigns)
+	// is dropped when it is done, so the levels inside each other do not hold the walks of all
+	// the levels around them: 400 loops inside each other took 151 MB when they did, and 38 MB
+	// now (the cost of a level, which does not grow with the levels around it).
+	const loops = 48 * mem.MB
+	if peak := peakOf(t, loopsProgram(400)); peak > loops {
+		t.Errorf("400 loops inside each other: the arenas of the walk had %d bytes out at one time, want at most %d", peak, loops)
+	}
+	// An else-if chain is one statement with many arms, not that many statements inside each
+	// other: 1,000 arms and 1,000 variables took 1.1 GB when each level held a copy of the facts,
+	// and 7.5 MB when the arms are followed one after the other.
+	const chain = 16 * mem.MB
+	if peak := peakOf(t, elifProgram(1000, 1000)); peak > chain {
+		t.Errorf("an else-if chain of 1,000 arms and 1,000 variables: the arenas of the walk had %d bytes out at one time, want at most %d", peak, chain)
+	}
+}
+
+// TestFactBudget: a walk whose branches start knowing nothing (a budget of 1 fact) finds less and
+// nothing else: every place where it finds something is one where the walk without a budget finds
+// it too (the words may be fewer: the site of a block is not known).
+func TestFactBudget(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	names := []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, ViewFree, LostMemory}
+	old := FactBudget
+	defer func() { FactBudget = old }()
+	all, left := 0, 0
+	for _, dir := range []string{"doublefree", "useafterfree", "stackescape", "wrongallocator", "viewfree", "lostmemory", "released"} {
+		prog := loadDir(t, filepath.Join("testdata", dir))
+		FactBudget = old
+		full := make(map[string]bool, context.allocator)
+		for _, f := range Run(prog, names) {
+			full[where(f.String(context.allocator))] = true
+			all++
+		}
+		FactBudget = 1
+		for _, f := range Run(prog, names) {
+			left++
+			if !full[where(f.String(context.allocator))] {
+				t.Errorf("%s: with a budget of 1 fact the walk found what the full one does not: %s", dir, f.String(context.temp))
+			}
+		}
+		FactBudget = old
+	}
+	if left >= all {
+		t.Errorf("a budget of 1 fact left all %d findings, so no branch started empty", all)
+	}
+}
+
+// where returns the place and the check of a finding ("file:3:4: vet(check)"), without its words.
+func where(finding string) string {
+	i := strings.Index(finding, "): ")
+	if i < 0 {
+		return finding
+	}
+	return finding[:i]
 }
 
 // TestRepeatable: the same program gives the same findings, in the same order, every time it is
