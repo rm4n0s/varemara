@@ -123,3 +123,63 @@ func fields(a mem.Allocator, h *Holder) {
 	h.allocator = pick()
 	probe(context.allocator) // ALLOC "known context.allocator (a)"
 }
+
+// What the arms of a statement agree on is known after it.
+func arms(a, b mem.Allocator, ar, other *mem.Arena, n int) {
+	var t1 mem.Tracking
+	x := t1.Allocator()
+	if n > 0 {
+		x = pick()
+	}
+	probe(x) // ALLOC "unknown"
+	y := a
+	if n > 0 {
+		y = a
+	} else {
+		y = a
+	}
+	probe(y) // ALLOC "known a"
+	if n > 0 {
+		context.allocator = a
+	} else {
+		context.allocator = b
+	}
+	probe(context.allocator) // ALLOC "unknown"
+	if n > 0 {
+		context.allocator = a
+	} else {
+		context.allocator = a
+	}
+	probe(context.allocator) // ALLOC "known context.allocator (a)"
+	if n > 1 {
+		context.allocator = b
+	}
+	probe(context.allocator) // ALLOC "unknown"
+	probe(ar.Allocator())    // ALLOC "known ar.Allocator() arena"
+	if n > 0 {
+		ar = other
+	}
+	probe(ar.Allocator()) // ALLOC "unknown"
+	z := a
+	if n > 0 {
+		z = b
+	}
+	probe(z) // ALLOC "unknown"
+	w := a
+	if n > 0 {
+		w = b
+	} else {
+		w = b
+	}
+	probe(w) // ALLOC "known b"
+}
+
+func exhaustivePre(ar, other *mem.Arena, n int) {
+	probe(ar.Allocator()) // ALLOC "known ar.Allocator() arena"
+	if n > 0 {
+		ar = other
+	} else {
+		ar = other
+	}
+	probe(ar.Allocator()) // ALLOC "unknown"
+}

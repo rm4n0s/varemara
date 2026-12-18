@@ -316,3 +316,16 @@ func generic[E any](n int, a mem.Allocator) E {
 	free(s)
 	return zero
 }
+
+// What both arms give a name is known after them, with the text that the message needs.
+func armsAddress(n int) {
+	var local T
+	var q *T
+	p := &local
+	if n > 0 {
+		q = p
+	} else {
+		q = p
+	}
+	free(q) // VET "free of q: q is the address of the local variable local"
+}

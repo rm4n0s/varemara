@@ -40,6 +40,7 @@ const (
 	originLocal                     // storage of the function: a variable, a literal
 	originNothing                   // no memory: nil, an empty string, a value of no bytes
 	originObject                    // an allocator object that this function made (an arena, a tracker)
+	originFlag                      // a bool that says whether the allocation id took memory ("p, ok := new(T)")
 )
 
 // An origin is what is known about where a value came from.
@@ -153,6 +154,7 @@ type flow struct {
 	written  map[ast.Expr]bool        // the expressions that a statement assigns to
 	lo, hi   scanner.Pos              // the source of the function: its variables are declared in it
 	results  []*ast.Ident             // the named results of the function
+	label    string                   // the label of the statement that is about to be followed
 }
 
 // walk follows the statements of the body in the order they run, and calls visit for each call
@@ -340,27 +342,30 @@ func (f *flow) pendingFree(id int) (pending, bool) {
 }
 
 // copy returns a flow with the same facts, for a branch whose facts do not come back.
-func (f *flow) copy() *flow {
-	g := ptr(context.temp, *f)
-	g.facts = make(map[types.Object]origin, context.temp)
+func (f *flow) copy() *flow { return f.copyTo(context.temp) }
+
+// copyTo is copy with the allocator a for everything that the copy has.
+func (f *flow) copyTo(a mem.Allocator) *flow {
+	g := ptr(a, *f)
+	g.facts = make(map[types.Object]origin, a)
 	for k, v := range f.facts {
 		g.facts[k] = v
 	}
-	g.released = make(map[int]release, context.temp)
+	g.released = make(map[int]release, a)
 	for k, v := range f.released {
 		g.released[k] = v
 	}
-	g.allocs = make(map[types.Object]allocID, context.temp)
+	g.allocs = make(map[types.Object]allocID, a)
 	for k, v := range f.allocs {
 		g.allocs[k] = v
 	}
-	g.pre = make(map[types.Object]bool, context.temp)
+	g.pre = make(map[types.Object]bool, a)
 	for k, v := range f.pre {
 		g.pre[k] = v
 	}
-	g.frames = make([][]pending, len(f.frames), context.temp)
+	g.frames = make([][]pending, len(f.frames), a)
 	for i, fr := range f.frames {
-		g.frames[i] = appendAll([]pending(nil), context.temp, fr)
+		g.frames[i] = appendAll([]pending(nil), a, fr)
 	}
 	return g
 }
@@ -581,6 +586,392 @@ func (f *flow) stmts(list []ast.Stmt) {
 	}
 }
 
+// An arm is a block of a statement that has several, the condition of the "if" that chooses it
+// and the value that the condition has when it runs.
+type arm struct {
+	list  []ast.Stmt
+	cond  ast.Expr
+	truth bool
+}
+
+// takeLabel returns the label of the statement that is being followed and forgets it.
+func (f *flow) takeLabel() string {
+	l := f.label
+	f.label = ""
+	return l
+}
+
+// alternatives follows the arms of a statement of which one runs: each on a copy of the state,
+// in an arena of its own that goes when the arm ends. What holds after the statement is what
+// holds at the end of every arm that reaches it: when the arms are all there is (exhaustive)
+// the first arm gives the state and the others take away what they do not have; when one may
+// not run (no else, no default, a switch that is left by a break) the state before it is one
+// more of them. An arm that ends the flow (a return, a fail, a panic, a break, a continue) gives
+// nothing, and an arm that its condition makes impossible is not followed. When no arm is left
+// the flow ends.
+func (f *flow) alternatives(arms []arm, exhaustive, leftEarly bool) {
+	exhaustive = exhaustive && !leftEarly
+	limit := *f.next
+	parent := context.temp
+	// What the arms agree on is kept in an arena that lasts for the statement, since an arm
+	// and its arena are gone when it ends.
+	whole := mem.NewArena(scratchChunk(8*mem.KB), scratchBacking())
+	if whole == nil {
+		panic("out of memory")
+	}
+	defer whole.Destroy()
+	context.temp = whole.Allocator()
+	context.allocator = whole.Allocator()
+	var agreed *flow
+	// A statement with one arm that may not run ("if" with no "else") is the state before it
+	// and the end of its arm: the arm meets f at once.
+	direct := !exhaustive && len(arms) == 1
+	for _, a := range arms {
+		f.runArm(a, &agreed, whole.Allocator(), direct)
+	}
+	switch {
+	case agreed != nil && exhaustive:
+		f.take(agreed, limit, parent)
+	case agreed == f || (agreed != nil && direct):
+		// met already
+	case agreed != nil:
+		f.meet(agreed)
+	case exhaustive:
+		f.dead = true
+	case len(arms) == 1 && arms[0].cond != nil && arms[0].truth:
+		// "if !ok { return }": nothing of the arm reaches on, and what holds is the other way
+		// of the condition.
+		f.refine(arms[0].cond, false, true)
+	}
+}
+
+// runArm follows one arm on a copy of the state and meets what holds at its end with what the
+// arms before it agreed on (agreed, in the allocator whole), when the arm reaches its end.
+func (f *flow) runArm(a arm, agreed **flow, whole mem.Allocator, direct bool) {
+	if a.cond != nil && !f.refine(a.cond, a.truth, false) {
+		return // the condition cannot have that value here
+	}
+	child := mem.NewArena(scratchChunk(8*mem.KB), scratchBacking())
+	if child == nil {
+		panic("out of memory")
+	}
+	defer child.Destroy()
+	context.temp = child.Allocator()
+	context.allocator = child.Allocator()
+	g := f.copy()
+	g.frames = appendTo(g.frames, context.temp, []pending(nil))
+	if a.cond != nil {
+		g.refine(a.cond, a.truth, true)
+	}
+	g.stmts(a.list)
+	g.pop()
+	if g.dead {
+		return
+	}
+	if direct {
+		f.meet(g)
+		*agreed = f // the state is f
+		return
+	}
+	if *agreed == nil {
+		*agreed = g.copyTo(whole)
+		(*agreed).detach(whole)
+		return
+	}
+	(*agreed).meet(g)
+}
+
+// detach copies the texts that the state holds into the allocator a, so that it does not hold
+// any of the arena that the state was made in.
+func (f *flow) detach(a mem.Allocator) {
+	for k, o := range f.facts {
+		f.facts[k] = cloneOrigin(o, a)
+	}
+	for id, rel := range f.released {
+		rel.name = strings.Clone(rel.name, a)
+		f.released[id] = rel
+	}
+	for k, x := range f.allocs {
+		f.allocs[k] = cloneAlloc(x, a)
+	}
+	f.ctx = cloneAlloc(f.ctx, a)
+}
+
+// meet keeps in f what g, the state at the end of another way to the same point, has too.
+func (f *flow) meet(g *flow) {
+	var drop []types.Object
+	for k, v := range f.facts {
+		w, ok := g.facts[k]
+		if !ok {
+			drop = appendTo(drop, context.temp, k)
+			continue
+		}
+		if !sameOrigin(v, w) {
+			// The same block that may be nil on one way and is not on the other may be nil.
+			if v.kind == originAlloc && w.kind == originAlloc && v.id == w.id {
+				v2, w2 := v, w
+				v2.maybeNil, w2.maybeNil = false, false
+				if sameOrigin(v2, w2) {
+					v.maybeNil = v.maybeNil || w.maybeNil
+					f.facts[k] = v
+					continue
+				}
+			}
+			drop = appendTo(drop, context.temp, k)
+		}
+	}
+	for _, k := range drop {
+		delete(f.facts, k)
+	}
+	var gone []int
+	for id := range f.released {
+		if _, ok := g.released[id]; !ok {
+			gone = appendTo(gone, context.temp, id)
+		}
+	}
+	for _, id := range gone {
+		delete(f.released, id)
+	}
+	drop = drop[:0]
+	for k, a := range f.allocs {
+		if b, ok := g.allocs[k]; !ok || !sameAlloc(a, b) {
+			drop = appendTo(drop, context.temp, k)
+		}
+	}
+	for _, k := range drop {
+		delete(f.allocs, k)
+	}
+	drop = drop[:0]
+	for k := range f.pre {
+		if !g.pre[k] {
+			drop = appendTo(drop, context.temp, k)
+		}
+	}
+	for _, k := range drop {
+		delete(f.pre, k)
+	}
+	if !sameAlloc(f.ctx, g.ctx) {
+		f.ctx = allocID{}
+	}
+}
+
+// take makes f the state g, the end of the only way to the point that is left, for what f knows
+// of before the statement: a variable that f held and g does not is not known now, one that g
+// holds differently is what g holds (copied into the allocator of f, since g goes), and a block
+// that g has released and that was made before the statement is released.
+func (f *flow) take(g *flow, limit int, a mem.Allocator) {
+	var drop []types.Object
+	for k, v := range f.facts {
+		w, ok := g.facts[k]
+		switch {
+		case !ok:
+			drop = appendTo(drop, context.temp, k)
+		case !sameOrigin(v, w):
+			f.facts[k] = cloneOrigin(w, a)
+		}
+	}
+	for _, k := range drop {
+		delete(f.facts, k)
+	}
+	for id, rel := range g.released {
+		if _, ok := f.released[id]; !ok && id < limit {
+			rel.name = strings.Clone(rel.name, a)
+			f.released[id] = rel
+		}
+	}
+	drop = drop[:0]
+	for k, x := range f.allocs {
+		y, ok := g.allocs[k]
+		switch {
+		case !ok:
+			drop = appendTo(drop, context.temp, k)
+		case !sameAlloc(x, y):
+			f.allocs[k] = cloneAlloc(y, a)
+		}
+	}
+	for _, k := range drop {
+		delete(f.allocs, k)
+	}
+	drop = drop[:0]
+	for k := range f.pre {
+		if !g.pre[k] {
+			drop = appendTo(drop, context.temp, k)
+		}
+	}
+	for _, k := range drop {
+		delete(f.pre, k)
+	}
+	f.ctx = cloneAlloc(g.ctx, a)
+}
+
+// sameAlloc reports whether two allocators are the same to the walk.
+func sameAlloc(a, b allocID) bool {
+	return a.known == b.known && a.fresh == b.fresh && a.id == b.id && a.arena == b.arena && a.text == b.text
+}
+
+// sameOrigin reports whether two origins are the same to the walk.
+func sameOrigin(a, b origin) bool {
+	return a.kind == b.kind && a.id == b.id && a.site == b.site && a.alloc == b.alloc && a.explicit == b.explicit &&
+		a.what == b.what && a.dies == b.dies && a.maybeNil == b.maybeNil && a.maybeEmpty == b.maybeEmpty &&
+		a.container == b.container && sameAlloc(a.aid, b.aid) && a.low == b.low && a.exact == b.exact
+}
+
+// cloneAlloc copies the text of an allocator into the allocator a.
+func cloneAlloc(x allocID, a mem.Allocator) allocID {
+	x.text = strings.Clone(x.text, a)
+	return x
+}
+
+// cloneOrigin copies the texts of an origin into the allocator a.
+func cloneOrigin(o origin, a mem.Allocator) origin {
+	o.alloc = strings.Clone(o.alloc, a)
+	o.what = strings.Clone(o.what, a)
+	o.aid = cloneAlloc(o.aid, a)
+	return o
+}
+
+// refine puts into the state what the value of the condition tells and reports whether the
+// condition can have that value: "ok" of "p, ok := new(T)" says whether p is a block or nil, and
+// "p == nil" and "p != nil" say it for a p that new gave (never nil: it fails with a panic).
+// With apply false nothing changes and the answer is all that is asked for.
+func (f *flow) refine(cond ast.Expr, truth, apply bool) bool {
+	switch c := unparen(cond).(type) {
+	case *ast.Ident:
+		if o, ok := f.facts[f.p.info.ObjectOf(c)]; ok && o.kind == originFlag {
+			if apply {
+				f.setNilness(o.id, truth)
+			}
+		}
+	case *ast.UnaryExpr:
+		if c.Op == token.Not {
+			return f.refine(c.X, !truth, apply)
+		}
+	case *ast.BinaryExpr:
+		switch c.Op {
+		case token.LAnd:
+			if truth {
+				return f.refine(c.X, true, apply) && f.refine(c.Y, true, apply)
+			}
+		case token.LOr:
+			if !truth {
+				return f.refine(c.X, false, apply) && f.refine(c.Y, false, apply)
+			}
+		case token.Eql, token.Neq:
+			return f.refineNil(c, truth, apply)
+		}
+	}
+	return true
+}
+
+// refineNil is refine for "x == nil" and "x != nil".
+func (f *flow) refineNil(c *ast.BinaryExpr, truth, apply bool) bool {
+	x := unparen(c.X)
+	if isNilIdent(f.p, x) {
+		x = unparen(c.Y)
+	} else if !isNilIdent(f.p, unparen(c.Y)) {
+		return true
+	}
+	id, ok := x.(*ast.Ident)
+	if !ok {
+		return true
+	}
+	obj := f.p.info.ObjectOf(id)
+	o, ok := f.facts[obj]
+	if !ok || o.kind != originAlloc || o.container {
+		return true
+	}
+	isNil := (c.Op == token.Eql) == truth // on this way x is nil
+	if !o.maybeNil {
+		// A pointer that new gave is a block: it is not nil. (A slice that make gave may be
+		// nil when its length is 0, and is left alone.)
+		if t := f.p.info.TypeOf(id); t != nil && isPointer(t) && isNil {
+			return false
+		}
+		return true
+	}
+	if apply {
+		f.setNilness(o.id, !isNil)
+	}
+	return true
+}
+
+// isNilIdent reports whether the expression is nil.
+func isNilIdent(p *pass, e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	_, isNil := p.info.ObjectOf(id).(*types.Nil)
+	return isNil
+}
+
+// setNilness says of every name of the allocation id that the allocation took memory (the
+// value is a block) or that it did not (the value is nil).
+func (f *flow) setNilness(id int, block bool) {
+	var names []types.Object
+	for k, o := range f.facts {
+		if o.kind == originAlloc && o.maybeNil && o.id == id {
+			names = appendTo(names, context.temp, k)
+		}
+	}
+	for _, k := range names {
+		o := f.facts[k]
+		if block {
+			o.maybeNil = false
+			f.facts[k] = o
+		} else {
+			f.facts[k] = origin{kind: originNothing, site: o.site}
+		}
+	}
+}
+
+// leavesBy reports whether a statement of the body leaves the loop or the switch that it is the
+// body of by a break: a break with no label that is not in a loop or a switch of its own, or a
+// break with the label of this one.
+func leavesBy(body *ast.BlockStmt, label string) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		if n == nil {
+			return true
+		}
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt:
+			// The break that is in it, with no label, is its own: count in the children and
+			// out again by looking at them one by one.
+			return leavesByNested(n, label, &found)
+		case *ast.BranchStmt:
+			if n.Tok == token.Break && (n.Label == nil || n.Label.Name == label) {
+				found = true
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// leavesByNested looks inside a loop or a switch that stands in the body: only a break with the
+// label counts there.
+func leavesByNested(n ast.Node, label string, found *bool) bool {
+	if label == "" {
+		return false
+	}
+	ast.Inspect(n, func(m ast.Node) bool {
+		if *found {
+			return false
+		}
+		if b, ok := m.(*ast.BranchStmt); ok && b.Tok == token.Break && b.Label != nil && b.Label.Name == label {
+			*found = true
+		}
+		return true
+	})
+	return false
+}
+
 // branch follows the block of a statement that runs at most once, on a copy of the facts: what
 // it assigns and what it frees is not known afterwards.
 func (f *flow) branch(list []ast.Stmt) {
@@ -640,20 +1031,34 @@ func (f *flow) stmt(s ast.Stmt) {
 		f.stmts(s.List)
 		f.pop()
 	case *ast.LabeledStmt:
+		f.label = s.Label.Name
 		f.stmt(s.Stmt)
+		f.label = ""
 	case *ast.IfStmt:
 		f.stmt(s.Init)
 		f.calls(s.Cond)
-		f.branch(s.Body.List)
-		f.branch([]ast.Stmt{s.Else}) // nil when there is none: no statement
-		f.forgetIn(s)
+		arms := []arm{{list: s.Body.List, cond: s.Cond, truth: true}}
+		if s.Else != nil {
+			arms = appendTo(arms, context.temp, arm{list: []ast.Stmt{s.Else}, cond: s.Cond, truth: false})
+		}
+		f.alternatives(arms, s.Else != nil, false)
 	case *ast.ForStmt:
+		label := f.takeLabel()
 		f.stmt(s.Init)
-		f.forgetIn(s) // the body runs again: what it assigns is not known in it either
+		// The body runs again: what it assigns is not known in it either, nor after the loop.
+		// The init statement runs once, before it.
+		f.forgetIn(s.Body)
+		if s.Post != nil {
+			f.forgetIn(s.Post)
+		}
 		f.calls(s.Cond)
 		f.calls(s.Post)
 		f.branch(s.Body.List)
+		if s.Cond == nil && !leavesBy(s.Body, label) {
+			f.dead = true // "for { }" with nothing that breaks out of it: what follows is not reached
+		}
 	case *ast.RangeStmt:
+		f.takeLabel()
 		f.calls(s.X)
 		// A range that takes no element ("for range s", "for i := range s") reads nothing of the
 		// block: the length and the indices are in the slice and not in the block.
@@ -663,13 +1068,15 @@ func (f *flow) stmt(s ast.Stmt) {
 		f.forgetIn(s)
 		f.branch(s.Body.List)
 	case *ast.SwitchStmt:
+		label := f.takeLabel()
 		f.stmt(s.Init)
 		f.calls(s.Tag)
-		f.clauses(s.Body)
+		f.clauses(s.Body, label)
 	case *ast.TypeSwitchStmt:
+		label := f.takeLabel()
 		f.stmt(s.Init)
 		f.calls(s.Assign)
-		f.clauses(s.Body)
+		f.clauses(s.Body, label)
 	case *ast.ResumeStmt:
 		// An ordinary block that always runs (SPEC §8.4), with a copy of the context: what it
 		// assigns to the context does not leave it.
@@ -685,11 +1092,14 @@ func (f *flow) stmt(s ast.Stmt) {
 	}
 }
 
-// clauses follows the cases of a switch, each on a copy of the facts.
-func (f *flow) clauses(body *ast.BlockStmt) {
+// clauses follows the cases of a switch: one of them runs, or none when there is no default. The
+// state after it is what holds at the end of every case that reaches it.
+func (f *flow) clauses(body *ast.BlockStmt, label string) {
 	// A case may run after the end of the one before it (fallthrough), so what any case
 	// assigns is not known in the cases at all.
 	f.forgetIn(body)
+	var arms []arm
+	hasDefault := false
 	for _, c := range body.List {
 		cc, ok := c.(*ast.CaseClause)
 		if !ok {
@@ -698,8 +1108,14 @@ func (f *flow) clauses(body *ast.BlockStmt) {
 		for _, e := range cc.List {
 			f.calls(e)
 		}
-		f.branch(cc.Body)
+		if cc.List == nil {
+			hasDefault = true
+		}
+		arms = appendTo(arms, context.temp, arm{list: cc.Body})
 	}
+	// A "break" of the switch leaves from the middle of a case, and its state is one of those
+	// that reach what follows: such a switch is left as if no case had to run.
+	f.alternatives(arms, hasDefault, leavesBy(body, label))
 }
 
 // assign follows an assignment or a short variable declaration.
@@ -726,7 +1142,15 @@ func (f *flow) assign(s *ast.AssignStmt) {
 		// "p, ok := new(T)": p is the block or nil, and ok says which.
 		o := f.originOf(call)
 		o.maybeNil = true
-		f.give(s.Lhs[0], o) // the second is a bool, which has no origin
+		f.give(s.Lhs[0], o)
+		if id, isIdent := unparen(s.Lhs[1]).(*ast.Ident); isIdent && id.Name != "_" && o.kind == originAlloc {
+			// The second is a bool that says whether there is memory; an "if" on it tells
+			// the arms whether p is nil.
+			if obj := f.p.info.ObjectOf(id); obj != nil {
+				f.forget(obj)
+				f.set(obj, origin{kind: originFlag, id: o.id, site: call.Pos()})
+			}
+		}
 		return
 	}
 	for _, lhs := range s.Lhs {

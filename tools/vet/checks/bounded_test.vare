@@ -99,6 +99,22 @@ func deepProgram(depth int) string {
 	return strings.Concat(context.allocator, parts...)
 }
 
+// mixedProgram is a function with depth levels of a loop, a switch and an if inside each other,
+// each with a pointer that it frees in one of its arms.
+func mixedProgram(depth int) string {
+	var parts []string
+	parts = appendTo(parts, context.allocator, "package main\n\nfunc k() int { return len(\"ab\") }\n\nfunc f() {\n")
+	for i := 0; i < depth; i++ {
+		n := strconv.Itoa(i)
+		parts = appendAll(parts, context.allocator, []string{"\tp", n, " := new(int)\n\tfor i", n, " := 0; i", n, " < k(); i", n, "++ {\n\t\tswitch {\n\t\tcase k() == ", n, ":\n\t\t\tif k() > ", n, " {\n\t\t\t\tfree(p", n, ")\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tif k() > 0 {\n"})
+	}
+	for i := depth - 1; i >= 0; i-- {
+		parts = appendTo(parts, context.allocator, "\t\t\t}\n\t\tdefault:\n\t\t\tcontinue\n\t\t}\n\t}\n")
+	}
+	parts = appendTo(parts, context.allocator, "}\n\nfunc main() { f() }\n")
+	return strings.Concat(context.allocator, parts...)
+}
+
 // peakOf checks the program in text with every check of the memory and returns the most bytes
 // that the scratch arenas had taken from their backing allocator at one time.
 func peakOf(t *testing.T, text string) uintptr {
@@ -121,6 +137,9 @@ func peakOf(t *testing.T, text string) uintptr {
 		t.Fatalf("%d findings in a correct program, the first %s", len(found), found[0].String(context.temp))
 	}
 	peak := c.peak
+	if c.live != 0 {
+		t.Errorf("the arenas of the checks gave back all but %d bytes", c.live)
+	}
 	free(c.sizes)
 	free(c, mem.Heap())
 	return peak
@@ -133,12 +152,42 @@ func TestBranchMemory(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()
+	// The nesting of 60 loops, switches and ifs takes 26 MB, as it did at 57.1: a copy of the facts for each level.
 	// 134 MB and 43 MB before the facts of a branch were given back when it ends.
-	const wide, deep = 8 * mem.MB, 12 * mem.MB
+	const wide, deep, mixed = 8 * mem.MB, 12 * mem.MB, 32 * mem.MB
 	if peak := peakOf(t, wideProgram(100, 1000)); peak > wide {
 		t.Errorf("100 variables and 1,000 branches: the arenas of the walk had %d bytes out at one time, want at most %d", peak, wide)
+	}
+	if peak := peakOf(t, mixedProgram(60)); peak > mixed {
+		t.Errorf("60 loops, switches and ifs inside each other: the arenas of the walk had %d bytes out at one time, want at most %d", peak, mixed)
 	}
 	if peak := peakOf(t, deepProgram(150)); peak > deep {
 		t.Errorf("150 ifs inside each other: the arenas of the walk had %d bytes out at one time, want at most %d", peak, deep)
 	}
+}
+
+// TestRepeatable: the same program gives the same findings, in the same order, every time it is
+// checked (the walk keeps its state in maps, and nothing that it says may depend on their order).
+func TestRepeatable(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	names := []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, ViewFree, LostMemory}
+	var first []string
+	for _, dir := range []string{"doublefree", "useafterfree", "stackescape", "wrongallocator", "viewfree", "lostmemory"} {
+		prog := loadDir(t, filepath.Join("testdata", dir))
+		var runs [3]string
+		for i := range runs {
+			var parts []string
+			for _, f := range Run(prog, names) {
+				parts = appendTo(parts, context.allocator, f.String(context.temp))
+			}
+			runs[i] = strings.Join(parts, "\n", context.allocator)
+		}
+		if runs[0] == "" || runs[0] != runs[1] || runs[1] != runs[2] {
+			t.Errorf("%s: the findings of three runs differ or are none", dir)
+		}
+		first = appendTo(first, context.allocator, runs[0])
+	}
+	_ = first
 }

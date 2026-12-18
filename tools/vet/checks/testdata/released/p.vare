@@ -125,3 +125,96 @@ func named() {
 	p := new(T, choose())
 	probe(p) // STATE "block live with choose()"
 }
+
+// Step 57.2: the state after a statement with arms is what holds at the end of every arm that
+// reaches it, with the first arm's site as the cause.
+func joinStates(a mem.Allocator, n int, ok bool) {
+	p := new(T, a)
+	q := p
+	if n > 0 {
+		free(p, a)
+	} else {
+		free(q, a)
+	}
+	probe(p) // STATE "block freed at 135:3 with a"
+	r := new(T, a)
+	if n > 0 {
+		free(r, a)
+	}
+	probe(r) // STATE "block live with a"
+	s := new(T, a)
+	if n > 0 {
+		free(s, a)
+	} else {
+		return
+	}
+	probe(s) // STATE "block freed at 147:3 with a"
+	t := new(T, a)
+	u := new(T, a)
+	if n > 0 {
+		t = u
+	} else {
+		u = t
+	}
+	probe(t) // STATE "unknown"
+	probe(u) // STATE "unknown"
+	v, vok := new(T, a)
+	probe(v) // STATE "block maybe nil live with a"
+	if !vok {
+		return
+	}
+	probe(v) // STATE "block live with a"
+	w, wok := new(T, a)
+	if wok {
+		probe(w) // STATE "block live with a"
+	} else {
+		probe(w) // STATE "nothing"
+	}
+	probe(w) // STATE "unknown"
+	switch n {
+	case 0:
+		free(w, a)
+	case 1:
+		free(w, a)
+	}
+	probe(w) // STATE "unknown"
+}
+
+// What the arms of a statement agree on is known after it.
+func armsAgree(a mem.Allocator, n int, ok bool) {
+	m := make(map[int]int, a)
+	switch n {
+	case 0:
+		free(m)
+	case 1:
+		free(m)
+	}
+	probe(m) // STATE "unknown"
+	p, pok := new(T, a)
+	if pok {
+		println()
+	}
+	probe(p) // STATE "block maybe nil live with a"
+	q, qok := new(T, a)
+	r, rok := new(T, a)
+	if qok {
+		probe(r) // STATE "block maybe nil live with a"
+		probe(q) // STATE "block live with a"
+	}
+	println(rok)
+	s, sok := new(T, a)
+	if !sok || n > 0 {
+		probe(s) // STATE "block maybe nil live with a"
+	}
+}
+
+// A case that follows another starts from the state before the statement.
+func caseStarts(a mem.Allocator, n int) {
+	m := make(map[int]int, a)
+	switch n {
+	case 0:
+		free(m)
+	case 1:
+		probe(m) // STATE "block container live with a"
+	}
+}
