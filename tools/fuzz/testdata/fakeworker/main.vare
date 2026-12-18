@@ -1,5 +1,5 @@
 // Command fakeworker is a program that speaks the protocol of the worker of a fuzz
-// function (std/testing/worker.vare) without being a test program: the tests of
+// function (std/testing/worker.vare, on the descriptor 3) without being a test program: the tests of
 // tools/fuzz start it in place of the program of the tests. What it does depends on
 // the name of the function that it is told to work on, in the variable
 // VAREMARA_FUZZ_WORKER:
@@ -8,7 +8,7 @@
 //	        and a longer start of it than before reaches something new
 //	Die     as Find, and ends with a message on its standard error output instead of answering
 //	Hang    does not answer for a string that has an H
-//	Print   writes text of its own to its standard output before it answers
+//	Print   writes text of its own to its standard output before it answers: lines that look like answers, and a text with no end of line
 //	Broken  says that it cannot work
 //	Clean   reaches nothing and never fails
 //	NoSeed  as Clean, and has no input of f.Add
@@ -33,8 +33,10 @@ import (
 	"time"
 )
 
+// say writes to the descriptor 3, the pipe of the protocol.
 func say(text string) {
-	_, _ = os.Stdout.WriteString(text)
+	f := os.NewFile(3, "protocol")
+	_, _ = f.WriteString(text)
 }
 
 func main() {
@@ -80,31 +82,32 @@ func main() {
 		}
 		args, wrong := fuzzhost.Unmarshal(data, context.allocator)
 		if wrong != "" || len(args) != 2 {
-			say("\nfail the input is not what the function takes\n")
+			say("fail the input is not what the function takes\n")
 			context.allocator, context.temp = mem.Heap(), mem.Heap()
 			arena.Destroy()
 			continue
 		}
 		s := strings.FromBytes(args[0].Bytes, context.allocator)
 		if name == "Print" {
-			say("text of the function under test, with no end of line")
+			// Text with no end of line, and lines that look like answers.
+			_, _ = os.Stdout.WriteString("text of the function under test, with no end of line\nfail a line that looks like an answer\nerror this one too\nok 99\ntext with no end of line")
 		}
 		if name == "Hang" && strings.Contains(s, "H") {
 			time.Sleep(time.Hour)
 		}
 		inputs++
 		if name == "BadOK" {
-			say("\nok x\n")
+			say("ok x\n")
 			os.Exit(0)
 		}
 		if name == "Zero" {
-			say("\nfail zero\n")
+			say("fail zero\n")
 			context.allocator, context.temp = mem.Heap(), mem.Heap()
 			arena.Destroy()
 			continue
 		}
 		if name == "Reject" && inputs > 1 {
-			say("\nerror the input is rejected\n")
+			say("error the input is rejected\n")
 			context.allocator, context.temp = mem.Heap(), mem.Heap()
 			arena.Destroy()
 			continue
@@ -119,13 +122,13 @@ func main() {
 		}
 		if name == "Dir" && inputs > 1 {
 			here, _ := os.Getwd()
-			say(strings.Concat(context.temp, "\nfail ", here, "\n"))
+			say(strings.Concat(context.temp, "fail ", here, "\n"))
 			context.allocator, context.temp = mem.Heap(), mem.Heap()
 			arena.Destroy()
 			continue
 		}
 		if name == "Late" && inputs > 1 {
-			say(strings.Concat(context.temp, "\nfail late: ", s, "\n"))
+			say(strings.Concat(context.temp, "fail late: ", s, "\n"))
 			context.allocator, context.temp = mem.Heap(), mem.Heap()
 			arena.Destroy()
 			continue
@@ -139,7 +142,7 @@ func main() {
 				_, _ = os.Stderr.WriteString("panic: index out of range [3] with length 3\nroute: main->Find\n")
 				os.Exit(2)
 			}
-			say(strings.Concat(context.temp, "\nfail the function failed for ", s, "\\n    second line\n"))
+			say(strings.Concat(context.temp, "fail the function failed for ", s, "\\n    second line\n"))
 			context.allocator, context.temp = mem.Heap(), mem.Heap()
 			arena.Destroy()
 			continue
@@ -149,7 +152,7 @@ func main() {
 			news = start - reached
 			reached = start
 		}
-		say(strings.Concat(context.temp, "\nok ", itoa(news), "\n"))
+		say(strings.Concat(context.temp, "ok ", itoa(news), "\n"))
 		context.allocator, context.temp = mem.Heap(), mem.Heap()
 		arena.Destroy()
 	}

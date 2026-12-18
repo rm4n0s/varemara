@@ -14,7 +14,9 @@ import (
 
 // The worker (SPEC §25.4, std/testing/worker.vare): the program of the tests,
 // started again for one fuzz function, which takes inputs through its standard
-// input and answers each with a line on its standard output.
+// input and answers each with a line on the file descriptor 3, a pipe of its own
+// to the tool: what the code under test prints to its standard output (with an
+// end of line or without) is no part of the protocol, and goes nowhere.
 
 // The kinds of answer.
 const (
@@ -39,7 +41,7 @@ var inputTime = 10 * time.Second
 type worker struct {
 	cmd     exec.Cmd
 	in      *os.File // the standard input of the process, which the tool writes
-	out     *os.File // its standard output, which the tool reads
+	out     *os.File // the end of the pipe of the protocol that the tool reads (the descriptor 3 of the worker)
 	errs    *tail    // its standard error output: the last of it
 	pending [dynamic]byte
 	kinds   []testing.FuzzKind
@@ -79,15 +81,24 @@ func startWorker(program, name, dir string, a mem.Allocator) (*worker, string) {
 	if w.in, err = w.cmd.StdinPipe(); err != nil {
 		return nil, err.Message
 	}
-	if w.out, err = w.cmd.StdoutPipe(); err != nil {
+	// The protocol has a pipe of its own, so that nothing that the code under
+	// test prints can join an answer, or look like one.
+	pr, pw, err := os.Pipe()
+	if err != nil {
 		return nil, err.Message
 	}
+	w.out = ptr(a, pr)
+	child := ptr(a, pw)
+	w.cmd.ExtraFiles = appendTo(w.cmd.ExtraFiles, a, child)
 	// A pipe that nobody reads while the worker runs would stop a worker that
 	// prints more than it holds, and the timer would take that for a crash.
 	w.errs = newTail(a, tailSize)
 	w.cmd.Stderr = w.errs
 	w.pending = make([dynamic]byte, 0, 256, a)
-	if err = w.cmd.Start(); err != nil {
+	err = w.cmd.Start()
+	_ = child.Close() // the worker has its end now; ours must not hold it, or the end of the worker would not be seen
+	if err != nil {
+		w.closeProtocol()
 		return nil, err.Message
 	}
 	watched = &w.cmd.Process
@@ -171,10 +182,9 @@ func unescape(s string) string {
 	return strings.FromBytes(out[:], context.temp)
 }
 
-// readLine reads a line of the standard output of the worker. A line that is
-// empty is no line: the worker starts each of its own with an end of line, so
-// that what the program under test prints cannot join it. It reports false when
-// the worker has ended.
+// readLine reads a line of the protocol, which the worker writes to the
+// descriptor 3. It reports false when the worker has ended. A line that is
+// empty or that the tool does not know is one that the callers pass over.
 func (w *worker) readLine() (string, bool) {
 	for {
 		at := -1
@@ -189,10 +199,10 @@ func (w *worker) readLine() (string, bool) {
 			rest := len(w.pending) - at - 1
 			copy(w.pending[:rest], w.pending[at+1:])
 			w.pending = w.pending[:rest]
-			if line != "" {
-				return line, true
-			}
-			continue
+			return line, true
+		}
+		if w.out == nil {
+			return "", false // the worker was waited for
 		}
 		var buf [4096]byte
 		n, err := w.out.Read(buf[:])
@@ -253,6 +263,7 @@ func (w *worker) finish() (string, string) {
 	w.timeout = atomic.LoadInt32(&watchFired) != 0
 	w.timer.Stop()
 	_ = w.cmd.Wait() // which waits for the thread that copies the standard error output
+	w.closeProtocol()
 	text := ""
 	if w.errs != nil {
 		text = w.errs.String(context.temp)
@@ -276,4 +287,13 @@ func (w *worker) stop() {
 	}
 	w.timer.Stop()
 	_ = w.cmd.Wait()
+	w.closeProtocol()
+}
+
+// closeProtocol closes the end of the pipe of the protocol that the tool reads.
+func (w *worker) closeProtocol() {
+	if w.out != nil {
+		_ = w.out.Close()
+		w.out = nil
+	}
 }
