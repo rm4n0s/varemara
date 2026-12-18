@@ -1,0 +1,9 @@
+package geom // import "example.org/docs/geom"
+
+Package geom has the points and the lengths that package shapes uses.
+
+var Origin = Point{}
+
+func Dist(a, b Point) float64
+
+type Point struct{ ... }

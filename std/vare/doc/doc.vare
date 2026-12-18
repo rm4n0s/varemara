@@ -1,0 +1,495 @@
+// Package doc reads what a package says about itself: its comment, and for each exported
+// constant, variable, type, function and method the comment above it and its declaration as
+// text (SPEC §25.3, step 42.10). It is the Varemara side of Go's package go/doc, for a package
+// that vare/load loaded: which comment belongs to which declaration, which constants and
+// functions are those of a type, and which names are exported; the text of a declaration is
+// written by vare/printer. "varemara doc" (tools/doc) prints it.
+package doc
+
+import (
+	"mem"
+	"sort"
+	"strings"
+	"vare/ast"
+	"vare/printer"
+	"vare/scanner"
+	"vare/token"
+)
+
+// A Package is what a package says about itself.
+type Package struct {
+	Name       string   // the name of the package clause
+	ImportPath string   // the path that an import writes
+	Doc        string   // the package comment, without the markers of a comment
+	Consts     []*Value // the exported constants that belong to no type
+	Vars       []*Value // the exported variables that belong to no type
+	Types      []*Type  // the exported types, by name
+	Funcs      []*Func  // the exported functions that are not the constructor of a type, by name
+}
+
+// A Value is a declaration of constants or of variables: the exported names of one
+// declaration, with its comment.
+type Value struct {
+	Names []string // the exported names, in the order of the source
+	Doc   string   // the comment of the declaration (or of its first name)
+	Decl  string   // the declaration as text, with the names that are not exported left out
+}
+
+// A Type is an exported type with what belongs to it.
+type Type struct {
+	Name    string
+	Doc     string
+	Decl    string   // "type T struct { ... }", without the fields and methods that are not exported
+	Consts  []*Value // the constants of this type
+	Vars    []*Value // the variables of this type
+	Funcs   []*Func  // the functions that return a T or a *T: its constructors
+	Methods []*Func  // its exported methods, by name
+}
+
+// A Func is an exported function or method.
+type Func struct {
+	Name string // the name: "ReadFile"
+	Recv string // the type of the receiver as written ("*File"), "" for a function
+	Doc  string
+	Decl string // the signature as text, without the body
+	// The name that a route has for it: "ReadFile" or "File.Read" (SPEC §8.6).
+	RouteName string
+	Pos       scanner.Pos
+}
+
+// IsExported reports whether name starts with an upper-case letter.
+func IsExported(name string) bool {
+	return name != "" && name[0] >= 'A' && name[0] <= 'Z'
+}
+
+// New reads the package whose files are given. importPath is what an import writes for the
+// package, and set has the files, which the text of a declaration is printed from.
+//
+// Allocates: everything that the Package has is a block of a.
+func New(name, importPath string, files []*ast.File, set *scanner.Set, a mem.Allocator = context.allocator) *Package {
+	context.allocator = a
+	r := ptr(a, reader{set: set, types: make(map[string]*Type, context.temp)})
+	pkg := ptr(a, Package{Name: strings.Clone(name, a), ImportPath: strings.Clone(importPath, a)})
+	for _, f := range files {
+		if f.Doc != nil && pkg.Doc == "" {
+			pkg.Doc = Text(f.Doc, a)
+		}
+	}
+	// The types first: the constants and the functions that belong to one need it.
+	for _, f := range files {
+		for _, d := range f.Decls {
+			if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.Type {
+				r.typeDecl(pkg, g)
+			}
+		}
+	}
+	for _, f := range files {
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.GenDecl:
+				if d.Tok == token.Const || d.Tok == token.Var {
+					r.valueDecl(pkg, d)
+				}
+			case *ast.FuncDecl:
+				r.funcDecl(pkg, d)
+			}
+		}
+	}
+	sort.Slice(pkg.Types, func(i, j int) bool { return pkg.Types[i].Name < pkg.Types[j].Name })
+	sort.Slice(pkg.Funcs, func(i, j int) bool { return pkg.Funcs[i].Name < pkg.Funcs[j].Name })
+	for _, t := range pkg.Types {
+		sort.Slice(t.Funcs, func(i, j int) bool { return t.Funcs[i].Name < t.Funcs[j].Name })
+		sort.Slice(t.Methods, func(i, j int) bool { return t.Methods[i].Name < t.Methods[j].Name })
+	}
+	return pkg
+}
+
+// Names returns the exported names that a page of the package has an anchor for, sorted: the
+// constants, variables, functions and types, and those that belong to a type.
+//
+// Allocates: the list is a block of a.
+func (p *Package) Names(a mem.Allocator = context.allocator) []string {
+	var names []string
+	add := func(list []string) {
+		for _, n := range list {
+			names = appendTo(names, a, n)
+		}
+	}
+	values := func(vs []*Value) {
+		for _, v := range vs {
+			add(v.Names)
+		}
+	}
+	values(p.Consts)
+	values(p.Vars)
+	for _, f := range p.Funcs {
+		names = appendTo(names, a, f.Name)
+	}
+	for _, t := range p.Types {
+		names = appendTo(names, a, t.Name)
+		values(t.Consts)
+		values(t.Vars)
+		for _, f := range t.Funcs {
+			names = appendTo(names, a, f.Name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Has reports whether the package has the exported name among those that Names lists.
+func (p *Package) Has(name string) bool {
+	for _, n := range p.Names(context.temp) {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// A reader is the state of New.
+type reader struct {
+	set   *scanner.Set
+	types map[string]*Type // the exported types, by name
+}
+
+// Text returns the text of a comment: the markers of the comments are taken off ("//", one
+// space after it, and "/*" and "*/"), a line for each line of the comment, the lines that are
+// directives ("//vare:", "//go:") left out, and the empty lines at the end gone.
+//
+// Allocates: the text is one block of a.
+func Text(group *ast.CommentGroup, a mem.Allocator = context.allocator) string {
+	if group == nil {
+		return ""
+	}
+	var lines []string
+	for _, c := range group.List {
+		text := c.Text
+		switch {
+		case strings.HasPrefix(text, "//"):
+			if hasPrefix(text, "//vare:", "//go:") {
+				continue
+			}
+			text = strings.TrimPrefix(strings.TrimPrefix(text, "//"), " ")
+			lines = appendTo(lines, context.temp, strings.TrimRight(text, " \t\r"))
+		case strings.HasPrefix(text, "/*"):
+			text = strings.TrimSuffix(strings.TrimPrefix(text, "/*"), "*/")
+			for _, line := range strings.Split(text, "\n", context.temp) {
+				lines = appendTo(lines, context.temp, strings.TrimRight(strings.TrimPrefix(strings.TrimSpace(line), "* "), " \t\r"))
+			}
+		}
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	for len(lines) > 0 && lines[0] == "" {
+		lines = lines[1:]
+	}
+	return strings.Join(lines, "\n", a)
+}
+
+// hasPrefix reports whether s starts with one of the prefixes.
+func hasPrefix(s string, prefixes ...string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// typeDecl adds the exported types of the declaration.
+func (r *reader) typeDecl(pkg *Package, g *ast.GenDecl) {
+	for _, spec := range g.Specs {
+		ts, ok := spec.(*ast.TypeSpec)
+		if !ok || !IsExported(ts.Name.Name) {
+			continue
+		}
+		doc := ts.Doc
+		if doc == nil && len(g.Specs) == 1 {
+			doc = g.Doc
+		}
+		t := ptr(context.allocator, Type{Name: strings.Clone(ts.Name.Name, context.allocator), Doc: Text(doc, context.allocator)})
+		t.Decl = r.typeText(g, ts)
+		r.types[ts.Name.Name] = t
+		pkg.Types = appendTo(pkg.Types, context.allocator, t)
+	}
+}
+
+// valueDecl adds the constants or the variables of the declaration that have an exported
+// name: to the type of the value when it has one of the package's exported types, and to the
+// package otherwise. A constant that repeats the type and the value of the one before it
+// (iota) has that one's type.
+func (r *reader) valueDecl(pkg *Package, g *ast.GenDecl) {
+	groupType := ""
+	var group []ast.Spec
+	flush := func() {
+		if len(group) == 0 {
+			return
+		}
+		v := r.value(g, group)
+		group = nil
+		if v == nil {
+			return
+		}
+		t := r.types[groupType]
+		switch {
+		case t != nil && g.Tok == token.Const:
+			t.Consts = appendTo(t.Consts, context.allocator, v)
+		case t != nil:
+			t.Vars = appendTo(t.Vars, context.allocator, v)
+		case g.Tok == token.Const:
+			pkg.Consts = appendTo(pkg.Consts, context.allocator, v)
+		default:
+			pkg.Vars = appendTo(pkg.Vars, context.allocator, v)
+		}
+	}
+	// The specs of one type are one group; a spec of another type starts a new one.
+	for _, spec := range g.Specs {
+		vs, ok := spec.(*ast.ValueSpec)
+		if !ok {
+			continue
+		}
+		name := groupType
+		switch {
+		case vs.Type != nil:
+			name = baseName(vs.Type)
+		case len(vs.Values) > 0:
+			name = ""
+		}
+		if len(group) > 0 && name != groupType {
+			flush()
+		}
+		groupType = name
+		group = appendTo(group, context.temp, spec)
+	}
+	flush()
+}
+
+// value returns the Value of the specs that have an exported name, or nil.
+func (r *reader) value(g *ast.GenDecl, specs []ast.Spec) *Value {
+	v := ptr(context.allocator, Value{})
+	var keep []ast.Spec
+	for _, spec := range specs {
+		vs := spec.(*ast.ValueSpec)
+		exported := false
+		for _, n := range vs.Names {
+			if IsExported(n.Name) {
+				v.Names = appendTo(v.Names, context.allocator, strings.Clone(n.Name, context.allocator))
+				exported = true
+			}
+		}
+		if exported {
+			keep = appendTo(keep, context.temp, spec)
+		}
+	}
+	if len(v.Names) == 0 {
+		return nil
+	}
+	doc := g.Doc
+	if first := specs[0].(*ast.ValueSpec); first.Doc != nil && (doc == nil || len(g.Specs) > 1) {
+		doc = first.Doc
+	}
+	if doc == nil {
+		for _, spec := range specs {
+			if d := spec.(*ast.ValueSpec).Doc; d != nil {
+				doc = d
+				break
+			}
+		}
+	}
+	v.Doc = Text(doc, context.allocator)
+	v.Decl = r.valueText(g, keep)
+	return v
+}
+
+// funcDecl adds the function or method if it is exported: a method of an exported type to its
+// methods, a function that returns an exported type of the package to the constructors of
+// that type, any other to the package.
+func (r *reader) funcDecl(pkg *Package, d *ast.FuncDecl) {
+	if !IsExported(d.Name.Name) {
+		return
+	}
+	f := ptr(context.allocator, Func{Name: strings.Clone(d.Name.Name, context.allocator), Doc: Text(d.Doc, context.allocator), Pos: d.Pos()})
+	f.RouteName = f.Name
+	if d.Recv != nil && len(d.Recv.List) > 0 {
+		recv := d.Recv.List[0].Type
+		base := baseName(recv)
+		t := r.types[base]
+		if t == nil {
+			return // a method of a type that is not exported or not here
+		}
+		f.Recv = strings.Clone(r.exprText(recv), context.allocator)
+		f.RouteName = strings.Concat(context.allocator, base, ".", f.Name)
+		f.Decl = r.funcText(d)
+		t.Methods = appendTo(t.Methods, context.allocator, f)
+		return
+	}
+	f.Decl = r.funcText(d)
+	if d.Type.Results != nil {
+		for _, res := range d.Type.Results.List {
+			if t := r.types[baseName(res.Type)]; t != nil {
+				t.Funcs = appendTo(t.Funcs, context.allocator, f)
+				return
+			}
+		}
+	}
+	pkg.Funcs = appendTo(pkg.Funcs, context.allocator, f)
+}
+
+// baseName returns the name of the type that the expression is, after pointers and type
+// arguments: "File" for *File and for File[T]; "" for any other.
+func baseName(e ast.Expr) string {
+	for {
+		switch x := e.(type) {
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.Ident:
+			return x.Name
+		default:
+			return ""
+		}
+	}
+}
+
+// exprText returns the source form of the expression, printed.
+func (r *reader) exprText(e ast.Expr) string {
+	name := ptr(context.temp, ast.Ident{NamePos: e.Pos(), Name: "x"})
+	spec := ptr(context.temp, ast.ValueSpec{Names: one(context.temp, name), Type: e})
+	decl := ptr(context.temp, ast.GenDecl{Tok: token.Var, TokPos: e.Pos(), Specs: one(context.temp, ast.Spec(spec))})
+	return r.print(e.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(decl)) }, "var x ")
+}
+
+// funcText returns the signature of the function as text: the declaration without its comment
+// and its body.
+func (r *reader) funcText(d *ast.FuncDecl) string {
+	c := ptr(context.temp, *d)
+	c.Doc, c.Directives, c.Body = nil, nil, nil
+	return r.print(d.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(c)) }, "")
+}
+
+// valueText returns the declaration of the specs: "const A = 1", or the group of the ones that
+// are kept, in parentheses when there are several.
+func (r *reader) valueText(g *ast.GenDecl, specs []ast.Spec) string {
+	c := ptr(context.temp, *g)
+	c.Doc, c.Directives = nil, nil
+	c.Specs = nil
+	for _, s := range specs {
+		vs := ptr(context.temp, *(s.(*ast.ValueSpec)))
+		vs.Doc, vs.Directives = nil, nil
+		c.Specs = appendTo(c.Specs, context.temp, ast.Spec(vs))
+	}
+	if len(c.Specs) == 1 {
+		c.Lparen, c.Rparen = scanner.NoPos, scanner.NoPos
+	} else if !c.Lparen.IsValid() {
+		c.Lparen, c.Rparen = c.TokPos, c.TokPos
+	}
+	return r.print(g.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(c)) }, "")
+}
+
+// typeText returns the declaration of the type, without the fields and the methods that are
+// not exported; where some were left out, a line says so, as "go doc" does.
+func (r *reader) typeText(g *ast.GenDecl, ts *ast.TypeSpec) string {
+	spec := ptr(context.temp, *ts)
+	spec.Doc, spec.Directives = nil, nil
+	hidden := false
+	switch t := spec.Type.(type) {
+	case *ast.StructType:
+		c := ptr(context.temp, *t)
+		c.Fields, hidden = exportedFields(t.Fields)
+		spec.Type = c
+	case *ast.InterfaceType:
+		c := ptr(context.temp, *t)
+		c.Methods, hidden = exportedFields(t.Methods)
+		spec.Type = c
+	}
+	d := ptr(context.temp, ast.GenDecl{TokPos: g.TokPos, Tok: token.Type, Specs: one(context.temp, ast.Spec(spec))})
+	text := r.print(g.Pos(), func(file *ast.File) { file.Decls = one(context.temp, ast.Decl(d)) }, "")
+	if !hidden {
+		return text
+	}
+	comment := "// contains filtered or unexported fields"
+	if _, isInterface := spec.Type.(*ast.InterfaceType); isInterface {
+		comment = "// contains filtered or unexported methods"
+	}
+	switch {
+	case strings.HasSuffix(text, "struct{}"):
+		return strings.Concat(context.allocator, strings.TrimSuffix(text, "{}"), " {\n\t", comment, "\n}")
+	case strings.HasSuffix(text, "interface{}"):
+		return strings.Concat(context.allocator, strings.TrimSuffix(text, "{}"), " {\n\t", comment, "\n}")
+	case strings.HasSuffix(text, "{\n}"):
+		return strings.Concat(context.allocator, strings.TrimSuffix(text, "}"), "\t", comment, "\n}")
+	case strings.HasSuffix(text, "\n}"):
+		return strings.Concat(context.allocator, strings.TrimSuffix(text, "}"), "\n\t", comment, "\n}")
+	}
+	return text
+}
+
+// exportedFields returns the fields of the list that a user can use (an exported name, an
+// embedded exported type, a method of an interface that is exported), and whether some were left
+// out.
+func exportedFields(list *ast.FieldList) (*ast.FieldList, bool) {
+	if list == nil {
+		return nil, false
+	}
+	c := *list
+	c.List = nil
+	hidden := false
+	for _, f := range list.List {
+		keep := f
+		if len(f.Names) == 0 {
+			if !IsExported(baseName(f.Type)) && !isQualified(f.Type) {
+				hidden = true
+				continue
+			}
+		} else {
+			cf := *f
+			cf.Names = nil
+			for _, n := range f.Names {
+				if IsExported(n.Name) {
+					cf.Names = appendTo(cf.Names, context.temp, n)
+				} else {
+					hidden = true
+				}
+			}
+			if len(cf.Names) == 0 {
+				continue
+			}
+			keep = ptr(context.temp, cf)
+		}
+		c.List = appendTo(c.List, context.temp, keep)
+	}
+	return ptr(context.temp, c), hidden
+}
+
+// isQualified reports whether the type is written with a package: pkg.T or *pkg.T.
+func isQualified(e ast.Expr) bool {
+	if s, ok := e.(*ast.StarExpr); ok {
+		e = s.X
+	}
+	sel, ok := e.(*ast.SelectorExpr)
+	return ok && IsExported(sel.Sel.Name)
+}
+
+// print writes the file that fill makes with the declarations of a package clause and returns
+// its text without the package clause: what vare/printer makes of the declaration. prefix is
+// what the text must start with that fill did not give (for exprText: "var x ", which is
+// taken off again).
+func (r *reader) print(at scanner.Pos, fill func(file *ast.File), prefix string) string {
+	file := r.set.File(at)
+	tree := ptr(context.temp, ast.File{Name: &ast.Ident{NamePos: at, Name: "p"}, Package: at, FileStart: file.Pos(0), FileEnd: file.Pos(len(file.Content))})
+	fill(tree)
+	var out strings.Builder
+	defer out.Free()
+	if err := printer.Fprint(&out, file, tree, context.temp); err != nil {
+		return ""
+	}
+	text := strings.TrimPrefix(out.String(), "package p\n")
+	text = strings.TrimSpace(text)
+	text = strings.TrimPrefix(text, prefix)
+	return strings.Clone(text, context.allocator)
+}

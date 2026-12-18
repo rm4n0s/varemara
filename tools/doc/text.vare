@@ -1,0 +1,256 @@
+package main
+
+import (
+	"strings"
+	"vare/doc"
+)
+
+// print writes what rest asks of the package: "" is the package, "Name" a name of it, and
+// "Type.Method" a method. With all every exported name of the package is written with its
+// comment. It reports whether there is such a name.
+func (l *loaded) print(out *strings.Builder, rest string, all bool) bool {
+	p := l.doc
+	header := strings.Concat(context.temp, "package ", p.Name, " // import \"", p.ImportPath, "\"\n")
+	if rest == "" {
+		out.WriteString(header)
+		if all {
+			l.writeAll(out)
+		} else {
+			l.writeSummary(out)
+		}
+		return true
+	}
+	typeName, method, hasMethod := strings.Cut(rest, ".")
+	if hasMethod {
+		for _, t := range p.Types {
+			if t.Name != typeName {
+				continue
+			}
+			for _, m := range t.Methods {
+				if m.Name == method {
+					out.WriteString(header)
+					out.WriteString("\n")
+					l.writeFunc(out, m)
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, f := range p.Funcs {
+		if f.Name == rest {
+			out.WriteString(header)
+			out.WriteString("\n")
+			l.writeFunc(out, f)
+			return true
+		}
+	}
+	for _, t := range p.Types {
+		if t.Name == rest {
+			out.WriteString(header)
+			out.WriteString("\n")
+			l.writeType(out, t, all)
+			return true
+		}
+		for _, f := range t.Funcs {
+			if f.Name == rest {
+				out.WriteString(header)
+				out.WriteString("\n")
+				l.writeFunc(out, f)
+				return true
+			}
+		}
+	}
+	for _, list := range [2][]*doc.Value{p.Consts, p.Vars} {
+		for _, v := range list {
+			if hasName(v, rest) {
+				out.WriteString(header)
+				out.WriteString("\n")
+				writeValue(out, v)
+				return true
+			}
+		}
+	}
+	for _, t := range p.Types {
+		for _, list := range [2][]*doc.Value{t.Consts, t.Vars} {
+			for _, v := range list {
+				if hasName(v, rest) {
+					out.WriteString(header)
+					out.WriteString("\n")
+					writeValue(out, v)
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// hasName reports whether the value declares the name.
+func hasName(v *doc.Value, name string) bool {
+	for _, n := range v.Names {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// indent returns the text with four spaces in front of each line that is not empty.
+func indent(text string) string {
+	var b strings.Builder
+	defer b.Free()
+	for i, line := range strings.Split(text, "\n", context.temp) {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		if line != "" {
+			b.WriteString("    ")
+			b.WriteString(line)
+		}
+	}
+	return strings.Clone(b.String(), context.temp)
+}
+
+// writeSummary writes the package comment and the first line of each exported name.
+func (l *loaded) writeSummary(out *strings.Builder) {
+	p := l.doc
+	if p.Doc != "" {
+		out.WriteString("\n")
+		out.WriteString(p.Doc)
+		out.WriteString("\n")
+	}
+	for _, list := range [2][]*doc.Value{p.Consts, p.Vars} {
+		for _, v := range list {
+			out.WriteString("\n")
+			out.WriteString(v.Decl)
+			out.WriteString("\n")
+		}
+	}
+	if len(p.Funcs) > 0 {
+		out.WriteString("\n")
+		for _, f := range p.Funcs {
+			out.WriteString(f.Decl)
+			out.WriteString("\n")
+		}
+	}
+	for _, t := range p.Types {
+		out.WriteString("\n")
+		out.WriteString(summaryOf(t.Decl))
+		out.WriteString("\n")
+		for _, f := range t.Funcs {
+			out.WriteString("\n")
+			out.WriteString(f.Decl)
+			out.WriteString("\n")
+		}
+	}
+}
+
+// summaryOf returns the declaration of a type in one line: the body of a struct or of an
+// interface is "{ ... }".
+func summaryOf(decl string) string {
+	if !strings.Contains(decl, "\n") {
+		return decl
+	}
+	if at := strings.Index(decl, " {"); at >= 0 {
+		return strings.Concat(context.temp, decl[:at], "{ ... }")
+	}
+	return decl
+}
+
+// writeAll writes every exported name of the package with its comment.
+func (l *loaded) writeAll(out *strings.Builder) {
+	p := l.doc
+	if p.Doc != "" {
+		out.WriteString("\n")
+		out.WriteString(p.Doc)
+		out.WriteString("\n")
+	}
+	if len(p.Consts) > 0 {
+		out.WriteString("\nCONSTANTS\n")
+		for _, v := range p.Consts {
+			out.WriteString("\n")
+			writeValue(out, v)
+		}
+	}
+	if len(p.Vars) > 0 {
+		out.WriteString("\nVARIABLES\n")
+		for _, v := range p.Vars {
+			out.WriteString("\n")
+			writeValue(out, v)
+		}
+	}
+	if len(p.Funcs) > 0 {
+		out.WriteString("\nFUNCTIONS\n")
+		for _, f := range p.Funcs {
+			out.WriteString("\n")
+			l.writeFunc(out, f)
+		}
+	}
+	if len(p.Types) > 0 {
+		out.WriteString("\nTYPES\n")
+		for _, t := range p.Types {
+			out.WriteString("\n")
+			l.writeType(out, t, true)
+		}
+	}
+}
+
+// writeValue writes the declaration of constants or variables and its comment.
+func writeValue(out *strings.Builder, v *doc.Value) {
+	out.WriteString(v.Decl)
+	out.WriteString("\n")
+	if v.Doc != "" {
+		out.WriteString(indent(v.Doc))
+		out.WriteString("\n")
+	}
+}
+
+// writeFunc writes the signature, the comment and the line of what the function can't do.
+func (l *loaded) writeFunc(out *strings.Builder, f *doc.Func) {
+	out.WriteString(f.Decl)
+	out.WriteString("\n")
+	if f.Doc != "" {
+		out.WriteString(indent(f.Doc))
+		out.WriteString("\n")
+	}
+	if line := l.cantLine(f); line != "" {
+		out.WriteString("\n")
+		out.WriteString(line)
+		out.WriteString("\n")
+	}
+}
+
+// writeType writes the declaration of a type and its comment, then what belongs to it: with all
+// each with its comment, otherwise the first line of each.
+func (l *loaded) writeType(out *strings.Builder, t *doc.Type, all bool) {
+	out.WriteString(t.Decl)
+	out.WriteString("\n")
+	if t.Doc != "" {
+		out.WriteString(indent(t.Doc))
+		out.WriteString("\n")
+	}
+	for _, list := range [2][]*doc.Value{t.Consts, t.Vars} {
+		for _, v := range list {
+			out.WriteString("\n")
+			writeValue(out, v)
+		}
+	}
+	for _, group := range [2][]*doc.Func{t.Funcs, t.Methods} {
+		if len(group) == 0 {
+			continue
+		}
+		if !all {
+			out.WriteString("\n")
+			for _, f := range group {
+				out.WriteString(f.Decl)
+				out.WriteString("\n")
+			}
+			continue
+		}
+		for _, f := range group {
+			out.WriteString("\n")
+			l.writeFunc(out, f)
+		}
+	}
+}

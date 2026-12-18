@@ -1,0 +1,9 @@
+package os // import "os"
+
+func (f *File) Read(b []byte) (n int) cant EOF, Closed, Invalid, Failed grows Read
+    Read reads up to len(b) bytes from the File and stores them in b.
+    It returns the number of bytes read.
+    At end of file, Read fails with EOF, which is [io.Reader]'s:
+    err.Tag == io.Reader.Read.EOF.
+
+can't: File.Read.Closed, File.Read.EOF, File.Read.Failed, File.Read.Invalid

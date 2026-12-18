@@ -5845,3 +5845,59 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** The same run (a process group for each mutant, under `timeout -k 10`, the tests of `tools/vet/checks` and then of `tools/vet`): see the entry of `docs/IMPLEMENTED.md` and `tools/vet/README.md`. The survivors are listed by what the code says; **none is shown equivalent by a program**, so none is called proven. The 35 of QUESTIONS 666 and the 34 of QUESTIONS 703 stay as they are.
 
 **If you choose otherwise.** All of the 729 candidate lines, not a sample, would take hours on this machine (the load average was 20 to 37).
+
+## 708. What `varemara doc` prints, and what it leaves out (2026-12-18, step 42.10)
+
+**The question.** SPEC §25.3 gives the commands and one example (`varemara doc os.ReadFile`: the declaration, the comment, a line `can't:`); the plan asks for the rest to be decided by what a reader of Go's `go doc` would expect.
+
+**What I chose.** A package prints its comment and the first line of each exported name (constants, variables, functions, types); a name prints its declaration, then its comment indented by four spaces, then, for a function or a method, `can't:` with the functions that fail and their tags; a type prints its declaration and its comment, then the constants, variables, constructors (the functions that return the type, as `go/doc`) and methods that belong to it. Unexported names are not printed, and a struct or an interface prints without its unexported fields or methods and with a comment `// contains filtered or unexported fields` (`methods` for an interface), as `go doc` does; the printer keeps the lines of the source, so a blank line stays where fields were left out. `-all` prints every exported name with its comment. The comment is the lines as written (a `[Name]` link is only a link in a page; lists, headings and the reflow of `go/doc/comment` are not done), and the examples, `BUG(who)` notes and the `_test.vare` files are not read. A name that does not exist, and a package that does not, give `doc: no such name: <name>` and exit code 1.
+
+**If you choose otherwise.** Reflowing the comments is a function of its own in `vare/doc` (the comment is kept as the author wrote it so that a golden file shows what the author wrote); the examples would need `_test.vare` in `LoadPatterns` (QUESTIONS 705).
+
+## 709. The line `can't:` of `varemara doc` (2026-12-18, step 42.10)
+
+**The question.** SPEC §16.1 says a function has a set of tags that it can fail with, and `vare/routes` gives routes with steps: what does `doc` print for `os.File.Read`?
+
+**What I chose.** `can't:` followed by the last step of each route (`Graph.Routes(node, limit)`): the function that fails and the tag, as `OpenFile.NotExist`; sorted and without repeats, **ten at most**, then `and <n> more`. A function that cannot fail has no line. The routes are the ones of `vare/routes` over the whole program loaded (the package asked for and what it imports), so the line is what the compiler's `varemara routes` says in short.
+
+**If you choose otherwise.** The whole route (every step) is `varemara routes`; the line would be too long for a page of `doc` that is read at a terminal. The limit of ten is a number I chose (in `cantLine` of `tools/doc/main.vare`).
+
+## 710. Where `varemara doc` finds a package, and what `-html` covers (2026-12-18, step 42.10)
+
+**The question.** The name `os.ReadFile` is a package of the library; `example.org/docs/shapes.Rect` is a package of the module of the current directory. And `-html <dir>` writes the pages of "the module": which packages?
+
+**What I chose.** The library is the directory that `VAREMARA_STD` names (`varemara` sets it to the copy of the library that it carries); a name that does not start with a package of the library is looked for in the module of the current directory (the packages of `vare.mod` and its import path as a prefix). The import path has dots (`example.org/docs/shapes.Rect`), so the parser takes the shortest prefix with a dot that is a package directory, and then the rest of the names. `-html` writes a page for each package of the module of the current directory **including the modules below it** (each one with the import path that its own `vare.mod` gives), and an index; each page is a file of its own with no link to another server, no script and no font.
+
+**If you choose otherwise.** A module below the current one that is left out (as `./...` does in the go command) would need a flag; the plan did not ask for one.
+
+## 711. `vare/load` loads the compiler's copy of the library, and `vare/doc` is the package under `doc` (2026-12-18, step 42.10)
+
+**The question.** `varemara doc os` runs from a directory with a module of its own, and the library is a copy in the cache of the compiler with no `vare.mod`; `vare/load` found the packages `internal/...` of `os` and said they were not a library.
+
+**What I chose.** `Config.libraryModule` (`vare/load/patterns.vare`): a directory inside the library that `Config.Std` or `VAREMARA_STD` names is the module `std`, with no `vare.mod` needed, so that the `internal` packages of the library are loaded as the library's own. `vare/doc` (`New`, `Text`, `IsExported`, `Names`, `Has`) is the package under the tool, as `go/doc` is under `go doc`: the names, the comments and the declarations as texts, all blocks of the allocator given to `New`; what is needed for a moment is in `context.temp`. The tool `doc` and the later `lsp` (M45) use it.
+
+**If you choose otherwise.** The tool could read the declarations itself, but the `lsp` hover would then have a second reader of the same comments.
+
+## 712. The goldens of `varemara doc` depend on the library (2026-12-18, step 42.10)
+
+**The question.** Three golden files (`strings`, `os.ReadFile`, `os.File.Read`) are what the tool prints for the library as it is today; a change of a comment or of a function in `std/strings` or `std/os` changes them.
+
+**What I chose.** They are kept, and the README says it: the author of such a change reads the golden file and writes it again (`DOC_UPDATE=1`). The rest of the goldens (a module with every kind of declaration, the pages of `-html`, the errors) are of `testdata/mod` and do not depend on the library; the small `testdata/library` is for the sweep of the failing allocator only.
+
+**If you choose otherwise.** A fixed copy of the three packages would keep the goldens still, and say nothing about the library that users read.
+
+## 713. The sweep of the failing allocator of `doc`: a chunk of 256 bytes (2026-12-18, step 42.10)
+
+**The question.** `TestVetOutOfMemory` used a chunk of 64 bytes (2,726 requests); `doc` with a chunk of 64 gave 8,788 requests and with 1,024 gave 1,113, too many for one night or too few to reach the library's code.
+
+**What I chose.** The arena of the run has chunks of 256 bytes: **4,049 requests** for `doc` over the small library (`tools/doc/testdata/library`), the same way as 42.9: every number refused natively and the first, the second, the middle and the last with gcc under `-sanitize`; every one must give `panic: out of memory`, exit 2 and nothing else, and a number past the last passes with no leak.
+
+**If you choose otherwise.** A chunk of 64 reaches more of the allocation points of `vare/printer` at about twice the time.
+
+## 714. The mutants of `vare/doc` and `tools/doc` (2026-12-18, step 42.10)
+
+**The question.** The earlier steps ran sampled mutants of the new Varemara code and listed the survivors honestly.
+
+**What I chose.** The same run (a copy of the tree for each worker, a process group for each mutant, under `timeout -k 10`): all 176 candidate lines of `std/vare/doc/doc.vare` and a sample of 120 of the 275 of `tools/doc/{main,text,html}.vare`. `vare/doc`: 43 survivors of the first run, **14** after the tests that they asked for (`PORT.md`, "Mutation runs"); `tools/doc`: 37 of the first run, **13** after (`README.md`). A first run of `tools/doc` that reported no survivor was no result: the golden files were out of date, so the tests failed before any mutation (the `New` of `testdata/mod/shapes` lost its default parameter `= context.allocator`, which the failing-allocator sweep needs because its small library has no `context`, and the goldens still showed it), and I threw it away and ran again. The survivors are listed by what the code says; **none is shown equivalent by a program**, so none is called proven. The 35 of QUESTIONS 666, the 34 of 703 and the 42 of 707 stay with the same caveat.
+
+**If you choose otherwise.** The harness could refuse to start a run whose unmutated tests fail (it does not today; I looked by hand), and `tools/doc` mutants are tested with the compiler's `std`, not a mutated one.

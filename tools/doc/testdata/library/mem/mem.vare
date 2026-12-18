@@ -1,0 +1,7 @@
+// Package mem is the library of the tests of doc, as small as it can be.
+package mem
+
+// An Allocator gives out memory.
+type Allocator interface {
+	Alloc(size, align uintptr) uintptr
+}

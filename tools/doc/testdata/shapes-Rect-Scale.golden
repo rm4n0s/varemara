@@ -1,0 +1,6 @@
+package shapes // import "example.org/docs/shapes"
+
+func (r *Rect) Scale(f float64) cant BadText
+    Scale changes the sides of r by f. It fails with BadText when f is not a number.
+
+can't: Rect.Scale.BadText

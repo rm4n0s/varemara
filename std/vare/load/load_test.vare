@@ -573,6 +573,49 @@ func TestLoadPatternsStd(t *testing.T) {
 	}
 }
 
+// TestLoadPatternsStdCopy: a copy of the library with no vare.mod (the one that the compiler
+// carries) is the library all the same when Config.Std names it, so a package of it may import
+// an internal package of the library ("internal/y"); the same directory with no Std is a module
+// of its own, which has no such package.
+func TestLoadPatternsStdCopy(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"copy/runtime/runtime.vare", "package runtime\n",
+		"copy/net/net.vare", "package net\n\nimport \"internal/y\"\n\nconst Name = y.Name\n",
+		"copy/internal/y/y.vare", "package y\n\nconst Name = \"x\"\n",
+	)
+	defer tr.remove()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	conf := Config{Std: tr.in("copy")}
+	programs, err := conf.LoadPatterns([]string{tr.in("copy/net")}, set, diags)
+	if err != nil {
+		t.Fatalf("LoadPatterns: %s", err.Route())
+	}
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics: %s", diags.Len(), diags.List()[0].Msg)
+	}
+	if len(programs) != 1 || pathsOf(programs[0].Roots) != "net" {
+		t.Fatalf("%d programs, roots %q", len(programs), pathsOf(programs[0].Roots))
+	}
+	for _, p := range programs[0].Packages {
+		if !p.Std {
+			t.Errorf("package %s is not the library's", p.Path)
+		}
+	}
+	// With no Std the directory is no library: it is the module "copy", with no such package.
+	other := scanner.NewDiagnostics()
+	var plain Config
+	if _, err := plain.LoadPatterns([]string{tr.in("copy/net")}, scanner.NewSet(), other); err != nil {
+		t.Fatalf("LoadPatterns with no Std: %s", err.Route())
+	}
+	if other.Len() == 0 {
+		t.Errorf("a directory that is no library has the package internal/y")
+	}
+}
+
 // pathsOf returns the import paths of the packages, joined by a space.
 func pathsOf(list []*Package) string {
 	var paths []string

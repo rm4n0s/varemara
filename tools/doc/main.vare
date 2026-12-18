@@ -1,0 +1,301 @@
+// Command doc is "varemara doc" (SPEC §25.3, step 42.10): it prints what a package says about
+// itself, and what only Varemara can say about a function: the tags that it can fail with.
+//
+//	varemara doc [-all] <name>
+//	varemara doc -html <dir>
+//
+// A name is a package (os), a name in a package (os.ReadFile) or a method (os.File.Read). The
+// package is one of the standard library (the directory that VAREMARA_STD names) or one of the
+// module of the current directory. For a package the output is its comment and the first line of
+// each of its exported names; for a name it is the declaration, the comment indented by four
+// spaces and, for a function or a method, a last line "can't:" with what it can fail with
+// (SPEC §16.1, vare/routes): the function that fails and its tag, the end of a route, sorted, at
+// most ten, then "and <n> more". With -all every exported name of the package is printed with
+// its comment. With -html <dir> one page for each package of the module of the current
+// directory is written to dir, with an index and links between the names; a page loads nothing
+// from another server.
+//
+// The exit code is 0, 1 for a name that does not exist ("doc: no such name: <name>"), and 2 for a
+// program with a mistake or a call that is wrong.
+//
+// The tool is recorded when the variable VAREMARA_RECORD names a file (SPEC §25,
+// tools/internal/record): each name that was printed is a Shown, each page a Written, with no
+// name and no text in them.
+package main
+
+import (
+	"io"
+	"mem"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"tools/internal/record"
+	"vare/doc"
+	"vare/load"
+	"vare/routes"
+	"vare/scanner"
+)
+
+// The exit codes are those of the compiler (cmd/varemara).
+const (
+	exitOK       = 0
+	exitNotFound = 1 // the name does not exist
+	exitError    = 2 // a mistake of the program or of the call
+)
+
+const usage = "usage: varemara doc [-all] <name> | varemara doc -html <dir>"
+
+func main() {
+	rec := record.Start()
+	context.fate = rec.Tree
+	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	context.fate = nil
+	rec.End()
+	os.Exit(code)
+}
+
+// The chunk that the arena of a run takes from the allocator. The test of memory makes it
+// small, so that each block is a request that can be refused.
+var arenaChunk uintptr = 4 * mem.MB
+
+// say writes the text to w. A text that cannot be written is lost: the command has no other
+// place to say so.
+func say(w io.Writer, text string) {
+	_, _ = io.WriteString(w, text)
+}
+
+// run does the work of the command, with the arguments after "doc".
+func run(args []string, stdout, stderr io.Writer) int {
+	arena := mem.NewArena(arenaChunk)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	all := false
+	htmlDir := ""
+	i := 0
+flags:
+	for ; i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "-"; i++ {
+		switch args[i] {
+		case "-all", "--all":
+			all = true
+		case "-html", "--html":
+			if i+1 >= len(args) {
+				say(stderr, strings.Concat(context.temp, "doc: flag needs an argument: -html\n", usage, "\n"))
+				return exitError
+			}
+			i++
+			htmlDir = args[i]
+		case "--":
+			i++
+			break flags
+		default:
+			say(stderr, strings.Concat(context.temp, "doc: flag provided but not defined: ", args[i], "\n", usage, "\n"))
+			return exitError
+		}
+	}
+	names := args[i:]
+	switch {
+	case htmlDir != "" && (len(names) != 0 || all):
+		say(stderr, strings.Concat(context.temp, "doc: -html takes no name and no -all\n", usage, "\n"))
+		return exitError
+	case htmlDir != "":
+		return writePages(htmlDir, stdout, stderr)
+	case len(names) != 1:
+		say(stderr, strings.Concat(context.temp, usage, "\n"))
+		return exitError
+	}
+	return show(names[0], all, stdout, stderr)
+}
+
+// A target is what a name asks for in a package: the package itself, or a name in it.
+type target struct {
+	path string // the import path of the package
+	rest string // "" for the package, "ReadFile", or "File.Read"
+}
+
+// parseName splits "os.File.Read" into the package "os" and what is asked of it, and returns
+// the directory of the package ("" when there is none): the package is what comes before a dot,
+// the shortest that is a package (an import path may have dots: example.org/m/shapes.Rect).
+func parseName(name string) (target, string) {
+	for i := 0; i < len(name); i++ {
+		if name[i] != '.' {
+			continue
+		}
+		if dir := packageDir(name[:i]); dir != "" {
+			return target{path: name[:i], rest: name[i+1:]}, dir
+		}
+	}
+	return target{path: name}, packageDir(name)
+}
+
+// packageDir returns the directory of the package with the import path: in the library, or in
+// the module of the current directory. "" says that there is none.
+func packageDir(path string) string {
+	if path == "" || strings.HasPrefix(path, "/") || strings.Contains(path, "..") {
+		return ""
+	}
+	if std := os.Getenv(load.EnvStd); std != "" {
+		dir := filepath.Join(std, path)
+		if info, err := os.Stat(dir); err == nil && info.IsDir() && hasSource(dir) {
+			return dir
+		}
+	}
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	mod, err := load.FindModule(".", set, diags)
+	if err != nil {
+		return ""
+	}
+	switch {
+	case path == mod.Path:
+		return mod.Dir
+	case strings.HasPrefix(path, strings.Concat(context.temp, mod.Path, "/")):
+		dir := filepath.Join(mod.Dir, strings.TrimPrefix(path, strings.Concat(context.temp, mod.Path, "/")))
+		if info, err := os.Stat(dir); err == nil && info.IsDir() && hasSource(dir) {
+			return dir
+		}
+	}
+	return ""
+}
+
+// hasSource reports whether the directory has a source file.
+func hasSource(dir string) bool {
+	entries, err := os.ReadDir(dir, context.temp)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), load.SourceExt) {
+			return true
+		}
+	}
+	return false
+}
+
+// A loaded is a package loaded with what it imports.
+type loaded struct {
+	set     *scanner.Set
+	program *load.Program
+	pkg     *load.Package
+	doc     *doc.Package
+	graph   *routes.Graph // made when a "can't" line is asked for
+}
+
+// loadPackage loads and checks the package in dir. A mistake of the program is written to
+// stderr and the code is not 0.
+func loadPackage(dir string, stderr io.Writer) (*loaded, int) {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var conf load.Config
+	programs, err := conf.LoadPatterns([]string{dir}, set, diags)
+	if err != nil {
+		say(stderr, strings.Concat(context.temp, "doc: ", err.Message, "\n"))
+		return nil, exitError
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			say(stderr, "doc: the diagnostics cannot be written\n")
+		}
+		return nil, exitError
+	}
+	if len(programs) != 1 || len(programs[0].Roots) != 1 {
+		say(stderr, strings.Concat(context.temp, "doc: ", dir, " is not one package\n"))
+		return nil, exitError
+	}
+	l := ptr(context.allocator, loaded{set: set, program: programs[0], pkg: programs[0].Roots[0]})
+	l.doc = doc.New(l.pkg.Name, l.pkg.Path, l.pkg.Files, set)
+	return l, exitOK
+}
+
+// cantLine returns the line "can't: ..." of the function or method, or "": the function that
+// fails and its tag for each route to a tag, sorted, at most ten.
+func (l *loaded) cantLine(f *doc.Func) string {
+	if l.graph == nil {
+		l.graph = load.CallGraph(l.program.Packages)
+	}
+	var ends []string
+	for _, n := range l.graph.Nodes(f.RouteName) {
+		if n.Pkg != l.pkg.Path || n.NoStep != "" {
+			continue
+		}
+		list, _ := l.graph.Routes(n, 10000)
+		for _, route := range list {
+			end := route
+			if at := strings.LastIndex(route, "->"); at >= 0 {
+				end = route[at+2:]
+			}
+			ends = appendString(ends, end)
+		}
+	}
+	if len(ends) == 0 {
+		return ""
+	}
+	sort.Strings(ends)
+	var unique []string
+	for _, e := range ends {
+		if len(unique) == 0 || unique[len(unique)-1] != e {
+			unique = appendString(unique, e)
+		}
+	}
+	more := 0
+	if len(unique) > 10 {
+		more = len(unique) - 10
+		unique = unique[:10]
+	}
+	line := strings.Concat(context.temp, "can't: ", strings.Join(unique, ", ", context.temp))
+	if more > 0 {
+		line = strings.Concat(context.temp, line, " and ", itoa(more), " more")
+	}
+	return line
+}
+
+// show prints what the name asks for.
+func show(name string, all bool, stdout, stderr io.Writer) int {
+	t, dir := parseName(name)
+	if dir == "" {
+		say(stderr, strings.Concat(context.temp, "doc: no such name: ", name, "\n"))
+		return exitNotFound
+	}
+	l, code := loadPackage(dir, stderr)
+	if code != exitOK {
+		return code
+	}
+	var out strings.Builder
+	defer out.Free()
+	if !l.print(&out, t.rest, all) {
+		say(stderr, strings.Concat(context.temp, "doc: no such name: ", name, "\n"))
+		return exitNotFound
+	}
+	say(stdout, out.String())
+	shown(all)
+	return exitOK
+}
+
+// shown records that a name was printed.
+func shown(all bool) grows Shown {
+	grow Shown(all: all)
+}
+
+// itoa returns the number as text, in memory of context.temp.
+func itoa(n int) string { return strconv.Itoa(n, context.temp) }
+
+// appendString adds s to the list, in memory of the allocator of the context.
+func appendString(list []string, s string) []string {
+	out := make([]string, len(list)+1, context.allocator)
+	copy(out, list)
+	out[len(list)] = s
+	return out
+}
+
+// ptr returns a pointer to a new variable of the allocator a that holds v.
+func ptr[T any](a mem.Allocator, v T) *T {
+	p := new(T, a)
+	*p = v
+	return p
+}

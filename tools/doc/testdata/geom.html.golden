@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>package geom</title>
+<style>body{font-family:sans-serif;max-width:60em;margin:2em auto;padding:0 1em;line-height:1.4}pre{background:#f4f4f4;padding:.6em;overflow:auto}h2,h3{margin-top:1.6em}.cant{color:#7a1f1f}.doc{margin-left:1.5em}nav a{margin-right:1em}</style>
+</head>
+<body>
+<nav><a href="index.html">Packages</a></nav>
+<h1>package geom</h1>
+<p><code>import "example.org/docs/geom"</code></p>
+<p>Package geom has the points and the lengths that package shapes uses.</p>
+<h2>Index</h2>
+<ul>
+<li><a href="#Dist">Dist</a></li>
+<li><a href="#Origin">Origin</a></li>
+<li><a href="#Point">Point</a></li>
+</ul>
+<h2>Variables</h2>
+<a id="Origin"></a><pre>var <a href="#Origin">Origin</a> = <a href="#Point">Point</a>{}</pre>
+<div class="doc"><p>Origin is the point 0, 0.</p>
+</div>
+<h2>Functions</h2>
+<h3 id="Dist">func Dist</h3>
+<pre>func <a href="#Dist">Dist</a>(a, b <a href="#Point">Point</a>) float64</pre>
+<div class="doc"><p>Dist returns the distance between a and b.</p>
+</div>
+<h2>Types</h2>
+<h3 id="Point">type Point</h3>
+<pre>type <a href="#Point">Point</a> struct {
+	X, Y float64
+}</pre>
+<div class="doc"><p>A Point is a place in the plane.</p>
+</div>
+</body>
+</html>

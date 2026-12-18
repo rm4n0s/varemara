@@ -1,0 +1,7 @@
+package shapes // import "example.org/docs/shapes"
+
+const (
+	KindRect Kind = iota
+	KindCircle
+)
+    The kinds of a shape.

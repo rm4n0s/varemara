@@ -186,6 +186,7 @@ import "embed"
 //go:embed unicode/utf8/simd.vare unicode/utf8/utf8.vare
 //go:embed unsafe/unsafe.vare
 //go:embed vare/ast/ast.vare vare/ast/clone.vare vare/ast/doc.vare vare/ast/dump.vare vare/ast/walk.vare
+//go:embed vare/doc/doc.vare vare/doc/memory.vare
 //go:embed vare/load/load.vare vare/load/memory.vare vare/load/patterns.vare
 //go:embed vare/parser/decl.vare vare/parser/doc.vare vare/parser/expr.vare vare/parser/memory.vare vare/parser/parser.vare vare/parser/stmt.vare vare/parser/type.vare
 //go:embed vare/printer/comments.vare vare/printer/imports.vare vare/printer/nodes.vare vare/printer/printer.vare vare/printer/simd.vare

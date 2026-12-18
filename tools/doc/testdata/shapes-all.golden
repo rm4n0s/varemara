@@ -1,0 +1,87 @@
+package shapes // import "example.org/docs/shapes"
+
+Package shapes has every kind of declaration, for the tests of "varemara doc".
+
+A Shape is anything that has an area; a [Rect] is the simplest one. The points come from
+[geom.Point].
+
+CONSTANTS
+
+const Pi = 3.14159
+    Pi is the ratio that a circle has.
+
+const Limit, Floor = 1000, 1
+    Limit is the greatest size of a shape.
+
+VARIABLES
+
+var Default = Rect{W: 1, H: 1}
+    Default is the shape that [New] gives when it is asked for none.
+
+FUNCTIONS
+
+func Total(list List) float64
+    Total returns the area of all the shapes.
+
+TYPES
+
+type Alias = Rect
+    Alias is another name of Rect.
+
+type Kind int
+    A Kind says what a shape is.
+
+const (
+	KindRect Kind = iota
+	KindCircle
+)
+    The kinds of a shape.
+
+type List []Shape
+    A List is a list of shapes.
+
+type Opaque struct {
+	// contains filtered or unexported fields
+}
+    Opaque has nothing that a user can see.
+
+func (o Opaque) Visible() int
+
+type Rect struct {
+	W, H float64
+	At   geom.Point
+
+	// contains filtered or unexported fields
+}
+    A Rect is a rectangle.
+
+func New(w, h float64, a mem.Allocator) *Rect
+    New returns a rectangle of the sides w and h, in memory of a.
+
+func Parse(text string) Rect cant BadText
+    Parse reads a rectangle from text such as "3x4". It fails with BadText.
+
+can't: Parse.BadText
+
+func (r Rect) Area() float64
+    Area returns the area of r.
+
+func (r Rect) Center() geom.Point
+    Center returns the middle of r.
+
+func (r *Rect) Kind() Kind
+    Kind returns what r is.
+
+func (r *Rect) Scale(f float64) cant BadText
+    Scale changes the sides of r by f. It fails with BadText when f is not a number.
+
+can't: Rect.Scale.BadText
+
+type Shape interface {
+	// Area returns the size of the shape.
+	Area() float64
+	Center() geom.Point
+
+	// contains filtered or unexported methods
+}
+    A Shape has an area and a place.

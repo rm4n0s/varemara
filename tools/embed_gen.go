@@ -10,6 +10,7 @@ import "embed"
 // no test file, no testdata and no document.
 //
 //go:embed vare.mod
+//go:embed doc/html.vare doc/main.vare doc/text.vare
 //go:embed fmt/diff.vare fmt/main.vare
 //go:embed internal/dump/cant.vare internal/dump/load.vare internal/dump/main.vare
 //go:embed internal/record/record.vare

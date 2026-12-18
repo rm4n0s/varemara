@@ -1,0 +1,14 @@
+package os // import "os"
+
+func ReadFile(name string, a mem.Allocator = context.allocator) []byte cant
+    ReadFile reads the named file and returns the contents.
+    A successful call does not fail with EOF.
+    Because ReadFile reads the whole file, it does not treat an EOF from Read
+    as an error to be reported.
+    If it fails, the error is the one of [OpenFile] or of [File.Read].
+
+    Allocates: the contents are new memory of a, which the caller frees
+    with free(data, a). The contents of an empty file are no memory. Nothing is
+    allocated when ReadFile fails.
+
+can't: File.Read.Closed, File.Read.EOF, File.Read.Failed, File.Read.Invalid, OpenFile.Exist, OpenFile.Failed, OpenFile.Invalid, OpenFile.NotExist, OpenFile.Permission

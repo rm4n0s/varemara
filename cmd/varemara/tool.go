@@ -28,6 +28,7 @@ type tool struct {
 var tools = []tool{
 	{name: "fmt", dir: "fmt"},
 	{name: "vet", dir: "vet"},
+	{name: "doc", dir: "doc"},
 }
 
 // lookupTool returns the row for a command name in table.

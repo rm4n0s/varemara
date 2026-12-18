@@ -96,6 +96,7 @@ func (c *Config) LoadPatterns(patterns []string, set *scanner.Set, diags *scanne
 		}
 		for _, d := range dirs {
 			mod := try FindModule(d, set, diags)
+			mod = c.libraryModule(mod, d)
 			ld := loaderOf(loaders, mod)
 			if ld == nil {
 				ld = c.newLoader(mod, !filepath.IsAbs(pattern), set, diags, a)
@@ -113,6 +114,33 @@ func (c *Config) LoadPatterns(patterns []string, set *scanner.Set, diags *scanne
 		ld.finish(programs[i])
 	}
 	return programs
+}
+
+// libraryModule returns the module std when the directory dir is inside the directory of the
+// standard library that the Config names (or VAREMARA_STD): the copy of the library that the
+// compiler carries has no file vare.mod, and its packages are the library's all the same.
+// Otherwise it returns mod.
+func (c *Config) libraryModule(mod *Module, dir string) *Module {
+	std := c.Std
+	if std == "" {
+		std = os.Getenv(EnvStd)
+	}
+	if std == "" {
+		return mod
+	}
+	absStd, err := filepath.Abs(std, context.temp)
+	if err != nil {
+		return mod
+	}
+	abs, err := filepath.Abs(dir, context.temp)
+	if err != nil {
+		return mod
+	}
+	rel, err := filepath.Rel(absStd, abs, context.temp)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		return mod
+	}
+	return ptr(context.allocator, Module{Path: StdModule, Dir: strings.Clone(absStd, context.allocator)})
 }
 
 // loaderOf returns the loader of the module mod among the loaders, or nil.
