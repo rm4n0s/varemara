@@ -117,3 +117,11 @@ func deferred(a mem.Allocator, n int) {
 	panic("end")
 	probe(p)
 }
+
+func choose() mem.Allocator { return nil }
+
+// An allocator that the code does not say is named as the code writes it.
+func named() {
+	p := new(T, choose())
+	probe(p) // STATE "block live with choose()"
+}
