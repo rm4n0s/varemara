@@ -223,10 +223,10 @@ type serverTester struct {
 	special      specialHandler
 	wrotePreface bool
 
-	fr  *Framer // the client's, reads what the server writes
+	fr *Framer // the client's, reads what the server writes
 	// idleR is what fr reads from: the connection, with the idle time of readFrameIdle.
 	idleR idleReader
-	dec *hpack.Decoder
+	dec   *hpack.Decoder
 
 	callsMu sync.Mutex
 	calls   [dynamic]*serverHandlerCall

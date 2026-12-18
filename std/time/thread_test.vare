@@ -74,7 +74,6 @@ func TestOverflowSleep(t *testing.T) {
 	negative.Free()
 }
 
-
 // golang.org/issue/4622
 //
 // The goroutine is a thread, which sends its text through a channel of
@@ -104,4 +103,3 @@ func TestLocationRace(t *testing.T) {
 	time.FreeLocalForTest()
 	time.ForceUSPacificForTesting()
 }
-
