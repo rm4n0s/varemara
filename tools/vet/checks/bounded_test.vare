@@ -1,0 +1,144 @@
+package checks
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// What a walk keeps is bounded by the size of the function, not by its branches times its
+// variables: the facts of a branch are copies, and the copies of a branch are given back when
+// the branch ends. The functions are generated, since a hand-written one that shows it would be
+// thousands of lines.
+
+// counting is an allocator over the heap that remembers the most bytes that it had out at one
+// time.
+type counting struct {
+	live, peak uintptr
+	sizes      map[unsafe.Pointer]uintptr
+}
+
+func newCounting() *counting {
+	c := new(counting, mem.Heap())
+	c.sizes = make(map[unsafe.Pointer]uintptr, mem.Heap())
+	return c
+}
+
+func (c *counting) Alloc(size, align uintptr) unsafe.Pointer {
+	p := mem.Heap().Alloc(size, align)
+	if p == nil {
+		return nil
+	}
+	c.sizes[p] = size
+	c.live += size
+	if c.live > c.peak {
+		c.peak = c.live
+	}
+	return p
+}
+
+func (c *counting) Free(p unsafe.Pointer) {
+	if size, ok := c.sizes[p]; ok {
+		c.live -= size
+		delete(c.sizes, p)
+	}
+	mem.Heap().Free(p)
+}
+
+func (c *counting) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	q := mem.Heap().Resize(p, oldSize, newSize, align)
+	if q == nil {
+		return nil
+	}
+	delete(c.sizes, p)
+	c.sizes[q] = newSize
+	c.live = c.live - oldSize + newSize
+	if c.live > c.peak {
+		c.peak = c.live
+	}
+	return q
+}
+
+func (c *counting) FreeAll() {}
+
+// wideProgram is a function with vars pointers and branches ifs, each of which writes through
+// one of them, and a free of all of them at the end.
+func wideProgram(vars, branches int) string {
+	var parts []string
+	parts = appendTo(parts, context.allocator, "package main\n\nfunc k() int { return len(\"ab\") }\n\nfunc f() {\n")
+	for i := 0; i < vars; i++ {
+		parts = appendAll(parts, context.allocator, []string{"\tp", strconv.Itoa(i), " := new(int)\n"})
+	}
+	for i := 0; i < branches; i++ {
+		parts = appendAll(parts, context.allocator, []string{"\tif k() == ", strconv.Itoa(i), " {\n\t\t*p", strconv.Itoa(i % vars), " = ", strconv.Itoa(i), "\n\t}\n"})
+	}
+	for i := 0; i < vars; i++ {
+		parts = appendAll(parts, context.allocator, []string{"\tfree(p", strconv.Itoa(i), ")\n"})
+	}
+	parts = appendTo(parts, context.allocator, "}\n\nfunc main() { f() }\n")
+	return strings.Concat(context.allocator, parts...)
+}
+
+// deepProgram is a function with depth ifs inside each other, each with a pointer of its own.
+func deepProgram(depth int) string {
+	var parts []string
+	parts = appendTo(parts, context.allocator, "package main\n\nfunc k() int { return len(\"ab\") }\n\nfunc f() {\n")
+	for i := 0; i < depth; i++ {
+		n := strconv.Itoa(i)
+		parts = appendAll(parts, context.allocator, []string{"\tq", n, " := new(int)\n\tif k() == ", n, " {\n"})
+	}
+	for i := depth - 1; i >= 0; i-- {
+		n := strconv.Itoa(i)
+		parts = appendAll(parts, context.allocator, []string{"\t\t*q", n, " = 1\n\t}\n\tfree(q", n, ")\n"})
+	}
+	parts = appendTo(parts, context.allocator, "}\n\nfunc main() { f() }\n")
+	return strings.Concat(context.allocator, parts...)
+}
+
+// peakOf checks the program in text with every check of the memory and returns the most bytes
+// that the scratch arenas had taken from their backing allocator at one time.
+func peakOf(t *testing.T, text string) uintptr {
+	dir, err := os.MkdirTemp("", "vet-bound-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	for name, content := range map[string]string{"vare.mod": "module example.org/m\n", "main.vare": text} {
+		if err := os.WriteFile(filepath.JoinIn(context.allocator, dir, name), strings.Bytes(content, context.allocator), 0o640); err != nil {
+			t.Fatal(err.Route())
+		}
+	}
+	prog := loadDir(t, dir)
+	c := newCounting()
+	Scratch = c
+	defer func() { Scratch = nil }()
+	found := Run(prog, []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, ViewFree, LostMemory})
+	if len(found) != 0 {
+		t.Fatalf("%d findings in a correct program, the first %s", len(found), found[0].String(context.temp))
+	}
+	peak := c.peak
+	free(c.sizes)
+	free(c, mem.Heap())
+	return peak
+}
+
+// TestBranchMemory: the memory of the walk of a function with many variables and many branches
+// stays within a bound that does not grow with their product (a copy of every fact for every
+// branch took 3.7 GB for 600 variables and 8,000 branches).
+func TestBranchMemory(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	// 134 MB and 43 MB before the facts of a branch were given back when it ends.
+	const wide, deep = 8 * mem.MB, 12 * mem.MB
+	if peak := peakOf(t, wideProgram(100, 1000)); peak > wide {
+		t.Errorf("100 variables and 1,000 branches: the arenas of the walk had %d bytes out at one time, want at most %d", peak, wide)
+	}
+	if peak := peakOf(t, deepProgram(150)); peak > deep {
+		t.Errorf("150 ifs inside each other: the arenas of the walk had %d bytes out at one time, want at most %d", peak, deep)
+	}
+}

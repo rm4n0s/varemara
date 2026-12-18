@@ -584,6 +584,17 @@ func (f *flow) stmts(list []ast.Stmt) {
 // branch follows the block of a statement that runs at most once, on a copy of the facts: what
 // it assigns and what it frees is not known afterwards.
 func (f *flow) branch(list []ast.Stmt) {
+	// The copy and everything that the walk of the branch makes is in an arena of its own that
+	// goes when the branch ends (the facts of a branch are dropped at the join): a function
+	// with many variables and many branches would else keep a copy of every fact for every
+	// branch until the function ends. Maps and slices of the parent keep their own allocator.
+	child := mem.NewArena(scratchChunk(8*mem.KB), scratchBacking())
+	if child == nil {
+		panic("out of memory")
+	}
+	defer child.Destroy()
+	context.temp = child.Allocator()
+	context.allocator = child.Allocator()
 	g := f.copy()
 	g.frames = appendTo(g.frames, context.temp, []pending(nil))
 	g.stmts(list)
