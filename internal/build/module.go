@@ -3,21 +3,23 @@ package build
 import (
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/rm4n0s/errors"
 
+	modpkg "github.com/rm4n0s/varemara/internal/mod"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // ModFile is the name of the file at the root of a module (SPEC §4.1).
-const ModFile = "vare.mod"
+const ModFile = modpkg.FileName
 
 // A Module is a tree of directories whose packages share the start of
 // their import paths (SPEC §4.1).
 type Module struct {
 	Path string // the import path of the package in Dir
 	Dir  string // the root, as an absolute path
+
+	File *modpkg.File // what its vare.mod says; nil for a module with no vare.mod or one with a line that is wrong
 }
 
 // FindModule returns the module that the directory dir belongs to: the
@@ -51,11 +53,11 @@ func FindModule(dir string, set *source.Set, diags *source.Diagnostics) (*Module
 				return nil, err
 			}
 			set.Add(file)
-			path := modulePath(file, diags)
-			if path == "" {
-				path = filepath.Base(root)
+			parsed := readModFile(file, diags)
+			if parsed == nil {
+				return &Module{Path: filepath.Base(root), Dir: root}, nil
 			}
-			return &Module{Path: path, Dir: root}, nil
+			return &Module{Path: parsed.Module, Dir: root, File: parsed}, nil
 		}
 		if filepath.Dir(root) == root {
 			break
@@ -79,59 +81,23 @@ func (c *Config) findModule(dir string, set *source.Set, diags *source.Diagnosti
 	return mod, nil
 }
 
-// modulePath reads the content of a vare.mod: empty lines, comments that
-// start with "//", and one line "module <path>". It returns the path, or
-// "" after a diagnostic.
-func modulePath(file *source.File, diags *source.Diagnostics) string {
-	path := ""
-	offset := 0
-	for _, line := range strings.SplitAfter(string(file.Content), "\n") {
-		pos := file.Pos(offset)
-		offset += len(line)
-		if i := strings.Index(line, "//"); i >= 0 {
-			line = line[:i]
-		}
-		fields := strings.Fields(line)
-		switch {
-		case len(fields) == 0:
-			continue
-		case len(fields) != 2 || fields[0] != "module":
-			diags.Add(pos, "expected the line: module <path>")
-			return ""
-		case path != "":
-			diags.Add(pos, "a second module line: a %s has one", ModFile)
-			return ""
-		case !validImportPath(fields[1]):
-			diags.Add(pos, "invalid module path %s", fields[1])
-			return ""
-		}
-		path = fields[1]
+// readModFile reads a vare.mod (internal/mod): every line that is wrong is a
+// diagnostic at the start of that line, and the result is nil then, so that the
+// module is the directory of the file under its own name.
+func readModFile(file *source.File, diags *source.Diagnostics) *modpkg.File {
+	parsed, errs := modpkg.ParseModFile(file.Content)
+	for _, e := range errs {
+		diags.Add(file.Pos(e.Offset), "%s", e.Msg)
 	}
-	if path == "" {
-		diags.Add(file.Pos(0), "no module line: expected the line: module <path>")
+	if len(errs) > 0 {
+		return nil
 	}
-	return path
+	return parsed
 }
 
 // validImportPath reports whether path can be an import path: names of
 // letters, digits and the characters "._-~", with "/" between them.
-func validImportPath(path string) bool {
-	for _, elem := range strings.Split(path, "/") {
-		if elem == "" || elem == "." || elem == ".." {
-			return false
-		}
-		for _, r := range elem {
-			switch {
-			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			case r == '.', r == '_', r == '-', r == '~':
-			case r > 0x7f:
-			default:
-				return false
-			}
-		}
-	}
-	return true
-}
+func validImportPath(path string) bool { return modpkg.ValidPath(path) }
 
 // TagModuleNotFound is the tag of the error of FindModule and of Load for
 // a directory that is not there or cannot be read.

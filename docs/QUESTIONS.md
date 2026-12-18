@@ -7291,3 +7291,69 @@ They also make the report of `net/http` 1.6 GB and its process 5.7 GB.
 **What it found.** A `Dialer` without a resolver, and so `net.Dial`, ignored a `DefaultResolver` that the program had replaced, which Go does not and the documentation says it should not (repaired, with the test that found it). The use after free of HTTP/2 that the whole run of M63 found (914). The thread that reads a connection of the HTTP/2 client, and those that write its PING and GOAWAY, recorded on the tree of the request that started them, which the program frees before the connection ends: a use after free, found when the count of the threads that were joined came out wrong, and repaired (`TestConnectionOutlivesTheTree`). No other: the paths of a thread that the system refuses, which no test had run, are right in `database/sql` and in the client, the server and the pool of HTTP/2.
 
 **If you choose otherwise.** A route could count only when a test made it (no route stays open for the reason that its end is checked through another caller). That is some 12,000 tests, most of them for the same statement, and a list of thread orders that no test can choose.
+
+## 800. The modules of a build are in the compiler, in Go, and 44.1 was made before M42 was in its chain (2026-12-18, step 44.1; carried over 2026-12-21)
+
+**The question.** M44 has four steps; the steps 44.2 to 44.4 write the commands `varemara mod download`, `get`, `tidy`, `verify`, `vendor` and the changes of `doc` and `vet` as tools in Varemara (`tools/mod`, `std/vare/mod`, `cmd/varemara/tool.go`), which need the tool machinery of M42. That machinery is not in this branch chain.
+
+**What I chose.** Only step 44.1 is done: `internal/mod` (the file `vare.mod`, the order of versions, the choice of versions, the hash and `vare.sum`, the directory of modules, what a build checks), the loader (`internal/build/{deps,module,load,test}.go`), and `varemara dev modgraph`. Nothing of 44.2 to 44.4 is started and none of M42's files was made. Nothing is tagged or published, and the version is not changed (M44 is 0.9.0, set by 44.4).
+
+**If you choose otherwise.** After the rebase on M42 the next step is 44.2; the Go side that it asks for (`$VAREMARA dev modgraph`) is here, with the five fields that the step names.
+
+**Carried over (2026-12-21).** The commit of 2026-12-18 (7c16a251, on step 43.5) was put on top of step 64.5, where M42 and the steps up to M64 are. Five files had changed on both sides, each with lines added by both (`NOTICE`, the commands of `varemara dev` and their usage, the fields of `build.Config`: `Evidence` of step 63 and `ModDir` of this step, `IMPLEMENTED.md`, this file); both were kept. Nothing of the step itself changed, and its tests were run again on the new base. The numbers 800 to 807 were free and are kept, so they stand after 915 in this file. Steps 44.2 to 44.4 follow it on that chain.
+
+## 801. What `vare.mod` may say, and what a line that is wrong does (2026-12-18, step 44.1)
+
+**The question.** The step lists `module`, `require` (a line or a block), `replace <path> => <directory>`, `unsafe` and `profile`, and says that a line that is none of these is a diagnostic with its line.
+
+**What I chose.** Every line that is wrong is a diagnostic at the start of its line, and the file is read to its end, so that all the lines that are wrong are told in one run; the module is then the directory under its own name, as before. A second `module`, `profile`, a module that is `require`d or `replace`d twice, a path that is no path, a version that is none and a block that is not closed are lines that are wrong too. `unsafe` may stand in many lines, which add up. `profile` takes any name of lower-case letters, digits and `-`: no profile is known to the file (step 31.1 will). A directory of `replace` has no quotes and no spaces; `//` starts a comment anywhere in a line, so a directory with `//` in it cannot be written. The messages of three diagnostics of the file changed (`modul wrong` is `unknown directive modul: ...`; `module a b` and `module has space/../x` are `the line module has one path: module <path>`): their tests are written again. The file is written back (`Format`) as the model: comments are not kept there; the writer of step 44.2 in Varemara is the one that keeps them, as the step says.
+
+**If you choose otherwise.** Quoted names, as Go's `go.mod` has them, would allow a directory with a space.
+
+## 802. A version is `vMAJOR.MINOR.PATCH[-pre]`, and `/vN` is not checked yet (2026-12-18, step 44.1)
+
+**The question.** `semver.go` is a port of the order of versions; Go's accepts `v1`, `v1.2` and the build metadata `+x`.
+
+**What I chose.** Only the form of the step: three numbers without leading zeros, and an optional `-` with dot-separated parts as Go has them. The order, with the rules for the parts, is Go's (`comparePrerelease`). A `require` of a module whose version is 2 or more with a path that does not end in `/v2` is not an error yet: that rule is task 5 of step 44.3.
+
+**If you choose otherwise.** Accepting `v1.2` as `v1.2.0` is one change in `parseVersion`; the tags of a repository are what decides it.
+
+## 803. The choice of versions: Go's, with the requirements read in order (2026-12-18, step 44.1)
+
+**The question.** `mvs.go` is a port of Go's package for the choice. Go reads the requirements on ten threads and wraps an error in a `BuildListError` that prints the chain of the requirements.
+
+**What I chose.** `BuildList` and `Graph` are ported (and their tests: the scenarios with a `build` line, 34 of them). The requirements are read one module at a time, nearest first: they come from the disk and the result is the same. An error of a module is returned as it is, with its own tag and route, the one of the module that is nearest to the program (the shortest chain, `FindPath`), without the chain in its message; an error that is wrapped would have a second tag (the rule of `errors`). `Req`, `Upgrade`, `UpgradeAll` and `Downgrade` are not ported: `varemara get` and `mod tidy` are tools that choose the version that they write (44.3), and a function that nothing calls is no port. A module that is not on the machine needs nothing (`Required` gives none): the list may lack what its `vare.mod` would have added, as the step says.
+
+**If you choose otherwise.** The chain of requirements as metadata of the error (`"chain"`) would tell which module asked for the one that is wrong.
+
+## 804. The hash (2026-12-18, step 44.1)
+
+**The question.** The step says "as Go makes its `h1`", in hex.
+
+**What I chose.** The text of Go's `Hash1`, with the SHA-256 of each file in hex and two spaces, the files sorted by path with `/`, and the hash of the text in hex (64 digits, no `h1:`). A directory named `.git` is left out, wherever it is, with what is in it; a file named `.git` is a file. A link, a socket and the like in the tree are an error (`BadModuleFile`), as is a name with a line break: the build would otherwise hash what a different machine does not have. A module is hashed whole when a build loads a package of it; a program that is built again from the cache is not hashed again, since the cache keeps what the first build read (the files of the modules and `vare.sum` among them), and a change of any of it is a miss.
+
+**If you choose otherwise.** Following links would make a hash that depends on what they point to; Go's zips leave them out.
+
+## 805. Where a module lies, and when it is checked (2026-12-18, step 44.1)
+
+**The question.** `replace`, `vendor` and the directory of modules each give a place for a module; the checks of task 7 name the order of neither.
+
+**What I chose.** The line `replace` of the program first (the line of a module that the program needs is not read, as in Go), then a directory `vendor/<path>` of the program that exists, then `<modules>/<path>@<version>`. A vendored module is checked against `vare.sum` as any other; how `mod vendor` writes the directory and `modules.txt` is step 44.3 (here only the directory `vendor/<path>` is read, so the module has the version that the build list gives it). A module is checked once, when its first package is imported, and every later import of it gets the same error: a module of the list that nothing imports is not checked and may be missing. The `vare.mod` of a module is read (to choose the versions) before its files are hashed, so a changed `vare.mod` can change the list; the package of that module is then checked against its line, and the line of a version that was not asked for before is not there: `ModuleNotInSum`.
+
+**If you choose otherwise.** Checking every module of the list at the start of the build would fail for one that nothing imports.
+
+## 806. `varemara dev modgraph` (2026-12-18, step 44.1)
+
+**The question.** The fields of the objects are fixed by the step: `path`, `version`, `dir`, `hash`, `missing`.
+
+**What I chose.** The five are always there, also when empty (`""` and `false`), so that a tool in Varemara reads them with one type. The output is indented (two spaces). `dir` is where the build reads the module, and for a module that is not on the machine where it belongs (`<modules>/<path>@<version>`: `tools/mod download` renames the directory to it); a replaced module's `dir` is the directory of its line made absolute. `hash` is of the files that are there now, whatever `vare.sum` says: `mod verify` compares. The program's own module has no version and no hash, whatever its `vare.mod` says; a `vare.mod` with a line that is wrong is told as diagnostics (the exit code of a mistake of the program), and the list is not written.
+
+**If you choose otherwise.** A flag for the hash would save the time of reading every file when a tool needs only the list.
+
+## 807. The prefetch does not look into the modules (2026-12-18, step 44.1)
+
+**The question.** The loader parses the files of the packages ahead, on other threads (`prefetch`); it knows the program's module and the library.
+
+**What I chose.** It does not know the modules that the program needs: their files are parsed when they are imported, one package at a time. A program that needs modules loads slower than it could, by the time of parsing a file at once for the files of a package that are not parsed in parallel with the others; the result is the same. Making the prefetch know them would also have it read files of a module before the module is checked, which it does not do now.
+
+**If you choose otherwise.** `prefetcher.pkg` can ask `deps.owner` once the check can be made without reading.

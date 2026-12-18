@@ -85,10 +85,10 @@ func TestFindModule(t *testing.T) {
 		{"comments", "comments", "comments", ""},
 		{"nested/inner", "inner", "nested/inner", ""},
 		{"empty", "empty", "empty", "DIR/empty/vare.mod:1:1: no module line: expected the line: module <path>\n"},
-		{"wrong", "wrong", "wrong", "DIR/wrong/vare.mod:1:1: expected the line: module <path>\n"},
-		{"words", "words", "words", "DIR/words/vare.mod:1:1: expected the line: module <path>\n"},
+		{"wrong", "wrong", "wrong", "DIR/wrong/vare.mod:1:1: unknown directive modul: expected module, require, replace, unsafe or profile\n"},
+		{"words", "words", "words", "DIR/words/vare.mod:1:1: the line module has one path: module <path>\n"},
 		{"twice", "twice", "twice", "DIR/twice/vare.mod:2:1: a second module line: a vare.mod has one\n"},
-		{"badpath", "badpath", "badpath", "DIR/badpath/vare.mod:1:1: expected the line: module <path>\n"},
+		{"badpath", "badpath", "badpath", "DIR/badpath/vare.mod:1:1: the line module has one path: module <path>\n"},
 		{"dots", "dots", "dots", "DIR/dots/vare.mod:1:1: invalid module path a/../b\n"},
 	}
 	for _, tt := range tests {

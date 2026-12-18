@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -37,6 +38,8 @@ import (
 //	varemara dev cache clean     remove what the cache of the user holds
 //	varemara dev gen-bench -funcs N -o dir
 //	                             write a program with N functions into dir
+//	varemara dev modgraph [dir]  the modules that a build of the program in
+//	                             dir needs, as JSON (SPEC §25.7)
 //
 // The diagnostics of the file go to stderr, and the exit code is then
 // exitDiagnostics.
@@ -46,6 +49,13 @@ func cmdDev(args []string, stdout, stderr io.Writer) (int, error) {
 	}
 	if len(args) == 3 && args[0] == "check" && args[1] == "-types" {
 		return devCheckTypes(args[2], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "modgraph" && len(args) <= 2 {
+		dir := "."
+		if len(args) == 2 {
+			dir = args[1]
+		}
+		return devModGraph(dir, stdout, stderr)
 	}
 	if len(args) != 2 {
 		return exitError, errors.New(tagDevUsage, devUsage)
@@ -94,6 +104,38 @@ func cmdDev(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 	return exitDiagnostics, nil
+}
+
+// devModGraph writes the modules of the build of the program in dir as a JSON
+// array, one object for each, with the fields path, version, dir, hash and
+// missing (build.ModuleInfo): the module of the program first, and then the
+// others, by path, each at the version that the build takes (SPEC §25.7). The
+// tools of the modules read it (tools/mod, step 44.2). A module that is not on the
+// machine has missing true and is no error: its own vare.mod could not be read,
+// so the list may lack what it needs. A mistake in the vare.mod of the program or
+// in vare.sum goes to stderr as a diagnostic, with the exit code exitDiagnostics.
+func devModGraph(dir string, stdout, stderr io.Writer) (int, error) {
+	set := source.NewSet()
+	var diags source.Diagnostics
+	list, err := (&build.Config{}).ModuleList(dir, set, &diags)
+	if err != nil {
+		return exitError, err
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			return exitError, err
+		}
+		return exitDiagnostics, nil
+	}
+	text, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return exitError, errors.NewErr(tagOutputWriteFailed, err)
+	}
+	if _, err := fmt.Fprintf(stdout, "%s\n", text); err != nil {
+		return exitError, errors.NewErr(tagOutputWriteFailed, err)
+	}
+	return exitOK, nil
 }
 
 // devCache runs "varemara dev cache clean", which removes the programs that
@@ -278,6 +320,6 @@ func devNoFail(path string, stdout, stderr io.Writer) (int, error) {
 	return exitOK, nil
 }
 
-const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev check -types <file or directory>, varemara dev nofail <directory>, varemara dev tool <name>, varemara dev cache clean, or varemara dev gen-bench -funcs N -o <directory>"
+const devUsage = "usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev check -types <file or directory>, varemara dev nofail <directory>, varemara dev tool <name>, varemara dev cache clean, varemara dev modgraph [<directory>], or varemara dev gen-bench -funcs N -o <directory>"
 
 const tagDevUsage = "DevUsage"

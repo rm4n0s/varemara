@@ -1,0 +1,347 @@
+Step 44.1: the deliberate breakages of the step, each made, the matching test run (the output is what it printed, cut to its first lines), and undone.
+The script was run from the worktree of the step; none of the changes is in the commit.
+
+=== The order of versions (internal/mod/semver.go, go test ./internal/mod)
+
+### a version without a prerelease is lower than one with it
+--- FAIL: TestCompareVersions (0.00s)
+    semver_test.go:55: CompareVersions("v1.0.0-alpha", "v1.0.0") = 1, want -1
+    semver_test.go:55: CompareVersions("v1.0.0-alpha.1", "v1.0.0") = 1, want -1
+    semver_test.go:55: CompareVersions("v1.0.0-alpha.beta", "v1.0.0") = 1, want -1
+    semver_test.go:55: CompareVersions("v1.0.0-beta", "v1.0.0") = 1, want -1
+    semver_test.go:55: CompareVersions("v1.0.0-beta.2", "v1.0.0") = 1, want -1
+    semver_test.go:55: CompareVersions("v1.0.0-beta.11", "v1.0.0") = 1, want -1
+
+### numbers are compared as text
+--- FAIL: TestSum (0.00s)
+    hash_test.go:138: Format:
+        a.org/x v1.10.0 4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce
+        a.org/x v1.2.0 6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b
+        b.org/y v1.0.0 d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35
+        want:
+        a.org/x v1.2.0 6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b
+
+### a short version vMAJOR.MINOR is a version
+--- FAIL: TestSumErrors (0.00s)
+    hash_test.go:161: version: [], want "1: invalid version v1"
+--- FAIL: TestParseModFileErrors (0.00s)
+    --- FAIL: TestParseModFileErrors/require_version (0.00s)
+        modfile_test.go:70: errors ["2: invalid version 1.0.0: a version is vMAJOR.MINOR.PATCH, with an optional - and a part" "4: invalid version v1.0.0+x: a version is vMAJOR.MINOR.PATCH, with an optional - and a part"], want ["2: invalid version 1.0.0" "3: invalid version v1.0" "4: invalid version v1.0.0+x"]
+--- FAIL: TestIsVersion (0.00s)
+    semver_test.go:19: IsVersion("v1") = true, want false
+
+### a leading zero is allowed
+--- FAIL: TestIsVersion (0.00s)
+    semver_test.go:19: IsVersion("v01.2.3") = true, want false
+    semver_test.go:19: IsVersion("v1.02.3") = true, want false
+    semver_test.go:19: IsVersion("v1.2.03") = true, want false
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.076s
+FAIL
+
+=== vare.mod (internal/mod/modfile.go, go test ./internal/mod)
+
+### a module that is required twice is not an error
+--- FAIL: TestParseModFileErrors (0.00s)
+    --- FAIL: TestParseModFileErrors/require_twice (0.00s)
+        modfile_test.go:70: errors [], want ["3: the module a is required twice"]
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.065s
+FAIL
+
+### a line that is none of the directives is ignored
+--- FAIL: TestResolveErrors (0.00s)
+    --- FAIL: TestResolveErrors/bad_vare.mod (0.00s)
+        graph_test.go:136: error <nil>; route no route
+--- FAIL: TestParseModFileErrors (0.00s)
+    --- FAIL: TestParseModFileErrors/unknown_directive (0.00s)
+        modfile_test.go:74: error 0 is "1: no module line: expected the line: module <path>", want it to start with "1: unknown directive modul: expected module, require, replace, unsafe or profile"
+    --- FAIL: TestParseModFileErrors/stray_paren (0.00s)
+
+### the comment at the end of a line is a part of the line
+--- FAIL: TestParseModFile (0.00s)
+    --- FAIL: TestParseModFile/comments (0.00s)
+        modfile_test.go:28: errors: [1: unknown directive //: expected module, require, replace, unsafe or profile 3: the line module has one path: module <path>]
+    --- FAIL: TestParseModFile/block (0.00s)
+        modfile_test.go:28: errors: [4: the line require has a module and a version: require <path> <version> 5: invalid module path //]
+--- FAIL: TestParseModFileErrors (0.00s)
+    --- FAIL: TestParseModFileErrors/empty (0.00s)
+
+### a block that is not closed is no error
+--- FAIL: TestParseModFileErrors (0.00s)
+    --- FAIL: TestParseModFileErrors/open_block (0.00s)
+        modfile_test.go:70: errors [], want ["2: the block require ( is not closed"]
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.046s
+FAIL
+
+### the profile line is not written back
+--- FAIL: TestModFileFormat (0.00s)
+    modfile_test.go:100: written:
+        module example.org/brake
+        require (
+        	b.org/y v0.3.1-rc.1
+        	a.org/x v1.0.0
+        )
+
+### the unsafe lines are not read
+--- FAIL: TestParseModFile (0.00s)
+    --- FAIL: TestParseModFile/safety (0.00s)
+        modfile_test.go:31: got {Module:m Require:[] Replace:[] Unsafe:[] Profile:safety}
+            want {Module:m Require:[] Replace:[] Unsafe:[a.org/x b.org/y c.org/z] Profile:safety}
+    --- FAIL: TestParseModFile/everything (0.00s)
+        modfile_test.go:31: got {Module:m Require:[{Path:a Version:v1.0.0 Line:2}] Replace:[{Path:a Dir:./a Line:3}] Unsafe:[] Profile:safety-2}
+            want {Module:m Require:[{Path:a Version:v1.0.0 Line:2}] Replace:[{Path:a Dir:./a Line:3}] Unsafe:[unsafe-user] Profile:safety-2}
+
+### a replace of a module twice is accepted
+--- FAIL: TestParseModFileErrors (0.00s)
+    --- FAIL: TestParseModFileErrors/replace_twice (0.00s)
+        modfile_test.go:70: errors [], want ["3: the module a is replaced twice"]
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.037s
+FAIL
+
+=== The choice of versions (internal/mod/mvs.go, go test ./internal/mod)
+
+### the lower version is selected
+--- FAIL: TestResolve (0.00s)
+    graph_test.go:61: modules:
+        [{Path:example.org/app Version: Dir:/tmp/TestResolve3010758375/001/app Missing:false Replaced:false Vendored:false}]
+        want
+        [{Path:example.org/app Version: Dir:/tmp/TestResolve3010758375/001/app Missing:false Replaced:false Vendored:false} {Path:example.org/a Version:v1.0.0 Dir:/tmp/TestResolve3010758375/002/mod/example.org/a@v1.0.0 Missing:false Replaced:false Vendored:false} {Path:example.org/b Version:v1.2.0 Dir:/tmp/TestResolve3010758375/002/mod/example.org/b@v1.2.0 Missing:false Replaced:false Vendored:false}]
+--- FAIL: TestResolveMissing (0.00s)
+    graph_test.go:76: modules: [{Path:example.org/app Version: Dir:/tmp/TestResolveMissing2457119370/001/app Missing:false Replaced:false Vendored:false}]
+
+### the requirements of a module are not followed
+--- FAIL: TestResolve (0.00s)
+    graph_test.go:61: modules:
+        [{Path:example.org/app Version: Dir:/tmp/TestResolve3904159790/001/app Missing:false Replaced:false Vendored:false} {Path:example.org/a Version:v1.0.0 Dir:/tmp/TestResolve3904159790/002/mod/example.org/a@v1.0.0 Missing:false Replaced:false Vendored:false} {Path:example.org/b Version:v1.1.0 Dir:/tmp/TestResolve3904159790/002/mod/example.org/b@v1.1.0 Missing:false Replaced:false Vendored:false}]
+        want
+        [{Path:example.org/app Version: Dir:/tmp/TestResolve3904159790/001/app Missing:false Replaced:false Vendored:false} {Path:example.org/a Version:v1.0.0 Dir:/tmp/TestResolve3904159790/002/mod/example.org/a@v1.0.0 Missing:false Replaced:false Vendored:false} {Path:example.org/b Version:v1.2.0 Dir:/tmp/TestResolve3904159790/002/mod/example.org/b@v1.2.0 Missing:false Replaced:false Vendored:false}]
+--- FAIL: TestResolveMissing (0.00s)
+    graph_test.go:76: modules: [{Path:example.org/app Version: Dir:/tmp/TestResolveMissing4177781621/001/app Missing:false Replaced:false Vendored:false} {Path:example.org/a Version:v1.0.0 Dir:/tmp/TestResolveMissing4177781621/002/mod/example.org/a@v1.0.0 Missing:false Replaced:false Vendored:false} {Path:example.org/b Version:v1.1.0 Dir:/tmp/TestResolveMissing4177781621/002/mod/example.org/b@v1.1.0 Missing:false Replaced:false Vendored:false}]
+
+### the build list is not sorted by path
+--- FAIL: TestBuildList (0.00s)
+    --- FAIL: TestBuildList/blog (0.00s)
+        mvs_test.go:437: build A = [A D@4 E@2 F@1 B@1 C@2], want [A B@1 C@2 D@4 E@2 F@1]
+        mvs_test.go:437: build A2 = [A@2 C@4 D@4 G@1 E@2 F@1 B@1], want [A@2 B@1 C@4 D@4 E@2 F@1 G@1]
+    --- FAIL: TestBuildList/trim (0.00s)
+        mvs_test.go:437: build A = [A C@2 D@3 B@2], want [A B@2 C@2 D@3]
+    --- FAIL: TestBuildList/cross3X (0.00s)
+
+### an error is not reported
+--- FAIL: TestResolveErrors (0.00s)
+    --- FAIL: TestResolveErrors/no_vare.mod (0.00s)
+        graph_test.go:136: error <nil>; route no route
+    --- FAIL: TestResolveErrors/bad_vare.mod (0.00s)
+        graph_test.go:136: error <nil>; route no route
+    --- FAIL: TestResolveErrors/other_path (0.00s)
+        graph_test.go:136: error <nil>; route no route
+
+=== The hash and vare.sum (internal/mod/hash.go, go test ./internal/mod)
+
+### the directory .git is in the hash
+--- FAIL: TestHashDir (0.01s)
+    hash_test.go:54: HashDir = "b8380485cda16772585d947b79af7fd34a82cc511499b42c50e02d5a022830ef", <nil>; want "5d90bd706e2784ad3cba230a32901192bf819152af6337576dfa167b65c90d28"
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.051s
+FAIL
+
+### one space between the hash of a file and its path
+--- FAIL: TestHashDir (0.00s)
+    hash_test.go:54: HashDir = "7abb4066b756b3676a96a7d138ce76128e9a32747633b0e10238f97b5c15299a", <nil>; want "5d90bd706e2784ad3cba230a32901192bf819152af6337576dfa167b65c90d28"
+    hash_test.go:61: the same files have the hash 7abb4066b756b3676a96a7d138ce76128e9a32747633b0e10238f97b5c15299a, want 5d90bd706e2784ad3cba230a32901192bf819152af6337576dfa167b65c90d28
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.031s
+FAIL
+
+### the files are not sorted
+--- FAIL: TestHashDir (0.00s)
+    hash_test.go:54: HashDir = "de2a309a828d3bc2b04650c45d48b08a084740afeda629ad2fcd6d762772ff77", <nil>; want "5d90bd706e2784ad3cba230a32901192bf819152af6337576dfa167b65c90d28"
+    hash_test.go:61: the same files have the hash de2a309a828d3bc2b04650c45d48b08a084740afeda629ad2fcd6d762772ff77, want 5d90bd706e2784ad3cba230a32901192bf819152af6337576dfa167b65c90d28
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.044s
+FAIL
+
+### a link is a file
+--- FAIL: TestCheck (0.01s)
+    graph_test.go:209: a link: module example.org/a v1.0.0: the files on the disk have the hash c6a030d50057a4e4b7ff22db839b9a254ca48ab9f6f5ff489b1fac1e044529f6 and vare.sum has 14b4d68bab8e012925158b95f7fb3e45332e878146016a4d6aa8d9a8f60f7c4a
+--- FAIL: TestHashDirErrors (0.00s)
+    hash_test.go:94: a link: <nil> (no route)
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.050s
+FAIL
+
+### a module has two lines in vare.sum
+--- FAIL: TestSumErrors (0.00s)
+    hash_test.go:161: twice: [], want "2: the module a@v1.0.0 has a line already"
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.055s
+FAIL
+
+### the cache directory ignores XDG_CACHE_HOME
+--- FAIL: TestCacheDir (0.00s)
+    hash_test.go:170: CacheDir = "/home/dev/.cache/varemara/mod", <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.031s
+FAIL
+
+=== Where a module lies and what a build checks (internal/mod/graph.go, go test ./internal/mod)
+
+### the shortest path owns the package
+--- FAIL: TestOwner (0.00s)
+    graph_test.go:238: Owner("example.org/a/sub/pkg/deep") = "example.org/a", "sub/pkg/deep", true; want "example.org/a/sub", "pkg/deep", true
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.055s
+FAIL
+
+### a replace is not looked at
+--- FAIL: TestResolveReplaceAndVendor (0.00s)
+    graph_test.go:106: a: {Path:example.org/a Version:v1.0.0 Dir:/tmp/TestResolveReplaceAndVendor67104799/003/mod/example.org/a@v1.0.0 Missing:true Replaced:false Vendored:false}
+    graph_test.go:110: b: {Path:example.org/b Version:v1.1.0 Dir:/tmp/TestResolveReplaceAndVendor67104799/002/app/vendor/example.org/b Missing:false Replaced:false Vendored:true}
+    graph_test.go:114: c: {Path:example.org/c Version:v1.0.0 Dir:/tmp/TestResolveReplaceAndVendor67104799/003/mod/example.org/c@v1.0.0 Missing:true Replaced:false Vendored:false}
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.054s
+FAIL
+
+### a vendor directory is not looked at
+--- FAIL: TestResolveReplaceAndVendor (0.00s)
+    graph_test.go:110: b: {Path:example.org/b Version:v1.3.0 Dir:/tmp/TestResolveReplaceAndVendor880396295/003/mod/example.org/b@v1.3.0 Missing:true Replaced:false Vendored:false}
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.056s
+FAIL
+
+### a module without a line in vare.sum passes
+FAIL	github.com/rm4n0s/varemara/internal/mod [build failed]
+FAIL
+# github.com/rm4n0s/varemara/internal/mod [github.com/rm4n0s/varemara/internal/mod.test]
+internal/mod/graph.go:163:8: declared and not used: ok
+
+### the hashes are not compared
+--- FAIL: TestCheck (0.00s)
+    graph_test.go:196: a changed file: <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.041s
+FAIL
+
+### a missing module is an error
+--- FAIL: TestResolveMissing (0.01s)
+    graph_test.go:73: gone
+--- FAIL: TestResolveReplaceAndVendor (0.00s)
+    graph_test.go:99: gone
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.044s
+FAIL
+
+### a module whose vare.mod says another path is accepted
+--- FAIL: TestResolveErrors (0.01s)
+    --- FAIL: TestResolveErrors/other_path (0.00s)
+        graph_test.go:136: error <nil>; route no route
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/mod	0.056s
+FAIL
+
+=== The loader (internal/build, go test ./internal/build)
+
+### the modules of the build are not consulted
+--- FAIL: TestDepsLoad (0.21s)
+    deps_test.go:92: <nil>
+        /tmp/TestDepsLoad3306034031/001/app/main.vare:3:8: package example.org/a/pkg not found: it is not in the module example.org/app and not in the standard library
+--- FAIL: TestDepsHashMismatch (0.26s)
+    deps_test.go:134: error <nil>, want the tag HashMismatch
+--- FAIL: TestDepsMissing (0.20s)
+    deps_test.go:146: error <nil>, want the tag ModuleNotOnMachine
+
+### the module is not checked
+--- FAIL: TestDepsHashMismatch (0.33s)
+    deps_test.go:134: error <nil>, want the tag HashMismatch
+--- FAIL: TestDepsMissing (0.25s)
+    deps_test.go:146: error <nil>, want the tag ModuleNotOnMachine
+--- FAIL: TestDepsNotInSum (0.18s)
+    deps_test.go:153: error <nil>, want the tag ModuleNotInSum
+--- FAIL: TestDepsReplace (0.39s)
+
+### the error of a check is for the first import only
+ok  	github.com/rm4n0s/varemara/internal/build	2.981s
+
+### a program that needs no module reads the directory of modules
+--- FAIL: TestDepsNone (0.00s)
+    deps_test.go:259: there is no cache directory of the user ($XDG_CACHE_HOME, or $HOME/.cache) for the modules 0
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build	2.622s
+FAIL
+
+### the vare.sum is not read
+--- FAIL: TestDepsLoad (0.01s)
+    deps_test.go:92: module example.org/a v1.0.0 is not in vare.sum: run varemara mod tidy
+--- FAIL: TestDepsHashMismatch (0.00s)
+    deps_test.go:134: error module example.org/a v1.0.0 is not in vare.sum: run varemara mod tidy, want the tag HashMismatch
+--- FAIL: TestDepsMissing (0.00s)
+    deps_test.go:146: error module example.org/a v1.0.0 is not in vare.sum: run varemara mod tidy, want the tag ModuleNotOnMachine
+--- FAIL: TestDepsNotInSum (0.01s)
+
+### a vare.mod with mistakes is used all the same
+--- FAIL: TestFindModule (0.00s)
+    --- FAIL: TestFindModule/empty (0.00s)
+        build_test.go:103: module  in /tmp/TestFindModule3615662209/001/empty, want empty in /tmp/TestFindModule3615662209/001/empty
+    --- FAIL: TestFindModule/wrong (0.00s)
+        build_test.go:103: module  in /tmp/TestFindModule3615662209/001/wrong, want wrong in /tmp/TestFindModule3615662209/001/wrong
+    --- FAIL: TestFindModule/words (0.00s)
+        build_test.go:103: module  in /tmp/TestFindModule3615662209/001/words, want words in /tmp/TestFindModule3615662209/001/words
+
+### the hash of a module is not in the list
+--- FAIL: TestModuleList (0.01s)
+    deps_test.go:306: modules:
+        [{Path:example.org/app Version: Dir:/tmp/TestModuleList1119484566/001/app Hash: Missing:false} {Path:example.org/a Version:v1.0.0 Dir:/tmp/TestModuleList1119484566/002/mod/example.org/a@v1.0.0 Hash: Missing:false} {Path:example.org/b Version:v1.2.0 Dir:/tmp/TestModuleList1119484566/002/mod/example.org/b@v1.2.0 Hash: Missing:false}]
+        want
+        [{Path:example.org/app Version: Dir:/tmp/TestModuleList1119484566/001/app Hash: Missing:false} {Path:example.org/a Version:v1.0.0 Dir:/tmp/TestModuleList1119484566/002/mod/example.org/a@v1.0.0 Hash:019da811f027b09bb38bac9898435a12921e6b19ede6206b348176f88a41dfec Missing:false} {Path:example.org/b Version:v1.2.0 Dir:/tmp/TestModuleList1119484566/002/mod/example.org/b@v1.2.0 Hash:c08fcc3a4e29885275fa488036993130aabd087bca4a969841f6ba680cec0d0a Missing:false}]
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build	2.480s
+
+=== The commands (cmd/varemara, go test ./cmd/varemara)
+
+### modgraph does not print the missing module
+--- FAIL: TestDevModGraph (0.00s)
+    mod_test.go:174: missing: exit 0, [
+          {
+            "path": "example.org/app",
+            "version": "",
+            "dir": "/tmp/TestDevModGraph3745325364/002/app",
+            "hash": "",
+
+### modgraph is not a command
+--- FAIL: TestDevModGraph (0.00s)
+    mod_test.go:139: exit 2, stderr "varemara: usage: varemara dev tokens|ast <file>, or varemara dev check|lower <file or directory>, varemara dev nofail <directory>, varemara dev cache clean, varemara dev modgraph [<directory>], or varemara dev gen-bench -funcs N -o <directory>\n  route: dispatch->cmdDev.DevUsage\n  subcommand: modgraph\n"
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/varemara	22.237s
+FAIL
+
+### a program of modules does not read the cache directory of the user
+--- FAIL: TestModulesBuildAndRun (0.91s)
+    --- FAIL: TestModulesBuildAndRun/native (0.38s)
+        mod_test.go:84: exit 2, stdout "", stderr "varemara: module example.org/a v1.0.0 is not on this machine: run varemara mod download\n  route: dispatch->cmdRun->runBuild->Build->loadFor->Config.LoadProgram->Config.load->loader.imports->loader.load->deps.owner->Check.ModuleNotOnMachine\n  module: example.org/a\n  version: v1.0.0\n"
+    --- FAIL: TestModulesBuildAndRun/gcc (0.25s)
+        mod_test.go:84: exit 2, stdout "", stderr "varemara: module example.org/a v1.0.0 is not on this machine: run varemara mod download\n  route: dispatch->cmdRun->runBuild->Build->loadFor->Config.LoadProgram->Config.load->loader.imports->loader.load->deps.owner->Check.ModuleNotOnMachine\n  module: example.org/a\n  version: v1.0.0\n"
+    --- FAIL: TestModulesBuildAndRun/clang_release (0.29s)
+        mod_test.go:84: exit 2, stdout "", stderr "varemara: module example.org/a v1.0.0 is not on this machine: run varemara mod download\n  route: dispatch->cmdRun->runBuild->Build->loadFor->Config.LoadProgram->Config.load->loader.imports->loader.load->deps.owner->Check.ModuleNotOnMachine\n  module: example.org/a\n  version: v1.0.0\n"
+
+=== The one breakage that the first tests did not see (the entry above that prints PASS)
+
+"the error of a check is for the first import only" printed PASS in the first run: the loader stops at the first error of a module, so no test imported a second package of it, and nothing asked that a module that failed fails every time and that one that passed is not hashed again. TestDepsOwnerChecksOnce was written (it asks deps.owner twice for each case), and the breakage made again; its output, and that of the breakage "a module is checked at every import" (a first version of which did not compile, and is not in this file), are below.
+
+=== The check once (internal/build/deps.go, go test ./internal/build -run TestDepsOwner)
+
+### the error of a check is for the first import only
+--- FAIL: TestDepsOwnerChecksOnce (0.00s)
+    deps_test.go:355: import 2 of a module that changed: ok true, <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build	0.021s
+FAIL
+
+### a module is checked at every import
+--- FAIL: TestDepsOwnerChecksOnce (0.00s)
+    deps_test.go:348: the second import of a module that passed is checked again: module example.org/b v1.2.0: the files on the disk have the hash 7b0f8cc3529fc4b899290513347231cacb9238b40b0289bdd0bfddcfe0b59ab1 and vare.sum has c08fcc3a4e29885275fa488036993130aabd087bca4a969841f6ba680cec0d0a
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build	0.014s
+FAIL

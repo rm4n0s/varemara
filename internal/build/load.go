@@ -70,6 +70,7 @@ type Config struct {
 	Profile    bool      // the program of LoadTest can write a CPU profile (-cpuprofile): it has the packages runtime/pprof and os (SPEC §25.6)
 	MemProfile bool      // ... or a memory profile (-memprofile): it has those packages too, and not the start of a CPU profile
 	Evidence   *Evidence // the program of LoadTest writes the evidence of its tests (-evidence, SPEC §28.3); nil for none
+	ModDir     string    // the directory of modules (SPEC §25.7); the one of the user (modpkg.CacheDir) when empty
 
 	library bool     // the program is a package of the library, named by its import path (Options.Library)
 	inputs  *inputs  // collects what is read, for the cache; or nil
@@ -171,6 +172,11 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 	}
 	if ld.layer == "" {
 		ld.layer = LayerLibc
+	}
+	if !c.library {
+		if ld.deps, err = c.loadDeps(mod, set, diags); err != nil {
+			return nil, err
+		}
 	}
 
 	// The package at path. Its import path is that of its directory in
@@ -437,6 +443,7 @@ type loader struct {
 
 	timings *Timings // measures the stages, or nil
 
+	deps         *deps               // the modules that the program needs besides its own (SPEC §25.7), or nil when it needs none
 	relative     bool                // the package to load was named by a path that starts at the current directory
 	pkgs         map[string]*Package // every package met, by import path; nil for one that was not found
 	order        []*Package          // the loaded packages, each after its imports
@@ -583,10 +590,21 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 	q := &Package{Path: importPath, Source: importPath, Imports: map[string]*Package{}, loading: true}
 	before := ld.diags.Len()
 	var err error
-	if dir, inModule := ld.moduleDir(importPath); inModule {
-		q.Dir, q.Module = dir, ld.mod.Path
+	// The module that owns the package: the program's own, or one that it needs
+	// (SPEC §25.7), which is checked against vare.sum before its first file is read.
+	dir, modPath, inModule := "", "", false
+	if d, ok := ld.moduleDir(importPath); ok {
+		dir, modPath, inModule = d, ld.mod.Path, true
+	} else if d, m, ok, depErr := ld.deps.owner(importPath); ok {
+		if depErr != nil {
+			return nil, depErr
+		}
+		dir, modPath, inModule = d, m, true
+	}
+	if inModule {
+		q.Dir, q.Module = dir, modPath
 		if info, statErr := os.Stat(q.Dir); statErr != nil || !info.IsDir() {
-			ld.diags.Add(pos, "package %s not found: the module %s has no directory %s", importPath, ld.mod.Path, q.Dir)
+			ld.diags.Add(pos, "package %s not found: the module %s has no directory %s", importPath, modPath, q.Dir)
 			ld.pkgs[importPath] = nil
 			return nil, nil
 		}

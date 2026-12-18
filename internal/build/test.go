@@ -110,6 +110,9 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	if ld.layer == "" {
 		ld.layer = LayerLibc
 	}
+	if ld.deps, err = c.loadDeps(mod, set, diags); err != nil {
+		return nil, err
+	}
 
 	abs, err := filepath.Abs(dir)
 	if err != nil {
