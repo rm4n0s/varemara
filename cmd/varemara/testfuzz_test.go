@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/rm4n0s/errors"
 )
 
 // TestParseFuzzList: what the program of the tests writes for -fuzz-list.
@@ -100,5 +102,9 @@ func TestRunProgramGroup(t *testing.T) {
 	code, err := runProgramGroup("sh", "", []string{"-c", "exit 7"}, nil, io.Discard, io.Discard)
 	if err != nil || code != 7 {
 		t.Errorf("a program that ends by itself: %d, %v; want 7", code, err)
+	}
+	_, err = runProgramGroup("/nonexistent/none", "", nil, nil, io.Discard, io.Discard)
+	if appErr, ok := errors.FromError(err); !ok || appErr.Tag != tagProgramStartFailed || !appErr.HasRoute("runProgramGroup.ProgramStartFailed") {
+		t.Errorf("a program that is not there: %v", err)
 	}
 }
