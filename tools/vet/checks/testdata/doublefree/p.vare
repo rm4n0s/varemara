@@ -497,7 +497,7 @@ func loopFrees(a mem.Allocator, n int) {
 	free(p, a)
 	q := new(T, a)
 	for i := 0; i < n; i++ {
-		free(q, a)
+		free(q, a) // VET "free of q"
 	}
 	free(q, a)
 	r := new(T, a)
@@ -533,7 +533,7 @@ outer:
 				break outer
 			}
 		}
-		free(p, a)
+		free(p, a) // VET "free of p"
 	}
 	free(p, a)
 	q := new(T, a)
@@ -602,7 +602,7 @@ func parts(a mem.Allocator, n int) {
 // The init statement of a loop runs once, before the body.
 func loopInit(a mem.Allocator, n int) {
 	for q := new(T, a); n > 0; n-- {
-		free(q, a)
+		free(q, a) // VET "free of q"
 		free(q, a) // VET "free of q"
 	}
 }
@@ -897,4 +897,88 @@ func continuesForever(a mem.Allocator, n int) {
 		println()
 	}
 	free(p, a)
+}
+
+// Step 57 review: a loop body is walked again from what the ways back to its top have released,
+// so what is wrong on the second turn is found. The block must have been made before the loop.
+func secondTurn(a mem.Allocator, n int) {
+	p := new(T, a)
+	for i := 0; i < 3; i++ {
+		free(p, a) // VET "free of p"
+	}
+	q := new(T, a)
+	for {
+		free(q, a) // VET "free of q"
+		if n > 0 {
+			return
+		}
+	}
+}
+
+func secondTurnDefer(a mem.Allocator, n int) {
+	p := new(T, a)
+	for i := 0; i < n; i++ {
+		defer free(p, a) // VET "deferred free of p"
+	}
+}
+
+func secondTurnAlias(a mem.Allocator, n int) {
+	p := new(T, a)
+	for i := 0; i < n; i++ {
+		q := p
+		free(q, a) // VET "free of q"
+	}
+}
+
+func secondTurnContinue(a mem.Allocator, xs []int) {
+	p := new(T, a)
+	for _, x := range xs {
+		if x > 2 {
+			free(p, a) // VET "free of p"
+			continue
+		}
+		free(p, a) // VET "free of p"
+	}
+}
+
+// What stays clean: a block made again on each turn, one that is freed and then replaced, a free
+// that is followed by a break or a return, a free on some of the ways back only, a loop that
+// turns at most once, and a block that the loop made.
+func secondTurnClean(a mem.Allocator, n int, xs []int) {
+	p := new(T, a)
+	for i := 0; i < n; i++ {
+		free(p, a)
+		p = new(T, a)
+	}
+	free(p, a)
+	q := new(T, a)
+	for i := 0; i < n; i++ {
+		free(q, a)
+		break
+	}
+	r := new(T, a)
+	for _, x := range xs {
+		if x > 0 {
+			free(r, a)
+			return
+		}
+	}
+	s := new(T, a)
+	for i := 0; i < n; i++ {
+		if i > 2 {
+			free(s, a)
+		}
+	}
+	t := new(T, a)
+	for i := 0; i < 1; i++ {
+		free(t, a)
+	}
+	for i := 0; i < n; i++ {
+		u := new(T, a)
+		free(u, a)
+	}
+	v := new(T, a)
+	for i := 3; i > 2; i-- {
+		free(v, a)
+	}
 }

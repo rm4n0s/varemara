@@ -718,3 +718,35 @@ func blockEnd(a mem.Allocator) {
 	}
 	p.n = 2 // VET "write to p.n: p was allocated at"
 }
+
+// Step 57 review: the use at the top of the next turn, and an arena that is reset at the end of the body.
+func nextTurn(a mem.Allocator, n int) {
+	p := new(Holder, a)
+	for i := 0; i < n; i++ {
+		p.n = i // VET "write to p.n"
+		free(p, a)
+	}
+	ar := mem.NewArena(1024, a)
+	defer ar.Destroy()
+	q := new(Holder, ar.Allocator())
+	for i := 0; i < n; i++ {
+		q.n = i // VET "write to q.n"
+		ar.Reset()
+	}
+}
+
+func nextTurnClean(a mem.Allocator, n int) {
+	p := new(Holder, a)
+	for i := 0; i < n; i++ {
+		p.n = i
+		free(p, a)
+		p = new(Holder, a)
+	}
+	ar := mem.NewArena(1024, a)
+	defer ar.Destroy()
+	for i := 0; i < n; i++ {
+		q := new(Holder, ar.Allocator())
+		q.n = i
+		ar.Reset()
+	}
+}
