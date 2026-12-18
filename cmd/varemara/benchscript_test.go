@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	stderrors "errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -121,6 +123,27 @@ func TestBenchCompile(t *testing.T) {
 	if len(tableRows(out, "total")) != 1 {
 		t.Errorf("no row of stages for the total:\n%s", out)
 	}
+	// Since step 43.1 "build" writes debug information unless it is told not
+	// to; the tables of step 14.7 are of builds without it, so each executable
+	// is as large as the one that "build -no-debug" writes, and no larger.
+	program := filepath.Join(t.TempDir(), "bench100")
+	if code, _, stderr := runCommand("dev", "gen-bench", "-funcs", "100", "-o", program); code != exitOK {
+		t.Fatalf("dev gen-bench: exit %d, %s", code, stderr)
+	}
+	for i, flags := range [][]string{{"-backend", "native"}, {"-backend", "native"}, {"-backend", "c", "-cc", "gcc"}, {"-backend", "c", "-cc", "gcc", "-release"}} {
+		exe := filepath.Join(t.TempDir(), "program")
+		args := append(append([]string{"build", "-no-debug", "-no-cache"}, flags...), "-o", exe, program)
+		if code, _, stderr := runCommand(args...); code != exitOK {
+			t.Fatalf("build %q: exit %d, %s", flags, code, stderr)
+		}
+		info, err := os.Stat(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := strconv.FormatInt(info.Size()/1024, 10); rows[i][3] != want {
+			t.Errorf("%s: the executable is %s KB, and %s KB with -no-debug: the script builds with debug information", rows[i][1], rows[i][3], want)
+		}
+	}
 }
 
 // TestBenchCompileUsage says that a flag that is not a flag of the script, and
@@ -148,5 +171,28 @@ func TestBenchCompileWays(t *testing.T) {
 	}
 	if strings.Contains(out, "gcc") || len(tableRows(out, "total")) != 1 {
 		t.Errorf("a way that was not asked for is in the output, or the stages are not:\n%s", out)
+	}
+}
+
+// TestBenchRunNoDebug: every build of scripts/bench-run.sh is a build without
+// debug information, which the tables of step 18.2 are of (the script itself
+// runs for an hour, so its lines are read, not run).
+func TestBenchRunNoDebug(t *testing.T) {
+	data, err := os.ReadFile("../../scripts/bench-run.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	builds := 0
+	for n, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") || !regexp.MustCompile(`"\$1?"? build |"\$varemara" build `).MatchString(line) {
+			continue
+		}
+		builds++
+		if !strings.Contains(line, "-no-debug") {
+			t.Errorf("scripts/bench-run.sh:%d builds with debug information: %s", n+1, strings.TrimSpace(line))
+		}
+	}
+	if builds != 3 {
+		t.Errorf("%d lines of builds in scripts/bench-run.sh, want 3 (the warm-up, a program, all programs)", builds)
 	}
 }

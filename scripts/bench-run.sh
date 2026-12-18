@@ -37,7 +37,7 @@ flags=("-backend native" "-backend c -cc gcc" "-backend c -cc gcc -release")
 # A processor that saves power is slow for its first seconds of work.
 end=$((SECONDS + 10))
 while [ $SECONDS -lt $end ]; do
-    "$varemara" build -no-cache -backend native -o "$work/program" testdata/bench/values
+    "$varemara" build -no-cache -no-debug -backend native -o "$work/program" testdata/bench/values
 done
 
 echo "| run time, ms | ${names[0]} | ${names[1]} | ${names[2]} |"
@@ -48,7 +48,7 @@ for dir in testdata/bench/*/; do
     want=
     for i in 0 1 2; do
         # shellcheck disable=SC2086
-        "$varemara" build ${flags[$i]} -o "$work/program" "$dir"
+        "$varemara" build -no-debug ${flags[$i]} -o "$work/program" "$dir"
         line+=" $(for ((n = 0; n < runs; n++)); do ms "$work/program"; done | fastest) |"
         [ -n "$want" ] || want=$(cat "$work/out")
         if [ "$(cat "$work/out")" != "$want" ]; then
@@ -67,7 +67,7 @@ buildAll() {
     mkdir -p "$work/all"
     # shellcheck disable=SC2086
     printf '%s\n' "$@" | xargs -P "$(nproc)" -I{} sh -c \
-        '"$1" build -no-cache $2 -o "$3/$(echo "$4" | tr / _)" "$4"' sh "$varemara" "$flags" "$work/all" {}
+        '"$1" build -no-cache -no-debug $2 -o "$3/$(echo "$4" | tr / _)" "$4"' sh "$varemara" "$flags" "$work/all" {}
     rm -rf "$work/all"
 }
 

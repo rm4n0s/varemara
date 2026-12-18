@@ -81,7 +81,7 @@ warm_up() {
     "$work/varemara" dev gen-bench -funcs 10000 -o "$work/warm"
     local end=$((SECONDS + warmup))
     while [ $SECONDS -lt $end ]; do
-        "$work/varemara" build -no-cache -backend native -o "$work/program" "$work/warm"
+        "$work/varemara" build -no-cache -no-debug -backend native -o "$work/program" "$work/warm"
     done
 }
 
@@ -94,7 +94,7 @@ row() {
     local times="" i
     for ((i = 0; i < runs; i++)); do
         [ "$before" = warm ] || rm -rf "$XDG_CACHE_HOME"
-        times+=$(ms "$work/varemara" build "$@" -o "$work/program" "$work/bench$size")$'\n'
+        times+=$(ms "$work/varemara" build -no-debug "$@" -o "$work/program" "$work/bench$size")$'\n'
     done
     local build run
     build=$(printf %s "$times" | median)
@@ -125,7 +125,7 @@ compile_tables() {
     echo "| stage of the native build, ms |$(printf ' %s functions |' "${sizes[@]}")"
     echo "|---|$(printf -- '---|%.0s' "${sizes[@]}")"
     for size in "${sizes[@]}"; do
-        "$work/varemara" build -no-cache -timings -backend native -o "$work/program" "$work/bench$size" 2>"$work/stages$size"
+        "$work/varemara" build -no-cache -no-debug -timings -backend native -o "$work/program" "$work/bench$size" 2>"$work/stages$size"
     done
     while read -r stage _; do
         line="| $stage |"

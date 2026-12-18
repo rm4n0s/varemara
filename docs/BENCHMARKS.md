@@ -34,6 +34,8 @@
 
 **The processor of this machine saves power**: it runs at half its speed for the first seconds of work. The script therefore builds for some seconds before it measures. Without that the small programs take up to twice the time.
 
+**Without debug information.** The tables of this section were measured before step 43.1, when `build` wrote none. `build` writes it by default now (SPEC §25.5), so the script passes `-no-debug` in this form (the stage table as well), and a run of it measures what these tables show; what the information costs is in the section "What debug information costs" below.
+
 **What the numbers say.** The native backend builds the program of 10,000 functions 19 times as fast as `gcc -O0` and 60 times as fast as `gcc -O2`, and that of 50,000 functions 17 and 56 times as fast. Writing machine code, linking and writing the file are together a tenth of a build: the rest is the front end, above all checking and lowering, which run on one processor and which the C backend needs too. No stage takes more than half of the time. What it costs is the speed of the program: the one of 50,000 functions runs 3.5 times as long as that of `gcc -O0` and 6 times as long as that of `gcc -O2`. The times of the small programs are mostly the start of a process. Programs that do real work are measured below.
 
 ## How fast the programs run, and the builds of this repository (step 18.2)
@@ -55,6 +57,8 @@ Then it builds everything that the repository has, without the cache, as many pr
 | the 317 programs of `testdata/run` | 5.6 | 16.2 | 44.9 |
 | the 8 examples | 0.6 | 2.1 | 5.7 |
 | `varemara test std/...`, the tests included | 13.9 | 29.8 | 49.8 |
+
+**Without debug information.** These tables are of builds without it: they were measured before step 43.1, and `scripts/bench-run.sh` passes `-no-debug` to every `build`, so that a new run measures the same thing (`test` writes none).
 
 **What was measured.** 2026-12-12, the compiler of step 18.2, on the machine of step 14.7. A run time is the shortest of five runs, with the start of the process in it; a build time is one build of everything. A second measurement gave the same within eight percent for the programs and within twelve for the builds, but for the eight examples with `gcc -O2`, which took 7.6 seconds there.
 
