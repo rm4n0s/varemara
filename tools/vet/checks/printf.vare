@@ -183,16 +183,27 @@ const (
 // numbers of the values in brackets. It returns the directives in order, whether the format
 // names its values by number (then they are not counted), and what is wrong with it: badEnd,
 // or badVerb with the verb that does not exist as the last directive; "" for a good format.
-func parseFormat(format string) (verbs []directive, indexed bool, bad string) {
+// indexes are the numbers in the brackets, in order, 0 for one that is no number above 0.
+func parseFormat(format string) (verbs []directive, indexed bool, indexes []int, bad string) {
 	skipIndex := func(i int) int {
 		if i < len(format) && format[i] == '[' {
 			indexed = true
+			start := i + 1
 			for i < len(format) && format[i] != ']' {
 				i++
+			}
+			n := 0
+			for k := start; k < i; k++ {
+				if format[k] < '0' || format[k] > '9' || n > 1<<20 {
+					n = 0
+					break
+				}
+				n = n*10 + int(format[k]-'0')
 			}
 			if i < len(format) {
 				i++
 			}
+			indexes = appendTo(indexes, context.temp, n)
 		}
 		return i
 	}
@@ -230,7 +241,7 @@ func parseFormat(format string) (verbs []directive, indexed bool, bad string) {
 		}
 		i = skipIndex(i)
 		if i >= len(format) {
-			return verbs, indexed, badEnd
+			return verbs, indexed, indexes, badEnd
 		}
 		verb := format[i]
 		i++
@@ -239,10 +250,10 @@ func parseFormat(format string) (verbs []directive, indexed bool, bad string) {
 		}
 		verbs = appendTo(verbs, context.temp, directive{verb: verb})
 		if _, ok := verbKinds(verb); !ok {
-			return verbs, indexed, badVerb
+			return verbs, indexed, indexes, badVerb
 		}
 	}
-	return verbs, indexed, ""
+	return verbs, indexed, indexes, ""
 }
 
 // checkFormat looks at a call of a function that formats, whose format is the argument at
@@ -260,7 +271,7 @@ func (p *pass) checkFormat(call *ast.CallExpr, f *types.Func, at int) {
 		return
 	}
 	values := call.Args[at+1:]
-	verbs, indexed, bad := parseFormat(format)
+	verbs, indexed, indexes, bad := parseFormat(format)
 	switch bad {
 	case badEnd:
 		p.report(call.Pos(), name, " format % ends with a missing verb")
@@ -270,7 +281,23 @@ func (p *pass) checkFormat(call *ast.CallExpr, f *types.Func, at int) {
 		p.report(call.Pos(), name, " format %", verbText(verb), " has unknown verb ", verbText(verb))
 		return
 	}
-	if indexed || call.Ellipsis.IsValid() {
+	if indexed {
+		// Go counts the values again by the numbers, so the kinds are not looked at, but a
+		// number that names no value is a mistake that the run shows as %!d(BADINDEX).
+		for _, n := range indexes {
+			switch {
+			case n < 1:
+				p.report(call.Pos(), name, " format has an invalid argument index")
+			case n > len(values) && !call.Ellipsis.IsValid():
+				p.report(call.Pos(), name, " reads arg #", itoa(n), ", but call has ", plural(len(values), "arg"))
+			default:
+				continue
+			}
+			break
+		}
+		return
+	}
+	if call.Ellipsis.IsValid() {
 		return
 	}
 	if len(verbs) != len(values) {
@@ -319,8 +346,8 @@ func (p *pass) kindsOf(t types.Type, depth int) kindMask {
 	if m := method(t, "Format"); m != nil {
 		return kindAny
 	}
-	if method(t, "Error") != nil || method(t, "String") != nil {
-		mask |= kindString
+	if method(t, "String") != nil {
+		mask |= kindString // an Error method is not one that fmt calls (std/fmt/print.vare)
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
@@ -366,15 +393,15 @@ func (p *pass) kindsOf(t types.Type, depth int) kindMask {
 	default:
 		return kindAny // an interface, a type parameter, a tuple
 	}
-	if method(t, "Error") != nil || method(t, "String") != nil {
+	if method(t, "String") != nil {
 		mask |= kindString
 	}
 	return mask
 }
 
-// methodKinds returns kindString for a type that has the method Error or String.
+// methodKinds returns kindString for a type that has the method String.
 func (p *pass) methodKinds(t types.Type) kindMask {
-	if method(t, "Error") != nil || method(t, "String") != nil {
+	if method(t, "String") != nil {
 		return kindString
 	}
 	return 0
