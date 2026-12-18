@@ -287,3 +287,16 @@ func switchInit(a mem.Allocator, n int) {
 		p.n = 1 // VET "write to p.n"
 	}
 }
+
+func placeOf(pl place, n int) place { return pl }
+
+// The expression of a resume is evaluated where the statement stands.
+func resumePlace(a mem.Allocator) {
+	pl := here(a)
+	defer free(pl)
+	p := new(T, a)
+	free(p, a)
+	resume placeOf(pl, p.n) { // VET "read of p.n"
+		println()
+	}
+}

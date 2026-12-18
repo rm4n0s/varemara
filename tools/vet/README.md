@@ -87,3 +87,19 @@ One run of 280 sampled mutants (seed 62) of `memory.vare`, `stackescape.vare`, `
 - `useafterfree.vare:70`: a guard that `memory.vare` already makes.
 
 None is shown equivalent by a program.
+
+### Review of M56 (the code after the ten findings)
+
+Two runs of sampled mutants on the code as it is after the review (the same harness: one change of one line, `tools/vet/checks` and then `tools/vet` for a survivor, a process group of its own under `timeout -k 10`), the first of the kind of the run of 56.2 and the second of the kind of the run of 56.3:
+
+- **Run of 56.2's files** (seed 71): 260 mutants of `memory.vare`, `doublefree.vare`, `useafterfree.vare`, `wrongallocator.vare`, lines 85-160 of `checks.vare` and `droppedBlocks` of `lostmemory.vare`: 208 stopped by a test, 25 that do not compile or crash, **27 survive** (it was 40 of 260 at 56.2). Lines as in that run: `checks.vare`: 98, 155; `lostmemory.vare`: 58; `memory.vare`: 177, 181, 275, 313, 353, 381, 520, 548, 593, 676, 683, 696, 770, 793, 797, 824, 861, 923, 1009, 1028, 1050, 1059, 1088; `useafterfree.vare`: 20.
+- **Run of 56.3's files** (seed 72): 280 mutants of `memory.vare`, `stackescape.vare`, `doublefree.vare`, `useafterfree.vare`, `wrongallocator.vare` and `viewfree.vare`: 239 stopped by a test, 20 that do not compile or crash, **21 survive** (it was 28 of 280 at 56.3). Lines as in that run: `memory.vare`: 78, 305, 357, 380, 574, 599, 696, 755, 770, 793, 798, 909, 923, 1020, 1021, 1050, 1072, 1088, 1117; `useafterfree.vare`: 20, 53.
+
+Four of the survivors had a test written for them afterwards (a `resume` whose place reads a freed block, `memory.vare:676` of the first run; a field called `allocator`, `:770` of both; the text of an allocator that the code does not say, `:1059` of the first), each seen to fail with its mutant and to pass without it; the runs were **not repeated**. The rest, none of which is shown equivalent by a program:
+
+- Lines that the harness takes for code and are not: the text of a comment (`memory.vare:78` of the second run) and a `return` that already was the bare `return` that the mutant writes (`lostmemory.vare:58`): the program is the same.
+- The nil checks and the guards that the checker makes useless (`memory.vare:275`, `:793`, `:797`, `:824`, `:861`, `:909`, `:923`, `:1020`, `:1021`, `:1050`, `:1072`, `:1117`, `useafterfree.vare:20`, `:53`), a `continue` for a statement of a switch that is not a case (`:696`), `strconv.Unquote` of a literal that the scanner accepted (`:1009`), and a boundary `>` of the length of a slice that is a constant (`:1088`, `:313`).
+- Copies that the join drops in any case: `g.allocs` and `g.pre` made again (`:353`, `:357`), `f.frames[i] = nil` (`:574`), a frame pushed for the branch (`:599`) and the guard `if !f.dead` of `pop` (`:548`): what they would change is reported once, since `pass.report` drops a finding that is the same.
+- `free` of a container returns before a line that its `ok` already stops (`:520`), an interface variable that `set` does not follow (`:381`, `:380`), `f.forgetIn(s)` of the statements of the default case (`:683`).
+- The scratch arenas (`checks.vare:98`, `:155`, `memory.vare:177`, `:181`, `:593`): only the failing-allocator sweep and the peak of memory can tell them; the sweep is not run for each mutant.
+- The others (`memory.vare:305`, `:755`, `:798`, `:1028`) are guards of the same kinds: a field or a nil that the checker does not give, an allocator that is not known where it is set, a `break` after which the next line gives the same answer. I have not shown any of them equivalent.

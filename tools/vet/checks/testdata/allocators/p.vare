@@ -114,3 +114,12 @@ func tuple(a mem.Allocator) {
 	probe(context.allocator) // ALLOC "unknown"
 	println(n)
 }
+
+type Holder struct{ allocator mem.Allocator }
+
+// A field called allocator is not the context's.
+func fields(a mem.Allocator, h *Holder) {
+	context.allocator = a
+	h.allocator = pick()
+	probe(context.allocator) // ALLOC "known context.allocator (a)"
+}
