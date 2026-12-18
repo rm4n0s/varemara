@@ -64,10 +64,28 @@ func (p *pass) droppedBlocks(s *ast.AssignStmt) {
 		if !ok || !isBlank(s.Lhs[i]) || !f.allocating(call) {
 			continue
 		}
-		if o := f.allocation(call); o.kind == originAlloc && !o.aid.arena { // an arena frees it all
+		if o := f.allocation(call); o.kind == originAlloc && !o.aid.arena && !p.fromArena(call) { // an arena frees it all
 			p.report(call.Pos(), "the result of ", p.builtin(call), " is new memory and is dropped")
 		}
 	}
+}
+
+// fromArena reports whether the last argument of the call is the allocator of an arena
+// ("ar.Allocator()" of a mem.Arena, however the walk came to know it).
+func (p *pass) fromArena(call *ast.CallExpr) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	last, ok := unparen(call.Args[len(call.Args)-1]).(*ast.CallExpr)
+	if !ok || len(last.Args) != 0 {
+		return false
+	}
+	sel, ok := unparen(last.Fun).(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Allocator" {
+		return false
+	}
+	t := p.info.TypeOf(sel.X)
+	return t != nil && isArena(t)
 }
 
 // dropped reports the call as one whose result is dropped.
