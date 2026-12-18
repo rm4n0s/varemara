@@ -18,6 +18,9 @@ import (
 const (
 	vtestDir = "../../testdata/vtest"
 	stdDir   = "../../std"
+	// toolsDir holds the tools written in Varemara (SPEC §25.6): each one is a
+	// package with tests, run like an example.
+	toolsDir = "../../tools"
 )
 
 // threadPackages are the packages of the standard library whose tests
@@ -198,8 +201,8 @@ func comparesVectors(t *testing.T, dir string) bool {
 }
 
 // TestVaremaraTests runs "varemara test" on every package of
-// testdata/vtest, and on every example and every package of the standard
-// library that has tests, with the native backend, and with gcc and with
+// testdata/vtest, and on every example, every tool of tools and every package
+// of the standard library that has tests, with the native backend, and with gcc and with
 // clang, plain, under the sanitizers and with the optimizer (SPEC §15);
 // the packages that start threads also under the thread sanitizer.
 func TestVaremaraTests(t *testing.T) {
@@ -216,10 +219,10 @@ func TestVaremaraTests(t *testing.T) {
 	if len(dirs) == 0 {
 		t.Fatalf("no package with tests in %s", vtestDir)
 	}
-	// The examples and the packages of the library that have a test file,
-	// with their names. They must pass: none of them has a want-fail.
+	// The examples, the tools and the packages of the library that have a test
+	// file, with their names. They must pass: none of them has a want-fail.
 	passing := map[string]string{}
-	for root, prefix := range map[string]string{stdDir: "std/", examplesDir: "examples/"} {
+	for root, prefix := range map[string]string{stdDir: "std/", examplesDir: "examples/", toolsDir: "tools/"} {
 		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, build.TestSuffix) {
 				return err
