@@ -1,8 +1,10 @@
 package frontcompat
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -74,5 +76,60 @@ func TestVetCommand(t *testing.T) {
 	}
 	if out := vetRun("-checks", "nothing", "p"); !strings.HasPrefix(string(out.stderr), "vet: no check is called nothing") {
 		t.Errorf("standard error output %q", out.stderr)
+	}
+}
+
+// TestVetFixturesBuild: the fixtures of the memory checks (M56, M57, M59) are programs that are
+// wrong on purpose, so they are built with both backends and never run (the rules of step 42.9
+// for them): a fixture is a directory of tools/vet/checks/testdata whose files say package main.
+// The ones of the other checks are packages of a library and are not built.
+func TestVetFixturesBuild(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	env := testutil.CompilerEnv(compiler)
+	root := filepath.Join(repoRoot, "tools", "vet", "checks", "testdata")
+	var dirs []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		files, err := filepath.Glob(filepath.Join(path, "*.vare"))
+		if err != nil || len(files) == 0 {
+			return err
+		}
+		for _, f := range files {
+			text, err := os.ReadFile(f)
+			if err != nil {
+				return err
+			}
+			if !strings.HasPrefix(string(text), "package main\n") {
+				return nil
+			}
+		}
+		dirs = append(dirs, path)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(dirs)
+	if len(dirs) == 0 {
+		t.Fatal("no fixture is a program")
+	}
+	out := t.TempDir()
+	for _, dir := range dirs {
+		rel, err := filepath.Rel(repoRoot, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, backend := range []string{"native", "c"} {
+			exe := filepath.Join(out, strings.ReplaceAll(rel, string(filepath.Separator), "_")+"-"+backend)
+			res, err := run(env, repoRoot, compiler, "build", "-backend", backend, "-o", exe, rel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.exit != 0 {
+				t.Errorf("%s with the backend %s: exit code %d\n%s%s", rel, backend, res.exit, res.stdout, res.stderr)
+			}
+		}
 	}
 }

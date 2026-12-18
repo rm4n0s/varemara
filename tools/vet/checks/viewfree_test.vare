@@ -1,5 +1,42 @@
 package checks
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestViewfree(t *testing.T) { checkDir(t, "viewfree") }
+
+// TestViewfreeUserDefined: a package whose own function is called make.
+func TestViewfreeUserDefined(t *testing.T) {
+	checkDirOf(t, "viewfree", "testdata", "viewfree", "userdefined")
+}
+
+// TestViewfreeMessages: the whole text of each finding, which a mark of a fixture (a part of it)
+// does not say: where a finding names an earlier site, and where it does not.
+func TestViewfreeMessages(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	prog := loadDir(t, "testdata/viewfree/exact")
+	want := []string{
+		"9:2: free of &local: the address of the local variable local",
+		"10:2: free of &T{…}: the address of a literal, which is a variable of the function",
+		"11:2: free of s[1:]: a slice that starts at least at 1, inside its block",
+		"12:2: free of a[:]: a slice of the array a, which is a variable of the function",
+		"14:2: free of p: p is the address of the local variable local, set at testdata/viewfree/exact/p.vare:13:7",
+		"16:2: free of data[2:]: a slice that starts at 2, inside the block allocated at testdata/viewfree/exact/p.vare:15:10",
+		"18:2: free of lit: lit is a slice literal, whose elements are a variable of the function, set at testdata/viewfree/exact/p.vare:17:9",
+		"20:2: free of c: c is a string constant, which is no memory of an allocator, set at testdata/viewfree/exact/p.vare:19:7",
+	}
+	found := Run(prog, []string{"viewfree"})
+	if len(found) != len(want) {
+		t.Fatalf("%d findings, want %d", len(found), len(want))
+	}
+	for i, f := range found {
+		got := strings.Concat(context.temp, itoa(f.Line), ":", itoa(f.Col), ": ", f.Message)
+		if got != want[i] {
+			t.Errorf("finding %d is %q, want %q", i, got, want[i])
+		}
+	}
+}

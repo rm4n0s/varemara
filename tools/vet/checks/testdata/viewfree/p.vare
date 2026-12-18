@@ -1,4 +1,4 @@
-package p
+package main
 
 import (
 	"mem"
@@ -11,35 +11,77 @@ var global T
 
 var garr [4]int
 
-func frees(a mem.Allocator, n int, text string) {
+type W struct {
+	p *T
+	s []int
+}
+
+type Stack []int
+
+func (s *Stack) Push(v int) {}
+
+func pair(a mem.Allocator) (*T, bool) { return nil, false }
+
+var gp *T
+
+func main() {}
+
+// These free what is not a block.
+func frees(a mem.Allocator, n, i int, text string, param []int) {
 	var local T
 	free(&local)   // VET "the address of the local variable local"
 	free(&T{n: 1}) // VET "the address of a literal"
-	s := make([]int, 8, a)
-	free(s[1:])  // VET "a slice that starts at 1, inside its block"
-	free(s[2:4]) // VET "starts at 2"
+	free(&local.n) // VET "the address of the local variable local"
+	lit := []int{1, 2, 3}
+	free(lit)                   // VET "lit is a slice literal"
+	free((&[3]int{1, 2, 3})[:]) // VET "the address of a literal"
+	data := make([]int, 8, a)
+	free(data[1:])     // VET "a slice that starts at 1, inside the block allocated at testdata/viewfree/p.vare:38:10"
+	free(data[2:4])    // VET "starts at 2, inside the block allocated at testdata/viewfree/p.vare:38:10"
+	free(data[1:][i:]) // VET "starts at least at 1, inside the block allocated at testdata/viewfree/p.vare:38:10"
+	free(param[1:])    // VET "a slice that starts at least at 1, inside its block"
 	str := strings.Clone(text, a)
-	free(str[3:]) // VET "a string that starts at 3"
+	free(str[3:]) // VET "a string that starts at least at 3, inside its block"
 	var arr [4]int
 	free(arr[:]) // VET "a slice of the array arr, which is a variable of the function"
-	view := s[1:]
-	free(view) // VET "view is a slice that starts at 1"
+	view := data[1:]
+	free(view) // VET "view is a slice that starts at 1, inside the block allocated at testdata/viewfree/p.vare:38:10"
 	p := &local
-	free(p)           // VET "p is the address of the local variable local"
-	defer free(s[1:]) // VET "starts at 1"
+	free(p) // VET "p is the address of the local variable local, set at testdata/viewfree/p.vare:49:7"
+	q := p
+	free(q) // VET "q is the address of the local variable local, set at testdata/viewfree/p.vare:49:7"
+	c := "abc"
+	free(c) // VET "c is a string constant, which is no memory of an allocator"
+	if n > 0 {
+		free(p) // VET "p is the address of the local variable local"
+	}
+	defer free(data[1:]) // VET "starts at 1"
+	{
+		p := new(T, a)
+		free(p)
+	}
+	free(p)         // VET "p is the address of the local variable local"
+	free(&local, a) // VET "the address of the local variable local"
 }
 
 // These are blocks, or are not known to be anything else.
-func fine(a mem.Allocator, n, i int, text string) {
+func fine(a mem.Allocator, n, i int, text string, param []int, ptr *T) {
 	s := make([]int, 8, a)
 	free(s)
 	free(s[:n])
 	free(s[0:])
 	free(s[0:n])
 	free(s[i:])
+	free(s[:])
+	idx := 0
+	free(s[idx:])
 	t := new(T, a)
 	free(t)
 	free(&global)
+	free(garr[:])
+	free(param)
+	free(param[:n])
+	free(ptr)
 	str := strings.Clone(text, a)
 	free(str)
 	free(str[:2])
@@ -48,7 +90,6 @@ func fine(a mem.Allocator, n, i int, text string) {
 	free(view)
 	var m map[string]int
 	free(m)
-	free(garr[:])
 	taken := s[1:]
 	pt := &taken
 	*pt = s
@@ -58,6 +99,222 @@ func fine(a mem.Allocator, n, i int, text string) {
 	set()
 	free(later)
 	free(nil)
+	other := &global
+	if n > 0 {
+		other = &T{}
+	}
+	free(other)
+	for j := 0; j < n; j++ {
+		next := s[1:]
+		if j == 0 {
+			free(s)
+		}
+		s = next
+	}
+	free(s)
+}
+
+// A value of no memory is nothing to free.
+func empty(a mem.Allocator, n int) {
+	var _ string
+	var _, _ = new(T, a), 1
+	var e string
+	free(e)
+	e2 := ""
+	free(e2)
+	free(e2[:0])
+	var np *T
+	free(np)
+	var ns []int
+	free(ns)
+	z := new(struct{}, a)
+	free(z)
+	zs := make([]int, 0, a)
+	free(zs)
+	ze := make([]struct{}, n, a)
+	free(ze)
+	za := new([0]int, a)
+	free(za)
+}
+
+// A variable that another declaration of its name hides is not what that declaration holds.
+func shadowedVar(a mem.Allocator) {
+	var local T
+	p := new(T, a)
+	{
+		p := &local
+		_ = p
+	}
+	free(p)
+}
+
+// A name that the program declares is not the built-in.
+func userFree() {
+	var local T
+	free := func(p *T) {}
+	free(&local)
+}
+
+// What a line of statements says still holds after the statements that do not change it, and
+// inside the branches and the loops that do not change it.
+func flows(a mem.Allocator, n int, param []int) {
+	var local T
+	v := &local
+	if n > 0 {
+		println(n)
+	}
+	free(v) // VET "v is the address of the local variable local"
+	switch n {
+	case 1:
+		free(v) // VET "v is the address of the local variable local"
+	default:
+		println(n)
+	}
+	for j := 0; j < n; j++ {
+		free(v) // VET "v is the address of the local variable local"
+	}
+	for _, x := range param {
+		_ = x
+		free(v) // VET "v is the address of the local variable local"
+	}
+	w := new(T, a)
+	w = &local
+	free(w) // VET "w is the address of the local variable local"
+	x, y := &local, new(T, a)
+	free(x) // VET "x is the address of the local variable local"
+	free(y)
+	var decl = &local
+	free(decl) // VET "decl is the address of the local variable local"
+	u, ok := new(T, a)
+	_ = ok
+	free(u)
+	ui, _ := make([]int, 4, a)
+	free(ui[1:]) // VET "inside the block allocated at testdata/viewfree/p.vare:191:11"
+	var st Stack = ui[1:]
+	free(st) // VET "st is a slice that starts at 1"
+	m := make(map[string]int, a)
+	free(m)
+	d := make([dynamic]int, a)
+	free(d)
+}
+
+// What a branch, a loop, a switch or a call may change is not known after it, and in a loop
+// not before the change either.
+func unknowns(a mem.Allocator, n int, param []int) {
+	var local T
+	v := &local
+	if n > 0 {
+		v = new(T, a)
+	}
+	free(v)
+	e := &local
+	switch n {
+	case 1:
+		e = new(T, a)
+	}
+	free(e)
+	f := &local
+	for j := 0; j < n; j++ {
+		free(f)
+		f = new(T, a)
+	}
+	free(f)
+	g := &local
+	for range param {
+		g = new(T, a)
+	}
+	free(g)
+	h := &local
+	h, ok := pair(a)
+	_ = ok
+	free(h)
+	var st Stack = param[1:]
+	st.Push(1)
+	free(st)
+	k := &local
+	var any interface{} = n
+	switch t := any.(type) {
+	case int:
+		k = new(T, a)
+		_ = t
+	}
+	free(k)
+	l := param[1:]
+	l, _ = l, 1
+	l = param
+	free(l)
+}
+
+// More of what a straight line says, and what it does not.
+func more(a mem.Allocator, n int, param []int, ptr *T, ps []*T, pm map[string]*T, pt map[*T]int) {
+	var local T
+	var arr [4]int
+	free(&arr[1]) // VET "the address of the local variable arr"
+	free(&param[1])
+	if iv := &local; n > 0 {
+		free(iv) // VET "iv is the address of the local variable local"
+	}
+	lv := &local
+outer:
+	for j := 0; j < n; j++ {
+		free(lv) // VET "lv is the address of the local variable local"
+		continue outer
+	}
+	data := make([]int, 8, a)
+	vv := data[1:]
+	_ = &vv[0]
+	free(vv) // VET "vv is a slice that starts at 1"
+	pw := &W{}
+	_ = &pw.s
+	free(pw) // VET "pw is the address of a literal"
+	var wv W
+	free(&wv.s) // VET "the address of the local variable wv"
+	gp = &local
+	free(gp)
+	v2 := &local
+	v2 = ptr
+	free(v2)
+	var r *T
+	for _, r = range ps {
+		println()
+	}
+	free(r)
+	var k *T
+	for k = range pt {
+		println()
+	}
+	free(k)
+	x, ok := pm["a"]
+	_ = ok
+	free(x)
+	var any interface{} = n
+	y, ok2 := any.(*T)
+	_ = ok2
+	free(y)
+	w2 := new(T, a)
+	if n > 0 {
+		w2 = &local
+	} else {
+		free(w2)
+	}
+	const c = 1
+	type U struct{ n int }
+	free(w2)
+	mm := map[string]int{"a": 1}
+	free(mm)
+	dl := [dynamic]int{1, 2}
+	free(dl)
+	func() {
+		var inner T
+		free(&inner) // VET "the address of the local variable inner"
+	}()
+}
+
+func generic[E any](n int, a mem.Allocator) E {
+	var zero E
+	var s []E
+	free(s)
+	return zero
 }
 
 // A generic function is checked in its instances: local is a variable there.

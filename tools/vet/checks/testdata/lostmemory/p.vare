@@ -1,4 +1,4 @@
-package p
+package main
 
 import (
 	"mem"
@@ -7,9 +7,15 @@ import (
 
 type Box struct{ n int }
 
+func main() {}
+
 func newBox(n int, a mem.Allocator = context.allocator) *Box {
 	b := new(Box, a)
 	b.n = n
+	_ = new(struct{})
+	_ = make([]int, 0)
+	_ = make([]struct{}, 4)
+	_ = new([0]int)
 	return b
 }
 
@@ -55,9 +61,14 @@ func drops(s string) {
 	_ = n
 	var b Box
 	b.Copy() // not found: a method whose result is of its receiver's type is taken to return the receiver
+	_ = new(Box)                                 // VET "the result of new is new memory and is dropped"
+	_ = make([]int, s2len(s), context.allocator) // VET "the result of make is new memory"
+	_ = clone(func() {})                         // VET "the result of clone is new memory"
 }
 
 func a1() mem.Allocator { return context.allocator }
+
+func s2len(s string) int { return len(s) }
 
 // These keep the memory, or have none to keep.
 func fine(s string, a mem.Allocator) *Box {
@@ -83,6 +94,10 @@ func fine(s string, a mem.Allocator) *Box {
 	newBox(5, context.temp)
 	words(s, context.temp)
 	_ = words(s, context.temp)
+	_ = new(struct{})
+	_ = make([]int, 0)
+	_ = make([]struct{}, 4)
+	_ = new([0]int)
 	return b
 }
 

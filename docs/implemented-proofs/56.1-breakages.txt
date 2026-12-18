@@ -1,0 +1,82 @@
+## a branch does not forget what it assigns (memory.vare: 		f.forgetIn(s)
+	case *ast.ForStmt:  =>  	case *ast.ForStmt:)
+exit 1
+--- FAIL: TestOrigins (0.00s)
+    memory_test.vare:93: testdata/memory/p.vare:176: "alloc 0 at 168:7 by a (named) from 0", want "unknown"
+    memory_test.vare:93: testdata/memory/p.vare:183: "alloc 1 at 177:8 by a (named) from 0", want "unknown"
+--- FAIL: TestViewfree (0.00s)
+    checks_test.vare:103: testdata/viewfree/p.vare:208:2: vet(viewfree): free of v: v is the address of the local variable local, set at testdata/viewfree/p.vare:204:7: no finding was asked for
+FAIL
+FAIL	tools/vet/checks
+
+## an address that is taken is not noticed (memory.vare: if n.Op == token.And {  =>  if false {)
+exit 1
+--- FAIL: TestOrigins (0.00s)
+    memory_test.vare:93: testdata/memory/p.vare:262: "alloc 0 at 260:8 by a (named) from 0", want "unknown"
+    memory_test.vare:93: testdata/memory/p.vare:268: "alloc 2 at 266:9 by a (named) from 0", want "unknown"
+--- FAIL: TestViewfree (0.00s)
+    checks_test.vare:103: testdata/viewfree/p.vare:95:2: vet(viewfree): free of taken: taken is a slice that starts at least at 1, inside its block: no finding was asked for
+FAIL
+FAIL	tools/vet/checks
+
+## any name free is the built-in (viewfree.vare: p.builtin(call) != "free"  =>  text(call.Fun) != "free")
+exit 1
+--- FAIL: TestViewfree (0.00s)
+    checks_test.vare:103: testdata/viewfree/p.vare:154:2: vet(viewfree): free of &local: the address of the local variable local: no finding was asked for
+FAIL
+FAIL	tools/vet/checks
+
+## a slice at an unknown offset starts inside (memory.vare: 	base.exact = false
+	return base  =>  	base.low++
+	base.exact = false
+	return base)
+exit 1
+--- FAIL: TestOrigins (0.00s)
+    memory_test.vare:93: testdata/memory/p.vare:44: "alloc 1 at 39:7 by context.allocator from 2 or later", want "alloc 1 at 39:7 by context.allocator from 1 or later"
+    memory_test.vare:93: testdata/memory/p.vare:46: "alloc 1 at 39:7 by context.allocator from 1 or later", want "alloc 1 at 39:7 by context.allocator from 0 or later"
+    memory_test.vare:93: testdata/memory/p.vare:53: "unknown, from 1 or later", want "unknown"
+--- FAIL: TestViewfree (0.00s)
+    checks_test.vare:105: testdata/viewfree/p.vare:41:2: vet(viewfree): free of data[1:][i:]: a slice that starts at least at 2, inside the block allocated at testdata/viewfree/p.vare:38:10: the message has not "starts at least at
+    checks_test.vare:103: testdata/viewfree/p.vare:73:2: vet(viewfree): free of s[i:]: a slice that starts at least at 1, inside its block: no finding was asked for
+    checks_test.vare:103: testdata/viewfree/p.vare:76:2: vet(viewfree): free of s[idx:]: a slice that starts at least at 1, inside its block: no finding was asked for
+
+## a call with two arguments is not visited (memory.vare: 			if call, ok := top.(*ast.CallExpr); ok {
+				f.visit(f, call)
+			}  =>  			if call, ok := top.(*ast.CallExpr); ok && len(call.Args) < 2 {
+				f.visit(f, call)
+			})
+exit 1
+--- FAIL: TestViewfree (0.00s)
+    checks_test.vare:113: testdata/viewfree/p.vare:64: "the address of the local variable local" was not found
+FAIL
+FAIL	tools/vet/checks
+
+## a dropped make is not reported (lostmemory.vare: if f.allocation(call).kind == originAlloc {  =>  if false {)
+exit 1
+--- FAIL: TestLostmemory (0.00s)
+    checks_test.vare:113: testdata/lostmemory/p.vare:49: "the result of new is new memory and is dropped" was not found
+    checks_test.vare:113: testdata/lostmemory/p.vare:50: "the result of make is new memory" was not found
+    checks_test.vare:113: testdata/lostmemory/p.vare:51: "the result of clone is new memory" was not found
+FAIL
+FAIL	tools/vet/checks
+
+## a function literal is walked twice (memory.vare: 		if _, isLit := n.(*ast.FuncLit); isLit {
+			return false // looked at as a function of its own
+		}  =>  )
+exit 1
+--- FAIL: TestViewfree (0.00s)
+    checks_test.vare:107: testdata/viewfree/p.vare:309:3: vet(viewfree): free of &inner: the address of the local variable inner: a second finding on the line
+FAIL
+FAIL	tools/vet/checks
+
+## The compiler of a7237b93 (step 42.9) and this tree on the fixtures of this step
+viewfree: old 24 findings
+viewfree: new 35 findings
+viewfree/userdefined: old 2 findings
+viewfree/userdefined: new 2 findings
+viewfree/exact: old 6 findings
+viewfree/exact: new 8 findings
+lostmemory: old 6 findings
+lostmemory: new 9 findings
+
+viewfree fixture, lines that a finding is asked for: 35

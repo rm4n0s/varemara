@@ -6250,3 +6250,50 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** `timeLimit` of `internal/testutil` gives `std/vare/routes` 600 s, as the large packages have (its build is not large, so `buildLimit` stays). The limit is still there against a program that hangs. Not a fault of the code under test: the processor time was half of the wall time and the run was starved by the load. Alone, after the change: passes in 110 s, 1.9 GB.
 
 **If you choose otherwise.** The test could free the arena less often or not at all at its end, which would hide what the leak check is for; or the package could be split in two, which is more files for the same work.
+## 830. The origins of local values: what the walk follows and what it forgets (2026-12-18, step 56.1)
+
+**The question.** SPEC §27.3 asks for one account of "which allocation a value refers to, its base or offset, its allocator and lifetime", for straight-line code in M56 and with copies, reassignments and control flow in M57. The step names the facts (a fresh allocation, its site, the allocator if known, local storage, base or offset, unknown) and "forget uncertain facts at unsupported statements", and does not say which statements are supported.
+
+**What I chose.** `tools/vet/checks/memory.vare` walks a function in the order of its statements, with the facts that the straight line gives. Followed: `x := e`, `x = e` (all right sides before any change), `var x = e`, `var x T` (no memory), `p, ok := new(T)`, calls (a call is visited after its arguments, a deferred call at its `defer`), and the branches of `if`, `switch` and `type switch`, the body of a loop, each with a copy of the facts that it enters with. A variable that an `if`, a `switch`, a loop or a `range` assigns is unknown after it, and in a loop also inside it (the next pass sees the change); a variable whose address is taken (`&x`, `&x.f`, `&x[i]` of an array), that a function literal captures or that a method with a pointer receiver is called on is never known; a function literal is a function of its own; `fail`, `grow` and `resume` are looked at for their calls and forget what they assign. The language has no `goto`, so no label breaks the order. A value has an origin of four kinds (block, local storage, no memory, unknown) and a start `low` that is exact or "at least": `s[1:]` is 1 from the start of `s`, so it is inside whatever `s` is, and `s[i:]` adds nothing.
+
+**If you choose otherwise.** M57 will join the facts of the arms of an `if` and follow a loop twice; the facts that a branch has today are only those of its entry, so that no later step can find a fact that was not true on a path.
+
+## 831. `viewfree` says where the storage came from, and keeps the rule of `s[1:]` (2026-12-18, step 56.1)
+
+**The question.** The 42.9 check reported `free(s[1:])` for every slice with a literal start, whatever `s` was, and never said where a value came from. The step asks for "earlier sites" and for "an unknown offset alone produces no finding".
+
+**What I chose.** The finding is at the `free` (or at the call of a `defer free`), as before, and the message has the earlier site when the value is a name or a slice of a block: `free of p: p is the address of the local variable local, set at f.vare:36:7`, `free of data[1:]: a slice that starts at 1, inside the block allocated at f.vare:25:10`; when the block is not known the words are `inside its block`, and `starts at least at 1` when `s` is not known to start at its block (`param[1:]`, `data[1:][i:]`). `s[i:]`, `s[idx:]` and any start that is not a literal add nothing. Two origins are new: a slice literal (`lit := []int{1, 2}; free(lit)`: SPEC §11.2 says its elements are a variable of the function) and a string constant held by a variable (`c := "abc"; free(c)`: the compiler refuses `free("abc")` but not this). Nothing is reported for nil, an empty string, a value of no bytes (`new(struct{})`, `make([]T, 0)`, `make([]struct{}, n)`), a global, a parameter, a result of a call or a name that the program declares (`make`, `free`: the walk asks the checker which object a name is).
+
+**If you choose otherwise.** The string constant is the only finding of the step that SPEC §27.3 does not name by those words ("a literal's storage" is the nearest); it can be taken out of `stringLit` by one line.
+
+## 832. `lostmemory` for a block that the code drops itself (2026-12-18, step 56.1)
+
+**The question.** The step says to keep `lostmemory` available for dropped results. The 42.9 check looked only at calls of functions with an allocator parameter.
+
+**What I chose.** The same check also reports `_ = new(T)`, `_ = make([]T, n)` and `_ = clone(f)` (a block of memory that is given to nobody), by the allocation of `memory.vare`: a value of no bytes is no block, and `_, ok := new(T)` with the pointer dropped is reported. `varemara vet std/... tools/...` finds none of them in the library.
+
+**If you choose otherwise.** The contracts of M59 (`vet:result 1 own`) take precedence over this guess, as SPEC §27.3 says; nothing of M59 is here.
+
+## 833. The fixtures of the memory checks are programs that build with both backends and do not run (2026-12-18, step 56.1)
+
+**The question.** M56 says to "build the fixtures with both backends without running invalid programs". The fixtures of 42.9 are `package p`, which no backend builds.
+
+**What I chose.** The fixtures of this step (`testdata/viewfree`, `viewfree/userdefined`, `viewfree/exact`, `memory`) are `package main` with an empty `main`, and so is `testdata/lostmemory`; the other nine are libraries and are not touched. `TestVetFixturesBuild` (`internal/frontcompat/vet_test.go`) builds every directory of `tools/vet/checks/testdata` whose files say `package main` with `-backend native` and `-backend c` and never runs the result; a fixture with a mistake of its own fails it (tried with an unused variable). The vet tests of the checks load a fixture from its directory with `checkDir`/`checkDirOf`. `memory.vare` took the name of the helpers of 42.9, which moved to `helpers.vare` (`git mv`; `tools/embed_gen.go` is regenerated).
+
+**If you choose otherwise.** A check that wants a program to be built by `varemara test` instead would need a `vare.mod` per fixture.
+
+## 834. A variable of a generic function has no object in `Info.Defs` (2026-12-18, step 56.1)
+
+**The question.** The first version of the walk stopped with `panic: call of a method of a nil interface value` on `varemara vet std/...`.
+
+**What I found.** `Info.ObjectOf` is nil for the identifier of `var zero T` in a generic function (`std/cmp/cmp.vare:72`, `isNaN[T Ordered]` and `Or[T comparable]`) and for more lines of `std` that are all in generic functions (the first twenty that a debugging run printed: `std/crypto/ecdsa/ecdsa.vare:240`, `std/crypto/hmac/hmac.vare:137`, `std/crypto/internal/ecdh/ecdh.vare:144`, ...; I did not count them): the checker does not record the objects of such a body, as far as I can tell (I did not read `vare/types` for the reason). The walk skips such a variable (a test: `generic` in `testdata/viewfree` and `testdata/memory`), so a free inside a generic function is not looked at by any check that needs an object. It is an observation about `vare/types`, not a change of it.
+
+**If you choose otherwise.** A step of the checker would record the objects of generic bodies, and `vet` would then see them with no change.
+
+## 835. Mutants of step 56.1 (2026-12-18, step 56.1)
+
+**The question.** The earlier steps ran sampled mutants and listed the survivors honestly.
+
+**What I chose.** Four runs over `memory.vare`, `viewfree.vare` and `droppedBlocks`: 220 mutants with 57 survivors, 230 with 34, 230 with 34, and, after the tests and the removal of redundant lines that the survivors asked for (`tools/vet/README.md`), 230 with **21 survivors** (183 stopped by a test, 26 that do not compile or crash). The 21 are listed by line and by what the code says; **none is shown equivalent by a program**, so none is called proven. One of the runs was started with a harness that did not restore a file when it was stopped; I took the three files back from the copy that is inside the compiler binary I had built from them (byte for byte, checked with `diff` and the hashes) and continued with a harness that restores on a signal.
+
+**If you choose otherwise.** All the candidate lines, not a sample, would take hours on this machine (the load average was 7 to 35).

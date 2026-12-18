@@ -1,0 +1,101 @@
+package checks
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"vare/ast"
+)
+
+// The origins of memory.vare, asked for directly: testdata/memory has calls of probe(x), and a
+// line that calls it ends with the comment
+//
+//	// ORIGIN "what is known about x"
+//
+// which is describe(origin) of the first argument at that call; a line with several calls has
+// one quoted text for each, in the order in which the calls run: // ORIGIN "first" "second".
+// A line with no mark may not call probe.
+
+// describe writes what is known as the marks of the files do.
+func describe(p *pass, o origin) string {
+	switch o.kind {
+	case originNothing:
+		return "nothing"
+	case originLocal:
+		return strings.Concat(context.temp, "local: ", o.what)
+	case originAlloc:
+		at := p.prog.Set.Position(o.site)
+		s := strings.Concat(context.temp, "alloc ", strconv.Itoa(o.id), " at ", strconv.Itoa(at.Line), ":", strconv.Itoa(at.Col), " by ", o.alloc)
+		if o.explicit {
+			s = strings.Concat(context.temp, s, " (named)")
+		}
+		if o.maybeNil {
+			s = strings.Concat(context.temp, s, " maybe nil")
+		}
+		s = strings.Concat(context.temp, s, " from ", strconv.Itoa(o.low))
+		if !o.exact {
+			s = strings.Concat(context.temp, s, " or later")
+		}
+		return s
+	}
+	if o.low > 0 {
+		return strings.Concat(context.temp, "unknown, from ", strconv.Itoa(o.low), " or later")
+	}
+	return "unknown"
+}
+
+const originMark = "// ORIGIN \""
+
+func TestOrigins(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	prog := loadDir(t, "testdata/memory")
+	want := make(map[string]string, context.temp)
+	for _, pkg := range prog.Packages {
+		for _, f := range pkg.Files {
+			file := prog.Set.File(f.Pos())
+			for i, line := range strings.Split(strings.FromBytes(file.Content, context.temp), "\n", context.temp) {
+				if at := strings.LastIndex(line, originMark); at >= 0 {
+					key := strings.Concat(context.temp, file.Name, ":", strconv.Itoa(i+1))
+					texts := strings.Split(strings.TrimSuffix(line[at+len(originMark):], "\""), "\" \"", context.temp)
+					want[strings.Clone(key, context.temp)] = strings.Join(texts, " | ", context.temp)
+				}
+			}
+		}
+	}
+	if len(want) < 100 {
+		t.Fatalf("%d marks", len(want))
+	}
+	got := make(map[string]string, context.temp)
+	for _, pkg := range prog.Packages {
+		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info})
+		p.eachFunc(func(typ *ast.FuncType, body *ast.BlockStmt) {
+			p.walk(body, func(f *flow, call *ast.CallExpr) {
+				id, ok := call.Fun.(*ast.Ident)
+				if !ok || id.Name != "probe" {
+					return
+				}
+				at := prog.Set.Position(call.Pos())
+				key := strings.Clone(strings.Concat(context.temp, at.File, ":", strconv.Itoa(at.Line)), context.temp)
+				text := describe(p, f.originOf(call.Args[0]))
+				if before, again := got[key]; again {
+					text = strings.Concat(context.temp, before, " | ", text)
+				}
+				got[key] = strings.Clone(text, context.temp)
+			})
+		})
+	}
+	for key, w := range want {
+		if g, ok := got[key]; !ok {
+			t.Errorf("%s: probe was not reached, want %q", key, w)
+		} else if g != w {
+			t.Errorf("%s: %q, want %q", key, g, w)
+		}
+	}
+	for key, g := range got {
+		if _, ok := want[key]; !ok {
+			t.Errorf("%s: no mark for %q", key, g)
+		}
+	}
+}

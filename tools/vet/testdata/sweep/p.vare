@@ -31,6 +31,11 @@ func bad(l *Locked, f *Failure, a mem.Allocator) int {
 	_ = copied
 	fmt.Sprintf("%d %d", 1)
 	fresh(a)
+	var loc Locked
+	free(&loc)
+	data := make([]int, 4)
+	free(data[1:])
+	_ = new(Locked)
 	if strings.Contains(f.Error(), "x") {
 		return 1
 	}
