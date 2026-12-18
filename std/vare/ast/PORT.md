@@ -12,7 +12,7 @@ The types are the compiler's, in the same order: `Node`, `Expr`, `Stmt`, `Decl`,
 
 | Name | Signature | Does |
 |---|---|---|
-| `Walk` | `func Walk(v Visitor, node Node)` | the nodes below `node` in the order of the source, `node` first; allocates the list of the children of each node in `context.allocator` and gives it back before it returns |
+| `Walk` | `func Walk(v Visitor, node Node)` | the nodes below `node` in the order of the source, `node` first; allocates nothing (`walkChildren`, a type switch that calls `Walk` for each child, in the order of `children`; before the review of M42 it made the list of the children of each node, as the compiler's `walk.go` does, which a garbage collector takes) |
 | `Inspect` | `func Inspect(node Node, f func(Node) bool)` | `Walk` with a function; `f(nil)` after the children of a node that `f` did not skip |
 | `Visitor` | `type Visitor interface{ Visit(node Node) (w Visitor) }` | |
 | `Dump` | `func Dump(w io.Writer, node Node, a mem.Allocator = context.allocator) cant DumpWriteFailed` | the tree as indented text, one node a line; the text and the lists are memory of `a` that `Dump` gives back |
@@ -57,7 +57,7 @@ The message is a constant (SPEC §9.1): "tree cannot be written". A mistake in t
 Go's code never frees; the collector does. Here a node is memory of the allocator that the parser was given (`parser.ParseFile(file, diags, a)`), and the tree is freed all at once, by freeing the arena that `a` is; no node is freed alone, and no function of this package frees one.
 
 - The nodes of a tree are made by the parser, not by this package: it has no constructor.
-- `Walk` and `Inspect` allocate, in `context.allocator`, the list of the children of each node that they visit, and free it when the node's children have been visited (`TestWalkGivesEverythingBack`: no block lives after them, also when the visitor skips a branch). The depth of the recursion is the depth of the tree, at most the parser's limit of nesting.
+- `Walk` and `Inspect` make no request of any allocator (`TestWalkMakesNoRequest`: a `Failing` that counts sees none, and a walk works with an allocator that refuses; `TestWalkGivesEverythingBack`: no block lives after them, also when the visitor skips a branch). `walkChildren` has its own switch, held to `children` (which `Dump` uses) by `TestWalkOrderIsChildren`, for every kind of node. The depth of the recursion is the depth of the tree, at most the parser's limit of nesting, two frames (`Walk` and `walkChildren`) for each level (`TestWalkDeep`: 1,900 levels).
 - `Dump` and `DumpPositions` take their text and their lists of children from `a` and give them all back before they return, also when the writer fails (`TestDumpGivesEverythingBack`). The error of a failed write is memory of the context, as every error is (SPEC §9.4).
 - `Clone(n, a)` makes the copy in `a` and nothing in any other allocator (`TestCloneIsMemoryOfA`: the allocator of the context is asked no time, and a tracking allocator under the arena of the copy has no block left when the arena is destroyed). A nil list stays nil, and an empty one stays empty and not nil.
 - `Pos`, `End`, `NumFields` and the other methods do not allocate.

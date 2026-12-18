@@ -1,0 +1,54 @@
+// A benchmark of ast.Inspect over the tree of a real file (review of M42, finding 7: Walk made a list
+// of the children of each node, and now makes none). It is in this package because the parser is
+// what makes a tree of a file, and ast cannot import it.
+
+package parser
+
+import (
+	"mem"
+	"os"
+	"testing"
+	"vare/ast"
+	"vare/scanner"
+)
+
+var inspected int
+
+// BenchmarkInspect goes through the tree of std/vare/types/expr.vare (about 5,000 nodes) with
+// ast.Inspect: one op is a walk of the whole tree. The nodes are counted in a package variable, so
+// that the walk is not left out.
+func BenchmarkInspect(b *testing.B) {
+	arena := mem.NewArena(8 * mem.MB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	src, err := os.ReadFile("../types/expr.vare")
+	if err != nil {
+		b.Fatal(err.Route())
+	}
+	set := scanner.NewSet()
+	file := set.Add(&scanner.File{Name: "expr.vare", Content: src})
+	diags := scanner.NewDiagnostics()
+	tree := ParseFile(file, diags)
+	if diags.Len() != 0 {
+		b.Fatalf("%d diagnostics", diags.Len())
+	}
+	nodes := 0
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if n != nil {
+			nodes++
+		}
+		return true
+	})
+	b.SetBytes(int64(nodes)) // one "byte" for each node: MB/s reads as millions of nodes a second
+	b.ResetTimer()
+	for range b.N {
+		count := 0
+		ast.Inspect(tree, func(n ast.Node) bool {
+			if n != nil {
+				count++
+			}
+			return true
+		})
+		inspected = count
+	}
+}
