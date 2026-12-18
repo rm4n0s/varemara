@@ -13,7 +13,9 @@ import (
 //     slice literal or a slice of an array of the function: "p := &x" and later "return p";
 //   - a result that is a block which a pending "defer free" of the function releases before
 //     the caller can use it: "p := new(T); defer free(p); return p", a view of it, and a named
-//     result that a bare "return" gives back.
+//     result that a bare "return" gives back;
+//   - a result that is a block of an allocator that a pending deferred call takes back
+//     ("defer ar.Destroy()", "defer freeAll(context.temp)") before the caller can use it.
 //
 // A parameter, a result of a call, a block that nothing releases, a string constant and a
 // variable of the function around a function literal are not found. A deferred free through an
@@ -39,6 +41,8 @@ func stackEscape(p *pass) {
 					case o.kind == originAlloc:
 						if d, ok := f.pendingFree(o.id); ok {
 							p.report(pos, "return of ", name, ": the block of ", name, ", allocated at ", p.where(o.site), ", is freed by the deferred call at ", p.where(d.call.Pos()), " before the caller can use it")
+						} else if d, ok := f.pendingTakeBack(o.aid); ok {
+							p.report(pos, "return of ", name, ": the block of ", name, ", allocated at ", p.where(o.site), ", is taken back by the deferred call ", d.name, " at ", p.where(d.call.Pos()), " before the caller can use it")
 						}
 					}
 				}
