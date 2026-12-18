@@ -39,6 +39,13 @@ func TestTail(t *testing.T) {
 			if got := tl.String(arena); got != tt.want {
 				t.Errorf("after %q: %q, want %q", tt.writes, got, tt.want)
 			}
+			// Reading does not keep the lock: the thread of the copying may write again.
+			if again := tl.String(arena); again != tt.want {
+				t.Errorf("the second reading: %q, want %q", again, tt.want)
+			}
+			if n, err := tailWrite(tl, "z", arena); err != "" || n != 1 {
+				t.Errorf("a write after a reading: %d, %q", n, err)
+			}
 		})
 	}
 }

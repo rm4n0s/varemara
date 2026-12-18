@@ -1,0 +1,189 @@
+package main
+
+import (
+	"mem"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The parts of worker.vare that the runs against the fake worker do not look at by themselves
+// (the mutants of the review of M42 showed them): the protocol pipe's lines, the descriptors
+// that a worker takes and gives back, and the timer of an input and its process.
+
+// openFiles returns how many descriptors this process has open.
+func openFiles() int {
+	a := mem.NewArena(8 * mem.KB)
+	defer a.Destroy()
+	entries, err := os.ReadDir("/proc/self/fd", a)
+	if err != nil {
+		return -1
+	}
+	return len(entries)
+}
+
+// inputOf makes the input of the fake worker: a text and a number.
+func inputOf(s string, n int64, a mem.Allocator) []testing.FuzzValue {
+	args := make([]testing.FuzzValue, 2, a)
+	args[0] = testing.FuzzValue{Kind: testing.FuzzString, Bytes: strings.Bytes(s, a)}
+	args[1] = testing.FuzzValue{Kind: testing.FuzzInt, Int: n}
+	return args
+}
+
+// TestReadLine: a line is what ends in an end of line, an empty line is a line (the callers pass
+// over it), the text of a worker that ended with no end of line is no line, and a worker that was
+// waited for has no line at all.
+func TestReadLine(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena
+	context.temp = arena
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	wk := &worker{out: &r, pending: make([dynamic]byte, 0, 16, arena)}
+	if _, err := w.WriteString("\nab\n\ncd\nef"); err != nil {
+		t.Fatal(err.Message)
+	}
+	_ = w.Close()
+	for i, want := range [...]string{"", "ab", "", "cd"} {
+		got, ok := wk.readLine()
+		if !ok || got != want {
+			t.Errorf("line %d: %q, %t; want %q, true", i, got, ok, want)
+		}
+	}
+	if got, ok := wk.readLine(); ok {
+		t.Errorf("the text without an end of line is the line %q", got)
+	}
+	_ = r.Close()
+	wk.out = nil
+	if got, ok := wk.readLine(); ok || got != "" {
+		t.Errorf("a worker that was waited for gave the line %q, %t", got, ok)
+	}
+}
+
+// TestWorkerFiles: a worker that is started and stopped, one that ends by itself, one that ended
+// with a signal and a program that cannot be started take no descriptor for good.
+func TestWorkerFiles(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena
+	context.temp = arena
+	dir, err := os.MkdirTemp("", "fuzz-", arena)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	program := build(t, dir)
+	before := openFiles()
+	for _, name := range [...]string{"Clean", "Quit", "Signal", "Find"} {
+		for i := 0; i < 3; i++ {
+			wk, wrong := startWorker(program, name, dir, arena)
+			if wk == nil {
+				t.Fatalf("%s did not start: %s", name, wrong)
+			}
+			if got := wk.send(inputOf("x", 1, arena)); got.kind != answerOK {
+				t.Fatalf("%s: the first input: %v", name, got)
+			}
+			ended := wk.send(inputOf("y", 2, arena)).kind == answerDead // Quit and Signal end here
+			if !ended {
+				wk.stop() // one that ended has given its descriptors back already
+			}
+			if name == "Find" && i == 0 {
+				wk.stop() // a second stop is harmless
+			}
+		}
+	}
+	for i := 0; i < 3; i++ {
+		if wk, _ := startWorker(strings.Concat(arena, dir, "/none"), "Clean", dir, arena); wk != nil {
+			t.Fatalf("a program that is not there started")
+		}
+	}
+	if after := openFiles(); after != before {
+		t.Errorf("%d descriptors were open before and %d are after", before, after)
+	}
+	if left := children(); left != "" {
+		t.Errorf("processes left: %q", left)
+	}
+}
+
+// TestTimerOfTheInput: the timer of an input is stopped when the answer comes (a worker that
+// is idle is not ended by it later), and it ends the process of the worker that the input was
+// sent to, not the one that was started last.
+func TestTimerOfTheInput(t *testing.T) {
+	arena := mem.NewArena(256 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena
+	context.temp = arena
+	dir, err := os.MkdirTemp("", "fuzz-", arena)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	program := build(t, dir)
+	inputTime = 300 * time.Millisecond
+	defer func() { inputTime = 10 * time.Second }()
+
+	a, wrong := startWorker(program, "Clean", dir, arena)
+	if a == nil {
+		t.Fatalf("worker a: %s", wrong)
+	}
+	time.Sleep(700 * time.Millisecond) // the timer of the start has stopped when the worker said "ready"
+	if got := a.send(inputOf("x", 1, arena)); got.kind != answerOK {
+		t.Fatalf("a, the first input: %v", got)
+	}
+	time.Sleep(700 * time.Millisecond) // longer than the time of an input: a timer that was not stopped has fired
+	if got := a.send(inputOf("x", 2, arena)); got.kind != answerOK {
+		t.Errorf("a, after it was idle for longer than the time of an input: %v", got)
+	}
+	// Two workers: the second was started last, the input that hangs is sent to the first.
+	h, wrong := startWorker(program, "Hang", dir, arena)
+	if h == nil {
+		t.Fatalf("worker h: %s", wrong)
+	}
+	b, wrong := startWorker(program, "Clean", dir, arena)
+	if b == nil {
+		t.Fatalf("worker b: %s", wrong)
+	}
+	got := h.send(inputOf("H", 1, arena))
+	if got.kind != answerDead || !h.timeout {
+		t.Errorf("the input that hangs: %v, timeout %t", got, h.timeout)
+	}
+	if got := b.send(inputOf("x", 3, arena)); got.kind != answerOK {
+		t.Errorf("the other worker was ended by the timer of the one that hung: %v", got)
+	}
+	a.stop()
+	b.stop()
+	h.stop()
+}
+
+// TestLongInput: the length of an input is four bytes, the lowest first: an input of more than
+// 256 bytes, and one of more than 65,536, reach the worker whole.
+func TestLongInput(t *testing.T) {
+	arena := mem.NewArena(1 * mem.MB)
+	defer arena.Destroy()
+	context.allocator = arena
+	context.temp = arena
+	dir, err := os.MkdirTemp("", "fuzz-", arena)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	program := build(t, dir)
+	wk, wrong := startWorker(program, "Clean", dir, arena)
+	if wk == nil {
+		t.Fatalf("Clean: %s", wrong)
+	}
+	defer wk.stop()
+	for _, size := range [...]int{300, 70000, 5} {
+		text := make([]byte, size, arena)
+		for i := range text {
+			text[i] = 'a'
+		}
+		if got := wk.send(inputOf(strings.FromBytes(text, arena), 1, arena)); got.kind != answerOK {
+			t.Errorf("an input of %d bytes: %v", size, got)
+		}
+	}
+}
