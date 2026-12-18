@@ -697,3 +697,164 @@ func twoFlags(a mem.Allocator) {
 	free(p, a)
 	free(p, a) // VET "free of p"
 }
+
+// Step 57.3: the deferred frees of the blocks that an exit leaves run, the last first, on every
+// way out.
+
+func broken(n int) cant Broken {
+	fail Broken("it is broken", n: n)
+}
+
+// A break leaves the block of the loop: its deferred free runs there, after the free before it.
+func breakCleanup(a mem.Allocator, n int) {
+	for i := 0; i < n; i++ {
+		p := new(T, a)
+		defer free(p, a) // VET "deferred free of p runs at the end of its block"
+		if i > 2 {
+			free(p, a)
+			break
+		}
+	}
+}
+
+func continueCleanup(a mem.Allocator, n int) {
+	for i := 0; i < n; i++ {
+		p := new(T, a)
+		defer free(p, a) // VET "deferred free of p runs at the end of its block"
+		if i > 2 {
+			free(p, a)
+			continue
+		}
+	}
+}
+
+// A break with a label leaves the blocks of both loops.
+func labelledCleanup(a mem.Allocator, n int) {
+outer:
+	for i := 0; i < n; i++ {
+		q := new(T, a)
+		defer free(q, a) // VET "deferred free of q runs at the end of its block"
+		for j := 0; j < n; j++ {
+			r := new(T, a)
+			defer free(r, a)
+			if j > 1 {
+				free(q, a)
+				break outer
+			}
+		}
+	}
+}
+
+// A fallthrough ends the block of its case.
+func fallthroughCleanup(a mem.Allocator, n int) {
+	switch n {
+	case 0:
+		p := new(T, a)
+		defer free(p, a) // VET "deferred free of p runs at the end of its block"
+		free(p, a)
+		fallthrough
+	case 1:
+		println()
+	}
+}
+
+// A break of a switch ends the block of the case, and a return ends every block.
+func switchCleanup(a mem.Allocator, n int) {
+	switch n {
+	case 0:
+		p := new(T, a)
+		defer free(p, a) // VET "deferred free of p runs at the end of its block"
+		free(p, a)
+		break
+	case 1:
+		q := new(T, a)
+		defer free(q, a)
+		println(q.n)
+	}
+}
+
+func returnCleanup(a mem.Allocator, n int) {
+	p := new(T, a)
+	defer free(p, a) // VET "deferred free of p runs at the end of its block"
+	{
+		q := new(T, a)
+		defer free(q, a)
+		if n > 0 {
+			free(p, a)
+			return
+		}
+		println(q.n)
+	}
+}
+
+// A fail and a failing try run the deferred frees too, and only the way that fails is a double
+// free here: the block is freed in the arm that fails.
+func failCleanup(a mem.Allocator, c bool) cant Broken {
+	p := new(T, a)
+	defer free(p, a) // VET "deferred free of p runs at the end of its block"
+	if c {
+		free(p, a)
+		fail Broken("broken", n: 1)
+	}
+}
+
+func tryCleanup(a mem.Allocator, c bool) cant Broken {
+	p := new(T, a)
+	defer free(p, a) // VET "deferred free of p runs at the end of its block"
+	if c {
+		free(p, a)
+		try broken(1)
+	}
+	if a == nil {
+		fail Broken("no allocator", n: 0)
+	}
+}
+
+// What is clean: one cleanup for each iteration, two deferred frees of two blocks, a block that
+// the name no longer holds, an allocator that changed, and a try before the free.
+func cleanExits(a, b mem.Allocator, n int) cant Broken {
+	for i := 0; i < n; i++ {
+		p := new(T, a)
+		defer free(p, a)
+		if i > 2 {
+			continue
+		}
+		if i > 5 {
+			break
+		}
+		println(p.n)
+	}
+	x := new(T, a)
+	y := new(T, a)
+	defer free(x, a)
+	defer free(y, a)
+	z := new(T, a)
+	defer free(z, a)
+	z = new(T, a)
+	free(z, a)
+	w := new(T, a)
+	defer free(w, a)
+	a = b
+	try broken(1)
+	if a == nil {
+		fail Broken("no allocator", n: 0)
+	}
+}
+
+// What a deferred free of a dynamic array, a map and an error takes is what the variable holds
+// when the block ends, so a free before it and an array that grew or a map that was made after the
+// defer are not a second release.
+func containersAndErrors(a mem.Allocator) error {
+	var d [dynamic]int
+	defer free(d)
+	d = make([dynamic]int, a)
+	d = append(d, 1)
+	free(d)
+	var m map[int]int
+	defer free(m)
+	m = make(map[int]int, a)
+	free(m)
+	err := mayFail()
+	defer free(err)
+	return err
+}

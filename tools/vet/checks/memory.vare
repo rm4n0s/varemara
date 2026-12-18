@@ -155,6 +155,15 @@ type flow struct {
 	lo, hi   scanner.Pos              // the source of the function: its variables are declared in it
 	results  []*ast.Ident             // the named results of the function
 	label    string                   // the label of the statement that is about to be followed
+	targets  []target                 // the loops and switches that are open, inner last
+}
+
+// A target is a loop or a switch that a break or a continue may leave: its label, how many
+// blocks were open outside it, and whether it is a loop (a continue goes to loops only).
+type target struct {
+	label  string
+	depth  int
+	isLoop bool
 }
 
 // walk follows the statements of the body in the order they run, and calls visit for each call
@@ -435,6 +444,8 @@ func (f *flow) calls(n ast.Node) {
 			switch top := top.(type) {
 			case *ast.CallExpr:
 				f.onCall(top)
+			case *ast.TryExpr:
+				f.onTry()
 			case *ast.StarExpr, *ast.SelectorExpr, *ast.IndexExpr:
 				f.onExpr(top.(ast.Expr))
 			}
@@ -457,6 +468,29 @@ func (f *flow) calls(n ast.Node) {
 func (f *flow) constantCall(call *ast.CallExpr) bool {
 	tv, ok := f.p.info.Types[call]
 	return ok && tv.IsConst()
+}
+
+// onTry follows the way out of a "try" that fails: every open block ends and its deferred frees
+// run, the last first, as for a return; the state is not changed, since the call went on.
+func (f *flow) onTry() {
+	if f.dead || f.vis.exit == nil {
+		return
+	}
+	var added []int
+	for i := len(f.frames) - 1; i >= 0; i-- {
+		fr := f.frames[i]
+		for j := len(fr) - 1; j >= 0; j-- {
+			d := fr[j]
+			f.vis.exit(f, &d)
+			if _, gone := f.released[d.o.id]; d.effective && !gone {
+				f.released[d.o.id] = release{site: d.call.Pos(), name: d.name, deferred: true}
+				added = appendTo(added, context.temp, d.o.id)
+			}
+		}
+	}
+	for _, id := range added {
+		delete(f.released, id)
+	}
 }
 
 // onCall tells the visitor of a call, and then applies what the call does: a free releases a
@@ -584,6 +618,45 @@ func (f *flow) stmts(list []ast.Stmt) {
 	for _, s := range list {
 		f.stmt(s) // after the end of the flow a statement visits nothing: calls asks f.dead
 	}
+}
+
+// open notes that a loop or a switch is being followed, with the blocks that are open outside it.
+func (f *flow) open(label string, isLoop bool) {
+	f.targets = appendTo(f.targets, context.temp, target{label: label, depth: len(f.frames), isLoop: isLoop})
+}
+
+// close notes that the loop or the switch is done.
+func (f *flow) close() {
+	f.targets = f.targets[:len(f.targets)-1]
+}
+
+// exitBranch follows a break, a continue and a fallthrough: the blocks that it leaves end, so
+// their deferred frees run, the last block first, and the flow does not go on.
+func (f *flow) exitBranch(s *ast.BranchStmt) {
+	if f.dead {
+		return
+	}
+	depth := -1
+	for i := len(f.targets) - 1; i >= 0; i-- {
+		t := f.targets[i]
+		switch {
+		case s.Label != nil && t.label == s.Label.Name:
+			depth = t.depth
+		case s.Label == nil && s.Tok == token.Continue && t.isLoop:
+			depth = t.depth
+		case s.Label == nil && s.Tok != token.Continue:
+			depth = t.depth
+		}
+		if depth >= 0 {
+			break
+		}
+	}
+	if depth >= 0 {
+		for i := len(f.frames) - 1; i >= depth; i-- {
+			f.runFrame(i)
+		}
+	}
+	f.dead = true
 }
 
 // An arm is a block of a statement that has several, the condition of the "if" that chooses it
@@ -1021,7 +1094,7 @@ func (f *flow) stmt(s ast.Stmt) {
 		}
 		f.leave()
 	case *ast.BranchStmt:
-		f.dead = true // the blocks that it leaves are not followed
+		f.exitBranch(s)
 	case *ast.FailStmt:
 		f.forgetIn(s)
 		f.calls(s)
@@ -1053,12 +1126,14 @@ func (f *flow) stmt(s ast.Stmt) {
 		}
 		f.calls(s.Cond)
 		f.calls(s.Post)
+		f.open(label, true)
 		f.branch(s.Body.List)
+		f.close()
 		if s.Cond == nil && !leavesBy(s.Body, label) {
 			f.dead = true // "for { }" with nothing that breaks out of it: what follows is not reached
 		}
 	case *ast.RangeStmt:
-		f.takeLabel()
+		label := f.takeLabel()
 		f.calls(s.X)
 		// A range that takes no element ("for range s", "for i := range s") reads nothing of the
 		// block: the length and the indices are in the slice and not in the block.
@@ -1066,7 +1141,9 @@ func (f *flow) stmt(s ast.Stmt) {
 			f.vis.expr(f, s.X, accessRange)
 		}
 		f.forgetIn(s)
+		f.open(label, true)
 		f.branch(s.Body.List)
+		f.close()
 	case *ast.SwitchStmt:
 		label := f.takeLabel()
 		f.stmt(s.Init)
@@ -1115,7 +1192,9 @@ func (f *flow) clauses(body *ast.BlockStmt, label string) {
 	}
 	// A "break" of the switch leaves from the middle of a case, and its state is one of those
 	// that reach what follows: such a switch is left as if no case had to run.
+	f.open(label, false)
 	f.alternatives(arms, hasDefault, leavesBy(body, label))
+	f.close()
 }
 
 // assign follows an assignment or a short variable declaration.
