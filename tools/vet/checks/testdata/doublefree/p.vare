@@ -227,3 +227,19 @@ func deferPanic() {
 	free(p)
 	free(p) // VET "free of p"
 }
+
+// A switch runs its init statement first, and its cases are branches.
+func switchInit(a mem.Allocator, n int) {
+	p := new(T, a)
+	switch free(p, a); n {
+	case 0:
+		free(p, a) // VET "free of p"
+	}
+}
+
+func growFree(a mem.Allocator) grows Hit {
+	p := new(T, a)
+	free(p, a)
+	grow Hit(n: len("ab"))
+	free(p, a) // VET "free of p"
+}
