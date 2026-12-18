@@ -1041,3 +1041,22 @@ func containersClean(a mem.Allocator, k int) {
 	free(x2)
 	arena.Destroy()
 }
+
+// A fixed buffer gives back only the block that was given out last, and its Free of any other
+// block does nothing, so a second free of a block, or a free after FreeAll, is no double free.
+// A pool puts the block on its list of free ones again, which is one.
+func poolAndFixed(buf []byte) {
+	pl := mem.NewPool(buf, 16)
+	p := new(T, pl.Allocator())
+	pl.FreeAll()
+	free(p, pl.Allocator()) // VET "free of p: p was allocated at"
+	fx := mem.NewFixed(buf)
+	q := new(T, fx.Allocator())
+	fx.FreeAll()
+	free(q, fx.Allocator())
+	r := new(T, fx.Allocator())
+	free(r, fx.Allocator())
+	free(r, fx.Allocator())
+	defer free(r, fx.Allocator())
+}
+

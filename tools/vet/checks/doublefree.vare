@@ -11,7 +11,10 @@ import "vare/ast"
 // that is not an arena (an arena's free does nothing), and still held by the same walk: a
 // release in a branch is not known after it. A map or a dynamic array is freed through the
 // allocator that it holds: the name that was freed is nil and its free does nothing, a copy
-// of it is the block that is gone. An error is nil after its free.
+// of it is the block that is gone. An error is nil after its free. A fixed buffer is no more
+// asked for a second free than an arena is: its Free gives back the block that was given out last
+// and does nothing for any other, so a free after FreeAll or after the free of the block is
+// harmless (a pool, whose Free puts the block on its list again, is asked).
 func doubleFree(p *pass) {
 	p.eachFunc(func(typ *ast.FuncType, body *ast.BlockStmt) {
 		p.walkWith(typ, body, &visitors{
@@ -19,9 +22,9 @@ func doubleFree(p *pass) {
 				if p.builtin(call) != "free" || len(call.Args) == 0 {
 					return
 				}
-				o, _, ok := f.freeTarget(call)
-				if !ok {
-					return
+				o, used, ok := f.freeTarget(call)
+				if !ok || o.aid.fixed || used.fixed {
+					return // a fixed buffer's Free of a block that is not the last does nothing
 				}
 				rel, gone := f.released[o.id]
 				if !gone {
@@ -35,7 +38,7 @@ func doubleFree(p *pass) {
 				p.report(call.Pos(), what, name, ": ", f.history(name, o, rel))
 			},
 			exit: func(f *flow, d *pending) {
-				if !d.effective || d.reported {
+				if !d.effective || d.reported || d.o.aid.fixed || d.used.fixed {
 					return
 				}
 				if rel, gone := f.released[d.o.id]; gone {
