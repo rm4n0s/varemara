@@ -6242,3 +6242,11 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** I did not change the test: its purpose is the column of an allocation that shares its line with another, which it still covers. The formatter puts every statement on a line of its own, so two frees on one line cannot be written in a file that it has formatted; the sites of two frees on one line would need a test whose source the formatter does not touch (a `vet-ignore`-like exemption of the formatter, which does not exist). Not done; if it matters, it is a step of its own.
 
 **If you choose otherwise.** The step 55.2 entry says "two frees on one line"; it was true before the formatter ran over the file.
+
+## 777. The limit of the program of the tests of `std/vare/routes` is 600 s (2026-12-18, second full run of M42)
+
+**The question.** In the second full run of the rebased M42 (`47ab87d1`, 247 minutes, load average 43 at that moment) `TestVaremaraTests/packages/std/vare/routes/gcc-sanitize` was stopped by the harness after 5 minutes of the run of the program (exit code 124, QUESTIONS 570 and 680). The report shows the tests had passed ("PASS", "ok vare/routes") and the program was in `testing_Main` ending: `Arena.Destroy` of the arena of the tests, giving millions of blocks back through the address sanitizer's quarantine, with 140 s of processor time in 301 s of wall time. The package alone passes in 110 to 186 s with this variant; it is the same issue that the reviewer of M42 named as handed gap 6.
+
+**What I chose.** `timeLimit` of `internal/testutil` gives `std/vare/routes` 600 s, as the large packages have (its build is not large, so `buildLimit` stays). The limit is still there against a program that hangs. Not a fault of the code under test: the processor time was half of the wall time and the run was starved by the load. Alone, after the change: passes in 110 s, 1.9 GB.
+
+**If you choose otherwise.** The test could free the arena less often or not at all at its end, which would hide what the leak check is for; or the package could be split in two, which is more files for the same work.

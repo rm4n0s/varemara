@@ -87,13 +87,18 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 // and takes 330 s of wall time at a load average of 18 to 22 on 16 processors
 // and 461 s at 25 to 29 (its tests are mostly one after the other, so a loaded
 // machine slows it by the load); at the 50 of the fifth full run, by that
-// proportion (not measured), about 900 s. Its limit is 1200.
+// proportion (not measured), about 900 s. Its limit is 1200. The program of
+// std/vare/routes under gcc and the sanitizers takes 186 s alone and spends most
+// of its end in the address sanitizer's quarantine, which gives back millions of
+// blocks of the arena of the tests: at a load average of 43 (the second full run
+// of M42) it had passed all its tests and was still at that end after 301 s, with
+// 148 s of processor time. Its limit is 600.
 func timeLimit(dir string) string {
 	dir = filepath.ToSlash(filepath.Clean(dir))
 	if strings.HasSuffix(dir, "/std/net/http") {
 		return "1200"
 	}
-	if largePackage(dir) {
+	if largePackage(dir) || strings.HasSuffix(dir, "/std/vare/routes") {
 		return "600"
 	}
 	return "300"
