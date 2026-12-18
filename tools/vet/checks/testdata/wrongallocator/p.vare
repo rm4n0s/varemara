@@ -155,3 +155,30 @@ func tupleContext(start mem.Allocator) {
 	println(n)
 	t.Destroy()
 }
+
+// What both arms give a name is known after them, with the allocator that gave the block.
+func armsBlock(a mem.Allocator, n int) {
+	t1 := mem.NewTracking(a)
+	t2 := mem.NewTracking(a)
+	var p *T
+	q := new(T, t1.Allocator())
+	if n > 0 {
+		p = q
+	} else {
+		p = q
+	}
+	free(p, t2.Allocator()) // VET "free of p: p was allocated at"
+}
+
+// A block that the only arm which reaches on made is known after the statement.
+func armOnly(a mem.Allocator, n int) {
+	t1 := mem.NewTracking(a)
+	t2 := mem.NewTracking(a)
+	var p *T
+	if n > 0 {
+		p = new(T, t1.Allocator())
+	} else {
+		return
+	}
+	free(p, t2.Allocator()) // VET "free of p: p was allocated at"
+}

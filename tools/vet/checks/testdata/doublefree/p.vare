@@ -294,3 +294,406 @@ func viewNotBlock(a mem.Allocator) {
 	free(q, a)
 	free(p, a)
 }
+
+// Step 57.2: what holds after a branch is what holds at the end of every arm that reaches it.
+
+// Both arms free the block: it is freed after the statement.
+func bothArms(a mem.Allocator, n int) {
+	p := new(T, a)
+	if n > 0 {
+		free(p, a)
+	} else {
+		free(p, a)
+	}
+	free(p, a) // VET "free of p"
+}
+
+// One arm frees: the block is uncertain after the statement.
+func oneArm(a mem.Allocator, n int) {
+	p := new(T, a)
+	if n > 0 {
+		free(p, a)
+	}
+	free(p, a)
+}
+
+// The arm that does not free ends the flow: only the other reaches on.
+func terminatingArm(a mem.Allocator, n int) {
+	p := new(T, a)
+	if n > 0 {
+		free(p, a)
+	} else {
+		return
+	}
+	free(p, a) // VET "free of p"
+}
+
+func terminatingThen(a mem.Allocator, n int) {
+	p := new(T, a)
+	if n > 0 {
+		return
+	}
+	free(p, a)
+	free(p, a) // VET "free of p"
+}
+
+// Two arms that free different blocks name different blocks after the statement.
+func differentBlocks(a mem.Allocator, n int) {
+	p := new(T, a)
+	q := new(T, a)
+	if n > 0 {
+		free(p, a)
+		p = q
+	} else {
+		free(q, a)
+		q = p
+	}
+	free(p, a)
+}
+
+// A switch with a default is one of its cases, and one with no default may be none.
+func switches(a mem.Allocator, n int) {
+	p := new(T, a)
+	switch n {
+	case 0:
+		free(p, a)
+	case 1:
+		free(p, a)
+	default:
+		free(p, a)
+	}
+	free(p, a) // VET "free of p"
+	q := new(T, a)
+	switch n {
+	case 0:
+		free(q, a)
+	case 1:
+		free(q, a)
+	}
+	free(q, a)
+	r := new(T, a)
+	switch n {
+	case 0:
+		free(r, a)
+		break
+	default:
+		free(r, a)
+	}
+	free(r, a)
+}
+
+// A break of the switch leaves from the middle of a case: the state there reaches on.
+func switchBreak(a mem.Allocator, n int) {
+	p := new(T, a)
+	switch {
+	case n > 0:
+		if n > 5 {
+			break
+		}
+		free(p, a)
+	default:
+		free(p, a)
+	}
+	free(p, a)
+}
+
+// The allocation of a block that may have failed: "ok" says which it is.
+func failed(a mem.Allocator) {
+	p, ok := new(T, a)
+	if !ok {
+		return
+	}
+	free(p, a)
+	free(p, a) // VET "free of p"
+}
+
+func failedBranches(a mem.Allocator) {
+	p, ok := new(T, a)
+	if ok {
+		free(p, a)
+		free(p, a) // VET "free of p"
+	}
+	q, ok2 := new(T, a)
+	if !ok2 {
+		println()
+	}
+	free(q, a)
+	free(q, a)
+	r, ok3 := new(T, a)
+	if r != nil {
+		free(r, a)
+		free(r, a) // VET "free of r"
+	}
+	s, ok4 := new(T, a)
+	if s == nil {
+		return
+	}
+	free(s, a)
+	free(s, a) // VET "free of s"
+	println(ok3, ok4)
+}
+
+// Without the check of ok the block may be nil, and a free of nil is nothing.
+func unchecked(a mem.Allocator) {
+	p, ok := new(T, a)
+	free(p, a)
+	free(p, a)
+	println(ok)
+}
+
+// A pointer that new gave is not nil: the arm that says it is, is not reached.
+func impossible(a mem.Allocator) {
+	p := new(T, a)
+	free(p, a)
+	if p == nil {
+		free(p, a)
+	}
+	q := new(T, a)
+	if q != nil {
+		free(q, a)
+	} else {
+		free(q, a)
+	}
+	free(q, a) // VET "free of q"
+}
+
+// A condition with && and ||.
+func conditions(a mem.Allocator, n int) {
+	p, ok := new(T, a)
+	if ok && n > 0 {
+		free(p, a)
+		free(p, a) // VET "free of p"
+	}
+	q, ok2 := new(T, a)
+	if !ok2 || n > 0 {
+		return
+	}
+	free(q, a)
+	free(q, a) // VET "free of q"
+}
+
+// A loop that allocates again makes a different block each time.
+func loopAllocates(a mem.Allocator, n int) {
+	for i := 0; i < n; i++ {
+		p := new(T, a)
+		free(p, a)
+	}
+	var q *T
+	for i := 0; i < n; i++ {
+		if q != nil {
+			free(q, a)
+		}
+		q = new(T, a)
+	}
+	free(q, a)
+}
+
+// A block that is freed outside the loop is freed once; one that the loop may free is not known.
+func loopFrees(a mem.Allocator, n int) {
+	p := new(T, a)
+	for i := 0; i < n; i++ {
+		println(p.n)
+	}
+	free(p, a)
+	q := new(T, a)
+	for i := 0; i < n; i++ {
+		free(q, a)
+	}
+	free(q, a)
+	r := new(T, a)
+	free(r, a)
+	for i := 0; i < n; i++ {
+		free(r, a) // VET "free of r"
+	}
+}
+
+// A loop that may not run, and one that never ends.
+func loopsEnd(a mem.Allocator, n int) {
+	p := new(T, a)
+	for i := 0; i < n; i++ {
+		free(p, a)
+		break
+	}
+	free(p, a)
+	q := new(T, a)
+	for {
+		free(q, a)
+		return
+	}
+	free(q, a)
+}
+
+// Labelled breaks.
+func labelled(a mem.Allocator, n int) {
+	p := new(T, a)
+outer:
+	for i := 0; i < n; i++ {
+		for j := 0; j < n; j++ {
+			if i+j > 3 {
+				break outer
+			}
+		}
+		free(p, a)
+	}
+	free(p, a)
+	q := new(T, a)
+	for {
+		for j := 0; j < n; j++ {
+			break
+		}
+		free(q, a)
+		return
+	}
+}
+
+// The allocation in the init statement of an "if", and the else-if chain.
+func initAllocation(a mem.Allocator, n int) {
+	if p, ok := new(T, a); ok {
+		free(p, a)
+		free(p, a) // VET "free of p"
+	}
+	q := new(T, a)
+	if n == 0 {
+		free(q, a)
+	} else if n == 1 {
+		free(q, a)
+	} else {
+		free(q, a)
+	}
+	free(q, a) // VET "free of q"
+	r := new(T, a)
+	if n == 0 {
+		free(r, a)
+	} else if n == 1 {
+		free(r, a)
+	}
+	free(r, a)
+}
+
+// Conditions with several parts: each part tells what it tells, and only on the way where all of
+// them are known.
+func parts(a mem.Allocator, n int) {
+	p, ok := new(T, a)
+	q, ok2 := new(T, a)
+	if ok {
+		free(q, a)
+		free(q, a)
+	}
+	if !ok || n > 0 {
+		free(p, a)
+		free(p, a)
+	}
+	if nil != p {
+		free(p, a)
+		free(p, a) // VET "free of p"
+	}
+	r := new(T, a)
+	if r == nil && n > 0 {
+		free(r, a)
+		free(r, a)
+	}
+	if n > 0 && nil == r {
+		free(r, a)
+		free(r, a)
+	}
+	println(ok2)
+}
+
+// The init statement of a loop runs once, before the body.
+func loopInit(a mem.Allocator, n int) {
+	for q := new(T, a); n > 0; n-- {
+		free(q, a)
+		free(q, a) // VET "free of q"
+	}
+}
+
+// A loop that is left from inside, by a break that is its own or that another loop has.
+func loopLeft(a mem.Allocator, n int) {
+	p := new(T, a)
+	free(p, a)
+	for {
+		if n > 0 {
+			break
+		}
+	}
+	free(p, a) // VET "free of p"
+	q := new(T, a)
+	free(q, a)
+outer:
+	for {
+		for j := 0; j < n; j++ {
+			break outer
+		}
+	}
+	free(q, a) // VET "free of q"
+	s := new(T, a)
+	free(s, a)
+sw:
+	switch {
+	case n > 0:
+		for {
+			break sw
+		}
+	default:
+		return
+	}
+	free(s, a) // VET "free of s"
+	r := new(T, a)
+	free(r, a)
+	for {
+		for j := 0; j < n; j++ {
+			break
+		}
+		switch {
+		case n > 0:
+			break
+		}
+	}
+	free(r, a)
+}
+
+// Different allocations in two arms are not one block after them.
+func differentAllocations(a mem.Allocator, n int) {
+	var p *T
+	if n > 0 {
+		p = new(T, a)
+	} else {
+		p = new(T, a)
+	}
+	free(p, a)
+	free(p, a)
+}
+
+// A function that is left while the other arm is still going.
+func returnsInSwitch(a mem.Allocator, n int) {
+	p := new(T, a)
+	free(p, a)
+	switch n {
+	case 0:
+		return
+	case 1:
+		free(p, a) // VET "free of p"
+	}
+}
+
+// The init statement of a type switch runs before the cases.
+func typeSwitchInit(a mem.Allocator, n int, v any) {
+	p := new(T, a)
+	switch free(p, a); v.(type) {
+	case int:
+		free(p, a) // VET "free of p"
+	}
+}
+
+// Two flags in one condition.
+func twoFlags(a mem.Allocator) {
+	p, ok1 := new(T, a)
+	q, ok2 := new(T, a)
+	if !ok1 || !ok2 {
+		return
+	}
+	free(q, a)
+	free(q, a) // VET "free of q"
+	free(p, a)
+	free(p, a) // VET "free of p"
+}

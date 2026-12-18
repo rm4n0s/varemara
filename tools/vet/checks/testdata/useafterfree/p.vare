@@ -428,3 +428,138 @@ func unknownWrites(a mem.Allocator) {
 	free(*pp, a)
 	*s = 1
 }
+
+// Step 57.2: what holds after a branch is what holds at the end of every arm that reaches it.
+func joins(a mem.Allocator, n int) {
+	p := new(Holder, a)
+	if n > 0 {
+		free(p, a)
+	} else {
+		free(p, a)
+	}
+	p.n = 1 // VET "write to p.n: p was allocated at"
+	q := new(Holder, a)
+	if n > 0 {
+		free(q, a)
+	}
+	q.n = 1
+	r := new(Holder, a)
+	if n > 0 {
+		free(r, a)
+	} else {
+		return
+	}
+	r.n = 1 // VET "write to r.n"
+	s := new(Holder, a)
+	if n > 0 {
+		free(s, a)
+		return
+	}
+	s.n = 1
+	t := new(Holder, a)
+	for i := 0; i < n; i++ {
+		free(t, a)
+	}
+	t.n = 1
+}
+
+// The right side of && and || is reached only when the left side lets it.
+func shortCircuit(a mem.Allocator, n int) {
+	p := new(Holder, a)
+	free(p, a)
+	if n > 0 && p.n > 0 { // VET "read of p.n"
+		println()
+	}
+	if n > 0 || p.n > 0 { // VET "read of p.n"
+		println()
+	}
+	q := new(Holder, a)
+	if n > 0 {
+		free(q, a)
+	}
+	if n > 0 && q.n > 0 {
+		println()
+	}
+}
+
+// The allocation that may have failed, and the check that tells which it is.
+func failedAllocation(a mem.Allocator, n int) {
+	p, ok := new(Holder, a)
+	if !ok {
+		return
+	}
+	free(p, a)
+	p.n = 1 // VET "write to p.n"
+	q, ok2 := new(Holder, a)
+	if ok2 {
+		free(q, a)
+		q.n = 1 // VET "write to q.n"
+	}
+	r, ok3 := new(Holder, a)
+	free(r, a)
+	r.n = 1
+	println(ok3)
+	s, ok4 := new(Holder, a)
+	if !ok4 {
+		println()
+	}
+	free(s, a)
+	s.n = 1
+	t, ok5 := new(Holder, a)
+	if t == nil {
+		return
+	}
+	free(t, a)
+	t.n = 1 // VET "write to t.n"
+	println(ok5)
+}
+
+// The code after a loop that never ends, and after arms that all end, is not reached.
+func unreached(a mem.Allocator, n int) {
+	p := new(Holder, a)
+	free(p, a)
+	for {
+		if n > 0 {
+			return
+		}
+	}
+	p.n = 1
+}
+
+func allEnd(a mem.Allocator, n int) {
+	p := new(Holder, a)
+	free(p, a)
+	if n > 0 {
+		return
+	} else {
+		panic("end")
+	}
+	p.n = 1
+}
+
+func switchEnds(a mem.Allocator, n int) {
+	p := new(Holder, a)
+	free(p, a)
+	switch n {
+	case 0:
+		return
+	default:
+		return
+	}
+	p.n = 1
+}
+
+// A break leaves a switch with the state that it has there.
+func breaks(a mem.Allocator, n int) {
+	p := new(Holder, a)
+	switch {
+	case n > 0:
+		if n > 5 {
+			break
+		}
+		free(p, a)
+	default:
+		free(p, a)
+	}
+	p.n = 1
+}
