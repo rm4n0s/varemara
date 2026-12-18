@@ -1,0 +1,31 @@
+package shapes // import "example.org/docs/shapes"
+
+type Rect struct {
+	W, H float64
+	At   geom.Point
+
+	// contains filtered or unexported fields
+}
+    A Rect is a rectangle.
+
+func New(w, h float64, a mem.Allocator) *Rect
+    New returns a rectangle of the sides w and h, in memory of a.
+
+func Parse(text string) Rect cant BadText
+    Parse reads a rectangle from text such as "3x4". It fails with BadText.
+
+can't: Parse.BadText
+
+func (r Rect) Area() float64
+    Area returns the area of r.
+
+func (r Rect) Center() geom.Point
+    Center returns the middle of r.
+
+func (r *Rect) Kind() Kind
+    Kind returns what r is.
+
+func (r *Rect) Scale(f float64) cant BadText
+    Scale changes the sides of r by f. It fails with BadText when f is not a number.
+
+can't: Rect.Scale.BadText

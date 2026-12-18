@@ -1,0 +1,4 @@
+package shapes // import "example.org/docs/shapes"
+
+const Pi = 3.14159
+    Pi is the ratio that a circle has.

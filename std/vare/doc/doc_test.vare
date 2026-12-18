@@ -1,0 +1,563 @@
+package doc
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"vare/ast"
+	"vare/parser"
+	"vare/scanner"
+)
+
+// The tests of the reading of a package: which comment belongs to which declaration, which names
+// are exported and which type each constant and function belongs to. The files are texts here,
+// parsed without the checker.
+
+const first = `// Package shapes has shapes.
+//
+// It has two paragraphs.
+package shapes
+
+import "mem"
+
+// Pi is a constant.
+const Pi = 3.14
+
+const hidden = 1
+
+// The kinds.
+const (
+	KindA Kind = iota // the first
+	KindB
+	kindC
+)
+
+// Both are one declaration.
+const Limit, Floor = 10, 1
+
+var (
+	// Default is a variable.
+	Default = Rect{}
+	local   = 2
+)
+
+// A Kind is a kind.
+type Kind int
+
+// A Rect is a rectangle.
+type Rect struct {
+	W, H float64
+	note string
+}
+
+type Opaque struct {
+	a int
+}
+
+/* A Shape is a shape. */
+type Shape interface {
+	Area() float64
+	secret()
+}
+
+type unexported struct{}
+
+// New makes a Rect.
+func New(w, h float64, a mem.Allocator) *Rect { return nil }
+
+// Parse reads a Rect and a Kind.
+func Parse(text string) (Kind, Rect) cant Bad { return 0, Rect{} }
+
+// Total adds.
+func Total(list []Shape) float64 { return 0 }
+
+func helper() {}
+
+// Area is the area.
+func (r Rect) Area() float64 { return 0 }
+
+// Scale scales.
+func (r *Rect) Scale(f float64) {}
+
+func (r Rect) secret() {}
+
+func (u unexported) Visible() {}
+
+// Of makes a List.
+func Of[T any](x T) List[T] { return nil }
+
+// A List is a generic list.
+type List[T any] struct{ items []T }
+
+// Len is the length.
+func (l *List[T]) Len() int { return 0 }
+`
+
+const second = `// The comment of the second file is not the package's.
+package shapes
+
+// Shared belongs to no type.
+var Shared = 1
+
+// Extra is a second file's function.
+func Extra() {}
+`
+
+const third = `package shapes
+
+// Group doc.
+var (
+	A1 = 1
+	A2 = 2
+)
+
+var (
+	// First doc.
+	B1 = 1
+	B2 = 2
+)
+
+// Group doc of two.
+var (
+	// Spec doc.
+	C1 = 1
+	C2 = 2
+)
+
+//
+// Starts with an empty line.
+const D = 1
+
+// A Mode is a mode.
+type Mode int
+
+const (
+	ModeA Mode = iota
+	Other = 5
+	ModeB Mode = 3
+)
+
+var (
+	DefaultMode Mode = 1
+	Sibling          = 2
+)
+
+// Types is a group.
+type (
+	// First is first.
+	First int
+	Second int
+)
+
+// Solo has a comment on its declaration.
+type Solo int
+`
+
+const fourth = `package shapes
+
+var (
+	E1 = 1
+	// E2 doc.
+	E2 = 2
+	// E3 doc.
+	E3 = 3
+)
+
+var (
+	// Only doc.
+	G1 = 1
+)
+
+// Group wins.
+var (
+	// Spec loses.
+	H1 = 1
+)
+
+var ()
+
+const ()
+
+type Mode int
+
+var Wrapped (Mode)
+
+var Slice []int
+
+type Open struct {
+	A int
+	B string
+}
+
+type Opaque struct {
+	a int
+}
+
+type Mixed struct {
+	A, b int
+	c    string
+	Mode
+	opaque
+	mem.Allocator
+}
+
+type Closed interface {
+	m()
+}
+
+type Half interface {
+	M()
+	n()
+}
+
+type Full interface {
+	M()
+}
+
+type Tiny struct{ a int }
+
+type TinyInterface interface{ m() }
+
+type Embeds struct {
+	A int
+	opaque
+}
+`
+
+// read parses the files and reads the package.
+func read(t *testing.T, a mem.Allocator, texts ...string) *Package {
+	set := scanner.NewSet(a)
+	diags := scanner.NewDiagnostics(a)
+	files := make([dynamic]*ast.File, a)
+	for i, text := range texts {
+		name := strings.Concat(a, "f", strings.FromRune(rune('0'+i), a), ".vare")
+		file := new(scanner.File, a)
+		file.Name, file.Content = name, strings.Bytes(text, a)
+		files = append(files, parser.ParseFile(set.Add(file), diags, a))
+	}
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics: %s", diags.Len(), diags.List()[0].Msg)
+	}
+	return New("shapes", "example.org/shapes", files[:], set, a)
+}
+
+func TestPackage(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	context.allocator = a
+	p := read(t, a, first, second)
+	if p.Name != "shapes" || p.ImportPath != "example.org/shapes" {
+		t.Errorf("name %q, import path %q", p.Name, p.ImportPath)
+	}
+	if want := "Package shapes has shapes.\n\nIt has two paragraphs."; p.Doc != want {
+		t.Errorf("Doc = %q, want %q", p.Doc, want)
+	}
+	if got := valueNames(p.Consts); got != "Pi;Limit,Floor" {
+		t.Errorf("constants %q", got)
+	}
+	if got := valueNames(p.Vars); got != "Default;Shared" {
+		t.Errorf("variables %q", got)
+	}
+	types := make([dynamic]string, a)
+	for _, ty := range p.Types {
+		types = append(types, ty.Name)
+	}
+	if got := strings.Join(types[:], ",", a); got != "Kind,List,Opaque,Rect,Shape" {
+		t.Errorf("types %q", got)
+	}
+	funcs := make([dynamic]string, a)
+	for _, f := range p.Funcs {
+		funcs = append(funcs, f.Name)
+	}
+	if got := strings.Join(funcs[:], ",", a); got != "Extra,Total" {
+		t.Errorf("functions %q", got)
+	}
+	if got := strings.Join(p.Names(a), ",", a); got != "Default,Extra,Floor,Kind,KindA,KindB,Limit,List,Of,Opaque,Parse,Pi,Rect,New,Shape,Shared,Total" && got != "Default,Extra,Floor,Kind,KindA,KindB,Limit,List,New,Of,Opaque,Parse,Pi,Rect,Shape,Shared,Total" {
+		t.Errorf("Names = %q", got)
+	}
+	if !p.Has("Rect") || !p.Has("New") || !p.Has("KindA") || p.Has("helper") || p.Has("hidden") || p.Has("Area") {
+		t.Errorf("Has: Rect %v New %v KindA %v helper %v hidden %v Area %v", p.Has("Rect"), p.Has("New"), p.Has("KindA"), p.Has("helper"), p.Has("hidden"), p.Has("Area"))
+	}
+}
+
+// valueNames returns the names of the values, a declaration after the other.
+func valueNames(list []*Value) string {
+	parts := make([dynamic]string, context.allocator)
+	for _, v := range list {
+		parts = append(parts, strings.Join(v.Names, ",", context.allocator))
+	}
+	return strings.Join(parts[:], ";", context.allocator)
+}
+
+func TestTypesAndTheirParts(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	context.allocator = a
+	p := read(t, a, first, second)
+	byName := make(map[string]*Type, a)
+	for _, ty := range p.Types {
+		byName[ty.Name] = ty
+	}
+	kind := byName["Kind"]
+	if kind.Doc != "A Kind is a kind." || valueNames(kind.Consts) != "KindA,KindB" || kind.Consts[0].Doc != "The kinds." {
+		t.Errorf("Kind: doc %q, constants %q", kind.Doc, valueNames(kind.Consts))
+	}
+	if want := "const (\n\tKindA Kind = iota\n\tKindB\n)"; kind.Consts[0].Decl != want {
+		t.Errorf("the constants of Kind:\n%s\nwant\n%s", kind.Consts[0].Decl, want)
+	}
+	rect := byName["Rect"]
+	if rect.Doc != "A Rect is a rectangle." || len(rect.Funcs) != 1 || rect.Funcs[0].Name != "New" || len(rect.Methods) != 2 || rect.Methods[0].Name != "Area" || rect.Methods[1].Name != "Scale" {
+		t.Errorf("Rect: doc %q, %d constructors, %d methods", rect.Doc, len(rect.Funcs), len(rect.Methods))
+	}
+	if rect.Methods[0].RouteName != "Rect.Area" || rect.Methods[1].Recv != "*Rect" || rect.Methods[0].Recv != "Rect" {
+		t.Errorf("the methods: %q %q %q", rect.Methods[0].RouteName, rect.Methods[1].Recv, rect.Methods[0].Recv)
+	}
+	if want := "type Rect struct {\n\tW, H float64\n\n\t// contains filtered or unexported fields\n}"; rect.Decl != want {
+		t.Errorf("Rect.Decl:\n%s\nwant\n%s", rect.Decl, want)
+	}
+	if want := "type Opaque struct {\n\t// contains filtered or unexported fields\n}"; byName["Opaque"].Decl != want {
+		t.Errorf("Opaque.Decl:\n%s\nwant\n%s", byName["Opaque"].Decl, want)
+	}
+	if want := "type Shape interface {\n\tArea() float64\n\n\t// contains filtered or unexported methods\n}"; byName["Shape"].Decl != want || byName["Shape"].Doc != "A Shape is a shape." {
+		t.Errorf("Shape: doc %q, decl:\n%s", byName["Shape"].Doc, byName["Shape"].Decl)
+	}
+	list := byName["List"]
+	if len(list.Methods) != 1 || list.Methods[0].RouteName != "List.Len" || list.Methods[0].Recv != "*List[T]" || len(list.Funcs) != 1 || list.Funcs[0].Name != "Of" {
+		t.Errorf("List: %d methods, %d constructors", len(list.Methods), len(list.Funcs))
+	}
+	if byName["unexported"] != nil {
+		t.Errorf("a type that is not exported is in the package")
+	}
+}
+
+func TestValuesAndFunctions(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	context.allocator = a
+	p := read(t, a, first, second)
+	if p.Consts[0].Decl != "const Pi = 3.14" || p.Consts[0].Doc != "Pi is a constant." {
+		t.Errorf("Pi: %q, %q", p.Consts[0].Decl, p.Consts[0].Doc)
+	}
+	if p.Consts[1].Decl != "const Limit, Floor = 10, 1" || p.Consts[1].Doc != "Both are one declaration." {
+		t.Errorf("Limit: %q, %q", p.Consts[1].Decl, p.Consts[1].Doc)
+	}
+	if p.Vars[0].Decl != "var Default = Rect{}" || p.Vars[0].Doc != "Default is a variable." {
+		t.Errorf("Default: %q, %q", p.Vars[0].Decl, p.Vars[0].Doc)
+	}
+	for _, f := range p.Funcs {
+		if f.Name == "Total" && (f.Decl != "func Total(list []Shape) float64" || f.Doc != "Total adds." || f.RouteName != "Total") {
+			t.Errorf("Total: %q %q %q", f.Decl, f.Doc, f.RouteName)
+		}
+	}
+	// A function that returns a Kind and a Rect belongs to the first of them.
+	for _, ty := range p.Types {
+		if ty.Name == "Kind" && (len(ty.Funcs) != 1 || ty.Funcs[0].Name != "Parse" || ty.Funcs[0].Decl != "func Parse(text string) (Kind, Rect) cant Bad") {
+			t.Errorf("Kind has the constructor %v", len(ty.Funcs))
+		}
+	}
+}
+
+func TestText(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	context.allocator = a
+	set := scanner.NewSet(a)
+	diags := scanner.NewDiagnostics(a)
+	src := "// One.\n//\n//   Indented.\n//\npackage p\n\n/* Two\n * lines */\nvar V = 1\n\n//\n//\nvar W = 2\n\n// Three.\n//go:noinline\n// Four.\nvar X = 3\n"
+	tree := parser.ParseFile(set.Add(&scanner.File{Name: "p.vare", Content: strings.Bytes(src, a)}), diags, a)
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics: %s", diags.Len(), diags.List()[0].Msg)
+	}
+	if got, want := Text(tree.Doc, a), "One.\n\n  Indented."; got != want {
+		t.Errorf("Text of the package comment = %q, want %q", got, want)
+	}
+	if Text(nil, a) != "" {
+		t.Errorf("Text(nil) is not empty")
+	}
+	v := tree.Decls[0].(*ast.GenDecl)
+	if got := Text(v.Doc, a); got != "Two\nlines" {
+		t.Errorf("Text of a /* */ comment = %q", got)
+	}
+	if w := tree.Decls[1].(*ast.GenDecl); Text(w.Doc, a) != "" {
+		t.Errorf("Text of a comment of empty lines = %q", Text(w.Doc, a))
+	}
+	// A line that is a directive is not part of the comment.
+	if x := tree.Decls[2].(*ast.GenDecl); Text(x.Doc, a) != "Three.\nFour." {
+		t.Errorf("Text with a directive in it = %q", Text(x.Doc, a))
+	}
+	if !IsExported("Name") || !IsExported("Zed") || !IsExported("A") || IsExported("name") || IsExported("") || IsExported("_X") {
+		t.Errorf("IsExported")
+	}
+}
+
+// TestNothingIsLeftBehind: the package is a block of its allocator, which an arena over a
+// tracking allocator gives back whole.
+func TestNothingIsLeftBehind(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	arena := mem.NewArena(8*mem.KB, track)
+	a := arena.Allocator()
+	context.allocator = a
+	p := read(t, a, first, second)
+	if len(p.Types) == 0 || track.Live() == 0 {
+		t.Errorf("the arena holds nothing")
+	}
+	arena.Destroy()
+	if n := track.Live(); n != 0 {
+		t.Errorf("%d bytes are left after the arena was destroyed", n)
+	}
+}
+
+func TestComments(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	context.allocator = a
+	p := read(t, a, third)
+	docs := make(map[string]string, a)
+	for _, list := range [2][]*Value{p.Vars, p.Consts} {
+		for _, v := range list {
+			docs[v.Names[0]] = v.Doc
+		}
+	}
+	for name, want := range map[string]string{
+		"A1": "Group doc.", "B1": "First doc.", "C1": "Spec doc.", "D": "Starts with an empty line.", "Other": "",
+	} {
+		if docs[name] != want {
+			t.Errorf("the comment of %s is %q, want %q", name, docs[name], want)
+		}
+	}
+	for _, ty := range p.Types {
+		switch ty.Name {
+		case "First":
+			if ty.Doc != "First is first." {
+				t.Errorf("First has %q", ty.Doc)
+			}
+		case "Second", "Mode":
+			if ty.Doc != "" && ty.Name == "Second" {
+				t.Errorf("Second has the comment of its group: %q", ty.Doc)
+			}
+		case "Solo":
+			if ty.Doc != "Solo has a comment on its declaration." {
+				t.Errorf("Solo has %q", ty.Doc)
+			}
+		}
+		if ty.Name == "Mode" {
+			// ModeA and ModeB are of the type; Other, which has a value and no type, is not.
+			if got := valueNames(ty.Consts); got != "ModeA;ModeB" {
+				t.Errorf("the constants of Mode: %q", got)
+			}
+			if got := valueNames(ty.Vars); got != "DefaultMode" {
+				t.Errorf("the variables of Mode: %q", got)
+			}
+		}
+	}
+	if got := valueNames(p.Consts); got != "D;Other" {
+		t.Errorf("the constants of the package: %q", got)
+	}
+	if got := valueNames(p.Vars); got != "A1,A2;B1,B2;C1,C2;Sibling" {
+		t.Errorf("the variables of the package: %q", got)
+	}
+}
+
+func TestMethodsAreText(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	context.allocator = a
+	p := read(t, a, first)
+	for _, ty := range p.Types {
+		if ty.Name != "Rect" {
+			continue
+		}
+		if ty.Methods[0].Decl != "func (r Rect) Area() float64" || ty.Methods[1].Decl != "func (r *Rect) Scale(f float64)" {
+			t.Errorf("the methods of Rect: %q, %q", ty.Methods[0].Decl, ty.Methods[1].Decl)
+		}
+		if ty.Funcs[0].Decl != "func New(w, h float64, a mem.Allocator) *Rect" {
+			t.Errorf("the constructor of Rect: %q", ty.Funcs[0].Decl)
+		}
+	}
+}
+
+// TestAllocator: what New makes is memory of the allocator that it is given, and nothing of the
+// allocator of the context.
+func TestAllocator(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	other := mem.NewArena(64 * mem.KB)
+	defer other.Destroy()
+	ofContext := mem.NewFailing(-1, arena.Allocator())
+	given := mem.NewFailing(-1, other.Allocator())
+	context.allocator = ofContext.Allocator()
+	set := scanner.NewSet(other.Allocator())
+	diags := scanner.NewDiagnostics(other.Allocator())
+	file := new(scanner.File, other.Allocator())
+	file.Name, file.Content = "f.vare", strings.Bytes(first, other.Allocator())
+	tree := parser.ParseFile(set.Add(file), diags, other.Allocator())
+	before := ofContext.Allocations()
+	p := New("shapes", "x", []*ast.File{tree}, set, given.Allocator())
+	if ofContext.Allocations() != before || given.Allocations() == 0 || len(p.Types) == 0 {
+		t.Errorf("the allocator of the context gave %d blocks, the one that was given %d", ofContext.Allocations()-before, given.Allocations())
+	}
+}
+
+func TestOtherComments(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	context.allocator = a
+	p := read(t, a, fourth)
+	docs := make(map[string]string, a)
+	for _, v := range p.Vars {
+		docs[v.Names[0]] = v.Doc
+	}
+	for name, want := range map[string]string{"E1": "E2 doc.", "G1": "Only doc.", "H1": "Group wins."} {
+		if docs[name] != want {
+			t.Errorf("the comment of %s is %q, want %q", name, docs[name], want)
+		}
+	}
+	if got := valueNames(p.Vars); got != "E1,E2,E3;G1;H1;Slice" {
+		t.Errorf("the variables of the package: %q", got)
+	}
+	if len(p.Consts) != 0 {
+		t.Errorf("the constants of the package: %q", valueNames(p.Consts))
+	}
+	for _, ty := range p.Types {
+		if ty.Name == "Mode" && valueNames(ty.Vars) != "Wrapped" {
+			t.Errorf("the variables of Mode: %q", valueNames(ty.Vars))
+		}
+	}
+}
+
+// TestFilteredTypes: a field that is left out leaves its place in the source, so that the printer
+// leaves a blank line where the hidden fields were (go doc does the same).
+func TestFilteredTypes(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	context.allocator = a
+	p := read(t, a, fourth)
+	decls := make(map[string]string, a)
+	for _, ty := range p.Types {
+		decls[ty.Name] = ty.Decl
+	}
+	for name, want := range map[string]string{
+		"Open":          "type Open struct {\n\tA int\n\tB string\n}",
+		"Opaque":        "type Opaque struct {\n\t// contains filtered or unexported fields\n}",
+		"Mixed":         "type Mixed struct {\n\tA int\n\n\tMode\n\n\tmem.Allocator\n\n\t// contains filtered or unexported fields\n}",
+		"Closed":        "type Closed interface {\n\t// contains filtered or unexported methods\n}",
+		"Half":          "type Half interface {\n\tM()\n\n\t// contains filtered or unexported methods\n}",
+		"Full":          "type Full interface {\n\tM()\n}",
+		"Tiny":          "type Tiny struct {\n\t// contains filtered or unexported fields\n}",
+		"TinyInterface": "type TinyInterface interface {\n\t// contains filtered or unexported methods\n}",
+		"Embeds":        "type Embeds struct {\n\tA int\n\n\t// contains filtered or unexported fields\n}",
+	} {
+		if decls[name] != want {
+			t.Errorf("the declaration of %s is %q, want %q", name, decls[name], want)
+		}
+	}
+}

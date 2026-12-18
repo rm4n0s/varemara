@@ -216,6 +216,16 @@ func sweepPackageOutOfMemory(t *testing.T, dir, env, test string, least int) {
 	}
 }
 
+// TestDocOutOfMemory is the same sweep over the command doc of step 42.10. The test
+// TestOutOfMemory of tools/doc reads a package with every kind of declaration and writes its
+// text, the text of a method with what it can't do, and the pages of the module, with an
+// allocator that refuses the request that the variable DOC_OOM names; the arena of the command
+// takes small chunks in it, so that most blocks of the loader, the checker, the reading of the
+// package and the printer are requests of their own.
+func TestDocOutOfMemory(t *testing.T) {
+	sweepPackageOutOfMemory(t, filepath.Join("..", "..", "tools", "doc"), "DOC_OOM", "TestOutOfMemory", 1000)
+}
+
 // backend is the name that the first line of the standard error of
 // "varemara test" gives ("backend: native", "backend: c").
 func backend(stderr string) string {

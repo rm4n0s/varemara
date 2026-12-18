@@ -1,0 +1,30 @@
+package shapes // import "example.org/docs/shapes"
+
+Package shapes has every kind of declaration, for the tests of "varemara doc".
+
+A Shape is anything that has an area; a [Rect] is the simplest one. The points come from
+[geom.Point].
+
+const Pi = 3.14159
+
+const Limit, Floor = 1000, 1
+
+var Default = Rect{W: 1, H: 1}
+
+func Total(list List) float64
+
+type Alias = Rect
+
+type Kind int
+
+type List []Shape
+
+type Opaque struct{ ... }
+
+type Rect struct{ ... }
+
+func New(w, h float64, a mem.Allocator) *Rect
+
+func Parse(text string) Rect cant BadText
+
+type Shape interface{ ... }

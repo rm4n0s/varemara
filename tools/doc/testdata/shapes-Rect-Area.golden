@@ -1,0 +1,4 @@
+package shapes // import "example.org/docs/shapes"
+
+func (r Rect) Area() float64
+    Area returns the area of r.

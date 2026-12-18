@@ -1,0 +1,16 @@
+// Package geom has the points and the lengths that package shapes uses.
+package geom
+
+// A Point is a place in the plane.
+type Point struct {
+	X, Y float64
+}
+
+// Origin is the point 0, 0.
+var Origin = Point{}
+
+// Dist returns the distance between a and b.
+func Dist(a, b Point) float64 {
+	dx, dy := a.X-b.X, a.Y-b.Y
+	return dx*dx + dy*dy
+}

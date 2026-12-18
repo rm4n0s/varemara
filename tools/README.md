@@ -12,6 +12,7 @@ The packages that stand on `std/vare/...` (the front end in Varemara, SPEC §25)
 |---|---|---|
 | `fmt` | `varemara fmt [-l] [-d] [path ...]` (SPEC §25.1): the formatter. `varemara fmt -l` over the repository prints nothing (`internal/frontcompat.TestFmtOfTheRepository`) | 42.4 |
 | `vet` | `varemara vet [-checks a,b] [pattern ...]` (SPEC §25.2): finds what compiles and is probably wrong. `varemara vet std/... tools/...` finds nothing (`internal/frontcompat.TestVetOfTheRepository`). The checks are the package `vet/checks` (`Run(program, names)`), which `lsp` and `play` import | 42.9 |
+| `doc` | `varemara doc [-all] <name>` and `varemara doc -html <dir>` (SPEC §25.3): the comment and the declaration of a package, a name or a method, with the last line `can't:` of what a function can fail with (`vare/routes`), and the pages of a module. The package `vare/doc` reads the comments | 42.10 |
 | `internal/dump` | not a tool: the program that the tests of the front end in Varemara run. `dump tokens <file>` writes the tokens of a file as `varemara dev tokens` does, and the diagnostics to the standard error output, with the same exit codes. `internal/frontcompat` compares the two over every `.vare` file of the repository. `varemara dev tool dump` builds it | 42.1 |
 
 `internal/record` is the recording of a tool (`record.Start`, `Recording.End`: the variable `VAREMARA_RECORD`), which `fmt` and every later tool that a user starts have in its `main` (SPEC §25).

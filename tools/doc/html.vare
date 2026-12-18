@@ -1,0 +1,378 @@
+package main
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"vare/doc"
+	"vare/load"
+	"vare/scanner"
+)
+
+// A page is the doc of one package of the module, and the name of its file.
+type page struct {
+	loaded *loaded
+	file   string
+}
+
+// style is the one style sheet of the pages: they are one file each and load nothing from
+// another server.
+const style = `body{font-family:sans-serif;max-width:60em;margin:2em auto;padding:0 1em;line-height:1.4}` +
+	`pre{background:#f4f4f4;padding:.6em;overflow:auto}h2,h3{margin-top:1.6em}` +
+	`.cant{color:#7a1f1f}.doc{margin-left:1.5em}nav a{margin-right:1em}`
+
+// writePages is "doc -html <dir>": one page for each package of the module of the current
+// directory, and an index, in dir.
+func writePages(dir string, stdout, stderr io.Writer) int {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	mod, err := load.FindModule(".", set, diags)
+	if err != nil {
+		say(stderr, strings.Concat(context.temp, "doc: ", err.Message, "\n"))
+		return exitError
+	}
+	var conf load.Config
+	programs, err := conf.LoadPatterns([]string{strings.Concat(context.temp, mod.Dir, "/...")}, set, diags)
+	if err != nil {
+		say(stderr, strings.Concat(context.temp, "doc: ", err.Message, "\n"))
+		return exitError
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			say(stderr, "doc: the diagnostics cannot be written\n")
+		}
+		return exitError
+	}
+	var program *load.Program
+	for _, p := range programs {
+		if p.Module.Dir == mod.Dir {
+			program = p
+		}
+	}
+	if program == nil || len(program.Roots) == 0 {
+		say(stderr, "doc: the module has no package\n")
+		return exitError
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		say(stderr, strings.Concat(context.temp, "doc: ", err.Message, "\n"))
+		return exitError
+	}
+	var pages []*page
+	for _, root := range program.Roots {
+		l := ptr(context.allocator, loaded{set: set, program: program, pkg: root})
+		l.doc = doc.New(root.Name, root.Path, root.Files, set)
+		pages = appendPage(pages, ptr(context.allocator, page{loaded: l, file: pageFile(root.Path)}))
+	}
+	for _, p := range pages {
+		if why := writeFile(dir, p.file, p.html(pages)); why != "" {
+			say(stderr, strings.Concat(context.temp, "doc: ", why, "\n"))
+			return exitError
+		}
+		written()
+		freeAll(context.temp)
+	}
+	if why := writeFile(dir, "index.html", indexHTML(pages)); why != "" {
+		say(stderr, strings.Concat(context.temp, "doc: ", why, "\n"))
+		return exitError
+	}
+	written()
+	say(stdout, strings.Concat(context.temp, itoa(len(pages)+1), " pages in ", dir, "\n"))
+	return exitOK
+}
+
+// written records that a page was written.
+func written() grows Written {
+	grow Written()
+}
+
+// appendPage adds p to the list.
+func appendPage(list []*page, p *page) []*page {
+	out := make([]*page, len(list)+1, context.allocator)
+	copy(out, list)
+	out[len(list)] = p
+	return out
+}
+
+// pageFile returns the name of the file of a package: its path with the slashes taken out.
+func pageFile(path string) string {
+	return strings.Concat(context.allocator, strings.ReplaceAll(path, "/", "_", context.temp), ".html")
+}
+
+// writeFile writes the text to dir/name. It returns "" or what went wrong.
+func writeFile(dir, name, text string) string {
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, strings.Bytes(text, context.temp), 0o644); err != nil {
+		return err.Message
+	}
+	return ""
+}
+
+// escape returns the text for the inside of an element or of an attribute.
+func escape(s string) string {
+	var b strings.Builder
+	defer b.Free()
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '&':
+			b.WriteString("&amp;")
+		case '<':
+			b.WriteString("&lt;")
+		case '>':
+			b.WriteString("&gt;")
+		case '"':
+			b.WriteString("&quot;")
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return strings.Clone(b.String(), context.temp)
+}
+
+// head writes the start of a page.
+func head(b *strings.Builder, title string) {
+	b.WriteString("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>")
+	b.WriteString(escape(title))
+	b.WriteString("</title>\n<style>")
+	b.WriteString(style)
+	b.WriteString("</style>\n</head>\n<body>\n<nav><a href=\"index.html\">Packages</a></nav>\n")
+}
+
+// indexHTML returns the page that lists the packages.
+func indexHTML(pages []*page) string {
+	var b strings.Builder
+	defer b.Free()
+	head(&b, "Packages")
+	b.WriteString("<h1>Packages</h1>\n<ul>\n")
+	for _, p := range pages {
+		d := p.loaded.doc
+		b.WriteString(strings.Concat(context.temp, "<li><a href=\"", escape(p.file), "\">", escape(d.ImportPath), "</a>"))
+		if first := firstSentence(d.Doc); first != "" {
+			b.WriteString(strings.Concat(context.temp, " &mdash; ", escape(first)))
+		}
+		b.WriteString("</li>\n")
+	}
+	b.WriteString("</ul>\n</body>\n</html>\n")
+	return strings.Clone(b.String(), context.temp)
+}
+
+// firstSentence returns the first line of the text.
+func firstSentence(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	return line
+}
+
+// A linker says where a name is: on this page, or on the page of another package of the module.
+type linker struct {
+	pages []*page
+	self  *page
+}
+
+// target returns the link of the exported name of a package: "" when there is none. A name
+// without a package is one of this page; with one (a name of a package of the module, by the
+// name of its package clause) it is one of that page.
+func (k linker) target(pkgName, name string) string {
+	for _, p := range k.pages {
+		d := p.loaded.doc
+		if pkgName == "" && p != k.self || pkgName != "" && d.Name != pkgName {
+			continue
+		}
+		if d.Has(name) {
+			if p == k.self {
+				return strings.Concat(context.temp, "#", name)
+			}
+			return strings.Concat(context.temp, p.file, "#", name)
+		}
+	}
+	return ""
+}
+
+// link returns the text with each name that has a place as a link: an identifier, or two
+// with a dot between them.
+func (k linker) link(text string) string {
+	var b strings.Builder
+	defer b.Free()
+	i := 0
+	for i < len(text) {
+		c := text[i]
+		if !isIdentStart(c) || i > 0 && (isIdentChar(text[i-1]) || text[i-1] == '.') {
+			b.WriteString(escape(text[i : i+1]))
+			i++
+			continue
+		}
+		j := i
+		for j < len(text) && isIdentChar(text[j]) {
+			j++
+		}
+		word := text[i:j]
+		pkgName := ""
+		name := word
+		end := j
+		if j+1 < len(text) && text[j] == '.' && isIdentStart(text[j+1]) {
+			k2 := j + 1
+			for k2 < len(text) && isIdentChar(text[k2]) {
+				k2++
+			}
+			pkgName, name, end = word, text[j+1:k2], k2
+		}
+		if href := k.target(pkgName, name); href != "" && doc.IsExported(name) {
+			b.WriteString(strings.Concat(context.temp, "<a href=\"", escape(href), "\">", escape(text[i:end]), "</a>"))
+			i = end
+			continue
+		}
+		b.WriteString(escape(word))
+		i = j
+	}
+	return strings.Clone(b.String(), context.temp)
+}
+
+// isIdentStart reports whether c can start an identifier.
+func isIdentStart(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// isIdentChar reports whether c can be in an identifier.
+func isIdentChar(c byte) bool {
+	return isIdentStart(c) || c >= '0' && c <= '9'
+}
+
+// docHTML returns the comment as paragraphs, a name in brackets ([File.Read]) a link when the
+// name has a place.
+func (k linker) docHTML(text string) string {
+	if text == "" {
+		return ""
+	}
+	var b strings.Builder
+	defer b.Free()
+	for _, para := range strings.Split(text, "\n\n", context.temp) {
+		b.WriteString("<p>")
+		b.WriteString(k.bracketed(para))
+		b.WriteString("</p>\n")
+	}
+	return strings.Clone(b.String(), context.temp)
+}
+
+// bracketed returns the text escaped, with [Name] and [pkg.Name] as links where they have a place.
+func (k linker) bracketed(text string) string {
+	var b strings.Builder
+	defer b.Free()
+	for len(text) > 0 {
+		open := strings.Index(text, "[")
+		if open < 0 {
+			b.WriteString(escape(text))
+			break
+		}
+		closing := strings.Index(text[open:], "]")
+		if closing < 0 {
+			b.WriteString(escape(text))
+			break
+		}
+		b.WriteString(escape(text[:open]))
+		word := text[open+1 : open+closing]
+		pkgName, name, hasDot := strings.Cut(word, ".")
+		if !hasDot {
+			pkgName, name = "", word
+		}
+		// A method ([File.Read]) is a link to its type.
+		typeName, _, _ := strings.Cut(name, ".")
+		if href := k.target(pkgName, typeName); href != "" && doc.IsExported(typeName) && isWord(word) {
+			b.WriteString(strings.Concat(context.temp, "<a href=\"", escape(href), "\">", escape(word), "</a>"))
+		} else {
+			b.WriteString(escape(text[open : open+closing+1]))
+		}
+		text = text[open+closing+1:]
+	}
+	return strings.Clone(b.String(), context.temp)
+}
+
+// isWord reports whether the text is names with dots between them.
+func isWord(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if !isIdentChar(s[i]) && s[i] != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+// html returns the page of the package.
+func (p *page) html(pages []*page) string {
+	d := p.loaded.doc
+	k := linker{pages: pages, self: p}
+	var b strings.Builder
+	defer b.Free()
+	head(&b, strings.Concat(context.temp, "package ", d.Name))
+	b.WriteString(strings.Concat(context.temp, "<h1>package ", escape(d.Name), "</h1>\n<p><code>import \"", escape(d.ImportPath), "\"</code></p>\n"))
+	b.WriteString(k.docHTML(d.Doc))
+	// The index of the names, as one list of links.
+	b.WriteString("<h2>Index</h2>\n<ul>\n")
+	for _, name := range d.Names() {
+		b.WriteString(strings.Concat(context.temp, "<li><a href=\"#", escape(name), "\">", escape(name), "</a></li>\n"))
+	}
+	b.WriteString("</ul>\n")
+	section := func(title string, values []*doc.Value) {
+		if len(values) == 0 {
+			return
+		}
+		b.WriteString(strings.Concat(context.temp, "<h2>", title, "</h2>\n"))
+		for _, v := range values {
+			p.value(&b, k, v)
+		}
+	}
+	section("Constants", d.Consts)
+	section("Variables", d.Vars)
+	if len(d.Funcs) > 0 {
+		b.WriteString("<h2>Functions</h2>\n")
+		for _, f := range d.Funcs {
+			p.function(&b, k, f, "h3")
+		}
+	}
+	if len(d.Types) > 0 {
+		b.WriteString("<h2>Types</h2>\n")
+		for _, t := range d.Types {
+			b.WriteString(strings.Concat(context.temp, "<h3 id=\"", escape(t.Name), "\">type ", escape(t.Name), "</h3>\n<pre>", k.link(t.Decl), "</pre>\n"))
+			b.WriteString(strings.Concat(context.temp, "<div class=\"doc\">", k.docHTML(t.Doc), "</div>\n"))
+			for _, v := range t.Consts {
+				p.value(&b, k, v)
+			}
+			for _, v := range t.Vars {
+				p.value(&b, k, v)
+			}
+			for _, f := range t.Funcs {
+				p.function(&b, k, f, "h4")
+			}
+			for _, f := range t.Methods {
+				p.function(&b, k, f, "h4")
+			}
+		}
+	}
+	b.WriteString("</body>\n</html>\n")
+	return strings.Clone(b.String(), context.temp)
+}
+
+// value writes a declaration of constants or variables, with an anchor for each name.
+func (p *page) value(b *strings.Builder, k linker, v *doc.Value) {
+	for _, n := range v.Names {
+		b.WriteString(strings.Concat(context.temp, "<a id=\"", escape(n), "\"></a>"))
+	}
+	b.WriteString(strings.Concat(context.temp, "<pre>", k.link(v.Decl), "</pre>\n"))
+	b.WriteString(strings.Concat(context.temp, "<div class=\"doc\">", k.docHTML(v.Doc), "</div>\n"))
+}
+
+// function writes a function or a method: its signature, its comment and what it can't do.
+func (p *page) function(b *strings.Builder, k linker, f *doc.Func, heading string) {
+	id := f.Name
+	if f.Recv != "" {
+		id = f.RouteName
+	}
+	b.WriteString(strings.Concat(context.temp, "<", heading, " id=\"", escape(id), "\">func ", escape(f.RouteName), "</", heading, ">\n<pre>", k.link(f.Decl), "</pre>\n"))
+	b.WriteString(strings.Concat(context.temp, "<div class=\"doc\">", k.docHTML(f.Doc)))
+	if line := p.loaded.cantLine(f); line != "" {
+		b.WriteString(strings.Concat(context.temp, "<p class=\"cant\">", escape(line), "</p>"))
+	}
+	b.WriteString("</div>\n")
+}

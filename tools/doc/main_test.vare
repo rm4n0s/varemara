@@ -1,0 +1,541 @@
+package main
+
+import (
+	"destiny"
+	"mem"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"tools/internal/record"
+)
+
+// The tests of "varemara doc": the text of a package, of a name and of a method, the pages, the
+// exit codes, the recording and the failing allocator. The goldens are files of testdata: with
+// DOC_UPDATE=1 the test writes them again, and the change is read before it is committed. The
+// module of testdata/mod has a package with every kind of declaration; the names of the library
+// (strings, os.ReadFile, os.File.Read) are those of the library that VAREMARA_STD names, so a
+// change of one of their comments is a change of its golden.
+
+// do runs the command with the arguments and returns the exit code and what it wrote to the
+// standard output and the standard error output.
+func do(args ...string) (code int, stdout, stderr string) {
+	out, errOut := strings.NewBuilder(context.allocator), strings.NewBuilder(context.allocator)
+	code = run(args, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+// inModule changes the directory to the module of the tests and returns the one that it left,
+// which back puts back.
+func inModule(t *testing.T) string {
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := os.Chdir("testdata/mod"); err != nil {
+		t.Fatal(err.Route())
+	}
+	return here
+}
+
+// back goes back to the directory.
+func back(dir string) { _ = os.Chdir(dir) }
+
+// testdata returns the path of the directory testdata from where the test is: the module of the
+// tests is a directory below it.
+func testdata() string {
+	wd, err := os.Getwd(context.temp)
+	if err == nil && strings.HasSuffix(wd, "/testdata/mod") {
+		return "../"
+	}
+	return "testdata/"
+}
+
+// golden compares got with the file testdata/<name>.golden, or writes it when DOC_UPDATE is set.
+func golden(t *testing.T, name, got string) {
+	path := strings.Concat(context.allocator, testdata(), name, ".golden")
+	if os.Getenv("DOC_UPDATE") != "" {
+		if err := os.WriteFile(path, strings.Bytes(got, context.allocator), 0o644); err != nil {
+			t.Fatal(err.Route())
+		}
+		return
+	}
+	data, err := os.ReadFile(path, context.allocator)
+	if err != nil {
+		t.Fatalf("%s: %s", path, err.Route())
+	}
+	if want := strings.FromBytes(data, context.allocator); got != want {
+		t.Errorf("%s differs; got:\n%s\nwant:\n%s", path, got, want)
+	}
+}
+
+func TestLibraryNames(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tests := []struct {
+		name   string
+		args   []string
+		golden string
+	}{
+		{"a package", []string{"strings"}, "strings"},
+		{"a function", []string{"os.ReadFile"}, "os-ReadFile"},
+		{"a method", []string{"os.File.Read"}, "os-File-Read"},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := do(tt.args...)
+		if code != 0 || stderr != "" {
+			t.Errorf("%s: exit code %d, standard error output %q", tt.name, code, stderr)
+		}
+		golden(t, tt.golden, stdout)
+	}
+}
+
+func TestModuleNames(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	here := inModule(t)
+	defer back(here)
+	tests := []struct {
+		name   string
+		args   []string
+		golden string
+	}{
+		{"a package", []string{"example.org/docs/shapes"}, "shapes"},
+		{"a package with all of it", []string{"-all", "example.org/docs/shapes"}, "shapes-all"},
+		{"a type", []string{"example.org/docs/shapes.Rect"}, "shapes-Rect"},
+		{"a type with all of it", []string{"-all", "example.org/docs/shapes.Rect"}, "shapes-Rect-all"},
+		{"a function that fails", []string{"example.org/docs/shapes.Parse"}, "shapes-Parse"},
+		{"a method that fails", []string{"example.org/docs/shapes.Rect.Scale"}, "shapes-Rect-Scale"},
+		{"a method that does not", []string{"example.org/docs/shapes.Rect.Area"}, "shapes-Rect-Area"},
+		{"a constant of a type", []string{"example.org/docs/shapes.KindRect"}, "shapes-KindRect"},
+		{"a constant", []string{"example.org/docs/shapes.Pi"}, "shapes-Pi"},
+		{"the other package", []string{"example.org/docs/geom"}, "geom"},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := do(tt.args...)
+		if code != 0 || stderr != "" {
+			t.Errorf("%s: exit code %d, standard error output %q", tt.name, code, stderr)
+		}
+		golden(t, tt.golden, stdout)
+	}
+}
+
+func TestPages(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	out, err := os.MkdirTemp("", "doc-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(out) }()
+	here := inModule(t)
+	defer back(here)
+	code, stdout, stderr := do("-html", out)
+	if code != 0 || stderr != "" || stdout != strings.Concat(context.allocator, "3 pages in ", out, "\n") {
+		t.Fatalf("exit code %d, standard output %q, standard error output %q", code, stdout, stderr)
+	}
+	for _, page := range [...][2]string{{"index.html", "index.html"}, {"example.org_docs_shapes.html", "shapes.html"}, {"example.org_docs_geom.html", "geom.html"}} {
+		data, err := os.ReadFile(strings.Concat(context.allocator, out, "/", page[0]), context.allocator)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		text := strings.FromBytes(data, context.allocator)
+		golden(t, page[1], text)
+		// A page loads nothing from another server.
+		for _, bad := range [...]string{"http://", "https://", "src=", "@import", "<script", "<link"} {
+			if strings.Contains(text, bad) {
+				t.Errorf("%s has %q", page[0], bad)
+			}
+		}
+	}
+}
+
+func TestExitCodes(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	here := inModule(t)
+	defer back(here)
+	usage := "usage: varemara doc [-all] <name> | varemara doc -html <dir>\n"
+	tests := []struct {
+		name   string
+		args   []string
+		code   int
+		stderr string
+	}{
+		{"a name that does not exist", []string{"example.org/docs/shapes.Nothing"}, 1, "doc: no such name: example.org/docs/shapes.Nothing\n"},
+		{"a method that does not exist", []string{"example.org/docs/shapes.Rect.Nothing"}, 1, "doc: no such name: example.org/docs/shapes.Rect.Nothing\n"},
+		{"a package that does not exist", []string{"nothing.X"}, 1, "doc: no such name: nothing.X\n"},
+		{"a name that is not exported", []string{"example.org/docs/shapes.helper"}, 1, "doc: no such name: example.org/docs/shapes.helper\n"},
+		{"no name", nil, 2, usage},
+		{"two names", []string{"a", "b"}, 2, usage},
+		{"a flag that is not one", []string{"-w", "a"}, 2, strings.Concat(context.allocator, "doc: flag provided but not defined: -w\n", usage)},
+		{"-html without a directory", []string{"-html"}, 2, strings.Concat(context.allocator, "doc: flag needs an argument: -html\n", usage)},
+		{"-html with a name", []string{"-html", "x", "os"}, 2, strings.Concat(context.allocator, "doc: -html takes no name and no -all\n", usage)},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := do(tt.args...)
+		if code != tt.code || stdout != "" || stderr != tt.stderr {
+			t.Errorf("%s: exit code %d, standard output %q, standard error output %q; want %d, none and %q", tt.name, code, stdout, stderr, tt.code, tt.stderr)
+		}
+	}
+}
+
+func TestCantLine(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	here := inModule(t)
+	defer back(here)
+	for _, tt := range []struct{ name, line string }{
+		{"example.org/docs/shapes.Parse", "can't: Parse.BadText\n"},
+		{"example.org/docs/shapes.Rect.Scale", "can't: Rect.Scale.BadText\n"},
+	} {
+		_, stdout, _ := do(tt.name)
+		if !strings.HasSuffix(stdout, strings.Concat(context.allocator, "\n\n", tt.line)) {
+			t.Errorf("%s: the output ends %q, want the line %q after a blank line", tt.name, stdout, tt.line)
+		}
+	}
+	for _, name := range [...]string{"example.org/docs/shapes.Total", "example.org/docs/shapes.Rect.Area", "example.org/docs/shapes.New"} {
+		_, stdout, _ := do(name)
+		if strings.Contains(stdout, "can't:") {
+			t.Errorf("%s has a line of what it can't do:\n%s", name, stdout)
+		}
+	}
+}
+
+func TestRecording(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	out, err := os.MkdirTemp("", "doc-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(out) }()
+	name := strings.Concat(context.allocator, out, "/run.destiny")
+	here := inModule(t)
+	defer back(here)
+	if err := os.Setenv(record.Env, name); err != nil {
+		t.Fatal(err.Route())
+	}
+	defer os.Unsetenv(record.Env)
+	rec := record.Start()
+	context.fate = rec.Tree
+	c1, _, _ := do("example.org/docs/shapes.Rect")
+	c2, _, _ := do("-all", "example.org/docs/geom")
+	c3, _, _ := do("-html", strings.Concat(context.allocator, out, "/pages"))
+	c4, _, _ := do("example.org/docs/shapes.Nothing")
+	context.fate = nil
+	rec.End()
+	if c1 != 0 || c2 != 0 || c3 != 0 || c4 != 1 {
+		t.Fatalf("exit codes %d %d %d %d", c1, c2, c3, c4)
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = f.Close() }()
+	tree, err := destiny.Load(&f)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer tree.Free()
+	text := tree.String()
+	got := make([dynamic]string, context.allocator)
+	for _, leaf := range tree.Find(shown.Shown) {
+		all, _ := leaf.Bool("all")
+		got = append(got, strings.Concat(context.allocator, "Shown all=", boolText(all)))
+	}
+	pages := len(tree.Find(written.Written))
+	sort.Strings(got[:])
+	if strings.Join(got[:], ",", context.allocator) != "Shown all=false,Shown all=true" || pages != 3 {
+		t.Errorf("the recording has %v and %d Written (want one Shown of each and 3 Written):\n%s", got[:], pages, text)
+	}
+	for _, secret := range []string{"Rect", "shapes", "geom", "Point"} {
+		if strings.Contains(text, secret) {
+			t.Errorf("the recording has %q:\n%s", secret, text)
+		}
+	}
+}
+
+// put writes the file dir/name, with the directories above it.
+func put(t *testing.T, dir, name, text string) {
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := os.WriteFile(path, strings.Bytes(text, context.allocator), 0o644); err != nil {
+		t.Fatal(err.Route())
+	}
+}
+
+// tags is a function that can fail with twelve tags (and with one of them in two places).
+const tags = `package fails
+
+// Many fails with twelve tags.
+func Many(n int) cant T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12 {
+	if n == 1 { fail T1("") }
+	if n == 2 { fail T2("") }
+	if n == 3 { fail T3("") }
+	if n == 4 { fail T4("") }
+	if n == 5 { fail T5("") }
+	if n == 6 { fail T6("") }
+	if n == 7 { fail T7("") }
+	if n == 8 { fail T8("") }
+	if n == 9 { fail T9("") }
+	if n == 10 { fail T10("") }
+	if n == 11 { fail T11("") }
+	if n == 12 { fail T12("") }
+	if n == 13 { fail T1("again") }
+}
+
+// Ten fails with ten tags, which a line has all.
+func Ten(n int) cant U1, U2, U3, U4, U5, U6, U7, U8, U9, U10 {
+	if n == 1 { fail U1("") }
+	if n == 2 { fail U2("") }
+	if n == 3 { fail U3("") }
+	if n == 4 { fail U4("") }
+	if n == 5 { fail U5("") }
+	if n == 6 { fail U6("") }
+	if n == 7 { fail U7("") }
+	if n == 8 { fail U8("") }
+	if n == 9 { fail U9("") }
+	if n == 10 { fail U10("") }
+}
+`
+
+// TestSmallModules: packages with one kind of name each (no function, no type, no constant), a
+// comment with brackets that are not links, a function with more tags than the line takes.
+func TestSmallModules(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tmp, err := os.MkdirTemp("", "doc-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	mini := strings.Concat(context.allocator, tmp, "/mini")
+	put(t, mini, "vare.mod", "module example.org/mini\n")
+	put(t, mini, "consts/consts.vare", "// Package consts has only constants: [Big] is one, [Missing] is none, [Big a] is no name,\n// [consts.Big.x y] is not one and [unclosed has no end.\npackage consts\n\n// Big is big.\nconst Big = 1\n")
+	put(t, mini, "funcs/funcs.vare", "package funcs\n\n// Run runs.\nfunc Run() {}\n")
+	put(t, mini, "fails/fails.vare", tags)
+	put(t, mini, "empty/README", "no source\n")
+	here := inModule(t)
+	back(here)
+	if err := os.Chdir(mini); err != nil {
+		t.Fatal(err.Route())
+	}
+	defer back(here)
+	for _, tt := range []struct{ name, args, want string }{
+		{"the summary of a package of constants", "example.org/mini/consts", "package consts // import \"example.org/mini/consts\"\n\nPackage consts has only constants: [Big] is one, [Missing] is none, [Big a] is no name,\n[consts.Big.x y] is not one and [unclosed has no end.\n\nconst Big = 1\n"},
+		{"everything of a package of constants", "-all example.org/mini/consts", "package consts // import \"example.org/mini/consts\"\n\nPackage consts has only constants: [Big] is one, [Missing] is none, [Big a] is no name,\n[consts.Big.x y] is not one and [unclosed has no end.\n\nCONSTANTS\n\nconst Big = 1\n    Big is big.\n"},
+		{"the summary of a package of functions", "example.org/mini/funcs", "package funcs // import \"example.org/mini/funcs\"\n\nfunc Run()\n"},
+		{"everything of a package of functions", "-all example.org/mini/funcs", "package funcs // import \"example.org/mini/funcs\"\n\nFUNCTIONS\n\nfunc Run()\n    Run runs.\n"},
+	} {
+		args := strings.Fields(tt.args, context.allocator)
+		code, stdout, stderr := do(args...)
+		if code != 0 || stderr != "" || stdout != tt.want {
+			t.Errorf("%s: exit code %d, standard error output %q, standard output:\n%q\nwant:\n%q", tt.name, code, stderr, stdout, tt.want)
+		}
+	}
+	// A line of tags has ten of them and says how many more there are, and has each tag once.
+	code, stdout, stderr := do("example.org/mini/fails.Many")
+	line := "can't: Many.T1, Many.T10, Many.T11, Many.T12, Many.T2, Many.T3, Many.T4, Many.T5, Many.T6, Many.T7 and 2 more\n"
+	if code != 0 || stderr != "" || !strings.HasSuffix(stdout, strings.Concat(context.allocator, "\n\n", line)) {
+		t.Errorf("exit code %d, standard error output %q, standard output:\n%s\nwant the last line %q", code, stderr, stdout, line)
+	}
+	code, stdout, stderr = do("example.org/mini/fails.Ten")
+	line = "can't: Ten.U1, Ten.U10, Ten.U2, Ten.U3, Ten.U4, Ten.U5, Ten.U6, Ten.U7, Ten.U8, Ten.U9\n"
+	if code != 0 || stderr != "" || !strings.HasSuffix(stdout, strings.Concat(context.allocator, "\n\n", line)) {
+		t.Errorf("exit code %d, standard error output %q, standard output:\n%s\nwant the last line %q", code, stderr, stdout, line)
+	}
+	// The page of a package of constants has no list of functions and none of types, and the
+	// brackets that are no links stay as they were.
+	out := strings.Concat(context.allocator, tmp, "/pages")
+	if code, _, stderr := do("-html", out); code != 0 || stderr != "" {
+		t.Fatalf("-html: exit code %d, standard error output %q", code, stderr)
+	}
+	data, err := os.ReadFile(strings.Concat(context.allocator, out, "/example.org_mini_consts.html"), context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	page := strings.FromBytes(data, context.allocator)
+	for _, bad := range [...]string{"<h2>Functions</h2>", "<h2>Types</h2>", "href=\"\"", "<a href=\"#Big\">Big a</a>", "unclosed</a>"} {
+		if strings.Contains(page, bad) {
+			t.Errorf("the page has %q:\n%s", bad, page)
+		}
+	}
+	for _, want := range [...]string{"<h2>Constants</h2>", "<a href=\"#Big\">Big</a> is one, [Missing] is none, [Big a] is no name,", "[consts.Big.x y] is not one and [unclosed has no end."} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page does not have %q:\n%s", want, page)
+		}
+	}
+	data, err = os.ReadFile(strings.Concat(context.allocator, out, "/example.org_mini_funcs.html"), context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	page = strings.FromBytes(data, context.allocator)
+	if strings.Contains(page, "<h2>Constants</h2>") || strings.Contains(page, "<h2>Variables</h2>") || !strings.Contains(page, "<h2>Functions</h2>") {
+		t.Errorf("the page of the package of functions:\n%s", page)
+	}
+}
+
+// TestFailures: a place with no module, a module with no package, one with a mistake, a name in
+// a directory with no source, and a directory for the pages that cannot be written.
+func TestFailures(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tmp, err := os.MkdirTemp("", "doc-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	put(t, tmp, "none/README", "no module\n")
+	put(t, tmp, "bare/vare.mod", "module example.org/bare\n")
+	put(t, tmp, "broken/vare.mod", "module example.org/broken\n")
+	put(t, tmp, "broken/a/a.vare", "package a\n\nfunc {\n")
+	put(t, tmp, "ok/vare.mod", "module example.org/ok\n")
+	put(t, tmp, "ok/a/a.vare", "// Package a is a.\npackage a\n\nconst A = 1\n")
+	put(t, tmp, "ok/empty/README", "no source\n")
+	put(t, tmp, "ok/file", "a file\n")
+	put(t, tmp, "dirlock/vare.mod", "module example.org/dirlock\n")
+	put(t, tmp, "dirlock/sub/a.vare", "package sub\n\nconst A = 1\n")
+	put(t, tmp, "filelock/vare.mod", "module example.org/filelock\n")
+	put(t, tmp, "filelock/sub/a.vare", "package sub\n\nconst A = 1\n")
+	put(t, tmp, "locked/vare.mod", "module example.org/locked\n")
+	// A directory and a file that nobody can read.
+	locked := [3]string{strings.Concat(context.allocator, tmp, "/dirlock/sub"), strings.Concat(context.allocator, tmp, "/locked/vare.mod"), strings.Concat(context.allocator, tmp, "/filelock/sub/a.vare")}
+	for _, name := range locked {
+		if err := os.Chmod(name, 0o000); err != nil {
+			t.Fatal(err.Route())
+		}
+	}
+	defer func() {
+		_ = os.Chmod(locked[0], 0o755)
+		_ = os.Chmod(locked[1], 0o644)
+		_ = os.Chmod(locked[2], 0o644)
+	}()
+	here := inModule(t)
+	back(here)
+	defer back(here)
+	in := func(dir string) {
+		if err := os.Chdir(strings.Concat(context.allocator, tmp, "/", dir)); err != nil {
+			t.Fatal(err.Route())
+		}
+	}
+	pages := strings.Concat(context.allocator, tmp, "/pages")
+	for _, tt := range []struct {
+		name, dir string
+		args      []string
+		code      int
+		stderr    string // what it has
+	}{
+		{"-html with no module", "none", []string{"-html", pages}, 2, "doc: "},
+		{"a name with no module", "none", []string{"example.org/ok/a.A"}, 1, "doc: no such name: "},
+		{"-html with no package", "bare", []string{"-html", pages}, 2, "doc: the module has no package\n"},
+		{"-html with a mistake", "broken", []string{"-html", pages}, 2, "a.vare:3:6: expected"},
+		{"a package with a mistake", "broken", []string{"example.org/broken/a"}, 2, "a.vare:3:6: expected"},
+		{"a directory with no source", "ok", []string{"example.org/ok/empty.A"}, 1, "doc: no such name: "},
+		{"a directory that cannot be read", "dirlock", []string{"example.org/dirlock/sub.A"}, 1, "doc: no such name: "},
+		{"a vare.mod that cannot be read", "locked", []string{"example.org/locked.A"}, 1, "doc: no such name: "},
+		{"-html with a vare.mod that cannot be read", "locked", []string{"-html", pages}, 2, "doc: the file vare.mod cannot be read\n"},
+		{"a source file that cannot be read", "filelock", []string{"example.org/filelock/sub.A"}, 2, "doc: "},
+		{"a path that goes up", "ok", []string{"example.org/ok/../ok/a.A"}, 1, "doc: no such name: "},
+		{"a path from the root", "ok", []string{"/os.Args"}, 1, "doc: no such name: "},
+		{"a file", "ok", []string{"example.org/ok/file.A"}, 1, "doc: no such name: "},
+		{"pages below a file", "ok", []string{"-html", strings.Concat(context.allocator, tmp, "/ok/file/pages")}, 2, "doc: "},
+	} {
+		in(tt.dir)
+		code, stdout, stderr := do(tt.args...)
+		if code != tt.code || stdout != "" || !strings.Contains(stderr, tt.stderr) || strings.HasPrefix(tt.stderr, "doc: ") && strings.Count(stderr, "\n") != 1 {
+			t.Errorf("%s: exit code %d, standard output %q, standard error output %q; want %d, none and %q in it", tt.name, code, stdout, stderr, tt.code, tt.stderr)
+		}
+	}
+	// A page, and then the index, that cannot be written because a directory has its name.
+	in("ok")
+	for _, name := range [...]string{"example.org_ok_a.html", "index.html"} {
+		out := strings.Concat(context.allocator, tmp, "/pages-", name)
+		put(t, out, strings.Concat(context.allocator, name, "/x"), "x")
+		code, stdout, stderr := do("-html", out)
+		if code != 2 || stdout != "" || !strings.HasPrefix(stderr, "doc: ") {
+			t.Errorf("%s as a directory: exit code %d, standard output %q, standard error output %q", name, code, stdout, stderr)
+		}
+	}
+}
+
+// TestOutOfMemory is the test of the failing allocator (SPEC §27.6). It does nothing, but for a
+// Go test (internal/e2e.TestDocOutOfMemory) that starts the tests of this package once for each
+// request that the command makes, with the number of the one that is refused in the variable
+// DOC_OOM: out of memory is a panic in the library (SPEC §11), so one run can refuse only one
+// request, and the test expects the panic "out of memory" every time. With DOC_OOM=count the
+// test says how many requests the run makes ("DOC_OOM_COUNT=n"), and a number past the last
+// request is a run that works and has no leak: the test framework checks that, with the
+// allocator of the test under the Failing.
+func TestOutOfMemory(t *testing.T) {
+	value := os.Getenv("DOC_OOM")
+	if value == "" {
+		return // run by internal/e2e.TestDocOutOfMemory, which sets DOC_OOM
+	}
+	base := context.allocator // the allocator of the test, which reports what is left
+	after := -1
+	if value != "count" {
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			t.Fatalf("DOC_OOM is no number: %q", value)
+		}
+		after = n
+	}
+	setup := mem.NewArena(256 * mem.KB) // what the test needs is not what is measured
+	defer setup.Destroy()
+	context.allocator = setup.Allocator()
+	out, err := os.MkdirTemp("", "doc-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(out) }()
+	pages := strings.Concat(context.allocator, out, "/pages")
+	std := os.Getenv("VAREMARA_STD")
+	if err := os.Setenv("VAREMARA_STD", "../library"); err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.Setenv("VAREMARA_STD", std) }()
+	here := inModule(t)
+	defer back(here)
+	arenaChunk = 256
+	defer func() { arenaChunk = 4 * mem.MB }()
+	failing := mem.NewFailing(after, base)
+	o, e := strings.NewBuilder(base), strings.NewBuilder(base)
+	defer o.Free()
+	defer e.Free()
+	context.allocator = failing.Allocator()
+	codes := [3]int{
+		run([]string{"-all", "example.org/docs/shapes"}, &o, &e),
+		run([]string{"example.org/docs/shapes.Rect.Scale"}, &o, &e),
+		run([]string{"-html", pages}, &o, &e),
+	}
+	context.allocator = setup.Allocator()
+	if value == "count" {
+		t.Logf("DOC_OOM_COUNT=%d", failing.Allocations())
+	} else {
+		t.Logf("DOC_OOM_DONE: no request was refused")
+	}
+	if codes != [3]int{0, 0, 0} || e.String() != "" {
+		t.Errorf("exit codes %v, standard error output %q", codes, e.String())
+	}
+}
+
+// boolText returns "true" or "false".
+func boolText(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}

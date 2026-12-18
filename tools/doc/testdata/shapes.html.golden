@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>package shapes</title>
+<style>body{font-family:sans-serif;max-width:60em;margin:2em auto;padding:0 1em;line-height:1.4}pre{background:#f4f4f4;padding:.6em;overflow:auto}h2,h3{margin-top:1.6em}.cant{color:#7a1f1f}.doc{margin-left:1.5em}nav a{margin-right:1em}</style>
+</head>
+<body>
+<nav><a href="index.html">Packages</a></nav>
+<h1>package shapes</h1>
+<p><code>import "example.org/docs/shapes"</code></p>
+<p>Package shapes has every kind of declaration, for the tests of &quot;varemara doc&quot;.</p>
+<p>A Shape is anything that has an area; a <a href="#Rect">Rect</a> is the simplest one. The points come from
+<a href="example.org_docs_geom.html#Point">geom.Point</a>.</p>
+<h2>Index</h2>
+<ul>
+<li><a href="#Alias">Alias</a></li>
+<li><a href="#Default">Default</a></li>
+<li><a href="#Floor">Floor</a></li>
+<li><a href="#Kind">Kind</a></li>
+<li><a href="#KindCircle">KindCircle</a></li>
+<li><a href="#KindRect">KindRect</a></li>
+<li><a href="#Limit">Limit</a></li>
+<li><a href="#List">List</a></li>
+<li><a href="#New">New</a></li>
+<li><a href="#Opaque">Opaque</a></li>
+<li><a href="#Parse">Parse</a></li>
+<li><a href="#Pi">Pi</a></li>
+<li><a href="#Rect">Rect</a></li>
+<li><a href="#Shape">Shape</a></li>
+<li><a href="#Total">Total</a></li>
+</ul>
+<h2>Constants</h2>
+<a id="Pi"></a><pre>const <a href="#Pi">Pi</a> = 3.14159</pre>
+<div class="doc"><p>Pi is the ratio that a circle has.</p>
+</div>
+<a id="Limit"></a><a id="Floor"></a><pre>const <a href="#Limit">Limit</a>, <a href="#Floor">Floor</a> = 1000, 1</pre>
+<div class="doc"><p>Limit is the greatest size of a shape.</p>
+</div>
+<h2>Variables</h2>
+<a id="Default"></a><pre>var <a href="#Default">Default</a> = <a href="#Rect">Rect</a>{W: 1, H: 1}</pre>
+<div class="doc"><p>Default is the shape that <a href="#New">New</a> gives when it is asked for none.</p>
+</div>
+<h2>Functions</h2>
+<h3 id="Total">func Total</h3>
+<pre>func <a href="#Total">Total</a>(list <a href="#List">List</a>) float64</pre>
+<div class="doc"><p>Total returns the area of all the shapes.</p>
+</div>
+<h2>Types</h2>
+<h3 id="Alias">type Alias</h3>
+<pre>type <a href="#Alias">Alias</a> = <a href="#Rect">Rect</a></pre>
+<div class="doc"><p>Alias is another name of Rect.</p>
+</div>
+<h3 id="Kind">type Kind</h3>
+<pre>type <a href="#Kind">Kind</a> int</pre>
+<div class="doc"><p>A Kind says what a shape is.</p>
+</div>
+<a id="KindRect"></a><a id="KindCircle"></a><pre>const (
+	<a href="#KindRect">KindRect</a> <a href="#Kind">Kind</a> = iota
+	<a href="#KindCircle">KindCircle</a>
+)</pre>
+<div class="doc"><p>The kinds of a shape.</p>
+</div>
+<h3 id="List">type List</h3>
+<pre>type <a href="#List">List</a> []<a href="#Shape">Shape</a></pre>
+<div class="doc"><p>A List is a list of shapes.</p>
+</div>
+<h3 id="Opaque">type Opaque</h3>
+<pre>type <a href="#Opaque">Opaque</a> struct {
+	// contains filtered or unexported fields
+}</pre>
+<div class="doc"><p>Opaque has nothing that a user can see.</p>
+</div>
+<h4 id="Opaque.Visible">func Opaque.Visible</h4>
+<pre>func (o <a href="#Opaque">Opaque</a>) Visible() int</pre>
+<div class="doc"></div>
+<h3 id="Rect">type Rect</h3>
+<pre>type <a href="#Rect">Rect</a> struct {
+	W, H float64
+	At   <a href="example.org_docs_geom.html#Point">geom.Point</a>
+
+	// contains filtered or unexported fields
+}</pre>
+<div class="doc"><p>A Rect is a rectangle.</p>
+</div>
+<h4 id="New">func New</h4>
+<pre>func <a href="#New">New</a>(w, h float64, a mem.Allocator) *<a href="#Rect">Rect</a></pre>
+<div class="doc"><p>New returns a rectangle of the sides w and h, in memory of a.</p>
+</div>
+<h4 id="Parse">func Parse</h4>
+<pre>func <a href="#Parse">Parse</a>(text string) <a href="#Rect">Rect</a> cant BadText</pre>
+<div class="doc"><p>Parse reads a rectangle from text such as &quot;3x4&quot;. It fails with BadText.</p>
+<p class="cant">can't: Parse.BadText</p></div>
+<h4 id="Rect.Area">func Rect.Area</h4>
+<pre>func (r <a href="#Rect">Rect</a>) Area() float64</pre>
+<div class="doc"><p>Area returns the area of r.</p>
+</div>
+<h4 id="Rect.Center">func Rect.Center</h4>
+<pre>func (r <a href="#Rect">Rect</a>) Center() <a href="example.org_docs_geom.html#Point">geom.Point</a></pre>
+<div class="doc"><p>Center returns the middle of r.</p>
+</div>
+<h4 id="Rect.Kind">func Rect.Kind</h4>
+<pre>func (r *<a href="#Rect">Rect</a>) <a href="#Kind">Kind</a>() <a href="#Kind">Kind</a></pre>
+<div class="doc"><p>Kind returns what r is.</p>
+</div>
+<h4 id="Rect.Scale">func Rect.Scale</h4>
+<pre>func (r *<a href="#Rect">Rect</a>) Scale(f float64) cant BadText</pre>
+<div class="doc"><p>Scale changes the sides of r by f. It fails with BadText when f is not a number.</p>
+<p class="cant">can't: Rect.Scale.BadText</p></div>
+<h3 id="Shape">type Shape</h3>
+<pre>type <a href="#Shape">Shape</a> interface {
+	// Area returns the size of the shape.
+	Area() float64
+	Center() <a href="example.org_docs_geom.html#Point">geom.Point</a>
+
+	// contains filtered or unexported methods
+}</pre>
+<div class="doc"><p>A Shape has an area and a place.</p>
+</div>
+</body>
+</html>

@@ -2512,6 +2512,10 @@ What `PORT.md` of `vare/types` lists without one, and why: `genericDecl`, `insta
 
 What `PORT.md` of `vare/load` lists without one, and why: `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources` and `parseStd` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each). The scanner and the parser that read the files have their versions ("`vare/scanner` (step 42.1)" above).
 
+### Step 42.10: without a version
+
+What `PORT.md` of `vare/doc` lists without one, and why: `Text` (the lines of one comment), `exportedFields` and `baseName` (the fields and the nodes of one declaration), `hasPrefix` (two prefixes), `Names` and `Has` (the names of one package). `tools/doc` goes over the text of a declaration to put a link on each name (`linker.link`, `bracketed`) and over a few lines to indent a comment; a page is a few hundred lines. No row of a table is added; nothing was deleted for being slower.
+
 ### Step 42.9: without a version
 
 What `varemara vet` has that goes over bytes, and why none has a version (`tools/vet/README.md`): `validTag` and `lookupTag` (the bytes of the tag of one field: a few dozen), `directiveOf` and the parsing of a format in `checkFormat` (one constant text of the source of a call, a few dozen bytes), `signatureText` and `fieldsText` (the parameters of one method), and the walks of the checks over the nodes of a tree, a pointer at a time. `listDir` of `vare/load` goes over the entries of a directory, one system call at a time. No row of a table is added; nothing was deleted for being slower.
@@ -3080,6 +3084,10 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 - Versions (step 42.1, the tables of "`vare/scanner` (step 42.1)"): `Lexer.scanIdentifier` (`bytescan.IdentRun`), `Lexer.skipWhitespace` (`bytescan.SpaceRun`, `bytescan.BlankRun`), `Lexer.scanComment` (`bytescan.LineCommentRun`, `bytescan.BlockCommentRun`), `Lexer.scanString` (`bytescan.StringRun`), `Lexer.scanRawString` (`bytescan.RawStringRun`), `Lexer.digits` with `Lexer.skipDigits` (`bytescan.DigitRun`, `bytescan.HexDigitRun`, and `bytes.Count` for the separators that were skipped), `File.lineStarts` with `File.lineStartsVectors` (from 512 bytes). Each asks for the rest of a run after 16 characters of it.
 - None: `Lexer.scanRune`, `Lexer.scanNumber`, `invalidSep`, `Lexer.scanEscape`, `Lexer.startsLine`, `Lexer.commentsEndLine`, `Lexer.next`, `Lexer.switch2`, `Lexer.switch3`, `Lexer.switch4`, `Lexer.Next`, `Diagnostics.Sort`, `Diagnostics.Print`, `File.position`, `Set.File` and `ReadFile`: the reasons are in "Step 42.1: without a version" above.
+
+### `vare/doc`
+
+- None (step 42.10; "Step 42.10: without a version" above): `Text` (the lines of one comment), `exportedFields` and `baseName` (the fields and the nodes of one declaration), `hasPrefix` (two prefixes), `Names` and `Has` (the names of one package).
 
 ### `vare/routes`
 

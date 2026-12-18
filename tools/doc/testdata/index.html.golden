@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Packages</title>
+<style>body{font-family:sans-serif;max-width:60em;margin:2em auto;padding:0 1em;line-height:1.4}pre{background:#f4f4f4;padding:.6em;overflow:auto}h2,h3{margin-top:1.6em}.cant{color:#7a1f1f}.doc{margin-left:1.5em}nav a{margin-right:1em}</style>
+</head>
+<body>
+<nav><a href="index.html">Packages</a></nav>
+<h1>Packages</h1>
+<ul>
+<li><a href="example.org_docs_geom.html">example.org/docs/geom</a> &mdash; Package geom has the points and the lengths that package shapes uses.</li>
+<li><a href="example.org_docs_shapes.html">example.org/docs/shapes</a> &mdash; Package shapes has every kind of declaration, for the tests of &quot;varemara doc&quot;.</li>
+</ul>
+</body>
+</html>

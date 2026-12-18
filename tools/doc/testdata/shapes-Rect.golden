@@ -1,0 +1,17 @@
+package shapes // import "example.org/docs/shapes"
+
+type Rect struct {
+	W, H float64
+	At   geom.Point
+
+	// contains filtered or unexported fields
+}
+    A Rect is a rectangle.
+
+func New(w, h float64, a mem.Allocator) *Rect
+func Parse(text string) Rect cant BadText
+
+func (r Rect) Area() float64
+func (r Rect) Center() geom.Point
+func (r *Rect) Kind() Kind
+func (r *Rect) Scale(f float64) cant BadText

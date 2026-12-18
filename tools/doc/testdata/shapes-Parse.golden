@@ -1,0 +1,6 @@
+package shapes // import "example.org/docs/shapes"
+
+func Parse(text string) Rect cant BadText
+    Parse reads a rectangle from text such as "3x4". It fails with BadText.
+
+can't: Parse.BadText
