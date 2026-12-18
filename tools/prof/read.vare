@@ -1,0 +1,429 @@
+package main
+
+import (
+	"unsafe"
+	"bytes"
+	"compress/gzip"
+	"io"
+	"mem"
+)
+
+// Reading a profile: the file of the format of the tool pprof (profile.proto,
+// packed with gzip, or the message alone). Only what the table needs is read:
+// the kinds of the values, each sample's innermost location and its values, the
+// locations with the function of each, the functions with their names, and the
+// string table. Everything is a view of the one block that holds the message,
+// which free gives back.
+
+// The numbers of the fields of the messages that are read (the same as those of
+// runtime/pprof, which writes them).
+const (
+	fieldSampleType  = 1 // Profile: repeated ValueType
+	fieldSample      = 2 // Profile: repeated Sample
+	fieldLocation    = 4 // Profile: repeated Location
+	fieldFunction    = 5 // Profile: repeated Function
+	fieldStringTable = 6 // Profile: repeated string
+
+	fieldValueType = 1 // ValueType: type, a string index
+	fieldValueUnit = 2 // ValueType: unit, a string index
+
+	fieldSampleLocation = 1 // Sample: repeated uint64
+	fieldSampleValue    = 2 // Sample: repeated int64
+
+	fieldLocationID      = 1 // Location: id
+	fieldLocationAddress = 3 // Location: address
+	fieldLocationLine    = 4 // Location: repeated Line
+	fieldLineFunction    = 1 // Line: function_id
+
+	fieldFunctionID   = 1 // Function: id
+	fieldFunctionName = 2 // Function: name, a string index
+)
+
+// The wire types of the format.
+const (
+	wireVarint = 0
+	wireFixed64 = 1
+	wireBytes  = 2
+	wireFixed32 = 5
+)
+
+// A valueType is a kind of value that each sample has: "cpu" in "nanoseconds".
+type valueType struct {
+	kind, unit int64 // indexes of the string table
+}
+
+// A location is a place in the code: its address, and the function of its first
+// line (0 when it has none).
+type location struct {
+	address  uint64
+	function uint64
+}
+
+// A sample is what the table counts: the location that the program was at, and
+// what it was worth.
+type sample struct {
+	leaf  uint64
+	value int64
+}
+
+// A profile is what the file says, as far as the table needs it.
+type profile struct {
+	data  []byte
+	types [dynamic]valueType
+	strs  [dynamic]string
+	funcs map[uint64]int64 // the id of a function, to the index of its name
+	locs  map[uint64]location
+	raw   [dynamic][]byte // the messages Sample, as the file has them
+	picks [dynamic]sample // the samples, once the value is chosen
+	which int             // the number of the value that is counted
+}
+
+// view returns the bytes as a string without copying them.
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// free gives everything back.
+func (p *profile) free() {
+	free(p.data)
+	free(p.types)
+	free(p.strs)
+	free(p.funcs)
+	free(p.locs)
+	free(p.raw)
+	free(p.picks)
+}
+
+// A wire is the reading of one message: the bytes and the place in them. A mistake
+// in the bytes sets bad, and what is read after it is 0.
+type wire struct {
+	b   []byte
+	pos int
+	bad bool
+}
+
+// varint reads a number of up to 64 bits, 7 at a time.
+func (w *wire) varint() uint64 {
+	var x uint64
+	for shift := uint(0); shift < 70; shift += 7 {
+		if w.pos >= len(w.b) {
+			w.bad = true
+			return 0
+		}
+		c := w.b[w.pos]
+		w.pos++
+		if shift == 63 && c > 1 {
+			w.bad = true
+			return 0
+		}
+		x |= uint64(c&0x7f) << shift
+		if c < 0x80 {
+			return x
+		}
+	}
+	w.bad = true
+	return 0
+}
+
+// field reads the key of the next field: its number and its wire type. It
+// reports false at the end of the message.
+func (w *wire) field() (num int, kind int, ok bool) {
+	if w.bad || w.pos >= len(w.b) {
+		return 0, 0, false
+	}
+	key := w.varint()
+	if w.bad || key>>3 == 0 || key>>3 > 1<<29 {
+		w.bad = true
+		return 0, 0, false
+	}
+	return int(key >> 3), int(key & 7), true
+}
+
+// bytes reads a field of the wire type 2: a length, and that many bytes.
+func (w *wire) bytes() []byte {
+	n := w.varint()
+	if w.bad || n > uint64(len(w.b)-w.pos) {
+		w.bad = true
+		return nil
+	}
+	out := w.b[w.pos : w.pos+int(n)]
+	w.pos += int(n)
+	return out
+}
+
+// skip passes over the value of a field that is not read.
+func (w *wire) skip(kind int) {
+	switch kind {
+	case wireVarint:
+		w.varint()
+	case wireFixed64:
+		w.skipBytes(8)
+	case wireBytes:
+		w.bytes()
+	case wireFixed32:
+		w.skipBytes(4)
+	default:
+		w.bad = true
+	}
+}
+
+func (w *wire) skipBytes(n int) {
+	if n > len(w.b)-w.pos {
+		w.bad = true
+		return
+	}
+	w.pos += n
+}
+
+// numbers appends the numbers of a field that is a list: one number (the
+// field is not packed) or a run of them (it is). The tool reads the bits of a
+// number as they are: a value is a signed 64 bits number.
+func (w *wire) numbers(kind int, out [dynamic]uint64) [dynamic]uint64 {
+	if kind == wireVarint {
+		out = append(out, w.varint())
+		return out
+	}
+	if kind != wireBytes {
+		w.bad = true
+		return out
+	}
+	in := wire{b: w.bytes()}
+	for !in.bad && in.pos < len(in.b) {
+		out = append(out, in.varint())
+	}
+	if in.bad {
+		w.bad = true
+	}
+	return out
+}
+
+// readProfile reads the file: the gzip form, or the message that is not packed.
+// It fails when the bytes are neither.
+func readProfile(file []byte) (*profile, bool) {
+	data := file
+	if len(file) >= 2 && file[0] == 0x1f && file[1] == 0x8b {
+		in := bytes.Reader{}
+		in.Reset(file)
+		zr, err := gzip.NewReader(&in)
+		if err != nil {
+			return nil, false
+		}
+		defer func() { _ = zr.Close() }()
+		out, err := io.ReadAll(&zr)
+		if err != nil {
+			free(out)
+			return nil, false
+		}
+		data = out
+	} else {
+		data = make([]byte, len(file))
+		copy(data, file)
+	}
+	p := new(profile)
+	p.data = data
+	p.funcs = make(map[uint64]int64)
+	p.locs = make(map[uint64]location)
+	if !p.parse() {
+		p.free()
+		free(p)
+		return nil, false
+	}
+	return p, true
+}
+
+// parse reads the messages of the profile.
+func (p *profile) parse() bool {
+	w := wire{b: p.data}
+	for {
+		num, kind, ok := w.field()
+		if !ok {
+			break
+		}
+		if kind != wireBytes {
+			w.skip(kind)
+			continue
+		}
+		body := w.bytes()
+		switch num {
+		case fieldSampleType:
+			p.types = append(p.types, readValueType(body))
+		case fieldSample:
+			p.raw = append(p.raw, body)
+		case fieldLocation:
+			id, loc := readLocation(body)
+			p.locs[id] = loc
+		case fieldFunction:
+			id, name := readFunction(body)
+			p.funcs[id] = name
+		case fieldStringTable:
+			p.strs = append(p.strs, view(body))
+		}
+	}
+	if w.bad || len(p.types) == 0 {
+		return false
+	}
+	p.which = p.choose()
+	for _, body := range p.raw {
+		s, ok := p.readSample(body)
+		if !ok {
+			return false
+		}
+		p.picks = append(p.picks, s)
+	}
+	return true
+}
+
+func readValueType(body []byte) valueType {
+	var t valueType
+	w := wire{b: body}
+	for {
+		num, kind, ok := w.field()
+		if !ok {
+			break
+		}
+		switch {
+		case num == fieldValueType && kind == wireVarint:
+			t.kind = int64(w.varint())
+		case num == fieldValueUnit && kind == wireVarint:
+			t.unit = int64(w.varint())
+		default:
+			w.skip(kind)
+		}
+	}
+	return t
+}
+
+func readLocation(body []byte) (uint64, location) {
+	var id uint64
+	var loc location
+	w := wire{b: body}
+	for {
+		num, kind, ok := w.field()
+		if !ok {
+			break
+		}
+		switch {
+		case num == fieldLocationID && kind == wireVarint:
+			id = w.varint()
+		case num == fieldLocationAddress && kind == wireVarint:
+			loc.address = w.varint()
+		case num == fieldLocationLine && kind == wireBytes && loc.function == 0:
+			// The first line is the innermost of the functions that were put into
+			// one another; the tool counts that one.
+			line := wire{b: w.bytes()}
+			for {
+				n, k, ok := line.field()
+				if !ok {
+					break
+				}
+				if n == fieldLineFunction && k == wireVarint {
+					loc.function = line.varint()
+				} else {
+					line.skip(k)
+				}
+			}
+		default:
+			w.skip(kind)
+		}
+	}
+	return id, loc
+}
+
+func readFunction(body []byte) (uint64, int64) {
+	var id uint64
+	var name int64
+	w := wire{b: body}
+	for {
+		num, kind, ok := w.field()
+		if !ok {
+			break
+		}
+		switch {
+		case num == fieldFunctionID && kind == wireVarint:
+			id = w.varint()
+		case num == fieldFunctionName && kind == wireVarint:
+			name = int64(w.varint())
+		default:
+			w.skip(kind)
+		}
+	}
+	return id, name
+}
+
+// str returns the string of the table at the index, or "" for one that is not
+// there.
+func (p *profile) str(i int64) string {
+	if i < 0 || i >= int64(len(p.strs)) {
+		return ""
+	}
+	return p.strs[i]
+}
+
+// choose returns the number of the value that the table counts: the processor
+// time of a CPU profile, and the last of the others (the one that pprof counts
+// when it is not told).
+func (p *profile) choose() int {
+	for i, t := range p.types {
+		if p.str(t.kind) == "cpu" {
+			return i
+		}
+	}
+	return len(p.types) - 1
+}
+
+// unit returns the unit of the value that is counted.
+func (p *profile) unit() string { return p.str(p.types[p.which].unit) }
+
+// readSample reads a message Sample: the first of its locations and the value
+// that is counted.
+func (p *profile) readSample(body []byte) (sample, bool) {
+	var s sample
+	w := wire{b: body}
+	var locs, vals [dynamic]uint64
+	defer free(locs)
+	defer free(vals)
+	for {
+		num, kind, ok := w.field()
+		if !ok {
+			break
+		}
+		switch num {
+		case fieldSampleLocation:
+			locs = w.numbers(kind, locs)
+		case fieldSampleValue:
+			vals = w.numbers(kind, vals)
+		default:
+			w.skip(kind)
+		}
+	}
+	if w.bad || p.which >= len(vals) && len(vals) > 0 {
+		return s, false
+	}
+	if len(locs) > 0 {
+		s.leaf = locs[0]
+	}
+	if len(vals) > 0 {
+		s.value = int64(vals[p.which])
+	}
+	return s, true
+}
+
+// name returns the name of the function that the location is in, or its
+// address in hexadecimal when the location has no function.
+func (p *profile) name(id uint64, a mem.Allocator) string {
+	loc, ok := p.locs[id]
+	if !ok {
+		return "<unknown>"
+	}
+	if loc.function != 0 {
+		if name, ok := p.funcs[loc.function]; ok {
+			if s := p.str(name); s != "" {
+				return s
+			}
+		}
+	}
+	return hex(loc.address, a)
+}

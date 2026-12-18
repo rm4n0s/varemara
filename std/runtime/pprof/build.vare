@@ -1,0 +1,304 @@
+// Written for Varemara after the format that the tool pprof reads (profile.proto):
+// the messages, their fields and what each holds for a CPU profile. The order in
+// which Go's src/runtime/pprof/proto.go writes them (the sample types, the
+// samples, the mapping, the locations with the functions that they name, the
+// string table) is kept; the code is not Go's (NOTICE).
+
+package pprof
+
+import (
+	"compress/gzip"
+	"io"
+	"runtime"
+	"time"
+	"unsafe"
+)
+
+// maxFuncSize is the distance from the address of a function after which an
+// address is not taken to be in it (SPEC §25.6 says that it belongs to the
+// function with the nearest address below it): no function of a program is of
+// this size (256 KiB: the longest of a program of 50,000 functions is some KB),
+// and the code that the C library and the sanitizers add to the executable is
+// farther from most of the functions, and in the gaps between them is counted
+// for the function below it.
+const maxFuncSize = 1 << 18
+
+// words is the size of a word of a sample, in bytes.
+const words = int(unsafe.Sizeof(uintptr(0)))
+
+// A sliceHeader is a slice as the program holds it: the view of memory that the
+// runtime owns is made of one.
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// lostName is the function that the samples that did not fit are put in, as in
+// Go's profile ("the name shows up in the pprof graphs").
+const lostName = "runtime/pprof.lostProfileEvent"
+
+// A location is an address of a sample and the function that it is in: the
+// index of its row in the table of functions, -1 for an address that is in none
+// of them, and -2 for the samples that were lost.
+type location struct {
+	pc uintptr
+	fn int
+}
+
+// A builder writes a profile: the message, the string table that its fields
+// index, and the locations and the functions that its samples name.
+type builder struct {
+	pb     protobuf
+	strs   [dynamic]string
+	strIdx map[string]int
+
+	locs   [dynamic]location
+	locIDs map[uintptr]uint64 // the number of the location of an address, from 1
+	fnIDs  []uint64           // the number of the function of a row of the table, from 1, or 0
+	used   [dynamic]int       // the rows that have a number, in the order of the numbers
+	lost   uint64             // the number of the function of the lost samples, or 0
+}
+
+func (b *builder) init(rows int) {
+	b.strIdx = make(map[string]int)
+	b.locIDs = make(map[uintptr]uint64)
+	b.fnIDs = make([]uint64, rows)
+	b.stringIndex("") // the first string is the empty one
+}
+
+// free gives back everything that the builder owns.
+func (b *builder) free() {
+	free(b.pb.data)
+	free(b.strs)
+	free(b.strIdx)
+	free(b.locs)
+	free(b.locIDs)
+	free(b.fnIDs)
+	free(b.used)
+}
+
+// stringIndex adds s to the string table if not already present
+// and returns the index of s in the string table.
+func (b *builder) stringIndex(s string) int64 {
+	id, ok := b.strIdx[s]
+	if !ok {
+		id = len(b.strs)
+		b.strs = append(b.strs, s)
+		b.strIdx[s] = id
+	}
+	return int64(id)
+}
+
+// pbValueType encodes a ValueType message to b.pb.
+func (b *builder) pbValueType(tag int, typ, unit string) {
+	start := b.pb.startMessage()
+	b.pb.int64(tagValueType_Type, b.stringIndex(typ))
+	b.pb.int64(tagValueType_Unit, b.stringIndex(unit))
+	b.pb.endMessage(tag, start)
+}
+
+// pbSample encodes a Sample message to b.pb.
+func (b *builder) pbSample(values []int64, locs []uint64) {
+	start := b.pb.startMessage()
+	b.pb.int64s(tagSample_Value, values)
+	b.pb.uint64s(tagSample_Location, locs)
+	b.pb.endMessage(tagProfile_Sample, start)
+}
+
+// location returns the number of the location of the address pc, which it makes
+// when the program has none. The address of a frame that is not the first is the
+// address that its function returns to, which may be the first of the next
+// function when the call was the last instruction, so the function is found for
+// the address before it.
+func (b *builder) location(funcs []runtime.ProfileFunc, pc uintptr, leaf bool) uint64 {
+	if id, ok := b.locIDs[pc]; ok {
+		return id
+	}
+	at := pc
+	if !leaf && at > 0 {
+		at--
+	}
+	fn := find(funcs, at)
+	if fn >= 0 && at-uintptr(funcs[fn].Addr) >= maxFuncSize {
+		// Too far from the function below it to be in it: the C library, or
+		// code that is not of the program.
+		fn = -1
+	}
+	b.locs = append(b.locs, location{pc: pc, fn: fn})
+	id := uint64(len(b.locs))
+	b.locIDs[pc] = id
+	return id
+}
+
+// entry reports whether the location is in the function that a thread starts in
+// (runtime.rt0 for the main thread, runtime.threadMain for the others): the
+// frames above it are the code of the start of the program, which the C library
+// has, whose addresses are in none of the functions of the table.
+func (b *builder) entry(funcs []runtime.ProfileFunc, id uint64) bool {
+	fn := b.locs[id-1].fn
+	return fn >= 0 && (funcs[fn].Name == "runtime.rt0" || funcs[fn].Name == "runtime.threadMain")
+}
+
+// lostLocation returns the number of the location of the samples that were
+// lost.
+func (b *builder) lostLocation() uint64 {
+	b.locs = append(b.locs, location{fn: -2})
+	return uint64(len(b.locs))
+}
+
+// find returns the row of the function that the address belongs to: the one
+// with the nearest address below it, or -1 when the address is below the first.
+func find(funcs []runtime.ProfileFunc, pc uintptr) int {
+	lo, hi := 0, len(funcs)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if uintptr(funcs[mid].Addr) <= pc {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo - 1
+}
+
+// writeCPUProfile writes the profile that the runtime has, which was started at
+// start and has run for dur, to w, packed with gzip.
+func writeCPUProfile(w io.Writer, start time.Time, dur time.Duration) cant {
+	try encodeCPUProfile(w, start, dur, runtime.ProfileSamples(), runtime.ProfileFuncs(), runtime.ProfileHz(), runtime.ProfileLost())
+}
+
+// encodeCPUProfile writes a profile of the records of samples (a number of
+// addresses and the addresses), of the functions given, which are sorted by
+// address, taken hz times a second, with lost samples that did not fit, to w,
+// packed with gzip.
+func encodeCPUProfile(w io.Writer, start time.Time, dur time.Duration, samples []uintptr, funcs []runtime.ProfileFunc, hz, lost int) cant {
+	period := int64(1000000000 / hz)
+
+	var b builder
+	b.init(len(funcs))
+	defer b.free()
+
+	b.pb.int64Opt(tagProfile_TimeNanos, start.UnixNano())
+	b.pbValueType(tagProfile_SampleType, "samples", "count")
+	b.pbValueType(tagProfile_SampleType, "cpu", "nanoseconds")
+	b.pb.int64Opt(tagProfile_DurationNanos, int64(dur))
+	b.pbValueType(tagProfile_PeriodType, "cpu", "nanoseconds")
+	b.pb.int64Opt(tagProfile_Period, period)
+
+	// The samples with the same stack are one, with their number. A stack is
+	// its words, which are the key as they stand in the buffer of the runtime.
+	counts := make(map[string]int)
+	defer free(counts)
+	for i := 0; i < len(samples); {
+		n := int(samples[i])
+		if n <= 0 || i+1+n > len(samples) {
+			break
+		}
+		counts[unsafe.String((*byte)(unsafe.Pointer(&samples[i+1])), n*words)]++
+		i += 1 + n
+	}
+	var locs [dynamic]uint64
+	defer free(locs)
+	for key, count := range counts {
+		view := sliceHeader{data: unsafe.Pointer(unsafe.StringData(key)), len: len(key) / words, cap: len(key) / words}
+		stack := *(*[]uintptr)(unsafe.Pointer(&view))
+		locs = locs[:0]
+		for i, pc := range stack {
+			id := b.location(funcs, pc, i == 0)
+			if i > 0 && b.locs[id-1].fn < 0 {
+				break // the code above is not the program's
+			}
+			locs = append(locs, id)
+			if b.entry(funcs, id) {
+				break
+			}
+		}
+		values := [2]int64{int64(count), int64(count) * period}
+		b.pbSample(values[:], locs[:])
+	}
+	if lost > 0 {
+		values := [2]int64{int64(lost), int64(lost) * period}
+		one := [1]uint64{b.lostLocation()}
+		b.pbSample(values[:], one[:])
+	}
+
+	// The program is one mapping: from its first function to the highest
+	// address of a sample. Its functions are known, so the tool does not look
+	// for a file of the program to read them from.
+	var lo, hi uintptr
+	if len(funcs) > 0 {
+		lo = uintptr(funcs[0].Addr)
+	}
+	hi = lo + 1
+	for _, l := range b.locs {
+		if l.fn >= -1 && l.pc >= lo && l.pc >= hi {
+			hi = l.pc + 1
+		}
+	}
+	m := b.pb.startMessage()
+	b.pb.uint64Opt(tagMapping_ID, 1)
+	b.pb.uint64Opt(tagMapping_Start, uint64(lo))
+	b.pb.uint64Opt(tagMapping_Limit, uint64(hi))
+	b.pb.bool(tagMapping_HasFunctions, true)
+	b.pb.endMessage(tagProfile_Mapping, m)
+
+	// The locations name their functions by number: the functions are written
+	// after them, in the order of the numbers.
+	for i, l := range b.locs {
+		var fn uint64
+		switch {
+		case l.fn >= 0:
+			fn = b.fnIDs[l.fn]
+			if fn == 0 {
+				b.used = append(b.used, l.fn)
+				fn = uint64(len(b.used))
+				b.fnIDs[l.fn] = fn
+			}
+		case l.fn == -2:
+			if b.lost == 0 {
+				b.lost = uint64(len(b.used)) + 1
+				b.used = append(b.used, -2)
+			}
+			fn = b.lost
+		}
+		start := b.pb.startMessage()
+		b.pb.uint64Opt(tagLocation_ID, uint64(i+1))
+		if l.fn != -2 && l.pc >= lo && l.pc < hi {
+			b.pb.uint64Opt(tagLocation_MappingID, 1)
+		}
+		b.pb.uint64Opt(tagLocation_Address, uint64(l.pc))
+		if fn != 0 {
+			line := int64(0)
+			if l.fn >= 0 {
+				line = int64(funcs[l.fn].Line)
+			}
+			lstart := b.pb.startMessage()
+			b.pb.uint64Opt(tagLine_FunctionID, fn)
+			b.pb.int64Opt(tagLine_Line, line)
+			b.pb.endMessage(tagLocation_Line, lstart)
+		}
+		b.pb.endMessage(tagProfile_Location, start)
+	}
+	for i, row := range b.used {
+		name, file, line := lostName, "", 0
+		if row >= 0 {
+			name, file, line = funcs[row].Name, funcs[row].File, funcs[row].Line
+		}
+		start := b.pb.startMessage()
+		b.pb.uint64Opt(tagFunction_ID, uint64(i+1))
+		b.pb.int64Opt(tagFunction_Name, b.stringIndex(name))
+		b.pb.int64Opt(tagFunction_SystemName, b.stringIndex(name))
+		b.pb.int64Opt(tagFunction_Filename, b.stringIndex(file))
+		b.pb.int64Opt(tagFunction_StartLine, int64(line))
+		b.pb.endMessage(tagProfile_Function, start)
+	}
+	b.pb.strings(tagProfile_StringTable, b.strs)
+
+	zw := gzip.NewWriter(w)
+	if _, err := zw.Write(b.pb.data[:]); err != nil {
+		_ = zw.Close()
+		fail err
+	}
+	try zw.Close()
+}

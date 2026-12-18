@@ -325,6 +325,7 @@ func TestArena(t *testing.T) {
 		// (std/runtime/reflect_test.vare), whose report is not the one
 		// that this test is about.
 		"runtime/reflect_test.vare": "package runtime_test\n",
+		"runtime/profile_test.vare": "package runtime_test\n", // step 43.4: the walk of the frames of a CPU profile
 		"relay/relay.vare":          string(relay),
 		"relay/relay_test.vare": `package relay_test
 

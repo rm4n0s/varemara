@@ -1,0 +1,2 @@
+PASS
+ok  	43.4-cpuprofile

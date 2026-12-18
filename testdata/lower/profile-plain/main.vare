@@ -1,0 +1,15 @@
+// A program that does not profile itself (step 43.4): nothing reaches
+// runtime.ProfileStart, so it has no table of its functions, and runtime.profileFuncCount
+// is not in it.
+package main
+
+func work(n int) int {
+	if n < 2 {
+		return n
+	}
+	return work(n-1) + work(n-2)
+}
+
+func main() {
+	println(work(10))
+}

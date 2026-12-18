@@ -88,6 +88,10 @@ var threadPackages = map[string]bool{
 	"std/html/template": true,
 	// Several threads marshal and unmarshal at once, each with an Encoder and a Decoder of its own (no cache of types is shared).
 	"std/encoding/xml": true,
+	// Four threads and the main one use the processor while a CPU profile runs, and
+	// the handler of its signal writes a sample on whichever thread the system
+	// chooses (step 43.4).
+	"std/runtime/pprof": true,
 	// Threads decode while another registers a format, and several threads draw
 	// from one source onto images of their own.
 	"std/image":      true,

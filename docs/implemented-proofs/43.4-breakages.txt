@@ -1,0 +1,189 @@
+Step 43.4: the deliberate breakages of the step, each made, the matching test run (the output is what it printed, cut to its first lines), and undone.
+The scripts were run from the worktree of the step; none of the changes is in the commit.
+
+=== The walk of the frames (std/runtime/profile_test.vare, go test of std/runtime with the native backend)
+
+### before push: not handled
+--- FAIL: TestProfileWalkStates (0.00s)
+    profile_test.vare:114: plain before push: 1 frames [4845604], want 3
+    profile_test.vare:114: endbr before push: 1 frames [4845612], want 3
+FAIL
+
+### after push: not handled
+--- FAIL: TestProfileWalkStates (0.00s)
+    profile_test.vare:114: plain after push: 2 frames [4845605 4864452], want 3
+    profile_test.vare:114: endbr after push: 2 frames [4845617 4864452], want 3
+    profile_test.vare:114: wide after push : 1 frames [4845624], want 3
+
+### wide, r11 window: not handled
+--- FAIL: TestProfileWalkStates (0.00s)
+    profile_test.vare:114: wide after and : 1 frames [4845634], want 3
+    profile_test.vare:114: wide before the store : 1 frames [4845641], want 3
+FAIL
+
+### ret: not handled
+--- FAIL: TestProfileWalkStates (0.00s)
+    profile_test.vare:114: ret : 2 frames [4845611 4864452], want 3
+    profile_test.vare:114: wide ret : 1 frames [4845651], want 3
+FAIL
+
+### pop rbp: not handled
+--- FAIL: TestProfileWalkStates (0.00s)
+    profile_test.vare:114: wide pop rbp : 1 frames [4845650], want 3
+FAIL
+FAIL	runtime
+
+### endbr64 not known
+--- FAIL: TestProfileWalkStates (0.00s)
+    profile_test.vare:114: endbr after push: 2 frames [4845617 4864452], want 3
+FAIL
+FAIL	runtime
+
+### wide frame not known in the middle of a chain
+--- FAIL: TestProfileWalkStates (0.00s)
+    profile_test.vare:114: wide in the body : 1 frames [4845645], want 3
+    profile_test.vare:114: wide before mov rsp : 1 frames [4845646], want 3
+    profile_test.vare:114: wide caller : 2 frames [4845608 4845663], want 4
+
+=== The encoder and the runtime (std/runtime/pprof/pprof_test.vare)
+
+### the period is the rate, not the time between two samples (TestProfileContent)
+--- FAIL: TestProfileContent (0.00s)
+    pprof_test.vare:801: period 1000, duration 300027185, time 1797557887123672992, 1 mappings
+FAIL
+FAIL	runtime/pprof
+
+### the stacks that are the same are not one sample (TestEncode)
+--- FAIL: TestEncode (0.00s)
+    pprof_test.vare:892: the stack "p.a < p.b < runtime.rt0" has 23 samples, want 3
+    pprof_test.vare:892: the stack "p.a" has 8 samples, want 1
+    pprof_test.vare:892: the stack "?" has 11 samples, want 1
+    pprof_test.vare:892: the stack "p.b < runtime.rt0" has 13 samples, want 1
+
+### the samples that were lost are not in the profile (TestLostSamples)
+--- FAIL: TestLostSamples (0.00s)
+    pprof_test.vare:844: no function runtime/pprof.lostProfileEvent in the profile
+    pprof_test.vare:847: the profile has 180 samples: 180 in the buffer and 579 lost
+FAIL
+FAIL	runtime/pprof
+
+### the samples are not counted when the buffer is full (TestLostSamples)
+--- FAIL: TestLostSamples (0.00s)
+    pprof_test.vare:830: 0 samples lost with a buffer of 4096 words in 900 ms at 1000 Hz
+FAIL
+FAIL	runtime/pprof
+
+### the second profile cannot start (the memory is not given back) (TestAlreadyInUse)
+--- FAIL: TestAlreadyInUse (0.00s)
+    pprof_test.vare:321: ProfileStart: -1
+FAIL
+FAIL	runtime/pprof
+
+### StopCPUProfile does not stop the timer and the signal (TestStopStopsTheTimer)
+
+
+### a frame of a function that is not a program's is kept (TestEncode)
+--- FAIL: TestEncode (0.00s)
+    pprof_test.vare:892: the stack "p.a" has 0 samples, want 1
+FAIL
+FAIL	runtime/pprof
+
+### a start that fails for the writer is not an AlreadyInUse (TestAlreadyInUse)
+--- FAIL: TestAlreadyInUse (0.00s)
+    pprof_test.vare:324: StartCPUProfile while the runtime has a profile: x
+FAIL
+FAIL	runtime/pprof
+
+=== The compiler and the command (go test)
+
+### the table of functions is not written (TestProfileTableWritten)
+--- FAIL: TestProfileTableWritten (0.36s)
+    profile_test.go:28: no table of the functions
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/lower	0.390s
+
+### a program that reaches ProfileStart is built without the frame pointer (TestProfilesFlag)
+--- FAIL: TestProfilesFlag (0.03s)
+    profile_test.go:22: a program that reaches ProfileStart is built without the frame pointer
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build	0.043s
+
+### a plain build has the frame pointer flag (TestProfilesFlag)
+--- FAIL: TestProfilesFlag (0.04s)
+    profile_test.go:29: the flags of a plain build in the mode plain have the frame pointer
+    profile_test.go:29: the flags of a plain build in the mode release have the frame pointer
+FAIL
+
+### the program of the tests is not told to write the profile (TestTestMainProfile)
+--- FAIL: TestTestMainProfile (0.00s)
+    --- FAIL: TestTestMainProfile/no_tests,_with (0.00s)
+        profile_test.go:72: calls SetCPUProfile: false, want true
+            // Written by the Varemara compiler for "varemara test". Do not edit.
+
+### the key of the cache does not have the profile (TestCacheCPUProfile)
+--- FAIL: TestCacheCPUProfile (0.00s)
+    profile_test.go:42: the test with the profile has the entry of the test without it
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build	0.012s
+
+### -cpuprofile does not make the loader load the packages (TestCPUProfileFirstRow/native)
+--- FAIL: TestCPUProfileFirstRow (1.71s)
+    --- FAIL: TestCPUProfileFirstRow/native (1.71s)
+        cpuprofile_test.go:63: exit 1, stdout "testing: -cpuprofile needs a program that was built for it (\"varemara test -cpuprofile\")\nFAIL\nFAIL\t43.4-cpuprofile\n", stderr ""
+FAIL
+
+### -cpuprofile with a tree of packages is taken (TestCPUProfileErrors)
+--- FAIL: TestCPUProfileErrors (4.56s)
+    --- FAIL: TestCPUProfileErrors/for_every_package (2.81s)
+        cpuprofile_test.go:169: exit 1, <nil>
+        cpuprofile_test.go:172: something was run: stdout "ok  \tall\n--- FAIL: TestBad (0.00s)\n    bad_test.vare:5: always\nFAIL\nFAIL\tall/bad\nFAIL\tall/crash\nok  \tall/good/deep\nFAIL\tall/mistake\n?   \t
+
+=== The tool (tools/prof/main_test.vare)
+
+### the first location of a sample is not the innermost one
+--- FAIL: TestGolden (0.00s)
+    main_test.vare:47: the table is
+              flat  flat%   cum%  function
+             4.42s  100.0%  100.0%  main.main
+        want
+
+### the rows are sorted by name, not by time
+--- FAIL: TestGolden (0.00s)
+    main_test.vare:47: the table is
+              flat  flat%   cum%  function
+             0.03s   0.7%   0.7%  0x401f00
+             1.82s  41.2%  41.9%  bytes.IndexByte
+
+### a packed list of numbers is not read
+--- FAIL: TestGolden (0.00s)
+    main_test.vare:44: exit 2, errors "prof: testdata/golden.prof is not a profile\n"
+    main_test.vare:47: the table is
+        want
+              flat  flat%   cum%  function
+
+### the value that is counted is the first, not the processor time
+--- FAIL: TestGolden (0.00s)
+    main_test.vare:47: the table is
+              flat  flat%   cum%  function
+               182  41.2%  41.2%  bytes.IndexByte
+                95  21.5%  62.7%  parse.Reader.next
+
+### cum% does not add up
+--- FAIL: TestGolden (0.00s)
+    main_test.vare:47: the table is
+              flat  flat%   cum%  function
+             1.82s  41.2%  41.2%  bytes.IndexByte
+             0.95s  21.5%  21.5%  parse.Reader.next
+
+### -n is ignored
+--- FAIL: TestRows (0.00s)
+    main_test.vare:66: [-n 3 testdata/golden.prof]: exit 0, "      flat  flat%   cum%  function\n     1.82s  41.2%  41.2%  bytes.IndexByte\n     0.95s  21.5%  62.7%  pars
+    main_test.vare:66: [testdata/golden.prof -n 3]: exit 0, "      flat  flat%   cum%  function\n     1.82s  41.2%  41.2%  bytes.IndexByte\n     0.95s  21.5%  62.7%  pars
+    main_test.vare:66: [-n 1 testdata/golden.prof]: exit 0, "      flat  flat%   cum%  function\n     1.82s  41.2%  41.2%  bytes.IndexByte\n     0.95s  21.5%  62.7%  pars
+FAIL
+
+### a file that is cut is a profile
+--- FAIL: TestNotAProfile (0.00s)
+    main_test.vare:136: sample-cut: exit 0, out "      flat  flat%   cum%  function\n         0   0.0%   0.0%  <unknown>\n", errors ""
+FAIL
+FAIL	prof

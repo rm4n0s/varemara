@@ -1,0 +1,82 @@
+// A program that profiles itself while four threads and the main thread use the
+// processor (step 43.4, SPEC §25.6): the handler of the signal runs on whichever
+// thread the system chooses, so this program is run with the thread sanitizer
+// (the file tsan), which finds a use of the memory of the profile that is not
+// ordered. The profile is read back: it is gzip, and has the functions of
+// the threads and of the main one.
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"fmt"
+	"io"
+	"runtime/pprof"
+	"sync/atomic"
+	"strings"
+	"thread"
+	"time"
+)
+
+// work is a function with a tree of calls, so that it has frames of its own
+// whichever C compiler builds the program.
+func work(n int) int {
+	if n < 2 {
+		return n
+	}
+	return work(n-1) + work(n-2)
+}
+
+// spin works for at least d.
+func spin(d time.Duration) int {
+	sum := 0
+	for start := time.Now(); time.Since(start) < d; {
+		sum += work(18)
+	}
+	return sum
+}
+
+var sink int64
+
+func main() {
+	var profile bytes.Buffer
+	defer profile.Free()
+	if err := pprof.StartCPUProfile(&profile); err != nil {
+		panic(err.Tag.Name)
+	}
+	var threads [4]*thread.Thread
+	for i := range threads {
+		t, err := thread.Start(func() cant { atomic.AddInt64(&sink, int64(spin(500*time.Millisecond))) })
+		if err != nil {
+			panic(err.Tag.Name)
+		}
+		threads[i] = t
+	}
+	atomic.AddInt64(&sink, int64(spin(500*time.Millisecond)))
+	for _, t := range threads {
+		if err := t.Join(); err != nil {
+			panic(err.Tag.Name)
+		}
+	}
+	if err := pprof.StopCPUProfile(); err != nil {
+		panic(err.Tag.Name)
+	}
+
+	zr, err := gzip.NewReader(&profile)
+	if err != nil {
+		panic(err.Tag.Name)
+	}
+	defer func() { _ = zr.Close() }()
+	data, err := io.ReadAll(&zr)
+	if err != nil {
+		panic(err.Tag.Name)
+	}
+	defer free(data)
+	text := strings.FromBytes(data, context.temp)
+	for _, want := range []string{"main.work", "runtime.threadMain", "runtime.rt0", "cpu", "nanoseconds"} {
+		if !strings.Contains(text, want) {
+			fmt.Println("the profile does not have", want)
+		}
+	}
+	fmt.Println("profile read:", len(data) > 200)
+}

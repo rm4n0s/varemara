@@ -1,0 +1,4 @@
+      flat  flat%   cum%  function
+     1.82s  41.2%  41.2%  bytes.IndexByte
+     0.95s  21.5%  62.7%  parse.Reader.next
+     0.90s  20.4%  83.0%  parse.Parse

@@ -164,6 +164,9 @@ func TestLoadTestErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
+		if entry.IsDir() {
+			continue // runtime/pprof is a package of its own
+		}
 		data, err := std.FS.ReadFile("runtime/" + entry.Name())
 		if err != nil {
 			t.Fatal(err)

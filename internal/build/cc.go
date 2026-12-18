@@ -10,6 +10,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/lower"
 )
 
 // maxCCOutput is how much of what the C compiler printed an error keeps.
@@ -217,6 +218,21 @@ func linksUBSan(cc string) bool {
 		return true
 	}
 	return exec.Command(cc, "-fsanitize=undefined", "-o", filepath.Join(dir, "probe"), src).Run() == nil
+}
+
+// framePointerFlag is the flag with which the C compiler keeps the frame
+// pointer of every function: a program that profiles itself (CPU profile, SPEC
+// §25.6) finds the callers of the function that a sample is in by it.
+const framePointerFlag = "-fno-omit-frame-pointer"
+
+// profilesSymbol is the symbol of runtime.ProfileStart, the function that a
+// program that profiles itself reaches.
+const profilesSymbol = lower.RuntimePath + "_ProfileStart"
+
+// profiles reports whether the program reaches runtime.ProfileStart, and so
+// has to be built with the frame pointer.
+func profiles(prog *lower.Program) bool {
+	return slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Symbol == profilesSymbol })
 }
 
 // sanitizers returns the flags of CCFlags that a file of C which a

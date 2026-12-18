@@ -6867,3 +6867,83 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** `cmd/varemara/benchscript_test.go` runs `scripts/bench-compile.sh` for the program of 100 functions with no warm-up and one to three runs (about 10 seconds each): with `-debug` (a row of sizes and a row of times for each way, the file with debug information larger than the one without, the sections in the file, the stages, and the verdict of a row with one run), without it (the four ways of the first table, the same number printed by all), with `-ways native` (only the native rows), and with arguments that are not arguments (the exit code 2 and the usage). The tests are skipped, with a message that names the tool, without `gcc`, `readelf`, `bash`, `go` or GNU `time`, and on a machine that is not Linux on x86-64. A measurement itself is not a test: its numbers are the machine's.
 
 **If you choose otherwise.** A test that also looks at the numbers (the file with debug information is larger by at least 20%) would fail on a program of 100 functions, where the sections are 42% of the file but the time is nothing; it would say little.
+
+## 750. `varemara prof` and the tools of M42 (2026-12-18, step 43.4)
+
+**The question.** The step lists `cmd/varemara/tool.go`, the table of the tools, and says that `tools/prof` is run as `varemara prof`. The branch of this step stands on 43.3, which has no `tools/` (the tools of M42 are on their own branch): there is no `tool.go`, no `tools/vare.mod`, no `tools/embed.go`, and no `tools/internal/record`.
+
+**What I chose.** Only the files that no other branch has: `tools/prof/{main.vare,read.vare,main_test.vare,testdata/...}`. The tool is a program that `varemara run tools/prof -- file` builds and runs (`cmd/varemara/cpuprofile_test.go` does that), and its tests are those of any package (`varemara test tools/prof`). I did not make `tool.go`, `tools/vare.mod` or `embed.go`, so that the merge with M42 has nothing to decide. What is left for the step that brings the two together: a row `{name: "prof", dir: "prof"}` in the table of `tool.go`, `go generate ./tools`, the `main` of the tool with `record.Start()` as `tools/fmt` has it, and the row of `tools/README.md`. With that, `varemara prof cpu.prof` is the command of SPEC §25.6.
+
+**If you choose otherwise.** The step is merged after M42 and adds the row; nothing in `tools/prof` changes.
+
+## 751. `StartCPUProfile` and `StopCPUProfile` grow nothing (2026-12-18, step 43.4)
+
+**The question.** SPEC §17.5 says that a function that asks the system for something outside the memory of the program grows an outcome. The package starts a timer and a signal handler, and writes the profile to a writer.
+
+**What I chose.** No outcome: the profile is a look at the program itself (the same family as "a clock", "the id of the process"), and a leaf of the tree for `StartCPUProfile` would be a part of the run that it profiles. `PORT.md` has both in "Grows nothing", with this reason. The file that the profile goes to is the program's own writer, which grows its own leaves (`File.Write`) when it is a file.
+
+**If you choose otherwise.** `Profiling` for the start (`rate`) and `Profiled` for the stop (`samples`, `lost`): two `grow` statements and two tests.
+
+## 752. Code that is not a function of the program (2026-12-18, step 43.4)
+
+**The question.** The step says "an address belongs to the function with the nearest address below it". What of an address that is no function of the table: the C library (`memset`), a stub of the linker (the PLT), the start of the program, the assembly of the runtime?
+
+**What I chose.** The rule of the step, with a limit: an address more than 256 KiB above the function below it (the longest function of the programs that I looked at is 16 KB with the native backend: `nm -S --size-sort` of `testdata/run/21.12-x509`; gcc -O2 inlines more, and none of its functions that I saw is longer than 64 KB) is in no function, and the table writes it as an address. The code that stands just after the last function (the stubs of the runtime in assembly that have no row, `_fini`) is counted for the last function, as the rule says. In the walk: a sample in code that is not in the table takes its caller from the top of the stack when that is an address of the program (a leaf with no frame, as `memset` is), and from the frame pointer otherwise; the frames above `runtime.rt0` and `runtime.threadMain` are not written, since they are the start of the program that the C library has. A sample in a function with no frame that is a function of the program cannot be: the backends write a frame in every function.
+
+**If you choose otherwise.** A row for each file of assembly of the runtime (name and size of its symbols) would end the cases of the last function; the table would grow by about 40 rows. The sanitizers of the C compiler link their runtime into the executable, between the functions: a sample in it (`memset` under `-sanitize`) is counted for the function below it when that is less than 256 KiB away, and its callers are right.
+
+## 753. The rate, the buffer and the depth (2026-12-18, step 43.4)
+
+**The question.** Go's `StartCPUProfile` takes no rate (100 Hz). The buffer must be made before the timer, since the handler may not allocate.
+
+**What I chose.** 100 Hz (`runtime.ProfileStart` takes the rate, 1 to 1000, for the tests), a buffer of `1<<20` words (8 MB, the samples of about 15 minutes of a program with a stack of 10 frames, 100 Hz and one thread; a sample is the number of its frames and the frames), and 64 frames for a stack. A sample that does not fit is counted, and the profile has them as `runtime/pprof.lostProfileEvent`. A deeper stack is cut at its 64 innermost frames, as Go's is (`maxCPUProfStack` of `runtime/cpuprof.go`).
+
+**If you choose otherwise.** A parameter of `StartCPUProfile` is not Go's; a variable of the package (`pprof.SetCPUProfileRate`, which Go has in `runtime`) would be.
+
+## 754. `StopCPUProfile() cant` (2026-12-18, step 43.4)
+
+**The question.** The step writes `StopCPUProfile()`. Go's returns nothing and panics in a goroutine when the writer fails.
+
+**What I chose.** `StopCPUProfile() cant`: the writer's error passes through it untouched, with the route, and the memory is given back first. A panic would end the program of a test for a full disk; `varemara test` reports it as `testing: cannot write the CPU profile: <tag>` and fails the run. A program that wants Go's behaviour does `if err := pprof.StopCPUProfile(); err != nil { panic(err.Tag.Name) }`.
+
+**If you choose otherwise.** `StopCPUProfile()` that panics: the call sites of a program that ignored the result do not change.
+
+## 755. `-cpuprofile` is for one package, and the program has `runtime/pprof` only with it (2026-12-18, step 43.4)
+
+**The question.** `varemara test -cpuprofile file dir/...` tests the packages of a tree at the same time. And `testing` cannot import `runtime/pprof` or `os` (the packages that they import are tested with it).
+
+**What I chose.** The flag with a tree is a mistake of the call (`BuildUsage`), as `go test` has it ("cannot use -cpuprofile flag with multiple packages"). The package main that the compiler writes for the program of a test has the functions `startCPUProfile` and `stopCPUProfile` and gives them to `testing.SetCPUProfile` only when the flag is given (`Config.Profile`, a part of the cache key), so the program of every other test is the text and the bytes that it was. A program that is run with `-cpuprofile` and was not built for it says so and fails (`testing.Main`).
+
+**If you choose otherwise.** A file for each package (`file.<package>`) for a tree.
+
+## 756. Signals and system calls that SIGPROF interrupts (2026-12-18, step 43.4)
+
+**The question.** `SIGPROF` is delivered to any thread that does not block it, and interrupts a system call that does not restart (`nanosleep`, `poll`, `epoll_wait`). A program that also asks for `SIGPROF` with `os/signal` shares the signal.
+
+**What I chose.** The handler has `SA_RESTART`, so `read`, `write`, `futex` and the like go on; `osSleep` already goes on after `EINTR`. The timer counts processor time, so a thread that sleeps is not interrupted by it more than the others. The runtime keeps the action that was there (`b.old`) and gives it back at `StopCPUProfile`; a program that has `os/signal` ask for `SIGPROF` while it profiles replaces the handler of the profile (and loses its samples), as it would in Go with `signal.Notify(SIGPROF)`; the documentation of `StartCPUProfile` does not repeat Go's note on this. I did not look through the library for a call that gives up on `EINTR`; the tests (`std/compress/flate` with the flag, the program with four threads under the thread sanitizer) show none, and it is a thing for the owner to say whether it should be looked for.
+
+**If you choose otherwise.** `pthread_sigmask`-style blocking of `SIGPROF` in the code that cannot take it (none known), or a timer for each thread (`timer_create` with `SIGEV_THREAD_ID`, as Go has since 1.18) so that a sample is always of the thread that used the time.
+
+## 757. What the profile costs while it runs (2026-12-18, step 43.4)
+
+**The question.** The step asks for a handler that is cheap enough to leave on.
+
+**What I chose.** One system call for each frame (`process_vm_readv`, 16 bytes), about 10 to 20 frames: at 100 Hz a sample is some tens of microseconds, so the profile costs a few tenths of a percent of the time of the program. Measured, the program of `fib(40)` (about 2 s of processor time, 200 samples) five times each way, alternating, native, on a machine with a load average of 27: processor time (user) without the profile 2.00, 1.98, 1.99, 1.98, 2.00 s, with it 2.01, 2.01, 1.98, 1.98, 2.01 s (system time 0.00 in all); the wall time (2.4 to 4.1 s) is the load of the machine and says nothing. So the cost of 200 samples is under 0.02 s, which is under 100 microseconds for a sample, and cannot be told from the noise of the five runs. I did not make the walk cheaper by reading the stack without the system call, since a frame pointer that the C library has used for something else would fault in the handler; the calls are the price of a walk that cannot crash. `ProfileStart` makes a read of its own memory first and returns `ProfileNoSyscall` if the system does not allow it (a sandbox that blocks the call), so the program is told at the start and not by an empty profile.
+
+**If you choose otherwise.** A walk that reads the stack with plain loads, guarded by the bounds of the stack of the thread (which `pthread_getattr_np` has, and the layer of system calls does not know): faster by a factor of ten, and a handler that can fault when the bounds are wrong.
+
+## 758. The thread sanitizer here is clang's (2026-12-18, step 43.4)
+
+**The question.** The files of the tests that start threads have a file `tsan`; gcc 16 on this machine has no `libtsan` (`ld: cannot find /usr/lib64/libtsan.so.2.0.0`).
+
+**What I chose.** `testdata/run/43.4-thread-profile` has the file `tsan`, so the e2e test builds it under the thread sanitizer with the compilers that can; I ran it with clang (`-backend c -cc clang -sanitize-threads`: no report, which found the data race of my own first version of the program and none of the handler). gcc is not tried for `-sanitize-threads` on this machine, as for any program with the file.
+
+**If you choose otherwise.** None needed.
+
+## 759. One stack that I could not explain (2026-12-18, step 43.4)
+
+**The question.** In one run of `std/runtime/pprof` with the native backend, on a machine with a load average of 38, `TestThreads` found one sample from one of the threads whose 13 frames were all addresses in the code after the last function of the table (named `time.sliceAt`, the last function: the assembly of the runtime stands there), and no frame of `runtime.threadMain`. I ran the test 6 times, then 25 times, then 36 times at the same time (six processes) with the addresses printed, and did not see it again.
+
+**What I chose.** The walk cannot do harm: it reads only what `process_vm_readv` lets it read, goes on only to a frame that is above the one before, and stops at 64 frames, so a stack that is made of what the registers hold in the middle of the assembly of the start or the end of a thread is a wrong stack and no crash. The tests that look at samples (`TestWalkReachesTheStart`, `TestThreads`, `TestWideFrames`) count the stacks that end in no place that a stack ends in, and fail for more than one in fifty with the native backend (one in five with a C backend, whose sanitizers have most of the samples in their own code); the walk itself is held to every state by `std/runtime/profile_test.vare`, with no signal. My guess is a sample in the first instructions of `vr_thread_start` after `clone`, where `rbp` is still the parent's, but the chain that starts there is the parent's and ends in `runtime.rt0`, so I do not believe it; the owner may want it found.
+
+**If you choose otherwise.** A test that starts threads and samples only after each of them has run for a while would not see the start and the end of a thread; the thread sanitizer and the sanitizers of addresses saw no fault in any of the runs.

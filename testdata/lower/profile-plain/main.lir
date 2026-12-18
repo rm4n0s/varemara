@@ -1,0 +1,30 @@
+func main_work(ctx *Context, n int64) int64 {
+	var frame Frame
+	var t int64
+	var t_1 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_work_step)
+	(*ctx).route = &frame
+	if (n < 2) {
+		(*ctx).route = frame.parent
+		return n
+	}
+	t = call main_work(ctx, (n - 1))
+	t_1 = call main_work(ctx, (n - 2))
+	(*ctx).route = frame.parent
+	return (t + t_1)
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var t int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	t = call main_work(ctx, 10)
+	call runtime_printInt(ctx, t)
+	call runtime_printNewline(ctx)
+	(*ctx).route = frame.parent
+	return
+}
+

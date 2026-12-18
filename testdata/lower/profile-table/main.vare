@@ -1,0 +1,31 @@
+// The table of the functions of a program that profiles itself (step 43.4, SPEC
+// §25.6): a program that reaches runtime.ProfileStart reaches
+// runtime.profileFuncCount and runtime.profileFuncs, whose bodies the compiler
+// writes (TestProfileTableWritten). Without that the bodies are those of the
+// source, and the program has no table.
+package main
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+//vare:export vr_profile_table_handler
+func handler(sig int32, info, ucontext unsafe.Pointer) {
+	runtime.ProfileNote(ucontext)
+}
+
+func work(n int) int {
+	if n < 2 {
+		return n
+	}
+	return work(n-1) + work(n-2)
+}
+
+func main() {
+	if runtime.ProfileStart(100, unsafe.FuncAddr(handler), 8192) == 0 {
+		println(work(10))
+		runtime.ProfileStop()
+		runtime.ProfileFree()
+	}
+}

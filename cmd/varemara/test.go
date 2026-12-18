@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"flag"
 	"io"
 	"os"
 	"path/filepath"
@@ -35,14 +36,16 @@ import (
 // program once every test has passed (testPackage); not with -run, and
 // -no-lock turns it off (SPEC §15). -bench regexp runs
 // the benchmarks that match after the tests, each for the time or the
-// number of times of -benchtime (testbench.go).
+// number of times of -benchtime (testbench.go). -cpuprofile file writes the
+// CPU profile of the tests and the benchmarks to the file, in the format of the
+// tool pprof, which "varemara prof" reads (SPEC §25.6); it is for one package.
 func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	opts, fs, err := buildFlags("test", args)
 	if err != nil {
 		return exitError, err
 	}
 	if fs.NArg() > 1 {
-		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [dir | dir/...]", "command", "test")
+		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [-cpuprofile file] [dir | dir/...]", "command", "test")
 	}
 	if opts.NoFate {
 		return exitError, errors.New(tagNoFateInTest, "varemara test does not take -no-fate: a tree of such a program never gets a leaf, and the tests of its routes would all fail (SPEC §10.4)", "command", "test")
@@ -71,6 +74,11 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 	programArgs = append(programArgs, history...)
+	profile, err := cpuProfileArgs(fs)
+	if err != nil {
+		return exitError, err
+	}
+	programArgs = append(programArgs, profile...)
 	// The program that keeps a history carries the source position of each
 	// memory operation (SPEC §27.2); the one of a test without it does not.
 	opts.MemSites = memSites(history)
@@ -94,6 +102,9 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return testFuzz(opts, fz, programArgs, stdout, stderr)
 	}
 	if root, ok := strings.CutSuffix(filepath.ToSlash(dir), "..."); ok && (root == "" || strings.HasSuffix(root, "/")) {
+		if len(profile) > 0 {
+			return exitError, errors.New(tagBuildUsage, "-cpuprofile is for one package: the packages of a tree are tested at the same time, and each would write the file", "command", "test")
+		}
 		// Benchmarks are measured one package after the other, and what
 		// they print is what the call is for.
 		atOnce := runtime.NumCPU()
@@ -293,3 +304,18 @@ func testPackages(root string, opts build.Options, programArgs []string, atOnce 
 }
 
 const tagNoPackages = "NoPackages"
+
+// cpuProfileArgs returns the arguments that make the program of the tests write
+// its CPU profile: "-cpuprofile" and the path of the file, which is made
+// absolute here since the program runs in the directory of the package.
+func cpuProfileArgs(fs *flag.FlagSet) ([]string, error) {
+	path := fs.Lookup("cpuprofile").Value.String()
+	if path == "" {
+		return nil, nil
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", "test")
+	}
+	return []string{"-cpuprofile", abs}, nil
+}

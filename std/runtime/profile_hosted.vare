@@ -1,0 +1,562 @@
+package runtime
+
+import "unsafe"
+
+// The CPU profile (step 43.4, SPEC §25.6): the time of a program, found by
+// asking it a hundred times a second where it is.
+//
+// The system sends the signal SIGPROF to the process, as often as the program
+// has used 1/hz of a second of processor time (an interval timer of the kind
+// that counts the time of all threads, ITIMER_PROF). The signal is delivered to
+// whichever thread is running, in the middle of whatever that thread was doing:
+// in the allocator, holding a lock, between two instructions of a function that
+// is half way through its prologue. The function that handles it
+// (ProfileNote, called by the handler of runtime/pprof, which is the one that
+// the system calls) is the second function of Varemara that a signal calls, with
+// SignalNote of os/signal (signal_hosted.vare), and it is held to the same rules:
+//
+//   - it allocates nothing, takes no lock, waits for nothing and panics at
+//     nothing: it uses atomic operations on words, reads of memory that a
+//     frame points to that cannot fault (osProfRead: a system call that
+//     reports an address that is not there, in place of a signal), and writes
+//     into a buffer that was made before the timer started;
+//   - what it reads of the state of the profile was written before the
+//     pointer to it was published with an atomic store, which is what the
+//     handler loads first.
+//
+// What it writes is, for a sample, the number of the addresses and the
+// addresses of the code that the thread was in, innermost first: the address
+// that it was at, and the address that each caller of the function would
+// return to, found by walking the frames. The native backend always writes
+// frames, each of which holds the address of the frame of its caller (the
+// instructions push rbp and mov rbp, rsp that start every function and
+// leave or pop rbp that end it), and the C backend builds a program that reaches
+// ProfileStart with -fno-omit-frame-pointer. The walk (profWalk) knows the
+// few instructions at the two ends of a function where the frame is not yet
+// or no longer there, and the frames of 32 bytes alignment (the "wide" frames
+// of a function with vectors, which keep the old stack pointer under the frame
+// pointer).
+//
+// What the samples are, and which function each address belongs to, is the
+// business of the package runtime/pprof, which reads them with ProfileSamples
+// after ProfileStop, with the table of the functions of the program that the
+// compiler wrote for a program that reaches ProfileStart (internal/lower,
+// profile.go): it is sorted by address here, and an address belongs to the
+// function with the nearest address below it.
+
+// ProfileFunc is a row of the table of the functions of a program: the address
+// of its code, its name as the program writes it ("main.work"), the file that
+// declares it as a trace names the file, and the line of its name.
+type ProfileFunc struct {
+	Addr unsafe.Pointer
+	Name string
+	File string
+	Line int
+}
+
+// The values that ProfileStart returns when it cannot start. Any other value is
+// the error number of the system.
+const (
+	ProfileBusy      = -1 // a profile is running, or was not freed with ProfileFree
+	ProfileNoMemory  = -2 // the allocator of the context has no memory for the buffer
+	ProfileBadArg    = -3 // the rate is not from 1 to 1000, or the buffer is too small
+	ProfileNoTable   = -4 // the program has no table of functions
+	ProfileNoSyscall = -5 // the system does not let the program read its own memory
+)
+
+// ProfileMaxDepth is the number of addresses that a sample has at most: the
+// innermost frames of the stack.
+const ProfileMaxDepth = 64
+
+const (
+	profSigProf  = 27   // SIGPROF
+	profMinWords = 4096 // the smallest buffer
+
+	// No function of a program is as long as this, and an address that is
+	// farther from the function below it than this is the code of something
+	// else (the C library, the system): the code is not read there.
+	profMaxFunc = 1 << 18
+	profMaxHz    = 1000
+
+	// Where the registers of the interrupted thread are in the third argument
+	// of a handler, a ucontext_t of Linux on x86-64: the structure has 40 bytes
+	// before the registers, which are in the order of the constants REG_...
+	ucR11 = 40 + 3*8
+	ucRBP = 40 + 10*8
+	ucRSP = 40 + 15*8
+	ucRIP = 40 + 16*8
+)
+
+// A profBlock is everything that a profile owns. The handler gets to it
+// through prof.block, which is written once, after the fields that are plain
+// words are, and read once at the start of every handler.
+type profBlock struct {
+	funcs []ProfileFunc // sorted by address
+	buf   []uintptr     // the records: the number n of addresses, and the n addresses
+	next  uint64        // words of buf that are taken, with atomic operations
+	lost  uint32        // samples that did not fit, with atomic operations
+	pid   int           // the process, for osProfRead
+	hz    int
+	old   uintptr // what the system did with SIGPROF before
+	alloc Allocator
+}
+
+// prof is the state that the functions and the handler share.
+var prof struct {
+	block   uintptr // *profBlock, 0 when no profile is made
+	active  uint32  // 1 while the handler is to write samples
+	running uint32  // handlers that run now
+	taking  uint32  // 1 while a profile is started, running or not freed
+}
+
+// profileFuncCount returns how many rows the table of functions has, and
+// profileFuncs the address of the first. The compiler writes both bodies
+// (internal/lower, profile.go) in a program that reaches either; the bodies here
+// are those of every other program: no table.
+func profileFuncCount() int { return 0 }
+
+// profileFuncs returns the address of the table of profileFuncCount.
+func profileFuncs() unsafe.Pointer { return nil }
+
+func atomicLoadUintptr(addr *uintptr) uintptr {
+	return *addr
+}
+
+func atomicStoreUintptr(addr *uintptr, val uintptr) {
+	*addr = val
+}
+
+func atomicLoadUint64(addr *uint64) uint64 {
+	return *addr
+}
+
+func atomicCompareAndSwapUint64(addr *uint64, old, new uint64) bool {
+	if *addr == old {
+		*addr = new
+		return true
+	}
+	return false
+}
+
+// ProfileStart starts a profile of the processor time: the system sends the
+// signal SIGPROF hz times for each second of it, from 1 to 1000, and the
+// function at handler (a function of the program that is exported to C, and that
+// calls ProfileNote with its third argument and does nothing else) is made the
+// action of the system for it. The records of the samples go into a buffer of
+// words words, made here from the allocator of the context, at least 4096. It
+// returns 0, or one of the values ProfileBusy to ProfileNoSyscall, or the
+// error number of the system.
+func ProfileStart(hz int, handler unsafe.Pointer, words int) int {
+	if hz < 1 || hz > profMaxHz || words < profMinWords || handler == nil {
+		return ProfileBadArg
+	}
+	if !atomicCompareAndSwapUint32(&prof.taking, 0, 1) {
+		return ProfileBusy
+	}
+	n := profileFuncCount()
+	if n == 0 {
+		atomicStoreUint32(&prof.taking, 0)
+		return ProfileNoTable
+	}
+	a := context.allocator
+	b, ok := new(profBlock, a)
+	if !ok {
+		atomicStoreUint32(&prof.taking, 0)
+		return ProfileNoMemory
+	}
+	b.alloc = a
+	b.buf, ok = make([]uintptr, words, a)
+	if !ok {
+		a.Free(unsafe.Pointer(b))
+		atomicStoreUint32(&prof.taking, 0)
+		return ProfileNoMemory
+	}
+	b.funcs, ok = make([]ProfileFunc, n, a)
+	if !ok {
+		a.Free(unsafe.Pointer(&b.buf[0]))
+		a.Free(unsafe.Pointer(b))
+		atomicStoreUint32(&prof.taking, 0)
+		return ProfileNoMemory
+	}
+	table := sliceHeader{data: profileFuncs(), len: n, cap: n}
+	copy(b.funcs, *(*[]ProfileFunc)(unsafe.Pointer(&table)))
+	profSort(b.funcs)
+	b.pid = osGetpid()
+	b.hz = hz
+	var probe [2]uintptr
+	if !osProfRead(b.pid, uintptr(unsafe.Pointer(&probe)), unsafe.Pointer(&probe), unsafe.Sizeof(probe)) {
+		profDrop(b)
+		return ProfileNoSyscall
+	}
+	// The handler finds the block, and is allowed to write, in this order.
+	atomicStoreUintptr(&prof.block, uintptr(unsafe.Pointer(b)))
+	atomicStoreUint32(&prof.active, 1)
+	osSigUnblock(profSigProf)
+	if e := osSigAction(profSigProf, uintptr(handler), &b.old); e != 0 {
+		atomicStoreUint32(&prof.active, 0)
+		profDrop(b)
+		return e
+	}
+	if e := osProfTimer(hz); e != 0 {
+		osSigAction(profSigProf, sigIgn, nil)
+		atomicStoreUint32(&prof.active, 0)
+		profWait()
+		osSigAction(profSigProf, b.old, nil)
+		profDrop(b)
+		return e
+	}
+	return 0
+}
+
+// profDrop gives the memory of a profile back and lets another one start.
+func profDrop(b *profBlock) {
+	a := b.alloc
+	atomicStoreUintptr(&prof.block, 0)
+	// (The name free is the C library's in the layer that has it.)
+	a.Free(unsafe.Pointer(&b.funcs[0]))
+	a.Free(unsafe.Pointer(&b.buf[0]))
+	a.Free(unsafe.Pointer(b))
+	atomicStoreUint32(&prof.taking, 0)
+}
+
+// profWait waits until no handler is running: one that the system had called
+// before the action was changed.
+func profWait() {
+	for n := 0; atomicLoadUint32(&prof.running) != 0; n++ {
+		osYield()
+		if n > 1000 {
+			osSleep(50000)
+		}
+	}
+}
+
+// ProfileStop ends the profile: the timer is stopped, the signal is ignored
+// while a handler that was running is waited for, and the action that the system
+// had before is given back. The samples stay until ProfileFree. It returns false
+// when no profile was running.
+func ProfileStop() bool {
+	p := atomicLoadUintptr(&prof.block)
+	if p == 0 || atomicLoadUint32(&prof.active) == 0 {
+		return false
+	}
+	b := (*profBlock)(unsafe.Pointer(p))
+	osProfTimerOff()
+	// An action that ignores a signal discards the ones that are pending,
+	// and the default one would end the program.
+	osSigAction(profSigProf, sigIgn, nil)
+	atomicStoreUint32(&prof.active, 0)
+	profWait()
+	osSigAction(profSigProf, b.old, nil)
+	return true
+}
+
+// ProfileSamples returns the records of the samples of the profile that was
+// stopped: for each one, a word n and then n addresses, the one that the thread
+// was at first and the ones that its functions return to after it. It is a view
+// of memory that ProfileFree gives back. It returns nil when there is no profile.
+func ProfileSamples() []uintptr {
+	p := atomicLoadUintptr(&prof.block)
+	if p == 0 {
+		return nil
+	}
+	b := (*profBlock)(unsafe.Pointer(p))
+	used := atomicLoadUint64(&b.next)
+	if used > uint64(len(b.buf)) {
+		used = uint64(len(b.buf))
+	}
+	return b.buf[:used]
+}
+
+// ProfileLost returns how many samples did not fit in the buffer.
+func ProfileLost() int {
+	p := atomicLoadUintptr(&prof.block)
+	if p == 0 {
+		return 0
+	}
+	return int(atomicLoadUint32(&(*profBlock)(unsafe.Pointer(p)).lost))
+}
+
+// ProfileHz returns the rate that the profile was started with, or 0.
+func ProfileHz() int {
+	p := atomicLoadUintptr(&prof.block)
+	if p == 0 {
+		return 0
+	}
+	return (*profBlock)(unsafe.Pointer(p)).hz
+}
+
+// ProfileFuncs returns the table of the functions of the program, sorted by
+// address, as a view of memory that ProfileFree gives back. It returns nil when
+// there is no profile.
+func ProfileFuncs() []ProfileFunc {
+	p := atomicLoadUintptr(&prof.block)
+	if p == 0 {
+		return nil
+	}
+	return (*profBlock)(unsafe.Pointer(p)).funcs
+}
+
+// ProfileFree gives the memory of the profile back, after ProfileStop (it
+// stops a profile that is running). A new profile can start after it.
+func ProfileFree() {
+	p := atomicLoadUintptr(&prof.block)
+	if p == 0 {
+		return
+	}
+	ProfileStop()
+	profDrop((*profBlock)(unsafe.Pointer(p)))
+}
+
+// ProfileNote is what the handler of the program calls, and the only thing
+// that it does: it writes the sample of the thread that the signal interrupted,
+// from the registers in the ucontext that the system gave the handler. It runs
+// on any thread in the middle of any code, so it follows the rules of the
+// comment at the top of this file.
+func ProfileNote(uc unsafe.Pointer) {
+	atomicAddUint32(&prof.running, 1)
+	if atomicLoadUint32(&prof.active) != 0 {
+		if p := atomicLoadUintptr(&prof.block); p != 0 {
+			profSample((*profBlock)(unsafe.Pointer(p)), uc)
+		}
+	}
+	atomicAddUint32(&prof.running, ^uint32(0))
+}
+
+// profSample walks the frames of the thread and stores the record.
+func profSample(b *profBlock, uc unsafe.Pointer) {
+	var pcs [ProfileMaxDepth]uintptr
+	n := profWalk(b, uc, &pcs)
+	need := uint64(n + 1)
+	size := uint64(len(b.buf))
+	for {
+		at := atomicLoadUint64(&b.next)
+		if at+need > size {
+			atomicAddUint32(&b.lost, 1)
+			return
+		}
+		if atomicCompareAndSwapUint64(&b.next, at, at+need) {
+			b.buf[at] = uintptr(n)
+			for i := 0; i < n; i++ {
+				b.buf[at+1+uint64(i)] = pcs[i]
+			}
+			return
+		}
+	}
+}
+
+// profFind returns the index of the function that an address belongs to: the one
+// with the nearest address below it, or -1 when the address is below the first.
+func profFind(funcs []ProfileFunc, pc uintptr) int {
+	lo, hi := 0, len(funcs)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if uintptr(funcs[mid].Addr) <= pc {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo - 1
+}
+
+// profInTable reports whether the address is in the code of the program: from
+// the first function of the table to the farthest that a function reaches
+// behind the last.
+func profInTable(funcs []ProfileFunc, pc uintptr) bool {
+	return len(funcs) > 0 && pc >= uintptr(funcs[0].Addr) && pc-uintptr(funcs[len(funcs)-1].Addr) < profMaxFunc
+}
+
+// profByte returns the byte of code at addr.
+func profByte(addr uintptr) byte {
+	return *(*byte)(unsafe.Pointer(addr))
+}
+
+// profFrame is what is known of the start of the function that an address is
+// in: where its frame starts, and whether the frame is a wide one.
+//
+// A function of the native backend starts with push rbp (55), then mov rbp, rsp
+// (48 89 e5), or, for a frame of 32 bytes alignment, mov r11, rsp (49 89 e3),
+// mov rbp, rsp (48 89 e5) and and rbp, -32 (48 83 e5 e0); a function that the C
+// compiler wrote may have endbr64 (f3 0f 1e fa) in front.
+func profFrame(start uintptr) (prologue uintptr, wide bool) {
+	if profByte(start) == 0xf3 && profByte(start+1) == 0x0f && profByte(start+2) == 0x1e && profByte(start+3) == 0xfa {
+		prologue = 4
+	}
+	wide = profByte(start+prologue+1) == 0x49 && profByte(start+prologue+2) == 0x89 && profByte(start+prologue+3) == 0xe3
+	return prologue, wide
+}
+
+// profRead2 reads the two words at addr, which may be an address that is not
+// there.
+func profRead2(b *profBlock, addr uintptr, out *[2]uintptr) bool {
+	return osProfRead(b.pid, addr, unsafe.Pointer(out), unsafe.Sizeof(*out))
+}
+
+// profCaller returns the address that the function at pc returns to and the
+// frame pointer of its caller, for a function that is past its prologue and has
+// not begun its epilogue, with the frame pointer fp.
+func profCaller(b *profBlock, pc, fp uintptr) (ra, cfp uintptr, ok bool) {
+	var rec [2]uintptr
+	if i := profFind(b.funcs, pc); i >= 0 && pc-uintptr(b.funcs[i].Addr) < profMaxFunc {
+		if _, wide := profFrame(uintptr(b.funcs[i].Addr)); wide {
+			// The frame pointer is a multiple of 32, and the stack pointer
+			// from before the call is kept in the word under it: the saved
+			// frame pointer and the address are at that one. (The read has two
+			// words, [fp-8] and [fp]; the second is not looked at.)
+			if !profRead2(b, fp-8, &rec) {
+				return 0, 0, false
+			}
+			fp = rec[0]
+			if !profRead2(b, fp, &rec) {
+				return 0, 0, false
+			}
+			return rec[1], rec[0], true
+		}
+	}
+	if !profRead2(b, fp, &rec) {
+		return 0, 0, false
+	}
+	return rec[1], rec[0], true
+}
+
+// profFirst returns the address that the function that was interrupted returns
+// to and the frame pointer of its caller. The function may be anywhere in its
+// code, also where its frame is not made yet or not there any more.
+func profFirst(b *profBlock, pc, rbp, rsp, r11 uintptr) (ra, cfp uintptr, ok bool) {
+	i := profFind(b.funcs, pc)
+	if i >= 0 && pc-uintptr(b.funcs[i].Addr) >= profMaxFunc {
+		i = -1
+	}
+	if i < 0 {
+		// Code that is not in the table: the C library, or a stub of the
+		// linker. Most of it has no frame (memset, the jump through the table of
+		// the linker), and the address is then the word at the top of the stack,
+		// which is one of the functions of the table; code that has a frame has
+		// there a frame pointer or a word of its own, which is not.
+		var top [1]uintptr
+		if osProfRead(b.pid, rsp, unsafe.Pointer(&top), unsafe.Sizeof(top)) && profInTable(b.funcs, top[0]) {
+			return top[0], rbp, true
+		}
+		return profCaller(b, pc, rbp)
+	}
+	start := uintptr(b.funcs[i].Addr)
+	off := pc - start
+	prologue, wide := profFrame(start)
+	var rec [2]uintptr
+	// The frame is made in three steps (push rbp; mov rbp, rsp; and rbp, -32),
+	// and the thread was before the first, between them, or in the end of the
+	// function.
+	pushed := prologue + 4 // the first instruction past mov rbp, rsp
+	if wide {
+		pushed = prologue + 11 // past and rbp, -32
+	}
+	switch {
+	case off <= prologue:
+		// Before push rbp: the address is at the top, the frame pointer is the
+		// caller's.
+		if !profRead2(b, rsp, &rec) {
+			return 0, 0, false
+		}
+		return rec[0], rbp, true
+	case off < pushed:
+		// After push rbp: the caller's frame pointer is at the top and the
+		// address under it.
+		if !profRead2(b, rsp, &rec) {
+			return 0, 0, false
+		}
+		return rec[1], rec[0], true
+	case wide && off < prologue+22:
+		// The frame pointer is aligned, and the old stack pointer is not yet
+		// kept under it: r11 has it.
+		if !profRead2(b, r11, &rec) {
+			return 0, 0, false
+		}
+		return rec[1], rec[0], true
+	}
+	switch profByte(pc) {
+	case 0xc3: // ret: the frame is gone
+		if !profRead2(b, rsp, &rec) {
+			return 0, 0, false
+		}
+		return rec[0], rbp, true
+	case 0x5d: // pop rbp: the stack pointer is at the saved one
+		if !profRead2(b, rsp, &rec) {
+			return 0, 0, false
+		}
+		return rec[1], rec[0], true
+	}
+	return profCaller(b, pc, rbp)
+}
+
+// ProfileWalk walks the frames of a thread as the handler does, for the registers
+// in the ucontext at uc (a ucontext_t of Linux on x86-64), with the functions
+// given, which are sorted by address (ProfileFuncs gives them so), and writes the
+// addresses into pcs. It returns how many, at most the length of pcs and
+// ProfileMaxDepth. It is the function that the tests of the walk call with a
+// stack and registers that they made; a program has no other use for it.
+func ProfileWalk(funcs []ProfileFunc, uc unsafe.Pointer, pcs []uintptr) int {
+	b := profBlock{funcs: funcs, pid: osGetpid()}
+	var out [ProfileMaxDepth]uintptr
+	n := profWalk(&b, uc, &out)
+	n = copy(pcs, out[:n])
+	return n
+}
+
+// profWalk writes the addresses of the frames of the thread into pcs and returns
+// how many: the address that the thread was at, and the address that each
+// function that it was in returns to. It stops at the end of the stack (the
+// first frame has the frame pointer 0), at a frame that cannot be read, and at
+// one that is not above the one before.
+func profWalk(b *profBlock, uc unsafe.Pointer, pcs *[ProfileMaxDepth]uintptr) int {
+	pc := *(*uintptr)(unsafe.Add(uc, ucRIP))
+	rbp := *(*uintptr)(unsafe.Add(uc, ucRBP))
+	rsp := *(*uintptr)(unsafe.Add(uc, ucRSP))
+	r11 := *(*uintptr)(unsafe.Add(uc, ucR11))
+	pcs[0] = pc
+	n := 1
+	ra, cfp, ok := profFirst(b, pc, rbp, rsp, r11)
+	for ok && n < ProfileMaxDepth {
+		if cfp == 0 || ra < 4096 {
+			break
+		}
+		pcs[n] = ra
+		n++
+		fp := cfp
+		ra, cfp, ok = profCaller(b, ra-1, fp)
+		if ok && cfp != 0 && cfp <= fp {
+			break
+		}
+	}
+	return n
+}
+
+// profSort sorts the table by address, with a heap sort: it does not recurse,
+// allocates nothing and does not slow down on the order that the C compiler may
+// give the functions.
+func profSort(f []ProfileFunc) {
+	n := len(f)
+	for i := n/2 - 1; i >= 0; i-- {
+		profSift(f, i, n)
+	}
+	for end := n - 1; end > 0; end-- {
+		f[0], f[end] = f[end], f[0]
+		profSift(f, 0, end)
+	}
+}
+
+func profSift(f []ProfileFunc, root, n int) {
+	for {
+		child := 2*root + 1
+		if child >= n {
+			return
+		}
+		if child+1 < n && uintptr(f[child].Addr) < uintptr(f[child+1].Addr) {
+			child++
+		}
+		if uintptr(f[root].Addr) >= uintptr(f[child].Addr) {
+			return
+		}
+		f[root], f[child] = f[child], f[root]
+		root = child
+	}
+}

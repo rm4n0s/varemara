@@ -1,0 +1,32 @@
+package work
+
+import (
+	"testing"
+	"time"
+)
+
+var sink int
+
+// burn calls Hot until the time has passed, and Cold once in a hundred calls.
+func burn(d time.Duration) {
+	start := time.Now()
+	for n := 0; time.Since(start) < d; n++ {
+		sink += Hot(1000000)
+		if n%100 == 0 {
+			sink += Cold(1000000)
+		}
+	}
+}
+
+func TestBurn(t *testing.T) {
+	burn(600 * time.Millisecond)
+	if Hot(10) == Cold(10) {
+		t.Error("Hot and Cold are the same")
+	}
+}
+
+func BenchmarkHot(b *testing.B) {
+	for range b.N {
+		sink += Hot(1000)
+	}
+}

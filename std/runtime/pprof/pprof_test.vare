@@ -1,0 +1,932 @@
+package pprof
+
+import (
+	"bytes"
+	"compress/gzip"
+	"io"
+	"mem"
+	"runtime"
+	"simd"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+	"unsafe"
+)
+
+// The tests of the profile are written for this package: Go's pprof_test.go
+// tests the profiles of Go's runtime (goroutines, labels, the heap), which
+// are not here, and what it asks of a CPU profile (a hot function is the first
+// row of "go tool pprof") is asked by the program testdata/run/43.4-hot, with
+// the tool that reads the file.
+
+// fib is a function that is mostly its own prologue and epilogue: a sample in
+// it is in the middle of making or giving up a frame more often than in any
+// other function.
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	return fib(n-1) + fib(n-2)
+}
+
+// burn uses the processor for at least d, and returns what it worked out.
+func burn(d time.Duration, work func() int) int {
+	sum := 0
+	for start := time.Now(); time.Since(start) < d; {
+		sum += work()
+	}
+	return sum
+}
+
+// name returns the name of the function that the address pc is in, with the
+// table that the runtime has: the way that the file says it.
+func name(funcs []runtime.ProfileFunc, pc uintptr, leaf bool) string {
+	if !leaf {
+		pc--
+	}
+	i := find(funcs, pc)
+	if i < 0 || pc-uintptr(funcs[i].Addr) >= maxFuncSize {
+		return ""
+	}
+	return funcs[i].Name
+}
+
+// A fullWriter fails every write after the first `good` ones.
+type fullWriter struct{ good int }
+
+func (w *fullWriter) Write(p []byte) int cant Full {
+	if w.good == 0 {
+		fail Full("no room")
+	}
+	w.good--
+	return len(p)
+}
+
+// Every sample is a chain of frames that ends in the function that the
+// program started in: the walk is right in the instructions of a prologue and
+// of an epilogue too, which fib is full of, and at 1000 Hz a few hundred samples
+// fall into them.
+func TestWalkReachesTheStart(t *testing.T) {
+	if e := runtime.ProfileStart(1000, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
+		t.Fatalf("ProfileStart: %d", e)
+	}
+	burn(400*time.Millisecond, func() int { return fib(24) })
+	runtime.ProfileStop()
+	defer runtime.ProfileFree()
+	samples, funcs := runtime.ProfileSamples(), runtime.ProfileFuncs()
+	var ends tally
+	records, deepest := 0, 0
+	for i := 0; i < len(samples); {
+		n := int(samples[i])
+		if n <= 0 || i+1+n > len(samples) {
+			t.Fatalf("record at %d has %d addresses of %d words", i, n, len(samples))
+		}
+		ends.add(funcs, entryOf(funcs, samples[i+1:i+1+n]))
+		deepest = max(deepest, n)
+		records++
+		i += 1 + n
+	}
+	ends.check(t, funcs)
+	if native(funcs) && ends.ends[endMain] < records/2 {
+		t.Errorf("%d of %d samples end in runtime.rt0", ends.ends[endMain], records)
+	}
+	if records < 100 {
+		t.Errorf("%d samples in 400 ms at 1000 Hz of processor time", records)
+	}
+	if native(funcs) && deepest < 20 || deepest < 6 {
+		t.Errorf("the deepest stack has %d frames: fib(24) is 24 deep", deepest)
+	}
+	if runtime.ProfileLost() != 0 {
+		t.Errorf("%d samples lost", runtime.ProfileLost())
+	}
+}
+
+// entryOf returns the stack up to and including the function that a thread
+// starts in (runtime.rt0 for the main thread, runtime.threadMain for the others):
+// above it are the start of the program, which a C library has and which is in no
+// function of the table, or in one by the nearest address below it.
+func entryOf(funcs []runtime.ProfileFunc, stack []uintptr) []uintptr {
+	for i, pc := range stack {
+		if got := name(funcs, pc, i == 0); got == "runtime.rt0" || got == "runtime.threadMain" {
+			return stack[:i+1]
+		}
+	}
+	return stack
+}
+
+// The ways that a stack can end.
+const (
+	endMain   = iota // in runtime.rt0, the function that the program starts in
+	endThread        // in runtime.threadMain, the one that a thread starts in
+	endNone          // one frame: a sample in the code that the program has beside its functions
+	endBroken        // anything else
+)
+
+// classify says how the stack ends. The sanitizers and the C library have code in
+// the executable that is in no function of the table, and a sample of it, in the
+// start or the end of a thread, is a stack of one frame or two that are
+// whatever the code leaves in the registers: a few of them are no mistake of the
+// walk, which never leaves the memory that it can read.
+func classify(funcs []runtime.ProfileFunc, stack []uintptr) int {
+	if len(stack) == 1 {
+		return endNone
+	}
+	switch name(funcs, stack[len(stack)-1], false) {
+	case "runtime.rt0":
+		return endMain
+	case "runtime.threadMain":
+		return endThread
+	}
+	return endBroken
+}
+
+// native reports whether the program was built by the native backend, which is
+// the one that the walk is held to the whole of: it is the only one that writes
+// a frame of 32 bytes alignment (the function wide). The C compiler of a release
+// folds the recursion of fib and puts functions into their callers, a sanitizer
+// has most of the samples in its own code, and the stacks of those programs are
+// checked for what they must be and not for how many there are.
+func native(funcs []runtime.ProfileFunc) bool {
+	for _, f := range funcs {
+		if f.Name == "runtime/pprof.wide" {
+			return frame32(f)
+		}
+	}
+	return false
+}
+
+// tally counts how the stacks of the samples end.
+type tally struct {
+	ends  [4]int
+	first string // the first stack that ends in none of the places that it should
+}
+
+// add counts the stack, and keeps the first that is wrong, for a message.
+func (c *tally) add(funcs []runtime.ProfileFunc, stack []uintptr) {
+	k := classify(funcs, stack)
+	c.ends[k]++
+	if k == endBroken && c.first == "" {
+		c.first = names(funcs, stack)
+	}
+}
+
+// total is the number of samples counted.
+func (c *tally) total() int { return c.ends[0] + c.ends[1] + c.ends[2] + c.ends[3] }
+
+// check fails the test when more than one sample in fifty ends in no place that a
+// stack ends in, or in the code that is no function: one in ten. A program that
+// was not built by the native backend has up to one in five of the first, and
+// any number of the second (a sanitizer has most of the samples in its own code).
+func (c *tally) check(t *testing.T, funcs []runtime.ProfileFunc) {
+	bad, none := 50, 10
+	if !native(funcs) {
+		bad, none = 5, 0
+	}
+	n := c.total()
+	if c.ends[endBroken]*bad > n || none > 0 && c.ends[endNone]*none > n {
+		t.Errorf("of %d samples %d end in the start of a program, %d in a thread, %d in code that is no function, %d elsewhere: %s", n, c.ends[endMain], c.ends[endThread], c.ends[endNone], c.ends[endBroken], c.first)
+	}
+}
+
+// names returns the names of the functions of a stack, for a message.
+func names(funcs []runtime.ProfileFunc, stack []uintptr) string {
+	var b bytes.Buffer
+	defer b.Free()
+	for i, pc := range stack {
+		if i > 0 {
+			b.WriteString(" < ")
+		}
+		b.WriteString(name(funcs, pc, i == 0))
+	}
+	return strings.FromBytes(b.Bytes(), context.temp)
+}
+
+// down is a function that calls itself twice and calls fib at the bottom: the
+// C compiler of a release does not put a function like it into its caller, so
+// the frames of a stack are there on every backend.
+func down(d int) int {
+	if d < 2 {
+		return fib(6)
+	}
+	return down(d-1) + down(d-2)
+}
+
+// order returns where in the stack the function with the name first is, or -1.
+func order(funcs []runtime.ProfileFunc, stack []uintptr, want string) int {
+	for i, pc := range stack {
+		if name(funcs, pc, i == 0) == want {
+			return i
+		}
+	}
+	return -1
+}
+
+// The callers of the function that a sample is in are the ones that called it,
+// in order: the frames of fib, then those of down, then the function that burns,
+// then the test.
+func TestCallersInOrder(t *testing.T) {
+	if e := runtime.ProfileStart(1000, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
+		t.Fatalf("ProfileStart: %d", e)
+	}
+	burn(300*time.Millisecond, func() int { return down(10) })
+	runtime.ProfileStop()
+	defer runtime.ProfileFree()
+	samples, funcs := runtime.ProfileSamples(), runtime.ProfileFuncs()
+	whole := 0
+	for i := 0; i < len(samples); {
+		n := int(samples[i])
+		stack := entryOf(funcs, samples[i+1:i+1+n])
+		i += 1 + n
+		d, f := order(funcs, stack, "runtime/pprof.down"), order(funcs, stack, "runtime/pprof.fib")
+		b, c := order(funcs, stack, "runtime/pprof.burn"), order(funcs, stack, "runtime/pprof.TestCallersInOrder")
+		if d < 0 || f < 0 || b < 0 || c < 0 {
+			continue
+		}
+		whole++
+		if !(f < d && d < b && b < c) {
+			t.Errorf("the callers are not in order (fib %d, down %d, burn %d, the test %d): %s", f, d, b, c, names(funcs, stack))
+		}
+		// Above the first fib there are no other frames, but for the innermost
+		// one, which may be the code of the C library or of a sanitizer that a
+		// function of the C backend calls (memset), whose name is that of the
+		// function below it.
+		for k := 1; k < f; k++ {
+			if got := name(funcs, stack[k], false); got != "runtime/pprof.fib" {
+				t.Errorf("frame %d is %q, above the first fib: %s", k, got, names(funcs, stack))
+			}
+		}
+	}
+	if whole < 20 && native(funcs) {
+		t.Errorf("%d samples with the whole of the chain", whole)
+	}
+}
+
+// The file is gzip, which holds the message with the names of the functions
+// that the program ran.
+func TestStartStopWrites(t *testing.T) {
+	var out bytes.Buffer
+	defer out.Free()
+	if err := StartCPUProfile(&out); err != nil {
+		t.Fatal(err)
+	}
+	burn(300*time.Millisecond, func() int { return down(10) })
+	if err := StopCPUProfile(); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(&out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = zr.Close() }()
+	data, err := io.ReadAll(&zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(data)
+	text := strings.FromBytes(data, context.temp)
+	for _, want := range []string{"samples", "count", "cpu", "nanoseconds", "runtime/pprof.fib", "runtime/pprof.down", "pprof_test.vare"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the profile does not have %q", want)
+		}
+	}
+	// Nothing is written after the profile ended.
+	if err := StopCPUProfile(); err != nil {
+		t.Errorf("the second StopCPUProfile: %v", err)
+	}
+}
+
+// A profile that is running is the only one.
+func TestAlreadyInUse(t *testing.T) {
+	var out bytes.Buffer
+	defer out.Free()
+	if err := StartCPUProfile(&out); err != nil {
+		t.Fatal(err)
+	}
+	var other bytes.Buffer
+	defer other.Free()
+	if err := StartCPUProfile(&other); err == nil || !err.HasRoute(StartCPUProfile.AlreadyInUse) {
+		t.Errorf("the second StartCPUProfile: %v", err)
+	}
+	// The runtime has its own check, for a profile that it started for another
+	// caller.
+	if e := runtime.ProfileStart(100, unsafe.FuncAddr(onProfile), cpuWords); e != runtime.ProfileBusy {
+		t.Errorf("ProfileStart while a profile runs: %d", e)
+	}
+	if err := StopCPUProfile(); err != nil {
+		t.Fatal(err)
+	}
+	// A profile that the runtime has and the package does not: the same tag.
+	if e := runtime.ProfileStart(100, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
+		t.Fatalf("ProfileStart: %d", e)
+	}
+	if err := StartCPUProfile(&other); err == nil || !err.HasRoute(StartCPUProfile.AlreadyInUse) {
+		t.Errorf("StartCPUProfile while the runtime has a profile: %v", err)
+	}
+	runtime.ProfileFree()
+	// And it is free again.
+	if err := StartCPUProfile(&other); err != nil {
+		t.Fatal(err)
+	}
+	if err := StopCPUProfile(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Each of the allocations of the start can be the one that has no memory, and
+// then nothing is left: the tracking allocator of the test finds no block, and
+// a profile can start.
+func TestNoMemory(t *testing.T) {
+	var out bytes.Buffer
+	defer out.Free()
+	count := mem.NewFailing(-1)
+	saved := context.allocator
+	context.allocator = count.Allocator()
+	err := StartCPUProfile(&out)
+	context.allocator = saved
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := StopCPUProfile(); err != nil {
+		t.Fatal(err)
+	}
+	asked := count.Allocations()
+	if asked < 3 {
+		t.Fatalf("StartCPUProfile asks for %d blocks", asked)
+	}
+	for n := 0; n < asked; n++ {
+		f := mem.NewFailing(n)
+		context.allocator = f.Allocator()
+		err := StartCPUProfile(&out)
+		context.allocator = saved
+		if err == nil || !err.HasRoute(StartCPUProfile.NoMemory) {
+			t.Errorf("with %d blocks of memory: %v", n, err)
+			_ = StopCPUProfile()
+		}
+	}
+	// What was made is given back, so that a profile can start.
+	if err := StartCPUProfile(&out); err != nil {
+		t.Fatal(err)
+	}
+	if err := StopCPUProfile(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What the system does not give the program is a failure of its own.
+func TestNotAvailable(t *testing.T) {
+	var out bytes.Buffer
+	defer out.Free()
+	// The table of functions, which the compiler writes: a program that has
+	// none (the one that the runtime of a test starts is the exception) cannot
+	// say what a sample is.
+	for _, code := range []int{runtime.ProfileBadArg, runtime.ProfileNoTable, runtime.ProfileNoSyscall, 22} {
+		startProfile = func(hz int, handler unsafe.Pointer, words int) int { return code }
+		err := StartCPUProfile(&out)
+		startProfile = runtime.ProfileStart
+		if err == nil || !err.HasRoute(StartCPUProfile.NotAvailable) {
+			t.Errorf("the system answers %d: %v", code, err)
+		} else if got, ok := err.Int("code"); !ok || got != int64(code) {
+			t.Errorf("code = %d, %v: want %d", got, ok, code)
+		}
+	}
+	if err := StartCPUProfile(&out); err != nil {
+		t.Fatal(err)
+	}
+	if err := StopCPUProfile(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A writer that fails makes StopCPUProfile fail with its error, which is not
+// changed, and the memory of the samples is given back all the same.
+func TestWriterFails(t *testing.T) {
+	for good := 0; good < 3; good++ {
+		w := fullWriter{good: good}
+		if err := StartCPUProfile(&w); err != nil {
+			t.Fatal(err)
+		}
+		burn(30*time.Millisecond, func() int { return down(8) })
+		err := StopCPUProfile()
+		if good < 2 && (err == nil || !err.HasRoute(fullWriter.Write.Full)) {
+			t.Errorf("with %d good writes: %v", good, err)
+		}
+	}
+	// The next profile starts.
+	var out bytes.Buffer
+	defer out.Free()
+	if err := StartCPUProfile(&out); err != nil {
+		t.Fatal(err)
+	}
+	if err := StopCPUProfile(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Four threads at work: every sample is a complete chain that ends in the
+// function that a thread starts in, or the one that the program starts in.
+func TestThreads(t *testing.T) {
+	if e := runtime.ProfileStart(1000, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
+		t.Fatalf("ProfileStart: %d", e)
+	}
+	var ts [4]*thread.Thread
+	for i := range ts {
+		th, err := thread.Start(func() cant { burn(300*time.Millisecond, func() int { return fib(20) }) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts[i] = th
+	}
+	burn(300*time.Millisecond, func() int { return down(10) })
+	for _, th := range ts {
+		if err := th.Join(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime.ProfileStop()
+	defer runtime.ProfileFree()
+	samples, funcs := runtime.ProfileSamples(), runtime.ProfileFuncs()
+	var ends tally
+	for i := 0; i < len(samples); {
+		n := int(samples[i])
+		ends.add(funcs, entryOf(funcs, samples[i+1:i+1+n]))
+		i += 1 + n
+	}
+	ends.check(t, funcs)
+	starts, onThreads := ends.ends[endMain], ends.ends[endThread]
+	if native(funcs) && (onThreads < 50 || starts < 10) || onThreads+starts == 0 {
+		t.Errorf("%d samples on the threads, %d on the main one", onThreads, starts)
+	}
+}
+
+// wide is a function with a frame of 32 bytes alignment (the native backend
+// writes one for a function that has vectors of 256 bits): the frame pointer is
+// a multiple of 32 and the old stack pointer is kept under it, so the walk reads
+// another word to find the caller. It does so little that a sample is in its
+// prologue and epilogue as often as anywhere.
+func wide(n int) int {
+	v := simd.SplatI32x8(1)
+	w := simd.SplatI32x8(3)
+	for i := 0; i < n; i++ {
+		v = v*w + simd.SplatI32x8(int32(i))
+	}
+	return int(v[0] + v[7])
+}
+
+func wideCaller() int { return wide(1) + wide(2) + wide(3) }
+
+func wideOuter() int { return wideCaller() + 1 }
+
+// frame32 reports whether the function that the row is of starts as a function
+// with a frame of 32 bytes alignment does: push rbp, mov r11, rsp.
+func frame32(f runtime.ProfileFunc) bool {
+	code := unsafe.Pointer(f.Addr)
+	return *(*byte)(code) == 0x55 && *(*byte)(unsafe.Add(code, 1)) == 0x49 && *(*byte)(unsafe.Add(code, 2)) == 0x89 && *(*byte)(unsafe.Add(code, 3)) == 0xe3
+}
+
+func TestWideFrames(t *testing.T) {
+	if e := runtime.ProfileStart(1000, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
+		t.Fatalf("ProfileStart: %d", e)
+	}
+	burn(500*time.Millisecond, func() int {
+		s := 0
+		for i := 0; i < 500; i++ {
+			s += wideOuter()
+		}
+		return s
+	})
+	runtime.ProfileStop()
+	defer runtime.ProfileFree()
+	samples, funcs := runtime.ProfileSamples(), runtime.ProfileFuncs()
+	var ends tally
+	inWide := 0
+	for i := 0; i < len(samples); {
+		n := int(samples[i])
+		stack := entryOf(funcs, samples[i+1:i+1+n])
+		i += 1 + n
+		ends.add(funcs, stack)
+		if name(funcs, stack[0], true) == "runtime/pprof.wide" {
+			if len(stack) < 4 || name(funcs, stack[1], false) != "runtime/pprof.wideCaller" || name(funcs, stack[2], false) != "runtime/pprof.wideOuter" {
+				t.Errorf("the callers of wide: %s", names(funcs, stack))
+			}
+			inWide++
+		}
+	}
+	ends.check(t, funcs)
+	// Only the native backend writes frames of 32 bytes alignment, and the C
+	// compiler of a release puts wide into its caller: the samples that
+	// were asked for are those of a function that has such a frame.
+	if native(funcs) && inWide < 50 {
+		t.Errorf("%d samples in wide", inWide)
+	}
+}
+
+// A reader is a minimal reader of the messages of protocol buffers, for the test
+// of what the package writes: it is not the reader of tools/prof, so that the
+// two are not tested with each other's mistakes.
+type reader struct {
+	b   []byte
+	pos int
+}
+
+func (r *reader) more() bool { return r.pos < len(r.b) }
+
+func (r *reader) varint() uint64 {
+	var x uint64
+	for shift := uint(0); ; shift += 7 {
+		c := r.b[r.pos]
+		r.pos++
+		x |= uint64(c&0x7f) << shift
+		if c < 0x80 {
+			return x
+		}
+	}
+}
+
+// field returns the number of the next field, and its value: the number for a
+// varint, the length-delimited bytes for the others.
+func (r *reader) field() (num int, n uint64, body []byte) {
+	key := r.varint()
+	num = int(key >> 3)
+	if key&7 == 2 {
+		l := int(r.varint())
+		body = r.b[r.pos : r.pos+l]
+		r.pos += l
+		return num, uint64(l), body
+	}
+	return num, r.varint(), nil
+}
+
+// packed returns the numbers of a field that holds a list, packed or not.
+func packed(n uint64, body []byte, out [dynamic]uint64) [dynamic]uint64 {
+	if body == nil {
+		out = append(out, n)
+		return out
+	}
+	in := reader{b: body}
+	for in.more() {
+		out = append(out, in.varint())
+	}
+	return out
+}
+
+// A decoded is what a test reads of a profile: the numbers of its fields, and the
+// names of its functions by their numbers.
+type decoded struct {
+	time, duration, period uint64
+	mappings               int
+	total, nanos           uint64          // the sum of the counts of the samples, and of their time
+	samples                int             // the messages Sample
+	funcs                  map[uint64]string // the functions of the profile
+	stacks                 map[string]uint64 // "a < b < c" (a "?" for a location that has no function): the count of the samples of each, in the order that they stand in the file
+	strs                   [dynamic][]byte // views of data
+	data                   []byte
+}
+
+// free gives back what the decoding made.
+func (d *decoded) free() {
+	free(d.funcs)
+	free(d.stacks)
+	free(d.strs)
+	free(d.data)
+	free(d)
+}
+
+// str returns the string of the table at the index.
+func (d *decoded) str(t *testing.T, i uint64) string {
+	if i >= uint64(len(d.strs)) {
+		t.Errorf("a string index %d of %d", i, len(d.strs))
+		return ""
+	}
+	return strings.FromBytes(d.strs[i], context.temp)
+}
+
+// decode reads the profile that is in out (packed with gzip) and checks it
+// against itself: every number that names another message names one that is there,
+// every sample has a count and a time that is the count of periods, and every
+// function has a name and a file.
+func decode(t *testing.T, out *bytes.Buffer) *decoded {
+	zr, err := gzip.NewReader(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = zr.Close() }()
+	data, err := io.ReadAll(&zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := new(decoded)
+	d.data = data
+	var types, samples, locs, funcs [dynamic][]byte
+	defer free(types)
+	defer free(samples)
+	defer free(locs)
+	defer free(funcs)
+	r := reader{b: data}
+	for r.more() {
+		num, n, body := r.field()
+		switch num {
+		case tagProfile_SampleType:
+			types = append(types, body)
+		case tagProfile_Sample:
+			samples = append(samples, body)
+		case tagProfile_Mapping:
+			d.mappings++
+		case tagProfile_Location:
+			locs = append(locs, body)
+		case tagProfile_Function:
+			funcs = append(funcs, body)
+		case tagProfile_StringTable:
+			d.strs = append(d.strs, body)
+		case tagProfile_TimeNanos:
+			d.time = n
+		case tagProfile_DurationNanos:
+			d.duration = n
+		case tagProfile_Period:
+			d.period = n
+		}
+	}
+	if len(d.strs) == 0 || len(d.strs[0]) != 0 {
+		t.Errorf("the first string of the table is not the empty one")
+	}
+	if len(types) != 2 {
+		t.Fatalf("%d sample types", len(types))
+	}
+	for i, want := range [][2]string{{"samples", "count"}, {"cpu", "nanoseconds"}} {
+		vt := reader{b: types[i]}
+		var got [2]string
+		for vt.more() {
+			num, n, _ := vt.field()
+			got[num-1] = d.str(t, n)
+		}
+		if got != want {
+			t.Errorf("sample type %d is %v, want %v", i, got, want)
+		}
+	}
+
+	// Which locations and functions there are.
+	locIDs := map[uint64]bool{}
+	locFunc := map[uint64]uint64{} // the function of a location, 0 when it has none
+	defer free(locFunc)
+	d.funcs = map[uint64]string{}
+	d.stacks = map[string]uint64{}
+	defer free(locIDs)
+	usedFunc := map[uint64]bool{}
+	defer free(usedFunc)
+	for _, body := range locs {
+		lr := reader{b: body}
+		var id, fnOfLoc uint64
+		for lr.more() {
+			num, n, b := lr.field()
+			switch num {
+			case tagLocation_ID:
+				id = n
+			case tagLocation_Line:
+				line := reader{b: b}
+				for line.more() {
+					if k, fn, _ := line.field(); k == tagLine_FunctionID {
+						usedFunc[fn] = true
+						fnOfLoc = fn
+					}
+				}
+			}
+		}
+		locIDs[id] = true
+		locFunc[id] = fnOfLoc
+	}
+	for _, body := range funcs {
+		fr := reader{b: body}
+		var id uint64
+		var name, file string
+		for fr.more() {
+			num, n, _ := fr.field()
+			switch num {
+			case tagFunction_ID:
+				id = n
+			case tagFunction_Name:
+				name = d.str(t, n)
+			case tagFunction_Filename:
+				file = d.str(t, n)
+			}
+		}
+		d.funcs[id] = name
+		if name == "" || (name != lostName && file == "") {
+			t.Errorf("function %d: name %q, file %q", id, name, file)
+		}
+	}
+	for id := range usedFunc {
+		if _, ok := d.funcs[id]; !ok {
+			t.Errorf("a line names the function %d, which is not in the profile", id)
+		}
+	}
+
+	// The samples.
+	d.samples = len(samples)
+	for _, body := range samples {
+		sr := reader{b: body}
+		var ids, values [dynamic]uint64
+		for sr.more() {
+			num, n, b := sr.field()
+			switch num {
+			case tagSample_Location:
+				ids = packed(n, b, ids)
+			case tagSample_Value:
+				values = packed(n, b, values)
+			}
+		}
+		if len(values) != 2 || len(ids) == 0 || values[1] != values[0]*d.period {
+			t.Errorf("a sample has the values %v and the locations %v", values[:], ids[:])
+		} else {
+			d.total += values[0]
+			d.nanos += values[1]
+		}
+		var stack [dynamic]string
+		for _, id := range ids {
+			if !locIDs[id] {
+				t.Errorf("a sample names the location %d, which is not in the profile", id)
+			}
+			name := "?"
+			if fn := locFunc[id]; fn != 0 {
+				name = d.funcs[fn]
+			}
+			stack = append(stack, name)
+		}
+		if len(values) == 2 {
+			d.stacks[strings.Join(stack[:], " < ", context.temp)] += values[0]
+		}
+		free(stack)
+		free(ids)
+		free(values)
+	}
+	return d
+}
+
+// hasFunc reports whether the profile has a function with the name.
+func (d *decoded) hasFunc(name string) bool {
+	for _, n := range d.funcs {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// The message that writeCPUProfile makes holds what the runtime has: the number
+// of the samples is the sum of the counts, the time of a sample is the period.
+func TestProfileContent(t *testing.T) {
+	const hz = 1000
+	if e := runtime.ProfileStart(hz, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
+		t.Fatalf("ProfileStart: %d", e)
+	}
+	start := time.Now()
+	burn(300*time.Millisecond, func() int { return down(10) })
+	runtime.ProfileStop()
+	dur := time.Since(start)
+	defer runtime.ProfileFree()
+	records := 0
+	for samples, i := runtime.ProfileSamples(), 0; i < len(samples); i += 1 + int(samples[i]) {
+		records++
+	}
+	if records < 50 {
+		t.Fatalf("%d samples", records)
+	}
+	var out bytes.Buffer
+	defer out.Free()
+	if err := writeCPUProfile(&out, start, dur); err != nil {
+		t.Fatal(err)
+	}
+	d := decode(t, &out)
+	defer d.free()
+	if d.period != 1000000000/hz || d.duration != uint64(dur) || d.time != uint64(start.UnixNano()) || d.mappings != 1 {
+		t.Errorf("period %d, duration %d, time %d, %d mappings", d.period, d.duration, d.time, d.mappings)
+	}
+	if d.total != uint64(records)+uint64(runtime.ProfileLost()) {
+		t.Errorf("the profile has %d samples, the runtime %d and %d lost", d.total, records, runtime.ProfileLost())
+	}
+	if d.nanos != d.total*d.period {
+		t.Errorf("%d ns for %d samples of %d ns", d.nanos, d.total, d.period)
+	}
+	if !d.hasFunc("runtime/pprof.down") {
+		t.Errorf("no function runtime/pprof.down in the profile")
+	}
+}
+
+// A buffer that is full loses the samples that do not fit, counts them, and the
+// profile says so: they are the samples of runtime/pprof.lostProfileEvent, and
+// the sum of the counts is still the number of the samples that were taken.
+func TestLostSamples(t *testing.T) {
+	const hz = 1000
+	if e := runtime.ProfileStart(hz, unsafe.FuncAddr(onProfile), 4096); e != 0 {
+		t.Fatalf("ProfileStart: %d", e)
+	}
+	start := time.Now()
+	// Each sample has about 20 words, so 4096 words are full in about 200 ms.
+	burn(900*time.Millisecond, func() int { return down(10) })
+	runtime.ProfileStop()
+	dur := time.Since(start)
+	defer runtime.ProfileFree()
+	lost := runtime.ProfileLost()
+	if lost < 100 {
+		t.Fatalf("%d samples lost with a buffer of 4096 words in 900 ms at 1000 Hz", lost)
+	}
+	records := 0
+	for samples, i := runtime.ProfileSamples(), 0; i < len(samples); i += 1 + int(samples[i]) {
+		records++
+	}
+	var out bytes.Buffer
+	defer out.Free()
+	if err := writeCPUProfile(&out, start, dur); err != nil {
+		t.Fatal(err)
+	}
+	d := decode(t, &out)
+	defer d.free()
+	if !d.hasFunc(lostName) {
+		t.Errorf("no function %s in the profile", lostName)
+	}
+	if d.total != uint64(records+lost) {
+		t.Errorf("the profile has %d samples: %d in the buffer and %d lost", d.total, records, lost)
+	}
+}
+
+// The profile of samples that are made here, with a table of functions that is
+// made here: stacks that are the same are one sample with its count, a frame in
+// code that is in no function ends the stack (what is above it is not the
+// program's), so does the function that a thread starts in, a sample of one
+// address in no function stays, and the lost ones are a sample of their own.
+func TestEncode(t *testing.T) {
+	const a, b, rt0 = 0x1000, 0x2000, 0x3000
+	funcs := []runtime.ProfileFunc{
+		{Addr: unsafe.Pointer(uintptr(a)), Name: "p.a", File: "p/a.vare", Line: 7},
+		{Addr: unsafe.Pointer(uintptr(b)), Name: "p.b", File: "p/b.vare", Line: 9},
+		{Addr: unsafe.Pointer(uintptr(rt0)), Name: "runtime.rt0", File: "runtime/start.vare", Line: 3},
+	}
+	far := uintptr(1) << 40
+	samples := []uintptr{
+		3, a + 4, b + 4, rt0 + 4,
+		3, a + 8, b + 4, rt0 + 4, // a different address in a: the same function, the same stack
+		2, a + 4, far, // the caller is in no function: cut
+		1, 0x50, // below the first function: a location with no function
+		5, b + 4, rt0 + 4, far, far, far, // above the function that the program starts in: cut
+		3, a + 4, b + 4, rt0 + 4,
+	}
+	var out bytes.Buffer
+	defer out.Free()
+	start := time.Unix(1700000000, 0)
+	if err := encodeCPUProfile(&out, start, 2*time.Second, samples, funcs, 100, 3); err != nil {
+		t.Fatal(err)
+	}
+	d := decode(t, &out)
+	defer d.free()
+	want := [][2]any{
+		{"p.a < p.b < runtime.rt0", uint64(3)},
+		{"p.a", uint64(1)},
+		{"?", uint64(1)},
+		{"p.b < runtime.rt0", uint64(1)},
+		{lostName, uint64(3)},
+	}
+	if len(d.stacks) != len(want) {
+		t.Errorf("%d stacks, want %d: %v", len(d.stacks), len(want), d.stacks)
+	}
+	for _, w := range want {
+		if got := d.stacks[w[0].(string)]; got != w[1].(uint64) {
+			t.Errorf("the stack %q has %d samples, want %d", w[0], got, w[1])
+		}
+	}
+	if d.total != 9 || d.nanos != 9*10000000 || d.period != 10000000 || d.duration != 2000000000 || d.time != 1700000000000000000 || d.mappings != 1 {
+		t.Errorf("total %d, nanos %d, period %d, duration %d, time %d, %d mappings", d.total, d.nanos, d.period, d.duration, d.time, d.mappings)
+	}
+	// The functions have their file and line: the lines are of the functions.
+	if !d.hasFunc("p.a") || !d.hasFunc("p.b") || !d.hasFunc("runtime.rt0") || !d.hasFunc(lostName) || len(d.funcs) != 4 {
+		t.Errorf("the functions of the profile: %v", d.funcs)
+	}
+	// A profile of no sample is the header and nothing else.
+	var none bytes.Buffer
+	defer none.Free()
+	if err := encodeCPUProfile(&none, start, time.Second, nil, funcs, 100, 0); err != nil {
+		t.Fatal(err)
+	}
+	e := decode(t, &none)
+	defer e.free()
+	if e.samples != 0 || e.total != 0 || len(e.funcs) != 0 || e.mappings != 1 {
+		t.Errorf("an empty profile has %d samples, %d functions", e.samples, len(e.funcs))
+	}
+}
+
+// After StopCPUProfile the timer is off: a program that goes on with the
+// processor does not get the signal that it has no handler for, which would end
+// it, and no sample is added to the profile that was written.
+func TestStopStopsTheTimer(t *testing.T) {
+	var out bytes.Buffer
+	defer out.Free()
+	if err := StartCPUProfile(&out); err != nil {
+		t.Fatal(err)
+	}
+	if err := StopCPUProfile(); err != nil {
+		t.Fatal(err)
+	}
+	size := out.Len()
+	burn(250*time.Millisecond, func() int { return down(10) })
+	if out.Len() != size {
+		t.Errorf("the profile is %d bytes, and was %d", out.Len(), size)
+	}
+}

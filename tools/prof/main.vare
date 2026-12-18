@@ -1,0 +1,174 @@
+// Command prof is "varemara prof" (SPEC §25.6, step 43.4): it reads a profile
+// that "varemara test -cpuprofile" or runtime/pprof wrote (the format of the tool
+// pprof, packed with gzip) and prints the functions in which the program spent
+// its time.
+//
+//	varemara prof [-n rows] file
+//
+//	      flat  flat%   cum%  function
+//	     1.82s  41.2%  41.2%  bytes.IndexByte
+//	     0.95s  21.5%  62.7%  parse.Reader.next
+//
+// "flat" is what the function itself was running for: the samples whose
+// innermost frame is in it (SPEC §25.6). "flat%" is that as a share of all the
+// samples, and "cum%" is the sum of the shares from the first row down to this
+// one: how much of the time the rows up to here make. The rows are sorted by
+// "flat", the most first, and by name when two are equal. -n gives the number of
+// rows (20 when it is not given, all of them for 0).
+//
+// The exit code is 0, or 2 for a call that is wrong, a file that cannot be read
+// and a file that is no profile.
+package main
+
+import (
+	"fmt"
+	"io"
+	"mem"
+	"os"
+	"slices"
+	"strconv"
+)
+
+const (
+	exitOK    = 0
+	exitError = 2
+)
+
+const usage = "usage: varemara prof [-n rows] file"
+
+// defaultRows is the number of rows that the table has when -n is not given.
+const defaultRows = 20
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// say writes the text to w. What cannot be written is lost: the command has no
+// other place to say so.
+func say(w io.Writer, parts ...string) {
+	for _, text := range parts {
+		_, _ = io.WriteString(w, text)
+	}
+}
+
+// run does the work of the command, with the arguments after "prof", writing to
+// stdout and stderr, and returns the exit code.
+func run(args []string, stdout, stderr io.Writer) int {
+	rows := defaultRows
+	var file string
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-n":
+			i++
+			if i == len(args) {
+				say(stderr, "prof: -n needs the number of rows\n", usage, "\n")
+				return exitError
+			}
+			n, err := strconv.Atoi(args[i])
+			if err != nil || n < 0 {
+				say(stderr, "prof: -n takes a number of rows from 0 to the number of functions\n", usage, "\n")
+				return exitError
+			}
+			rows = n
+		case a == "-h" || a == "-help" || a == "--help":
+			say(stdout, usage, "\n")
+			return exitOK
+		case len(a) > 1 && a[0] == '-':
+			say(stderr, "prof: unknown flag ", a, "\n", usage, "\n")
+			return exitError
+		case file != "":
+			say(stderr, "prof: one file at a time\n", usage, "\n")
+			return exitError
+		default:
+			file = a
+		}
+	}
+	if file == "" {
+		say(stderr, usage, "\n")
+		return exitError
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		say(stderr, "prof: cannot read the file ", file, "\n")
+		return exitError
+	}
+	defer free(data)
+	p, ok := readProfile(data)
+	if !ok {
+		say(stderr, "prof: ", file, " is not a profile\n")
+		return exitError
+	}
+	defer free(p)
+	defer p.free()
+	print(p, rows, stdout)
+	return exitOK
+}
+
+// A row of the table.
+type row struct {
+	name string
+	flat int64
+}
+
+// print writes the table of the profile: the functions with the most time first.
+func print(p *profile, rows int, w io.Writer) {
+	temp := context.temp
+	flat := make(map[string]int64)
+	defer free(flat)
+	var total int64
+	for _, s := range p.picks {
+		flat[p.name(s.leaf, temp)] += s.value
+		total += s.value
+	}
+	list := make([dynamic]row, 0, len(flat))
+	defer free(list)
+	for name, v := range flat {
+		list = append(list, row{name, v})
+	}
+	slices.SortFunc(list[:], func(a, b row) int {
+		switch {
+		case a.flat != b.flat:
+			if a.flat > b.flat {
+				return -1
+			}
+			return 1
+		case a.name < b.name:
+			return -1
+		case a.name > b.name:
+			return 1
+		}
+		return 0
+	})
+	say(w, "      flat  flat%   cum%  function\n")
+	if rows == 0 || rows > len(list) {
+		rows = len(list)
+	}
+	unit := p.unit()
+	var sum int64
+	for _, r := range list[:rows] {
+		sum += r.flat
+		say(w, fmt.SprintfIn(temp, "%10s  %5s  %5s  %s\n", amount(r.flat, unit, temp), share(r.flat, total, temp), share(sum, total, temp), r.name))
+	}
+}
+
+// amount writes a value of the unit: seconds for nanoseconds, the number for the
+// others.
+func amount(v int64, unit string, a mem.Allocator) string {
+	if unit == "nanoseconds" {
+		return fmt.SprintfIn(a, "%.2fs", float64(v)/1e9)
+	}
+	return strconv.FormatInt(v, 10, a)
+}
+
+// share writes v as a share of total, with a decimal.
+func share(v, total int64, a mem.Allocator) string {
+	if total <= 0 {
+		return "0.0%"
+	}
+	return fmt.SprintfIn(a, "%.1f%%", float64(v)*100/float64(total))
+}
+
+// hex writes an address.
+func hex(v uint64, a mem.Allocator) string {
+	return fmt.SprintfIn(a, "0x%x", v)
+}

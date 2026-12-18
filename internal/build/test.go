@@ -37,6 +37,14 @@ const RegexpPath = "regexp"
 // testing cannot, since it may not import reflect.
 const FuzzHostPath = "testing/fuzzhost"
 
+// PprofPath and OsPath are the import paths of the packages that the program of
+// a test has with c.Profile: the one that writes the profile, and the one that
+// makes its file (SPEC §25.6).
+const (
+	PprofPath = "runtime/pprof"
+	OsPath    = "os"
+)
+
 // FmtPath is the import path of the package fmt, which writes the
 // lines of the tests when the library has it.
 const FmtPath = "fmt"
@@ -64,7 +72,9 @@ const TestMainFile = "_testmain.vare"
 // itself: its function main is then a function like any other.
 //
 // A benchmark is a function "func BenchmarkXxx(b *testing.B)" in the same
-// way. With c.Bench the program has them too, and the package regexp.
+// way. With c.Bench the program has them too, and the package regexp. With
+// c.Profile it has the packages runtime/pprof and os, and starts the CPU profile
+// that the flag -cpuprofile asks for (SPEC §25.6).
 //
 // A directory of the tree that the standard library is written in (the
 // module std) is a package of the library: the program is then built
@@ -126,6 +136,9 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	needed := testLibrary
 	if c.Bench {
 		needed = append(slices.Clone(needed), RegexpPath)
+	}
+	if c.Profile {
+		needed = append(slices.Clone(needed), PprofPath, OsPath)
 	}
 	defer ld.prefetch(dir, true, needed...)()
 	files, assembly, err := ld.parse(dir, true)
@@ -212,6 +225,15 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 			return nil, err
 		}
 	}
+	var pprofPkg, osPkg *Package
+	if c.Profile {
+		if pprofPkg, err = ld.load(PprofPath, source.NoPos, root); err != nil {
+			return nil, err
+		}
+		if osPkg, err = ld.load(OsPath, source.NoPos, root); err != nil {
+			return nil, err
+		}
+	}
 	if ld.syntaxErrors {
 		return append(ld.order, root), nil
 	}
@@ -231,7 +253,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	}
 	count := inside.len() + beside.len()
 	withFmt := fmtPkg != nil && count > 0
-	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: testMain(importPath, inside, beside, withFmt)})
+	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: testMain(importPath, inside, beside, withFmt, pprofPkg != nil && osPkg != nil)})
 	root.Files = []*ast.File{parser.ParseFile(main, diags)}
 	root.Imports[TestingPath] = testing
 	if inside.len() > 0 {
@@ -248,6 +270,10 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	}
 	if len(inside.fuzzers)+len(beside.fuzzers) > 0 && importPath != FuzzHostPath {
 		root.Imports[FuzzHostPath] = fuzzPkg
+	}
+	if pprofPkg != nil && osPkg != nil {
+		root.Imports[PprofPath] = pprofPkg
+		root.Imports[OsPath] = osPkg
 	}
 	ld.check(root, runtime)
 	ld.order = append(ld.order, root)
@@ -465,15 +491,25 @@ func hasFuzzNames(files []*ast.File, set *source.Set) bool {
 // hands the tests of the package with the import path given, and behind
 // them those of its outer test package, by their names, to testing.Main,
 // and the benchmarks to testing.SetBenchmarks.
-func testMain(importPath string, inside, outer testNames, withFmt bool) []byte {
+func testMain(importPath string, inside, outer testNames, withFmt, withProfile bool) []byte {
 	var b strings.Builder
 	b.WriteString("// Written by the Varemara compiler for \"varemara test\". Do not edit.\n")
 	b.WriteString("package main\n\n")
 	if inside.len()+outer.len() == 0 {
-		fmt.Fprintf(&b, "import %q\n\n", TestingPath)
+		if withProfile {
+			fmt.Fprintf(&b, "import (\n\t%q\n\tprofos %q\n\tprofpprof %q\n)\n\n", TestingPath, OsPath, PprofPath)
+		} else {
+			fmt.Fprintf(&b, "import %q\n\n", TestingPath)
+		}
 		b.WriteString("func main() {\n")
+		if withProfile {
+			b.WriteString("\ttesting.SetCPUProfile(startCPUProfile, stopCPUProfile)\n")
+		}
 		fmt.Fprintf(&b, "\ttesting.Main(%q, nil)\n", importPath)
 		b.WriteString("}\n")
+		if withProfile {
+			b.WriteString(profileMain)
+		}
 		return []byte(b.String())
 	}
 	// The package under test has the name "tested" here, whatever its
@@ -513,8 +549,14 @@ func testMain(importPath string, inside, outer testNames, withFmt bool) []byte {
 	if fuzzers > 0 && host == "fuzzhost" {
 		fmt.Fprintf(&b, "\t%q\n", FuzzHostPath)
 	}
+	if withProfile {
+		fmt.Fprintf(&b, "\tprofos %q\n\tprofpprof %q\n", OsPath, PprofPath)
+	}
 	b.WriteString(")\n\n")
 	b.WriteString("func main() {\n")
+	if withProfile {
+		b.WriteString("\ttesting.SetCPUProfile(startCPUProfile, stopCPUProfile)\n")
+	}
 	if withFmt {
 		fmt.Fprintf(&b, "\ttesting.SetFormat(%s.Appendf, %s.Appendln)\n", printer, printer)
 	}
@@ -542,6 +584,9 @@ func testMain(importPath string, inside, outer testNames, withFmt bool) []byte {
 	}
 	if len(inside.tests)+len(outer.tests) == 0 {
 		fmt.Fprintf(&b, "\ttesting.Main(%q, nil)\n}\n", importPath)
+		if withProfile {
+			b.WriteString(profileMain)
+		}
 		return []byte(b.String())
 	}
 	b.WriteString("\ttests := [...]testing.Test{\n")
@@ -554,8 +599,44 @@ func testMain(importPath string, inside, outer testNames, withFmt bool) []byte {
 	b.WriteString("\t}\n")
 	fmt.Fprintf(&b, "\ttesting.Main(%q, tests[:])\n", importPath)
 	b.WriteString("}\n")
+	if withProfile {
+		b.WriteString(profileMain)
+	}
 	return []byte(b.String())
 }
+
+// profileMain is what the package main of a test program has when the flag
+// -cpuprofile can be given (Config.Profile): the two functions that testing.Main
+// calls to start the CPU profile into a file and to stop it. They answer with
+// the name of the tag of the error, or with "" when it worked. The packages are
+// imported under names that no package under test has.
+const profileMain = `
+var profileFile profos.File
+
+func startCPUProfile(path string) string {
+	f, err := profos.Create(path)
+	if err != nil {
+		return err.Tag.Name
+	}
+	profileFile = f
+	if err := profpprof.StartCPUProfile(&profileFile); err != nil {
+		_ = profileFile.Close()
+		return err.Tag.Name
+	}
+	return ""
+}
+
+func stopCPUProfile() string {
+	failure := ""
+	if err := profpprof.StopCPUProfile(); err != nil {
+		failure = err.Tag.Name
+	}
+	if err := profileFile.Close(); err != nil && failure == "" {
+		failure = err.Tag.Name
+	}
+	return failure
+}
+`
 
 const (
 	// TagNotADirectory is the tag of the error of LoadTest for a path

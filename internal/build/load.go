@@ -64,9 +64,10 @@ func (p *Package) importer() string {
 // Config says where Load finds the packages that are not in the module.
 // The zero Config is the one of a build: a test changes it.
 type Config struct {
-	Std   fs.FS  // the standard library; the one inside the compiler when nil
-	Layer string // the layer to the system; LayerLibc when empty
-	Bench bool   // the program of LoadTest has the benchmarks of the package too
+	Std     fs.FS  // the standard library; the one inside the compiler when nil
+	Layer   string // the layer to the system; LayerLibc when empty
+	Bench   bool   // the program of LoadTest has the benchmarks of the package too
+	Profile bool   // the program of LoadTest can write a CPU profile (-cpuprofile): it has the packages runtime/pprof and os (SPEC §25.6)
 
 	library bool     // the program is a package of the library, named by its import path (Options.Library)
 	inputs  *inputs  // collects what is read, for the cache; or nil

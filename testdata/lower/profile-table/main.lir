@@ -1,0 +1,50 @@
+func main_handler(sig int32, info ptr, ucontext ptr) export "vr_profile_table_handler" {
+	var ctx *Context
+	var empty Context
+	var frame Frame
+	ctx = &empty
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_handler_step)
+	(*ctx).route = &frame
+	call runtime_ProfileNote(ctx, ucontext)
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_work(ctx *Context, n int64) int64 {
+	var frame Frame
+	var t int64
+	var t_1 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_work_step)
+	(*ctx).route = &frame
+	if (n < 2) {
+		(*ctx).route = frame.parent
+		return n
+	}
+	t = call main_work(ctx, (n - 1))
+	t_1 = call main_work(ctx, (n - 2))
+	(*ctx).route = frame.parent
+	return (t + t_1)
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var t int64
+	var t_1 int64
+	var t_2 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	t = call runtime_ProfileStart(ctx, 100, convert(ptr, main_handler), 8192)
+	if (t == 0) {
+		t_1 = call main_work(ctx, 10)
+		call runtime_printInt(ctx, t_1)
+		call runtime_printNewline(ctx)
+		t_2 = call runtime_ProfileStop(ctx)
+		call runtime_ProfileFree(ctx)
+	}
+	(*ctx).route = frame.parent
+	return
+}
+

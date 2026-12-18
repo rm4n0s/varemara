@@ -1465,6 +1465,8 @@ func (l *lowerer) start() {
 	if !l.hasRuntime {
 		return
 	}
+	// The table of functions lists them all, those that the writes below make too.
+	defer l.writeProfileFuncs()
 	l.writeCurrentContext()
 	l.writeSites()
 	l.writeCover()

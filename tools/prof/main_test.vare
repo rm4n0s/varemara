@@ -1,0 +1,172 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The tests of "varemara prof" (SPEC §25.6): the table for a profile that
+// testdata/gen_golden.py wrote (and "go tool pprof -top" reads, with the same
+// numbers), the flags, the exit codes, and files that are no profile.
+
+// result is what a run of the command wrote.
+type result struct {
+	code        int
+	out, errors string
+}
+
+// prof runs the command with the arguments and returns what it wrote.
+func prof(args ...string) result {
+	var out, errs bytes.Buffer
+	defer out.Free()
+	defer errs.Free()
+	code := run(args, &out, &errs)
+	return result{code, strings.FromBytes(out.Bytes(), context.temp), strings.FromBytes(errs.Bytes(), context.temp)}
+}
+
+// want returns the text of the file testdata/name.
+func want(t *testing.T, name string) string {
+	data, err := os.ReadFile(filepath.JoinIn(context.temp, "testdata", name))
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer free(data)
+	return strings.FromBytes(data, context.temp)
+}
+
+// The table of the profile of the golden file, as the document shows it.
+func TestGolden(t *testing.T) {
+	r := prof("testdata/golden.prof")
+	if r.code != exitOK || r.errors != "" {
+		t.Errorf("exit %d, errors %q", r.code, r.errors)
+	}
+	if w := want(t, "want.txt"); r.out != w {
+		t.Errorf("the table is\n%swant\n%s", r.out, w)
+	}
+}
+
+// -n gives the number of rows; 0 is all of them, and what is more than there are
+// is all of them too.
+func TestRows(t *testing.T) {
+	all := want(t, "want.txt")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-n", "3", "testdata/golden.prof"}, want(t, "want-n3.txt")},
+		{[]string{"testdata/golden.prof", "-n", "3"}, want(t, "want-n3.txt")},
+		{[]string{"-n", "0", "testdata/golden.prof"}, all},
+		{[]string{"-n", "100", "testdata/golden.prof"}, all},
+		{[]string{"-n", "1", "testdata/golden.prof"}, "      flat  flat%   cum%  function\n     1.82s  41.2%  41.2%  bytes.IndexByte\n"},
+	} {
+		if r := prof(c.args...); r.code != exitOK || r.out != c.want {
+			t.Errorf("%v: exit %d, %q", c.args, r.code, r.out)
+		}
+	}
+}
+
+// The usage, and what is wrong with a call: the exit code is 2 and the
+// standard output has nothing.
+func TestUsage(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		say  string
+	}{
+		{nil, "usage: varemara prof [-n rows] file"},
+		{[]string{"-n"}, "-n needs the number of rows"},
+		{[]string{"-n", "x", "testdata/golden.prof"}, "-n takes a number of rows"},
+		{[]string{"-n", "-3", "testdata/golden.prof"}, "-n takes a number of rows"},
+		{[]string{"-x", "testdata/golden.prof"}, "unknown flag -x"},
+		{[]string{"testdata/golden.prof", "testdata/golden.prof"}, "one file at a time"},
+		{[]string{"testdata/no-such-file.prof"}, "cannot read the file testdata/no-such-file.prof"},
+	} {
+		r := prof(c.args...)
+		if r.code != exitError || r.out != "" || !strings.Contains(r.errors, c.say) {
+			t.Errorf("%v: exit %d, out %q, errors %q: want %q", c.args, r.code, r.out, r.errors, c.say)
+		}
+	}
+	if r := prof("-h"); r.code != exitOK || r.out != "usage: varemara prof [-n rows] file\n" {
+		t.Errorf("-h: exit %d, %q", r.code, r.out)
+	}
+}
+
+// writeTemp writes the bytes to a file in a directory that the test removes.
+func writeTemp(t *testing.T, dir, name string, data []byte) string {
+	path := filepath.JoinIn(context.temp, dir, name)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err.Route())
+	}
+	return path
+}
+
+// A file that is no profile is a message and the exit code 2, whatever is wrong:
+// text, a file that is cut short in the middle of the gzip, of a number, of a
+// string, and a field with a wire type that does not exist.
+func TestNotAProfile(t *testing.T) {
+	dir, err := os.MkdirTemp("", "prof-", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	golden, err := os.ReadFile("testdata/golden.prof", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	for _, c := range []struct {
+		name string
+		data []byte
+	}{
+		{"empty", nil},
+		{"text", strings.Bytes("this is not a profile\n", context.temp)},
+		{"cut-gzip", golden[:len(golden)/2]},
+		{"cut-header", golden[:5]},
+		{"number-cut", []byte{0x08, 0x80}},                  // field 1, a varint that does not end
+		{"string-cut", []byte{0x32, 0x09, 'a', 'b'}},        // field 6, 9 bytes long and 2 there
+		{"wire-type", []byte{0x0f}},                         // field 1 with the wire type 7
+		{"field-zero", []byte{0x00, 0x01}},                  // there is no field 0
+		{"no-types", []byte{0x32, 0x01, 'x'}},               // strings and no kind of value
+		{"sample-cut", []byte{0x0a, 0x00, 0x12, 0x03, 0x08}}, // a sample whose field is cut
+	} {
+		path := writeTemp(t, dir, c.name, c.data)
+		r := prof(path)
+		if r.code != exitError || r.out != "" || !strings.Contains(r.errors, "is not a profile") {
+			t.Errorf("%s: exit %d, out %q, errors %q", c.name, r.code, r.out, r.errors)
+		}
+	}
+}
+
+// The message without gzip is read too, as pprof reads it; a profile with no
+// sample is the header and nothing else.
+func TestRawAndEmpty(t *testing.T) {
+	dir, err := os.MkdirTemp("", "prof-", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	// one sample type (strings 1 and 2: "cpu" "nanoseconds"), and the strings
+	head := [...]byte{
+		0x0a, 0x04, 0x08, 0x01, 0x10, 0x02,
+		0x32, 0x00,
+		0x32, 0x03, 'c', 'p', 'u',
+		0x32, 0x0b, 'n', 'a', 'n', 'o', 's', 'e', 'c', 'o', 'n', 'd', 's',
+	}
+	path := writeTemp(t, dir, "raw", head[:])
+	r := prof(path)
+	if r.code != exitOK || r.out != "      flat  flat%   cum%  function\n" {
+		t.Errorf("a profile with no sample: exit %d, %q, %q", r.code, r.out, r.errors)
+	}
+	// With a sample, in the form that is not packed: a function is not needed.
+	var raw [dynamic]byte
+	defer free(raw)
+	raw = append(raw, head[:]...)
+	raw = append(raw, 0x12, 0x06, 0x08, 0x07, 0x10, 0x84, 0x80, 0x04)
+	raw = append(raw, 0x22, 0x04, 0x08, 0x07, 0x18, 0x10) // location 7 at 0x10
+	path = writeTemp(t, dir, "raw2", raw[:])
+	r = prof(path)
+	if r.code != exitOK || r.out != "      flat  flat%   cum%  function\n     0.00s  100.0%  100.0%  0x10\n" {
+		t.Errorf("a sample at an address: exit %d, %q, %q", r.code, r.out, r.errors)
+	}
+}

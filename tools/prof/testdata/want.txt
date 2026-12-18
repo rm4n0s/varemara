@@ -1,0 +1,8 @@
+      flat  flat%   cum%  function
+     1.82s  41.2%  41.2%  bytes.IndexByte
+     0.95s  21.5%  62.7%  parse.Reader.next
+     0.90s  20.4%  83.0%  parse.Parse
+     0.50s  11.3%  94.3%  runtime.memmove
+     0.17s   3.8%  98.2%  main.main
+     0.05s   1.1%  99.3%  io.ReadAll
+     0.03s   0.7%  100.0%  0x401f00

@@ -1,0 +1,116 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/runtime/pprof/pprof.go (the names and
+// the behaviour of StartCPUProfile and StopCPUProfile); the profile is written
+// as src/runtime/pprof/proto.go writes it, anew, for the table of functions
+// that the compiler gives the program (SPEC §25.6).
+
+// Package pprof writes the profiles of a program in the format that the tool
+// pprof reads (profile.proto, packed with gzip), so that "go tool pprof" and
+// "varemara prof" read them.
+//
+// A program profiles its time with StartCPUProfile and StopCPUProfile: it is
+// asked a hundred times a second where it is, and the answers are counted. The
+// compiler gives a program that calls StartCPUProfile a table of its functions
+// (an address, a name, a file and a line for each), which is how an address of
+// a sample becomes a function; a program that does not call it has no table and
+// is the same bytes as before.
+package pprof
+
+import (
+	"io"
+	"runtime"
+	"sync"
+	"time"
+	"unsafe"
+)
+
+// cpu is the state of the profile that runs: the writer that the profile goes
+// to at the end, and the moment that it started.
+var cpu struct {
+	lock    sync.Mutex
+	running bool
+	w       io.Writer
+	start   time.Time
+}
+
+// startProfile starts the profile of the runtime: a variable, so that a test can
+// make the system answer with an error.
+var startProfile = runtime.ProfileStart
+
+// The rate of the profile: Go's, "frequent enough to produce useful data, rare
+// enough not to bog down the system, and a nice round number to make it easy to
+// convert sample counts to seconds".
+const cpuHz = 100
+
+// cpuWords is the size of the buffer of the samples, in words: a sample is the
+// number of its addresses and the addresses, which are ten or so for a deep
+// program, so a million words take the samples of fifteen minutes at 100 Hz.
+const cpuWords = 1 << 20
+
+// StartCPUProfile enables CPU profiling for the current process. While
+// profiling, the samples are kept in memory, and StopCPUProfile writes the
+// profile to w.
+//
+// It fails with AlreadyInUse when a profile is running, with NoMemory when the
+// allocator of the context has no memory for the samples (8 MB) and with
+// NotAvailable, with the metadata "code" (the error number of the system, or
+// the value of runtime.ProfileNoSyscall and the like), when the system does not
+// give the program the timer or the reads of its own memory that the profile
+// needs.
+//
+// Allocates: the samples, one block of context.allocator that StopCPUProfile
+// gives back.
+func StartCPUProfile(w io.Writer) cant AlreadyInUse, NoMemory, NotAvailable {
+	cpu.lock.Lock()
+	defer cpu.lock.Unlock()
+	if cpu.running {
+		fail AlreadyInUse("cpu profiling already in use")
+	}
+	switch e := startProfile(cpuHz, unsafe.FuncAddr(onProfile), cpuWords); e {
+	case 0:
+	case runtime.ProfileBusy:
+		fail AlreadyInUse("cpu profiling already in use")
+	case runtime.ProfileNoMemory:
+		fail NoMemory("no memory for the samples of the profile")
+	default:
+		fail NotAvailable("the system does not let the program profile itself", code: e)
+	}
+	cpu.running = true
+	cpu.w = w
+	cpu.start = time.Now()
+}
+
+// StopCPUProfile stops the current CPU profile, if any, and writes it to the
+// writer that StartCPUProfile was given, packed with gzip. It does not return
+// until the profile has been written, and it fails with the error of the
+// writer, which is not changed. The memory of the samples is given back in
+// every case. It does nothing when no profile runs.
+//
+// Allocates: the message and its compressed form, from context.allocator, and
+// gives them back.
+func StopCPUProfile() cant {
+	cpu.lock.Lock()
+	defer cpu.lock.Unlock()
+	if !cpu.running {
+		return
+	}
+	cpu.running = false
+	runtime.ProfileStop()
+	defer runtime.ProfileFree()
+	end := time.Now()
+	w := cpu.w
+	cpu.w = nil
+	try writeCPUProfile(w, cpu.start, end.Sub(cpu.start))
+}
+
+// onProfile is the handler that the system calls, on any thread, for each
+// sample. It has no context (SPEC §13.2) and does nothing but write the sample:
+// see runtime.ProfileNote.
+//
+//vare:export vr_profile_handler
+func onProfile(sig int32, info, ucontext unsafe.Pointer) {
+	runtime.ProfileNote(ucontext)
+}

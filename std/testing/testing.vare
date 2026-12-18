@@ -212,6 +212,29 @@ var (
 	appendln AppendlnFunc
 )
 
+// A ProfileFunc starts or stops the CPU profile of the program: the function
+// that the package main of a test program written for "varemara test
+// -cpuprofile" has (internal/build, test.go). Start takes the path of the file
+// that the profile is written to; both answer "" when they worked and the name
+// of the tag of the error when not. testing does not import runtime/pprof or os,
+// so that the packages that they import can be tested.
+type ProfileFunc func(path string) string
+
+// The functions that SetCPUProfile gave; nil in a program that was not built
+// for the flag.
+var (
+	startProfile ProfileFunc
+	stopProfile  func() string
+)
+
+// SetCPUProfile gives Main the functions that start and stop the CPU profile,
+// which "-cpuprofile file" asks for. The function main that the compiler writes
+// for "varemara test -cpuprofile" calls it before Main.
+func SetCPUProfile(start ProfileFunc, stop func() string) {
+	startProfile = start
+	stopProfile = stop
+}
+
 // SetFormat makes the tests write the lines of Errorf and Logf with f
 // and those of Error and Log with ln: fmt.Appendf and fmt.Appendln. The
 // function main that the compiler writes for "varemara test" calls it
@@ -328,7 +351,9 @@ func (t *T) endLine(at int) {
 // runs the benchmarks of SetBenchmarks that match after the tests, unless one
 // failed, each for the nanoseconds of "-benchtime n" or the number of times of
 // "-benchtime nx"; "-bench-procs n" is the end of their names, and "-bench-host
-// text" what the report says about the machine.
+// text" what the report says about the machine. "-cpuprofile file" writes the
+// CPU profile of the tests and benchmarks to the file, in the format of the tool
+// pprof (SPEC §25.6): a program that was not built for it fails.
 func Main(pkg string, tests []Test) {
 	verbose := false
 	leakCheck := true
@@ -338,6 +363,7 @@ func Main(pkg string, tests []Test) {
 	only := ""
 	pattern := ""
 	host := ""
+	profile := ""
 	withBench := false
 	listFuzz := false
 	bench := benchState{procs: 1, time: 1e9}
@@ -374,6 +400,9 @@ func Main(pkg string, tests []Test) {
 			host = runtime.Arg(i)
 		case "-fuzz-list":
 			listFuzz = true
+		case "-cpuprofile":
+			i++
+			profile = runtime.Arg(i)
 		}
 	}
 
@@ -422,6 +451,28 @@ func Main(pkg string, tests []Test) {
 		out.flush()
 		out.free()
 		runtime.Exit(1)
+	}
+	profiling := false
+	if profile != "" {
+		bad, tag := false, ""
+		if startProfile == nil {
+			bad = true
+			out.text("testing: -cpuprofile needs a program that was built for it (\"varemara test -cpuprofile\")\n")
+		} else if tag = startProfile(profile); tag != "" {
+			bad = true
+			out.text("testing: cannot start the CPU profile: ")
+			out.text(tag)
+			out.char('\n')
+		}
+		if bad {
+			out.text("FAIL\nFAIL\t")
+			out.text(pkg)
+			out.char('\n')
+			out.flush()
+			out.free()
+			runtime.Exit(1)
+		}
+		profiling = true
 	}
 	ran := 0
 	failed := false
@@ -482,6 +533,14 @@ func Main(pkg string, tests []Test) {
 		out.flush()
 		bench.verbose = verbose
 		if !runBenchmarks(pkg, pattern, host, &bench) {
+			failed = true
+		}
+	}
+	if profiling {
+		if tag := stopProfile(); tag != "" {
+			out.text("testing: cannot write the CPU profile: ")
+			out.text(tag)
+			out.char('\n')
 			failed = true
 		}
 	}

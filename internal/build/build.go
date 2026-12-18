@@ -308,6 +308,11 @@ func Build(opts Options) (*Result, error) {
 	if opts.Debug && !isNative {
 		flags = append(flags, debugPaths(work)...)
 	}
+	if profiles(prog) {
+		// The handler of the profile walks the frames, each of which holds
+		// the address of the frame of its caller (SPEC §25.6).
+		flags = append(flags, framePointerFlag)
+	}
 	if opts.CPU != 0 {
 		object, err := compileCheck(cc, work, opts.Keep, flags, opts.CPU)
 		if err != nil {

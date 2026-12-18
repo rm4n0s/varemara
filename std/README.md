@@ -26,6 +26,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | Package | Tier | From | Names: here / named in `PORT.md` / missing | Tests | Outcomes |
 |---|---|---|---|---|---|
 | `runtime` | 0 | Varemara's own (SPEC §16.6); parts after Go 1.27.3 and after the two libraries, which `NOTICE` lists | | the programs of `testdata/run`; 15 tests of `rm4n0s/errors` in `testdata/vtest/8.4-errors-port`; 13 tests of what `reflect` reads of a description and of the map functions that it uses (`reflect_test.vare`) | none |
+| `runtime/pprof` | 0 | Go 1.27.3 (step 43.4): `StartCPUProfile` and `StopCPUProfile` with Go's names and documentation, and the encoder of protocol buffers of `protobuf.go`; the messages of the profile are written anew after `profile.proto`, for the table of functions that the compiler gives a program that profiles itself (SPEC §25.6). `WriteHeapProfile` is step 43.5 | 2 / 17 / 0 of 19 | 13, written for the port (the stacks of samples at 1000 Hz, the encoder with samples that are made, the lost samples, the three tags, a writer that fails, four threads), 3 of the walk of the frames in every state that a function can be in, in `std/runtime/profile_test.vare`, `testdata/run/43.4-thread-profile` (with the thread sanitizer), `cmd/varemara/cpuprofile_test.go` | none: `StartCPUProfile` and `StopCPUProfile` grow nothing (`PORT.md`) |
 | `unsafe` | 0 | Varemara's own (SPEC §14) | | the programs of `testdata/run` | none |
 | `simd` | 0 | Varemara's own (SPEC §5.4): the vectors, which the compiler knows | | the programs `24.*` of `testdata/run` | none |
 | `cpu` | 0 | Varemara's own (SPEC §5.4): what the processor has | | the programs `24.5-*` of `testdata/run`, and `internal/cpu` | none |
@@ -189,12 +190,6 @@ A package of the library has the import path, the names and the behaviour of Go'
 ## Not ported
 
 The packages of Go 1.27.3 that have no row above, each with the reason. `go test ./cmd/portcheck` compares the two lists with Go's source: a package of Go is in one of them.
-
-**Planned: tier 4 of SPEC §17.2**
-
-| Package | Reason |
-|---|---|
-| `runtime/pprof` | not written yet |
 
 SPEC §17.2 also names packages of Varemara's own, which have no Go package and are not written yet: `vare/mod` of tier 4, the front end for the tools (SPEC §25); `vare/types` (steps 42.5 to 42.7), `vare/load` (step 42.7), `vare/routes` (step 42.8) and `vare/doc` (step 42.10) are written.
 
