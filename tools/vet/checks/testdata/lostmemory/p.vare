@@ -116,3 +116,13 @@ func dropsGeneric[T any](v T) {
 }
 
 func useGeneric() { dropsGeneric(3) }
+
+// Memory dropped from an arena is not a leak: the arena gives all of it back together.
+func fromArenas(n int) {
+	ar := mem.NewArena(1024)
+	_ = new(Box, context.temp)
+	_ = make([]int, n, context.temp)
+	_ = new(Box, ar.Allocator())
+	_ = new(Box) // VET "the result of new is new memory and is dropped"
+	ar.Destroy()
+}

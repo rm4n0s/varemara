@@ -64,7 +64,7 @@ func (p *pass) droppedBlocks(s *ast.AssignStmt) {
 		if !ok || !isBlank(s.Lhs[i]) || !f.allocating(call) {
 			continue
 		}
-		if f.allocation(call).kind == originAlloc {
+		if o := f.allocation(call); o.kind == originAlloc && !o.aid.arena { // an arena frees it all
 			p.report(call.Pos(), "the result of ", p.builtin(call), " is new memory and is dropped")
 		}
 	}
