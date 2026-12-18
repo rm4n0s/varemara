@@ -866,3 +866,29 @@ func deferredResetClean(a mem.Allocator) {
 	r := new(Holder, context.temp)
 	r.n = 2
 }
+
+// An arena that the function was given and a new one of the same name inside it are two
+// allocators: the Reset of the inner one takes nothing back from the outer one's block, and the
+// Reset of the outer one nothing from the block of the inner.
+func shadowedArena(ar *mem.Arena, a mem.Allocator) {
+	p := new(Holder, ar.Allocator())
+	{
+		ar := mem.NewArena(1024, a)
+		q := new(Holder, ar.Allocator())
+		ar.Reset()
+		ar.Destroy()
+		_ = q
+	}
+	p.n = 1
+}
+
+func shadowedArenaOuter(ar *mem.Arena, a mem.Allocator) {
+	var q *Holder
+	{
+		ar := mem.NewArena(1024, a)
+		q = new(Holder, ar.Allocator())
+		q.n = 1
+	}
+	ar.Reset()
+	q.n = 2
+}
