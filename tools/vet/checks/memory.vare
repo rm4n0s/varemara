@@ -412,6 +412,9 @@ func (f *flow) forgetTarget(e ast.Expr) {
 	if id, ok := unparen(e).(*ast.Ident); ok {
 		f.forget(f.p.info.ObjectOf(id))
 	}
+	if f.isContext(e, "allocator") {
+		f.ctx = allocID{} // "context.allocator, n = pick()": set, and to what is not known
+	}
 }
 
 // calls visits the calls in the node, the inner ones first, as they run.
