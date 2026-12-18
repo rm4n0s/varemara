@@ -101,3 +101,16 @@ func unstable(a mem.Allocator, tp *mem.Tracking) {
 	a = pick()
 	probe(a) // ALLOC "unknown"
 }
+
+func two(a mem.Allocator) (mem.Allocator, int) { return a, 1 }
+
+// An assignment with two results that sets context.allocator makes it unknown.
+func tuple(a mem.Allocator) {
+	var t mem.Tracking
+	context.allocator = t.Allocator()
+	probe(context.allocator) // ALLOC "known context.allocator (t.Allocator()) fresh 0"
+	n := 0
+	context.allocator, n = two(a)
+	probe(context.allocator) // ALLOC "unknown"
+	println(n)
+}

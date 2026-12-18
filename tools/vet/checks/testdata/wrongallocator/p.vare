@@ -140,3 +140,18 @@ func passOn(buf []byte, n int) {
 	u := make([]byte, n, sf.Allocator())
 	free(u, mem.Heap())
 }
+
+func two(a mem.Allocator) (mem.Allocator, int) { return a, 1 }
+
+// The context is set back to the allocator of the start by a call with two results: the block
+// of the start is freed with the allocator that gave it.
+func tupleContext(start mem.Allocator) {
+	p := new(T)
+	t := mem.NewTracking(start)
+	context.allocator = t.Allocator()
+	n := 0
+	context.allocator, n = two(start)
+	free(p)
+	println(n)
+	t.Destroy()
+}
