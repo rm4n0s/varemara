@@ -181,7 +181,7 @@ func newRoot(fd int, name string, a mem.Allocator) (r Root, code int) {
 //
 // See [Root] for details and limitations.
 func OpenInRoot(dir, name string) File cant {
-	r := try OpenRoot(dir) //vare:vet-ignore copylock the Root is new: no other copy holds its lock
+	r := try OpenRoot(dir)
 	defer func() { _ = r.Close() }()
 	return try r.Open(name)
 }
