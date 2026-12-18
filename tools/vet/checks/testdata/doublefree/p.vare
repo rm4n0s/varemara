@@ -1060,3 +1060,74 @@ func poolAndFixed(buf []byte) {
 	defer free(r, fx.Allocator())
 }
 
+
+// An else-if chain is one statement with several arms: each starts from the state where no
+// condition before it held, and what holds after it is what holds at the end of every arm.
+func chain(a mem.Allocator, n int) {
+	p := new(T, a)
+	q := new(T, a)
+	if n == 1 {
+		free(p, a)
+	} else if n == 2 {
+		free(q, a)
+	} else if n == 3 {
+		free(p, a)
+		free(p, a) // VET "free of p"
+	} else {
+		free(p, a)
+		free(q, a)
+	}
+	free(p, a)
+	free(q, a)
+}
+
+func chainAll(a mem.Allocator, n int) {
+	p := new(T, a)
+	if n == 1 {
+		free(p, a)
+	} else if n == 2 {
+		free(p, a)
+	} else if n == 3 {
+		free(p, a)
+	} else {
+		free(p, a)
+	}
+	free(p, a) // VET "free of p"
+}
+
+func chainNoElse(a mem.Allocator, n int) {
+	p := new(T, a)
+	if n == 1 {
+		free(p, a)
+	} else if n == 2 {
+		free(p, a)
+	}
+	free(p, a)
+}
+
+func chainReturns(a mem.Allocator, n int) {
+	p := new(T, a)
+	if n == 1 {
+		free(p, a)
+		return
+	} else if n == 2 {
+		free(p, a)
+		return
+	}
+	free(p, a)
+	free(p, a) // VET "free of p"
+}
+
+func chainInit(a mem.Allocator, n int) {
+	if n == 1 {
+		println()
+	} else if p := new(T, a); n == 2 {
+		free(p, a)
+		free(p, a) // VET "free of p"
+	} else if q := new(T, a); n == 3 {
+		free(q, a)
+	} else {
+		free(p, a)
+		free(p, a) // VET "free of p"
+	}
+}
