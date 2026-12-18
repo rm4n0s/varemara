@@ -1,0 +1,98 @@
+package checks
+
+import (
+	"strings"
+	"vare/ast"
+	"vare/types"
+)
+
+// stdMethods finds a method named UnmarshalJSON, UnmarshalText or UnmarshalBinary whose
+// signature is not that of the method of json.Unmarshaler, encoding.TextUnmarshaler or
+// encoding.BinaryUnmarshaler (SPEC §25.2, O50): the type compiles, and a decoder that does not
+// find the interface reads it by its shape, without a word. The methods ask for (data []byte,
+// a mem.Allocator = context.allocator) cant; a method without cant fits too. A method of
+// another name is not looked at, nor is the receiver.
+func stdMethods(p *pass) {
+	p.eachFile(func(file *ast.File) {
+		for _, d := range file.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Recv == nil || !stdMethodName(fd.Name.Name) {
+				continue
+			}
+			f, _ := p.info.Defs[fd.Name].(*types.Func)
+			if f == nil || f.Signature() == nil || p.fitsUnmarshaler(f.Signature()) {
+				continue
+			}
+			p.report(fd.Name.Pos(), "method ", signatureText(fd), " should be ", fd.Name.Name, "(data []byte, a mem.Allocator = context.allocator) cant")
+		}
+	})
+}
+
+// stdMethodName reports whether name is one of the three.
+func stdMethodName(name string) bool {
+	return name == "UnmarshalJSON" || name == "UnmarshalText" || name == "UnmarshalBinary"
+}
+
+// fitsUnmarshaler reports whether the signature takes a slice of bytes and an allocator and
+// has no result.
+func (p *pass) fitsUnmarshaler(sig *types.Signature) bool {
+	if sig.Params().Len() != 2 || sig.Results().Len() != 0 || sig.Variadic() {
+		return false
+	}
+	return isByteSlice(sig.Params().At(0).Type()) && isAllocator(sig.Params().At(1).Type())
+}
+
+// signatureText writes the signature of the declaration as the source has it: the name, the
+// parameters, the results and the cant clause.
+func signatureText(fd *ast.FuncDecl) string {
+	var b strings.Builder
+	defer b.Free()
+	b.WriteString(fd.Name.Name)
+	b.WriteString("(")
+	b.WriteString(fieldsText(fd.Type.Params))
+	b.WriteString(")")
+	if r := fd.Type.Results; r != nil && len(r.List) > 0 {
+		b.WriteString(" ")
+		if len(r.List) == 1 && len(r.List[0].Names) == 0 {
+			b.WriteString(fieldsText(r))
+		} else {
+			b.WriteString(strings.Concat(context.temp, "(", fieldsText(r), ")"))
+		}
+	}
+	if c := fd.Type.Cant; c != nil {
+		b.WriteString(" cant")
+		for i, tag := range c.Tags {
+			if i == 0 {
+				b.WriteString(" ")
+			} else {
+				b.WriteString(", ")
+			}
+			b.WriteString(tag.Name)
+		}
+	}
+	return strings.Clone(b.String(), context.temp)
+}
+
+// fieldsText writes a list of parameters or results: "a, b int, c string".
+func fieldsText(list *ast.FieldList) string {
+	var parts []string
+	for _, f := range list.List {
+		var names []string
+		for _, n := range f.Names {
+			names = appendTo(names, context.temp, n.Name)
+		}
+		t := text(f.Type)
+		if f.Variadic {
+			t = strings.Concat(context.temp, "...", t)
+		}
+		part := t
+		if len(names) > 0 {
+			part = strings.Concat(context.temp, strings.Join(names, ", ", context.temp), " ", t)
+		}
+		if f.Default != nil {
+			part = strings.Concat(context.temp, part, " = ", text(f.Default))
+		}
+		parts = appendTo(parts, context.temp, part)
+	}
+	return strings.Join(parts, ", ", context.temp)
+}

@@ -435,7 +435,7 @@ func unquoteChar(s string, quote byte) (value rune, multibyte bool, tail string,
 //
 // The result is a part of s: QuotedPrefix does not allocate.
 func QuotedPrefix(s string) string cant Syntax {
-	out, _, bad := unquote(s, false, nil)
+	out, _, bad := unquote(s, false, nil) //vare:vet-ignore lostmemory the allocator is nil: the call only checks the text and makes nothing
 	if bad {
 		fail Syntax("invalid syntax")
 	}

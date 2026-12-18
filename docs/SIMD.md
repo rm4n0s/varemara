@@ -2512,6 +2512,10 @@ What `PORT.md` of `vare/types` lists without one, and why: `genericDecl`, `insta
 
 What `PORT.md` of `vare/load` lists without one, and why: `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources` and `parseStd` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each). The scanner and the parser that read the files have their versions ("`vare/scanner` (step 42.1)" above).
 
+### Step 42.9: without a version
+
+What `varemara vet` has that goes over bytes, and why none has a version (`tools/vet/README.md`): `validTag` and `lookupTag` (the bytes of the tag of one field: a few dozen), `directiveOf` and the parsing of a format in `checkFormat` (one constant text of the source of a call, a few dozen bytes), `signatureText` and `fieldsText` (the parameters of one method), and the walks of the checks over the nodes of a tree, a pointer at a time. `listDir` of `vare/load` goes over the entries of a directory, one system call at a time. No row of a table is added; nothing was deleted for being slower.
+
 ### Step 42.8: without a version
 
 What `PORT.md` of `vare/routes` lists without one, and why: `hasString` (a list of a few tags), `shape` (a few bytes for each parameter of a type), `unparen` and `isName` (one node), `stepName` and `isGeneric` (the receiver of one declaration), `searchBudget` (two multiplications); the loops of the package go over the nodes of a graph, a pointer and a lookup in a map at a time.
@@ -3087,7 +3091,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `vare/load`
 
-- None (step 42.7, part C; "Step 42.7, part C: without a version" above): `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources` and `parseStd` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each).
+- None (step 42.7, part C; "Step 42.7, part C: without a version" above; `listDir` of step 42.9 is one more of the loops over the entries of a directory): `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources`, `parseStd` and `listDir` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each).
 
 ### `vare/types`
 

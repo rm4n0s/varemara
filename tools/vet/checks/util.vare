@@ -1,0 +1,139 @@
+package checks
+
+import (
+	"strconv"
+	"strings"
+	"vare/ast"
+	"vare/types"
+)
+
+// unparen returns e without the parentheses around it.
+func unparen(e ast.Expr) ast.Expr {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			return e
+		}
+		e = p.X
+	}
+}
+
+// itoa returns the number as text, in memory of context.temp.
+func itoa(n int) string {
+	return strconv.Itoa(n, context.temp)
+}
+
+// text returns the source form of the expression, in memory of context.temp.
+func text(e ast.Expr) string {
+	return types.ExprString(e, context.temp)
+}
+
+// typeText returns the type as a message writes it, in memory of context.temp.
+func typeText(t types.Type) string {
+	return types.TypeString(t, func(pkg *types.Package) string { return pkg.Name() }, context.temp)
+}
+
+// callee returns the function or method that the call names: a function by its name or
+// through its package, a method through a selection; nil for a conversion, a builtin, a
+// function value and any other call.
+func (p *pass) callee(call *ast.CallExpr) *types.Func {
+	switch fun := unparen(call.Fun).(type) {
+	case *ast.Ident:
+		f, _ := p.info.Uses[fun].(*types.Func)
+		return f
+	case *ast.IndexExpr:
+		if id, ok := unparen(fun.X).(*ast.Ident); ok {
+			f, _ := p.info.Uses[id].(*types.Func)
+			return f
+		}
+	case *ast.SelectorExpr:
+		if sel := p.info.Selections[fun]; sel != nil {
+			return sel.Method()
+		}
+		f, _ := p.info.Uses[fun.Sel].(*types.Func)
+		return f
+	}
+	return nil
+}
+
+// builtin returns the name of the builtin function that the call names ("free", "new"), or
+// "" when it names something else.
+func (p *pass) builtin(call *ast.CallExpr) string {
+	id, ok := unparen(call.Fun).(*ast.Ident)
+	if !ok {
+		return ""
+	}
+	if b, ok := p.info.Uses[id].(*types.Builtin); ok {
+		return b.Name()
+	}
+	return ""
+}
+
+// pkgPath returns the import path of the package of the function, or "" for one that has none.
+func pkgPath(f *types.Func) string {
+	if f == nil || f.Pkg() == nil {
+		return ""
+	}
+	return f.Pkg().Path()
+}
+
+// named returns the named type that t is, or that it points to; nil for any other.
+func named(t types.Type) *types.Named {
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	n, _ := t.(*types.Named)
+	return n
+}
+
+// isNamed reports whether t is the named type with the name in the package with the import
+// path.
+func isNamed(t types.Type, path, name string) bool {
+	n, ok := t.(*types.Named)
+	if !ok || n.Obj().Pkg() == nil {
+		return false
+	}
+	return n.Obj().Pkg().Path() == path && n.Obj().Name() == name
+}
+
+// isAllocator reports whether t is mem.Allocator, which the package mem has as the type of
+// the package runtime (SPEC §11.4).
+func isAllocator(t types.Type) bool {
+	return isNamed(t, "mem", "Allocator") || isNamed(t, "runtime", "Allocator")
+}
+
+// isError reports whether t is the type error.
+func isError(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	return ok && b.Kind() == types.Error
+}
+
+// isByteSlice reports whether t is a slice of bytes.
+func isByteSlice(t types.Type) bool {
+	s, ok := t.Underlying().(*types.Slice)
+	if !ok {
+		return false
+	}
+	b, ok := s.Elem().Underlying().(*types.Basic)
+	return ok && b.Kind() == types.Uint8
+}
+
+// method returns the exported method of the type t with the name, or nil.
+func method(t types.Type, name string) *types.Func {
+	for _, m := range types.ExportedMethods(t) {
+		if m.Method.Name() == name {
+			return m.Method
+		}
+	}
+	return nil
+}
+
+// hasPrefix reports whether s starts with one of the prefixes.
+func hasPrefix(s string, prefixes ...string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}

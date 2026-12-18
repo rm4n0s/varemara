@@ -543,7 +543,7 @@ func (d *decoder) value(t *runtime.Type, p unsafe.Pointer) {
 			// be written.
 			fp := unsafe.Add(p, f.Offset)
 			at, moved := runtime.Realign(fp, f.Typ)
-			defer runtime.Restore(moved, fp, f.Typ)
+			defer runtime.Restore(moved, fp, f.Typ) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 			d.value(f.Typ, at)
 		}
 	default:
@@ -638,7 +638,7 @@ func (e *encoder) value(t *runtime.Type, p unsafe.Pointer) {
 				continue
 			}
 			at, moved := runtime.Realign(unsafe.Add(p, f.Offset), f.Typ)
-			defer runtime.Unalign(moved)
+			defer runtime.Unalign(moved) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 			e.value(f.Typ, at)
 		}
 	default:

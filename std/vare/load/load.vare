@@ -313,6 +313,9 @@ type loader struct {
 	order        []*Package          // the loaded packages, each after its imports
 	stack        []string            // the import paths from the first package to the one being loaded
 	syntaxErrors bool
+	before       int    // the number of diagnostics when the loader began
+	library      bool   // the loader loads the tree of the standard library itself (LoadPatterns)
+	root         string // the import path of a package that a pattern named: a package main is loaded then (LoadPatterns)
 }
 
 func packageName(files []*ast.File) string {
@@ -402,7 +405,7 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 		ld.diags.Add(pos, "invalid import path %q", importPath)
 		return nil
 	}
-	if msg := internalRule(importPath, from.Path, from.Std); msg != "" {
+	if msg := internalRule(importPath, from.Path, from.Std); msg != "" && importPath != ld.root {
 		ld.diags.Add(pos, "%s", msg)
 		return nil
 	}
@@ -423,7 +426,7 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 		case q.loading:
 			ld.diags.Add(pos, "import cycle: %s", ld.cycle(importPath))
 			return nil
-		case q.Name == "main":
+		case q.Name == "main" && importPath != ld.root:
 			ld.diags.Add(pos, "import %q is a program, not a package that can be imported", importPath)
 			return nil
 		}
@@ -467,7 +470,7 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 		return nil
 	}
 	ld.pkgs[importPath] = q
-	if q.Name == "main" {
+	if q.Name == "main" && importPath != ld.root {
 		ld.diags.Add(pos, "import %q is a program, not a package that can be imported", importPath)
 		q.loading = false
 		return nil

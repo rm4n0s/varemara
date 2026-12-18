@@ -1,0 +1,267 @@
+package main
+
+import (
+	"destiny"
+	"mem"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"tools/internal/record"
+)
+
+// The tests of "varemara vet": the flags, the patterns, the exit codes, what is written and
+// the recording of a run. What each check finds is the test of tools/vet/checks.
+
+// A program with a finding of the check deferblock, one with a mistake of the compiler's
+// front end, and one with nothing to find.
+const (
+	loops = "package p\n\nfunc f(n int) {\n\tfor i := 0; i < n; i++ {\n\t\tdefer println(i)\n\t}\n}\n"
+	clean = "package q\n\nfunc g(n int) int { return n + 1 }\n"
+	wrong = "package r\n\nfunc h() int { return \"x\" }\n"
+)
+
+// workspace is a temporary directory with the files of one test.
+type workspace struct {
+	t   *testing.T
+	dir string
+}
+
+// newWorkspace makes a directory with a vare.mod, in memory of the context. The caller removes
+// it with remove, before the arena of the test is destroyed.
+func newWorkspace(t *testing.T) workspace {
+	dir, err := os.MkdirTemp("", "vet-", context.allocator)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	w := workspace{t, dir}
+	w.write("vare.mod", "module example.org/m\n")
+	return w
+}
+
+func (w workspace) remove() { _ = os.RemoveAll(w.dir) }
+
+// write puts text into the file name below the directory and returns its path.
+func (w workspace) write(name, text string) string {
+	path := filepath.JoinIn(context.allocator, w.dir, name)
+	if err := os.MkdirAll(filepath.Dir(path, context.allocator), 0o755); err != nil {
+		w.t.Fatal(err.Route())
+	}
+	if err := os.WriteFile(path, strings.Bytes(text, context.allocator), 0o640); err != nil {
+		w.t.Fatal(err.Route())
+	}
+	return path
+}
+
+// path returns the path of name in the directory.
+func (w workspace) path(name string) string { return filepath.JoinIn(context.allocator, w.dir, name) }
+
+// cat joins strings in memory of the context.
+func cat(parts ...string) string { return strings.Concat(context.allocator, parts...) }
+
+// useLibrary points the library at the small one of the tests, and returns the directory that
+// it had, which restoreLibrary puts back.
+func useLibrary(t *testing.T) string {
+	old := os.Getenv("VAREMARA_STD")
+	if err := os.Setenv("VAREMARA_STD", "testdata/library"); err != nil {
+		t.Fatal(err.Route())
+	}
+	return old
+}
+
+// restoreLibrary puts the directory of the library back.
+func restoreLibrary(old string) { _ = os.Setenv("VAREMARA_STD", old) }
+
+// do runs the command with the arguments and returns the exit code and what it wrote to the
+// standard output and the standard error output.
+func do(args ...string) (code int, stdout, stderr string) {
+	out, errOut := strings.NewBuilder(context.allocator), strings.NewBuilder(context.allocator)
+	code = run(args, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestFlagsAndExitCodes(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	std := useLibrary(t)
+	defer restoreLibrary(std)
+	w := newWorkspace(t)
+	defer w.remove()
+	w.write("loops/p.vare", loops)
+	w.write("clean/q.vare", clean)
+	w.write("wrong/r.vare", wrong)
+	finding := cat(w.path("loops/p.vare"), ":5:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function\n")
+	usage := "usage: varemara vet [-checks a,b] [pattern ...]\n"
+	tests := []struct {
+		name   string
+		args   []string
+		code   int
+		stdout string
+		stderr string // the start of it
+	}{
+		{"a package with a finding", []string{w.path("loops")}, 1, finding, ""},
+		{"a package with nothing", []string{w.path("clean")}, 0, "", ""},
+		{"-checks with the check", []string{"-checks", "deferblock", w.path("loops")}, 1, finding, ""},
+		{"-checks=with the check", []string{"-checks=deferblock", w.path("loops")}, 1, finding, ""},
+		{"-checks with another check", []string{"-checks", "printf,selfassign", w.path("loops")}, 0, "", ""},
+		{"-checks with a name that is no check", []string{"-checks", "nothing", w.path("loops")}, 2, "", "vet: no check is called nothing\n"},
+		{"-checks with no argument", []string{"-checks"}, 2, "", cat("vet: flag needs an argument: -checks\n", usage)},
+		{"a flag that is not one", []string{"-w", w.path("loops")}, 2, "", cat("vet: flag provided but not defined: -w\n", usage)},
+		{"-- ends the flags", []string{"--", w.path("loops")}, 1, finding, ""},
+		{"a package with a mistake of the program", []string{w.path("wrong")}, 2, "", cat(w.path("wrong/r.vare"), ":3:23: ")},
+		{"a mistake keeps the findings of the others back", []string{w.path("loops"), w.path("wrong")}, 2, "", cat(w.path("wrong/r.vare"), ":3:23: ")},
+		{"a directory that is not there", []string{w.path("none")}, 2, "", "vet: "},
+		{"a directory with no source file", []string{w.dir}, 2, "", "vet: "},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := do(tt.args...)
+		if code != tt.code {
+			t.Errorf("%s: exit code %d, want %d (stderr %q)", tt.name, code, tt.code, stderr)
+		}
+		if stdout != tt.stdout {
+			t.Errorf("%s: standard output %q, want %q", tt.name, stdout, tt.stdout)
+		}
+		if !strings.HasPrefix(stderr, tt.stderr) || tt.stderr == "" && stderr != "" {
+			t.Errorf("%s: standard error output %q, want %q", tt.name, stderr, tt.stderr)
+		}
+	}
+}
+
+func TestPatterns(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	std := useLibrary(t)
+	defer restoreLibrary(std)
+	w := newWorkspace(t)
+	defer w.remove()
+	w.write("b/b.vare", loops)
+	w.write("a/a.vare", loops)
+	w.write("a/deep/d.vare", loops)
+	w.write("a/testdata/t.vare", loops)
+	w.write("_skip/s.vare", loops)
+	w.write("other/vare.mod", "module example.org/other\n")
+	w.write("other/o.vare", loops)
+	line := func(name string) string {
+		return cat(w.path(name), ":5:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function\n")
+	}
+	tests := []struct {
+		name    string
+		pattern string
+		want    string
+	}{
+		{"a directory is its package", w.path("a"), line("a/a.vare")},
+		{"the tree of a directory, a module of its own below it too, in the order of the files", cat(w.dir, "/..."), cat(line("a/a.vare"), line("a/deep/d.vare"), line("b/b.vare"), line("other/o.vare"))},
+		{"a directory below", cat(w.path("a"), "/..."), cat(line("a/a.vare"), line("a/deep/d.vare"))},
+		{"a module of its own is named by itself", w.path("other"), line("other/o.vare")},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := do(tt.pattern)
+		if code != 1 || stdout != tt.want || stderr != "" {
+			t.Errorf("%s: exit code %d, standard output %q, want %q (stderr %q)", tt.name, code, stdout, tt.want, stderr)
+		}
+	}
+}
+
+func TestRecording(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	std := useLibrary(t)
+	defer restoreLibrary(std)
+	w := newWorkspace(t)
+	defer w.remove()
+	w.write("p/p.vare", cat(loops, "\nfunc k(n int) {\n\tfor i := 0; i < n; i++ {\n\t\tdefer println(i)\n\t}\n\tn = n\n}\n"))
+	name := w.path("run.destiny")
+	if err := os.Setenv(record.Env, name); err != nil {
+		t.Fatal(err.Route())
+	}
+	defer os.Unsetenv(record.Env)
+	rec := record.Start()
+	context.fate = rec.Tree
+	code, _, _ := do(w.path("p"))
+	context.fate = nil
+	rec.End()
+	if code != 1 {
+		t.Fatalf("exit code %d, want 1", code)
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = f.Close() }()
+	tree, err := destiny.Load(&f)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer tree.Free()
+	if !tree.HasRoute(report.Found) {
+		t.Errorf("the routes of the recording are:\n%s", tree.String())
+	}
+	text := tree.String()
+	// One Found for each finding, with the check and the line, and nothing of the text.
+	got := make([dynamic]string, context.allocator)
+	for _, leaf := range tree.Find(report.Found) {
+		check, _ := leaf.String("check")
+		line, _ := leaf.Int("line")
+		got = append(got, cat(check, ":", strconv.Itoa(int(line), context.allocator)))
+	}
+	sort.Strings(got[:])
+	if want := "deferblock:11 deferblock:5 selfassign:13"; strings.Join(got[:], " ", context.allocator) != want {
+		t.Errorf("the findings of the recording are %q, want %q:\n%s", got, want, text)
+	}
+	for _, secret := range []string{"defer println", "self-assignment", "vet(deferblock)"} {
+		if strings.Contains(text, secret) {
+			t.Errorf("the recording has %q:\n%s", secret, text)
+		}
+	}
+	if strings.Contains(text, "run.destiny") {
+		t.Errorf("the recording has the writing of the recording:\n%s", text)
+	}
+}
+
+// TestOutOfMemory is the test of the failing allocator (SPEC §27.6). It does nothing, but for
+// a Go test (internal/e2e.TestVetOutOfMemory) that starts the tests of this package once for
+// each request that the command makes, with the number of the one that is refused in the
+// variable VET_OOM: out of memory is a panic in the library (SPEC §11), so one run can refuse
+// only one request, and the test expects the panic "out of memory" every time. With
+// VET_OOM=count the test says how many requests the run makes ("VET_OOM_COUNT=n"), and a
+// number past the last request is a run that works and has no leak: the test framework checks
+// that, with the allocator of the test under the Failing.
+func TestOutOfMemory(t *testing.T) {
+	value := os.Getenv("VET_OOM")
+	if value == "" {
+		return // run by internal/e2e.TestVetOutOfMemory, which sets VET_OOM
+	}
+	base := context.allocator // the allocator of the test, which reports what is left
+	after := -1
+	if value != "count" {
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			t.Fatalf("VET_OOM is no number: %q", value)
+		}
+		after = n
+	}
+	std := useLibrary(t)
+	defer restoreLibrary(std)
+	arenaChunk = 64
+	defer func() { arenaChunk = 4 * mem.MB }()
+	failing := mem.NewFailing(after, base)
+	out, errOut := strings.NewBuilder(base), strings.NewBuilder(base)
+	defer out.Free()
+	defer errOut.Free()
+	context.allocator = failing.Allocator()
+	code := run([]string{"-checks", "deferblock,selfassign,unreachable,copylock,printf,lostmemory,bymessage", "testdata/sweep"}, &out, &errOut)
+	context.allocator = base
+	if value == "count" {
+		t.Logf("VET_OOM_COUNT=%d", failing.Allocations())
+	} else {
+		t.Logf("VET_OOM_DONE: no request was refused")
+	}
+	if code != 1 || errOut.String() != "" || strings.Count(out.String(), "\n") != 7 {
+		t.Errorf("exit code %d, %d findings, standard error output %q, want 1, 7 and none:\n%s", code, strings.Count(out.String(), "\n"), errOut.String(), out.String())
+	}
+}

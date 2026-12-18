@@ -1,0 +1,5 @@
+package checks
+
+import "testing"
+
+func TestSelfassign(t *testing.T) { checkDir(t, "selfassign") }

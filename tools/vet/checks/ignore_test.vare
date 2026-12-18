@@ -1,0 +1,56 @@
+package checks
+
+import (
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// TestIgnore checks the comment //vare:vet-ignore <check> <reason> of testdata/ignore: it
+// takes a finding of the check that it names off its line, and a comment that has no check,
+// no reason or a check that does not exist is a finding of its own, which no -checks takes
+// away. A comment runs to the end of its line, so the lines that must be found are listed
+// here, by the line of the file and a part of "check: message".
+func TestIgnore(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	prog := loadDir(t, filepath.Join("testdata", "ignore"))
+	want := []struct {
+		line int
+		part string
+	}{
+		{8, "deferblock: the deferred call runs at the end"},  // no comment
+		{11, "deferblock: the deferred call runs at the end"}, // a comment with no reason does not ignore
+		{11, "ignore: //vare:vet-ignore deferblock needs a reason"},
+		{14, "deferblock: the deferred call runs at the end"}, // the comment names another check
+		{17, "deferblock: the deferred call runs at the end"},
+		{17, "ignore: //vare:vet-ignore names nothing, which is no check"},
+		{20, "deferblock: the deferred call runs at the end"},
+		{20, "ignore: //vare:vet-ignore needs the name of a check and a reason"},
+		{23, "deferblock: the deferred call runs at the end"}, // "deferblock the reason" is the reason of selfassign
+	}
+	got := make(map[string]string, context.temp)
+	for _, f := range Run(prog, []string{DeferBlock}) {
+		key := strings.Concat(context.temp, strconv.Itoa(f.Line), ":", f.Check)
+		if _, twice := got[key]; twice {
+			t.Errorf("%s: a second finding on the line", f.String(context.temp))
+		}
+		got[strings.Clone(key, context.temp)] = strings.Concat(context.temp, f.Check, ": ", f.Message)
+	}
+	for _, w := range want {
+		key := strings.Concat(context.temp, strconv.Itoa(w.line), ":", w.part[:strings.Index(w.part, ":")])
+		text, ok := got[key]
+		switch {
+		case !ok:
+			t.Errorf("line %d: %q was not found", w.line, w.part)
+		case !strings.Contains(text, w.part):
+			t.Errorf("line %d: %q has not %q", w.line, text, w.part)
+		}
+		delete(got, key)
+	}
+	for key, text := range got {
+		t.Errorf("line %s: %q was not asked for", key, text)
+	}
+}

@@ -179,7 +179,7 @@ func (r *Resolver) exchange(a *answer, conf *dnsConfig, server string, q *dnsmes
 		a.free()
 		deadline := time.Now().Add(conf.timeout)
 		c := try r.dial(network, server, deadline)
-		defer c.Free()
+		defer c.Free() //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		try c.SetDeadline(deadline)
 		wrong = ""
 		if _, ok := c.(PacketConn); ok {

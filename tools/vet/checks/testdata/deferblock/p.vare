@@ -1,0 +1,57 @@
+package p
+
+import "mem"
+
+func work(a mem.Allocator) {}
+
+// The deferred call of a loop runs at the end of each pass.
+func loops(n int, items []string) {
+	for i := 0; i < n; i++ {
+		defer println(i) // VET "at the end of this loop's body, not of the function"
+	}
+	for _, item := range items {
+		defer println(item) // VET "runs at the end"
+		println(item)
+	}
+	for {
+		defer println("forever") // VET "runs at the end"
+		break
+	}
+}
+
+// A defer in a block of its own inside the loop, in a function literal and in a function
+// body are where they are expected to run.
+func fine(n int, items []string) {
+	defer println("function")
+	for i := 0; i < n; i++ {
+		if i > 2 {
+			defer println(i)
+		}
+		{
+			defer println("block")
+		}
+		f := func() {
+			defer println("literal")
+		}
+		f()
+	}
+	for range items {
+		println("no defer")
+	}
+}
+
+// Loops inside loops, and a loop inside the literal of a loop: each defer stands in its own body.
+func nested(n int, items []string) {
+	for i := 0; i < n; i++ {
+		for _, item := range items {
+			defer println(item) // VET "runs at the end"
+		}
+		defer println(i) // VET "runs at the end"
+		f := func() {
+			for range items {
+				defer println("literal") // VET "runs at the end"
+			}
+		}
+		f()
+	}
+}

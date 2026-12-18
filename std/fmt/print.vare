@@ -1042,7 +1042,7 @@ func (p *pp) printValue(value value, verb rune, depth int) {
 			// A field of a packed struct may lie where its value cannot be
 			// read.
 			at, moved := runtime.Realign(unsafe.Add(f.ptr, field.Offset), field.Typ)
-			defer runtime.Unalign(moved)
+			defer runtime.Unalign(moved) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 			p.printValue(getField(f, i, at), verb, depth+1)
 		}
 		p.buf.writeByte('}')

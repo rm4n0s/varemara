@@ -110,6 +110,16 @@ func TestFmtOutOfMemory(t *testing.T) {
 	sweepPackageOutOfMemory(t, filepath.Join("..", "..", "tools", "fmt"), "FMT_OOM", "TestOutOfMemory", 100)
 }
 
+// TestVetOutOfMemory is the same sweep over the command vet of step 42.9. The test
+// TestOutOfMemory of tools/vet loads a small package that imports a small library
+// (testdata/library), checks it with seven of the checks and writes the findings, with an
+// allocator that refuses the request that the variable VET_OOM names; the arena of the
+// command takes small chunks in it, so that most blocks of the loader, the checker and the
+// checks are requests of their own.
+func TestVetOutOfMemory(t *testing.T) {
+	sweepPackageOutOfMemory(t, filepath.Join("..", "..", "tools", "vet"), "VET_OOM", "TestOutOfMemory", 1000)
+}
+
 // TestTypesOutOfMemory is the same sweep over the leaves of the checker in Varemara
 // (step 42.5, part A): the test TestOutOfMemory of std/vare/types makes types, scopes,
 // strings of types and of expressions and sizes with an allocator that refuses the request

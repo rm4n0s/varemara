@@ -1,0 +1,80 @@
+package checks
+
+import (
+	"vare/ast"
+	"vare/scanner"
+	"vare/token"
+	"vare/types"
+)
+
+// shadow finds a := in an inner block that declares a variable of the type error with the name
+// of one of an outer block of the same function, when the outer one is read after the inner
+// block: the error that the inner one holds is gone at the end of the block (SPEC §9.6), and
+// the code behind the block looks at the outer error, which still has what it had. It does not
+// look at another type, and not at an outer variable that is only written or that nobody reads
+// behind the block, which is a shadow that does no harm.
+func shadow(p *pass) {
+	for _, file := range p.pkg.Files {
+		for _, d := range file.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil {
+				p.shadowsIn(fd)
+			}
+		}
+	}
+}
+
+// shadowsIn reports the errors that the function fd shadows.
+func (p *pass) shadowsIn(fd *ast.FuncDecl) {
+	// The places where each variable is read: every use that is not the left side of a plain
+	// assignment.
+	written := make(map[*ast.Ident]bool, context.temp)
+	ast.Inspect(fd, func(n ast.Node) bool {
+		if as, ok := n.(*ast.AssignStmt); ok && as.Tok == token.Assign {
+			for _, lhs := range as.Lhs {
+				if id, ok := unparen(lhs).(*ast.Ident); ok {
+					written[id] = true
+				}
+			}
+		}
+		return true
+	})
+	reads := make(map[types.Object][]scanner.Pos, context.temp)
+	ast.Inspect(fd, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && !written[id] {
+			if obj := p.info.Uses[id]; obj != nil {
+				reads[obj] = appendTo(reads[obj], context.temp, id.Pos())
+			}
+		}
+		return true
+	})
+	ast.Inspect(fd, func(n ast.Node) bool {
+		as, ok := n.(*ast.AssignStmt)
+		if !ok || as.Tok != token.Define {
+			return true
+		}
+		for _, lhs := range as.Lhs {
+			id, ok := lhs.(*ast.Ident)
+			if !ok || id.Name == "_" {
+				continue
+			}
+			inner, _ := p.info.Defs[id].(*types.Var)
+			if inner == nil || !isError(inner.Type()) || inner.Parent() == nil || inner.Parent().Parent() == nil {
+				continue
+			}
+			_, found := inner.Parent().Parent().LookupParent(id.Name, id.Pos())
+			outer, _ := found.(*types.Var)
+			if outer == nil || outer.IsField() || !isError(outer.Type()) || outer.Pos() < fd.Pos() || outer.Pos() >= fd.End() {
+				continue
+			}
+			end := inner.Parent().End()
+			for _, at := range reads[outer] {
+				if at >= end {
+					where := p.prog.Set.Position(outer.Pos())
+					p.report(id.Pos(), "declaration of ", id.Name, " shadows the one at ", itoa(where.Line), ":", itoa(where.Col), ", which is read after this block")
+					break
+				}
+			}
+		}
+		return true
+	})
+}

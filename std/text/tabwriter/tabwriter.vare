@@ -599,6 +599,6 @@ func (b *Writer) split(buf []byte) cant {
 // [io.Writer] is made of its address.
 func NewWriter(output io.Writer, minwidth, tabwidth, padding int, padchar byte, flags uint, a mem.Allocator = context.allocator) Writer {
 	var w Writer
-	w.Init(output, minwidth, tabwidth, padding, padchar, flags, a)
+	w.Init(output, minwidth, tabwidth, padding, padchar, flags, a) //vare:vet-ignore lostmemory Init returns w itself, not new memory
 	return w
 }

@@ -1,0 +1,85 @@
+package p
+
+import "sync"
+
+type Counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+type Wrapper struct {
+	c Counter
+}
+
+type Pointer struct {
+	mu *sync.Mutex
+}
+
+func (c Counter) Value() int { // VET "receiver passes lock by value: p.Counter contains sync.Mutex"
+	return c.n
+}
+
+func (c *Counter) Inc() { c.n++ }
+
+func byValue(c Counter) {} // VET "parameter passes lock by value"
+
+func take(w Wrapper) {} // VET "parameter passes lock by value: p.Wrapper contains sync.Mutex"
+
+func copies(c *Counter, w *Wrapper, list []Counter, p Pointer) Counter {
+	a := *c    // VET "assignment copies lock value to a: p.Counter contains sync.Mutex"
+	var b = *c // VET "variable declaration copies lock value"
+	b = a      // VET "assignment copies lock value to b"
+	_ = b
+	byValue(*c)                 // VET "call of byValue copies lock value"
+	for _, item := range list { // VET "range var item copies lock"
+		_ = item.n
+	}
+	x := Wrapper{c: *c} // VET "literal copies lock value"
+	_ = x
+	take(*w)  // VET "call of take copies lock value: p.Wrapper contains sync.Mutex"
+	return *c // VET "return copies lock value"
+}
+
+// These make a new value, or share the lock by a pointer.
+func fine(c *Counter, p Pointer, list []Counter) *Counter {
+	d := Counter{}
+	d.n = 1
+	var e Counter
+	e.n = 2
+	q := p
+	_ = q
+	f := &d
+	_ = f
+	for i := range list {
+		list[i].n++
+	}
+	g := newCounter()
+	_ = g
+	var mu sync.Mutex
+	mu.Lock()
+	mu.Unlock()
+	return c
+}
+
+// A type whose Lock and Unlock take a value is no lock to copy, and nor is one with only Lock.
+type Value struct{ n int }
+
+func (v Value) Lock()   {}
+func (v Value) Unlock() {}
+
+type HalfLock struct{ n int }
+
+func (h *HalfLock) Lock() {}
+
+func values(v Value, h HalfLock) (Value, HalfLock) {
+	w := v
+	i := h
+	return w, i
+}
+
+func builtins() int {
+	var list [2]Counter
+	return len(list)
+}
+
+func newCounter() Counter { return Counter{n: 1} }

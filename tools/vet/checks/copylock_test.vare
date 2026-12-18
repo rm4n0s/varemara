@@ -1,0 +1,5 @@
+package checks
+
+import "testing"
+
+func TestCopylock(t *testing.T) { checkDir(t, "copylock") }

@@ -181,7 +181,7 @@ func newRoot(fd int, name string, a mem.Allocator) (r Root, code int) {
 //
 // See [Root] for details and limitations.
 func OpenInRoot(dir, name string) File cant {
-	r := try OpenRoot(dir)
+	r := try OpenRoot(dir) //vare:vet-ignore copylock the Root is new: no other copy holds its lock
 	defer func() { _ = r.Close() }()
 	return try r.Open(name)
 }
@@ -211,7 +211,7 @@ func OpenRoot(name string, a mem.Allocator = context.allocator) Root cant NotExi
 		fail Failed("system error", op: "open", path: name, errno: code, text: errnoText(code))
 	}
 	grow Opened(name: name, flag: 0)
-	return r
+	return r //vare:vet-ignore copylock the Root is new and goes to the caller whole: no other copy holds its lock
 }
 
 // Name returns the name of the directory presented to OpenRoot, or the path
@@ -356,7 +356,7 @@ func (r *Root) OpenRoot(name string, a mem.Allocator = context.allocator) Root c
 		fail Failed("system error", op: "open", path: name, errno: code, text: errnoText(code))
 	}
 	grow Opened(name: name, flag: 0)
-	return child
+	return child //vare:vet-ignore copylock the Root is new and goes to the caller whole: no other copy holds its lock
 }
 
 // Chmod changes the mode of the named file in the root to mode.

@@ -155,10 +155,10 @@ func loadOnDiskRoots(certFilePath, certDirPath string, files, directories []stri
 			}
 			continue
 		}
-		defer free(entries)
+		defer free(entries) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		for _, entry := range entries {
 			path := filepath.Join(directory, entry.Name())
-			defer strings.Free(path)
+			defer strings.Free(path) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 			data, err := os.ReadFile(path)
 			if err == nil {
 				roots.AppendCertsFromPEM(data)

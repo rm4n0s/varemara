@@ -1,0 +1,218 @@
+// Package checks is what "varemara vet" finds (SPEC §25.2, step 42.9): code that compiles
+// and is probably wrong. Each check has a name and a file of its own, and reads the packages
+// of a program that vare/load loaded and vare/types checked. The command is tools/vet; the
+// language server and the playground (M45) import this package, so a finding is a value
+// with a position and the name of its check, and Run is all that they call.
+package checks
+
+import (
+	"mem"
+	"sort"
+	"strings"
+	"vare/ast"
+	"vare/load"
+	"vare/scanner"
+	"vare/types"
+)
+
+// A Finding is one thing that a check found.
+type Finding struct {
+	Check   string      // the name of the check: "printf"
+	Pos     scanner.Pos // where it is in the Set of the Program
+	File    string      // the name of the file, as the diagnostics of the checker name it
+	Line    int
+	Col     int
+	Message string
+}
+
+// String returns the finding as the command writes it: "file:line:col: vet(check): message".
+//
+// Allocates: the text is one block of a.
+func (f Finding) String(a mem.Allocator = context.allocator) string {
+	return strings.Concat(a, f.File, ":", itoa(f.Line), ":", itoa(f.Col), ": vet(", f.Check, "): ", f.Message)
+}
+
+// A Program is what the checks read: the packages whose code is looked at, loaded and
+// checked without a mistake, and the set of the files that they were read from. The
+// packages that they import are reached through Imports of each package.
+type Program struct {
+	Set      *scanner.Set
+	Packages []*load.Package
+}
+
+// The names of the checks, in the order in which they run (SPEC §25.2).
+const (
+	Printf      = "printf"
+	LostMemory  = "lostmemory"
+	DeferBlock  = "deferblock"
+	CopyLock    = "copylock"
+	Unreachable = "unreachable"
+	SelfAssign  = "selfassign"
+	StructTag   = "structtag"
+	Shadow      = "shadow"
+	ByMessage   = "bymessage"
+	ViewFree    = "viewfree"
+	StdMethods  = "stdmethods"
+)
+
+// The name that the findings of a comment //vare:vet-ignore with a mistake have. It is not a
+// check that -checks selects: a comment that is wrong is always reported.
+const ignoreName = "ignore"
+
+// Names returns the names of the checks that Run knows, in the order in which they run.
+//
+// Allocates: the list is a block of a.
+func Names(a mem.Allocator = context.allocator) []string {
+	return joined(a, []string{Printf, LostMemory, DeferBlock, CopyLock, Unreachable, SelfAssign}, []string{StructTag, Shadow, ByMessage, ViewFree, StdMethods})
+}
+
+// Known reports whether name is the name of a check.
+func Known(name string) bool {
+	for _, n := range Names(context.temp) {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// A pass is a check running over one package.
+type pass struct {
+	prog  *Program
+	pkg   *load.Package
+	info  *types.Info
+	check string
+	found []Finding
+}
+
+// report adds a finding of the check that runs, at pos. The text is one block of the
+// allocator of the context.
+func (p *pass) report(pos scanner.Pos, parts ...string) {
+	at := p.prog.Set.Position(pos)
+	p.found = appendTo(p.found, context.allocator, Finding{
+		Check:   p.check,
+		Pos:     pos,
+		File:    strings.Clone(at.File, context.allocator),
+		Line:    at.Line,
+		Col:     at.Col,
+		Message: strings.Concat(context.allocator, parts...),
+	})
+}
+
+// run runs the check name over the package of p.
+func (p *pass) run(name string) {
+	p.check = name
+	switch name {
+	case Printf:
+		printf(p)
+	case LostMemory:
+		lostMemory(p)
+	case DeferBlock:
+		deferBlock(p)
+	case CopyLock:
+		copyLock(p)
+	case Unreachable:
+		unreachable(p)
+	case SelfAssign:
+		selfAssign(p)
+	case StructTag:
+		structTag(p)
+	case Shadow:
+		shadow(p)
+	case ByMessage:
+		byMessage(p)
+	case ViewFree:
+		viewFree(p)
+	case StdMethods:
+		stdMethods(p)
+	}
+}
+
+// Run runs the checks named (all of them when names is empty) over each function of the
+// packages of the program, and returns what they found, less what a comment
+// //vare:vet-ignore on the line of a finding names, and the mistakes of such comments, in
+// the order of the files, the lines, the columns and the names of the checks. A name that
+// is no check is ignored: the caller asks Known.
+//
+// Allocates: the findings and their texts are blocks of a; what the checks need while they
+// run is in context.temp.
+func Run(prog *Program, names []string, a mem.Allocator = context.allocator) []Finding {
+	context.allocator = a
+	if len(names) == 0 {
+		names = Names(context.temp)
+	}
+	var found []Finding
+	for _, pkg := range prog.Packages {
+		if pkg.Result == nil || pkg.Result.Info == nil {
+			continue
+		}
+		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info})
+		for _, name := range Names(context.temp) {
+			if has(names, name) {
+				p.run(name)
+			}
+		}
+		ignores := ignoresOf(p)
+		for _, f := range p.found {
+			if !ignores.covers(f) {
+				found = appendTo(found, a, f)
+			}
+		}
+		found = appendAll(found, a, ignores.mistakes)
+	}
+	Sort(found)
+	return found
+}
+
+// Sort puts the findings in the order of the files, the lines, the columns and the names of
+// the checks.
+func Sort(found []Finding) {
+	sort.SliceStable(found, func(i, j int) bool {
+		x, y := found[i], found[j]
+		switch {
+		case x.File != y.File:
+			return x.File < y.File
+		case x.Line != y.Line:
+			return x.Line < y.Line
+		case x.Col != y.Col:
+			return x.Col < y.Col
+		}
+		return x.Check < y.Check
+	})
+}
+
+// has reports whether name is in the list.
+func has(list []string, name string) bool {
+	for _, s := range list {
+		if s == name {
+			return true
+		}
+	}
+	return false
+}
+
+// eachFile calls f for each file of the package of p.
+func (p *pass) eachFile(f func(file *ast.File)) {
+	for _, file := range p.pkg.Files {
+		f(file)
+	}
+}
+
+// eachFunc calls f for the body of each function and method of the package, and for the
+// body of each function literal inside them, with its type: the checks that look at one
+// function at a time do not cross the edge of a literal.
+func (p *pass) eachFunc(f func(typ *ast.FuncType, body *ast.BlockStmt)) {
+	for _, file := range p.pkg.Files {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncDecl:
+				if n.Body != nil {
+					f(n.Type, n.Body)
+				}
+			case *ast.FuncLit:
+				f(n.Type, n.Body)
+			}
+			return true
+		})
+	}
+}

@@ -1,0 +1,45 @@
+package p
+
+type Good struct {
+	Name  string `json:"name"`
+	Age   int    `json:"age,omitempty" xml:"age"`
+	Skip  string `json:"-"`
+	Plain int
+	Both  int `json:"both" db:"b"`
+}
+
+type Bad struct {
+	A int `json:name`        // VET "bad syntax for struct tag value"
+	B int `json:"b`          // VET "bad syntax for struct tag value"
+	C int `json`             // VET "bad syntax for struct tag pair"
+	D int `:"d"`             // VET "bad syntax for struct tag key"
+	E int `json:"e",xml:"e"` // VET "pairs not separated by spaces"
+}
+
+type Unexported struct {
+	hidden int `json:"hidden"` // VET "struct field hidden has json tag but is not exported"
+	Shown  int `json:"shown"`
+	other  int `db:"other"`
+}
+
+type Repeats struct {
+	First  int `json:"id"`
+	Second int `json:"id"` // VET "Second repeats json tag"
+	Third  int `xml:"id"`
+	Fourth int `json:"other,omitempty"`
+	Fifth  int `json:",omitempty"`
+	Sixth  int `json:",omitempty"`
+}
+
+// An embedded field has a tag and no name; a field that is not exported is not looked at for
+// a name that another has.
+type Inner struct{ N int }
+
+type Embedded struct {
+	Inner   `json:"inner"`
+	hidden1 int `json:"x"` // VET "has json tag but is not exported"
+	hidden2 int `json:"x"` // VET "has json tag but is not exported"
+	skipped int `json:"-"`
+	Dash1   int `json:"-,"`
+	Dash2   int `json:"-,"` // VET "Dash2 repeats json tag"
+}

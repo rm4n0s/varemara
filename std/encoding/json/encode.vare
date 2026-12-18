@@ -515,7 +515,7 @@ func isZeroValue(typ *runtime.Type, p unsafe.Pointer) bool {
 		for i := range typ.Shape.Fields {
 			f := &typ.Shape.Fields[i]
 			at, moved := runtime.Realign(unsafe.Add(p, f.Offset), f.Typ)
-			defer runtime.Unalign(moved)
+			defer runtime.Unalign(moved) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 			if !isZeroValue(f.Typ, at) {
 				return false
 			}
@@ -995,7 +995,7 @@ func (e *encodeState) structValue(typ *runtime.Type, p unsafe.Pointer, addr bool
 		}
 		// A field of a packed struct may lie where its value cannot be read.
 		fp, moved := runtime.Realign(unsafe.Add(holder, f.Offset), f.Typ)
-		defer runtime.Unalign(moved)
+		defer runtime.Unalign(moved) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		if f.Flags&runtime.FieldOmitEmpty != 0 && isEmptyValue(f.Typ, fp) ||
 			f.Flags&runtime.FieldOmitZero != 0 && isZeroField(f.Typ, fp) {
 			continue

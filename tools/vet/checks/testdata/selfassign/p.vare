@@ -1,0 +1,34 @@
+package p
+
+type T struct {
+	a, b int
+	next *T
+	list []int
+}
+
+var global int
+
+func assign(x int, t *T, m map[string]int, k string, i int) {
+	x = x                 // VET "self-assignment of x"
+	t.a = t.a             // VET "self-assignment of t.a"
+	t.next.b = t.next.b   // VET "self-assignment of t.next.b"
+	t.list[i] = t.list[i] // VET "self-assignment of t.list[i]"
+	m[k] = m[k]           // VET "self-assignment of m[k]"
+	*t = *t               // VET "self-assignment of *t"
+	global = global       // VET "self-assignment of global"
+	(x) = (x)             // VET "self-assignment"
+
+	// None of these is one.
+	y := x
+	y = x
+	t.a = t.b
+	t.list[i] = t.list[i+1]
+	x, y = y, x
+	_ = x
+	m[k] = m[k] + 1
+	x = f(x)
+	t.list[f(i)] = t.list[f(i)]
+	x += x
+}
+
+func f(n int) int { return n }

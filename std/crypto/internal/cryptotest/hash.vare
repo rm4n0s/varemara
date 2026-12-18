@@ -29,7 +29,7 @@ func TestHash(t *testing.T, mh MakeHash) {
 		h := mh()
 		for i := range 300 {
 			b := make([]byte, i)
-			defer free(b)
+			defer free(b) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 			_, _ = h.Write(b)
 		}
 		sum := h.Sum(make([dynamic]byte, 0, h.Size()))

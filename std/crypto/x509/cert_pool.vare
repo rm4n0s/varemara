@@ -227,7 +227,7 @@ func (s *CertPool) AppendCertsFromPEM(pemCerts []byte) (ok bool) {
 		if block == nil {
 			break
 		}
-		defer block.Free()
+		defer block.Free() //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		if block.Type != "CERTIFICATE" || len(block.Headers) != 0 {
 			continue
 		}

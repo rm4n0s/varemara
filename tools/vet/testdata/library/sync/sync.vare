@@ -1,0 +1,11 @@
+// Package sync is the library of the tests of vet, as small as it can be.
+package sync
+
+// A Mutex is a lock.
+type Mutex struct{ state int }
+
+// Lock locks m.
+func (m *Mutex) Lock() { m.state = 1 }
+
+// Unlock unlocks m.
+func (m *Mutex) Unlock() { m.state = 0 }

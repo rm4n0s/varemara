@@ -1,0 +1,223 @@
+package checks
+
+import (
+	"mem"
+	"path/filepath"
+	"strings"
+	"testing"
+	"vare/load"
+)
+
+// The tests of what the checks share: the text of a tag, of a format, the order of the findings,
+// the allocator of Run, a package that was not checked.
+
+func TestValidTag(t *testing.T) {
+	tests := []struct {
+		tag  string
+		want string
+	}{
+		{``, ``},
+		{`json:"a"`, ``},
+		{`json:"a" xml:"b"`, ``},
+		{`  json:"a"   xml:"b"  `, ``},
+		{`   a:"b"`, ``},
+		{`json:"a\"b"`, ``},
+		{`json:"a\\"`, ``},
+		{`json`, `bad syntax for struct tag pair`},
+		{`json:`, `bad syntax for struct tag pair`},
+		{`:"a"`, `bad syntax for struct tag key`},
+		{`json:a`, `bad syntax for struct tag value`},
+		{`json:"a`, `bad syntax for struct tag value`},
+		{`json:"a\"`, `bad syntax for struct tag value`},
+		{`json:"\x"`, `bad syntax for struct tag value`},
+		{`json:"a",xml:"b"`, `key:"value" pairs not separated by spaces`},
+		{`json:"a"xml:"b"`, `key:"value" pairs not separated by spaces`},
+		{`json "a"`, `bad syntax for struct tag pair`},
+	}
+	for _, tt := range tests {
+		if got := validTag(tt.tag); got != tt.want {
+			t.Errorf("validTag(%q) = %q, want %q", tt.tag, got, tt.want)
+		}
+	}
+}
+
+func TestLookupTag(t *testing.T) {
+	tests := []struct {
+		tag, key, want string
+		ok             bool
+	}{
+		{`json:"a"`, "json", "a", true},
+		{`xml:"b" json:"a,omitempty"`, "json", "a,omitempty", true},
+		{`  xml:"b"   json:"a"`, "json", "a", true},
+		{`json:"a\"b"`, "json", `a"b`, true},
+		{`json:"a"`, "xml", "", false},
+		{`json:"a"   `, "xml", "", false},
+		{`   `, "json", "", false},
+		{`xjson:"a"`, "json", "", false},
+		{``, "json", "", false},
+		{`json:"\x"`, "json", "", false},
+	}
+	for _, tt := range tests {
+		got, ok := lookupTag(tt.tag, tt.key)
+		if got != tt.want || ok != tt.ok {
+			t.Errorf("lookupTag(%q, %q) = %q, %v, want %q, %v", tt.tag, tt.key, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+func TestDirectiveOf(t *testing.T) {
+	tests := []struct{ text, want string }{
+		{"", ""},
+		{"%", ""},
+		{"%d", "%d"},
+		{"a %s b", "%s"},
+		{"100%", ""},
+		{"100% sure", "% s"},
+		{"%5.2f|", "%5.2f"},
+		{"%-*d", "%-*d"},
+		{"%% done", ""},
+		{"%% %d", "%d"},
+		{"%z %d", "%d"},
+		{"%v", "%v"},
+		{"%T", "%T"},
+		{"%xyz", "%x"},
+		{"+%", ""},
+	}
+	for _, tt := range tests {
+		if got := directiveOf(tt.text); got != tt.want {
+			t.Errorf("directiveOf(%q) = %q, want %q", tt.text, got, tt.want)
+		}
+		if got := hasDirective(tt.text); got != (tt.want != "") {
+			t.Errorf("hasDirective(%q) = %v", tt.text, got)
+		}
+	}
+}
+
+func TestPluralAndVerbs(t *testing.T) {
+	if plural(1, "value") != "1 value" || plural(0, "verb") != "0 verbs" || plural(12, "verb") != "12 verbs" {
+		t.Errorf("plural: %q %q %q", plural(1, "value"), plural(0, "verb"), plural(12, "verb"))
+	}
+	for _, verb := range strings.Bytes("bcdeEfFgGoOpqstTUvxX", context.temp) {
+		if _, ok := verbKinds(verb); !ok {
+			t.Errorf("%c is a verb", verb)
+		}
+	}
+	for _, verb := range strings.Bytes("zZ0 %-", context.temp) {
+		if _, ok := verbKinds(verb); ok {
+			t.Errorf("%c is no verb", verb)
+		}
+	}
+	if verbText(0x64) != "d" {
+		t.Errorf("verbText = %q", verbText(0x64))
+	}
+}
+
+// TestFindingString checks the line of a finding.
+func TestFindingString(t *testing.T) {
+	f := Finding{Check: "printf", File: "a/b.vare", Line: 3, Col: 14, Message: "Sprintf has 2 values for 3 verbs"}
+	want := "a/b.vare:3:14: vet(printf): Sprintf has 2 values for 3 verbs"
+	if got := f.String(context.temp); got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+}
+
+// TestRunOrder checks the order of the findings: the files, the lines, the columns and the
+// checks, whatever the order in which the checks ran.
+func TestRunOrder(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	prog := loadDir(t, filepath.Join("testdata", "order"))
+	var got []string
+	for _, f := range Run(prog, nil) {
+		got = appendTo(got, context.temp, strings.Concat(context.temp, filepath.Base(f.File), ":", itoa(f.Line), ":", itoa(f.Col), " ", f.Check))
+	}
+	want := "a.vare:4:2 selfassign,a.vare:6:3 deferblock,b.vare:5:3 deferblock,b.vare:7:2 selfassign"
+	if have := strings.Join(got, ",", context.temp); have != want {
+		t.Errorf("findings = %q, want %q", have, want)
+	}
+}
+
+// TestRunAllocator checks that what Run keeps comes from the allocator that it is given, and
+// that nothing of the program or the findings is a block of the allocator of the context.
+func TestRunAllocator(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	prog := loadDir(t, filepath.Join("testdata", "order"))
+	other := mem.NewArena(64 * mem.KB)
+	defer other.Destroy()
+	ofContext := mem.NewFailing(-1, a.Allocator())
+	given := mem.NewFailing(-1, other.Allocator())
+	context.allocator = ofContext.Allocator()
+	before := ofContext.Allocations()
+	found := Run(prog, nil, given.Allocator())
+	if ofContext.Allocations() != before || given.Allocations() == 0 || len(found) != 4 {
+		t.Errorf("the allocator of the context gave %d blocks, the one that was given %d; %d findings", ofContext.Allocations()-before, given.Allocations(), len(found))
+	}
+}
+
+// TestRunSkipsUncheckedPackages: a package that the checker did not run on has nothing to
+// look at.
+func TestRunSkipsUncheckedPackages(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	prog := ptr(context.allocator, Program{Packages: []*load.Package{{Path: "p"}}})
+	if found := Run(prog, nil); len(found) != 0 {
+		t.Errorf("%d findings in a package with no result", len(found))
+	}
+}
+
+func TestParseFormat(t *testing.T) {
+	tests := []struct {
+		format  string
+		verbs   string // the directives, as one text; * for a star
+		indexed bool
+		bad     string
+	}{
+		{"", "", false, ""},
+		{"hello", "", false, ""},
+		{"%d", "d", false, ""},
+		{"%d%s", "ds", false, ""},
+		{"a %v b %q", "vq", false, ""},
+		{"%%", "", false, ""},
+		{"%% %d", "d", false, ""},
+		{"%5d", "d", false, ""},
+		{"%-8s|", "s", false, ""},
+		{"%+.3f", "f", false, ""},
+		{"%05.1f", "f", false, ""},
+		{"%x %X", "xX", false, ""},
+		{"%*d", "*d", false, ""},
+		{"%.*f", "*f", false, ""},
+		{"%*.*f", "**f", false, ""},
+		{"%[1]d", "d", true, ""},
+		{"%[2]d %[1]d", "dd", true, ""},
+		{"%[1]*d", "*d", true, ""},
+		{"%.[2]*[1]f", "*f", true, ""},
+		{"%[3]", "", true, badEnd},
+		{"%[", "", true, badEnd},
+		{"%", "", false, badEnd},
+		{"abc%", "", false, badEnd},
+		{"%5", "", false, badEnd},
+		{"%.2", "", false, badEnd},
+		{"%.", "", false, badEnd},
+		{"%*", "*", false, badEnd},
+		{"%.*", "*", false, badEnd},
+		{"%z", "z", false, badVerb},
+		{"%d %z", "dz", false, badVerb},
+		{"%5.2k", "k", false, badVerb},
+		{"%!", "!", false, badVerb},
+		{"%[1]z", "z", true, badVerb},
+	}
+	for _, tt := range tests {
+		verbs, indexed, bad := parseFormat(tt.format)
+		got := ""
+		for _, d := range verbs {
+			got = strings.Concat(context.temp, got, verbText(d.verb))
+		}
+		if got != tt.verbs || indexed != tt.indexed || bad != tt.bad {
+			t.Errorf("parseFormat(%q) = %q, %v, %q; want %q, %v, %q", tt.format, got, indexed, bad, tt.verbs, tt.indexed, tt.bad)
+		}
+	}
+}

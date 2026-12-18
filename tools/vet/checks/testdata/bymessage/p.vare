@@ -1,0 +1,52 @@
+package p
+
+import "strings"
+
+type Failure struct{ text string }
+
+func (f *Failure) Error() string { return f.text }
+
+func decide(err error, f *Failure, text string) string {
+	if err.Message == "not found" { // VET "the message of an error is compared"
+		return "a"
+	}
+	if f.Error() != text { // VET "the text of an error is compared"
+		return "b"
+	}
+	switch f.Error() { // VET "the text of an error is switched on"
+	case "x":
+		return "c"
+	}
+	if strings.Contains(err.Message, "timeout") { // VET "given to strings.Contains"
+		return "d"
+	}
+	if strings.HasPrefix(f.Error(), "open") { // VET "given to strings.HasPrefix"
+		return "e"
+	}
+	return err.Message // not a decision
+}
+
+type Faulty interface{ Error() string }
+
+type Note struct{ Message string }
+
+func interfaces(e Faulty, n Note, err error) bool {
+	if e.Error() == "x" { // VET "the text of an error is compared"
+		return true
+	}
+	if n.Message == "x" { // not an error
+		return true
+	}
+	_ = err.Tag
+	return false
+}
+
+// These look at the tag, or only use the text.
+func fine(err error, text string) string {
+	msg := err.Message
+	println(err.Message)
+	if text == "x" {
+		return strings.ToUpper(text)
+	}
+	return strings.Concat(context.temp, msg, text, err.Message)
+}

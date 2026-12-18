@@ -609,7 +609,7 @@ func NewServerRequest(rp ServerRequestParam, a mem.Allocator = context.allocator
 	var trailer textproto.MIMEHeader
 	for _, v := range rp.Header["Trailer"] {
 		parts := strings.Split(v, ",", context.temp)
-		defer free(parts, context.temp)
+		defer free(parts, context.temp) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
 		for _, key := range parts {
 			key = textproto.CanonicalMIMEHeaderKey(textproto.TrimString(key), context.temp)
 			switch key {

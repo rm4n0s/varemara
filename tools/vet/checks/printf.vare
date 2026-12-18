@@ -1,0 +1,386 @@
+package checks
+
+import (
+	"strings"
+	"vare/ast"
+	"vare/types"
+)
+
+// printf finds a call of a function that formats, or that prints, whose arguments do not fit
+// what it is told: a format with a number of verbs that is not the number of values, a verb
+// that does not exist, a value of a type that the verb cannot write (%d of a string, %s of
+// a number), a format that is not a constant and has no values, and, for the functions that
+// print without a format, a first argument that has a verb in it and a Println whose last
+// argument ends with a newline. A function formats when its last parameter is variadic and
+// the one before it is a string named format (Sprintf, Fprintf, Logf, ...); one prints when
+// it is in fmt or log and is called Print, Sprint, Fprint, Append, Fatal or Panic with a
+// suffix of ln or In. It does not follow a format that is not written in the call, nor values
+// that are given with "...".
+func printf(p *pass) {
+	p.eachFile(func(file *ast.File) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			f := p.callee(call)
+			if f == nil || f.Signature() == nil || !f.Signature().Variadic() {
+				return true
+			}
+			sig := f.Signature()
+			last := sig.Params().Len() - 1
+			if last < 0 || !isAnySlice(sig.Params().At(last).Type()) {
+				return true
+			}
+			if last >= 1 && sig.Params().At(last-1).Name() == "format" && isString(sig.Params().At(last-1).Type()) {
+				p.checkFormat(call, f, last-1)
+			} else if isPrinter(f) {
+				p.checkPrint(call, f, last)
+			}
+			return true
+		})
+	})
+}
+
+// isAnySlice reports whether t is []any, the type of the values of a call that formats.
+func isAnySlice(t types.Type) bool {
+	s, ok := t.Underlying().(*types.Slice)
+	if !ok {
+		return false
+	}
+	i, ok := s.Elem().Underlying().(*types.Interface)
+	return ok && i.Empty()
+}
+
+// isString reports whether t is a string type.
+func isString(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Kind() == types.String
+}
+
+// isPrinter reports whether f is a function of fmt or log that prints its values without a
+// format.
+func isPrinter(f *types.Func) bool {
+	switch pkgPath(f) {
+	case "fmt", "log":
+	default:
+		return false
+	}
+	name := f.Name()
+	return hasPrefix(name, "Print", "Sprint", "Fprint", "Append", "Fatal", "Panic") && !strings.HasSuffix(name, "f")
+}
+
+// constString returns the value of a constant string expression.
+func (p *pass) constString(e ast.Expr) (string, bool) {
+	if tv, ok := p.info.Types[e]; ok && tv.IsConst() {
+		return tv.StringValue()
+	}
+	return "", false
+}
+
+// checkPrint looks at the values of a call of a function that prints them.
+func (p *pass) checkPrint(call *ast.CallExpr, f *types.Func, firstValue int) {
+	name := f.Name()
+	args := call.Args
+	if firstValue > len(args) {
+		return
+	}
+	args = args[firstValue:]
+	for _, arg := range args {
+		if s, ok := p.constString(arg); ok && hasDirective(s) {
+			p.report(call.Pos(), name, " call has possible formatting directive ", directiveOf(s))
+			break
+		}
+	}
+	if strings.HasSuffix(name, "ln") || strings.HasSuffix(name, "lnIn") {
+		if len(args) > 0 {
+			if s, ok := p.constString(args[len(args)-1]); ok && strings.HasSuffix(s, "\n") {
+				p.report(call.Pos(), name, " arg list ends with redundant newline")
+			}
+		}
+	}
+}
+
+// hasDirective reports whether the text has a % followed by a verb that Printf has.
+func hasDirective(s string) bool {
+	return directiveOf(s) != ""
+}
+
+// directiveOf returns the first formatting directive of the text, "%d", or "".
+func directiveOf(s string) string {
+	for i := 0; i+1 < len(s); i++ {
+		if s[i] != '%' {
+			continue
+		}
+		j := i + 1
+		for j < len(s) && strings.IndexByte("+-# 0123456789.*", s[j]) >= 0 {
+			j++
+		}
+		if j < len(s) && strings.IndexByte("bcdeEfFgGoOpqstTUvxX", s[j]) >= 0 {
+			return s[i : j+1]
+		}
+		i = j
+	}
+	return ""
+}
+
+// A verbMask says which kinds of value a verb can write.
+type kindMask int
+
+const (
+	kindBool kindMask = 1 << iota
+	kindInt
+	kindFloat
+	kindComplex
+	kindString
+	kindPointer
+	kindRef // a slice, a map or a function: only its address is written by %p
+	kindAny = kindBool | kindInt | kindFloat | kindComplex | kindString | kindPointer | kindRef
+)
+
+// verbKinds returns the kinds of value that the verb writes, and false for a verb that
+// does not exist.
+func verbKinds(verb byte) (kindMask, bool) {
+	switch verb {
+	case 'v', 'T':
+		return kindAny, true
+	case 'b':
+		return kindInt | kindFloat | kindComplex | kindPointer, true
+	case 'c', 'U':
+		return kindInt, true
+	case 'd', 'o', 'O':
+		return kindInt | kindPointer, true
+	case 'e', 'E', 'f', 'F', 'g', 'G':
+		return kindFloat | kindComplex, true
+	case 'p':
+		return kindPointer | kindRef, true
+	case 'q':
+		return kindInt | kindString, true
+	case 's':
+		return kindString, true
+	case 't':
+		return kindBool, true
+	case 'x', 'X':
+		return kindInt | kindFloat | kindComplex | kindString | kindPointer, true
+	}
+	return 0, false
+}
+
+// A directive is one verb of a format, or a * that stands for a width or a precision, which
+// takes a value of its own.
+type directive struct {
+	verb byte // the verb, or '*'
+}
+
+// What is wrong with a format, as parseFormat says it.
+const (
+	badEnd  = "the format ends with a %"           // a % with no verb after it
+	badVerb = "the format has a verb that is none" // the last of the verbs is that one
+)
+
+// parseFormat reads the directives of a format: for each % the flags, the width and the
+// precision (a * of either is a directive of its own), the verb and, where Go has them, the
+// numbers of the values in brackets. It returns the directives in order, whether the format
+// names its values by number (then they are not counted), and what is wrong with it: badEnd,
+// or badVerb with the verb that does not exist as the last directive; "" for a good format.
+func parseFormat(format string) (verbs []directive, indexed bool, bad string) {
+	skipIndex := func(i int) int {
+		if i < len(format) && format[i] == '[' {
+			indexed = true
+			for i < len(format) && format[i] != ']' {
+				i++
+			}
+			if i < len(format) {
+				i++
+			}
+		}
+		return i
+	}
+	digits := func(i int) int {
+		for i < len(format) && format[i] >= '0' && format[i] <= '9' {
+			i++
+		}
+		return i
+	}
+	i := 0
+	for i < len(format) {
+		if format[i] != '%' {
+			i++
+			continue
+		}
+		i++
+		for i < len(format) && strings.IndexByte("+-# 0", format[i]) >= 0 {
+			i++
+		}
+		i = skipIndex(i)
+		if i < len(format) && format[i] == '*' {
+			verbs = appendTo(verbs, context.temp, directive{verb: '*'})
+			i++
+		} else {
+			i = digits(i)
+		}
+		if i < len(format) && format[i] == '.' {
+			i = skipIndex(i + 1)
+			if i < len(format) && format[i] == '*' {
+				verbs = appendTo(verbs, context.temp, directive{verb: '*'})
+				i++
+			} else {
+				i = digits(i)
+			}
+		}
+		i = skipIndex(i)
+		if i >= len(format) {
+			return verbs, indexed, badEnd
+		}
+		verb := format[i]
+		i++
+		if verb == '%' {
+			continue
+		}
+		verbs = appendTo(verbs, context.temp, directive{verb: verb})
+		if _, ok := verbKinds(verb); !ok {
+			return verbs, indexed, badVerb
+		}
+	}
+	return verbs, indexed, ""
+}
+
+// checkFormat looks at a call of a function that formats, whose format is the argument at
+// the index at.
+func (p *pass) checkFormat(call *ast.CallExpr, f *types.Func, at int) {
+	name := f.Name()
+	if at >= len(call.Args) {
+		return
+	}
+	format, ok := p.constString(call.Args[at])
+	if !ok {
+		if len(call.Args) == at+1 && !call.Ellipsis.IsValid() {
+			p.report(call.Pos(), "non-constant format string in call to ", name)
+		}
+		return
+	}
+	values := call.Args[at+1:]
+	verbs, indexed, bad := parseFormat(format)
+	switch bad {
+	case badEnd:
+		p.report(call.Pos(), name, " format % ends with a missing verb")
+		return
+	case badVerb:
+		verb := verbs[len(verbs)-1].verb
+		p.report(call.Pos(), name, " format %", verbText(verb), " has unknown verb ", verbText(verb))
+		return
+	}
+	if indexed || call.Ellipsis.IsValid() {
+		return
+	}
+	if len(verbs) != len(values) {
+		p.report(call.Pos(), name, " has ", plural(len(values), "value"), " for ", plural(len(verbs), "verb"))
+		return
+	}
+	for i, d := range verbs {
+		if d.verb == '*' {
+			if t := p.info.TypeOf(values[i]); t != nil && p.kinds(t)&kindInt == 0 {
+				p.report(values[i].Pos(), name, " format %*d uses non-int ", text(values[i]), " as width or precision")
+			}
+			continue
+		}
+		want, _ := verbKinds(d.verb)
+		t := p.info.TypeOf(values[i])
+		if t == nil || p.kinds(t)&want != 0 {
+			continue
+		}
+		p.report(values[i].Pos(), name, " format %", verbText(d.verb), " has arg ", text(values[i]), " of wrong type ", typeText(t))
+	}
+}
+
+// plural returns "1 value" and "2 values".
+func plural(n int, word string) string {
+	if n == 1 {
+		return strings.Concat(context.temp, "1 ", word)
+	}
+	return strings.Concat(context.temp, itoa(n), " ", word, "s")
+}
+
+// kinds returns the kinds of verb that can write a value of the type t.
+func (p *pass) kinds(t types.Type) kindMask {
+	return p.kindsOf(t, 0)
+}
+
+// kindsOf is kinds, with the depth that it has gone into the type, which stops a type that
+// holds itself.
+func (p *pass) kindsOf(t types.Type, depth int) kindMask {
+	if depth > 6 {
+		return kindAny
+	}
+	if tv, ok := t.(*types.Basic); ok && tv.Info()&types.IsUntyped != 0 {
+		t = types.Default(t)
+	}
+	var mask kindMask
+	if m := method(t, "Format"); m != nil {
+		return kindAny
+	}
+	if method(t, "Error") != nil || method(t, "String") != nil {
+		mask |= kindString
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		info := u.Info()
+		switch {
+		case info&types.IsBoolean != 0:
+			mask |= kindBool
+		case info&types.IsInteger != 0:
+			mask |= kindInt
+		case info&types.IsFloat != 0:
+			mask |= kindFloat
+		case info&types.IsComplex != 0:
+			mask |= kindComplex
+		case info&types.IsString != 0:
+			mask |= kindString
+		case u.Kind() == types.UnsafePointer:
+			mask |= kindPointer
+		default:
+			return kindAny
+		}
+	case *types.Pointer:
+		mask |= kindPointer
+		switch u.Elem().Underlying().(type) {
+		case *types.Struct, *types.Array, *types.Slice, *types.Map, *types.Dynamic:
+			mask |= p.kindsOf(u.Elem(), depth+1)
+		}
+	case *types.Slice:
+		mask |= kindRef | p.kindsOf(u.Elem(), depth+1)
+	case *types.Dynamic:
+		mask |= p.kindsOf(u.Elem(), depth+1)
+	case *types.Array:
+		mask |= p.kindsOf(u.Elem(), depth+1)
+	case *types.Map:
+		mask |= kindRef | p.kindsOf(u.Key(), depth+1)&p.kindsOf(u.Elem(), depth+1)
+	case *types.Struct:
+		mask |= kindAny
+		for i := 0; i < u.NumFields(); i++ {
+			mask &= p.kindsOf(u.Field(i).Type(), depth+1)
+		}
+		mask |= kindString & p.methodKinds(t)
+	case *types.Signature:
+		mask |= kindRef
+	default:
+		return kindAny // an interface, a type parameter, a tuple
+	}
+	if method(t, "Error") != nil || method(t, "String") != nil {
+		mask |= kindString
+	}
+	return mask
+}
+
+// methodKinds returns kindString for a type that has the method Error or String.
+func (p *pass) methodKinds(t types.Type) kindMask {
+	if method(t, "Error") != nil || method(t, "String") != nil {
+		return kindString
+	}
+	return 0
+}
+
+// verbText returns the verb as the one character that it is, in memory of context.temp.
+func verbText(verb byte) string {
+	return strings.FromRune(rune(verb), context.temp)
+}
