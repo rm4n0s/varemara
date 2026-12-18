@@ -178,3 +178,41 @@ func afterEnd(a mem.Allocator, n int) {
 	panic("end")
 	p.n = 2
 }
+
+// A resume block is an ordinary block that always runs (SPEC §8.4): a defer in it runs at
+// its end, after the read.
+func resumeClean(c bool) int {
+	pl := here()
+	defer free(pl)
+	p := new(T)
+	n := 0
+	resume pl {
+		defer free(p)
+		n = p.n
+	}
+	return n
+}
+
+func resumeReturn(c bool) {
+	pl := here()
+	defer free(pl)
+	p := new(T)
+	resume pl {
+		if c {
+			free(p)
+			return
+		}
+	}
+	p.n = 1
+	free(p)
+}
+
+func resumeUses() {
+	pl := here()
+	defer free(pl)
+	p := new(T)
+	resume pl {
+		free(p)
+	}
+	p.n = 1 // VET "write to p.n"
+}

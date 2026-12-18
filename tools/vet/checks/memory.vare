@@ -641,8 +641,15 @@ func (f *flow) stmt(s ast.Stmt) {
 		f.stmt(s.Init)
 		f.calls(s.Assign)
 		f.clauses(s.Body)
+	case *ast.ResumeStmt:
+		// An ordinary block that always runs (SPEC §8.4), with a copy of the context: what it
+		// assigns to the context does not leave it.
+		f.calls(s.Place)
+		ctx := f.ctx
+		f.stmt(s.Body)
+		f.ctx = ctx
 	default:
-		// A statement that this walk does not follow (fail, grow, resume, a bad one): what it
+		// A statement that this walk does not follow (grow, a bad one): what it
 		// assigns is unknown, and its calls are still looked at.
 		f.forgetIn(s)
 		f.calls(s)
