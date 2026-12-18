@@ -1,0 +1,13 @@
+package quiet
+
+import "fmt"
+
+// Greet writes a mark, without an end of line, for a text that is longer than
+// seven bytes: what a function under test may print.
+func Greet(s string) int {
+	if len(s) > 7 {
+		fmt.Print("x")
+		return 1
+	}
+	return 0
+}

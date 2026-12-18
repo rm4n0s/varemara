@@ -1,0 +1,15 @@
+package quiet
+
+import "testing"
+
+// FuzzQuiet cannot fail, and the code that it tests prints to its standard
+// output with no end of line: the answers of the worker to the tool must not
+// join what it prints.
+func FuzzQuiet(f *testing.F) {
+	f.Add("abcdefghij")
+	f.Fuzz(func(t *testing.T, s string) {
+		if Greet(s) < 0 {
+			t.Fatalf("a negative count")
+		}
+	})
+}

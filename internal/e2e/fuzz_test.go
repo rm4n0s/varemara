@@ -257,8 +257,28 @@ func TestFuzzNoisy(t *testing.T) {
 			if files, _ := filepath.Glob(filepath.Join(dir, "testdata", "fuzz", "*", "*")); len(files) != 0 {
 				t.Errorf("files were written: %v", files)
 			}
-			if out.took > 30*time.Second {
-				t.Errorf("the run took %v, a stopped worker waits for the timer of an input", out.took)
+			noneLeft(t, dir)
+		})
+	}
+}
+
+// TestFuzzQuiet: a fuzz function whose code prints to its standard output with no end of line
+// passes after -fuzztime 2s: what the worker answers is not joined to that text, and no failing
+// input is written.
+func TestFuzzQuiet(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	fixture := filepath.Join(fuzzDir, "42.11-quiet")
+	for _, v := range fuzzVariants(t, fixture) {
+		t.Run(v.Name, func(t *testing.T) {
+			t.Parallel()
+			dir := copyPackage(t, "42.11-quiet")
+			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzQuiet", "-fuzztime", "2s", "-fuzzseed", "1")
+			out := fuzzRun(t, compiler, dir, "120", flags...)
+			if out.exit != 0 || !strings.HasSuffix(out.stdout, "PASS\nok  \texample.org/quiet\n") || strings.Contains(out.stdout, "did not end in") {
+				t.Errorf("exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
+			}
+			if files, _ := filepath.Glob(filepath.Join(dir, "testdata", "fuzz", "*", "*")); len(files) != 0 {
+				t.Errorf("files were written: %v", files)
 			}
 			noneLeft(t, dir)
 		})

@@ -8,9 +8,12 @@ import (
 
 // The worker of tools/fuzz (SPEC §25.4, step 42.11). The program of the tests
 // is started with the variable VAREMARA_FUZZ_WORKER set to the name of a fuzz
-// function, and then does nothing else than that function's work: it talks to
-// the tool through its standard input and its standard output, in lines, and
-// takes no other input.
+// function, and then does nothing else than that function's work: it takes its
+// inputs from its standard input and talks to the tool, in lines, on the file
+// descriptor 3, a pipe that the tool made for that and nothing else. The
+// standard output of the program is not part of it: what the code under test
+// prints there, with an end of line or without, can neither join an answer nor
+// look like one.
 //
 // It starts with a handshake, one line each:
 //
@@ -20,7 +23,7 @@ import (
 //
 // and then reads inputs from its standard input: the length of the file in four
 // bytes, the lowest first, and the bytes of the file in Go's format. It runs the
-// function with each and answers with one line on its standard output:
+// function with each and answers with one line on the descriptor 3:
 //
 //	ok <n>                      n counters of statements were reached by this input for the first time
 //	fail <message>              the input failed: the lines that the test wrote, with "\n" for an end of line and "\\" for a backslash
@@ -37,6 +40,7 @@ const (
 	workerEnv   = "VAREMARA_FUZZ_WORKER="
 	workerChunk = 64 * 1024
 	workerMax   = 1 << 26 // the longest file that the worker takes
+	workerFD    = 3       // the descriptor of the pipe of the protocol
 )
 
 // workerName returns the name of the fuzz function that the program is a worker
@@ -53,10 +57,27 @@ func workerName() string {
 	}
 }
 
-// say writes the text to the standard output of the program, which is the pipe
-// to the tool.
+// say writes the text to the descriptor of the protocol, which is the pipe to the
+// tool. What cannot be written (the tool is gone) is dropped, as runtime.Output
+// does.
 func say(text string) {
-	runtime.Output(text)
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: unsafe.Pointer(unsafe.StringData(text)), len: len(text), cap: len(text)}
+	p := *(*[]byte)(unsafe.Pointer(&h))
+	for len(p) > 0 {
+		n, errno := runtime.FileWrite(workerFD, p)
+		if errno == 4 { // EINTR
+			continue
+		}
+		if errno != 0 || n <= 0 {
+			return
+		}
+		p = p[n:]
+	}
 }
 
 // runWorker runs the fuzz function name as a worker and does not return.
