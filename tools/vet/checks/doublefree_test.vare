@@ -12,5 +12,7 @@ func TestDoublefreeMessages(t *testing.T) {
 		"18:8: deferred free of s runs at the end of its block: s was allocated at testdata/doublefree/exact/p.vare:17:7 and freed at testdata/doublefree/exact/p.vare:19:2",
 		"22:8: deferred free of t: t was allocated at testdata/doublefree/exact/p.vare:20:7 and freed at testdata/doublefree/exact/p.vare:21:2",
 		"24:8: deferred free of u runs at the end of its block: u was allocated at testdata/doublefree/exact/p.vare:23:7 and freed by the deferred call at testdata/doublefree/exact/p.vare:25:8",
+		"30:8: deferred free of v runs at the end of its block: v was allocated at testdata/doublefree/exact/p.vare:29:7 and freed by the deferred call at testdata/doublefree/exact/p.vare:32:8",
+		"31:8: deferred free of v runs at the end of its block: v was allocated at testdata/doublefree/exact/p.vare:29:7 and freed by the deferred call at testdata/doublefree/exact/p.vare:32:8",
 	})
 }

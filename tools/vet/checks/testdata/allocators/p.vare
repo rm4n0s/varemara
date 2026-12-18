@@ -45,6 +45,8 @@ func which(a, b mem.Allocator, tp *mem.Tracking, n int) {
 	probe(t5.Allocator()) // ALLOC "known t5.Allocator() fresh 5"
 	mine := NewThing()
 	probe(mine.Allocator()) // ALLOC "unknown"
+	var v1 = t1.Allocator()
+	probe(v1) // ALLOC "known t1.Allocator() fresh 0"
 }
 
 // context.allocator is what the function assigned to it, and unknown after a branch that may have.

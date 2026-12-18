@@ -1,0 +1,16 @@
+package checks
+
+import "testing"
+
+func TestStackescape(t *testing.T) { checkDir(t, "stackescape") }
+
+// TestStackescapeMessages: the whole text of each finding.
+func TestStackescapeMessages(t *testing.T) {
+	checkMessages(t, "testdata/stackescape/exact", "stackescape", []string{
+		"12:9: return of p: p is the address of the local variable x, set at testdata/stackescape/exact/p.vare:11:7, which is gone when the function returns; take the memory from an allocator",
+		"18:9: return of v: v is a slice of the array arr, which is a variable of the function, set at testdata/stackescape/exact/p.vare:17:7, which is gone when the function returns; take the memory from an allocator",
+		"24:2: return of p: the block of p, allocated at testdata/stackescape/exact/p.vare:22:6, is freed by the deferred call at testdata/stackescape/exact/p.vare:23:8 before the caller can use it",
+		"30:9: return of p: the block of p, allocated at testdata/stackescape/exact/p.vare:28:7, is freed by the deferred call at testdata/stackescape/exact/p.vare:29:8 before the caller can use it",
+		"35:9: return of s: s is a slice literal, whose elements are a variable of the function, set at testdata/stackescape/exact/p.vare:34:7, which is gone when the function returns; take the memory from an allocator",
+	})
+}

@@ -1,0 +1,36 @@
+package main
+
+import "mem"
+
+type T struct{ n int }
+
+func main() {}
+
+func a() *int {
+	x := 42
+	p := &x
+	return p
+}
+
+func b() []int {
+	var arr [4]int
+	v := arr[1:]
+	return v
+}
+
+func c(al mem.Allocator) (p *T) {
+	p = new(T, al)
+	defer free(p, al)
+	return
+}
+
+func d(al mem.Allocator) *T {
+	p := new(T, al)
+	defer free(p, al)
+	return p
+}
+
+func e() []int {
+	s := []int{1}
+	return s
+}

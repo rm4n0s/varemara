@@ -1,0 +1,53 @@
+## The compiler of d098bd29 (step 56.2) has no check stackescape
+-checks stackescape: exit 2 vet: no check is called stackescape
+
+## a function with named results gives back the named results at a return with results (memory.vare)
+exit 1
+--- FAIL: TestStackescape (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## a later free replaces the site of the first (memory.vare)
+exit 1
+--- FAIL: TestDoublefreeMessages (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## a declaration with a value does not give the allocator (memory.vare)
+exit 1
+--- FAIL: TestAllocators (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## every variable is of the function that is walked (memory.vare)
+exit 1
+--- FAIL: TestStackescape (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## a deferred free through an arena is pending (memory.vare)
+exit 1
+--- FAIL: TestStackescape (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## a string constant dies with the function (memory.vare)
+exit 1
+--- FAIL: TestStackescape (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## a bare return is at the declaration of the result (stackescape.vare)
+exit 1
+--- FAIL: TestStackescape (0.00s)
+--- FAIL: TestStackescapeMessages (0.00s)
+FAIL
+FAIL	tools/vet/checks
+
+## the return is not told to the check (memory.vare)
+exit 1
+--- FAIL: TestStackescape (0.00s)
+--- FAIL: TestStackescapeMessages (0.00s)
+FAIL
+FAIL	tools/vet/checks
+

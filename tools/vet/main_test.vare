@@ -224,6 +224,119 @@ func TestRecording(t *testing.T) {
 	}
 }
 
+// The package of TestMemoryChecks: one finding of each check of memory, on a line of its own.
+const memory = "package m\n\ntype T struct{ n int }\n\nfunc f() *int {\n\tvar x int\n\tfree(&x)\n\tp := new(T)\n\tfree(p)\n\tfree(p)\n\tprintln(p.n)\n\t_ = new(T)\n\ty := 1\n\tr := &y\n\treturn r\n}\n"
+
+// TestMemoryChecks: the memory checks of SPEC §27.3 through the command: the lines and their
+// order, the selection of checks, the comment that silences a finding with its reason and the
+// mistake of one without, the exit codes, one Found of the recording for each finding, and the
+// mistake of the compiler that is not made a finding of vet.
+func TestMemoryChecks(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	std := useLibrary(t)
+	defer restoreLibrary(std)
+	w := newWorkspace(t)
+	defer w.remove()
+	file := w.write("m/m.vare", memory)
+	at := func(rest string) string { return cat(file, rest) }
+	viewfree := at(":7:2: vet(viewfree): free of &x: the address of the local variable x\n")
+	double := cat(file, ":10:2: vet(doublefree): free of p: p was allocated at ", file, ":8:7 and freed at ", file, ":9:2\n")
+	after := cat(file, ":11:10: vet(useafterfree): read of p.n: p was allocated at ", file, ":8:7 and freed at ", file, ":9:2\n")
+	lost := at(":12:6: vet(lostmemory): the result of new is new memory and is dropped\n")
+	escape := cat(file, ":15:9: vet(stackescape): return of r: r is the address of the local variable y, set at ", file, ":14:7, which is gone when the function returns; take the memory from an allocator\n")
+	tests := []struct {
+		name string
+		args []string
+		code int
+		out  string
+	}{
+		{"every check, in the order of the lines", []string{w.path("m")}, 1, cat(viewfree, double, after, lost, escape)},
+		{"the six checks of M56 by name", []string{"-checks", "doublefree,useafterfree,viewfree,stackescape,wrongallocator,lostmemory", w.path("m")}, 1, cat(viewfree, double, after, lost, escape)},
+		{"one check", []string{"-checks", "stackescape", w.path("m")}, 1, escape},
+		{"two checks", []string{"-checks", "useafterfree,doublefree", w.path("m")}, 1, cat(double, after)},
+		{"a check that finds nothing here", []string{"-checks", "wrongallocator", w.path("m")}, 0, ""},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := do(tt.args...)
+		if code != tt.code || stdout != tt.out || stderr != "" {
+			t.Errorf("%s: exit code %d, standard output %q, want %d and %q (stderr %q)", tt.name, code, stdout, tt.code, tt.out, stderr)
+		}
+	}
+
+	// The comment with a reason silences its line, for its check; the same without one is a finding of its own.
+	silenced := strings.Replace(memory, "\tfree(&x)\n", "\tfree(&x) //vare:vet-ignore viewfree the address is for the sweep\n", 1, context.allocator)
+	silenced = strings.Replace(silenced, "\treturn r\n", "\treturn r //vare:vet-ignore stackescape\n", 1, context.allocator)
+	file = w.write("s/s.vare", silenced)
+	code, stdout, _ := do(w.path("s"))
+	wantStop := cat(file, ":10:2: vet(doublefree): free of p: p was allocated at ", file, ":8:7 and freed at ", file, ":9:2\n")
+	for _, line := range strings.Split(stdout, "\n", context.allocator) {
+		if strings.Contains(line, "viewfree") {
+			t.Errorf("the finding of viewfree was not silenced: %q", line)
+		}
+	}
+	if code != 1 || !strings.Contains(stdout, wantStop) || !strings.Contains(stdout, "vet(stackescape): return of r") || !strings.Contains(stdout, cat(file, ":15:11: vet(ignore): //vare:vet-ignore stackescape needs a reason\n")) {
+		t.Errorf("exit code %d, standard output:\n%s", code, stdout)
+	}
+
+	// A mistake of the compiler is its own and stops the command: a "return &x" is not a finding.
+	w.write("d/d.vare", "package d\n\nfunc f() *int {\n\tx := 1\n\treturn &x\n}\n")
+	code, stdout, stderr := do(w.path("d"))
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "cannot return the address of x") {
+		t.Errorf("a direct return of an address: exit code %d, standard output %q, standard error output %q", code, stdout, stderr)
+	}
+}
+
+// TestRecordingMemory: one Found for each finding of the memory checks, with the check and the
+// line, and no text.
+func TestRecordingMemory(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	std := useLibrary(t)
+	defer restoreLibrary(std)
+	w := newWorkspace(t)
+	defer w.remove()
+	w.write("m/m.vare", memory)
+	name := w.path("run.destiny")
+	if err := os.Setenv(record.Env, name); err != nil {
+		t.Fatal(err.Route())
+	}
+	defer os.Unsetenv(record.Env)
+	rec := record.Start()
+	context.fate = rec.Tree
+	code, stdout, _ := do(w.path("m"))
+	context.fate = nil
+	rec.End()
+	if code != 1 || strings.Count(stdout, "\n") != 5 {
+		t.Fatalf("exit code %d, standard output:\n%s", code, stdout)
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = f.Close() }()
+	tree, err := destiny.Load(&f)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer tree.Free()
+	got := make([dynamic]string, context.allocator)
+	for _, leaf := range tree.Find(report.Found) {
+		check, _ := leaf.String("check")
+		line, _ := leaf.Int("line")
+		got = append(got, cat(check, ":", strconv.Itoa(int(line), context.allocator)))
+	}
+	sort.Strings(got[:])
+	if want := "doublefree:10 lostmemory:12 stackescape:15 useafterfree:11 viewfree:7"; strings.Join(got[:], " ", context.allocator) != want {
+		t.Errorf("the findings of the recording are %q, want %q:\n%s", got, want, tree.String())
+	}
+	if text := tree.String(); strings.Contains(text, "was allocated") || strings.Contains(text, "vet(doublefree)") {
+		t.Errorf("the recording has the text of a finding:\n%s", text)
+	}
+}
+
 // TestOutOfMemory is the test of the failing allocator (SPEC §27.6). It does nothing, but for
 // a Go test (internal/e2e.TestVetOutOfMemory) that starts the tests of this package once for
 // each request that the command makes, with the number of the one that is refused in the
@@ -258,14 +371,14 @@ func TestOutOfMemory(t *testing.T) {
 	checks.Scratch = failing.Allocator()
 	checks.ScratchChunk = 256
 	defer func() { checks.Scratch, checks.ScratchChunk = nil, 0 }()
-	code := run([]string{"-checks", "deferblock,selfassign,unreachable,copylock,printf,lostmemory,bymessage,viewfree,doublefree,useafterfree,wrongallocator", "testdata/sweep"}, &out, &errOut)
+	code := run([]string{"-checks", "deferblock,selfassign,unreachable,copylock,printf,lostmemory,bymessage,viewfree,doublefree,useafterfree,wrongallocator,stackescape", "testdata/sweep"}, &out, &errOut)
 	context.allocator = base
 	if value == "count" {
 		t.Logf("VET_OOM_COUNT=%d", failing.Allocations())
 	} else {
 		t.Logf("VET_OOM_DONE: no request was refused")
 	}
-	if code != 1 || errOut.String() != "" || strings.Count(out.String(), "\n") != 12 {
-		t.Errorf("exit code %d, %d findings, standard error output %q, want 1, 12 and none:\n%s", code, strings.Count(out.String(), "\n"), errOut.String(), out.String())
+	if code != 1 || errOut.String() != "" || strings.Count(out.String(), "\n") != 13 {
+		t.Errorf("exit code %d, %d findings, standard error output %q, want 1, 13 and none:\n%s", code, strings.Count(out.String(), "\n"), errOut.String(), out.String())
 	}
 }

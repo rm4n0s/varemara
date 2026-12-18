@@ -112,7 +112,7 @@ func TestFmtOutOfMemory(t *testing.T) {
 
 // TestVetOutOfMemory is the same sweep over the command vet of step 42.9. The test
 // TestOutOfMemory of tools/vet loads a small package that imports a small library
-// (testdata/library), checks it with eleven of the checks and writes the findings, with an
+// (testdata/library), checks it with twelve of the checks and writes the findings, with an
 // allocator that refuses the request that the variable VET_OOM names; the arena of the
 // command takes small chunks in it, so that most blocks of the loader, the checker and the
 // checks are requests of their own.

@@ -1,0 +1,223 @@
+package main
+
+import "mem"
+
+type T struct{ n int }
+
+func main() {}
+
+// These give back memory that is gone when the function returns.
+func address() *int {
+	x := 42
+	p := &x
+	return p // VET "return of p: p is the address of the local variable x, set at testdata/stackescape/p.vare:12:7, which is gone when the function returns"
+}
+
+func literal() *T {
+	p := &T{n: 1}
+	q := p
+	return q // VET "return of q: q is the address of a literal"
+}
+
+func view() []int {
+	var arr [4]int
+	v := arr[1:]
+	return v // VET "return of v: v is a slice of the array arr"
+}
+
+func sliceLit() []int {
+	s := []int{1, 2, 3}
+	return s // VET "return of s: s is a slice literal"
+}
+
+func param(n int) *int {
+	p := &n
+	return p // VET "return of p: p is the address of the local variable n"
+}
+
+func two(a mem.Allocator) (*int, int) {
+	x := 1
+	p := &x
+	return p, 2 // VET "return of p"
+}
+
+func named() (p *int) {
+	x := 1
+	p = &x
+	return // VET "return of p: p is the address of the local variable x"
+}
+
+func viewOfView() []int {
+	var arr [4]int
+	v := arr[:]
+	w := v[1:]
+	return w // VET "return of w: w is a slice of the array arr"
+}
+
+func inLiteral() func() *int {
+	return func() *int {
+		x := 1
+		p := &x
+		return p // VET "return of p"
+	}
+}
+
+func inBranch(n int) *int {
+	x := 1
+	p := &x
+	if n > 0 {
+		return p // VET "return of p"
+	}
+	return nil
+}
+
+func namedExplicit() (p *int) {
+	x := 1
+	q := &x
+	return q // VET "return of q: q is the address of the local variable x"
+}
+
+// These give back a block that a deferred free releases before the caller can use it.
+func released(a mem.Allocator) *T {
+	p := new(T, a)
+	defer free(p, a)
+	return p // VET "return of p: the block of p, allocated at testdata/stackescape/p.vare:82:7, is freed by the deferred call at testdata/stackescape/p.vare:83:8 before the caller can use it"
+}
+
+func releasedView(a mem.Allocator, n int) []int {
+	s := make([]int, 8, a)
+	defer free(s, a)
+	return s[1:n] // VET "return of s[1:n]: the block of s[1:n]"
+}
+
+func releasedNamed(a mem.Allocator) (p *T) {
+	p = new(T, a)
+	defer free(p, a)
+	return // VET "return of p: the block of p"
+}
+
+func releasedInBlock(a mem.Allocator, n int) *T {
+	p := new(T, a)
+	if n > 0 {
+		defer free(p, a)
+		return p // VET "return of p: the block of p"
+	}
+	return p
+}
+
+func releasedContext() *T {
+	p := new(T)
+	defer free(p)
+	return p // VET "return of p: the block of p"
+}
+
+// These give back memory that stays.
+func heap(a mem.Allocator) *T {
+	p := new(T, a)
+	return p
+}
+
+func heapSlice(a mem.Allocator, n int) []int {
+	s := make([]int, n, a)
+	return s[1:]
+}
+
+func parameter(p *T, s []int) (*T, []int) {
+	return p, s[1:]
+}
+
+func global(p *T) *T {
+	q := p
+	return q
+}
+
+var g T
+
+func ofGlobal() *T {
+	p := &g
+	return p
+}
+
+func constant() string {
+	s := "abc"
+	return s
+}
+
+func array() [4]int {
+	var arr [4]int
+	return arr
+}
+
+func copied() int {
+	x := 5
+	p := &x
+	return *p
+}
+
+func released1(a mem.Allocator) *T {
+	p := new(T, a)
+	defer free(p, a)
+	q := new(T, a)
+	return q
+}
+
+func freedOnBlockExit(a mem.Allocator) *T {
+	var r *T
+	{
+		p := new(T, a)
+		defer free(p, a)
+		p.n = 1
+	}
+	r = new(T, a)
+	return r
+}
+
+func arenaFree(n int) *T {
+	ar := mem.NewArena(1024)
+	p := new(T, ar.Allocator())
+	defer free(p, ar.Allocator())
+	return p
+}
+
+func reassigned(a mem.Allocator) *int {
+	x := 1
+	p := &x
+	p = new(int, a)
+	return p
+}
+
+func branchAssigned(a mem.Allocator, n int) *int {
+	x := 1
+	p := &x
+	if n > 0 {
+		p = new(int, a)
+	}
+	return p
+}
+
+func captured() *int {
+	x := 1
+	p := &x
+	f := func() { p = nil }
+	f()
+	return p
+}
+
+// A variable of the function around a function literal is not one of the literal.
+func outer() int {
+	x := 1
+	f := func() *int {
+		p := &x
+		return p
+	}
+	return *f()
+}
+
+func failing(a mem.Allocator, n int) (*T, int) {
+	p := new(T, a)
+	if n > 0 {
+		free(p, a)
+		return nil, n
+	}
+	return p, 0
+}

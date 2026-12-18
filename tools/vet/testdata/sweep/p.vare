@@ -49,3 +49,9 @@ func bad(l *Locked, f *Failure, a mem.Allocator) int {
 	println("unreachable")
 	return 4
 }
+
+func escape() *int {
+	y := 1
+	r := &y
+	return r
+}

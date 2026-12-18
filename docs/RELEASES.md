@@ -2,6 +2,35 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.4 (2026-12-18)
+
+Local memory checks, SPEC §27.3 (milestone M56). `varemara vet` reads the code of a function and says where a block is freed twice, used after its free, freed through the wrong allocator, freed when it is no block, or given back although it is gone. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.2 builds and runs as before: the checks have no effect on `build`, `run` and `test`.
+
+**What is new**
+
+- **Four checks** (steps 56.2 and 56.3): `doublefree`, `useafterfree`, `wrongallocator` and `stackescape`, with the messages that name the earlier sites of the block (`q aliases p allocated at main.vare:4:7 and freed at main.vare:6:2`). They are selected by `-checks`, silenced by `//vare:vet-ignore <check> <reason>`, ordered by file, line, column and check, end with the exit code 1 when they find something, and each finding is one `Found` of the recording.
+- **The origins of local values** (step 56.1): `viewfree` and `lostmemory` follow a local variable through the statements of a function: `p := &x; free(p)`, `v := data[1:]; free(v)` and `_ = new(T)` are found, and `free(s[i:])`, nil, an empty string and a value of no bytes are not. `GUIDE.md` ("Checking memory before you run") has the table of the checks and their limits.
+- `varemara vet std/... tools/...` finds nothing, and takes 2.1 GB of memory (3.9 GB in the step before): each check runs in a scratch arena.
+
+**What is not there**
+
+- Joins of the facts at an `if`, loops followed twice, aliases through calls and fields, the contracts of M59 (`vet:borrow`, `vet:own`) and the sanitizer routes of M58.
+- A variable declared in a generic function is not seen (QUESTIONS 834); `vare/types` does not give its object.
+
+**What it costs**
+
+- The six reference programs are the same to the byte, natively and in the C. `varemara vet` itself is a program in Varemara and is built when it is first used.
+
+**What changes**
+
+- **`varemara version` prints `0.8.4`.**
+- A finding that `vet` did not give before may appear in a program that has the mistake: a second `free` of a block, a `defer free(p)` followed by `return p`.
+
+**Known limits**
+
+- A finding is evidence on one path, and no finding is no proof: the checks say nothing when they are not sure (a parameter, the result of a call, a free in one arm of an `if`, a variable that a closure captures).
+- Two allocators are provably different only when one is an object that the function made and the other is older; the one name that is read is `mem.New...` for the constructors of the library.
+
 ## 0.8.3 (2026-12-18)
 
 Tools for source code, SPEC §25 (milestone M42). Four tools are programs in Varemara, built on the first call and kept in the cache: `varemara fmt`, `varemara vet`, `varemara doc` and `varemara test -fuzz`. They stand on the front end of the compiler written again in the library (`vare/token` to `vare/doc`), which a program can import as it imports `go/parser`. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.2 builds and runs as before; the tests report as before unless `-fuzz` is given.

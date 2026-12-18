@@ -6335,3 +6335,39 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** A run of 260 sampled mutants of `memory.vare`, `doublefree.vare`, `useafterfree.vare`, `wrongallocator.vare` and the new lines of `checks.vare`: 199 stopped by a test, 21 that do not compile or crash, **40 survivors**. I listed them by line (README). Tests were then written for the ones that were about behaviour (the whole text of the findings of the three checks, `TestDoublefreeMessages` and the others: the survivors `doublefree.vare:31` and `memory.vare:468` said that no test read the word "deferred"; a composite literal of an allocator object and a function `NewThing` of another package: `memory.vare:895`, `:1028`; the string case of `indexed`, which cannot be one block that the walk knows, was taken out: `useafterfree.vare:80` and `:81`); **the run was not repeated**, so the number of survivors of the code as it is now is not known. The rest are guards that the checker makes useless, the creation and the removal of a scratch arena (a test cannot tell it, only the sweep and the peak of `vet std/...` can), and the first conditions of a visit.
 
 **If you choose otherwise.** A second run of the same size would take half an hour more; it is the first thing to do if a review wants the number.
+
+## 841. What `stackescape` finds, and what it leaves alone (2026-12-18, step 56.3)
+
+**The question.** SPEC §27.3 asks for `stackescape` to follow a local binding to a returned address, a literal or a slice of a local array, and a result released by a pending defer. Where does the check stop, so that it never reports something that is not a bug?
+
+**What I chose.** A result is reported only when the walk knows its origin: the address of a variable of this function (`&x`, held by a name or not, also a view of it), a composite literal's address, a slice literal, a slice of an array variable of the function; or an allocation whose block a `defer free` of an open block has pending at the `return` (the frees that the function runs at its end happen before the caller reads the result). A variable of an outer function that a literal uses is not the literal's own (`flow.owns`, by the source range of the function), a string constant is not local storage, a reassigned or branch-assigned name is unknown, and a result that goes through a call, a field or a container is not followed. A direct `return &x` stays the compiler's error. Each finding is at the result, or at the `return` for a bare one, and says why the memory is gone.
+
+**If you choose otherwise.** A result through a call (`return id(p)`) or stored in a field of a returned struct would need a summary of each function (which parameters flow to its result); that is a step of its own, and every such rule that is not sound would be a false positive in `std`.
+
+## 842. What the integrated checks find in the repository (2026-12-18, step 56.3)
+
+**What I did.** `varemara vet -checks doublefree,useafterfree,viewfree,stackescape,wrongallocator,lostmemory std/... tools/...` and the whole set of fifteen find **nothing** (exit 0, 2.1 GB), and `examples/...` too, so no `//vare:vet-ignore` was added. A survey of the 461 directories of `testdata/run` and `testdata/vtest` with `stackescape` and `wrongallocator` finds nothing; the findings that `doublefree`, `useafterfree` and `viewfree` have there are the ones of QUESTIONS 839 (programs that do it on purpose).
+
+**If you choose otherwise.** The programs of `testdata/run` are not vetted by `varemara vet ./...` (the pattern leaves out a directory `testdata`).
+
+## 843. The first release stays the cause (2026-12-18, step 56.3)
+
+**The question.** A block freed once and then freed again by a `defer` and another `defer` has three operations; which one does a finding name as the first release?
+
+**What I chose.** The first release stays: a later free or a later pending defer does not replace the site in `released[id]` (before, the last one did, so the second finding said "freed by the deferred call at" the third). A function with three defers now has two findings, both naming the third `defer` as the free that runs first (`doublefree/exact/p.vare`, `g`).
+
+**If you choose otherwise.** Naming the last release would be the other way to read it; I took the first because it is the free that the code reader looks for.
+
+## 844. The version `0.8.4` (2026-12-18, step 56.3)
+
+**The question.** The step says `0.8.4`, but the chain of this branch has `0.8.2` as its last version: M42's `0.8.3` is not here.
+
+**What I chose.** I set `0.8.4` as the step says (`cmd/varemara/run.go`, `run_test.go`) and put the section `## 0.8.4` of `docs/RELEASES.md` above `0.8.2`, with no section for `0.8.3`. The step number in the section's text and in SPEC §25.2 says "since 0.8.4".
+
+**If you choose otherwise.** After the M42 rebase the RELEASES sections should be in the order 0.8.4, 0.8.3, 0.8.2; nothing else in the tree reads the number.
+
+## 845. Mutants of step 56.3 and the state of M56 (2026-12-18, step 56.3)
+
+**What I chose.** One run of 280 sampled mutants (seed 62) of the new and changed code: 222 stopped by a test, 30 that do not compile or crash, **28 survivors**, listed by line in `tools/vet/README.md`. Tests were added for three of them after the run (a result named in a function with named results, three deferred frees, the allocator of a declaration with a value) and the run was not repeated. M56 as a whole: fifteen checks, 6 local memory checks in the command, `varemara vet std/... tools/...` at 2.1 GB with nothing found, the sweep at 4,496 requests; QUESTIONS 830-845.
+
+**If you choose otherwise.** A second run of the same size, and a run over `viewfree.vare` and `lostmemory.vare` alone, are the first things to do if a review wants the number.

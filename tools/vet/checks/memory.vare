@@ -52,6 +52,7 @@ type origin struct {
 	alloc    string
 	explicit bool   // the call names the allocator
 	what     string // for local storage: what it is ("the local variable x")
+	dies     bool   // local storage of this function, which is gone when it returns
 	maybeNil bool   // the allocation may have failed: the two-value form ("p, ok := new(T)")
 	// maybeEmpty: a slice whose length and capacity are not known to be more than 0, so it may
 	// have no memory, and free gives nothing back for it. container: a map, a dynamic array or a
@@ -129,6 +130,9 @@ type visitors struct {
 	expr func(f *flow, e ast.Expr, use accessKind)
 	// exit is called for each deferred free as its block ends, before it takes effect.
 	exit func(f *flow, d *pending)
+	// ret is called for each return statement that is reached, with the facts before the
+	// deferred frees of the blocks that it leaves run.
+	ret func(f *flow, s *ast.ReturnStmt)
 }
 
 // A flow follows the origins of the local variables of one function through its statements.
@@ -147,6 +151,8 @@ type flow struct {
 	dead     bool                     // the flow has ended (a return, a fail, a panic)
 	deferred *ast.CallExpr            // the call of the defer statement that is being followed
 	written  map[ast.Expr]bool        // the expressions that a statement assigns to
+	lo, hi   scanner.Pos              // the source of the function: its variables are declared in it
+	results  []*ast.Ident             // the named results of the function
 }
 
 // walk follows the statements of the body in the order they run, and calls visit for each call
@@ -186,6 +192,15 @@ func (p *pass) walkWith(typ *ast.FuncType, body *ast.BlockStmt, vis *visitors) {
 		ctx:      allocID{known: true, text: "context.allocator"},
 		frames:   [][]pending{nil},
 		written:  make(map[ast.Expr]bool, context.temp),
+	}
+	f.lo, f.hi = body.Pos(), body.End()
+	if typ != nil {
+		f.lo = typ.Pos()
+		if typ.Results != nil {
+			for _, field := range typ.Results.List {
+				f.results = appendAll(f.results, context.temp, field.Names)
+			}
+		}
 	}
 	if typ != nil && typ.Params != nil {
 		for _, field := range typ.Params.List {
@@ -290,6 +305,38 @@ func isLocalVar(obj types.Object) bool {
 		return false
 	}
 	return v.Pkg() != nil && v.Parent() != v.Pkg().Scope()
+}
+
+// owns reports whether the variable is declared in the function that is walked: a parameter, a
+// result or a local variable, and not one of the function around a function literal.
+func (f *flow) owns(v *types.Var) bool {
+	return v.Pos() >= f.lo && v.Pos() < f.hi
+}
+
+// resultExprs returns what a return statement gives back: its results, or the named results
+// of the function when it has none.
+func (f *flow) resultExprs(s *ast.ReturnStmt) []ast.Expr {
+	if len(s.Results) > 0 || len(f.results) == 0 {
+		return s.Results
+	}
+	var list []ast.Expr
+	for _, id := range f.results {
+		list = appendTo(list, context.temp, ast.Expr(id))
+	}
+	return list
+}
+
+// pendingFree returns the deferred free that is pending for the block, in any block that is
+// open, and will release it when the function returns.
+func (f *flow) pendingFree(id int) (pending, bool) {
+	for i := len(f.frames) - 1; i >= 0; i-- {
+		for _, d := range f.frames[i] {
+			if d.effective && d.o.id == id {
+				return d, true
+			}
+		}
+	}
+	return pending{}, false
 }
 
 // copy returns a flow with the same facts, for a branch whose facts do not come back.
@@ -456,8 +503,8 @@ func (f *flow) release(call *ast.CallExpr) {
 		f.give(call.Args[0], origin{kind: originNothing, site: call.Pos()})
 		return
 	}
-	if ok {
-		f.released[o.id] = release{site: call.Pos(), name: text(call.Args[0])}
+	if _, gone := f.released[o.id]; ok && !gone {
+		f.released[o.id] = release{site: call.Pos(), name: text(call.Args[0])} // the first free stays the cause
 	}
 }
 
@@ -504,7 +551,7 @@ func (f *flow) runFrame(i int) {
 		if f.vis.exit != nil {
 			f.vis.exit(f, &d)
 		}
-		if d.effective {
+		if _, gone := f.released[d.o.id]; d.effective && !gone {
 			f.released[d.o.id] = release{site: d.call.Pos(), name: d.name, deferred: true}
 		}
 	}
@@ -551,6 +598,9 @@ func (f *flow) stmt(s ast.Stmt) {
 		f.deferred = nil
 	case *ast.ReturnStmt:
 		f.calls(s)
+		if f.vis.ret != nil && !f.dead {
+			f.vis.ret(f, s)
+		}
 		f.leave()
 	case *ast.BranchStmt:
 		f.dead = true // the blocks that it leaves are not followed
@@ -875,7 +925,7 @@ func (f *flow) allocating(call *ast.CallExpr) bool {
 func (f *flow) originOf(e ast.Expr) origin {
 	switch e := unparen(e).(type) {
 	case *ast.Ident:
-		obj := f.p.info.Uses[e]
+		obj := f.p.info.ObjectOf(e)
 		if _, isNil := obj.(*types.Nil); isNil {
 			return origin{kind: originNothing, site: e.Pos()}
 		}
@@ -892,7 +942,7 @@ func (f *flow) originOf(e ast.Expr) origin {
 				return origin{kind: originObject, id: f.fresh(), site: e.Pos()}
 			}
 			if _, isSlice := t.Underlying().(*types.Slice); isSlice {
-				return origin{kind: originLocal, site: e.Pos(), what: "a slice literal, whose elements are a variable of the function"}
+				return origin{kind: originLocal, site: e.Pos(), what: "a slice literal, whose elements are a variable of the function", dies: true}
 			}
 		}
 	case *ast.UnaryExpr:
@@ -900,10 +950,10 @@ func (f *flow) originOf(e ast.Expr) origin {
 			break
 		}
 		if _, isLit := unparen(e.X).(*ast.CompositeLit); isLit {
-			return origin{kind: originLocal, site: e.Pos(), what: "the address of a literal, which is a variable of the function"}
+			return origin{kind: originLocal, site: e.Pos(), what: "the address of a literal, which is a variable of the function", dies: true}
 		}
 		if v := f.p.rootVar(e.X); v != nil && isLocalVar(v) {
-			return origin{kind: originLocal, site: e.Pos(), what: strings.Concat(context.temp, "the address of the local variable ", v.Name())}
+			return origin{kind: originLocal, site: e.Pos(), what: strings.Concat(context.temp, "the address of the local variable ", v.Name()), dies: f.owns(v)}
 		}
 	case *ast.SliceExpr:
 		return f.sliceOrigin(e)
@@ -935,7 +985,7 @@ func (f *flow) sliceOrigin(e *ast.SliceExpr) origin {
 	if _, isArray := t.Underlying().(*types.Array); isArray {
 		// A slice of an array that is a variable of the function.
 		if v := f.p.rootVar(e.X); v != nil && isLocalVar(v) {
-			return origin{kind: originLocal, site: e.Pos(), what: strings.Concat(context.temp, "a slice of the array ", v.Name(), ", which is a variable of the function")}
+			return origin{kind: originLocal, site: e.Pos(), what: strings.Concat(context.temp, "a slice of the array ", v.Name(), ", which is a variable of the function"), dies: f.owns(v)}
 		}
 		return origin{}
 	}
