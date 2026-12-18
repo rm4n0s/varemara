@@ -117,7 +117,7 @@ func TestFmtOutOfMemory(t *testing.T) {
 // command takes small chunks in it, so that most blocks of the loader, the checker and the
 // checks are requests of their own.
 func TestVetOutOfMemory(t *testing.T) {
-	sweepPackageOutOfMemory(t, filepath.Join("..", "..", "tools", "vet"), "VET_OOM", "TestOutOfMemory", 1000)
+	sweepPackageOutOfMemory(t, filepath.Join("..", "..", "tools", "vet"), "VET_OOM", "TestOutOfMemory", 500)
 }
 
 // TestTypesOutOfMemory is the same sweep over the leaves of the checker in Varemara
@@ -142,12 +142,12 @@ func TestTypesOutOfMemory(t *testing.T) {
 	// Step 42.8: the call graph, the check of route literals, the trees and the routes of a
 	// program of its own (testdata/pass).
 	t.Run("routes", func(t *testing.T) {
-		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "routes"), "ROUTES_OOM", "TestRoutesOutOfMemory", 1000)
+		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "routes"), "ROUTES_OOM", "TestRoutesOutOfMemory", 500)
 	})
 	// Step 42.7 part C: loading three programs (two modules with several packages, and a program
 	// of the repository that imports a package of the library).
 	t.Run("load", func(t *testing.T) {
-		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "load"), "LOAD_OOM", "TestLoadOutOfMemory", 500)
+		sweepPackageOutOfMemory(t, filepath.Join("..", "..", "std", "vare", "load"), "LOAD_OOM", "TestLoadOutOfMemory", 300)
 	})
 }
 

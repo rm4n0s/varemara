@@ -6226,3 +6226,19 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 
 **If you choose otherwise.** Four fixtures would kill most of the 16: a function that calls `t.Fatal` before `f.Fuzz`, one with no `f.Fuzz`, a package with a failing seed whose arguments are of two kinds, and a hand-made input that is not a file of inputs (sent to a worker started by the test through `tools/fuzz`'s fake host).
 
+
+## 775. The least number of requests of three sweeps, and the limit of the fuzz tests (2026-12-18, full run of M42)
+
+**The question.** The first full run of the rebased M42 (`11e1b412`, 227 minutes) failed in `internal/e2e` in four tests. `TestVetOutOfMemory`, and `routes` and `load` of `TestTypesOutOfMemory`, refused none of the requests that they were to refuse, because their counts were below the least that the test asks for (`vet` 961 against 1,000, `routes` 706 against 1,000, `load` 483 against 500); the sweeps themselves had no failure. And `TestFuzzFindsThePanic/gcc-sanitize` was ended by `timeout` after 120 s (exit code 124) at a load average above 35.
+
+**What I chose.** The counts fell because `ast.Walk` and `ast.Inspect` make no request of the allocator since the review of M42 (finding 7): the walks that the parser, the checker and the checks make were requests of their own, and the sweep tested them one by one. That is the wanted change, not a loss of what the sweep covers: every request that is made is still refused in turn and ends with "out of memory" and exit code 2. The least is a guard against a sweep that has become empty, so I put it under the new counts with room: `vet` 500, `routes` 500, `load` 300. The limit of the fuzz tests of `internal/e2e` for one run of `varemara test -fuzz` (the build included, with gcc and the sanitizers) was 120 s: it is 400 s now, which still ends a worker that hangs. Rerun at a load average of 5: `TestFuzzFindsThePanic` and `TestVetOutOfMemory` pass (378 s, 659 MB), `TestTypesOutOfMemory/routes` and `/load` pass (696 s, 634 MB).
+
+**If you choose otherwise.** A least that is the new count exactly would catch any later change of the number of requests, in either direction, but it breaks at every change of the code that it covers, which is what the 1,000 of the first calibration did.
+
+## 776. `TestTwoOnALine` no longer frees two blocks on one line (2026-12-18, rebase of M42)
+
+**The question.** The formatter of step 42.4 splits `free(p, a); free(q, a)` of `testdata/vtest/55.2-sites/sites_test.vare` into two lines, so the test of step 55.2 for "two operations on one line" has two allocations on one line (they are still `new(int, a)` and `new(int, a)` on line 99) but not two frees any more. The report `want.txt` was written again after the change and its diff was read: only line numbers move.
+
+**What I chose.** I did not change the test: its purpose is the column of an allocation that shares its line with another, which it still covers. Two frees on one line need a statement that the formatter keeps on one line (a `for` or `if` with a body on the same line cannot be written either); a test of the column of two frees would have to build them in two packages' macros, which this language has not. If the owner wants it, the way is a function value in a struct literal such as `[]func(){func() { free(p, a) }, func() { free(q, a) }}` in one line: the sites are of the literals' bodies, not of one line. Not done.
+
+**If you choose otherwise.** The step 55.2 entry says "two frees on one line"; it was true before the formatter ran over the file.
