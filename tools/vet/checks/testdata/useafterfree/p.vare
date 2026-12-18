@@ -361,7 +361,7 @@ func dynamicCopy(a mem.Allocator) {
 	d2 := d
 	free(d)
 	println(len(d))
-	d2[0] = 1 // VET "write to d2[0]: d2 aliases d"
+	d2[0] = 1              // VET "write to d2[0]: d2 aliases d"
 	for _, x := range d2 { // VET "range over d2: d2 aliases d"
 		println(x)
 	}
@@ -813,7 +813,6 @@ func fallsThroughUse(a mem.Allocator, k int) {
 		p.n = 2
 	}
 }
-
 
 // context.temp is followed like context.allocator: after it is set to another arena, freeAll of
 // it takes back that arena, not the one that it was.
