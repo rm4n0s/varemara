@@ -261,3 +261,10 @@ func reads(a mem.Allocator) int {
 	free(p, a)
 	return k + p.n // VET "read of p.n"
 }
+
+func deferPanic() {
+	defer panic("x")
+	p := new(T)
+	free(p)
+	p.n = 1 // VET "write to p.n"
+}

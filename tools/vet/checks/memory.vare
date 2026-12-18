@@ -462,7 +462,9 @@ func (f *flow) onCall(call *ast.CallExpr) {
 	}
 	switch f.p.builtin(call) {
 	case "panic":
-		f.dead = true
+		if call != f.deferred { // "defer panic(x)" runs at the end of the block, not here
+			f.dead = true
+		}
 	case "free":
 		if len(call.Args) == 0 {
 			return
