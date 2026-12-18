@@ -200,6 +200,10 @@ func formatFile(name string, opts options, stdout, stderr io.Writer, st *state) 
 	}
 	var out strings.Builder
 	if err := printer.Fprint(&out, file, tree); err != nil {
+		if err.HasRoute(printer.Fprint.TooDeep) {
+			refuse(stderr, st, name, "nested too deeply to format")
+			return
+		}
 		refuse(stderr, st, name, "the text cannot be made")
 		return
 	}

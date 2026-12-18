@@ -54,8 +54,13 @@ New, unexported (not in Go): `withDirectives`, `lineComment`, `fieldComment`, `t
 | Go | Here | Metadata |
 |---|---|---|
 | the error of the `io.Writer` | the tag `PrintWriteFailed` of `Fprint`; the cause is not kept, as in `ast.Dump` | none |
+| (none: Go's printer recurses on the goroutine stack, which grows) | the tag `TooDeep` of `Fprint`, for a tree nested deeper than `maxDepth` (500; "Depth" below); nothing is written | message only |
 
 Out of memory is the panic `out of memory`, as everywhere in the library (QUESTIONS 582): an arena that the allocator refuses is `newArena`'s panic.
+
+## Depth
+
+Go's printer calls itself once for each level of a tree and the goroutine stack grows to the need. A program of Varemara has the 8 MB of the stack of its main thread, and the printer's frames are big (`expr1` is 5.8 KB under gcc with no optimizer), so a tree that the parser accepts (2,000 levels: `maxNestLev`) could end the program with a signal. Measured before the fix (`dump`-style probes with `fmt -l`, each construct written as deep as the parser takes it, the exit code of the first depth that crashed, QUESTIONS 772): natively and with gcc or clang, plain or sanitized, `fmt` crashed at 1,070 to 1,617 repetitions of parentheses, unary operators, binary operators, selectors, literals, blocks and `for` loops, at 455 to 673 of function literals, at 654 to 934 of `switch` and struct types, and at 354 of nested `defer func() { ... }()` and 373 of nested interface types (gcc, sanitizers: the lowest); the tables are in QUESTIONS 772. `Fprint` now counts the nested calls of `expr1`, `stmt`, `fieldList` and `walkBinary` (and `nodeSize`'s printer, which starts from the depth of the one that made it); at `maxDepth = 500` it prints nothing more and fails with `TooDeep`, and writes nothing to `w`. `fmt` says "nested too deeply to format" and exits with 2. The limit is under the smallest crash of every construct measured, in the unit of the count; no file of the repository comes near it (`varemara fmt -l` over `std`, `tools`, `examples` and `testdata`). Tests: `TestDeepNesting` (every construct that nests, as deep as the parser takes it: printed or `TooDeep`, never a crash), `TestTooDeep` (the route `Fprint.TooDeep`, and one just under the limit prints), `tools/fmt` `TestNestedTooDeeply`, and `internal/frontcompat.TestASTNesting` (`fmt -l` and `dump types` of the deepest files).
 
 ## Memory
 

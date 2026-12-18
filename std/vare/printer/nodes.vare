@@ -481,6 +481,10 @@ func (p *printer) isOneLineFieldList(list []*ast.Field, rbrace scanner.Pos) bool
 // fieldList prints the fields of a struct (isStruct) or the methods of an
 // interface.
 func (p *printer) fieldList(fields *ast.FieldList, isStruct bool) {
+	if !p.enter() {
+		return
+	}
+	defer p.leave()
 	lbrace := fields.Opening
 	list := fields.List
 	rbrace := fields.Closing
@@ -625,7 +629,11 @@ func (p *printer) fieldList(fields *ast.FieldList, isStruct bool) {
 // ("/" and "*" make "/*", which is a comment).
 func opPair(a, b token.Kind, x, y token.Kind) bool { return a == x && b == y }
 
-func walkBinary(e *ast.BinaryExpr) (has4, has5 bool, maxProblem int) {
+func (p *printer) walkBinary(e *ast.BinaryExpr) (has4, has5 bool, maxProblem int) {
+	if !p.enter() {
+		return
+	}
+	defer p.leave()
 	switch e.Op.Precedence() {
 	case 4:
 		has4 = true
@@ -640,7 +648,7 @@ func walkBinary(e *ast.BinaryExpr) (has4, has5 bool, maxProblem int) {
 			// pretend this is an *ast.ParenExpr and do nothing.
 			break
 		}
-		h4, h5, mp := walkBinary(l)
+		h4, h5, mp := p.walkBinary(l)
 		has4 = has4 || h4
 		has5 = has5 || h5
 		maxProblem = max(maxProblem, mp)
@@ -653,7 +661,7 @@ func walkBinary(e *ast.BinaryExpr) (has4, has5 bool, maxProblem int) {
 			// pretend this is an *ast.ParenExpr and do nothing.
 			break
 		}
-		h4, h5, mp := walkBinary(r)
+		h4, h5, mp := p.walkBinary(r)
 		has4 = has4 || h4
 		has5 = has5 || h5
 		maxProblem = max(maxProblem, mp)
@@ -674,8 +682,8 @@ func walkBinary(e *ast.BinaryExpr) (has4, has5 bool, maxProblem int) {
 	return
 }
 
-func cutoff(e *ast.BinaryExpr, depth int) int {
-	has4, has5, maxProblem := walkBinary(e)
+func (p *printer) cutoff(e *ast.BinaryExpr, depth int) int {
+	has4, has5, maxProblem := p.walkBinary(e)
 	if maxProblem > 0 {
 		return maxProblem + 1
 	}
@@ -793,6 +801,10 @@ func isBinary(expr ast.Expr) bool {
 var dynamicName = ast.Ident{Name: "dynamic"}
 
 func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
+	if !p.enter() {
+		return
+	}
+	defer p.leave()
 	p.setPos(expr.Pos())
 
 	switch x := expr.(type) {
@@ -806,7 +818,7 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 		if depth < 1 {
 			depth = 1
 		}
-		p.binaryExpr(x, prec1, cutoff(x, depth), depth)
+		p.binaryExpr(x, prec1, p.cutoff(x, depth), depth)
 
 	case *ast.KeyValueExpr:
 		p.expr(x.Key)
@@ -1379,6 +1391,10 @@ func (p *printer) tagCall(c *ast.TagCall) {
 }
 
 func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
+	if !p.enter() {
+		return
+	}
+	defer p.leave()
 	p.setPos(stmt.Pos())
 
 	switch s := stmt.(type) {
@@ -1818,7 +1834,11 @@ func (p *printer) nodeSize(n ast.Node, maxSize int) (size int) {
 
 	var q printer
 	q.init(p.file, p.all, p.nodeSizes, p.alloc)
+	q.depth = p.depth // what it nests is on the stack of this one
 	q.printNode(n, nil)
+	if q.tooDeep {
+		p.tooDeep = true
+	}
 	q.impliedSemi = false // EOF acts like a newline
 	q.flush(position{offset: infinity, line: infinity}, token.EOF)
 	var counter trimmer

@@ -1,0 +1,143 @@
+package printer
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"vare/ast"
+	"vare/parser"
+	"vare/scanner"
+)
+
+// The parser accepts a file that nests up to 2000 levels (parser.maxNestLev), and the printer
+// calls itself once or more for each of them, with the frames of its biggest functions: with
+// the stack of 8 MB of the main thread it ran out of stack at about 1,700 levels of
+// parentheses and at 400 of the nested interfaces under gcc with the sanitizers (review of M42,
+// finding 3). Each construct that nests is written as deep as the parser takes it, and printed:
+// the result is the text or the failure TooDeep, never a signal.
+
+// nesting is one construct that nests: the source of n repetitions of it, as a function.
+type nesting struct {
+	name   string
+	source func(n int) string
+}
+
+// cat joins the texts, in memory of context.temp.
+func cat(parts ...string) string { return strings.Concat(context.temp, parts...) }
+
+func rep(s string, n int) string { return strings.Repeat(s, n, context.temp) }
+
+var nestings = []nesting{
+	{"parentheses", func(n int) string { return cat("var x = ", rep("(", n), "1", rep(")", n)) }},
+	{"unary", func(n int) string { return cat("var x = ", rep("!", n), "x") }},
+	{"binary", func(n int) string { return cat("var x = 1", rep(" + 1", n)) }},
+	{"pointers", func(n int) string { return cat("var x ", rep("*", n), "T") }},
+	{"slices", func(n int) string { return cat("var x ", rep("[]", n), "T") }},
+	{"arrays", func(n int) string { return cat("var x ", rep("[2]", n), "T") }},
+	{"maps", func(n int) string { return cat("var x ", rep("map[int]", n), "T") }},
+	{"funcs", func(n int) string { return cat("var x ", rep("func() ", n), "T") }},
+	{"paramfuncs", func(n int) string { return cat("var x ", rep("func(a ", n), "T", rep(") ", n)) }},
+	{"structs", func(n int) string { return cat("var x ", rep("struct{ a ", n), "T", rep(" }", n)) }},
+	{"interfaces", func(n int) string { return cat("var x ", rep("interface{ m(x ", n), "T", rep(") }", n)) }},
+	{"generics", func(n int) string { return cat("var x ", rep("F[", n), "T", rep("]", n)) }},
+	{"literals", func(n int) string { return cat("var x = T", rep("{", n), rep("}", n)) }},
+	{"keyvalues", func(n int) string { return cat("var x = ", rep("T{a: ", n), "1", rep("}", n)) }},
+	{"selectors", func(n int) string { return cat("var x = a", rep(".b", n)) }},
+	{"indexes", func(n int) string { return cat("var x = a", rep("[1]", n)) }},
+	{"sliceexprs", func(n int) string { return cat("var x = a", rep("[1:2]", n)) }},
+	{"assertions", func(n int) string { return cat("var x = a", rep(".(T)", n)) }},
+	{"calls", func(n int) string { return cat("var x = ", rep("f(", n), "1", rep(")", n)) }},
+	{"arguments", func(n int) string { return cat("var x = ", rep("f(g, ", n), "1", rep(")", n)) }},
+	{"funclits", func(n int) string { return cat("var x = ", rep("func() { _ = ", n), "1", rep(" }", n)) }},
+	{"blocks", func(n int) string { return cat("func f() {\n", rep("{\n", n), rep("}\n", n), "}") }},
+	{"ifs", func(n int) string { return cat("func f() {\n", rep("if x {\n", n), rep("}\n", n), "}") }},
+	{"elses", func(n int) string { return cat("func f() {\n", rep("if x {\n} else ", n), "{\n}\n}") }},
+	{"fors", func(n int) string { return cat("func f() {\n", rep("for {\n", n), rep("}\n", n), "}") }},
+	{"ranges", func(n int) string { return cat("func f() {\n", rep("for range x {\n", n), rep("}\n", n), "}") }},
+	{"switches", func(n int) string { return cat("func f() {\n", rep("switch {\ncase true:\n", n), rep("}\n", n), "}") }},
+	{"typeswitches", func(n int) string {
+		return cat("func f() {\n", rep("switch x.(type) {\ncase T:\n", n), rep("}\n", n), "}")
+	}},
+	{"labels", func(n int) string { return cat("func f() {\n", rep("L: {\n", n), rep("}\n", n), "}") }},
+	{"defers", func(n int) string { return cat("func f() {\n", rep("defer func() {\n", n), rep("}()\n", n), "}") }},
+}
+
+// parses reports whether the parser takes the source, and returns the file and the tree.
+func parses(src string) (*scanner.File, *ast.File, bool) {
+	set := scanner.NewSet()
+	file := set.Add(newFile(src))
+	diags := scanner.NewDiagnostics()
+	tree := parser.ParseFile(file, diags)
+	return file, tree, diags.Len() == 0
+}
+
+// deepest returns the most repetitions of the construct that the parser takes, up to 2100.
+func deepest(c nesting) int {
+	lo, hi := 1, 2100 // the parser takes lo, and does not take hi, or hi is the most that is tried
+	if _, _, ok := parses(cat("package p\n", c.source(hi), "\n")); ok {
+		return hi
+	}
+	for hi-lo > 1 {
+		mid := (lo + hi) / 2
+		if _, _, ok := parses(cat("package p\n", c.source(mid), "\n")); ok {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+func TestDeepNesting(t *testing.T) {
+	a := mem.NewArena(32 * mem.MB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	for _, c := range nestings {
+		deep := deepest(c)
+		if deep < 100 {
+			t.Errorf("%s: the parser takes only %d repetitions", c.name, deep)
+		}
+		for _, reps := range []int{10, deep} {
+			file, tree, ok := parses(cat("package p\n", c.source(reps), "\n"))
+			if !ok {
+				t.Errorf("%s %d: the parser does not take the source", c.name, reps)
+				continue
+			}
+			var out strings.Builder
+			err := Fprint(&out, file, tree)
+			if err == nil && out.Len() == 0 {
+				t.Errorf("%s %d: no text", c.name, reps)
+			}
+			if err != nil && (reps == 10 || !err.HasRoute(Fprint.TooDeep)) {
+				t.Errorf("%s %d: %s", c.name, reps, err.Route())
+			}
+			out.Free()
+		}
+	}
+}
+
+// TestTooDeep: a tree nested past maxDepth is refused with the tag TooDeep and nothing is written,
+// and one a little less deep is printed.
+func TestTooDeep(t *testing.T) {
+	a := mem.NewArena(32 * mem.MB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	for _, tt := range []struct {
+		reps int
+		deep bool
+	}{{maxDepth / 3, false}, {maxDepth - 10, false}, {maxDepth + 10, true}, {1500, true}} {
+		file, tree, ok := parses(cat("package p\nvar x = ", rep("(", tt.reps), "1", rep(")", tt.reps), "\n"))
+		if !ok {
+			t.Fatalf("%d parentheses: the parser does not take the source", tt.reps)
+		}
+		var out strings.Builder
+		err := Fprint(&out, file, tree)
+		switch {
+		case tt.deep && (err == nil || !err.HasRoute(Fprint.TooDeep) || out.Len() != 0):
+			t.Errorf("%d parentheses: error %v, %d bytes written", tt.reps, err != nil, out.Len())
+		case !tt.deep && err != nil:
+			t.Errorf("%d parentheses: %s", tt.reps, err.Route())
+		}
+		out.Free()
+	}
+}
