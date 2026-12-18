@@ -53,17 +53,23 @@ type worker struct {
 
 // The worker that the timer ends when its input takes too long, and whether it
 // did: the function that the timer calls is no closure, so they are variables
-// of the program. Only the thread that starts a worker and the timer touch them.
+// of the program. The thread that starts a worker writes them and the thread of
+// the timer reads them, so both are atomic.
 var (
-	watched    *os.Process
+	watched    atomic.Pointer[os.Process]
 	watchFired int32
 )
+
+// watch says which process the timer ends when it fires.
+func watch(p *os.Process) {
+	watched.Store(p)
+}
 
 // expired is what the timer calls: it ends the process of the worker that was
 // asked for an answer.
 func expired() {
 	atomic.StoreInt32(&watchFired, 1)
-	if p := watched; p != nil {
+	if p := watched.Load(); p != nil {
 		_ = p.Kill()
 	}
 }
@@ -101,7 +107,7 @@ func startWorker(program, name, dir string, a mem.Allocator) (*worker, string) {
 		w.closeProtocol()
 		return nil, err.Message
 	}
-	watched = &w.cmd.Process
+	watch(&w.cmd.Process)
 	w.timer = time.AfterFunc(inputTime, expired, a)
 	for {
 		line, ok := w.readLine()
@@ -224,7 +230,7 @@ func (w *worker) send(args []testing.FuzzValue) answer {
 	frame[0], frame[1], frame[2], frame[3] = byte(n), byte(n>>8), byte(n>>16), byte(n>>24)
 	copy(frame[4:], file)
 	atomic.StoreInt32(&watchFired, 0)
-	watched = &w.cmd.Process
+	watch(&w.cmd.Process)
 	w.timer.Reset(inputTime)
 	defer w.timer.Stop()
 	if _, err := w.in.Write(frame); err != nil {

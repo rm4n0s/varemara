@@ -1,0 +1,43 @@
+package main
+
+import (
+	"mem"
+	"os/exec"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// TestWatchedRace: the timer of an input calls expired on a thread of its own, which reads the
+// process that was watched last, while the thread of the tool points it at another one (or at
+// none) for the next input. Under the thread sanitizer (internal/e2e.TestFuzzToolRace) that is
+// no race, whatever the order of the two.
+func TestWatchedRace(t *testing.T) {
+	arena := mem.NewArena(8 * mem.KB)
+	defer arena.Destroy()
+	cmd := exec.CommandIn(arena, "sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("sleep: %s", err.Message)
+	}
+	atomic.StoreInt32(&watchFired, 0)
+	watch(&cmd.Process)
+	timer := time.AfterFunc(2*time.Millisecond, expired, arena)
+	for i := 0; atomic.LoadInt32(&watchFired) == 0; i++ {
+		if i%2 == 0 {
+			watch(nil)
+		} else {
+			watch(&cmd.Process)
+		}
+	}
+	// The thread of the timer has read it, and the tool goes on to the next inputs.
+	for i := 0; i < 1000; i++ {
+		if i%2 == 0 {
+			watch(&cmd.Process)
+		} else {
+			watch(nil)
+		}
+	}
+	timer.Free() // waits for the function of the timer
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+}

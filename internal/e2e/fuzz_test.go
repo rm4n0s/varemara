@@ -284,3 +284,23 @@ func TestFuzzQuiet(t *testing.T) {
 		})
 	}
 }
+
+// TestFuzzToolRace: the tests of tools/fuzz that start threads (the timer of an input calls
+// expired on a thread of its own while the tool points it at the next process) run under the
+// thread sanitizer, which reports no race.
+func TestFuzzToolRace(t *testing.T) {
+	cc := "clang"
+	if _, err := exec.LookPath(cc); err != nil {
+		t.Skip("no clang for the thread sanitizer")
+	}
+	compiler := testutil.BuildCompiler(t)
+	cmd := exec.Command("timeout", "-k", "5", "300", compiler, "test", "-backend", "c", "-cc", cc, "-sanitize-threads", "-run", "TestWatchedRace", filepath.Join("..", "..", "tools", "fuzz"))
+	cmd.Env = testutil.CompilerEnv(compiler)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	out := stdout.String() + stderr.String()
+	if err != nil || !strings.Contains(stdout.String(), "PASS\nok  \t") || strings.Contains(out, "ThreadSanitizer") {
+		t.Errorf("the tests under the thread sanitizer: %v\n%s", err, out)
+	}
+}

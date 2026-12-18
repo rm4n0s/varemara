@@ -18,6 +18,7 @@ fuzz -program <path> -func <Name> -dir <directory of the package> -fuzztime <tim
 | `corpus.vare` | the files of `testdata/fuzz/<Name>`: reading them (a file that is not Go's, or has other types, is named and left out), the name of a new one (the first eight hexadecimal digits of the SHA-256 of its contents), writing it |
 | `memory.vare` | `appendTo`, `appendAll` and `ptr`, for the lists that the tool grows |
 | `main_test.vare` | the parts: the line of the command, the random numbers, the wrapping of the integers, the changes, the names, the inputs of a directory, the shrinking of bytes and of numbers, and whole runs against the fake worker (a failure that is found and made small, a worker that dies, one that hangs, one that prints, one that says it cannot work, one that never fails) |
+| `race_test.vare` | the timer of an input against the thread of the tool (`internal/e2e.TestFuzzToolRace` runs it under the thread sanitizer, with clang) |
 | `oom_test.vare` | the failing allocator (`internal/e2e.TestFuzzOutOfMemory`): the command three times against the fake worker, once for every request |
 | `testdata/fakeworker` | a program that speaks the protocol without being a test program: modes `Find`, `Die`, `Hang`, `Print`, `Broken`, `Clean`, `NoSeed` and `Late`, picked by the name of the function |
 
