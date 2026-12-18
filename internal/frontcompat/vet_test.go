@@ -195,3 +195,60 @@ func TestVetMemoryChecks(t *testing.T) {
 		t.Errorf("a direct return of an address: exit code %d, stdout %q, stderr %q", out.exit, out.stdout, out.stderr)
 	}
 }
+
+// TestVetControlFlowExamples runs the command over the example of SPEC §27.3 and over programs
+// that need what step 57 follows (a join of two arms, the block of a loop that a break leaves, an
+// arena that is reset): the lines are those that the spec shows, a finding of the checks never
+// changes what a build says, and a mistake of the program is the compiler's diagnostic.
+func TestVetControlFlowExamples(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	env := testutil.CompilerEnv(compiler)
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("vare.mod", "module example.org/flow\n")
+	// The example of §27.3: p := new(int), q := p, free(p), then free(q) on successive lines.
+	write("a/main.vare", "package main\n\nfunc main() {\n\tp := new(int)\n\tq := p\n\tfree(p)\n\tfree(q)\n}\n")
+	write("b/main.vare", "package b\n\nimport \"mem\"\n\ntype T struct{ n int }\n\nfunc join(a mem.Allocator, n int) {\n\tp := new(T, a)\n\tif n > 0 {\n\t\tfree(p, a)\n\t} else {\n\t\tfree(p, a)\n\t}\n\tfree(p, a)\n}\n\nfunc reset(a mem.Allocator) int {\n\tar := mem.NewArena(1024, a)\n\tp := new(T, ar.Allocator())\n\tar.Reset()\n\treturn p.n\n}\n\nfunc loop(a mem.Allocator, n int) {\n\tfor i := 0; i < n; i++ {\n\t\tq := new(T, a)\n\t\tdefer free(q, a)\n\t\tif i > 2 {\n\t\t\tfree(q, a)\n\t\t\tbreak\n\t\t}\n\t}\n}\n")
+	write("c/main.vare", "package main\n\nfunc main() {\n\tvar x int = \"s\"\n}\n")
+	run := func(args ...string) outcome {
+		t.Helper()
+		out, err := run(env, dir, compiler, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	const (
+		example = "a/main.vare:7:2: vet(doublefree): free of q: q aliases p allocated at a/main.vare:4:7 and freed at a/main.vare:6:2\n"
+		join    = "b/main.vare:14:2: vet(doublefree): free of p: p was allocated at b/main.vare:8:7 and freed at b/main.vare:10:3\n"
+		reset   = "b/main.vare:21:9: vet(useafterfree): read of p.n: p was allocated at b/main.vare:19:7 and released by ar.Reset() at b/main.vare:20:2\n"
+		cleanup = "b/main.vare:27:9: vet(doublefree): deferred free of q runs at the end of its block: q was allocated at b/main.vare:26:8 and freed at b/main.vare:29:4\n"
+	)
+	if out := run("vet", "a"); out.exit != 1 || string(out.stdout) != example {
+		t.Errorf("the example of §27.3: exit code %d, stdout %q, stderr %q, want 1 and %q", out.exit, out.stdout, out.stderr, example)
+	}
+	if out := run("vet", "-checks", "doublefree,useafterfree", "b"); out.exit != 1 || string(out.stdout) != join+reset+cleanup {
+		t.Errorf("joins, arenas and cleanup: exit code %d, stdout %q, stderr %q, want 1 and %q", out.exit, out.stdout, out.stderr, join+reset+cleanup)
+	}
+	if out := run("vet", "-checks", "useafterfree", "b"); out.exit != 1 || string(out.stdout) != reset {
+		t.Errorf("one check: exit code %d, stdout %q", out.exit, out.stdout)
+	}
+	// The findings are not errors of the program: it builds, and says nothing of them.
+	if out := run("build", "-o", filepath.Join(dir, "a.out"), "a"); out.exit != 0 || len(out.stdout) != 0 || len(out.stderr) != 0 {
+		t.Errorf("build of a program with a finding: exit code %d, stdout %q, stderr %q", out.exit, out.stdout, out.stderr)
+	}
+	// A mistake of the program is the compiler's diagnostic, for build and for vet.
+	build, vet := run("build", "-o", filepath.Join(dir, "c.out"), "c"), run("vet", "c")
+	if build.exit != 1 || vet.exit != 2 || len(vet.stdout) != 0 || !strings.Contains(string(build.stderr), "c/main.vare:4:14") || string(build.stderr) != string(vet.stderr) {
+		t.Errorf("a mistake of the program: build exit code %d, stderr %q; vet exit code %d, stdout %q, stderr %q", build.exit, build.stderr, vet.exit, vet.stdout, vet.stderr)
+	}
+}

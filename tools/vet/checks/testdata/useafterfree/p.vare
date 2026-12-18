@@ -563,3 +563,158 @@ func breaks(a mem.Allocator, n int) {
 	}
 	p.n = 1
 }
+
+type resetter interface{ Reset() }
+
+// Step 57.4: an arena that is reset or destroyed takes back every block that it gave, so every
+// name and view of one is stale; the blocks of another arena and the blocks that are made
+// after are not.
+func arenaReset(a mem.Allocator, n int) {
+	ar := mem.NewArena(1024, a)
+	p := new(Holder, ar.Allocator())
+	v := make([]int, 8, ar.Allocator())
+	w := v[2:]
+	q := &p.n
+	ar.Reset()
+	p.n = 1       // VET "write to p.n: p was allocated at"
+	println(w[0]) // VET "read of w[0]: w was allocated at"
+	*q = 1        // VET "write to *q"
+	ar.Destroy()
+}
+
+func independentArenas(a mem.Allocator) {
+	ar1 := mem.NewArena(1024, a)
+	ar2 := mem.NewArena(1024, a)
+	p := new(Holder, ar1.Allocator())
+	q := new(Holder, ar2.Allocator())
+	ar1.Reset()
+	q.n = 1
+	p.n = 2 // VET "released by ar1.Reset() at"
+	ar2.FreeAll()
+	q.n = 3 // VET "released by ar2.FreeAll() at"
+	ar1.Destroy()
+	ar2.Destroy()
+}
+
+func freshAfterReset(a mem.Allocator) {
+	ar := mem.NewArena(1024, a)
+	p := new(Holder, ar.Allocator())
+	ar.Reset()
+	p = new(Holder, ar.Allocator())
+	p.n = 1
+	ar.Reset()
+	r := new(Holder, ar.Allocator())
+	r.n = 1
+	ar.Destroy()
+}
+
+// An individual free into an arena does nothing, so the block is still there.
+func individualFree(a mem.Allocator) {
+	ar := mem.NewArena(1024, a)
+	p := new(Holder, ar.Allocator())
+	free(p, ar.Allocator())
+	p.n = 1
+	ar.Destroy()
+}
+
+// The temporary arena and an arena that the function was given.
+func tempAndParameter(ar *mem.Arena) {
+	p := new(Holder, context.temp)
+	q := new(Holder, ar.Allocator())
+	freeAll(context.temp)
+	p.n = 1 // VET "released by freeAll(context.temp) at"
+	ar.Reset()
+	q.n = 1 // VET "released by ar.Reset() at"
+}
+
+// A call that the walk cannot resolve takes nothing back that it knows: an allocator that is
+// given as an interface, a method through an interface, a closure that can rebind the pointer.
+func unresolved(a mem.Allocator, ar *mem.Arena) {
+	p := new(Holder, a)
+	freeAll(a)
+	p.n = 1
+	q := new(Holder, ar.Allocator())
+	var r resetter = ar
+	r.Reset()
+	q.n = 1
+	s := new(Holder, ar.Allocator())
+	rebind := func() { s = new(Holder, ar.Allocator()) }
+	ar.Reset()
+	rebind()
+	s.n = 1
+}
+
+// A reset in one arm is not known after the statement, and in both arms it is; a deferred
+// destroy runs at the end of the block, and a reset at the end of the loop body comes after the
+// uses of that iteration.
+func resetBranches(a mem.Allocator, n int) {
+	ar := mem.NewArena(1024, a)
+	defer ar.Destroy()
+	p := new(Holder, ar.Allocator())
+	if n > 0 {
+		ar.Reset()
+	}
+	p.n = 1
+	if n > 1 {
+		ar.Reset()
+	} else {
+		ar.FreeAll()
+	}
+	p.n = 2 // VET "write to p.n"
+	for i := 0; i < n; i++ {
+		q := new(Holder, ar.Allocator())
+		q.n = i
+		ar.Reset()
+	}
+}
+
+// A tracker that frees all its blocks.
+func trackerFreeAll(a mem.Allocator) {
+	t := mem.NewTracking(a)
+	p := new(Holder, t.Allocator())
+	t.FreeAll()
+	p.n = 1 // VET "released by t.FreeAll() at"
+	t.Destroy()
+}
+
+// A call that is deferred runs at the end of the block: what stands after the defer is not stale.
+func deferredResets(a mem.Allocator) {
+	ar := mem.NewArena(1024, a)
+	p := new(Holder, ar.Allocator())
+	defer ar.Destroy()
+	p.n = 1
+	q := new(Holder, context.temp)
+	defer freeAll(context.temp)
+	q.n = 1
+}
+
+// The destroy of a tracker gives back its records, not the blocks that it gave out.
+func trackerDestroy(a mem.Allocator) {
+	t := mem.NewTracking(a)
+	p := new(Holder, t.Allocator())
+	t.Destroy()
+	p.n = 1
+}
+
+// The first release stays the cause of a finding, a free before the reset or the reset.
+func firstCause(a mem.Allocator) {
+	t := mem.NewTracking(a)
+	p := new(Holder, t.Allocator())
+	free(p, t.Allocator())
+	t.FreeAll()
+	p.n = 1 // VET "and freed at"
+	q := new(Holder, t.Allocator())
+	t.FreeAll()
+	free(q, t.Allocator())
+	q.n = 1 // VET "and released by t.FreeAll() at"
+}
+
+// A block of its own ends with its deferred free, before the statements that follow it.
+func blockEnd(a mem.Allocator) {
+	p := new(Holder, a)
+	{
+		defer free(p, a)
+		p.n = 1
+	}
+	p.n = 2 // VET "write to p.n: p was allocated at"
+}
