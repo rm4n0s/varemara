@@ -19,7 +19,7 @@ func lostMemory(p *pass) {
 			case *ast.ExprStmt:
 				if call, ok := unparen(n.X).(*ast.CallExpr); ok {
 					sig := p.ownsMemory(call)
-					for i := 0; sig != nil && i < sig.Results().Len(); i++ {
+					for i := 0; sig != nil && !returnsReceiver(sig) && i < sig.Results().Len(); i++ {
 						if owned(sig.Results().At(i).Type()) {
 							p.dropped(call)
 							break
@@ -35,7 +35,7 @@ func lostMemory(p *pass) {
 					return true
 				}
 				sig := p.ownsMemory(call)
-				if sig == nil || sig.Results().Len() != len(n.Lhs) {
+				if sig == nil || returnsReceiver(sig) || sig.Results().Len() != len(n.Lhs) {
 					return true
 				}
 				for i, lhs := range n.Lhs {
@@ -64,11 +64,36 @@ func (p *pass) ownsMemory(call *ast.CallExpr) *types.Signature {
 	}
 	sig := f.Signature()
 	for i := 0; i < sig.Params().Len(); i++ {
-		if isAllocator(sig.Params().At(i).Type()) {
-			return sig
+		if !isAllocator(sig.Params().At(i).Type()) {
+			continue
 		}
+		// What is made in context.temp is emptied by the caller, and an allocator that is
+		// nil makes nothing: neither is memory that is lost.
+		if i < len(call.Args) && !call.Ellipsis.IsValid() && isTempOrNil(call.Args[i]) {
+			return nil
+		}
+		return sig
 	}
 	return nil
+}
+
+// isTempOrNil reports whether the expression is context.temp or nil.
+func isTempOrNil(e ast.Expr) bool {
+	switch text(unparen(e)) {
+	case "context.temp", "nil":
+		return true
+	}
+	return false
+}
+
+// returnsReceiver reports whether the function is a method whose result is of the type of
+// its receiver: Init and Reset return the receiver itself, and that is no new memory.
+func returnsReceiver(sig *types.Signature) bool {
+	recv := sig.Recv()
+	if recv == nil || sig.Results().Len() != 1 {
+		return false
+	}
+	return types.Identical(recv.Type(), sig.Results().At(0).Type())
 }
 
 // owned reports whether a value of the type t is memory that somebody frees: a pointer, a
