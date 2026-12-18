@@ -344,13 +344,63 @@ func chains(a mem.Allocator, n int) {
 	println(v[0]) // VET "read of v[0]"
 }
 
-// A copied map is the one map, and a free empties it: nothing stale is read.
+// A copied map is the one map: a free gives its memory back and leaves nil only the variable
+// that it names (SPEC §9.6), so the copy is stale. The name that was freed holds nothing.
 func maps(a mem.Allocator) {
 	m := make(map[int]int, a)
 	m2 := m
 	free(m)
-	m2[1] = 2
+	println(len(m), m[1])
+	m2[1] = 2 // VET "write to m2[1]: m2 aliases m"
 	free(m2)
+}
+
+// The same for a dynamic array: the copy has the memory, with a length of its own.
+func dynamicCopy(a mem.Allocator) {
+	d := make([dynamic]int, 2, 4, a)
+	d2 := d
+	free(d)
+	println(len(d))
+	d2[0] = 1 // VET "write to d2[0]: d2 aliases d"
+	for _, x := range d2 { // VET "range over d2: d2 aliases d"
+		println(x)
+	}
+}
+
+// A map or a dynamic array that is made again, a name that grew its array (the memory moves, and
+// no name of the old one is followed), a free that does nothing and a deferred free are clean.
+func containersClean(a mem.Allocator) {
+	m := make(map[int]int, a)
+	free(m)
+	m = make(map[int]int, a)
+	m[1] = 2
+	free(m)
+
+	d := make([dynamic]int, 2, 4, a)
+	e := d
+	e = append(e, 1)
+	d = append(d, 2)
+	println(e[0], d[0])
+	free(d)
+	d = make([dynamic]int, 2, 4, a)
+	d[0] = 1
+	free(d)
+
+	var g [dynamic]int
+	h := g
+	free(g)
+	println(h[0])
+
+	n := make(map[int]int, a)
+	defer free(n)
+	n2 := n
+	n2[1] = 1
+	arena := mem.NewArena(1024, a)
+	k := make(map[int]int, arena.Allocator())
+	k2 := k
+	free(k)
+	k2[1] = 2
+	arena.Destroy()
 }
 
 // The same name for a fresh block after a free is the fresh block.
