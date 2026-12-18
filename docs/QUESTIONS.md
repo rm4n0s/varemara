@@ -5942,7 +5942,7 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 
 ## 842. What the integrated checks find in the repository (2026-12-18, step 56.3)
 
-**What I did.** `varemara vet -checks doublefree,useafterfree,viewfree,stackescape,wrongallocator,lostmemory std/... tools/...` and the whole set of fifteen find **nothing** (exit 0, 2.1 GB), and `examples/...` too, so no `//vare:vet-ignore` was added. A survey of the 461 directories of `testdata/run` and `testdata/vtest` with `stackescape` and `wrongallocator` finds nothing; the findings that `doublefree`, `useafterfree` and `viewfree` have there are the ones of QUESTIONS 839 (programs that do it on purpose).
+**What I did.** `varemara vet -checks doublefree,useafterfree,viewfree,stackescape,wrongallocator,lostmemory std/... tools/...` and the whole set of fifteen find **nothing** (exit 0, 2.1 GB), and `examples/...` finds nothing of the memory checks (the fifteen give two other findings there: QUESTIONS 847), so no `//vare:vet-ignore` was added. A survey of the directories of `testdata/run` and `testdata/vtest` (634 of them, 582 and 52, 279 of which use `free` or `defer`: the review of M56 corrected the number of 461 that was written here) with `stackescape` and `wrongallocator` finds nothing; the findings that `doublefree`, `useafterfree` and `viewfree` have there are the ones of QUESTIONS 839 (programs that do it on purpose).
 
 **If you choose otherwise.** The programs of `testdata/run` are not vetted by `varemara vet ./...` (the pattern leaves out a directory `testdata`).
 
@@ -5967,3 +5967,31 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** One run of 280 sampled mutants (seed 62) of the new and changed code: 222 stopped by a test, 30 that do not compile or crash, **28 survivors**, listed by line in `tools/vet/README.md`. Tests were added for three of them after the run (a result named in a function with named results, three deferred frees, the allocator of a declaration with a value) and the run was not repeated. M56 as a whole: fifteen checks, 6 local memory checks in the command, `varemara vet std/... tools/...` at 2.1 GB with nothing found, the sweep at 4,496 requests; QUESTIONS 830-845.
 
 **If you choose otherwise.** A second run of the same size, and a run over `viewfree.vare` and `lostmemory.vare` alone, are the first things to do if a review wants the number.
+
+## 846. The files of tests are not vetted, and a directory of tests only stops the command (2026-12-18, review of M56)
+
+**What the review found.** `varemara vet` loads the packages without their files `_test.vare` (a choice of M42, `tools/vet/README.md`), so a double free in a test gives exit 0 (`probes/tfile` of the review), and the eight directories of `testdata/vtest` that have only test files (`25.2-simdtest`, `26.3-thread`, `41.11-pool`, `54.3-history`, `54.3-history-small`, `55.2-sites`, `55.3-corpus`, `55.3-reports`) are refused with `vet: no source files` (exit 2), which stops every other directory of the same command.
+
+**What I chose.** I changed no code of the command. The guides now say that the files of tests are not read (`docs/GUIDE.md`, `docs/AI_GUIDE.md`; the sentence in the AI guide that followed the paragraph on a bad free in tests suggested the opposite), and I corrected the count of the survey (QUESTIONS 842: 634 directories, not 461).
+
+**If you choose otherwise.** A recommendation for the maintainer: a directory with only test files should be skipped quietly (or counted as a package without findings) when a pattern names several directories, and an error only when it is the only one named; and the checks of memory are the ones that a test most needs (a test frees on purpose), so loading `_test.vare` is better done as an option of the command (`-tests`) than as the default.
+
+## 847. What `varemara vet` says of `examples/` (2026-12-18, review of M56)
+
+**What the review found.** With all fifteen checks, `examples/...` is not clean (exit 1): `examples/http/main.vare:62:33` and `examples/recording/main.vare:93:32` (`printf`: `%s` with an argument of type `[]byte`) and `examples/recording/main.vare:73:5` (`shadow`: `if err := os.WriteFile(...)` shadows the `err` of line 64, which is read after the block). The six checks of memory find nothing there. `vet examples/...` alone peaks at 4.78 GB with any check that uses the type information of the fifteen programs (a cost of loading, not of M56), and `std/... tools/... examples/...` in one command is killed at the 6 GB cap.
+
+**What I decided.** The two `printf` findings are false positives of the check: `%s` of a `[]byte` is printed as text by the `fmt` of `std` (`std/fmt/print.vare` `printValue`: "Handle byte and uint8 slices ... for the above verbs") and Go's own vet accepts it; `kindsOf` of `printf.vare` gives a slice of bytes `kindRef` and the kinds of its element but not `kindString`. `printf.vare` belongs to M42 and another agent is changing it, so I did not touch it: the maintainer should add `kindString` for `[]byte` (and an array of bytes) to the case `*types.Slice` of `kindsOf`, with a clean line in `testdata/printf`. The `shadow` finding is a real shadowing and no mistake (the `err` of the outer block is assigned again by `n, err := fetch(...)` at line 83, after the inner one has ended): it is the pattern of `if err := f(); err != nil`; whether `shadow` should say it is the maintainer's choice. I did not edit `examples/`. The 2.1 GB of `varemara vet std/... tools/...` is the figure for those two patterns; the peak of `examples/...` is that of loading them (848 MB for one example).
+
+**If you choose otherwise.** `vet` could load and check the packages one after the other and let the previous program go before the next, which is the bound that `examples/...` and the three patterns together need; that is a step of the command.
+
+## 848. `free(s)` of a slice that may be empty, and then `s[0]` (2026-12-18, review of M56)
+
+**The question.** `s := make([]int, n); free(s); s[0]` is not reported, because `free(s)` of a slice of length n that may be 0 releases nothing and the walk records no release (maybeEmpty), although an index after a free is always a mistake: with n = 0 the index panics, and with n > 0 the block was freed.
+
+**What I chose.** Not to report it. It needs a second kind of release, "freed if it was not empty", that only an index (and not a `range`, a `len` or a second `free`) may use, and every use of the facts of a release would have to tell the two apart; the rule is sound, but a false negative is what the checks are allowed, and I did not count how often the pattern is in the repository.
+
+**If you choose otherwise.** `release()` of `memory.vare` records `maybeEmpty` frees in a second map, `useafterfree` reads it for `IndexExpr` only, and `doublefree` ignores it.
+
+## 849. Generic bodies and the memory checks (2026-12-18, review of M56)
+
+**The note.** `Info.ObjectOf` is nil for the variables declared in the body of a generic function (QUESTIONS 834; M42 finding 4, fixed on the M42 review branch for the older checks). The walk of `memory.vare` skips such functions and the five checks that use it say nothing there. After that fix the walk needs the same change (skip the function only when `ObjectOf` still fails), and the fixtures of the checks need a generic function with a double free as a positive line. Nothing is done here, since the fix is on another branch.
