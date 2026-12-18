@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"vare/ast"
+	"vare/scanner"
 )
 
 // The origins of memory.vare, asked for directly: testdata/memory has calls of probe(x), and a
@@ -133,6 +134,7 @@ func probeMarks(t *testing.T, dir, mark string, describe func(f *flow, e ast.Exp
 		t.Fatalf("%d marks", len(want))
 	}
 	got := make(map[string]string, context.temp)
+	said := make(map[scanner.Pos]string, context.temp) // what each call said: a second walk of a loop says it again
 	keep := context.temp // the walk has a scratch arena of its own in context.temp
 	for _, pkg := range prog.Packages {
 		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info, out: context.allocator})
@@ -145,6 +147,10 @@ func probeMarks(t *testing.T, dir, mark string, describe func(f *flow, e ast.Exp
 				at := prog.Set.Position(call.Pos())
 				key := strings.Clone(strings.Concat(context.temp, at.File, ":", strconv.Itoa(at.Line)), keep)
 				text := describe(f, call.Args[0])
+				if last, ok := said[call.Pos()]; ok && last == text {
+					return
+				}
+				said[call.Pos()] = strings.Clone(text, keep)
 				if before, again := got[key]; again {
 					text = strings.Concat(context.temp, before, " | ", text)
 				}

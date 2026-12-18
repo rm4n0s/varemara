@@ -157,6 +157,41 @@ type flow struct {
 	results  []*ast.Ident             // the named results of the function
 	label    string                   // the label of the statement that is about to be followed
 	targets  []target                 // the loops and switches that are open, inner last
+	second   bool                     // this is the second walk of a loop body: it is not walked again
+}
+
+// A backEdge is what the ends of the body of a loop have in common: the blocks that were made
+// before the loop and that every way back to its top has released.
+type backEdge struct {
+	limit int // the allocations before this number were made before the loop
+	seen  bool
+	rel   map[int]release
+	alloc mem.Allocator // the texts of rel are in it
+}
+
+// record meets what holds at the end of the body, or at a continue, with what the other ways
+// back have.
+func (b *backEdge) record(g *flow) {
+	if !b.seen {
+		b.seen = true
+		for id, rel := range g.released {
+			if id < b.limit {
+				rel.name = strings.Clone(rel.name, b.alloc)
+				rel.by = strings.Clone(rel.by, b.alloc)
+				b.rel[id] = rel
+			}
+		}
+		return
+	}
+	var gone []int
+	for id := range b.rel {
+		if _, ok := g.released[id]; !ok {
+			gone = appendTo(gone, context.temp, id)
+		}
+	}
+	for _, id := range gone {
+		delete(b.rel, id)
+	}
 }
 
 // A target is a loop or a switch that a break or a continue may leave: its label, how many
@@ -165,6 +200,7 @@ type target struct {
 	label  string
 	depth  int
 	isLoop bool
+	back   *backEdge // for a loop: where the ways back to its top are met
 }
 
 // walk follows the statements of the body in the order they run, and calls visit for each call
@@ -686,8 +722,8 @@ func (f *flow) stmts(list []ast.Stmt) {
 }
 
 // open notes that a loop or a switch is being followed, with the blocks that are open outside it.
-func (f *flow) open(label string, isLoop bool) {
-	f.targets = appendTo(f.targets, context.temp, target{label: label, depth: len(f.frames), isLoop: isLoop})
+func (f *flow) open(label string, isLoop bool, back *backEdge) {
+	f.targets = appendTo(f.targets, context.temp, target{label: label, depth: len(f.frames), isLoop: isLoop, back: back})
 }
 
 // close notes that the loop or the switch is done.
@@ -702,6 +738,7 @@ func (f *flow) exitBranch(s *ast.BranchStmt) {
 		return
 	}
 	depth := -1
+	var back *backEdge
 	for i := len(f.targets) - 1; i >= 0; i-- {
 		t := f.targets[i]
 		switch {
@@ -713,6 +750,9 @@ func (f *flow) exitBranch(s *ast.BranchStmt) {
 			depth = t.depth
 		}
 		if depth >= 0 {
+			if s.Tok == token.Continue && t.isLoop {
+				back = t.back
+			}
 			break
 		}
 	}
@@ -720,6 +760,9 @@ func (f *flow) exitBranch(s *ast.BranchStmt) {
 		for i := len(f.frames) - 1; i >= depth; i-- {
 			f.runFrame(i)
 		}
+	}
+	if back != nil {
+		back.record(f) // the way back to the top of the loop
 	}
 	f.dead = true
 }
@@ -1114,7 +1157,7 @@ func leavesByNested(n ast.Node, label string, found *bool) bool {
 
 // branch follows the block of a statement that runs at most once, on a copy of the facts: what
 // it assigns and what it frees is not known afterwards.
-func (f *flow) branch(list []ast.Stmt) {
+func (f *flow) branch(list []ast.Stmt, back *backEdge) {
 	// The copy and everything that the walk of the branch makes is in an arena of its own that
 	// goes when the branch ends (the facts of a branch are dropped at the join): a function
 	// with many variables and many branches would else keep a copy of every fact for every
@@ -1129,6 +1172,53 @@ func (f *flow) branch(list []ast.Stmt) {
 	g := f.copy()
 	g.frames = appendTo(g.frames, context.temp, []pending(nil))
 	g.stmts(list)
+	g.pop()
+	if back != nil && !g.dead {
+		back.record(g) // the end of the body is a way back to the top of the loop
+	}
+}
+
+// loop follows the body of a loop: once, and again from the state that the ways back to its top
+// have in common, when they have released a block that was made before the loop (the second turn
+// of "for { free(p) }" frees it again). The second walk has its own state and is dropped; it is
+// not made for a loop that turns at most once, nor inside another second walk.
+func (f *flow) loop(body *ast.BlockStmt, cond ast.Expr, label string, once bool) {
+	own := mem.NewArena(scratchChunk(8*mem.KB), scratchBacking())
+	if own == nil {
+		panic("out of memory")
+	}
+	defer own.Destroy()
+	b := ptr(own.Allocator(), backEdge{limit: *f.next, alloc: own.Allocator()})
+	b.rel = make(map[int]release, own.Allocator())
+	f.open(label, true, b)
+	f.branch(body.List, b)
+	f.close()
+	if b.seen && len(b.rel) > 0 && !f.second && !once {
+		f.again(body, cond, label, b)
+	}
+}
+
+// again is the second turn of a loop: the walk of its body from the state before it, with what
+// the ways back have released.
+func (f *flow) again(body *ast.BlockStmt, cond ast.Expr, label string, b *backEdge) {
+	child := mem.NewArena(scratchChunk(8*mem.KB), scratchBacking())
+	if child == nil {
+		panic("out of memory")
+	}
+	defer child.Destroy()
+	context.temp = child.Allocator()
+	context.allocator = child.Allocator()
+	g := f.copy()
+	g.second = true
+	for id, rel := range b.rel {
+		if _, gone := g.released[id]; !gone {
+			g.released[id] = rel
+		}
+	}
+	g.open(label, true, nil)
+	g.calls(cond)
+	g.frames = appendTo(g.frames, context.temp, []pending(nil))
+	g.stmts(body.List)
 	g.pop()
 }
 
@@ -1193,9 +1283,7 @@ func (f *flow) stmt(s ast.Stmt) {
 		}
 		f.calls(s.Cond)
 		f.calls(s.Post)
-		f.open(label, true)
-		f.branch(s.Body.List)
-		f.close()
+		f.loop(s.Body, s.Cond, label, turnsOnce(s))
 		if s.Cond == nil && !leavesBy(s.Body, label) {
 			f.dead = true // "for { }" with nothing that breaks out of it: what follows is not reached
 		}
@@ -1208,9 +1296,7 @@ func (f *flow) stmt(s ast.Stmt) {
 			f.vis.expr(f, s.X, accessRange)
 		}
 		f.forgetIn(s)
-		f.open(label, true)
-		f.branch(s.Body.List)
-		f.close()
+		f.loop(s.Body, nil, label, false)
 	case *ast.SwitchStmt:
 		label := f.takeLabel()
 		f.stmt(s.Init)
@@ -1259,7 +1345,7 @@ func (f *flow) clauses(body *ast.BlockStmt, label string) {
 	}
 	// A "break" of the switch leaves from the middle of a case, and its state is one of those
 	// that reach what follows: such a switch is left as if no case had to run.
-	f.open(label, false)
+	f.open(label, false, nil)
 	f.alternatives(arms, hasDefault, leavesBy(body, label))
 	f.close()
 }
@@ -1763,4 +1849,55 @@ func takesElement(s *ast.RangeStmt) bool {
 	}
 	id, ok := s.Value.(*ast.Ident)
 	return !ok || id.Name != "_"
+}
+
+// turnsOnce reports whether the loop certainly turns at most once: "for i := a; i < b; i++" with
+// integer literals for a and b and a count of 0 or 1 (and the same with <=, > and >= and i--).
+func turnsOnce(s *ast.ForStmt) bool {
+	init, ok := s.Init.(*ast.AssignStmt)
+	if !ok || init.Tok != token.Define || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
+		return false
+	}
+	i, ok := init.Lhs[0].(*ast.Ident)
+	if !ok {
+		return false
+	}
+	a, ok := intLit(init.Rhs[0])
+	if !ok {
+		return false
+	}
+	cond, ok := s.Cond.(*ast.BinaryExpr)
+	if !ok {
+		return false
+	}
+	x, ok := unparen(cond.X).(*ast.Ident)
+	if !ok || x.Name != i.Name {
+		return false
+	}
+	b, ok := intLit(cond.Y)
+	if !ok {
+		return false
+	}
+	post, ok := s.Post.(*ast.IncDecStmt)
+	if !ok {
+		return false
+	}
+	pi, ok := post.X.(*ast.Ident)
+	if !ok || pi.Name != i.Name {
+		return false
+	}
+	var turns int
+	switch {
+	case post.Tok == token.Inc && cond.Op == token.Lss:
+		turns = b - a
+	case post.Tok == token.Inc && cond.Op == token.Leq:
+		turns = b - a + 1
+	case post.Tok == token.Dec && cond.Op == token.Gtr:
+		turns = a - b
+	case post.Tok == token.Dec && cond.Op == token.Geq:
+		turns = a - b + 1
+	default:
+		return false
+	}
+	return turns <= 1
 }
