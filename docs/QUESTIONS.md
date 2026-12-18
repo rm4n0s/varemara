@@ -7035,3 +7035,27 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** I ran the same command three times afterwards with the whole output kept (loads 4.9 to 32): no failure in any of them (27 variant runs, 9 each), and the package's own tests are the 22 of 43.4 and 43.5, nine of which are the new ones, none of which depends on time (the sampled tests of 43.4 do: QUESTIONS 759). I cannot say that it is one of those, or the heap tests; I record it with this evidence and go on, since the owner's priority is tools before library repairs. The e2e batch script of the step now keeps the whole output of a failing run.
 
 **If you choose otherwise.** Running the package in a loop with the output kept (a hundred runs of `go test ./internal/e2e -run TestVaremaraTests/packages/std/runtime/pprof$`, nine variants each) would show whether it is the sampled tests and under which load.
+
+## 820. The tests of `tools/prof` run in `internal/e2e` (2026-12-18, review of M43)
+
+**The question.** `tools/prof/main_test.vare` (7 tests) was never run by `go test`: `internal/e2e` walked `std` and `examples` only. M42, which is not in this branch, has `go test ./tools`, which runs the tools' own tests.
+
+**What I chose.** `TestVaremaraTests` in `internal/e2e` walks `tools` too (`toolsDir`), so `tools/prof` runs in every variant of a package of the library: native, native with the C library, gcc and clang plain, sanitized and with `-release` (eight runs, about 2.5 minutes on a loaded machine; native alone 2 seconds). A broken `testdata/want.txt` made `TestGolden` fail in the native variant (the table, then `want`, then the extra line).
+
+**If you choose otherwise.** After the rebase on M42 the two may be merged: keep `go test ./tools` for the native run of every tool, and leave the sanitized variants of `tools/prof` here, or drop this walk if `./tools` already runs them.
+
+## 821. The frames of the CPU profile and the C of the packages (2026-12-18, review of M43)
+
+**The question.** `profFirst` and `profFrame` assume `push rbp; mov rbp, rsp` at the start of a function and `pop rbp` right before `ret`. That is what the native backend writes, and what gcc and clang write with `-fno-omit-frame-pointer` at `-O0`; at `-O1` and `-O2` they may shrink-wrap a function (no frame on a path that returns early) or end it with `pop r12; pop rbp; ret`, and the C files of a package (`compileC`) were not given `-fno-omit-frame-pointer` at all, so a sample in them lost its immediate caller or counted its time for the nearest Varemara function.
+
+**What I chose.** The simple and safe part is done: the C files of the packages of a program that reaches `runtime.ProfileStart` get `-fno-omit-frame-pointer` as the rest of its C does (`cFileFlags`, `TestCFileFramePointer`); a program that does not profile has the same flags as before. The rest is not changed: the walk's rules for the places of a function that are not "after the frame is made" would need to know the epilogues of each compiler's output (a table of them, or the unwind tables, `.eh_frame`, which the native backend does not write), which is a larger change than a review fix. The SPEC says what is true (§25.6): the walk knows the places that the native backend writes, and a C compiler that shrink-wraps a function or pops other registers after the frame pointer has places that it does not know, where a sample may lose its caller. A profile is a statistic: a lost caller changes the `cum` of a function by a few samples, not the table of `flat`. QUESTIONS 752 has the other part (code that is no function of the table).
+
+**If you choose otherwise.** Reading `.eh_frame` (gcc and clang write it for every function; the walk would use the CFA rule of the sampled address) is the exact way, for the C and the native backend alike (the native backend writes `.debug_frame` with debug information, which has the same rules).
+
+## 822. A build with a sanitizer has `-g1` even when it is asked for `-debug` (2026-12-18, review of M43)
+
+**The question.** Step 43.1 made `build` write debug information by default, so `varemara build -sanitize` through C passed `-g` to the C compiler, where it passed `-g1`. The comment of `ccFlags` said that the whole `-g` takes minutes for a sanitizer on a long function; was it so?
+
+**What I chose.** Measured, and yes: the tests of `fmt` through clang with `-sanitize` (`varemara test`, no cache) took 84 seconds with `-g1` and 347 with `-g` (load average 43 and 40). A program of one function with 2,000 variables took 22 to 24 seconds with gcc and 17 to 22 with clang with `-g1`, and 38 to 40 and 29 to 31 with `-g` (1.6 to 1.7 times). The numbers are in the entry of the review; the machine was loaded (30 to 45), so they are noisy, but the ratios agree in every pair. So a build with a sanitizer (`-sanitize`, `-sanitize-threads`) has `-g1` in all its C, including the C files of its packages, whether or not `-debug` is in effect; `-g` stays for the plain build and for `-release`. The e2e harness already passed `-no-debug` for this reason.
+
+**If you choose otherwise.** `build -debug -sanitize` written on the command line (and not the default) could give `-g`: the flag would have to say whether it was given, which `Options.Debug` (a bool) does not.
