@@ -55,11 +55,16 @@ func sourceDir(p *Package) (string, bool) {
 
 // cFileFlags returns the flags that a file of C of a package is compiled with:
 // -g when the build is asked for debug information, but not with a sanitizer,
-// whose -g1 stays (ccFlags).
-func cFileFlags(cc, mode string, debug bool) []string {
+// whose -g1 stays (ccFlags). With frames, the program profiles itself (SPEC
+// §25.6), they keep the frame pointer as the rest of the program does, so that
+// a sample in their code finds the Varemara function that called them.
+func cFileFlags(cc, mode string, debug, frames bool) []string {
 	flags := append([]string{"-std=c11", "-O2", "-pthread"}, sanitizers(cc, mode)...)
 	if len(sanitizers(cc, mode)) == 0 {
 		flags = append(flags, cDebug(debug)...)
+	}
+	if frames {
+		flags = append(flags, framePointerFlag)
 	}
 	return flags
 }
@@ -68,8 +73,8 @@ func cFileFlags(cc, mode string, debug bool) []string {
 // returns the objects. The files are not the compiler's output: a warning
 // in them is no error. A header is found next to the file that includes it.
 // It fails with the tag CCFailed when a file is wrong.
-func compileC(cc, mode string, debug bool, work string, files []string) ([]string, error) {
-	flags := cFileFlags(cc, mode, debug)
+func compileC(cc, mode string, debug, frames bool, work string, files []string) ([]string, error) {
+	flags := cFileFlags(cc, mode, debug, frames)
 	var objects []string
 	for i, file := range files {
 		object := filepath.Join(work, strconv.Itoa(i)+"_"+strings.TrimSuffix(filepath.Base(file), ".c")+".o")

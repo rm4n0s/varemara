@@ -252,7 +252,7 @@ func TestDebugCFileFlags(t *testing.T) {
 		{ModeSanitize, true, "-g1"}, {ModeSanitize, false, "-g1"}, {ModeThreads, true, "-g1"},
 	} {
 		var got string
-		for _, f := range cFileFlags("gcc", tt.mode, tt.debug) {
+		for _, f := range cFileFlags("gcc", tt.mode, tt.debug, false) {
 			if strings.HasPrefix(f, "-g") {
 				got += f
 			}

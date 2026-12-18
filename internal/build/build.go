@@ -283,7 +283,7 @@ func Build(opts Options) (*Result, error) {
 	if err != nil || res.Diags.Len() > 0 {
 		return res, err
 	}
-	compiled, err := compileC(cc, mode, opts.Debug, work, cfiles)
+	compiled, err := compileC(cc, mode, opts.Debug, profiles(prog), work, cfiles)
 	if err != nil {
 		return res, err
 	}
