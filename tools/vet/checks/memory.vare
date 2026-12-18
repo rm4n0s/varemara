@@ -1,91 +1,562 @@
-// The helpers that Go has as language: append, &T{...}, a literal list and a
-// string of parts. Everything that the checks keep is a block of the allocator
-// that Run is given, and what they need for a moment is in context.temp.
+// The origins of local values (SPEC §11.2, §11.3, §27.3, step 56.1): where the pointer, the
+// slice, the string or the map that a local variable holds came from, as far as the code in
+// a function tells. The checks of memory (viewfree, and from step 56.2 the others) share this
+// account, so that they agree on what a name stands for.
+//
+// What is known is what a straight line of statements says: "p := new(T)" makes p the first
+// block of an allocation, "q := p" a second name for it, "v := s[1:]" a view that starts
+// inside the block of s. A fact is dropped, never guessed, when the code stops being a straight
+// line: a variable that an if, a loop or a switch assigns is unknown after it (and, for a loop,
+// inside it); a variable whose address is taken, that a function literal captures, that a
+// method with a pointer receiver is called on, or that the result of a call with several
+// values is given to, is unknown everywhere (the language has no goto). Whatever is not known
+// stays "unknown", and a check asks for evidence before it says a word.
 
 package checks
 
 import (
-	"mem"
+	"strconv"
 	"strings"
-	"unsafe"
+	"vare/ast"
+	"vare/scanner"
+	"vare/token"
+	"vare/types"
 )
 
-// A sliceHeader is a slice as it lies in memory (SPEC §21).
-type sliceHeader struct {
-	data unsafe.Pointer
-	len  int
-	cap  int
+// An originKind says what a value is known to be.
+type originKind int
+
+const (
+	originUnknown originKind = iota // nothing is known (a parameter, a result of a call, ...)
+	originAlloc                     // a block that new, make or clone took from an allocator
+	originLocal                     // storage of the function: a variable, a literal
+	originNothing                   // no memory: nil, an empty string, a value of no bytes
+)
+
+// An origin is what is known about where a value came from.
+type origin struct {
+	kind originKind
+	id   int         // the allocation: one number for every name and view of one block
+	site scanner.Pos // where the storage came from: the call, the literal, the address
+	// alloc is the allocator of an allocation as the code names it ("a", "arena.Allocator()"),
+	// or "context.allocator" when the call names none and the context's is used.
+	alloc    string
+	explicit bool   // the call names the allocator
+	what     string // for local storage: what it is ("the local variable x")
+	maybeNil bool   // the allocation may have failed: the two-value form ("p, ok := new(T)")
+	// The start of the value is at least low from the start of its block, and exactly low
+	// when exact: "s[1:]" of a block is 1 and exact, "s[i:]" is 0 and not exact, "s[1:][i:]"
+	// is 1 and not exact.
+	low   int
+	exact bool
 }
 
-// grown returns s with room for n more elements behind it, as Go's append
-// makes it: s itself when it has the room, and otherwise a block of at least
-// twice its capacity from a.
-func grown[E any](s []E, n int, a mem.Allocator) []E {
-	if cap(s)-len(s) >= n {
-		return s
+// inside reports whether the value is known to start strictly inside its block.
+func (o origin) inside() bool {
+	return o.kind != originNothing && o.low > 0
+}
+
+// A flow follows the origins of the local variables of one function through its statements.
+type flow struct {
+	p        *pass
+	facts    map[types.Object]origin
+	unstable map[types.Object]bool // never known: address taken, captured, assigned by a call
+	next     *int                  // the number of the next allocation
+	visit    func(f *flow, call *ast.CallExpr)
+}
+
+// walk follows the statements of the body in the order they run, and calls visit for each call
+// that they make with the facts that are true when it runs: arguments before the call that
+// has them, a deferred call at its defer statement. A function literal is not entered: it is
+// a function of its own for eachFunc.
+func (p *pass) walk(body *ast.BlockStmt, visit func(f *flow, call *ast.CallExpr)) {
+	n := 0
+	f := &flow{
+		p:        p,
+		facts:    make(map[types.Object]origin, context.temp),
+		unstable: p.unstableIn(body),
+		next:     &n,
+		visit:    visit,
 	}
-	var e E
-	c := 2 * cap(s)
-	if c < len(s)+n {
-		c = len(s) + n
+	f.stmts(body.List)
+}
+
+// unstableIn returns the variables of the body that the walk cannot follow: one whose address
+// is taken ("&x", "&x.f", "&x[i]"), one that a function literal captures, one that a method
+// with a pointer receiver is called on.
+func (p *pass) unstableIn(body *ast.BlockStmt) map[types.Object]bool {
+	out := make(map[types.Object]bool, context.temp)
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.UnaryExpr:
+			if n.Op == token.And {
+				if v := p.rootVar(n.X); v != nil {
+					out[v] = true
+				}
+			}
+		case *ast.FuncLit:
+			for _, v := range p.info.Captures[n] {
+				out[v] = true
+			}
+		case *ast.SelectorExpr:
+			sel := p.info.Selections[n]
+			if sel == nil || sel.Method() == nil {
+				return true
+			}
+			if sig, ok := sel.Method().Type().(*types.Signature); ok && sig.Recv() != nil {
+				if _, ptr := sig.Recv().Type().(*types.Pointer); ptr {
+					if v := p.rootVar(n.X); v != nil {
+						out[v] = true
+					}
+				}
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// rootVar returns the variable whose storage the expression is a part of: the variable x of
+// "x", "x.f", "x[i]" (an array) and the parentheses around them; nil when the expression
+// leads through a pointer, a slice or a map, or is not a variable.
+func (p *pass) rootVar(e ast.Expr) *types.Var {
+	for {
+		switch x := unparen(e).(type) {
+		case *ast.Ident:
+			v, _ := p.info.ObjectOf(x).(*types.Var)
+			if v != nil && v.IsField() {
+				return nil
+			}
+			return v
+		case *ast.SelectorExpr:
+			sel := p.info.Selections[x]
+			if sel == nil || sel.Method() != nil || sel.Indirect() {
+				return nil
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			t := p.info.TypeOf(x.X)
+			if t == nil {
+				return nil
+			}
+			if _, isArray := t.Underlying().(*types.Array); !isArray {
+				return nil
+			}
+			e = x.X
+		default:
+			return nil
+		}
 	}
-	if c < 4 {
-		c = 4
+}
+
+// isLocalVar reports whether the object is a variable of a function: not a field, not
+// declared at the top of the package.
+func isLocalVar(obj types.Object) bool {
+	v, ok := obj.(*types.Var)
+	if !ok || v.IsField() || v.Parent() == nil {
+		return false
 	}
-	var p unsafe.Pointer
-	if cap(s) > 0 {
-		p = unsafe.Pointer(&s[:1][0])
+	return v.Pkg() != nil && v.Parent() != v.Pkg().Scope()
+}
+
+// copy returns a flow with the same facts, for a branch whose facts do not come back.
+func (f *flow) copy() *flow {
+	g := ptr(context.temp, *f)
+	g.facts = make(map[types.Object]origin, context.temp)
+	for k, v := range f.facts {
+		g.facts[k] = v
 	}
-	q := a.Resize(p, uintptr(cap(s))*unsafe.Sizeof(e), uintptr(c)*unsafe.Sizeof(e), unsafe.Alignof(e))
-	if q == nil {
-		panic("out of memory")
+	return g
+}
+
+// forget drops what is known about the variable.
+func (f *flow) forget(obj types.Object) {
+	delete(f.facts, obj)
+}
+
+// set records what the variable holds, when the walk can follow it.
+func (f *flow) set(obj types.Object, o origin) {
+	if obj == nil || f.unstable[obj] || !isLocalVar(obj) {
+		return
 	}
-	h := sliceHeader{data: q, len: len(s), cap: c}
-	return *(*[]E)(unsafe.Pointer(&h))
+	f.facts[obj] = o
 }
 
-// appendTo is Go's append(s, x) for a slice whose memory is a's: nil stays
-// nil until the first element is added.
-func appendTo[E any](s []E, a mem.Allocator, x E) []E {
-	n := len(s)
-	s = grown(s, 1, a)[:n+1]
-	s[n] = x
-	return s
+// forgetIn drops what is known about each variable that the statement assigns, in any of its
+// parts.
+func (f *flow) forgetIn(n ast.Node) {
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range n.Lhs {
+				f.forgetTarget(lhs)
+			}
+		case *ast.RangeStmt:
+			f.forgetTarget(n.Key)
+			f.forgetTarget(n.Value)
+		case *ast.ValueSpec:
+			for _, id := range n.Names {
+				f.forget(f.p.info.ObjectOf(id))
+			}
+		}
+		return true
+	})
 }
 
-// ptr returns a pointer to a new variable of the allocator a that holds v:
-// what Go's &T{...} is. (The address of a literal in Varemara is that of a
-// variable of the function that wrote it, which is gone when it returns.)
-func ptr[T any](a mem.Allocator, v T) *T {
-	p := new(T, a)
-	*p = v
-	return p
-}
-
-// cat returns the parts of a message one after the other, in memory of
-// context.temp: a message is added to the diagnostics, which copy it.
-func cat(parts ...string) string {
-	return strings.Concat(context.temp, parts...)
-}
-
-// one returns a list of the one element x, in memory of a: what Go's
-// []T{x} is.
-func one[E any](a mem.Allocator, x E) []E {
-	return appendTo[E](nil, a, x)
-}
-
-// appendAll is Go's append(s, more...) for a slice whose memory is a's.
-func appendAll[E any](s []E, a mem.Allocator, more []E) []E {
-	for _, x := range more {
-		s = appendTo(s, a, x)
+// forgetTarget drops what is known about the variable that the expression names.
+func (f *flow) forgetTarget(e ast.Expr) {
+	if id, ok := unparen(e).(*ast.Ident); ok {
+		f.forget(f.p.info.ObjectOf(id))
 	}
-	return s
 }
 
-// joined returns the elements of the two lists in a new list of a: what
-// Go's append(x[:len(x):len(x)], y...) makes, a copy that leaves x alone.
-func joined[E any](a mem.Allocator, x, y []E) []E {
-	var list []E
-	list = appendAll(list, a, x)
-	return appendAll(list, a, y)
+// calls visits the calls in the node, the inner ones first, as they run.
+func (f *flow) calls(n ast.Node) {
+	if n == nil || f.visit == nil {
+		return
+	}
+	var stack []ast.Node
+	ast.Inspect(n, func(n ast.Node) bool {
+		if n == nil {
+			top := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if call, ok := top.(*ast.CallExpr); ok {
+				f.visit(f, call)
+			}
+			return false
+		}
+		if _, isLit := n.(*ast.FuncLit); isLit {
+			return false // looked at as a function of its own
+		}
+		stack = appendTo(stack, context.temp, n)
+		return true
+	})
+}
+
+// stmts follows a list of statements.
+func (f *flow) stmts(list []ast.Stmt) {
+	for _, s := range list {
+		f.stmt(s)
+	}
+}
+
+// branch follows statements that run at most once on a copy of the facts: what they assign is
+// not known afterwards.
+func (f *flow) branch(list []ast.Stmt) {
+	f.copy().stmts(list)
+}
+
+// stmt follows one statement.
+func (f *flow) stmt(s ast.Stmt) {
+	switch s := s.(type) {
+	case nil:
+	case *ast.AssignStmt:
+		f.calls(s)
+		f.assign(s)
+	case *ast.DeclStmt:
+		f.calls(s)
+		f.declare(s)
+	case *ast.ExprStmt, *ast.DeferStmt, *ast.ReturnStmt, *ast.EmptyStmt, *ast.BranchStmt, *ast.IncDecStmt:
+		f.calls(s) // "n++" is of numbers, which have no origin
+	case *ast.BlockStmt:
+		f.stmts(s.List)
+	case *ast.LabeledStmt:
+		f.stmt(s.Stmt)
+	case *ast.IfStmt:
+		f.stmt(s.Init)
+		f.calls(s.Cond)
+		f.branch(s.Body.List)
+		f.branch([]ast.Stmt{s.Else}) // nil when there is none: no statement
+		f.forgetIn(s)
+	case *ast.ForStmt:
+		f.stmt(s.Init)
+		f.forgetIn(s) // the body runs again: what it assigns is not known in it either
+		f.calls(s.Cond)
+		f.calls(s.Post)
+		f.branch(s.Body.List)
+	case *ast.RangeStmt:
+		f.calls(s.X)
+		f.forgetIn(s)
+		f.branch(s.Body.List)
+	case *ast.SwitchStmt:
+		f.stmt(s.Init)
+		f.calls(s.Tag)
+		f.clauses(s.Body)
+	case *ast.TypeSwitchStmt:
+		f.stmt(s.Init)
+		f.calls(s.Assign)
+		f.clauses(s.Body)
+	default:
+		// A statement that this walk does not follow (fail, grow, resume, a bad one): what it
+		// assigns is unknown, and its calls are still looked at.
+		f.forgetIn(s)
+		f.calls(s)
+	}
+}
+
+// clauses follows the cases of a switch, each on a copy of the facts.
+func (f *flow) clauses(body *ast.BlockStmt) {
+	// A case may run after the end of the one before it (fallthrough), so what any case
+	// assigns is not known in the cases at all.
+	f.forgetIn(body)
+	for _, c := range body.List {
+		cc, ok := c.(*ast.CaseClause)
+		if !ok {
+			continue
+		}
+		for _, e := range cc.List {
+			f.calls(e)
+		}
+		f.branch(cc.Body)
+	}
+}
+
+// assign follows an assignment or a short variable declaration.
+func (f *flow) assign(s *ast.AssignStmt) {
+	// An assignment with an operator ("n += 1") is of numbers, which have no origin: a string
+	// or a slice has no such operator (strings.Concat, append), so the rest is for "=" and ":=".
+	if len(s.Lhs) == len(s.Rhs) {
+		// All the right sides are evaluated before any variable changes.
+		os := make([]origin, len(s.Rhs), context.temp)
+		for i, rhs := range s.Rhs {
+			os[i] = f.originOf(rhs)
+		}
+		for i, lhs := range s.Lhs {
+			f.give(lhs, os[i])
+		}
+		return
+	}
+	if call, ok := unparen(s.Rhs[0]).(*ast.CallExpr); ok && len(s.Rhs) == 1 && f.allocating(call) {
+		// "p, ok := new(T)": p is the block or nil, and ok says which.
+		o := f.originOf(call)
+		o.maybeNil = true
+		f.give(s.Lhs[0], o) // the second is a bool, which has no origin
+		return
+	}
+	for _, lhs := range s.Lhs {
+		f.forgetTarget(lhs)
+	}
+}
+
+// give records that the target of an assignment holds the origin.
+func (f *flow) give(lhs ast.Expr, o origin) {
+	id, ok := unparen(lhs).(*ast.Ident)
+	if !ok || id.Name == "_" {
+		return
+	}
+	obj := f.p.info.ObjectOf(id)
+	f.forget(obj)
+	f.set(obj, o)
+}
+
+// declare follows "var x = e" and "var x T" of a statement: the second holds nothing.
+func (f *flow) declare(s *ast.DeclStmt) {
+	gen, ok := s.Decl.(*ast.GenDecl)
+	if !ok || gen.Tok != token.Var {
+		return
+	}
+	for _, spec := range gen.Specs {
+		vs, ok := spec.(*ast.ValueSpec)
+		if !ok {
+			continue
+		}
+		switch {
+		case len(vs.Values) == len(vs.Names):
+			os := make([]origin, len(vs.Values), context.temp)
+			for i, v := range vs.Values {
+				os[i] = f.originOf(v)
+			}
+			for i, id := range vs.Names {
+				f.give(id, os[i])
+			}
+		case len(vs.Values) == 0:
+			for _, id := range vs.Names {
+				obj := f.p.info.ObjectOf(id)
+				if obj == nil {
+					continue // the checker records no object for the variable of a generic function
+				}
+				if holdsMemory(obj.Type()) {
+					f.set(obj, origin{kind: originNothing, site: id.Pos()})
+				}
+			}
+		default:
+			for _, id := range vs.Names {
+				f.forget(f.p.info.ObjectOf(id))
+			}
+		}
+	}
+}
+
+// holdsMemory reports whether the type is a pointer, a slice, a string, a map or a dynamic
+// array: what free takes.
+func holdsMemory(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Pointer, *types.Slice, *types.Map, *types.Dynamic:
+		return true
+	case *types.Basic:
+		return u.Kind() == types.String
+	}
+	return false
+}
+
+// zeroSize reports whether a value of the type has no bytes (SPEC §11.2).
+func zeroSize(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if !zeroSize(u.Field(i).Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Array:
+		return u.Len() == 0 || zeroSize(u.Elem())
+	}
+	return false
+}
+
+// intLit returns the value of an integer literal, in parentheses or not.
+func intLit(e ast.Expr) (int, bool) {
+	lit, ok := unparen(e).(*ast.BasicLit)
+	if !ok || lit.Kind != token.Int {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(lit.Value, 0, 64)
+	if err != nil {
+		return 0, false
+	}
+	return int(n), true
+}
+
+// allocating reports whether the call is one of the builtins that take memory from an
+// allocator and that this account follows: new, make and clone.
+func (f *flow) allocating(call *ast.CallExpr) bool {
+	switch f.p.builtin(call) {
+	case "new", "make", "clone":
+		return len(call.Args) > 0
+	}
+	return false
+}
+
+// originOf returns what is known about where the value of the expression came from.
+func (f *flow) originOf(e ast.Expr) origin {
+	switch e := unparen(e).(type) {
+	case *ast.Ident:
+		obj := f.p.info.Uses[e]
+		if _, isNil := obj.(*types.Nil); isNil {
+			return origin{kind: originNothing, site: e.Pos()}
+		}
+		if o, ok := f.facts[obj]; ok {
+			return o
+		}
+	case *ast.BasicLit:
+		if e.Kind == token.String {
+			return f.stringLit(e)
+		}
+	case *ast.CompositeLit:
+		if t := f.p.info.TypeOf(e); t != nil {
+			if _, isSlice := t.Underlying().(*types.Slice); isSlice {
+				return origin{kind: originLocal, site: e.Pos(), what: "a slice literal, whose elements are a variable of the function"}
+			}
+		}
+	case *ast.UnaryExpr:
+		if e.Op != token.And {
+			break
+		}
+		if _, isLit := unparen(e.X).(*ast.CompositeLit); isLit {
+			return origin{kind: originLocal, site: e.Pos(), what: "the address of a literal, which is a variable of the function"}
+		}
+		if v := f.p.rootVar(e.X); v != nil && isLocalVar(v) {
+			return origin{kind: originLocal, site: e.Pos(), what: strings.Concat(context.temp, "the address of the local variable ", v.Name())}
+		}
+	case *ast.SliceExpr:
+		return f.sliceOrigin(e)
+	case *ast.CallExpr:
+		return f.allocation(e)
+	}
+	return origin{}
+}
+
+// stringLit is the origin of a string literal: the empty one is no memory, any other is
+// static, and not a block of an allocator.
+func (f *flow) stringLit(lit *ast.BasicLit) origin {
+	s, err := strconv.Unquote(lit.Value, context.temp)
+	if err != nil {
+		return origin{}
+	}
+	if len(s) == 0 {
+		return origin{kind: originNothing, site: lit.Pos()}
+	}
+	return origin{kind: originLocal, site: lit.Pos(), what: "a string constant, which is no memory of an allocator"}
+}
+
+// sliceOrigin is the origin of "x[lo:hi]": the origin of x, moved by lo.
+func (f *flow) sliceOrigin(e *ast.SliceExpr) origin {
+	t := f.p.info.TypeOf(e.X)
+	if t == nil {
+		return origin{}
+	}
+	if _, isArray := t.Underlying().(*types.Array); isArray {
+		// A slice of an array that is a variable of the function.
+		if v := f.p.rootVar(e.X); v != nil && isLocalVar(v) {
+			return origin{kind: originLocal, site: e.Pos(), what: strings.Concat(context.temp, "a slice of the array ", v.Name(), ", which is a variable of the function")}
+		}
+		return origin{}
+	}
+	base := f.originOf(e.X)
+	if e.Low == nil {
+		return base
+	}
+	if n, ok := intLit(e.Low); ok {
+		base.low += n
+		return base
+	}
+	base.exact = false
+	return base
+}
+
+// allocation is the origin of a call of new, make or clone: a new block, with the allocator the
+// call names or the one of the context; no memory for a value of no bytes; nothing is known
+// for any other call.
+func (f *flow) allocation(call *ast.CallExpr) origin {
+	name := f.p.builtin(call)
+	if (name != "new" && name != "make" && name != "clone") || len(call.Args) == 0 {
+		return origin{}
+	}
+	args := call.Args
+	o := origin{kind: originAlloc, site: call.Pos(), alloc: "context.allocator", exact: true}
+	if t := f.p.info.TypeOf(args[len(args)-1]); len(args) > 1 && t != nil && isAllocator(t) {
+		o.alloc = text(args[len(args)-1])
+		o.explicit = true
+		args = args[:len(args)-1]
+	}
+	switch name {
+	case "new":
+		if t := f.p.info.TypeOf(args[0]); zeroSize(t) {
+			return origin{kind: originNothing, site: call.Pos()}
+		}
+	case "make":
+		t := f.p.info.TypeOf(args[0])
+		if t == nil {
+			return origin{}
+		}
+		if s, ok := t.Underlying().(*types.Slice); ok {
+			// make([]T, n) with n 0 and no capacity, or of elements of no bytes, is no memory.
+			if zeroSize(s.Elem()) {
+				return origin{kind: originNothing, site: call.Pos()}
+			}
+			if n, ok := intLit(args[1]); len(args) == 2 && ok && n == 0 {
+				return origin{kind: originNothing, site: call.Pos()}
+			}
+		}
+	}
+	o.id = *f.next
+	*f.next++
+	return o
 }

@@ -254,14 +254,14 @@ func TestOutOfMemory(t *testing.T) {
 	defer out.Free()
 	defer errOut.Free()
 	context.allocator = failing.Allocator()
-	code := run([]string{"-checks", "deferblock,selfassign,unreachable,copylock,printf,lostmemory,bymessage", "testdata/sweep"}, &out, &errOut)
+	code := run([]string{"-checks", "deferblock,selfassign,unreachable,copylock,printf,lostmemory,bymessage,viewfree", "testdata/sweep"}, &out, &errOut)
 	context.allocator = base
 	if value == "count" {
 		t.Logf("VET_OOM_COUNT=%d", failing.Allocations())
 	} else {
 		t.Logf("VET_OOM_DONE: no request was refused")
 	}
-	if code != 1 || errOut.String() != "" || strings.Count(out.String(), "\n") != 7 {
-		t.Errorf("exit code %d, %d findings, standard error output %q, want 1, 7 and none:\n%s", code, strings.Count(out.String(), "\n"), errOut.String(), out.String())
+	if code != 1 || errOut.String() != "" || strings.Count(out.String(), "\n") != 10 {
+		t.Errorf("exit code %d, %d findings, standard error output %q, want 1, 10 and none:\n%s", code, strings.Count(out.String(), "\n"), errOut.String(), out.String())
 	}
 }

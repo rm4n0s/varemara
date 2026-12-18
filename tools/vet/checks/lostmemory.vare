@@ -27,6 +27,7 @@ func lostMemory(p *pass) {
 					}
 				}
 			case *ast.AssignStmt:
+				p.droppedBlocks(n)
 				if len(n.Rhs) != 1 || (n.Tok != token.Assign && n.Tok != token.Define) {
 					return true
 				}
@@ -48,6 +49,22 @@ func lostMemory(p *pass) {
 			return true
 		})
 	})
+}
+
+// droppedBlocks reports the "_ = new(T)", "_ = make([]T, n)" and "_ = clone(f)" of an assignment:
+// the memory that they take is given to nobody. A value of no bytes is no memory (SPEC §11.2).
+func (p *pass) droppedBlocks(s *ast.AssignStmt) {
+	n := 0
+	f := &flow{p: p, next: &n}
+	for i, rhs := range s.Rhs {
+		call, ok := unparen(rhs).(*ast.CallExpr)
+		if !ok || !isBlank(s.Lhs[i]) || !f.allocating(call) {
+			continue
+		}
+		if f.allocation(call).kind == originAlloc {
+			p.report(call.Pos(), "the result of ", p.builtin(call), " is new memory and is dropped")
+		}
+	}
 }
 
 // dropped reports the call as one whose result is dropped.

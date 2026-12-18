@@ -1,0 +1,309 @@
+package main
+
+import "mem"
+
+type T struct{ n int }
+
+type W struct {
+	p *T
+	s []int
+}
+
+type Z struct {
+	a struct{}
+	b [0]int
+}
+
+type NZ struct {
+	a struct{}
+	n int
+}
+
+type Stack []int
+
+func (s *Stack) Push(v int) {}
+
+func (s Stack) Len() int { return len(s) }
+
+var gp *T
+
+func probe(x any) bool { return true }
+
+func idx(b bool) int { return 0 }
+
+func get(p **T) *T { return *p }
+
+func other(a mem.Allocator) *T { return nil }
+
+func pair(a mem.Allocator) (*T, bool) { return nil, false }
+
+func main() {}
+
+// What a name holds after the statements that give it something.
+func straight(a mem.Allocator, n int, param []int, ptr *T) {
+	var local T
+	p := new(T, a)
+	probe(p) // ORIGIN "alloc 0 at 45:7 by a (named) from 0"
+	q := p
+	probe(q) // ORIGIN "alloc 0 at 45:7 by a (named) from 0"
+	s := make([]int, n)
+	probe(s) // ORIGIN "alloc 1 at 49:7 by context.allocator from 0"
+	v := s[1:]
+	probe(v) // ORIGIN "alloc 1 at 49:7 by context.allocator from 1"
+	w := s[1:][n:]
+	probe(w) // ORIGIN "alloc 1 at 49:7 by context.allocator from 1 or later"
+	x := s[n:]
+	probe(x) // ORIGIN "alloc 1 at 49:7 by context.allocator from 0 or later"
+	y := s[:n]
+	probe(y) // ORIGIN "alloc 1 at 49:7 by context.allocator from 0"
+	z := s[0:]
+	probe(z)             // ORIGIN "alloc 1 at 49:7 by context.allocator from 0"
+	probe(param[2:])     // ORIGIN "unknown, from 2 or later"
+	probe(param[2:][1:]) // ORIGIN "unknown, from 3 or later"
+	probe(param[n:])     // ORIGIN "unknown"
+	probe(param)         // ORIGIN "unknown"
+	probe(ptr)           // ORIGIN "unknown"
+	probe(&local)        // ORIGIN "local: the address of the local variable local"
+	l := &local
+	probe(l)        // ORIGIN "local: the address of the local variable local"
+	probe([]int{1}) // ORIGIN "local: a slice literal, whose elements are a variable of the function"
+	probe(&T{})     // ORIGIN "local: the address of a literal, which is a variable of the function"
+	probe("abc")    // ORIGIN "local: a string constant, which is no memory of an allocator"
+	probe("")       // ORIGIN "nothing"
+	probe(nil)      // ORIGIN "nothing"
+	e := ""
+	probe(e[1:])     // ORIGIN "nothing"
+	probe(e[:0])     // ORIGIN "nothing"
+	probe(e)         // ORIGIN "nothing"
+	probe(n)         // ORIGIN "unknown"
+	probe(-n)        // ORIGIN "unknown"
+	probe('a')       // ORIGIN "unknown"
+	probe(!probe(n)) // ORIGIN "unknown" "unknown"
+}
+
+// Memory that takes no bytes, and the kinds of blocks.
+func kinds(a mem.Allocator, n int) {
+	probe(new(struct{}, a))        // ORIGIN "nothing"
+	probe(new(Z, a))               // ORIGIN "nothing"
+	probe(new(NZ, a))              // ORIGIN "alloc 0 at 88:8 by a (named) from 0"
+	probe(new([0]int, a))          // ORIGIN "nothing"
+	probe(make([]int, 0))          // ORIGIN "nothing"
+	probe(make([]int, 0, a))       // ORIGIN "nothing"
+	probe(make([]int, 0, 4))       // ORIGIN "alloc 1 at 92:8 by context.allocator from 0"
+	probe(make([]struct{}, n))     // ORIGIN "nothing"
+	probe(make([]int, n, a))       // ORIGIN "alloc 2 at 94:8 by a (named) from 0"
+	probe(make(map[string]int, a)) // ORIGIN "alloc 3 at 95:8 by a (named) from 0"
+	probe(make([dynamic]int, a))   // ORIGIN "alloc 4 at 96:8 by a (named) from 0"
+	f := func() {}
+	probe(clone(f, a)) // ORIGIN "alloc 5 at 98:8 by a (named) from 0"
+	probe(clone(f))    // ORIGIN "alloc 6 at 99:8 by context.allocator from 0"
+	var vn *T
+	probe(vn) // ORIGIN "nothing"
+	var vi int
+	probe(vi) // ORIGIN "unknown"
+	var vs string
+	probe(vs) // ORIGIN "nothing"
+	var vsl []int
+	probe(vsl) // ORIGIN "nothing"
+	var vm map[string]int
+	probe(vm) // ORIGIN "nothing"
+	tp, ok := new(T, a)
+	_ = ok
+	probe(tp) // ORIGIN "alloc 7 at 110:12 by a (named) maybe nil from 0"
+	var arr [4]int
+	probe(arr[:])                // ORIGIN "local: a slice of the array arr, which is a variable of the function"
+	probe(&arr[1])               // ORIGIN "local: the address of the local variable arr"
+	probe((&[3]int{1, 2, 3})[:]) // ORIGIN "local: the address of a literal, which is a variable of the function"
+	probe(arr[1:])               // ORIGIN "local: a slice of the array arr, which is a variable of the function"
+	var wv W
+	probe(&wv.s) // ORIGIN "local: the address of the local variable wv"
+	pw := &W{}
+	probe(&pw.s) // ORIGIN "unknown"
+	probe(pw)    // ORIGIN "local: the address of a literal, which is a variable of the function"
+}
+
+// The statements that hold the calls that are looked at, in the order they run.
+func positions(a mem.Allocator, n int, param []int) {
+	p := new(T, a)
+	counts := make([]int, 4, a)
+	if probe(p) { // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+		println()
+	} else if probe(p) { // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+		println()
+	} else {
+		probe(p) // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+	}
+	for ok3 := probe(p); probe(p); ok3 = probe(p) && ok3 { // ORIGIN "alloc 0 at 127:7 by a (named) from 0" "alloc 0 at 127:7 by a (named) from 0" "alloc 0 at 127:7 by a (named) from 0"
+		println()
+		break
+	}
+	for ; probe(p); probe(p) { // ORIGIN "alloc 0 at 127:7 by a (named) from 0" "alloc 0 at 127:7 by a (named) from 0"
+		probe(p) // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+		break
+	}
+	for range counts[idx(probe(p)):] { // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+		break
+	}
+	switch idx(probe(p)) { // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+	case idx(probe(p)): // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+		probe(p) // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+	}
+	switch t := any(probe(p)).(type) { // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+	case bool:
+		_ = t
+		probe(p) // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+	}
+	switch o := idx(probe(p)); o { // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+	}
+outer:
+	for {
+		probe(p) // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+		break outer
+	}
+	{
+		probe(p) // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+	}
+	counts[idx(probe(p))]++ // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+	var dd = probe(p)       // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+	_ = dd
+	if iv := probe(p); iv { // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+		println()
+	}
+	defer probe(p) // ORIGIN "alloc 0 at 127:7 by a (named) from 0"
+}
+
+// A fact is dropped when the code is not a straight line, and not before.
+func facts(a mem.Allocator, n int, param []int, ps []*T, pm map[*T]int) {
+	var local T
+	r := new(T, a)
+	if n > 0 {
+		println()
+	}
+	probe(r) // ORIGIN "alloc 0 at 178:7 by a (named) from 0"
+	if n > 0 {
+		r = nil
+	}
+	probe(r) // ORIGIN "unknown"
+	w2 := new(T, a)
+	if n > 0 {
+		w2 = &local
+	} else {
+		probe(w2) // ORIGIN "alloc 1 at 187:8 by a (named) from 0"
+	}
+	probe(w2) // ORIGIN "unknown"
+	f2 := &local
+	for j := 0; j < n; j++ {
+		probe(f2) // ORIGIN "unknown"
+		f2 = new(T, a)
+	}
+	g2 := &local
+	for j := 0; j < n; j++ {
+		probe(g2) // ORIGIN "local: the address of the local variable local"
+	}
+	probe(g2) // ORIGIN "local: the address of the local variable local"
+	k2 := &local
+	for k2 = range pm {
+		println()
+	}
+	probe(k2) // ORIGIN "unknown"
+	m2 := &local
+	for _, m2 = range ps {
+		println()
+	}
+	probe(m2) // ORIGIN "unknown"
+	sw := &local
+	switch n {
+	case 1:
+		sw = new(T, a)
+		fallthrough
+	case 2:
+		probe(sw) // ORIGIN "unknown"
+	}
+	probe(sw) // ORIGIN "unknown"
+	sv := &local
+	switch n {
+	case 1:
+		println()
+		probe(sv) // ORIGIN "local: the address of the local variable local"
+	}
+	probe(sv) // ORIGIN "local: the address of the local variable local"
+	ts := &local
+	switch any(n).(type) {
+	case int:
+		ts = new(T, a)
+	}
+	probe(ts) // ORIGIN "unknown"
+	a1, b1 := new(T, a), &local
+	a1, b1 = b1, a1
+	probe(a1) // ORIGIN "local: the address of the local variable local"
+	probe(b1) // ORIGIN "alloc 5 at 236:12 by a (named) from 0"
+	x1, y1 := &local, new(T, a)
+	probe(x1) // ORIGIN "local: the address of the local variable local"
+	probe(y1) // ORIGIN "alloc 6 at 240:20 by a (named) from 0"
+	var vd = new(T, a)
+	probe(vd) // ORIGIN "alloc 7 at 243:11 by a (named) from 0"
+	var v1, v2 = &local, new(T, a)
+	probe(v1) // ORIGIN "local: the address of the local variable local"
+	probe(v2) // ORIGIN "alloc 8 at 245:23 by a (named) from 0"
+	u := &local
+	u = other(a)
+	probe(u) // ORIGIN "unknown"
+	u = &local
+	probe(u) // ORIGIN "local: the address of the local variable local"
+	h, hok := pair(a)
+	_ = hok
+	probe(h) // ORIGIN "unknown"
+	h = &local
+	h, hok = pair(a)
+	probe(h)  // ORIGIN "unknown"
+	probe(pm) // ORIGIN "unknown"
+	mv, found := pm[&local]
+	_, _ = mv, found
+	if iv := &local; probe(iv) { // ORIGIN "local: the address of the local variable local"
+		println()
+	}
+}
+
+// A variable that something may change behind the back of the walk is never known.
+func unstable(a mem.Allocator, n int, param []int) {
+	var local T
+	tk := new(T, a)
+	_ = &tk
+	probe(tk) // ORIGIN "unknown"
+	cp := new(T, a)
+	func() { _ = cp }()
+	probe(cp) // ORIGIN "unknown"
+	tk3 := new(T, a)
+	_ = get(&tk3).n
+	probe(tk3) // ORIGIN "unknown"
+	var st Stack = param
+	st.Push(1)
+	probe(st) // ORIGIN "unknown"
+	var st2 Stack = make([]int, n, a)
+	st2.Len()
+	probe(st2) // ORIGIN "alloc 3 at 282:18 by a (named) from 0"
+	gp = &local
+	probe(gp) // ORIGIN "unknown"
+	vv := make([]int, n, a)
+	_ = &vv[0]
+	probe(vv) // ORIGIN "alloc 4 at 287:8 by a (named) from 0"
+	ar := [2]*T{}
+	ar[0] = new(T, a)
+	probe(ar[0]) // ORIGIN "unknown"
+	pw := new(W, a)
+	_ = &pw.s
+	probe(pw) // ORIGIN "alloc 6 at 293:8 by a (named) from 0"
+}
+
+func generic[E any](n int) E {
+	var zero E
+	var also []E
+	probe(also) // ORIGIN "unknown"
+	return zero
+}
+
+// A statement that the walk does not follow, a fail, still has its calls looked at.
+func failing(a mem.Allocator) cant Boom {
+	p := new(T, a)
+	fail Boom("it broke", n: idx(probe(p))) // ORIGIN "alloc 0 at 307:7 by a (named) from 0"
+}

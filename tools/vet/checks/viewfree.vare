@@ -1,125 +1,77 @@
 package checks
 
 import (
-	"strconv"
 	"strings"
 	"vare/ast"
-	"vare/token"
+	"vare/scanner"
 	"vare/types"
 )
 
-// viewFree finds a free of memory that is not a block: the address of a local variable or of a
-// literal (a variable of the function, SPEC §11.3), a slice of an array that is a variable of
-// the function, and a slice or a string that starts strictly inside its block ("s[1:]"), which
-// the allocator never gave out (SPEC §11.2). It follows a local variable that is given one of
-// them once and never changed. It keeps clean what §11.2 allows: a slice that starts at its
-// block ("s[:n]", "s[0:]"), whatever else a call or a variable holds (what it is is a fact of
-// the run), and a free of nothing.
+// viewFree finds a free of memory that is not a block (SPEC §11.2, §11.3, §27.3), from the
+// origins of memory.vare: the address of a local variable or of a literal (a variable of the
+// function), a slice of an array that is a variable of the function, a slice literal, a string
+// constant, and a slice or a string that starts strictly inside its block ("s[1:]"), which the
+// allocator never gave out. It follows a local variable through a straight line of statements.
+// It keeps clean what §11.2 allows: a slice that starts at its block ("s[:n]", "s[0:]"), a
+// start that is not known ("s[i:]"), whatever else a call, a parameter or a variable that the
+// code changes holds (what it is is a fact of the run), and a free of nothing (nil, an empty
+// string, a value of no bytes).
 func viewFree(p *pass) {
 	p.eachFunc(func(typ *ast.FuncType, body *ast.BlockStmt) {
-		views := p.localViews(body)
-		ast.Inspect(body, func(n ast.Node) bool {
-			if _, isLit := n.(*ast.FuncLit); isLit {
-				return false // looked at as a function of its own
+		p.walk(body, func(f *flow, call *ast.CallExpr) {
+			if p.builtin(call) != "free" || len(call.Args) == 0 {
+				return
 			}
-			call, ok := n.(*ast.CallExpr)
-			if !ok || p.builtin(call) != "free" || len(call.Args) == 0 {
-				return true
-			}
-			if why := p.viewOf(call.Args[0], views); why != "" {
+			if why := f.notABlock(call.Args[0]); why != "" {
 				p.report(call.Pos(), "free of ", text(call.Args[0]), ": ", why)
 			}
-			return true
 		})
 	})
 }
 
-// localViews returns, for the local variables of the body that are given a view once and not
-// again, why they are one.
-func (p *pass) localViews(body *ast.BlockStmt) map[types.Object]string {
-	given := make(map[types.Object]ast.Expr, context.temp)
-	changed := make(map[types.Object]bool, context.temp)
-	ast.Inspect(body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.AssignStmt:
-			for i, lhs := range n.Lhs {
-				id, ok := unparen(lhs).(*ast.Ident)
-				if !ok {
-					continue
-				}
-				if n.Tok == token.Define && p.info.Defs[id] != nil {
-					if len(n.Lhs) == len(n.Rhs) {
-						given[p.info.Defs[id]] = n.Rhs[i]
-					}
-					continue
-				}
-				if obj := p.info.Uses[id]; obj != nil {
-					changed[obj] = true
-				}
-			}
-		case *ast.IncDecStmt:
-			if id, ok := unparen(n.X).(*ast.Ident); ok && p.info.Uses[id] != nil {
-				changed[p.info.Uses[id]] = true
-			}
-		case *ast.UnaryExpr:
-			// A variable whose address is taken may be changed through it.
-			if n.Op == token.And {
-				if id, ok := unparen(n.X).(*ast.Ident); ok && p.info.Uses[id] != nil {
-					changed[p.info.Uses[id]] = true
-				}
-			}
+// notABlock returns why the expression is not a block that free can give back, with the
+// earlier site that the reason has, or "" when it may be one or nothing is known.
+func (f *flow) notABlock(e ast.Expr) string {
+	o := f.originOf(e)
+	var why string
+	switch {
+	case o.kind == originLocal:
+		why = o.what
+		if _, ok := unparen(e).(*ast.Ident); ok {
+			why = strings.Concat(context.temp, why, ", set at ", f.p.where(o.site))
 		}
-		return true
-	})
-	views := make(map[types.Object]string, context.temp)
-	for obj, init := range given {
-		if changed[obj] {
-			continue
-		}
-		if why := p.viewOf(init, nil); why != "" {
-			views[obj] = why
-		}
+	case o.inside():
+		why = strings.Concat(context.temp, "a ", f.p.kindOf(e), " that starts ", o.start(), " inside ", f.blockOf(o))
+	default:
+		return ""
 	}
-	return views
+	if id, ok := unparen(e).(*ast.Ident); ok {
+		return strings.Concat(context.temp, id.Name, " is ", why)
+	}
+	return why
 }
 
-// viewOf returns why the expression is not a block that free can give back, or "" when it may
-// be one or nothing is known.
-func (p *pass) viewOf(e ast.Expr, views map[types.Object]string) string {
-	switch e := unparen(e).(type) {
-	case *ast.Ident:
-		if obj := p.info.Uses[e]; obj != nil {
-			if why, ok := views[obj]; ok {
-				return strings.Concat(context.temp, e.Name, " is ", why)
-			}
-		}
-	case *ast.UnaryExpr:
-		if e.Op != token.And {
-			return ""
-		}
-		switch x := unparen(e.X).(type) {
-		case *ast.CompositeLit:
-			return "the address of a literal, which is a variable of the function"
-		case *ast.Ident:
-			if p.isLocal(x) {
-				return strings.Concat(context.temp, "the address of the local variable ", x.Name)
-			}
-		}
-	case *ast.SliceExpr:
-		if lit, ok := e.Low.(*ast.BasicLit); ok && lit.Kind == token.Int {
-			if n, err := strconv.ParseInt(lit.Value, 0, 64); err == nil && n != 0 {
-				return strings.Concat(context.temp, "a ", p.kindOf(e.X), " that starts at ", lit.Value, ", inside its block")
-			}
-		}
-		if t := p.info.TypeOf(e.X); t != nil {
-			if _, isArray := t.Underlying().(*types.Array); isArray {
-				if id, ok := unparen(e.X).(*ast.Ident); ok && p.isLocal(id) {
-					return strings.Concat(context.temp, "a slice of the array ", id.Name, ", which is a variable of the function")
-				}
-			}
-		}
+// start says where a value starts in its block: "at 1", or "at least at 1" when it may be later.
+func (o origin) start() string {
+	if o.exact {
+		return strings.Concat(context.temp, "at ", itoa(o.low), ",")
 	}
-	return ""
+	return strings.Concat(context.temp, "at least at ", itoa(o.low), ",")
+}
+
+// blockOf says which block a value is inside: the one that an allocation made, with its site, or
+// "its block" when the origin is not known.
+func (f *flow) blockOf(o origin) string {
+	if o.kind == originAlloc {
+		return strings.Concat(context.temp, "the block allocated at ", f.p.where(o.site))
+	}
+	return "its block"
+}
+
+// where returns the position as a message writes it: "file:line:col".
+func (p *pass) where(pos scanner.Pos) string {
+	at := p.prog.Set.Position(pos)
+	return strings.Concat(context.temp, at.File, ":", itoa(at.Line), ":", itoa(at.Col))
 }
 
 // kindOf returns "string" or "slice" for the type of the expression.
@@ -130,14 +82,4 @@ func (p *pass) kindOf(e ast.Expr) string {
 		}
 	}
 	return "slice"
-}
-
-// isLocal reports whether the identifier names a variable of a function: not a field, not
-// declared at the top of the package.
-func (p *pass) isLocal(id *ast.Ident) bool {
-	v, ok := p.info.Uses[id].(*types.Var)
-	if !ok || v.IsField() || v.Parent() == nil {
-		return false
-	}
-	return v.Pkg() != nil && v.Parent() != v.Pkg().Scope()
 }

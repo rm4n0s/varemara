@@ -77,13 +77,20 @@ func expected(prog *Program) map[string]string {
 // checkDir runs the check over testdata/<name> and compares what it finds with the lines
 // that ask for a finding.
 func checkDir(t *testing.T, name string) {
+	checkDirOf(t, name, "testdata", name)
+}
+
+// checkDirOf is checkDir for another directory, the elements of whose path are parts (a package
+// that declares a name that the language has, as "make"), of the check name.
+func checkDirOf(t *testing.T, name string, parts ...string) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()
-	prog := loadDir(t, filepath.Join("testdata", name))
+	dir := filepath.Join(parts...)
+	prog := loadDir(t, dir)
 	want := expected(prog)
 	if len(want) == 0 {
-		t.Fatalf("testdata/%s asks for no finding", name)
+		t.Fatalf("%s asks for no finding", dir)
 	}
 	got := make(map[string]bool, context.temp)
 	for _, f := range Run(prog, []string{name}) {

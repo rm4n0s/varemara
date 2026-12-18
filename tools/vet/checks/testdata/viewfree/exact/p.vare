@@ -1,0 +1,21 @@
+package main
+
+type T struct{ n int }
+
+func main() {}
+
+func f(n int, s []int, a [4]int) {
+	var local T
+	free(&local)
+	free(&T{})
+	free(s[1:])
+	free(a[:])
+	p := &local
+	free(p)
+	data := make([]int, 8)
+	free(data[2:])
+	lit := []int{1}
+	free(lit)
+	c := "abc"
+	free(c)
+}
