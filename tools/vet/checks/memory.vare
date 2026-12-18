@@ -149,6 +149,7 @@ type flow struct {
 	allocs   map[types.Object]allocID // the allocator that a local variable holds
 	pre      map[types.Object]bool    // parameters that are allocator objects and were not assigned
 	ctx      allocID                  // context.allocator at this point
+	tmp      allocID                  // context.temp at this point
 	frames   [][]pending              // the deferred frees of each block that is open, inner last
 	dead     bool                     // the flow has ended (a return, a fail, a panic)
 	deferred *ast.CallExpr            // the call of the defer statement that is being followed
@@ -238,6 +239,7 @@ func (p *pass) walkWith(typ *ast.FuncType, body *ast.BlockStmt, vis *visitors) {
 		allocs:   make(map[types.Object]allocID, context.temp),
 		pre:      make(map[types.Object]bool, context.temp),
 		ctx:      allocID{known: true, text: "context.allocator"},
+		tmp:      allocID{known: true, arena: true, text: "context.temp"},
 		frames:   [][]pending{nil},
 		written:  make(map[ast.Expr]bool, context.temp),
 	}
@@ -445,6 +447,9 @@ func (f *flow) forgetIn(n ast.Node) {
 				if f.isContext(lhs, "allocator") {
 					f.ctx = allocID{}
 				}
+				if f.isContext(lhs, "temp") {
+					f.tmp = allocID{}
+				}
 			}
 		case *ast.RangeStmt:
 			f.forgetTarget(n.Key)
@@ -465,6 +470,9 @@ func (f *flow) forgetTarget(e ast.Expr) {
 	}
 	if f.isContext(e, "allocator") {
 		f.ctx = allocID{} // "context.allocator, n = pick()": set, and to what is not known
+	}
+	if f.isContext(e, "temp") {
+		f.tmp = allocID{}
 	}
 }
 
@@ -889,6 +897,7 @@ func (f *flow) detach(a mem.Allocator) {
 		f.allocs[k] = cloneAlloc(x, a)
 	}
 	f.ctx = cloneAlloc(f.ctx, a)
+	f.tmp = cloneAlloc(f.tmp, a)
 }
 
 // meet keeps in f what g, the state at the end of another way to the same point, has too.
@@ -947,6 +956,9 @@ func (f *flow) meet(g *flow) {
 	if !sameAlloc(f.ctx, g.ctx) {
 		f.ctx = allocID{}
 	}
+	if !sameAlloc(f.tmp, g.tmp) {
+		f.tmp = allocID{}
+	}
 }
 
 // take makes f the state g, the end of the only way to the point that is left, for what f knows
@@ -997,6 +1009,7 @@ func (f *flow) take(g *flow, limit int, a mem.Allocator) {
 		delete(f.pre, k)
 	}
 	f.ctx = cloneAlloc(g.ctx, a)
+	f.tmp = cloneAlloc(g.tmp, a)
 }
 
 // sameAlloc reports whether two allocators are the same to the walk.
@@ -1323,9 +1336,9 @@ func (f *flow) stmt(s ast.Stmt) {
 		// An ordinary block that always runs (SPEC §8.4), with a copy of the context: what it
 		// assigns to the context does not leave it.
 		f.calls(s.Place)
-		ctx := f.ctx
+		ctx, tmp := f.ctx, f.tmp
 		f.stmt(s.Body)
-		f.ctx = ctx
+		f.ctx, f.tmp = ctx, tmp
 	default:
 		// A statement that this walk does not follow (grow, a bad one): what it
 		// assigns is unknown, and its calls are still looked at.
@@ -1413,13 +1426,17 @@ func (f *flow) markWritten(lhs []ast.Expr) {
 }
 
 // giveAllocator records which allocator the target of an assignment holds: a local variable
-// of the type mem.Allocator, or context.allocator.
+// of the type mem.Allocator, context.allocator or context.temp.
 func (f *flow) giveAllocator(lhs ast.Expr, a allocID) {
 	if f.isContext(lhs, "allocator") {
 		if a.known {
 			a.text = strings.Concat(context.temp, "context.allocator (", a.text, ")")
 		}
 		f.ctx = a
+		return
+	}
+	if f.isContext(lhs, "temp") {
+		f.tmp = a // the allocator itself: "context.temp = old" puts the first one back
 		return
 	}
 	id, ok := unparen(lhs).(*ast.Ident)
@@ -1451,7 +1468,7 @@ func (f *flow) allocOf(e ast.Expr) allocID {
 		return f.ctx
 	}
 	if f.isContext(e, "temp") {
-		return allocID{known: true, arena: true, text: "context.temp"}
+		return f.tmp
 	}
 	switch e := e.(type) {
 	case *ast.Ident:
