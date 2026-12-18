@@ -20,3 +20,12 @@ func f(a mem.Allocator) {
 	}
 	_ = *p
 }
+
+func arenaReset(a mem.Allocator) {
+	ar := mem.NewArena(1024, a)
+	p := new(T, ar.Allocator())
+	v := make([]int, 4, ar.Allocator())
+	ar.Reset()
+	println(p.n)
+	println(v[1:][0])
+}

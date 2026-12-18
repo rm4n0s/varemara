@@ -2909,7 +2909,7 @@ cmd/brake/log.vare:14:2: vet(printf): Sprintf has 2 values for 3 verbs
 cmd/brake/main.vare:31:3: vet(lostmemory): the result of strings.Concat is new memory and is dropped
 cmd/brake/poll.vare:9:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function
 ```
-The first checks: `printf`, `lostmemory`, `deferblock`, `copylock` (a mutex that is copied), `unreachable`, `selfassign`, `structtag`, `shadow` of an error, `bymessage` (deciding by the text of an error, §9.5), `viewfree` (freeing a view that was not allocated), and `stdmethods` (a method named `UnmarshalJSON`, `UnmarshalText` or `UnmarshalBinary` whose signature is not that of its interface, so that the type is silently decoded by its shape; O50). `-checks a,b` chooses. The checks that read types (`printf`, `lostmemory`, `copylock`, `shadow`, `bymessage`, `viewfree`) also read each instance of a generic function and of a method of a generic type, since the body of a generic function has its types only in its copies (§5.3); a finding is kept once for a place. Since 0.8.4 the checks of memory of §27.3 are in it: `doublefree`, `useafterfree`, `wrongallocator` and `stackescape`, with `viewfree` and `lostmemory` as that section extends them. M57 and M59 extend the same checks and command (§27.3, §27.5). Use `varemara vet -checks missingownership dir/...` to list gaps in ownership contracts.
+The first checks: `printf`, `lostmemory`, `deferblock`, `copylock` (a mutex that is copied), `unreachable`, `selfassign`, `structtag`, `shadow` of an error, `bymessage` (deciding by the text of an error, §9.5), `viewfree` (freeing a view that was not allocated), and `stdmethods` (a method named `UnmarshalJSON`, `UnmarshalText` or `UnmarshalBinary` whose signature is not that of its interface, so that the type is silently decoded by its shape; O50). `-checks a,b` chooses. The checks that read types (`printf`, `lostmemory`, `copylock`, `shadow`, `bymessage`, `viewfree`) also read each instance of a generic function and of a method of a generic type, since the body of a generic function has its types only in its copies (§5.3); a finding is kept once for a place. Since 0.8.4 the checks of memory of §27.3 are in it: `doublefree`, `useafterfree`, `wrongallocator` and `stackescape`, with `viewfree` and `lostmemory` as that section extends them. Since 0.8.5 they follow views, branches and loops, the cleanup on every exit and the allocators that take their blocks back (M57); M59 extends the same checks and command (§27.3, §27.5). Use `varemara vet -checks missingownership dir/...` to list gaps in ownership contracts.
 
 ### 25.3 `varemara doc`
 ```
@@ -3126,7 +3126,7 @@ Include the allocation site for leaks in this mode. Keep separate sites separate
 Extend §25.2. Run the following checks by default in `vet`, selectable with `-checks`. They have no effect on `build`, `run` or `test`. A finding names the offending operation and gives the earlier relevant positions on the same line. Report one primary cause per operation. Keep `//vare:vet-ignore <check> <reason>`, the exit status, and one `Found` outcome per emitted finding. For example, given `p := new(int)`, `q := p`, `free(p)`, then `free(q)` on successive lines, report the last call.
 
 ```text
-main.vare:7:2: vet(doublefree): q aliases p allocated at main.vare:4:7 and freed at main.vare:6:2
+main.vare:7:2: vet(doublefree): free of q: q aliases p allocated at main.vare:4:7 and freed at main.vare:6:2
 ```
 
 | Check | Evidence sufficient for a finding |

@@ -858,3 +858,43 @@ func containersAndErrors(a mem.Allocator) error {
 	defer free(err)
 	return err
 }
+
+// A tracker's FreeAll frees its blocks, so freeing one again is a second free; an arena's free
+// does nothing, so it is not.
+func takenBack(a mem.Allocator) {
+	t := mem.NewTracking(a)
+	p := new(T, t.Allocator())
+	t.FreeAll()
+	free(p, t.Allocator()) // VET "free of p: p was allocated at"
+	t.Destroy()
+	ar := mem.NewArena(1024, a)
+	q := new(T, ar.Allocator())
+	ar.Reset()
+	free(q, ar.Allocator())
+	ar.Destroy()
+}
+
+// A loop over a range ends its block at a break and a continue, as a loop with a condition does.
+func rangeCleanup(a mem.Allocator, xs []int) {
+	for _, x := range xs {
+		p := new(T, a)
+		defer free(p, a) // VET "deferred free of p runs at the end of its block"
+		if x > 2 {
+			free(p, a)
+			continue
+		}
+	}
+}
+
+// A loop that only continues never ends.
+func continuesForever(a mem.Allocator, n int) {
+	p := new(T, a)
+	free(p, a)
+	for {
+		if n > 0 {
+			continue
+		}
+		println()
+	}
+	free(p, a)
+}

@@ -101,6 +101,7 @@ type release struct {
 	site     scanner.Pos
 	name     string // what the call freed: "p"
 	deferred bool   // by a deferred call, at the end of its block
+	by       string // for a block that its allocator took back all together: "ar.Reset()"
 }
 
 // A pending is a "defer free(x)" that has not run yet.
@@ -499,7 +500,14 @@ func (f *flow) onCall(call *ast.CallExpr) {
 	if f.vis.call != nil {
 		f.vis.call(f, call)
 	}
+	if f.p.builtin(call) == "" && call != f.deferred {
+		f.methodReset(call)
+	}
 	switch f.p.builtin(call) {
+	case "freeAll":
+		if call != f.deferred && len(call.Args) == 1 {
+			f.takeBack(f.allocOf(call.Args[0]), call.Pos(), text(call))
+		}
 	case "panic":
 		if call != f.deferred { // "defer panic(x)" runs at the end of the block, not here
 			f.dead = true
@@ -529,6 +537,60 @@ func (f *flow) onExpr(e ast.Expr) {
 		use = accessWrite
 	}
 	f.vis.expr(f, e, use)
+}
+
+// methodReset follows a call of the method that takes back every block of an allocator that the
+// walk knows: Reset, FreeAll and Destroy of an arena, FreeAll of a tracker, a pool and a fixed
+// buffer. A call that is made through an interface, or on an object that the walk does not
+// know, takes back nothing that it knows.
+func (f *flow) methodReset(call *ast.CallExpr) {
+	sel, ok := unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok || len(call.Args) != 0 {
+		return
+	}
+	t := f.p.info.TypeOf(sel.X)
+	if t == nil || !isAllocatorObject(t) {
+		return
+	}
+	switch sel.Sel.Name {
+	case "FreeAll":
+	case "Reset", "Destroy":
+		if !isArena(t) {
+			return
+		}
+	default:
+		return
+	}
+	f.takeBack(f.objectAllocator(sel.X, strings.Concat(context.temp, text(sel.X), ".Allocator()")), call.Pos(), text(call))
+}
+
+// takeBack records that the allocator took back all its blocks: every block that the walk knows
+// to be one of its own is released, for every name and view of it, by the call. A block that
+// is allocated after the call is another block.
+func (f *flow) takeBack(a allocID, site scanner.Pos, by string) {
+	if !a.known || !(a.arena || a.fresh) {
+		return // an allocator that may be the heap, whose FreeAll takes nothing back
+	}
+	for _, o := range f.facts {
+		if o.kind != originAlloc || !sameAllocator(o.aid, a) {
+			continue
+		}
+		if _, gone := f.released[o.id]; !gone {
+			f.released[o.id] = release{site: site, by: by}
+		}
+	}
+}
+
+// sameAllocator reports whether two allocators are one that the walk knows: the same object that
+// the function made, or the same text for one that it was given.
+func sameAllocator(a, b allocID) bool {
+	if !a.known || !b.known || a.fresh != b.fresh {
+		return false
+	}
+	if a.fresh {
+		return a.id == b.id
+	}
+	return a.text == b.text && a.text != ""
 }
 
 // freeTarget returns what a free call of the builtin gives back: the block that its first
@@ -566,6 +628,9 @@ func (f *flow) release(call *ast.CallExpr) {
 // history says what happened to a block that a name stands for, for a message: where it was
 // allocated and where it was freed, and the name that was freed when it is another one.
 func (f *flow) history(name string, o origin, rel release) string {
+	if rel.by != "" {
+		return strings.Concat(context.temp, name, " was allocated at ", f.p.where(o.site), " and released by ", rel.by, " at ", f.p.where(rel.site))
+	}
 	how := " and freed at "
 	if rel.deferred {
 		how = " and freed by the deferred call at "
@@ -762,6 +827,7 @@ func (f *flow) detach(a mem.Allocator) {
 	}
 	for id, rel := range f.released {
 		rel.name = strings.Clone(rel.name, a)
+		rel.by = strings.Clone(rel.by, a)
 		f.released[id] = rel
 	}
 	for k, x := range f.allocs {
@@ -849,6 +915,7 @@ func (f *flow) take(g *flow, limit int, a mem.Allocator) {
 	for id, rel := range g.released {
 		if _, ok := f.released[id]; !ok && id < limit {
 			rel.name = strings.Clone(rel.name, a)
+			rel.by = strings.Clone(rel.by, a)
 			f.released[id] = rel
 		}
 	}
@@ -1296,18 +1363,25 @@ func (f *flow) allocOf(e ast.Expr) allocID {
 		if !ok || fn == nil || fn.Name() != "Allocator" || len(e.Args) != 0 {
 			break
 		}
-		t := f.p.info.TypeOf(sel.X)
-		if t == nil || !isAllocatorObject(t) {
-			break
-		}
-		arena := isArena(t)
-		o := f.originOf(sel.X)
-		if o.kind == originObject || o.kind == originAlloc {
-			return allocID{known: true, fresh: true, id: o.id, arena: arena, text: text(e)}
-		}
-		if id, isIdent := unparen(sel.X).(*ast.Ident); isIdent && f.pre[f.p.info.Uses[id]] {
-			return allocID{known: true, arena: arena, text: text(e)}
-		}
+		return f.objectAllocator(sel.X, text(e))
+	}
+	return allocID{}
+}
+
+// objectAllocator is the allocator of an allocator object that this function made or was given
+// (an arena, a tracker), as the text names it; nothing is known for any other expression.
+func (f *flow) objectAllocator(x ast.Expr, label string) allocID {
+	t := f.p.info.TypeOf(x)
+	if t == nil || !isAllocatorObject(t) {
+		return allocID{}
+	}
+	arena := isArena(t)
+	o := f.originOf(x)
+	if o.kind == originObject || o.kind == originAlloc {
+		return allocID{known: true, fresh: true, id: o.id, arena: arena, text: label}
+	}
+	if id, isIdent := unparen(x).(*ast.Ident); isIdent && f.pre[f.p.info.Uses[id]] {
+		return allocID{known: true, arena: arena, text: label}
 	}
 	return allocID{}
 }

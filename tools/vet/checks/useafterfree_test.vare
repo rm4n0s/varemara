@@ -12,5 +12,7 @@ func TestUseafterfreeMessages(t *testing.T) {
 		"15:10: read of q.n: q aliases p allocated at testdata/useafterfree/exact/p.vare:10:7 and freed at testdata/useafterfree/exact/p.vare:12:2",
 		"18:20: range over s: s was allocated at testdata/useafterfree/exact/p.vare:16:7 and freed at testdata/useafterfree/exact/p.vare:17:2",
 		"21:6: read of *p: p was allocated at testdata/useafterfree/exact/p.vare:10:7 and freed at testdata/useafterfree/exact/p.vare:12:2",
+		"29:10: read of p.n: p was allocated at testdata/useafterfree/exact/p.vare:26:7 and released by ar.Reset() at testdata/useafterfree/exact/p.vare:28:2",
+		"30:10: read of v[1:][0]: v[1:] was allocated at testdata/useafterfree/exact/p.vare:27:7 and released by ar.Reset() at testdata/useafterfree/exact/p.vare:28:2",
 	})
 }

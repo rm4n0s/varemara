@@ -2,6 +2,35 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.5 (2026-12-18)
+
+Control flow and aliases in the checks of memory, SPEC §27.3 (milestone M57). The checks of 0.8.4 follow a function through its branches, its loops, the ways out of its blocks and the allocators that take their blocks back. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.4 builds and runs as before: the checks have no effect on `build`, `run` and `test`.
+
+**What is new**
+
+- **Views and aliases** (step 57.1): the address of a field or of an element of a block (`&p.n`, `&p.arr[i]`, `&s[i]`) and a slice of an array field (`p.arr[:]`) are views of the block and stale when it is freed. A rebound name, a swap and a copied pointer follow the block, not the name.
+- **Branches and loops** (step 57.2): what holds after an `if`, a `switch` or a type switch is what holds at the end of every arm that reaches it, so a free on both arms is a free after the statement and an arm that ends in `return`, `fail`, `panic`, `break` or `continue` counts for nothing. After `p, ok := new(T)` the arms of an `if` on `ok` or on `p == nil` are told whether `p` is a block. Code that cannot be reached (after a `for` with no `break`, in an arm that its condition makes impossible) is not looked at, which takes away findings that were false.
+- **Cleanup on every exit** (step 57.3): the deferred frees of the blocks that a `break`, a `continue`, a `fallthrough`, a `fail` and a failing `try` leave run, last first, and a deferred free of a block that is gone is reported at its `defer`.
+- **Allocators that take their blocks back** (step 57.4): the blocks of an arena that is reset, freed all (`FreeAll`, `freeAll`) or destroyed, and of a tracker, a pool and a fixed buffer that is freed all, are stale, for every name and view of them: `p.n` after `ar.Reset()` is a finding (`p was allocated at main.vare:9:7 and released by ar.Reset() at main.vare:10:2`). A block made after the reset, the blocks of another arena and the individual free of a block of an arena (it does nothing) are not.
+- `varemara vet std/... tools/...` finds nothing, and takes 2.1 GB.
+
+**What is not there**
+
+- Aliases through calls, fields and containers, the contracts of M59 (`vet:borrow`, `vet:own`) and the sanitizer routes of M58. The memory checks do not see a variable declared in a generic function (QUESTIONS 834).
+
+**What it costs**
+
+- The six reference programs are the same to the byte, natively and in the C.
+
+**What changes**
+
+- **`varemara version` prints `0.8.5`.**
+- A finding that `vet` did not give before may appear in a program that has the mistake: `defer free(q)` after a `free(q)` that a `break` leaves, a use of a block after `ar.Reset()`, `free(p); free(p)` after an `if ok`.
+
+**Known limits**
+
+- The same as 0.8.4: a finding is evidence on one path, and no finding is no proof. A call through an interface, a closure that captures the pointer or the arena, `unsafe` and a block that is handed to another thread are not followed, and the walk says nothing about them.
+
 ## 0.8.4 (2026-12-18)
 
 Local memory checks, SPEC §27.3 (milestone M56). `varemara vet` reads the code of a function and says where a block is freed twice, used after its free, freed through the wrong allocator, freed when it is no block, or given back although it is gone. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.2 builds and runs as before: the checks have no effect on `build`, `run` and `test`.
