@@ -219,3 +219,11 @@ func resumeFrees() {
 	}
 	free(p) // VET "free of p"
 }
+
+// A deferred panic does not run yet: what follows it is still reached.
+func deferPanic() {
+	defer panic("x")
+	p := new(T)
+	free(p)
+	free(p) // VET "free of p"
+}
