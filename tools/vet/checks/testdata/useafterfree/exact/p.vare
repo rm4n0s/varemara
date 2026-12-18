@@ -15,8 +15,8 @@ func f(a mem.Allocator) {
 	println(q.n)
 	s := make([]int, 4, a)
 	free(s, a)
-	for range s {
-		println()
+	for _, e := range s {
+		println(e)
 	}
 	_ = *p
 }
