@@ -993,12 +993,71 @@ func (f *flow) originOf(e ast.Expr) origin {
 		if v := f.p.rootVar(e.X); v != nil && isLocalVar(v) {
 			return origin{kind: originLocal, site: e.Pos(), what: strings.Concat(context.temp, "the address of the local variable ", v.Name()), dies: f.owns(v)}
 		}
+		return f.interior(e.X)
 	case *ast.SliceExpr:
 		return f.sliceOrigin(e)
 	case *ast.CallExpr:
 		return f.allocation(e)
 	}
 	return origin{}
+}
+
+// interior is the origin of the address of the storage that the addressable expression e names
+// when that storage is a part of a block that the walk knows: "&p.n", "&p.arr[i]", "&s[i]" and
+// "p.arr[:]" are views of the block of p or s, which are gone when it is freed. The view is not
+// a block of its own (it is not whole, so a free of it releases nothing), and it is not inside
+// it for viewfree, since a field at offset 0 starts where the block starts.
+func (f *flow) interior(e ast.Expr) origin {
+	base := f.interiorBase(e)
+	if base == nil {
+		return origin{}
+	}
+	o := f.originOf(base)
+	if o.kind != originAlloc || o.container {
+		return origin{}
+	}
+	o.exact = false
+	return o
+}
+
+// interiorBase returns the pointer, slice or array whose block holds the storage that the
+// addressable expression e names: the p of "p.f", "p.f.g" and "p.arr[i]" (p a pointer, f a field
+// of the struct that it points to), the s of "s[i]" (a slice), and the p of "*p"; nil when e is
+// a variable of the function or the path leads through anything else.
+func (f *flow) interiorBase(e ast.Expr) ast.Expr {
+	switch x := unparen(e).(type) {
+	case *ast.SelectorExpr:
+		sel := f.p.info.Selections[x]
+		if sel == nil || sel.Method() != nil || sel.Obj() == nil || len(sel.Path()) != 1 {
+			return nil
+		}
+		t := f.p.info.TypeOf(x.X)
+		if t == nil {
+			return nil
+		}
+		if isPointer(t) {
+			return x.X
+		}
+		return f.interiorBase(x.X) // a field of a struct that is a part of a block
+	case *ast.IndexExpr:
+		t := f.p.info.TypeOf(x.X)
+		if t == nil {
+			return nil
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Slice:
+			return x.X
+		case *types.Array:
+			return f.interiorBase(x.X)
+		case *types.Pointer:
+			if _, isArray := u.Elem().Underlying().(*types.Array); isArray {
+				return x.X
+			}
+		}
+	case *ast.StarExpr:
+		return x.X
+	}
+	return nil
 }
 
 // stringLit is the origin of a string literal: the empty one is no memory, any other is
@@ -1025,7 +1084,7 @@ func (f *flow) sliceOrigin(e *ast.SliceExpr) origin {
 		if v := f.p.rootVar(e.X); v != nil && isLocalVar(v) {
 			return origin{kind: originLocal, site: e.Pos(), what: strings.Concat(context.temp, "a slice of the array ", v.Name(), ", which is a variable of the function"), dies: f.owns(v)}
 		}
-		return origin{}
+		return f.interior(e.X)
 	}
 	base := f.originOf(e.X)
 	if e.Low == nil {

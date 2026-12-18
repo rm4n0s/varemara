@@ -300,3 +300,131 @@ func resumePlace(a mem.Allocator) {
 		println()
 	}
 }
+
+type Holder struct {
+	n   int
+	arr [4]int
+	in  struct{ k int }
+}
+
+// A second name for a block follows the block, not the name that was freed (step 57.1).
+func rebinding(a mem.Allocator) {
+	p := new(Holder, a)
+	q := p
+	p = new(Holder, a)
+	free(q, a)
+	p.n = 1
+	q.n = 2 // VET "write to q.n: q was allocated at"
+	free(p, a)
+}
+
+// A swap moves the blocks, and the old right sides are read first.
+func swapped(a mem.Allocator) {
+	p := new(Holder, a)
+	q := new(Holder, a)
+	p, q = q, p
+	free(p, a)
+	q.n = 1
+	p.n = 2 // VET "write to p.n: p was allocated at"
+	free(q, a)
+}
+
+// A chain of names, a view of a view, and a view that is rebound.
+func chains(a mem.Allocator, n int) {
+	s := make([]int, 8, a)
+	v := s[2:]
+	w := v[1:]
+	u := s
+	free(u, a)
+	println(w[0]) // VET "read of w[0]: w aliases u allocated at"
+	s = make([]int, 8, a)
+	println(s[0])
+	free(s, a)
+	v = s[:4]
+	println(v[0]) // VET "read of v[0]"
+}
+
+// A copied map is the one map, and a free empties it: nothing stale is read.
+func maps(a mem.Allocator) {
+	m := make(map[int]int, a)
+	m2 := m
+	free(m)
+	m2[1] = 2
+	free(m2)
+}
+
+// The same name for a fresh block after a free is the fresh block.
+func sameName(a mem.Allocator) {
+	p := new(Holder, a)
+	free(p, a)
+	p = new(Holder, a)
+	p.n = 1
+	free(p, a)
+}
+
+// The address of a field, of an element and of an array of a block are views of it.
+func interiors(a mem.Allocator) {
+	p := new(Holder, a)
+	q := &p.n
+	r := p.arr[:]
+	s := &p.arr[2]
+	t := &p.in.k
+	live := new(Holder, a)
+	l := &live.n
+	free(p, a)
+	*q = 1   // VET "write to *q: q aliases p allocated at"
+	r[0] = 1 // VET "write to r[0]: r aliases p"
+	*s = 1   // VET "write to *s"
+	*t = 1   // VET "write to *t"
+	*l = 1
+	free(live, a)
+}
+
+func elements(a mem.Allocator) {
+	v := make([]int, 8, a)
+	q := &v[2]
+	free(v, a)
+	*q = 1 // VET "write to *q: q aliases v"
+}
+
+// A view is no block: freeing it is not a release of the block (nothing is released twice).
+func viewsAreNoBlocks(a mem.Allocator) {
+	p := new(Holder, a)
+	q := &p.arr[1]
+	free(q, a)
+	free(p, a)
+}
+
+type Wrapper struct{ *Holder }
+
+// A pointer to an array, the address of what a pointer points to, and a field of another block
+// that an embedded pointer leads to.
+func throughPointers(a mem.Allocator) {
+	pa := new([4]int, a)
+	qa := &pa[1]
+	ra := &*pa
+	w := new(Wrapper, a)
+	w.Holder = new(Holder, a)
+	inner := &w.n
+	free(pa, a)
+	free(w, a)
+	*qa = 1   // VET "write to *qa: qa aliases pa"
+	ra[2] = 1 // VET "write to ra[2]"
+	*inner = 1
+}
+
+// A pointer that is rebound or a variable that a closure may change is not followed.
+func unknownWrites(a mem.Allocator) {
+	p := new(Holder, a)
+	q := &p.n
+	rebind := func() { q = new(int, a) }
+	free(p, a)
+	rebind()
+	*q = 1
+	r := new(Holder, a)
+	pp := &r
+	s := &r.n
+	*pp = new(Holder, a)
+	free(*pp, a)
+	*s = 1
+}
