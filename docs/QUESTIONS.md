@@ -6399,3 +6399,19 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 ## 849. Generic bodies and the memory checks (2026-12-18, review of M56)
 
 **The note.** `Info.ObjectOf` is nil for the variables declared in the body of a generic function (QUESTIONS 834; M42 finding 4, fixed on the M42 review branch for the older checks). The walk of `memory.vare` skips such functions and the five checks that use it say nothing there. After that fix the walk needs the same change (skip the function only when `ObjectOf` still fails), and the fixtures of the checks need a generic function with a double free as a positive line. Nothing is done here, since the fix is on another branch.
+
+## 850. The facts of a branch live in an arena of the branch (2026-12-18, review of M56)
+
+**The question.** The walk of `memory.vare` copied every fact for every arm of an `if`, every case and every loop body and kept the copies until the function ended: 3.74 GB for a generated function of 600 variables and 8,000 `if`s (finding 4 of the review). How is the memory bounded?
+
+**What I chose.** `branch()` makes an arena of its own (8 KB chunks from the backing of the scratch arenas, so the failing-allocator sweep refuses them too), puts it in `context.temp` and in `context.allocator` for the copy and the walk of the branch, and destroys it when the branch ends; the facts of a branch are dropped at the join, so nothing of it is read later (the maps and slices of the parent have the allocator that made them, the findings are blocks of `pass.out`). Measured with the five memory checks (peak resident size of `varemara vet`): `wide` (300 locals, 4,000 `if`s) 1,003 MB, 6.3 s to 67 MB, 4.0 s; `wide2` (600, 8,000) 3,743 MB, 23.3 s to 110 MB, 17.7 s; `deep2` (600 `if`s inside each other) 537 MB, 5.9 s to 139 MB, 4.2 s. What stays in `deep2` is the copy of the facts of every open level: nesting needs it, and the memory is quadratic in the depth (150 levels: 8.3 MB). `TestBranchMemory` (a counting allocator behind the scratch arenas, two generated functions) fails with 134 MB and 43 MB before and passes with 4.9 MB and 8.3 MB. The sweep has 4,509 requests where it had 4,496.
+
+**If you choose otherwise.** An undo log (each fact change remembered and put back at the end of the branch) would make the nested case linear too, at the price of every `give`, `forget`, `release` and `allocs` write going through it; I did not take it for a bound that the repository does not come near (`varemara vet std/... tools/...` is at 2.1 GB, as before).
+
+## 851. Which allocators are provably different, after the review (2026-12-18, review of M56)
+
+**The question.** QUESTIONS 837 took every allocator object of `mem` for one that serves its own blocks. A `Locked`, a `Failing` and a `StackFallback` pass a free that they cannot serve on to their backing allocator, so a block of the backing allocator may be freed through them (finding 2).
+
+**What I chose.** Only `Arena`, `Tracking`, `Pool` and `Fixed` are objects that count as different from every older allocator; the `Allocator()` of the other three is unknown, so it says nothing (the constructors `mem.NewLocked`, `NewFailing`, `NewStackFallback` give no object either). A `Tracking` passes nothing on in the same sense (it frees through its backing the blocks that it gave, and reports a free of any other block), which is why it stays.
+
+**If you choose otherwise.** The three could be taken as their backing allocator (`NewLocked(a)` is `a` for a free), which would find a block of `a` freed with another allocator through them; the walk has no such rule and the case is rare.
