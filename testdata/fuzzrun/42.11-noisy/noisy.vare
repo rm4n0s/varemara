@@ -1,0 +1,6 @@
+package noisy
+
+// Length is the length of the text.
+func Length(s string) int {
+	return len(s)
+}

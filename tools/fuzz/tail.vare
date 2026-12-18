@@ -1,0 +1,81 @@
+package main
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// tailSize is how much of the standard error output of a worker the tool keeps.
+const tailSize = 64 * 1024
+
+// A tail is where the standard error output of a worker goes while it runs: the
+// last tailSize bytes of it. The tool reads it only when the worker has ended,
+// but the worker must never wait for the tool to read, as it would with a pipe
+// of 64 KB that nobody empties (a fuzz function that prints is not a crash), and
+// the tool must not keep what a loop of millions of inputs prints.
+//
+// Write is called on a thread of the command (os/exec copies from the pipe of
+// the worker's standard error output), so it takes no memory: the buffer is the
+// one of newTail.
+type tail struct {
+	mu   sync.Mutex
+	buf  []byte // the ring: the bytes written last are the ones that it holds
+	end  int    // where the next byte goes
+	held int    // how many bytes the ring holds
+	lost int    // how many bytes were written before those that it holds
+}
+
+// newTail returns a tail with the memory of a.
+func newTail(a mem.Allocator, size int) *tail {
+	t := ptr(a, tail{})
+	t.buf = make([]byte, size, a)
+	return t
+}
+
+// Write keeps the last bytes of p, and all of p when it fits.
+func (t *tail) Write(p []byte) int cant {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := len(p)
+	if n > len(t.buf) {
+		t.lost += n - len(t.buf)
+		p = p[n-len(t.buf):]
+	}
+	for len(p) > 0 {
+		c := copy(t.buf[t.end:], p)
+		p = p[c:]
+		t.end += c
+		if t.end == len(t.buf) {
+			t.end = 0
+		}
+		t.held += c
+	}
+	if t.held > len(t.buf) {
+		t.lost += t.held - len(t.buf)
+		t.held = len(t.buf)
+	}
+	return n
+}
+
+// String returns what the tail holds, from the oldest byte to the newest, and
+// a line that says how many bytes came before when there were some.
+func (t *tail) String(a mem.Allocator) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make([dynamic]byte, 0, t.held+64, a)
+	if t.lost > 0 {
+		out = append(out, "(the first "...)
+		out = append(out, strconv.Itoa(t.lost, context.temp)...)
+		out = append(out, " bytes of the standard error output are left out)\n"...)
+	}
+	start := t.end - t.held
+	if start < 0 {
+		start += len(t.buf)
+	}
+	for i := 0; i < t.held; i++ {
+		out = append(out, t.buf[(start+i)%len(t.buf)])
+	}
+	return strings.FromBytes(out[:], a)
+}

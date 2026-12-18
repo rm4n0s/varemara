@@ -1,0 +1,17 @@
+package noisy
+
+import "testing"
+
+// FuzzNoisy cannot fail, and writes a long line to its standard error output
+// for every input: far more than the pipe of a process holds (64 KB) within
+// the first second, so a worker whose standard error output nobody reads
+// stops, and the tool would take that for a crash.
+func FuzzNoisy(f *testing.F) {
+	f.Add("abc")
+	f.Fuzz(func(t *testing.T, s string) {
+		println("a long line of text that a function under test may well write for every call of it, to its standard error output", len(s), "and then some more of it, to make the line longer than a hundred and fifty bytes")
+		if Length(s) < 0 {
+			t.Fatalf("a negative length")
+		}
+	})
+}
