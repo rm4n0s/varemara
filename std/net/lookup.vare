@@ -234,7 +234,7 @@ func (r *Resolver) LookupIPAddr(host string, a mem.Allocator = context.allocator
 	}
 	ips, _ := try r.lookupIPs(0, false, host)
 	defer func() { free(ips) }()
-	list, _ := oneBlock[IPAddr](len(ips), 0, a)
+	list, _ := oneBlock[IPAddr](len(ips), 0, a) //vare:vet-ignore lostmemory the second result is a view of the block that list holds, not memory of its own
 	copy(list, ips[:])
 	grow Resolved(name: host, answers: len(list))
 	return list
@@ -249,7 +249,7 @@ func (r *Resolver) LookupIPAddr(host string, a mem.Allocator = context.allocator
 func (r *Resolver) LookupIP(network, host string, a mem.Allocator = context.allocator) []IP cant grows Resolved {
 	ends := try r.lookupNetwork(network, host)
 	defer func() { free(ends) }()
-	list, _ := oneBlock[IP](len(ends), 0, a)
+	list, _ := oneBlock[IP](len(ends), 0, a) //vare:vet-ignore lostmemory the second result is a view of the block that list holds, not memory of its own
 	for i := range ends {
 		list[i] = ends[i].IP
 	}
@@ -273,7 +273,7 @@ func (r *Resolver) LookupIP(network, host string, a mem.Allocator = context.allo
 func (r *Resolver) LookupNetIP(network, host string, a mem.Allocator = context.allocator) []netip.Addr cant grows Resolved {
 	ends := try r.lookupNetwork(network, host)
 	defer func() { free(ends) }()
-	list, _ := oneBlock[netip.Addr](len(ends), 0, a)
+	list, _ := oneBlock[netip.Addr](len(ends), 0, a) //vare:vet-ignore lostmemory the second result is a view of the block that list holds, not memory of its own
 	for i := range ends {
 		list[i] = ends[i].IP.netipAddr()
 	}

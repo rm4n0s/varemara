@@ -50,3 +50,14 @@ func fine(err error, text string) string {
 	}
 	return strings.Concat(context.temp, msg, text, err.Message)
 }
+
+type Fault struct{}
+
+func (f Fault) Error() string { return "fault" }
+
+// A generic function is checked in its instances: T is a type with the method Error there.
+func decideGeneric[T Faulty](e T) bool {
+	return e.Error() == "x" // VET "the text of an error is compared"
+}
+
+func useGeneric() bool { return decideGeneric(Fault{}) }

@@ -83,6 +83,10 @@ type pass struct {
 	info  *types.Info
 	check string
 	found []Finding
+	// only is the file that holds one instance of a generic function or of a method of a
+	// generic type, and the checks read it in place of the files of the package; nil for the
+	// package itself.
+	only *ast.File
 }
 
 // report adds a finding of the check that runs, at pos. The text is one block of the
@@ -152,6 +156,7 @@ func Run(prog *Program, names []string, a mem.Allocator = context.allocator) []F
 				p.run(name)
 			}
 		}
+		p.runInstances(names)
 		ignores := ignoresOf(p)
 		for _, f := range p.found {
 			if !ignores.covers(f) {
@@ -191,9 +196,92 @@ func has(list []string, name string) bool {
 	return false
 }
 
+// typed is the checks that read the types of what they look at (Info). The others read the
+// syntax alone, and find in the source of a generic function what they would find in its
+// instances.
+var typed = []string{Printf, LostMemory, CopyLock, Shadow, ByMessage, ViewFree}
+
+// runInstances runs the checks of names that read types over each instance of a generic
+// function and of a method of a generic type, which the package made or that others made of
+// it: SPEC 5.3 has the body of a generic function checked only in its copies, so the
+// types of its expressions are in the Info of an instance and not in that of the source.
+// What a copy finds is added to the findings of the package; a finding is kept once for a
+// place, the first (the source, then the instances in the order of their first use): a
+// mistake that does not depend on the type arguments is found in every copy.
+func (p *pass) runInstances(names []string) {
+	var todo []string
+	for _, name := range typed {
+		if has(names, name) {
+			todo = appendTo(todo, context.temp, name)
+		}
+	}
+	if len(todo) == 0 || p.pkg.Result.Pkg == nil {
+		return
+	}
+	scope := p.pkg.Result.Pkg.Scope()
+	for _, name := range scope.Names(context.temp) {
+		switch obj := scope.Lookup(name).(type) {
+		case *types.Func:
+			for _, inst := range obj.Instances() {
+				p.runInstance(inst, todo)
+			}
+		case *types.TypeName:
+			for _, named := range obj.Instances() {
+				for i := 0; i < named.NumMethods(); i++ {
+					p.runInstance(named.Method(i), todo)
+				}
+			}
+		}
+	}
+	p.found = onePerPlace(p.found)
+}
+
+// runInstance runs the checks over the copy of the declaration of inst, with the types of the
+// copy.
+func (p *pass) runInstance(inst *types.Func, names []string) {
+	in := inst.Instance()
+	if in == nil || in.Decl == nil || in.Decl.Body == nil || in.Info == nil {
+		return
+	}
+	file := ptr(context.temp, ast.File{Name: in.Decl.Name, Decls: appendTo(nil, context.temp, ast.Decl(in.Decl))})
+	q := ptr(context.temp, pass{prog: p.prog, pkg: p.pkg, info: in.Info, only: file})
+	for _, name := range names {
+		q.run(name)
+	}
+	p.found = appendAll(p.found, context.allocator, q.found)
+}
+
+// onePerPlace keeps the first finding of each check at each position.
+func onePerPlace(found []Finding) []Finding {
+	type place struct {
+		check string
+		pos   scanner.Pos
+	}
+	seen := make(map[place]bool, context.temp)
+	n := 0
+	for _, f := range found {
+		k := place{f.Check, f.Pos}
+		if !seen[k] {
+			seen[k] = true
+			found[n] = f
+			n++
+		}
+	}
+	return found[:n]
+}
+
+// files returns the files that the checks read: those of the package, or the one file that
+// holds an instance.
+func (p *pass) files() []*ast.File {
+	if p.only != nil {
+		return appendTo(nil, context.temp, p.only)
+	}
+	return p.pkg.Files
+}
+
 // eachFile calls f for each file of the package of p.
 func (p *pass) eachFile(f func(file *ast.File)) {
-	for _, file := range p.pkg.Files {
+	for _, file := range p.files() {
 		f(file)
 	}
 }
@@ -202,7 +290,7 @@ func (p *pass) eachFile(f func(file *ast.File)) {
 // body of each function literal inside them, with its type: the checks that look at one
 // function at a time do not cross the edge of a literal.
 func (p *pass) eachFunc(f func(typ *ast.FuncType, body *ast.BlockStmt)) {
-	for _, file := range p.pkg.Files {
+	for _, file := range p.files() {
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.FuncDecl:

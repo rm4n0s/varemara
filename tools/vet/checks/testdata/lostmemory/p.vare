@@ -85,3 +85,17 @@ func fine(s string, a mem.Allocator) *Box {
 	_ = words(s, context.temp)
 	return b
 }
+
+func cloneOf[T any](v T, a mem.Allocator = context.allocator) *T {
+	p := new(T, a)
+	*p = v
+	return p
+}
+
+// A generic function is checked in its instances: cloneOf has its type argument there.
+func dropsGeneric[T any](v T) {
+	cloneOf(v) // VET "the result of cloneOf is new memory"
+	newBox(5)  // VET "the result of newBox is new memory"
+}
+
+func useGeneric() { dropsGeneric(3) }

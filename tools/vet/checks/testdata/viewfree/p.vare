@@ -59,3 +59,12 @@ func fine(a mem.Allocator, n, i int, text string) {
 	free(later)
 	free(nil)
 }
+
+// A generic function is checked in its instances: local is a variable there.
+func freeGeneric[T any](v T) {
+	var local T
+	free(&local) // VET "the address of the local variable local"
+	_ = v
+}
+
+func useGeneric() { freeGeneric(1) }
