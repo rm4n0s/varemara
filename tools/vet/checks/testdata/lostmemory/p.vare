@@ -32,6 +32,19 @@ func otherMem(a mem.Arena) *Box { return nil }
 
 func noAllocator(s string) string { return s }
 
+// Init returns its receiver, which is no new memory; Copy returns another Box, which is, but the check
+// cannot tell the two by the types and leaves both.
+func (b *Box) Init(n int, a mem.Allocator = context.allocator) *Box {
+	b.n = n
+	return b
+}
+
+func (b *Box) Copy(a mem.Allocator = context.allocator) *Box { return newBox(b.n, a) }
+
+type Value struct{ n int }
+
+func (v Value) Reset(a mem.Allocator = context.allocator) Value { return v }
+
 func drops(s string) {
 	strings.Concat(context.allocator, s, s) // VET "the result of strings.Concat is new memory and is dropped"
 	newBox(1)                               // VET "the result of newBox is new memory"
@@ -40,7 +53,11 @@ func drops(s string) {
 	_, _ = both(s)                          // VET "the result of both"
 	n, _ := both(s)                         // VET "the result of both"
 	_ = n
+	var b Box
+	b.Copy() // not found: a method whose result is of its receiver's type is taken to return the receiver
 }
+
+func a1() mem.Allocator { return context.allocator }
 
 // These keep the memory, or have none to keep.
 func fine(s string, a mem.Allocator) *Box {
@@ -57,5 +74,14 @@ func fine(s string, a mem.Allocator) *Box {
 	otherAllocator(other)
 	otherMem(mem.Arena{})
 	newBox(4, a).n++
+	var own Box
+	own.Init(1)           // the receiver comes back: nothing is new
+	_ = own.Init(2)       // and so it does here
+	var v Value
+	v.Reset()
+	// What is made in context.temp is emptied by the caller.
+	newBox(5, context.temp)
+	words(s, context.temp)
+	_ = words(s, context.temp)
 	return b
 }
