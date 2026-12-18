@@ -1,0 +1,16 @@
+package checks
+
+import "testing"
+
+func TestDoublefree(t *testing.T) { checkDir(t, "doublefree") }
+
+// TestDoublefreeMessages: the whole text of each finding.
+func TestDoublefreeMessages(t *testing.T) {
+	checkMessages(t, "testdata/doublefree/exact", "doublefree", []string{
+		"12:2: free of p: p was allocated at testdata/doublefree/exact/p.vare:10:7 and freed at testdata/doublefree/exact/p.vare:11:2",
+		"16:2: free of r: r aliases q allocated at testdata/doublefree/exact/p.vare:13:7 and freed at testdata/doublefree/exact/p.vare:15:2",
+		"18:8: deferred free of s runs at the end of its block: s was allocated at testdata/doublefree/exact/p.vare:17:7 and freed at testdata/doublefree/exact/p.vare:19:2",
+		"22:8: deferred free of t: t was allocated at testdata/doublefree/exact/p.vare:20:7 and freed at testdata/doublefree/exact/p.vare:21:2",
+		"24:8: deferred free of u runs at the end of its block: u was allocated at testdata/doublefree/exact/p.vare:23:7 and freed by the deferred call at testdata/doublefree/exact/p.vare:25:8",
+	})
+}

@@ -1,0 +1,21 @@
+package main
+
+import "mem"
+
+type T struct{ n int }
+
+func main() {}
+
+func f(a mem.Allocator) {
+	var t1, t2 mem.Tracking
+	p := new(T, t1.Allocator())
+	free(p, t2.Allocator())
+	q := new(T, a)
+	free(q)
+	context.allocator = t1.Allocator()
+	r := new(T)
+	context.allocator = t2.Allocator()
+	free(r)
+	s := new(T, t1.Allocator())
+	free(s, context.temp)
+}

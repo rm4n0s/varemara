@@ -1,0 +1,180 @@
+package main
+
+import "mem"
+
+type T struct {
+	n    int
+	next *T
+	arr  [2]int
+}
+
+func (t *T) Close() {}
+
+func mayFail() error { return nil }
+
+func main() {}
+
+// These use a block after it was freed.
+func uses(a mem.Allocator, n int) {
+	p := new(T, a)
+	free(p, a)
+	x := p.n // VET "read of p.n: p was allocated at testdata/useafterfree/p.vare:19:7 and freed at testdata/useafterfree/p.vare:20:2"
+	p.n = x  // VET "write to p.n: p was allocated"
+	*p = T{} // VET "write to *p"
+	y := *p  // VET "read of *p"
+	_ = y
+	p.arr[1] = 2 // VET "p.arr"
+	p.n++        // VET "write to p.n"
+	q := p
+	println(q.n)  // VET "read of q.n: q aliases p allocated at testdata/useafterfree/p.vare:19:7 and freed at testdata/useafterfree/p.vare:20:2"
+	z := p.next.n // VET "read of p.next"
+	_ = z
+}
+
+func slices(a mem.Allocator, n int) {
+	s := make([]int, 4, a)
+	v := s[1:]
+	free(s, a)
+	println(s[0])         // VET "read of s[0]: s was allocated at"
+	s[1] = 3              // VET "write to s[1]"
+	println(v[2])         // VET "read of v[2]: v aliases s"
+	for _, e := range s { // VET "range over s"
+		println(e)
+	}
+	for range v { // VET "range over v"
+		println()
+	}
+}
+
+func branches(a mem.Allocator, n int) {
+	p := new(T, a)
+	if n > 0 {
+		free(p, a)
+		p.n = 1 // VET "write to p.n"
+	}
+	q := new(T, a)
+	free(q, a)
+	for i := 0; i < n; i++ {
+		q.n = i // VET "write to q.n"
+	}
+	r := new(T, a)
+	free(r, a)
+	{
+		println(r.n) // VET "read of r.n"
+	}
+}
+
+func deferred(a mem.Allocator) {
+	p := new(T, a)
+	defer free(p, a)
+	p.n = 1
+	println(p.n)
+	q := new(T, a)
+	defer free(q, a)
+	free(q, a)
+	println(q.n) // VET "read of q.n"
+}
+
+// These use a block that is not gone, or that may not be.
+func fine(a mem.Allocator, n int, tr *mem.Tracking, ar *mem.Arena) {
+	p := new(T, a)
+	p.n = 1
+	free(p, a)
+	p = new(T, a)
+	p.n = 2
+	free(p, a)
+	q := new(T, a)
+	if n > 0 {
+		free(q, a)
+	}
+	q.n = 3
+	free(q, a)
+	r := new(T, a)
+	if n > 0 {
+		free(r, a)
+		return
+	}
+	r.n = 4
+	for i := 0; i < n; i++ {
+		free(r, a)
+		r = new(T, a)
+		r.n = i
+	}
+	s := make([]int, n, a)
+	free(s, a)
+	s[0] = 1
+	for _, e := range s {
+		println(e)
+	}
+	var np *T
+	free(np)
+	np = nil
+	t, ok := new(T, a)
+	_ = ok
+	free(t, a)
+	println(t.n)
+	m := make(map[string]int, a)
+	free(m)
+	m["a"] = 1
+	println(len(m), m["a"])
+	d := make([dynamic]int, a)
+	free(d)
+	d = append(d, 1)
+	println(len(d), d[0])
+	u := new(T, a)
+	free(u, a)
+	u.Close()
+	w := u
+	_ = w
+	println(len(s))
+	err := mayFail()
+	free(err)
+	println(err == nil)
+	moved := mayFail()
+	other := moved
+	free(other)
+	println(moved == nil)
+}
+
+func arenas(n int) {
+	ar := mem.NewArena(1024)
+	p := new(T, ar.Allocator())
+	free(p, ar.Allocator())
+	p.n = 1
+	q := new(T, context.temp)
+	free(q, context.temp)
+	q.n = 1
+	defer ar.Destroy()
+}
+
+func uncertain(a mem.Allocator) {
+	p := new(T, a)
+	f := func() { free(p, a) }
+	f()
+	p.n = 1
+	r := new(T, a)
+	g := &r
+	free(*g, a)
+	r.n = 1
+	var x *T
+	free(x)
+	x.n = 1
+}
+
+// What follows a return, a break or a panic is not reached.
+func afterEnd(a mem.Allocator, n int) {
+	p := new(T, a)
+	free(p, a)
+	if n > 0 {
+		return
+		p.n = 1
+	}
+	for {
+		q := new(T, a)
+		free(q, a)
+		break
+		q.n = 1
+	}
+	panic("end")
+	p.n = 2
+}

@@ -1,0 +1,86 @@
+package main
+
+import "mem"
+
+type T struct{ n int }
+
+func probe(a mem.Allocator) bool { return true }
+
+func pick() mem.Allocator { return nil }
+
+// NewThing is not a function of the package mem.
+func NewThing() *mem.Tracking { return nil }
+
+func main() {}
+
+// The allocator that a name or a call is, as far as the code says.
+func which(a, b mem.Allocator, tp *mem.Tracking, n int) {
+	probe(a)                 // ALLOC "known a"
+	probe(b)                 // ALLOC "known b"
+	probe(context.allocator) // ALLOC "known context.allocator"
+	probe(context.temp)      // ALLOC "known context.temp arena"
+	probe(tp.Allocator())    // ALLOC "known tp.Allocator()"
+	probe(pick())            // ALLOC "unknown"
+	var t1, t2 mem.Tracking
+	probe(t1.Allocator()) // ALLOC "known t1.Allocator() fresh 0"
+	probe(t2.Allocator()) // ALLOC "known t2.Allocator() fresh 1"
+	t3 := mem.NewTracking(a)
+	probe(t3.Allocator()) // ALLOC "known t3.Allocator() fresh 2"
+	ar := mem.NewArena(1024, a)
+	probe(ar.Allocator()) // ALLOC "known ar.Allocator() fresh 3 arena"
+	x := t1.Allocator()
+	probe(x) // ALLOC "known t1.Allocator() fresh 0"
+	y := x
+	probe(y) // ALLOC "known t1.Allocator() fresh 0"
+	z := a
+	probe(z) // ALLOC "known a"
+	x = pick()
+	probe(x) // ALLOC "unknown"
+	probe(y) // ALLOC "known t1.Allocator() fresh 0"
+	ob := new(mem.Tracking)
+	probe(ob.Allocator()) // ALLOC "known ob.Allocator() fresh 4"
+	alias := t3
+	probe(alias.Allocator()) // ALLOC "known alias.Allocator() fresh 2"
+	t5 := mem.Tracking{}
+	probe(t5.Allocator()) // ALLOC "known t5.Allocator() fresh 5"
+	mine := NewThing()
+	probe(mine.Allocator()) // ALLOC "unknown"
+}
+
+// context.allocator is what the function assigned to it, and unknown after a branch that may have.
+func contexts(a mem.Allocator, n int) {
+	var t1, t2 mem.Tracking
+	probe(context.allocator) // ALLOC "known context.allocator"
+	context.allocator = t1.Allocator()
+	probe(context.allocator) // ALLOC "known context.allocator (t1.Allocator()) fresh 0"
+	context.allocator = a
+	probe(context.allocator) // ALLOC "known context.allocator (a)"
+	context.allocator = t2.Allocator()
+	if n > 0 {
+		context.allocator = t1.Allocator()
+	}
+	probe(context.allocator) // ALLOC "unknown"
+	context.allocator = pick()
+	probe(context.allocator) // ALLOC "unknown"
+	for i := 0; i < n; i++ {
+		context.allocator = t1.Allocator()
+	}
+	probe(context.allocator) // ALLOC "unknown"
+}
+
+// An allocator that is held by a variable that something may change is not known.
+func unstable(a mem.Allocator, tp *mem.Tracking) {
+	var t1 mem.Tracking
+	x := t1.Allocator()
+	p := &x
+	_ = p
+	probe(x) // ALLOC "unknown"
+	y := t1.Allocator()
+	f := func() { _ = y }
+	f()
+	probe(y) // ALLOC "unknown"
+	tp = nil
+	probe(tp.Allocator()) // ALLOC "unknown"
+	a = pick()
+	probe(a) // ALLOC "unknown"
+}

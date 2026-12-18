@@ -21,7 +21,7 @@ type ignores struct {
 // with no reason, no check or a check that does not exist is a finding of its own.
 func ignoresOf(p *pass) *ignores {
 	ig := ptr(context.temp, ignores{set: p.prog.Set, lines: make(map[string]string, context.temp)})
-	q := ptr(context.temp, pass{prog: p.prog, pkg: p.pkg, check: ignoreName})
+	q := ptr(context.temp, pass{prog: p.prog, pkg: p.pkg, check: ignoreName, out: p.out})
 	for _, file := range p.pkg.Files {
 		for _, group := range file.Comments {
 			for _, c := range group.List {

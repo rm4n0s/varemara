@@ -11,10 +11,18 @@
 // method with a pointer receiver is called on, or that the result of a call with several
 // values is given to, is unknown everywhere (the language has no goto). Whatever is not known
 // stays "unknown", and a check asks for evidence before it says a word.
+//
+// From step 56.2 the walk also follows the release of a block: "free(p)" records that the block
+// of p is gone (for every name that the walk knows for it), a "defer free(p)" is pending until
+// the end of the block that it stands in, and the allocator that each allocation and each free
+// uses is followed, the one that the call names or the one that the context has at that point.
+// A release inside a branch is not known after it. doublefree, useafterfree and wrongallocator
+// ask these facts; the effects are applied here, once, so that the three agree.
 
 package checks
 
 import (
+	"mem"
 	"strconv"
 	"strings"
 	"vare/ast"
@@ -31,6 +39,7 @@ const (
 	originAlloc                     // a block that new, make or clone took from an allocator
 	originLocal                     // storage of the function: a variable, a literal
 	originNothing                   // no memory: nil, an empty string, a value of no bytes
+	originObject                    // an allocator object that this function made (an arena, a tracker)
 )
 
 // An origin is what is known about where a value came from.
@@ -44,6 +53,13 @@ type origin struct {
 	explicit bool   // the call names the allocator
 	what     string // for local storage: what it is ("the local variable x")
 	maybeNil bool   // the allocation may have failed: the two-value form ("p, ok := new(T)")
+	// maybeEmpty: a slice whose length and capacity are not known to be more than 0, so it may
+	// have no memory, and free gives nothing back for it. container: a map, a dynamic array or a
+	// cloned function, which free frees through the allocator that it holds (so free names none
+	// for it) and which a free empties.
+	maybeEmpty bool
+	container  bool
+	aid        allocID // the allocator of the block, as followed
 	// The start of the value is at least low from the start of its block, and exactly low
 	// when exact: "s[1:]" of a block is 1 and exact, "s[i:]" is 0 and not exact, "s[1:][i:]"
 	// is 1 and not exact.
@@ -56,13 +72,81 @@ func (o origin) inside() bool {
 	return o.kind != originNothing && o.low > 0
 }
 
+// An allocID is which allocator a call uses, as far as the code says.
+type allocID struct {
+	known bool   // false: nothing is known about it
+	fresh bool   // an object that this function made: no other allocator is it
+	id    int    // which object, when fresh
+	arena bool   // an arena: free gives nothing back
+	text  string // how the code names it
+}
+
+// differs reports whether the two allocators are provably not one: one is an object that this
+// function made and the other is older (a parameter, the context at the start, context.temp),
+// or both are objects that it made, two of them.
+func (a allocID) differs(b allocID) bool {
+	if !a.known || !b.known {
+		return false
+	}
+	if a.fresh && b.fresh {
+		return a.id != b.id
+	}
+	return a.fresh || b.fresh
+}
+
+// A release is what is known of the free of a block.
+type release struct {
+	site     scanner.Pos
+	name     string // what the call freed: "p"
+	deferred bool   // by a deferred call, at the end of its block
+}
+
+// A pending is a "defer free(x)" that has not run yet.
+type pending struct {
+	call      *ast.CallExpr
+	o         origin
+	name      string
+	used      allocID // the allocator at the defer statement
+	effective bool    // it will release a block
+	reported  bool    // the block was released before the defer statement: already said
+}
+
+// An accessKind says how an expression uses the memory that it leads to.
+type accessKind int
+
+const (
+	accessRead accessKind = iota
+	accessWrite
+	accessRange
+)
+
+// The visitors of a walk. Each is optional.
+type visitors struct {
+	// call is called for each call with the facts before its effect.
+	call func(f *flow, call *ast.CallExpr)
+	// expr is called for each use of memory through a pointer, a slice or a string: *p, p.f,
+	// s[i] (and a range over s, with accessRange).
+	expr func(f *flow, e ast.Expr, use accessKind)
+	// exit is called for each deferred free as its block ends, before it takes effect.
+	exit func(f *flow, d *pending)
+}
+
 // A flow follows the origins of the local variables of one function through its statements.
 type flow struct {
 	p        *pass
 	facts    map[types.Object]origin
 	unstable map[types.Object]bool // never known: address taken, captured, assigned by a call
 	next     *int                  // the number of the next allocation
-	visit    func(f *flow, call *ast.CallExpr)
+	vis      *visitors
+
+	released map[int]release          // blocks that are gone, by allocation
+	allocs   map[types.Object]allocID // the allocator that a local variable holds
+	pre      map[types.Object]bool    // parameters that are allocator objects and were not assigned
+	ctx      allocID                  // context.allocator at this point
+	frames   [][]pending              // the deferred frees of each block that is open, inner last
+	dead     bool                     // the flow has ended (a return, a fail, a panic)
+	deferred *ast.CallExpr            // the call of the defer statement that is being followed
+	written  map[ast.Expr]bool        // the expressions that a statement assigns to
 }
 
 // walk follows the statements of the body in the order they run, and calls visit for each call
@@ -70,15 +154,62 @@ type flow struct {
 // has them, a deferred call at its defer statement. A function literal is not entered: it is
 // a function of its own for eachFunc.
 func (p *pass) walk(body *ast.BlockStmt, visit func(f *flow, call *ast.CallExpr)) {
+	p.walkWith(nil, body, &visitors{call: visit})
+}
+
+// walkWith is walk with all the visitors, for the function with the type typ (nil: its
+// parameters are not looked at).
+func (p *pass) walkWith(typ *ast.FuncType, body *ast.BlockStmt, vis *visitors) {
+	// What the walk keeps (the facts of each branch are copies) lives in an arena of its own
+	// that goes with the function, so that a package of thousands of them does not hold it all
+	// in context.temp, which the tool empties after the package. The arena takes its chunks from
+	// the heap, since the allocator of a run is an arena whose free gives nothing back. The
+	// findings are blocks of the allocator that Run was given, and the text of one is cloned
+	// into it.
+	local := mem.NewArena(scratchChunk(64*mem.KB), scratchBacking())
+	if local == nil {
+		panic("out of memory")
+	}
+	defer local.Destroy()
+	context.temp = local.Allocator()
+	context.allocator = local.Allocator()
 	n := 0
 	f := &flow{
 		p:        p,
 		facts:    make(map[types.Object]origin, context.temp),
 		unstable: p.unstableIn(body),
 		next:     &n,
-		visit:    visit,
+		vis:      vis,
+		released: make(map[int]release, context.temp),
+		allocs:   make(map[types.Object]allocID, context.temp),
+		pre:      make(map[types.Object]bool, context.temp),
+		ctx:      allocID{known: true, text: "context.allocator"},
+		frames:   [][]pending{nil},
+		written:  make(map[ast.Expr]bool, context.temp),
+	}
+	if typ != nil && typ.Params != nil {
+		for _, field := range typ.Params.List {
+			for _, id := range field.Names {
+				f.param(p.info.ObjectOf(id))
+			}
+		}
 	}
 	f.stmts(body.List)
+	f.finish()
+}
+
+// param records what a parameter is: an allocator that came with the call, or an allocator
+// object that did.
+func (f *flow) param(obj types.Object) {
+	if obj == nil || f.unstable[obj] {
+		return
+	}
+	switch {
+	case isAllocator(obj.Type()):
+		f.allocs[obj] = allocID{known: true, text: obj.Name()}
+	case isAllocatorObject(obj.Type()):
+		f.pre[obj] = true
+	}
 }
 
 // unstableIn returns the variables of the body that the walk cannot follow: one whose address
@@ -105,7 +236,9 @@ func (p *pass) unstableIn(body *ast.BlockStmt) map[types.Object]bool {
 			}
 			if sig, ok := sel.Method().Type().(*types.Signature); ok && sig.Recv() != nil {
 				if _, ptr := sig.Recv().Type().(*types.Pointer); ptr {
-					if v := p.rootVar(n.X); v != nil {
+					// A named slice or map that the method may change; a pointer or a
+					// struct is the same variable after it.
+					if v := p.rootVar(n.X); v != nil && !isPointer(v.Type()) && holdsMemory(v.Type()) {
 						out[v] = true
 					}
 				}
@@ -166,18 +299,39 @@ func (f *flow) copy() *flow {
 	for k, v := range f.facts {
 		g.facts[k] = v
 	}
+	g.released = make(map[int]release, context.temp)
+	for k, v := range f.released {
+		g.released[k] = v
+	}
+	g.allocs = make(map[types.Object]allocID, context.temp)
+	for k, v := range f.allocs {
+		g.allocs[k] = v
+	}
+	g.pre = make(map[types.Object]bool, context.temp)
+	for k, v := range f.pre {
+		g.pre[k] = v
+	}
+	g.frames = make([][]pending, len(f.frames), context.temp)
+	for i, fr := range f.frames {
+		g.frames[i] = appendAll([]pending(nil), context.temp, fr)
+	}
 	return g
 }
 
 // forget drops what is known about the variable.
 func (f *flow) forget(obj types.Object) {
 	delete(f.facts, obj)
+	delete(f.allocs, obj)
+	delete(f.pre, obj)
 }
 
 // set records what the variable holds, when the walk can follow it.
 func (f *flow) set(obj types.Object, o origin) {
 	if obj == nil || f.unstable[obj] || !isLocalVar(obj) {
 		return
+	}
+	if _, isIface := obj.Type().Underlying().(*types.Interface); isIface {
+		return // an error or an interface: moved, freed by the block, never one block
 	}
 	f.facts[obj] = o
 }
@@ -190,6 +344,9 @@ func (f *flow) forgetIn(n ast.Node) {
 		case *ast.AssignStmt:
 			for _, lhs := range n.Lhs {
 				f.forgetTarget(lhs)
+				if f.isContext(lhs, "allocator") {
+					f.ctx = allocID{}
+				}
 			}
 		case *ast.RangeStmt:
 			f.forgetTarget(n.Key)
@@ -212,7 +369,7 @@ func (f *flow) forgetTarget(e ast.Expr) {
 
 // calls visits the calls in the node, the inner ones first, as they run.
 func (f *flow) calls(n ast.Node) {
-	if n == nil || f.visit == nil {
+	if n == nil || f.dead {
 		return
 	}
 	var stack []ast.Node
@@ -220,8 +377,11 @@ func (f *flow) calls(n ast.Node) {
 		if n == nil {
 			top := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			if call, ok := top.(*ast.CallExpr); ok {
-				f.visit(f, call)
+			switch top := top.(type) {
+			case *ast.CallExpr:
+				f.onCall(top)
+			case *ast.StarExpr, *ast.SelectorExpr, *ast.IndexExpr:
+				f.onExpr(top.(ast.Expr))
 			}
 			return false
 		}
@@ -233,17 +393,138 @@ func (f *flow) calls(n ast.Node) {
 	})
 }
 
-// stmts follows a list of statements.
-func (f *flow) stmts(list []ast.Stmt) {
-	for _, s := range list {
-		f.stmt(s)
+// onCall tells the visitor of a call, and then applies what the call does: a free releases a
+// block, a deferred free is pending until the block ends, a panic ends the flow.
+func (f *flow) onCall(call *ast.CallExpr) {
+	if f.vis.call != nil {
+		f.vis.call(f, call)
+	}
+	switch f.p.builtin(call) {
+	case "panic":
+		f.dead = true
+	case "free":
+		if len(call.Args) == 0 {
+			return
+		}
+		if call == f.deferred {
+			o, used, ok := f.freeTarget(call)
+			_, gone := f.released[o.id]
+			top := len(f.frames) - 1
+			f.frames[top] = appendTo(f.frames[top], context.temp, pending{call: call, o: o, name: text(call.Args[0]), used: used, effective: ok, reported: ok && gone})
+			return
+		}
+		f.release(call)
 	}
 }
 
-// branch follows statements that run at most once on a copy of the facts: what they assign is
-// not known afterwards.
+// onExpr tells the visitor of a use of memory through a pointer, a slice or a string.
+func (f *flow) onExpr(e ast.Expr) {
+	if f.vis.expr == nil {
+		return
+	}
+	use := accessRead
+	if f.written[e] {
+		use = accessWrite
+	}
+	f.vis.expr(f, e, use)
+}
+
+// freeTarget returns what a free call of the builtin gives back: the block that its first
+// argument is, the allocator that the call uses (the one that it names, or the context's), and
+// whether it really releases a block: the block is known, whole, not empty and not an arena's.
+func (f *flow) freeTarget(call *ast.CallExpr) (origin, allocID, bool) {
+	o := f.originOf(call.Args[0])
+	used := f.freeAllocator(call)
+	ok := o.kind == originAlloc && !o.maybeNil && !o.maybeEmpty && !o.container && !o.aid.arena && !used.arena && o.exact && o.low == 0
+	return o, used, ok
+}
+
+// freeAllocator returns the allocator that a free call uses: the one that it names, or the
+// context's at this point.
+func (f *flow) freeAllocator(call *ast.CallExpr) allocID {
+	if len(call.Args) > 1 {
+		return f.allocOf(call.Args[1])
+	}
+	return f.ctx
+}
+
+// release records the free of a block by a call that runs now.
+func (f *flow) release(call *ast.CallExpr) {
+	o, _, ok := f.freeTarget(call)
+	if o.kind == originAlloc && o.container {
+		// free empties a map and a dynamic array: the name holds nothing afterwards.
+		f.give(call.Args[0], origin{kind: originNothing, site: call.Pos()})
+		return
+	}
+	if ok {
+		f.released[o.id] = release{site: call.Pos(), name: text(call.Args[0])}
+	}
+}
+
+// history says what happened to a block that a name stands for, for a message: where it was
+// allocated and where it was freed, and the name that was freed when it is another one.
+func (f *flow) history(name string, o origin, rel release) string {
+	how := " and freed at "
+	if rel.deferred {
+		how = " and freed by the deferred call at "
+	}
+	if name == rel.name {
+		return strings.Concat(context.temp, name, " was allocated at ", f.p.where(o.site), how, f.p.where(rel.site))
+	}
+	return strings.Concat(context.temp, name, " aliases ", rel.name, " allocated at ", f.p.where(o.site), how, f.p.where(rel.site))
+}
+
+// finish ends the function: the deferred frees of its block run.
+func (f *flow) finish() {
+	f.pop()
+}
+
+// pop ends the innermost block: its deferred frees run, the last first.
+func (f *flow) pop() {
+	top := len(f.frames) - 1
+	if !f.dead {
+		f.runFrame(top)
+	}
+	f.frames = f.frames[:top]
+}
+
+// leave runs the deferred frees of every open block, for a return or a fail.
+func (f *flow) leave() {
+	for i := len(f.frames) - 1; i >= 0; i-- {
+		f.runFrame(i)
+	}
+	f.dead = true
+}
+
+// runFrame runs the deferred frees of the block i, the last that was deferred first.
+func (f *flow) runFrame(i int) {
+	fr := f.frames[i]
+	for j := len(fr) - 1; j >= 0; j-- {
+		d := fr[j]
+		if f.vis.exit != nil {
+			f.vis.exit(f, &d)
+		}
+		if d.effective {
+			f.released[d.o.id] = release{site: d.call.Pos(), name: d.name, deferred: true}
+		}
+	}
+	f.frames[i] = nil
+}
+
+// stmts follows a list of statements.
+func (f *flow) stmts(list []ast.Stmt) {
+	for _, s := range list {
+		f.stmt(s) // after the end of the flow a statement visits nothing: calls asks f.dead
+	}
+}
+
+// branch follows the block of a statement that runs at most once, on a copy of the facts: what
+// it assigns and what it frees is not known afterwards.
 func (f *flow) branch(list []ast.Stmt) {
-	f.copy().stmts(list)
+	g := f.copy()
+	g.frames = appendTo(g.frames, context.temp, []pending(nil))
+	g.stmts(list)
+	g.pop()
 }
 
 // stmt follows one statement.
@@ -251,15 +532,36 @@ func (f *flow) stmt(s ast.Stmt) {
 	switch s := s.(type) {
 	case nil:
 	case *ast.AssignStmt:
+		f.markWritten(s.Lhs)
 		f.calls(s)
 		f.assign(s)
 	case *ast.DeclStmt:
 		f.calls(s)
 		f.declare(s)
-	case *ast.ExprStmt, *ast.DeferStmt, *ast.ReturnStmt, *ast.EmptyStmt, *ast.BranchStmt, *ast.IncDecStmt:
+	case *ast.ExprStmt, *ast.EmptyStmt:
+		f.calls(s)
+	case *ast.IncDecStmt:
+		f.markWritten([]ast.Expr{s.X})
 		f.calls(s) // "n++" is of numbers, which have no origin
+	case *ast.DeferStmt:
+		if call, ok := s.Call.(*ast.CallExpr); ok {
+			f.deferred = call
+		}
+		f.calls(s)
+		f.deferred = nil
+	case *ast.ReturnStmt:
+		f.calls(s)
+		f.leave()
+	case *ast.BranchStmt:
+		f.dead = true // the blocks that it leaves are not followed
+	case *ast.FailStmt:
+		f.forgetIn(s)
+		f.calls(s)
+		f.leave()
 	case *ast.BlockStmt:
+		f.frames = appendTo(f.frames, context.temp, []pending(nil))
 		f.stmts(s.List)
+		f.pop()
 	case *ast.LabeledStmt:
 		f.stmt(s.Stmt)
 	case *ast.IfStmt:
@@ -276,6 +578,9 @@ func (f *flow) stmt(s ast.Stmt) {
 		f.branch(s.Body.List)
 	case *ast.RangeStmt:
 		f.calls(s.X)
+		if f.vis.expr != nil && !f.dead {
+			f.vis.expr(f, s.X, accessRange)
+		}
 		f.forgetIn(s)
 		f.branch(s.Body.List)
 	case *ast.SwitchStmt:
@@ -318,11 +623,16 @@ func (f *flow) assign(s *ast.AssignStmt) {
 	if len(s.Lhs) == len(s.Rhs) {
 		// All the right sides are evaluated before any variable changes.
 		os := make([]origin, len(s.Rhs), context.temp)
+		as := make([]allocID, len(s.Rhs), context.temp)
 		for i, rhs := range s.Rhs {
 			os[i] = f.originOf(rhs)
+			if t := f.p.info.TypeOf(rhs); t != nil && isAllocator(t) {
+				as[i] = f.allocOf(rhs)
+			}
 		}
 		for i, lhs := range s.Lhs {
 			f.give(lhs, os[i])
+			f.giveAllocator(lhs, as[i])
 		}
 		return
 	}
@@ -336,6 +646,114 @@ func (f *flow) assign(s *ast.AssignStmt) {
 	for _, lhs := range s.Lhs {
 		f.forgetTarget(lhs)
 	}
+}
+
+// markWritten notes the expressions that a statement assigns to.
+func (f *flow) markWritten(lhs []ast.Expr) {
+	for _, e := range lhs {
+		f.written[unparen(e)] = true
+	}
+}
+
+// giveAllocator records which allocator the target of an assignment holds: a local variable
+// of the type mem.Allocator, or context.allocator.
+func (f *flow) giveAllocator(lhs ast.Expr, a allocID) {
+	if f.isContext(lhs, "allocator") {
+		if a.known {
+			a.text = strings.Concat(context.temp, "context.allocator (", a.text, ")")
+		}
+		f.ctx = a
+		return
+	}
+	id, ok := unparen(lhs).(*ast.Ident)
+	if !ok || id.Name == "_" || !a.known {
+		return
+	}
+	obj := f.p.info.ObjectOf(id)
+	if obj != nil && !f.unstable[obj] && isLocalVar(obj) {
+		f.allocs[obj] = a
+	}
+}
+
+// isContext reports whether the expression is context.<name>.
+func (f *flow) isContext(e ast.Expr, name string) bool {
+	sel, ok := unparen(e).(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != name {
+		return false
+	}
+	_, ok = unparen(sel.X).(*ast.ContextExpr)
+	return ok
+}
+
+// allocOf returns which allocator the expression is: context.allocator as it is at this point,
+// context.temp, a variable that holds an allocator, or the result of x.Allocator() of an
+// allocator object that this function made or was given.
+func (f *flow) allocOf(e ast.Expr) allocID {
+	e = unparen(e)
+	if f.isContext(e, "allocator") {
+		return f.ctx
+	}
+	if f.isContext(e, "temp") {
+		return allocID{known: true, arena: true, text: "context.temp"}
+	}
+	switch e := e.(type) {
+	case *ast.Ident:
+		if a, ok := f.allocs[f.p.info.Uses[e]]; ok {
+			return a
+		}
+	case *ast.CallExpr:
+		sel, ok := unparen(e.Fun).(*ast.SelectorExpr)
+		fn := f.p.callee(e)
+		if !ok || fn == nil || fn.Name() != "Allocator" || len(e.Args) != 0 {
+			break
+		}
+		t := f.p.info.TypeOf(sel.X)
+		if t == nil || !isAllocatorObject(t) {
+			break
+		}
+		arena := isArena(t)
+		o := f.originOf(sel.X)
+		if o.kind == originObject || o.kind == originAlloc {
+			return allocID{known: true, fresh: true, id: o.id, arena: arena, text: text(e)}
+		}
+		if id, isIdent := unparen(sel.X).(*ast.Ident); isIdent && f.pre[f.p.info.Uses[id]] {
+			return allocID{known: true, arena: arena, text: text(e)}
+		}
+	}
+	return allocID{}
+}
+
+// isPointer reports whether the type is a pointer.
+func isPointer(t types.Type) bool {
+	_, ok := t.Underlying().(*types.Pointer)
+	return ok
+}
+
+// isAllocatorObject reports whether the type, or the type that it points to, is one of the
+// allocators of the package mem that has the method Allocator.
+func isAllocatorObject(t types.Type) bool {
+	n := named(t)
+	if n == nil || n.Obj().Pkg() == nil || !isMemPath(n.Obj().Pkg().Path()) {
+		return false
+	}
+	switch n.Obj().Name() {
+	case "Arena", "Tracking", "Pool", "Fixed", "Failing", "StackFallback", "Locked":
+		return true
+	}
+	return false
+}
+
+// isArena reports whether the type, or the type that it points to, is mem.Arena: its free
+// gives nothing back.
+func isArena(t types.Type) bool {
+	n := named(t)
+	return n != nil && n.Obj().Pkg() != nil && isMemPath(n.Obj().Pkg().Path()) && n.Obj().Name() == "Arena"
+}
+
+// isMemPath reports whether the import path is the package of the allocators: mem, or runtime,
+// where mem.Arena is declared.
+func isMemPath(path string) bool {
+	return path == "mem" || path == "runtime"
 }
 
 // give records that the target of an assignment holds the origin.
@@ -363,11 +781,16 @@ func (f *flow) declare(s *ast.DeclStmt) {
 		switch {
 		case len(vs.Values) == len(vs.Names):
 			os := make([]origin, len(vs.Values), context.temp)
+			as := make([]allocID, len(vs.Values), context.temp)
 			for i, v := range vs.Values {
 				os[i] = f.originOf(v)
+				if t := f.p.info.TypeOf(v); t != nil && isAllocator(t) {
+					as[i] = f.allocOf(v)
+				}
 			}
 			for i, id := range vs.Names {
 				f.give(id, os[i])
+				f.giveAllocator(id, as[i])
 			}
 		case len(vs.Values) == 0:
 			for _, id := range vs.Names {
@@ -375,8 +798,12 @@ func (f *flow) declare(s *ast.DeclStmt) {
 				if obj == nil {
 					continue // the checker records no object for the variable of a generic function
 				}
-				if holdsMemory(obj.Type()) {
+				switch {
+				case holdsMemory(obj.Type()):
 					f.set(obj, origin{kind: originNothing, site: id.Pos()})
+				case isAllocatorObject(obj.Type()) && !isPointer(obj.Type()):
+					// "var track mem.Tracking": an allocator object of its own.
+					f.set(obj, origin{kind: originObject, id: f.fresh(), site: id.Pos()})
 				}
 			}
 		default:
@@ -461,6 +888,9 @@ func (f *flow) originOf(e ast.Expr) origin {
 		}
 	case *ast.CompositeLit:
 		if t := f.p.info.TypeOf(e); t != nil {
+			if isAllocatorObject(t) {
+				return origin{kind: originObject, id: f.fresh(), site: e.Pos()}
+			}
 			if _, isSlice := t.Underlying().(*types.Slice); isSlice {
 				return origin{kind: originLocal, site: e.Pos(), what: "a slice literal, whose elements are a variable of the function"}
 			}
@@ -526,14 +956,21 @@ func (f *flow) sliceOrigin(e *ast.SliceExpr) origin {
 // for any other call.
 func (f *flow) allocation(call *ast.CallExpr) origin {
 	name := f.p.builtin(call)
+	if name == "" {
+		return f.constructor(call)
+	}
 	if (name != "new" && name != "make" && name != "clone") || len(call.Args) == 0 {
 		return origin{}
 	}
 	args := call.Args
-	o := origin{kind: originAlloc, site: call.Pos(), alloc: "context.allocator", exact: true}
+	o := origin{kind: originAlloc, site: call.Pos(), alloc: "context.allocator", exact: true, aid: f.ctx}
 	if t := f.p.info.TypeOf(args[len(args)-1]); len(args) > 1 && t != nil && isAllocator(t) {
 		o.alloc = text(args[len(args)-1])
 		o.explicit = true
+		o.aid = f.allocOf(args[len(args)-1])
+		if !o.aid.known {
+			o.aid = allocID{text: o.alloc}
+		}
 		args = args[:len(args)-1]
 	}
 	switch name {
@@ -554,9 +991,43 @@ func (f *flow) allocation(call *ast.CallExpr) origin {
 			if n, ok := intLit(args[1]); len(args) == 2 && ok && n == 0 {
 				return origin{kind: originNothing, site: call.Pos()}
 			}
+			// With neither a length nor a capacity that is more than 0 it may have no memory.
+			n, isLen := intLit(args[1])
+			c, isCap := 0, false
+			if len(args) > 2 {
+				c, isCap = intLit(args[2])
+			}
+			o.maybeEmpty = !(isLen && n > 0) && !(isCap && c > 0)
 		}
+		switch t.Underlying().(type) {
+		case *types.Map, *types.Dynamic:
+			o.container = true
+		}
+	case "clone":
+		o.container = true
 	}
-	o.id = *f.next
-	*f.next++
+	o.id = f.fresh()
 	return o
+}
+
+// fresh returns the number of a new allocation or allocator object.
+func (f *flow) fresh() int {
+	n := *f.next
+	*f.next++
+	return n
+}
+
+// constructor is the origin of a call of a function of the package mem whose name starts with
+// New and that makes an allocator object (mem.NewArena, mem.NewTracking): a new object that no
+// other has. It is the one place where a name is read, and it is the library's own.
+func (f *flow) constructor(call *ast.CallExpr) origin {
+	fn := f.p.callee(call)
+	if fn == nil || pkgPath(fn) != "mem" || !strings.HasPrefix(fn.Name(), "New") {
+		return origin{}
+	}
+	sig, ok := fn.Type().(*types.Signature)
+	if !ok || sig.Results().Len() == 0 || !isAllocatorObject(sig.Results().At(0).Type()) {
+		return origin{}
+	}
+	return origin{kind: originObject, id: f.fresh(), site: call.Pos()}
 }

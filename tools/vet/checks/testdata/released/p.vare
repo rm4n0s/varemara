@@ -1,0 +1,119 @@
+package main
+
+import "mem"
+
+type T struct{ n int }
+
+func probe(x any) bool { return true }
+
+func main() {}
+
+// What the walk knows of a block after the statements that free it.
+func frees(a mem.Allocator, n int) {
+	p := new(T, a)
+	probe(p) // STATE "block live with a"
+	free(p, a)
+	probe(p) // STATE "block freed at 15:2 with a"
+	q := p
+	probe(q) // STATE "block freed at 15:2 with a"
+	p = new(T, a)
+	probe(p) // STATE "block live with a"
+	probe(q) // STATE "block freed at 15:2 with a"
+	r := new(T)
+	free(r)
+	probe(r) // STATE "block freed at 23:2 with context.allocator"
+	s := make([]int, 4, a)
+	free(s[:2], a)
+	probe(s) // STATE "block freed at 26:2 with a"
+	t := make([]int, 4, a)
+	free(t[1:], a)
+	probe(t) // STATE "block live with a"
+	free(t[n:], a)
+	probe(t) // STATE "block live with a"
+}
+
+// A block that free does not give back, or that may be nothing, is never freed.
+func kinds(a mem.Allocator, n int, ar *mem.Arena) {
+	s := make([]int, n, a)
+	probe(s) // STATE "block maybe empty live with a"
+	free(s, a)
+	probe(s) // STATE "block maybe empty live with a"
+	t := make([]int, n, 8, a)
+	probe(t) // STATE "block live with a"
+	free(t, a)
+	probe(t) // STATE "block freed at 43:2 with a"
+	u := make([]int, 0, 8, a)
+	probe(u) // STATE "block live with a"
+	m := make(map[string]int, a)
+	probe(m) // STATE "block container live with a"
+	free(m)
+	probe(m) // STATE "nothing"
+	d := make([dynamic]int, a)
+	free(d)
+	probe(d) // STATE "nothing"
+	w, ok := new(T, a)
+	_ = ok
+	probe(w) // STATE "block maybe nil live with a"
+	free(w, a)
+	probe(w) // STATE "block maybe nil live with a"
+	x := new(T, ar.Allocator())
+	probe(x) // STATE "block live with ar.Allocator()"
+	free(x, ar.Allocator())
+	probe(x) // STATE "block live with ar.Allocator()"
+	y := new(T, context.temp)
+	free(y, context.temp)
+	probe(y) // STATE "block live with context.temp"
+	z := new(T, a)
+	free(z, context.temp)
+	probe(z) // STATE "block live with a"
+}
+
+// A free that a branch makes is not known after it, and a loop does not make it known.
+func branches(a mem.Allocator, n int) {
+	p := new(T, a)
+	if n > 0 {
+		free(p, a)
+		probe(p) // STATE "block freed at 75:3 with a"
+	} else {
+		probe(p) // STATE "block live with a"
+	}
+	probe(p) // STATE "block live with a"
+	q := new(T, a)
+	for i := 0; i < n; i++ {
+		free(q, a)
+		probe(q) // STATE "block freed at 83:3 with a"
+	}
+	probe(q) // STATE "block live with a"
+	r := new(T, a)
+	switch n {
+	case 1:
+		free(r, a)
+	}
+	probe(r) // STATE "block live with a"
+	{
+		free(r, a)
+	}
+	probe(r) // STATE "block freed at 94:3 with a"
+}
+
+// A deferred free takes effect when its block ends, and what follows a return is not reached.
+func deferred(a mem.Allocator, n int) {
+	p := new(T, a)
+	defer free(p, a)
+	probe(p) // STATE "block live with a"
+	if n > 0 {
+		q := new(T, a)
+		defer free(q, a)
+		probe(q) // STATE "block live with a"
+		return
+		probe(q)
+	}
+	{
+		r := new(T, a)
+		defer free(r, a)
+		probe(r) // STATE "block live with a"
+	}
+	probe(p) // STATE "block live with a"
+	panic("end")
+	probe(p)
+}

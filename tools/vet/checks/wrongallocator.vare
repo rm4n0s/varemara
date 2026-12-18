@@ -1,0 +1,37 @@
+package checks
+
+import "vare/ast"
+
+// wrongAllocator finds a free through an allocator that is provably not the one that the block
+// came from (SPEC §11.2, §27.3). Each side is the allocator that the call names, or the
+// context's at that point: a block that "new(T)" made under the context allocator that the
+// function had when it started is freed by the one that the context has after
+// "context.allocator = t.Allocator()", and a deferred free uses the context of its defer
+// statement, whatever the function assigns later. The two are provably different when one is an
+// allocator object that this function made and the other is older (a parameter, the context at
+// the start, context.temp), or both were made here and are two. A parameter of the type
+// mem.Allocator and the context at the start may be the same value, so they are not different;
+// two names for one object ("a := t.Allocator()", "b := t.Allocator()") are one allocator.
+func wrongAllocator(p *pass) {
+	p.eachFunc(func(typ *ast.FuncType, body *ast.BlockStmt) {
+		p.walkWith(typ, body, &visitors{
+			call: func(f *flow, call *ast.CallExpr) {
+				if p.builtin(call) != "free" || len(call.Args) == 0 {
+					return
+				}
+				o := f.originOf(call.Args[0])
+				if o.kind != originAlloc || o.inside() || o.container {
+					// A view is the business of viewfree, and a map, a dynamic array and a cloned
+					// function are freed through the allocator that they hold.
+					return
+				}
+				used := f.freeAllocator(call)
+				if !o.aid.differs(used) {
+					return
+				}
+				name := text(call.Args[0])
+				p.report(call.Pos(), "free of ", name, ": ", name, " was allocated at ", p.where(o.site), " with ", o.aid.text, " and is freed with ", used.text)
+			},
+		})
+	})
+}

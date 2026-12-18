@@ -1,0 +1,14 @@
+package checks
+
+import "testing"
+
+func TestWrongallocator(t *testing.T) { checkDir(t, "wrongallocator") }
+
+// TestWrongallocatorMessages: the whole text of each finding.
+func TestWrongallocatorMessages(t *testing.T) {
+	checkMessages(t, "testdata/wrongallocator/exact", "wrongallocator", []string{
+		"12:2: free of p: p was allocated at testdata/wrongallocator/exact/p.vare:11:7 with t1.Allocator() and is freed with t2.Allocator()",
+		"18:2: free of r: r was allocated at testdata/wrongallocator/exact/p.vare:16:7 with context.allocator (t1.Allocator()) and is freed with context.allocator (t2.Allocator())",
+		"20:2: free of s: s was allocated at testdata/wrongallocator/exact/p.vare:19:7 with t1.Allocator() and is freed with context.temp",
+	})
+}

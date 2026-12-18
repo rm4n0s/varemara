@@ -120,8 +120,8 @@ func TestNames(t *testing.T) {
 	defer a.Destroy()
 	context.allocator = a.Allocator()
 	names := Names(context.temp)
-	if len(names) != 11 {
-		t.Fatalf("%d checks, want the 11 of SPEC §25.2", len(names))
+	if len(names) != 14 {
+		t.Fatalf("%d checks, want the 11 of SPEC §25.2 and the 3 of §27.3", len(names))
 	}
 	for _, name := range names {
 		if !Known(name) {
@@ -133,5 +133,27 @@ func TestNames(t *testing.T) {
 	}
 	if Known("nothing") || Known("ignore") {
 		t.Errorf("a name that is no check is known")
+	}
+}
+
+// checkMessages runs the check over the directory and compares the whole of each finding, "line:col:
+// message", with the list, in the order of the findings.
+func checkMessages(t *testing.T, dir, name string, want []string) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	prog := loadDir(t, dir)
+	found := Run(prog, []string{name})
+	if len(found) != len(want) {
+		for _, f := range found {
+			t.Logf("%s", f.String(context.temp))
+		}
+		t.Fatalf("%d findings, want %d", len(found), len(want))
+	}
+	for i, f := range found {
+		got := strings.Concat(context.temp, strconv.Itoa(f.Line), ":", strconv.Itoa(f.Col), ": ", f.Message)
+		if got != want[i] {
+			t.Errorf("finding %d is %q, want %q", i, got, want[i])
+		}
 	}
 }

@@ -36,6 +36,12 @@ func bad(l *Locked, f *Failure, a mem.Allocator) int {
 	data := make([]int, 4)
 	free(data[1:])
 	_ = new(Locked)
+	x := new(Locked)
+	free(x)
+	free(x)
+	y := new(Locked)
+	free(y)
+	y.n = 1
 	if strings.Contains(f.Error(), "x") {
 		return 1
 	}

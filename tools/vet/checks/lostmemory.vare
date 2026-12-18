@@ -54,6 +54,9 @@ func lostMemory(p *pass) {
 // droppedBlocks reports the "_ = new(T)", "_ = make([]T, n)" and "_ = clone(f)" of an assignment:
 // the memory that they take is given to nobody. A value of no bytes is no memory (SPEC §11.2).
 func (p *pass) droppedBlocks(s *ast.AssignStmt) {
+	if len(s.Lhs) != len(s.Rhs) {
+		return // "_, ok := new(T)" asks whether there is room, and is no leak that the code shows
+	}
 	n := 0
 	f := &flow{p: p, next: &n}
 	for i, rhs := range s.Rhs {

@@ -47,43 +47,109 @@ func describe(p *pass, o origin) string {
 const originMark = "// ORIGIN \""
 
 func TestOrigins(t *testing.T) {
+	probeMarks(t, "testdata/memory", originMark, func(f *flow, e ast.Expr) string { return describe(f.p, f.originOf(e)) })
+}
+
+// describeAlloc writes which allocator is known as the marks of testdata/allocators do.
+func describeAlloc(a allocID) string {
+	if !a.known {
+		return "unknown"
+	}
+	s := strings.Concat(context.temp, "known ", a.text)
+	if a.fresh {
+		s = strings.Concat(context.temp, s, " fresh ", strconv.Itoa(a.id))
+	}
+	if a.arena {
+		s = strings.Concat(context.temp, s, " arena")
+	}
+	return s
+}
+
+// TestAllocators: the allocator that a call of allocOf finds, in testdata/allocators, where a
+// line that calls probe(x) of the type mem.Allocator ends with // ALLOC "what is known".
+func TestAllocators(t *testing.T) {
+	probeMarks(t, "testdata/allocators", "// ALLOC \"", func(f *flow, e ast.Expr) string { return describeAlloc(f.allocOf(e)) })
+}
+
+// describeState writes what the walk knows of a block as the marks of testdata/released do.
+func describeState(f *flow, o origin) string {
+	switch o.kind {
+	case originNothing:
+		return "nothing"
+	case originAlloc:
+	default:
+		return "unknown"
+	}
+	s := "block"
+	if o.maybeEmpty {
+		s = strings.Concat(context.temp, s, " maybe empty")
+	}
+	if o.container {
+		s = strings.Concat(context.temp, s, " container")
+	}
+	if o.maybeNil {
+		s = strings.Concat(context.temp, s, " maybe nil")
+	}
+	if rel, gone := f.released[o.id]; gone {
+		at := f.p.prog.Set.Position(rel.site)
+		s = strings.Concat(context.temp, s, " freed at ", strconv.Itoa(at.Line), ":", strconv.Itoa(at.Col))
+		if rel.deferred {
+			s = strings.Concat(context.temp, s, " by a deferred call")
+		}
+	} else {
+		s = strings.Concat(context.temp, s, " live")
+	}
+	return strings.Concat(context.temp, s, " with ", o.aid.text)
+}
+
+// TestReleases: what a walk knows of a block as it goes, in testdata/released, where a line that
+// calls probe(x) ends with // STATE "what is known".
+func TestReleases(t *testing.T) {
+	probeMarks(t, "testdata/released", "// STATE \"", func(f *flow, e ast.Expr) string { return describeState(f, f.originOf(e)) })
+}
+
+// probeMarks loads the directory and compares, for each call of probe(x) in it, what describe
+// says of x at that point with the mark at the end of its line: // MARK "text", or several
+// quoted texts for several calls on the line, in the order in which the calls run.
+func probeMarks(t *testing.T, dir, mark string, describe func(f *flow, e ast.Expr) string) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()
-	prog := loadDir(t, "testdata/memory")
+	prog := loadDir(t, dir)
 	want := make(map[string]string, context.temp)
 	for _, pkg := range prog.Packages {
 		for _, f := range pkg.Files {
 			file := prog.Set.File(f.Pos())
 			for i, line := range strings.Split(strings.FromBytes(file.Content, context.temp), "\n", context.temp) {
-				if at := strings.LastIndex(line, originMark); at >= 0 {
+				if at := strings.LastIndex(line, mark); at >= 0 {
 					key := strings.Concat(context.temp, file.Name, ":", strconv.Itoa(i+1))
-					texts := strings.Split(strings.TrimSuffix(line[at+len(originMark):], "\""), "\" \"", context.temp)
+					texts := strings.Split(strings.TrimSuffix(line[at+len(mark):], "\""), "\" \"", context.temp)
 					want[strings.Clone(key, context.temp)] = strings.Join(texts, " | ", context.temp)
 				}
 			}
 		}
 	}
-	if len(want) < 100 {
+	if len(want) < 20 {
 		t.Fatalf("%d marks", len(want))
 	}
 	got := make(map[string]string, context.temp)
+	keep := context.temp // the walk has a scratch arena of its own in context.temp
 	for _, pkg := range prog.Packages {
-		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info})
+		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info, out: context.allocator})
 		p.eachFunc(func(typ *ast.FuncType, body *ast.BlockStmt) {
-			p.walk(body, func(f *flow, call *ast.CallExpr) {
+			p.walkWith(typ, body, &visitors{call: func(f *flow, call *ast.CallExpr) {
 				id, ok := call.Fun.(*ast.Ident)
 				if !ok || id.Name != "probe" {
 					return
 				}
 				at := prog.Set.Position(call.Pos())
-				key := strings.Clone(strings.Concat(context.temp, at.File, ":", strconv.Itoa(at.Line)), context.temp)
-				text := describe(p, f.originOf(call.Args[0]))
+				key := strings.Clone(strings.Concat(context.temp, at.File, ":", strconv.Itoa(at.Line)), keep)
+				text := describe(f, call.Args[0])
 				if before, again := got[key]; again {
 					text = strings.Concat(context.temp, before, " | ", text)
 				}
-				got[key] = strings.Clone(text, context.temp)
-			})
+				got[key] = strings.Clone(text, keep)
+			}})
 		})
 	}
 	for key, w := range want {

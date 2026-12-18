@@ -1,0 +1,46 @@
+package checks
+
+import "vare/ast"
+
+// doubleFree finds the release of a block that is already gone (SPEC §11.2, §27.3): "free(p)"
+// twice, a second name for the block ("q := p"), and a "defer free(p)" that will release again
+// what was freed before it runs or what is freed before its block ends. A deferred free is
+// reported once, at its defer statement, because that is the operation that releases second.
+// The block must be known: made by new, make or clone in this function, whole (not "s[1:]"
+// nor "s[i:]"), with memory (not nil, not a length that may be 0), freed through an allocator
+// that is not an arena (an arena's free does nothing), and still held by the same walk: a
+// release in a branch is not known after it. A map or a dynamic array that free emptied is
+// no block, and an error is nil after its free.
+func doubleFree(p *pass) {
+	p.eachFunc(func(typ *ast.FuncType, body *ast.BlockStmt) {
+		p.walkWith(typ, body, &visitors{
+			call: func(f *flow, call *ast.CallExpr) {
+				if p.builtin(call) != "free" || len(call.Args) == 0 {
+					return
+				}
+				o, _, ok := f.freeTarget(call)
+				if !ok {
+					return
+				}
+				rel, gone := f.released[o.id]
+				if !gone {
+					return
+				}
+				name := text(call.Args[0])
+				what := "free of "
+				if call == f.deferred {
+					what = "deferred free of "
+				}
+				p.report(call.Pos(), what, name, ": ", f.history(name, o, rel))
+			},
+			exit: func(f *flow, d *pending) {
+				if !d.effective || d.reported {
+					return
+				}
+				if rel, gone := f.released[d.o.id]; gone {
+					p.report(d.call.Pos(), "deferred free of ", d.name, " runs at the end of its block: ", f.history(d.name, d.o, rel))
+				}
+			},
+		})
+	})
+}
