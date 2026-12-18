@@ -773,6 +773,7 @@ type arm struct {
 	list  []ast.Stmt
 	cond  ast.Expr
 	truth bool
+	next  *arm // the case that follows, which a "fallthrough" at the end of this one goes on in
 }
 
 // takeLabel returns the label of the statement that is being followed and forgets it.
@@ -844,7 +845,18 @@ func (f *flow) runArm(a arm, agreed **flow, whole mem.Allocator, direct bool) {
 	if a.cond != nil {
 		g.refine(a.cond, a.truth, true)
 	}
-	g.stmts(a.list)
+	// A case that ends in "fallthrough" goes on in the next one: its block ends there and the
+	// next case is followed from this state, as one way through the switch.
+	list := a.list
+	cur := a
+	for len(list) > 0 && cur.next != nil && isFallthrough(list[len(list)-1]) {
+		g.stmts(list[:len(list)-1])
+		g.pop()
+		g.frames = appendTo(g.frames, context.temp, []pending(nil))
+		cur = *cur.next
+		list = cur.list
+	}
+	g.stmts(list)
 	g.pop()
 	if g.dead {
 		return
@@ -1345,6 +1357,9 @@ func (f *flow) clauses(body *ast.BlockStmt, label string) {
 	}
 	// A "break" of the switch leaves from the middle of a case, and its state is one of those
 	// that reach what follows: such a switch is left as if no case had to run.
+	for i := 0; i+1 < len(arms); i++ {
+		arms[i].next = &arms[i+1]
+	}
 	f.open(label, false, nil)
 	f.alternatives(arms, hasDefault, leavesBy(body, label))
 	f.close()
@@ -1900,4 +1915,10 @@ func turnsOnce(s *ast.ForStmt) bool {
 		return false
 	}
 	return turns <= 1
+}
+
+// isFallthrough reports whether the statement is a fallthrough.
+func isFallthrough(s ast.Stmt) bool {
+	b, ok := s.(*ast.BranchStmt)
+	return ok && b.Tok == token.Fallthrough
 }
