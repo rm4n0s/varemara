@@ -2262,7 +2262,7 @@ try pprof.StartCPUProfile(&f)
 try pprof.StopCPUProfile() // writes the file
 ```
 
-The file is in the format of `pprof`, so `go tool pprof -top cpu.prof` reads it as well, and gives the same numbers. A program that does not call `StartCPUProfile` has nothing of this: the same bytes as before.
+The file is in the format of `pprof`, so `go tool pprof -top cpu.prof` reads it as well, and gives the same numbers. A program that does not call `StartCPUProfile` has no table of its functions and no timer. One that does not import `runtime/pprof` at all is the same bytes as before; one that imports it, for the memory profile, has the few KB of the handler of the signal as well.
 
 **The memory**, `varemara test -memprofile`. Every test runs with an allocator of its own that remembers the route of each block ([12](#12-tests)), and a test that leaves a block fails. With the flag the program keeps, for every test, the size and the route of the blocks that were still held when the test ended, and writes all of them when the tests end:
 
