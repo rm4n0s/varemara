@@ -63,7 +63,35 @@ func cases(n int) int {
 	return n
 }
 
+// halt: Go's cover ends a run at a call of panic, so the statements after it
+// have a counter of their own and are not counted with the ones before it.
+func halt(n int) int {
+	note()
+	panic("halt")
+	n++
+	return n
+}
+
+// resumed: the block of a resume may return, so the statement after it starts
+// a run, and is not counted when the block left the function.
+func resumed(p place, n int) int {
+	n++
+	resume p {
+		if n > 5 {
+			return 0
+		}
+	}
+	n *= 3
+	return n
+}
+
 func main() {
 	println(sum(3), pick(4), cases(1), closure(1))
 	early(1)
+	if sum(0) > 100 {
+		println(halt(1))
+	}
+	p := here()
+	println(resumed(p, 1))
+	free(p)
 }

@@ -118,12 +118,56 @@ func main_cases(ctx *Context, n int64) int64 {
 	return n
 }
 
+func main_halt(ctx *Context, n int64) int64 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_halt_step)
+	(*ctx).route = &frame
+	call main_note(ctx)
+	call runtime_panicMessage(ctx, @str_30)
+	panic Unreachable()
+	n = (n + 1)
+	(*ctx).route = frame.parent
+	return n
+}
+
+func main_resumed(ctx *Context, p ptr, n int64) int64 {
+	var frame Frame
+	var place runtime_placeFrame_1
+	var context Context
+	var given *Context
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_resumed_step)
+	(*ctx).route = &frame
+	n = (n + 1)
+	call runtime_enterPlace(ctx, convert(ptr, &place), p)
+	context = *ctx
+	context.route = convert(*Frame, &place)
+	context.fateRoot = nil
+	given = ctx
+	ctx = &context
+	if (n > 5) {
+		ctx = given
+		(*ctx).route = frame.parent
+		return 0
+	}
+	ctx = given
+	n = (n * 3)
+	(*ctx).route = frame.parent
+	return n
+}
+
 func main_main(ctx *Context) {
 	var frame Frame
 	var t int64
 	var t_1 int64
 	var t_2 int64
 	var t_3 int64
+	var t_4 int64
+	var t_5 int64
+	var p ptr
+	var t_6 ptr
+	var t_7 int64
 	frame.parent = (*ctx).route
 	frame.fn = convert(ptr, &@main_main_step)
 	(*ctx).route = &frame
@@ -140,6 +184,18 @@ func main_main(ctx *Context) {
 	call runtime_printInt(ctx, t_3)
 	call runtime_printNewline(ctx)
 	call main_early(ctx, 1)
+	t_4 = call main_sum(ctx, 0)
+	if (t_4 > 100) {
+		t_5 = call main_halt(ctx, 1)
+		call runtime_printInt(ctx, t_5)
+		call runtime_printNewline(ctx)
+	}
+	t_6 = call runtime_herePlace(ctx, (*ctx).allocator)
+	p = t_6
+	t_7 = call main_resumed(ctx, p, 1)
+	call runtime_printInt(ctx, t_7)
+	call runtime_printNewline(ctx)
+	call runtime_freePlace(ctx, p)
 	(*ctx).route = frame.parent
 	return
 }

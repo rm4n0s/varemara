@@ -96,10 +96,22 @@ func (l *lowerer) counter(rest []ast.Stmt) {
 // in, or does not run in a line with what stands after it: the statement
 // after it starts a run of its own.
 func endsRun(s ast.Stmt) bool {
-	switch s.(type) {
+	switch x := s.(type) {
 	case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt,
 		*ast.BranchStmt, *ast.ReturnStmt, *ast.FailStmt, *ast.LabeledStmt, *ast.BlockStmt:
 		return true
+	case *ast.ResumeStmt:
+		// Its block may leave the function (a return, a fail, a try), and what
+		// stands after it is not run then.
+		return true
+	case *ast.ExprStmt:
+		// Calls to panic change the flow: Go's cover (endsBasicSourceBlock) takes
+		// the name for the predefined function without a type check, as here.
+		if call, ok := x.X.(*ast.CallExpr); ok {
+			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "panic" && len(call.Args) == 1 {
+				return true
+			}
+		}
 	}
 	// A try gives the error to the caller and ends the function.
 	tries := false
