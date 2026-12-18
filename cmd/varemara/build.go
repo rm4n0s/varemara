@@ -289,7 +289,39 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 // 128 plus the number of the signal. It fails with the tag ProgramStartFailed
 // when the program cannot be started.
 func runProgram(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
-	return startProgram(path, dir, args, env, stdout, stderr, false)
+	cmd := programCommand(path, dir, args, env, stdout, stderr)
+	if err := cmd.Start(); err != nil {
+		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
+	}
+	// Wait fails for every program that does not end with 0: what the
+	// program did is in its state.
+	_ = cmd.Wait()
+	return programExit(cmd, 0), nil
+}
+
+// programCommand is the command that runProgram and runProgramGroup start.
+func programCommand(path, dir string, args, env []string, stdout, stderr io.Writer) *exec.Cmd {
+	cmd := exec.Command(path, args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	return cmd
+}
+
+// programExit is the exit code of a program that has ended: 128 plus the number of
+// the signal that ended it, or its own code; got is the signal that the compiler
+// passed on to its group (0 for none), which makes a program that ended with 0
+// anyway end with 128 plus that signal.
+func programExit(cmd *exec.Cmd, got syscall.Signal) int {
+	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return 128 + int(status.Signal())
+	}
+	if code := cmd.ProcessState.ExitCode(); code != 0 || got == 0 {
+		return code
+	}
+	return 128 + int(got)
 }
 
 // groupGrace is how long the processes of a group have to end after the SIGTERM
@@ -306,43 +338,17 @@ const groupGrace = 2 * time.Second
 // terminal: a process group that is not the one of the terminal is stopped by
 // the system when it does.
 func runProgramGroup(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
-	return startProgram(path, dir, args, env, stdout, stderr, true)
-}
-
-// startProgram is runProgram, and runProgramGroup when group is true.
-func startProgram(path, dir string, args, env []string, stdout, stderr io.Writer, group bool) (int, error) {
-	cmd := exec.Command(path, args...)
-	cmd.Dir = dir
-	cmd.Env = env
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	var signals chan os.Signal
-	if group {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		// Before the start, so that a signal that comes at once is not lost.
-		signals = make(chan os.Signal, 1)
-		signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-		defer signal.Stop(signals)
-	}
+	cmd := programCommand(path, dir, args, env, stdout, stderr)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Before the start, so that a signal that comes at once is not lost.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(signals)
 	if err := cmd.Start(); err != nil {
 		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
 	}
-	// Wait fails for every program that does not end with 0: what the
-	// program did is in its state.
-	got := syscall.Signal(0) // the signal that the compiler got, and passed on to the group
-	if group {
-		got = waitGroup(cmd, signals)
-	} else {
-		_ = cmd.Wait()
-	}
-	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		return 128 + int(status.Signal()), nil
-	}
-	if code := cmd.ProcessState.ExitCode(); code != 0 || got == 0 {
-		return code, nil
-	}
-	return 128 + int(got), nil
+	got := waitGroup(cmd, signals)
+	return programExit(cmd, got), nil
 }
 
 // waitGroup waits for the program of cmd, the leader of a group of its own. When
