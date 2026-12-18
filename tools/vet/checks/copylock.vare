@@ -72,7 +72,11 @@ func (p *pass) isConversion(call *ast.CallExpr) bool {
 // lockCopy reports the expression when its value is a lock that is copied by being read from
 // a variable, a field, an element or a pointer.
 func (p *pass) lockCopy(e ast.Expr, parts ...string) {
-	switch unparen(e).(type) {
+	e = unparen(e)
+	if tried, ok := e.(*ast.TryExpr); ok {
+		e = unparen(tried.X) // "try f()" is the value of the call
+	}
+	switch e.(type) {
 	case *ast.CompositeLit, *ast.CallExpr, *ast.FuncLit, *ast.BasicLit:
 		return
 	}

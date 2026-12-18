@@ -83,3 +83,18 @@ func builtins() int {
 }
 
 func newCounter() Counter { return Counter{n: 1} }
+
+func openCounter(fails bool) Counter cant Bad {
+	if fails {
+		fail Bad("no counter")
+	}
+	return Counter{n: 1}
+}
+
+// A call that is tried makes a new value, as a call does.
+func tried() int cant {
+	b := try openCounter(false)
+	var c = try openCounter(true)
+	b.n++
+	return b.n + c.n
+}
