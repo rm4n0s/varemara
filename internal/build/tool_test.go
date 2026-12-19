@@ -240,10 +240,10 @@ func TestToolPackage(t *testing.T) {
 			t.Errorf("Has(%q) = %v, want %v", pkg, got, want)
 		}
 	}
-	// The compiler carries the tools written so far (fmt of step 42.4, vet of step 42.9, doc of step 42.10) and
-	// not the ones that are not written yet.
-	if !ToolPackage("internal/dump") || !ToolPackage("fmt") || !ToolPackage("vet") || !ToolPackage("doc") || ToolPackage("prof") {
-		t.Errorf("the tools of the compiler: internal/dump %v, fmt %v, vet %v, doc %v, prof %v", ToolPackage("internal/dump"), ToolPackage("fmt"), ToolPackage("vet"), ToolPackage("doc"), ToolPackage("prof"))
+	// The compiler carries the tools written so far (fmt of step 42.4, vet of step 42.9, doc of step 42.10,
+	// prof of step 43.4) and not the ones that are not written yet.
+	if !ToolPackage("internal/dump") || !ToolPackage("fmt") || !ToolPackage("vet") || !ToolPackage("doc") || !ToolPackage("prof") || ToolPackage("lsp") {
+		t.Errorf("the tools of the compiler: internal/dump %v, fmt %v, vet %v, doc %v, prof %v, lsp %v", ToolPackage("internal/dump"), ToolPackage("fmt"), ToolPackage("vet"), ToolPackage("doc"), ToolPackage("prof"), ToolPackage("lsp"))
 	}
 }
 
