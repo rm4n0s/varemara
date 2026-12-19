@@ -12,6 +12,14 @@ Error tags               1     1 100.00%           1 100.00%  incomplete evidenc
 Error routes             2     2 100.00%           2 100.00%  incomplete evidence
 Outcome tags             1     0   0.00%           0   0.00%  incomplete evidence
 Outcome routes           1     0   0.00%           0   0.00%  incomplete evidence
+function Create
+Error routes             1     1 100.00%           1 100.00%  incomplete evidence
+function Hit
+Outcome tags             1     0   0.00%           0   0.00%  incomplete evidence
+Outcome routes           1     0   0.00%           0   0.00%  incomplete evidence
+function Save
+Error tags               1     1 100.00%           1 100.00%  incomplete evidence
+Error routes             1     1 100.00%           1 100.00%  incomplete evidence
 
 the evidence is not whole:
     example.org/covtool/ok filter TestCreate

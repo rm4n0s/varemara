@@ -7158,3 +7158,11 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 
 **If you choose otherwise.** Leaving the check as it is keeps the false negative; the compiler itself refuses only a literal written in the return statement.
 
+## 901. How the details of `varemara coverage` look (2026-12-19, step 62.2)
+
+**The question.** §28.4 shows one detail line for each of the three statuses and asks for function summaries, `-func` as in §16.1, sites, tests with their checks, uncertain candidates and unmatched executions, but not how a function's summary is laid out, how two routes that print alike are told apart, nor how `-func` names a function of several packages.
+
+**What I chose.** (1) A function's summary is `function Name` and the rows of the kinds that it owns items of, under the rows of its package: the same row, so the counts are read the same way. (2) An item line has the status, `tag` or `route`, the display and the place of its `fail` or `grow`, written without the package when it is in the package of the function and with it otherwise; two routes that print alike (`UserService.CreateUser->Save.DiskFull` to `store.Save` and to `cache.Save`) differ by that place. Its calls, its reasons of uncertainty, its executing tests and its checks follow on lines of their own. (3) `-func` takes the name as a route names it, as `cant` does; a name of several packages is refused with the candidates, and the pattern chooses the package. (4) `-missing` with `-unasserted` takes the narrower, as §28.4 says, and the kinds of `-errors` and `-outcomes` combine with either.
+
+**If you choose otherwise.** `-func path.Name` could choose among the candidates without a pattern; it is a change of `findFunc` alone.
+

@@ -1,11 +1,15 @@
 // Package text writes the reports of route coverage for a terminal (SPEC §28.4): the four rows of
-// the selection, then those of each package, what makes the counts incomplete, and the tests that
-// failed. The counts are exact; a percentage is worked out from them for the display alone, rounded
-// to two decimals, and an empty row has none (n/a).
+// the selection, then those of each package and of each function in it, the items one by one when
+// they are asked for, the limitations of the searches, the paths that ran outside the inventory,
+// what makes the counts incomplete, and the tests that failed. The counts are exact; a percentage
+// is worked out from them for the display alone, rounded to two decimals, and an empty row has none
+// (n/a). What the details show is chosen apart from what is counted: the rows are always those of
+// every item of the selection.
 package text
 
 import (
 	"mem"
+	"sort"
 	"strconv"
 	"strings"
 	"tools/coverage/internal/model"
@@ -23,6 +27,43 @@ type Report struct {
 	Filter   string
 	// Incomplete says that the evidence is not whole: every row is marked "incomplete evidence".
 	Incomplete bool
+	// Unmatched are the lines of the paths that ran outside the inventory, in their order.
+	Unmatched []string
+	// Detail chooses the items that are shown one by one; Func, when it is not the zero Decl, is
+	// the one function whose rows and items the report shows in place of the packages.
+	Detail Detail
+	Func   model.Decl
+}
+
+// A Detail chooses the items that a report shows one by one (§28.4). With none of its fields set
+// no item is shown. Errors and Outcomes choose the kinds (neither of them: both); Missing the items
+// without an assertion, never executed or executed and not asserted, and Unasserted only the
+// executed ones among them (with both, the narrower: Unasserted). Show shows them with neither of
+// those, every item of the kinds.
+type Detail struct {
+	Show       bool
+	Errors     bool
+	Outcomes   bool
+	Missing    bool
+	Unasserted bool
+}
+
+// On reports whether the detail shows items.
+func (d Detail) On() bool { return d.Show || d.Errors || d.Outcomes || d.Missing || d.Unasserted }
+
+// wants reports whether the detail shows the item.
+func (d Detail) wants(it *model.Item) bool {
+	// One of the two kinds alone: the other is not shown.
+	if d.Errors != d.Outcomes && it.Kind.IsOutcome() != d.Outcomes {
+		return false
+	}
+	switch {
+	case d.Unasserted:
+		return it.Executed() && !it.Asserted()
+	case d.Missing:
+		return !it.Executed() || !it.Asserted()
+	}
+	return true
 }
 
 // The names of the rows, in the order of the kinds.
@@ -38,10 +79,32 @@ func Write(r Report, a mem.Allocator = context.allocator) string {
 	if r.Filter != "" {
 		b.WriteString(strings.Concat(context.temp, "tests filtered by -run ", r.Filter, "\n"))
 	}
-	rows(&b, r, func(k model.Kind) model.Count { return r.Inv.Count(k) })
-	for _, p := range r.Packages {
-		b.WriteString(strings.Concat(context.temp, "\npackage ", p, "\n"))
-		rows(&b, r, func(k model.Kind) model.Count { return r.Inv.CountIn(k, p) })
+	rows(&b, r, true, func(k model.Kind) model.Count { return r.Inv.Count(k) })
+	if r.Func.Name != "" {
+		b.WriteString(strings.Concat(context.temp, "\nfunction ", r.Func.String(context.temp), "\n"))
+		rows(&b, r, true, func(k model.Kind) model.Count { return r.Inv.CountOf(k, r.Func) })
+		if r.Detail.On() {
+			details(&b, r, r.Func.Path, func(it *model.Item) bool { return it.Owner() == r.Func })
+		}
+	} else {
+		for _, p := range r.Packages {
+			b.WriteString(strings.Concat(context.temp, "\npackage ", p, "\n"))
+			rows(&b, r, true, func(k model.Kind) model.Count { return r.Inv.CountIn(k, p) })
+			for _, d := range owners(r.Inv, p) {
+				b.WriteString(strings.Concat(context.temp, "function ", d.Name, "\n"))
+				rows(&b, r, false, func(k model.Kind) model.Count { return r.Inv.CountOf(k, d) })
+			}
+			if r.Detail.On() {
+				details(&b, r, p, func(it *model.Item) bool { return it.Owner().Path == p })
+			}
+		}
+	}
+	limitations(&b, r.Inv)
+	if len(r.Unmatched) > 0 {
+		b.WriteString("\nran outside the inventory, not counted:\n")
+		for _, u := range r.Unmatched {
+			b.WriteString(strings.Concat(context.temp, "    ", u, "\n"))
+		}
 	}
 	if len(r.Problems) > 0 {
 		b.WriteString("\nthe evidence is not whole:\n")
@@ -58,11 +121,179 @@ func Write(r Report, a mem.Allocator = context.allocator) string {
 	return strings.Clone(b.String(), a)
 }
 
-// rows writes the header and the four rows that count gives.
-func rows(b *strings.Builder, r Report, count func(k model.Kind) model.Count) {
-	b.WriteString("                  Possible   Executed            Asserted\n")
+// owners returns the declarations of the package that own an item, in the order of their names.
+func owners(inv *model.Inventory, path string) []model.Decl {
+	list := make([dynamic]model.Decl, context.temp)
+	for _, it := range inv.Items() {
+		d := it.Owner()
+		if d.Path != path {
+			continue
+		}
+		known := false
+		for _, e := range list {
+			known = known || e == d
+		}
+		if !known {
+			list = append(list, d)
+		}
+	}
+	out := list[:]
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// details writes the items that in and the detail choose, sorted by their roots, their kinds and
+// their keys: a line with the status, the route as cant -routes prints it and the place of its fail
+// or grow, then the places of its calls, why it is uncertain, the tests that executed it and the
+// checks that asserted it. A place or a test in the package of the owner is written without the
+// path of the package.
+func details(b *strings.Builder, r Report, pkg string, in func(it *model.Item) bool) {
+	list := make([dynamic]*model.Item, context.temp)
+	for _, it := range r.Inv.Items() {
+		if in(it) && r.Detail.wants(it) {
+			list = append(list, it)
+		}
+	}
+	items := list[:]
+	sort.Slice(items, func(i, j int) bool {
+		x, y := items[i], items[j]
+		if x.Owner().Name != y.Owner().Name {
+			return x.Owner().Name < y.Owner().Name
+		}
+		if x.Kind != y.Kind {
+			return x.Kind < y.Kind
+		}
+		return x.Key(context.temp) < y.Key(context.temp)
+	})
+	if len(items) == 0 {
+		return
+	}
+	b.WriteString("\n")
+	for _, it := range items {
+		status := "never executed"
+		switch {
+		case it.Asserted():
+			status = "asserted"
+		case it.Executed():
+			status = "executed, unasserted"
+		}
+		b.WriteString(pad(status, 23))
+		b.WriteString(strings.Concat(context.temp, kindWord(it.Kind), " ", it.Display(context.temp)))
+		var calls [dynamic]model.Site
+		for _, s := range it.Sites {
+			if s.Kind == model.SiteCall {
+				calls = append(calls, s)
+			} else {
+				b.WriteString(strings.Concat(context.temp, "  ", place(s, pkg)))
+			}
+		}
+		b.WriteString("\n")
+		if len(calls) > 0 {
+			sites := calls[:]
+			sort.Slice(sites, func(i, j int) bool { return siteLess(sites[i], sites[j]) })
+			names := make([]string, len(sites), context.temp)
+			for i, s := range sites {
+				names[i] = place(s, pkg)
+			}
+			b.WriteString(strings.Concat(context.temp, "    calls at ", strings.Join(names, ", ", context.temp), "\n"))
+		}
+		if len(it.Uncertain) > 0 {
+			b.WriteString(strings.Concat(context.temp, "    uncertain: ", strings.Join(it.Uncertain[:], ", ", context.temp), "\n"))
+		}
+		if it.Executed() {
+			names := make([]string, len(it.ExecutedBy), context.temp)
+			for i, t := range it.ExecutedBy {
+				names[i] = test(t, pkg)
+			}
+			b.WriteString(strings.Concat(context.temp, "    executed by ", strings.Join(names, ", ", context.temp), "\n"))
+		}
+		for _, c := range it.AssertedBy {
+			b.WriteString(strings.Concat(context.temp, "    asserted by ", test(c.Test, pkg), " at ", place(c.At, pkg), "\n"))
+		}
+	}
+}
+
+// siteLess orders sites by their packages, files, lines and columns.
+func siteLess(a, b model.Site) bool {
+	if a.Package != b.Package {
+		return a.Package < b.Package
+	}
+	if a.File != b.File {
+		return a.File < b.File
+	}
+	if a.Line != b.Line {
+		return a.Line < b.Line
+	}
+	return a.Col < b.Col
+}
+
+// kindWord names the kind of an item in a line of the details: "tag" or "route".
+func kindWord(k model.Kind) string {
+	if k.IsRoute() {
+		return "route"
+	}
+	return "tag  "
+}
+
+// place writes a site as "file:line:col", with the path of its package in front when it is not pkg.
+func place(s model.Site, pkg string) string {
+	if s.Package == pkg {
+		return strings.Concat(context.temp, s.File, ":", strconv.Itoa(s.Line, context.temp), ":", strconv.Itoa(s.Col, context.temp))
+	}
+	return s.Place(context.temp)
+}
+
+// test writes the name of a test without the path of its package when that is pkg.
+func test(name, pkg string) string {
+	if strings.HasPrefix(name, pkg) && len(name) > len(pkg) && name[len(pkg)] == '.' {
+		return name[len(pkg)+1:]
+	}
+	return name
+}
+
+// pad returns s with spaces after it up to the width, and one at least.
+func pad(s string, width int) string {
+	if len(s) >= width {
+		return strings.Concat(context.temp, s, " ")
+	}
+	return strings.Concat(context.temp, s, strings.Repeat(" ", width-len(s), context.temp))
+}
+
+// limitations writes what the searches could not see (§28.2), each with its places: a limit, a
+// budget and an unresolved call make the rows of their kind partial; a recursion does not.
+func limitations(b *strings.Builder, inv *model.Inventory) {
+	list := inv.Limitations()
+	if len(list) == 0 {
+		return
+	}
+	b.WriteString("\nlimitations of the searches:\n")
+	for _, l := range list {
+		b.WriteString(strings.Concat(context.temp, "    ", l.Kind.String(), " ", l.Reason, " from ", l.Root.String(context.temp)))
+		if l.Detail != "" {
+			b.WriteString(strings.Concat(context.temp, ": ", l.Detail))
+		}
+		if l.Partial() {
+			b.WriteString(" (partial)")
+		}
+		b.WriteString("\n")
+		for _, s := range l.At {
+			b.WriteString(strings.Concat(context.temp, "        at ", s.Place(context.temp), "\n"))
+		}
+	}
+}
+
+// rows writes the four rows that count gives, with the header when all is set; without it, only
+// the rows that have a possible item, as the breakdown of a function writes them.
+func rows(b *strings.Builder, r Report, all bool, count func(k model.Kind) model.Count) {
+	if all {
+		b.WriteString("                  Possible   Executed            Asserted\n")
+	}
 	for k := model.ErrorTag; k <= model.OutcomeRoute; k++ {
-		b.WriteString(Row(rowNames[k], count(k), r.Incomplete, context.temp))
+		c := count(k)
+		if !all && c.Possible == 0 && c.Status == model.Complete {
+			continue
+		}
+		b.WriteString(Row(rowNames[k], c, r.Incomplete, context.temp))
 		b.WriteString("\n")
 	}
 }

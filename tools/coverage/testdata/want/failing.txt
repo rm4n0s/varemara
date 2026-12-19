@@ -11,6 +11,9 @@ Error tags               1     0   0.00%           0   0.00%
 Error routes             1     0   0.00%           0   0.00%
 Outcome tags             0     0     n/a           0     n/a
 Outcome routes           0     0     n/a           0     n/a
+function Save
+Error tags               1     0   0.00%           0   0.00%
+Error routes             1     0   0.00%           0   0.00%
 
 tests that failed, whose evidence is not counted:
     example.org/covtool/failing.TestSave

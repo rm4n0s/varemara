@@ -149,3 +149,76 @@ func TestOnceAndAgain(t *testing.T) {
 		t.Fatal(err.Message)
 	}
 }
+
+// The module of step 60.1, which has every status, repeated sites, a candidate route, two routes
+// that print alike and a function name of two packages.
+const basic = "../../testdata/coverage/basic/..."
+
+// The details of each flag and of the combinations that narrow them: the rows of the selection are
+// the same with each, since what is shown is chosen apart from what is counted; -limit changes the
+// inventory, and its rows are partial.
+func TestDetails(t *testing.T) {
+	_, plain, _ := call(t, basic)
+	if plain != want(t, "basic-default") {
+		t.Errorf("the report is\n%s", plain)
+	}
+	head := rowsOf(plain)
+	for _, tt := range []struct {
+		name string
+		args []string
+	}{
+		{"errors", []string{"-errors"}},
+		{"outcomes", []string{"-outcomes"}},
+		{"missing", []string{"-missing"}},
+		{"unasserted", []string{"-unasserted"}},
+		{"errors-unasserted", []string{"-errors", "-unasserted"}},
+		{"missing-unasserted", []string{"-missing", "-unasserted"}},
+		{"func", []string{"-func", "UserService.CreateUser"}},
+		{"limit", []string{"-limit", "1", "-errors"}},
+	} {
+		args := make([]string, len(tt.args)+1, context.temp)
+		copy(args, tt.args)
+		args[len(tt.args)] = basic
+		code, out, errOut := call(t, args...)
+		if code != exitOK {
+			t.Errorf("%s: exit code %d\n%s", tt.name, code, errOut)
+		}
+		if w := want(t, strings.Concat(context.temp, "basic-", tt.name)); out != w {
+			t.Errorf("%s: the report is\n%s\nwant\n%s", tt.name, out, w)
+		}
+		if same := rowsOf(out) == head; same == (tt.name == "limit") {
+			t.Errorf("%s: the rows of the selection are\n%s\nwithout the flags\n%s", tt.name, rowsOf(out), head)
+		}
+	}
+}
+
+// rowsOf returns the first six lines of a report: its title, the header and the four rows of the
+// selection.
+func rowsOf(report string) string {
+	end := 0
+	for n := 0; n < 6 && end < len(report); n++ {
+		i := strings.Index(report[end:], "\n")
+		if i < 0 {
+			return report
+		}
+		end += i + 1
+	}
+	return report[:end]
+}
+
+// -func takes the name of a function as a route names it; a name of two packages is refused with
+// both, and a name that no function of the selection that fails or grows has is refused, before
+// any test runs.
+func TestFuncRefused(t *testing.T) {
+	for _, tt := range []struct {
+		name, stderr string
+	}{
+		{"Save", "coverage: Save is a function of several packages; name one of them with a pattern:\n    example.org/cov/cache.Save\n    example.org/cov/store.Save\n"},
+		{"Nope", "coverage: no function Nope of the selection fails or grows\n"},
+	} {
+		code, out, errOut := call(t, "-func", tt.name, basic)
+		if code != exitError || out != "" || errOut != tt.stderr {
+			t.Errorf("-func %s: exit code %d, output %q, standard error output\n%s", tt.name, code, out, errOut)
+		}
+	}
+}

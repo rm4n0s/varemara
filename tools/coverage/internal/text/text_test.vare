@@ -1,6 +1,7 @@
 package text
 
 import (
+	"strings"
 	"testing"
 	"tools/coverage/internal/model"
 )
@@ -45,4 +46,77 @@ func TestRow(t *testing.T) {
 			t.Errorf("the row is\n%q\nwant\n%q", got, tt.want)
 		}
 	}
+}
+
+// The detail chooses by kind and by status, and the flags together take the narrower choice.
+func TestDetailWants(t *testing.T) {
+	never := &model.Item{Kind: model.ErrorRoute}
+	executed := &model.Item{Kind: model.OutcomeRoute, ExecutedBy: make([dynamic]string, context.temp)}
+	executed.ExecutedBy = append(executed.ExecutedBy, "p.TestA")
+	asserted := &model.Item{Kind: model.ErrorTag, ExecutedBy: make([dynamic]string, context.temp), AssertedBy: make([dynamic]model.Check, context.temp)}
+	asserted.ExecutedBy = append(asserted.ExecutedBy, "p.TestA")
+	asserted.AssertedBy = append(asserted.AssertedBy, model.Check{Test: "p.TestA"})
+	items := []*model.Item{never, executed, asserted}
+	for _, tt := range []struct {
+		d    Detail
+		want string
+	}{
+		{Detail{Show: true}, "yyy"},
+		{Detail{Errors: true}, "y.y"},
+		{Detail{Outcomes: true}, ".y."},
+		{Detail{Errors: true, Outcomes: true}, "yyy"},
+		{Detail{Missing: true}, "yy."},
+		{Detail{Unasserted: true}, ".y."},
+		{Detail{Missing: true, Unasserted: true}, ".y."},
+		{Detail{Errors: true, Missing: true}, "y.."},
+		{Detail{Outcomes: true, Unasserted: true}, ".y."},
+	} {
+		got := ""
+		for _, it := range items {
+			if tt.d.wants(it) {
+				got = strings.Concat(context.temp, got, "y")
+			} else {
+				got = strings.Concat(context.temp, got, ".")
+			}
+		}
+		if got != tt.want {
+			t.Errorf("%v: %s, want %s", tt.d, got, tt.want)
+		}
+	}
+}
+
+// The limitations of the searches and the paths that ran outside the inventory have sections of
+// their own, which say what they are and count nothing.
+func TestSections(t *testing.T) {
+	inv := model.NewInventory()
+	defer inv.Free()
+	inv.Limit(model.Limitation{Kind: model.ErrorRoute, Root: model.Decl{Path: "m/p", Name: "Run"}, Reason: model.ReasonRecursion, Detail: "Run", At: oneSite(model.Site{Kind: model.SiteCall, Package: "m/p", File: "p.vare", Line: 3, Col: 2})})
+	inv.Limit(model.Limitation{Kind: model.OutcomeRoute, Root: model.Decl{Path: "m/p", Name: "Run"}, Reason: model.ReasonLimit})
+	r := Report{Inv: inv, Unmatched: []string{"error-route m/p.Run -> m/q.Save : Full (not-in-inventory) by m/p.TestRun"}}
+	got := Write(r, context.temp)
+	const want = `Varemara route coverage
+                  Possible   Executed            Asserted
+Error tags               0     0     n/a           0     n/a
+Error routes             0     0     n/a           0     n/a
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a  known routes only
+
+limitations of the searches:
+    error-route recursion from m/p.Run: Run
+        at m/p/p.vare:3:2
+    outcome-route limit from m/p.Run (partial)
+
+ran outside the inventory, not counted:
+    error-route m/p.Run -> m/q.Save : Full (not-in-inventory) by m/p.TestRun
+`
+	if got != want {
+		t.Errorf("the report is\n%s\nwant\n%s", got, want)
+	}
+}
+
+// oneSite returns a list of one site.
+func oneSite(s model.Site) [dynamic]model.Site {
+	list := make([dynamic]model.Site, context.temp)
+	list = append(list, s)
+	return list
 }

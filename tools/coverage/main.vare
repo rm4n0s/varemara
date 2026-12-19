@@ -1,7 +1,8 @@
 // Command coverage is "varemara coverage" (SPEC §28.4, step 62.1): route coverage of the errors and
 // the outcomes of a selection of packages.
 //
-//	varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [pattern ...]
+//	varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N]
+//	                  [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [pattern ...]
 //
 // A pattern is a directory, which names the package in it, or a directory and "/..." (or "..." for
 // the current directory), which names every package in it and below it, as for "varemara vet";
@@ -12,8 +13,14 @@
 // the tool (the variable VAREMARA), with the flags -backend, -cc, -sanitize, -sanitize-threads and
 // -run; the streams are merged into the items (tools/coverage/internal/evidence), and the report
 // (tools/coverage/internal/text) is written to the standard output: the four rows of the
-// selection and those of each package. What the tests print, their failures, the ledger's and the
-// lock's included, goes to the standard error output, and so do the diagnostics of the tool.
+// selection, those of each package and of each function in it, the limitations of the searches and
+// the paths that ran outside the inventory. -errors and -outcomes list the items of their kinds one
+// by one (both, or neither of them with the next two flags: every kind), -missing those without an
+// assertion and -unasserted those executed and not asserted; -func Name (a function, Type.Method)
+// shows one function's rows and items in place of the packages, and a name that several packages
+// have is refused with them. These choose what is shown, never what is counted. What the tests
+// print, their failures, the ledger's and the lock's included, goes to the standard error output,
+// and so do the diagnostics of the tool.
 //
 // The exit code is 0 when every test passed, 1 when one failed (the report is written all the
 // same, and a test that failed credits nothing), and 2 when the command could not count: a mistake
@@ -48,7 +55,7 @@ const (
 	exitError  = 2 // a mistake of the call or of the program, or nothing to count with
 )
 
-const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [pattern ...]"
+const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [pattern ...]"
 
 func main() {
 	rec := record.Start()
@@ -70,9 +77,11 @@ func say(w io.Writer, s string) {
 
 // A config is what the flags ask for.
 type config struct {
-	test  []string // the flags that go to "varemara test"
-	run   string   // the filter of the tests
-	limit int
+	test   []string // the flags that go to "varemara test"
+	run    string   // the filter of the tests
+	limit  int
+	detail text.Detail
+	fn     string // the name of -func, or ""
 }
 
 // A pkg is a selected package: its import path and its directory.
@@ -138,6 +147,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	list := pkgs[:]
 	sort.Slice(list, func(i, j int) bool { return list[i].path < list[j].path })
+	var fn model.Decl
+	if conf.fn != "" {
+		var ok bool
+		if fn, ok = findFunc(inv, conf.fn, stderr); !ok {
+			return exitError
+		}
+	}
 
 	// The tests of each package, once.
 	work, err := os.MkdirTemp("", "varemara-coverage-")
@@ -196,7 +212,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	m.Finish()
 
-	r := text.Report{Inv: inv, Filter: conf.run, Incomplete: !m.Complete()}
+	r := text.Report{Inv: inv, Filter: conf.run, Incomplete: !m.Complete(), Detail: conf.detail, Func: fn}
+	if fn.Name != "" {
+		r.Detail.Show = true
+	}
 	names := make([]string, len(list))
 	for i, p := range list {
 		names[i] = p.path
@@ -215,7 +234,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fails = append(fails, l.Test)
 		}
 	}
-	r.Problems, r.Failed = problems[:], fails[:]
+	var unmatched [dynamic]string
+	for _, u := range m.Unmatched {
+		unmatched = append(unmatched, strings.Concat(context.allocator, u.Key, " (", u.Reason, ") by ", strings.Join(u.Tests[:], ", ", context.temp)))
+	}
+	r.Problems, r.Failed, r.Unmatched = problems[:], fails[:], unmatched[:]
 	say(stdout, text.Write(r, context.temp))
 	if failed {
 		return exitFailed
@@ -264,6 +287,20 @@ flags:
 			test = append(test, strings.Concat(context.allocator, "-", name), v)
 		case "sanitize", "sanitize-threads":
 			test = append(test, strings.Concat(context.allocator, "-", name))
+		case "errors":
+			conf.detail.Errors = true
+		case "outcomes":
+			conf.detail.Outcomes = true
+		case "missing":
+			conf.detail.Missing = true
+		case "unasserted":
+			conf.detail.Unasserted = true
+		case "func":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			conf.fn = v
 		case "limit":
 			v, ok := value(name)
 			if !ok {
@@ -314,6 +351,40 @@ func runTests(compiler string, conf config, dir, file string, w io.Writer) (int,
 	}
 	say(w, strings.Concat(context.temp, "coverage: varemara test cannot run: ", err.Message, "\n"))
 	return exitError, false
+}
+
+// findFunc returns the one declaration of the selection with the name (a function, Type.Method)
+// that owns an item. A name that no such declaration has, or that several have, in several packages,
+// is a mistake, written to w with the candidates.
+func findFunc(inv *model.Inventory, name string, w io.Writer) (model.Decl, bool) {
+	var found [dynamic]model.Decl
+	for _, it := range inv.Items() {
+		d := it.Owner()
+		if d.Name != name {
+			continue
+		}
+		known := false
+		for _, e := range found {
+			known = known || e == d
+		}
+		if !known {
+			found = append(found, d)
+		}
+	}
+	switch len(found) {
+	case 0:
+		say(w, strings.Concat(context.temp, "coverage: no function ", name, " of the selection fails or grows\n"))
+		return model.Decl{}, false
+	case 1:
+		return found[0], true
+	}
+	say(w, strings.Concat(context.temp, "coverage: ", name, " is a function of several packages; name one of them with a pattern:\n"))
+	list := found[:]
+	sort.Slice(list, func(i, j int) bool { return list[i].Path < list[j].Path })
+	for _, d := range list {
+		say(w, strings.Concat(context.temp, "    ", d.String(context.temp), "\n"))
+	}
+	return model.Decl{}, false
 }
 
 // hasTests reports whether the directory has a test file.

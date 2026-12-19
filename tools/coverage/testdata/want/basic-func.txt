@@ -1,0 +1,24 @@
+Varemara route coverage
+                  Possible   Executed            Asserted
+Error tags               4     3  75.00%           3  75.00%
+Error routes            12     6  50.00%           5  41.67%
+Outcome tags             1     1 100.00%           1 100.00%
+Outcome routes           4     3  75.00%           2  50.00%
+
+function example.org/cov/service.UserService.CreateUser
+                  Possible   Executed            Asserted
+Error tags               0     0     n/a           0     n/a
+Error routes             2     1  50.00%           1  50.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           1     1 100.00%           1 100.00%
+
+never executed         route UserService.CreateUser->Save.DiskFull  example.org/cov/cache/cache.vare:7:3
+    calls at service.vare:18:6
+asserted               route UserService.CreateUser->Save.DiskFull  example.org/cov/store/store.vare:10:3
+    calls at service.vare:16:6, service.vare:17:6
+    executed by TestCreate
+    asserted by TestCreate at service_test.vare:24:6
+asserted               route UserService.CreateUser->audit.Audited  service.vare:47:2
+    calls at service.vare:19:2
+    executed by TestCreate
+    asserted by TestCreate at service_test.vare:18:6
