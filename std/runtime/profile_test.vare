@@ -201,10 +201,10 @@ func TestProfileWalkStates(t *testing.T) {
 		var stack [48]uintptr
 		base := uintptr(unsafe.Pointer(&stack[0]))
 		at := func(i int) uintptr { return base + uintptr(i)*8 }
-		inner := at(0)                   // the interrupted function's frame: its caller's frame pointer, and the address
-		aligned := (at(10) + 31) &^ 31   // the frame pointer of the wide caller, a multiple of 32
-		old := at(24)                    // its old stack pointer: the saved frame pointer, the address
-		top := at(32)                    // the frame of the function above, which has the 0 that ends the walk
+		inner := at(0)                 // the interrupted function's frame: its caller's frame pointer, and the address
+		aligned := (at(10) + 31) &^ 31 // the frame pointer of the wide caller, a multiple of 32
+		old := at(24)                  // its old stack pointer: the saved frame pointer, the address
+		top := at(32)                  // the frame of the function above, which has the 0 that ends the walk
 		*(*uintptr)(unsafe.Pointer(inner)) = aligned
 		*(*uintptr)(unsafe.Pointer(inner + 8)) = wide + 25
 		*(*uintptr)(unsafe.Pointer(aligned - 8)) = old

@@ -76,7 +76,7 @@ const (
 	// farther from the function below it than this is the code of something
 	// else (the C library, the system): the code is not read there.
 	profMaxFunc = 1 << 18
-	profMaxHz    = 1000
+	profMaxHz   = 1000
 
 	// Where the registers of the interrupted thread are in the third argument
 	// of a handler, a ucontext_t of Linux on x86-64: the structure has 40 bytes

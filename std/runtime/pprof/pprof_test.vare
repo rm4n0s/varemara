@@ -575,11 +575,11 @@ func packed(n uint64, body []byte, out [dynamic]uint64) [dynamic]uint64 {
 type decoded struct {
 	time, duration, period uint64
 	mappings               int
-	total, nanos           uint64          // the sum of the counts of the samples, and of their time
-	samples                int             // the messages Sample
+	total, nanos           uint64            // the sum of the counts of the samples, and of their time
+	samples                int               // the messages Sample
 	funcs                  map[uint64]string // the functions of the profile
 	stacks                 map[string]uint64 // "a < b < c" (a "?" for a location that has no function): the count of the samples of each, in the order that they stand in the file
-	strs                   [dynamic][]byte // views of data
+	strs                   [dynamic][]byte   // views of data
 	data                   []byte
 }
 

@@ -157,11 +157,11 @@ func TestNotAProfile(t *testing.T) {
 		{"text", strings.Bytes("this is not a profile\n", context.temp)},
 		{"cut-gzip", golden[:len(golden)/2]},
 		{"cut-header", golden[:5]},
-		{"number-cut", []byte{0x08, 0x80}},                  // field 1, a varint that does not end
-		{"string-cut", []byte{0x32, 0x09, 'a', 'b'}},        // field 6, 9 bytes long and 2 there
-		{"wire-type", []byte{0x0f}},                         // field 1 with the wire type 7
-		{"field-zero", []byte{0x00, 0x01}},                  // there is no field 0
-		{"no-types", []byte{0x32, 0x01, 'x'}},               // strings and no kind of value
+		{"number-cut", []byte{0x08, 0x80}},                   // field 1, a varint that does not end
+		{"string-cut", []byte{0x32, 0x09, 'a', 'b'}},         // field 6, 9 bytes long and 2 there
+		{"wire-type", []byte{0x0f}},                          // field 1 with the wire type 7
+		{"field-zero", []byte{0x00, 0x01}},                   // there is no field 0
+		{"no-types", []byte{0x32, 0x01, 'x'}},                // strings and no kind of value
 		{"sample-cut", []byte{0x0a, 0x00, 0x12, 0x03, 0x08}}, // a sample whose field is cut
 	} {
 		path := writeTemp(t, dir, c.name, c.data)
