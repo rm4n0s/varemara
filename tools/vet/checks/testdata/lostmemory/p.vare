@@ -62,7 +62,7 @@ func drops(s string) {
 	n, _ := both(s)                         // VET "the result of both"
 	_ = n
 	var b Box
-	b.Copy() // not found: a method whose result is of its receiver's type is taken to return the receiver
+	b.Copy()                                     // not found: a method whose result is of its receiver's type is taken to return the receiver
 	_ = new(Box)                                 // VET "the result of new is new memory and is dropped"
 	_ = make([]int, s2len(s), context.allocator) // VET "the result of make is new memory"
 	_ = clone(func() {})                         // VET "the result of clone is new memory"

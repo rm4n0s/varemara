@@ -127,7 +127,7 @@ type pass struct {
 	// generic type, and the checks read it in place of the files of the package; nil for the
 	// package itself.
 	only *ast.File
-	out   mem.Allocator // the allocator of the findings: Run's own, while a check runs in a scratch one
+	out  mem.Allocator // the allocator of the findings: Run's own, while a check runs in a scratch one
 }
 
 // report adds a finding of the check that runs, at pos. The text is one block of the
@@ -317,11 +317,11 @@ func (p *pass) runInstance(inst *types.Func, names []string) {
 		return
 	}
 	file := ptr(context.temp, ast.File{Name: in.Decl.Name, Decls: appendTo(nil, context.temp, ast.Decl(in.Decl))})
-	q := ptr(context.temp, pass{prog: p.prog, pkg: p.pkg, info: in.Info, only: file})
+	q := ptr(context.temp, pass{prog: p.prog, pkg: p.pkg, info: in.Info, only: file, out: p.out})
 	for _, name := range names {
-		q.run(name)
+		q.runScratch(name)
 	}
-	p.found = appendAll(p.found, context.allocator, q.found)
+	p.found = appendAll(p.found, p.out, q.found)
 }
 
 // onePerPlace keeps the first finding of each check at each position.
