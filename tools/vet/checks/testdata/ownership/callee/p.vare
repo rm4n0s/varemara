@@ -1,0 +1,367 @@
+// Package p has functions that keep or break their own contracts (SPEC §27.5, step 59.2).
+package p
+
+type Buf struct {
+	data []byte
+	n    int
+}
+
+var global []byte
+
+var box Buf
+
+// Borrowed parameters.
+
+// vet:borrow data
+func freesBorrow(data []byte) {
+	free(data) // VET "free of data: data is the parameter that freesBorrow borrows (vet:borrow data): the caller frees it"
+}
+
+// vet:borrow data
+func freesAlias(data []byte) {
+	q := data
+	free(q) // VET "free of q: q aliases data, which freesAlias borrows (vet:borrow data): the caller frees it"
+}
+
+// vet:borrow data
+func deferFreesBorrow(data []byte) {
+	defer free(data) // VET "free of data: data is the parameter that deferFreesBorrow borrows"
+}
+
+// vet:borrow data
+func keepsInGlobal(data []byte) {
+	view := data[1:]
+	global = view // VET "view is kept in global, which outlives the call, but view aliases data, which keepsInGlobal borrows (vet:borrow data)"
+}
+
+// vet:borrow data
+func keepsInGlobalField(data []byte) {
+	box.data = data // VET "data is kept in box.data, which outlives the call"
+}
+
+// vet:borrow data
+func (b *Buf) Keep(data []byte) {
+	b.data = data // VET "data is kept in b.data, which outlives the call, but data is the parameter that Buf.Keep borrows"
+}
+
+// vet:borrow data
+// vet:borrow into
+func keepsInParam(data []byte, into *Buf, list [][]byte) {
+	into.data = data // VET "data is kept in into.data"
+	list[0] = data   // VET "data is kept in list[0]"
+}
+
+// vet:borrow data
+func keepsInLocal(data []byte) int {
+	var local Buf
+	local.data = data
+	other := new(Buf)
+	other.data = data
+	n := len(other.data)
+	free(other)
+	return n + len(local.data)
+}
+
+// vet:borrow data
+func mutates(data []byte) {
+	if len(data) > 0 {
+		data[0] = 1
+	}
+	copy(data, []byte{1, 2})
+}
+
+// vet:borrow data
+// vet:result 1 borrow data
+func declaredView(data []byte) []byte {
+	v := data[2:]
+	return v
+}
+
+// vet:borrow data
+// vet:borrow other
+// vet:result 1 borrow data
+func differentBorrow(data []byte, other []byte) []byte {
+	if len(data) == 0 {
+		return other // VET "return of other: other is the parameter that differentBorrow borrows (vet:borrow other), and result 1 is a view of data (vet:result 1 borrow data)"
+	}
+	return data
+}
+
+// vet:borrow data
+// vet:result 1 own
+func borrowAsOwned(data []byte) []byte {
+	return data // VET "return of data: data is the parameter that borrowAsOwned borrows (vet:borrow data), and result 1 is owned (vet:result 1 own)"
+}
+
+// vet:borrow data
+func undeclaredView(data []byte) []byte {
+	return data[1:] // VET "keeps it after the call through result 1, which no contract declares; write vet:result 1 borrow data"
+}
+
+// vet:borrow data
+func borrowToOwner(data []byte) {
+	consume(data) // VET "data is given to consume, which owns it (vet:own data), but data is the parameter that borrowToOwner borrows (vet:borrow data)"
+}
+
+// vet:borrow data
+func borrowToBorrower(data []byte) int {
+	return inspect(data) + unknown(data)
+}
+
+// Owned parameters.
+
+// vet:own data
+func consume(data []byte) { free(data) }
+
+// vet:borrow data
+func inspect(data []byte) int { return len(data) }
+
+func unknown(data []byte) int { return len(data) }
+
+// vet:own data
+func leaks(data []byte) int {
+	return len(data) // VET "leaks owns data (vet:own data) and neither frees it nor gives it to an owner before this return"
+}
+
+// vet:own data
+func leaksAtEnd(data []byte) {
+	println(len(data))
+} // VET "leaksAtEnd owns data (vet:own data) and neither frees it nor gives it to an owner before its end"
+
+// vet:own data
+func freesOnOneWay(data []byte, ok bool) {
+	if ok {
+		free(data)
+	}
+} // VET "freesOnOneWay owns data (vet:own data) and neither frees it nor gives it to an owner before its end"
+
+// vet:own data
+func freesOwnedAlias(data []byte) {
+	q := data[0:]
+	free(q)
+}
+
+// vet:own data
+func deferFree(data []byte, ok bool) int {
+	defer free(data)
+	if !ok {
+		return 0
+	}
+	return len(data)
+}
+
+// vet:own data
+func passesOn(data []byte) {
+	consume(data)
+}
+
+// vet:own data
+func passesOnDeferred(data []byte) int {
+	defer consume(data)
+	return len(data)
+}
+
+// vet:own data
+func keptUnknown(data []byte) {
+	unknown(data)
+	global = data
+}
+
+// The ways that an owned parameter is kept beyond what the walk follows: none is a finding.
+
+type Bytes []byte
+
+func (b Bytes) Store() {}
+
+var lists [dynamic][]byte
+
+// vet:own data
+func keptLiteral(data []byte) {
+	box = Buf{data: data}
+}
+
+// vet:own data
+func keptAppend(data []byte) {
+	lists = append(lists, data)
+}
+
+// vet:own data
+func keptClosure(data []byte) {
+	f := func() int { return len(data) }
+	println(f())
+}
+
+// vet:own data
+func keptAddress(data []byte) {
+	p := &data
+	println(len(*p))
+}
+
+// vet:own data
+func keptMethod(data []byte) {
+	Bytes(data).Store()
+}
+
+// vet:own data
+func keptField(data []byte) int {
+	var b Buf
+	b.data = data
+	return len(b.data)
+}
+
+// vet:own data
+func keptSlice(data []byte) {
+	unknown(data[1:])
+}
+
+// vet:own data
+func keptCopy(data []byte) {
+	q := data
+	unknown(q)
+}
+
+// vet:borrow data
+func freesBorrowView(data []byte) {
+	free(data[1:])
+}
+
+// vet:own data
+func lendsOnly(data []byte) int {
+	return inspect(data) // VET "lendsOnly owns data (vet:own data) and neither frees it"
+}
+
+// vet:own p
+func nilChecked(p *Buf) {
+	if p == nil {
+		return
+	}
+	free(p)
+}
+
+// vet:own data
+// vet:result 1 own
+func givesBack(data []byte) []byte {
+	return data
+}
+
+// vet:own data
+func givesBackUndeclared(data []byte) []byte {
+	return data
+}
+
+// Cleanup on success and on failure.
+
+// vet:own data
+func cleansOnFail(data []byte, bad bool) int cant Bad {
+	if bad {
+		free(data)
+		fail Bad("bad")
+	}
+	free(data)
+	return 0
+}
+
+// vet:own data
+func leaksOnFail(data []byte, bad bool) int cant Bad {
+	if bad {
+		fail Bad("bad") // VET "leaksOnFail owns data (vet:own data) and neither frees it nor gives it to an owner before this fail"
+	}
+	free(data)
+	return 0
+}
+
+// vet:own data
+func deferredOnFail(data []byte, bad bool) int cant Bad {
+	defer free(data)
+	if bad {
+		fail Bad("bad")
+	}
+	return 0
+}
+
+func check(bad bool) int cant Bad {
+	if bad {
+		fail Bad("bad")
+	}
+	return 1
+}
+
+// vet:own data
+func leaksOnTry(data []byte, bad bool) int cant {
+	n := try check(bad) // VET "leaksOnTry owns data (vet:own data) and neither frees it nor gives it to an owner when this try fails"
+	free(data)
+	return n
+}
+
+// vet:own data
+func deferredOnTry(data []byte, bad bool) int cant {
+	defer consume(data)
+	return try check(bad)
+}
+
+// Results.
+
+// vet:result 1 own
+func ownedConstant() string {
+	return "static" // VET "is a string constant, which is no memory of an allocator, and result 1 is owned (vet:result 1 own): the caller cannot free it"
+}
+
+// vet:result 1 own
+func ownedLocal() []byte {
+	s := []byte{1, 2}
+	return s
+}
+
+// vet:result 1 own
+func ownedInside() []byte {
+	s := make([]byte, 10)
+	return s[2:] // VET "return of s[2:]: s[2:] starts inside the block allocated at"
+}
+
+// vet:result 1 own
+func ownedFreed() *Buf {
+	b := new(Buf)
+	free(b)
+	return b // VET "return of b: b was allocated at"
+}
+
+// vet:own data
+// vet:result 1 own
+func ownedGiven(data []byte) []byte {
+	consume(data)
+	return data // VET "return of data: data was given to consume, which owns it, at"
+}
+
+// vet:result 1 own
+func ownedFresh(n int) []byte {
+	if n == 0 {
+		return nil
+	}
+	return make([]byte, n)
+}
+
+// vet:borrow data
+// vet:result 1 borrow data
+func viewIsNew(data []byte) []byte {
+	return make([]byte, 4) // VET "is a block allocated at"
+}
+
+// vet:own data
+// vet:borrow other
+// vet:result 1 borrow other
+func viewIsOwned(data []byte, other []byte) []byte {
+	defer consume(data)
+	return data // VET "return of data: data is the parameter that viewIsOwned owns (vet:own data), and result 1 is a view of other"
+}
+
+// A generic function, checked in its instances.
+
+// vet:borrow s
+func Generic[T any](s []T) {
+	free(s) // VET "free of s: s is the parameter that Generic borrows (vet:borrow s): the caller frees it"
+}
+
+func useGeneric() {
+	Generic([]int{1})
+	Generic([]string{"a"})
+}

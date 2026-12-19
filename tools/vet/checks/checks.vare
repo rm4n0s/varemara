@@ -130,6 +130,9 @@ type pass struct {
 	// package itself.
 	only *ast.File
 	out  mem.Allocator // the allocator of the findings: Run's own, while a check runs in a scratch one
+	// contracts is the table of the contracts of ownership of the program (SPEC §27.5), when a
+	// check that reads them runs; nil otherwise.
+	contracts *contracts
 }
 
 // report adds a finding of the check that runs, at pos. The text is one block of the
@@ -223,11 +226,15 @@ func Run(prog *Program, names []string, a mem.Allocator = context.allocator) []F
 		names = Names(context.temp)
 	}
 	var found []Finding
+	var table *contracts
+	if has(names, Ownership) {
+		table = contractsOf(prog)
+	}
 	for _, pkg := range prog.Packages {
 		if pkg.Result == nil || pkg.Result.Info == nil {
 			continue
 		}
-		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info, out: a})
+		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info, out: a, contracts: table})
 		for _, name := range Names(context.temp) {
 			if has(names, name) {
 				p.runScratch(name)
@@ -276,7 +283,7 @@ func has(list []string, name string) bool {
 // typed is the checks that read the types of what they look at (Info). The others read the
 // syntax alone, and find in the source of a generic function what they would find in its
 // instances.
-var typed = []string{Printf, LostMemory, CopyLock, Shadow, ByMessage, ViewFree}
+var typed = []string{Printf, LostMemory, CopyLock, Shadow, ByMessage, ViewFree, Ownership}
 
 // runInstances runs the checks of names that read types over each instance of a generic
 // function and of a method of a generic type, which the package made or that others made of
@@ -321,23 +328,29 @@ func (p *pass) runInstance(inst *types.Func, names []string) {
 		return
 	}
 	file := ptr(context.temp, ast.File{Name: in.Decl.Name, Decls: appendTo(nil, context.temp, ast.Decl(in.Decl))})
-	q := ptr(context.temp, pass{prog: p.prog, pkg: p.pkg, info: in.Info, only: file, out: p.out})
+	q := ptr(context.temp, pass{prog: p.prog, pkg: p.pkg, info: in.Info, only: file, out: p.out, contracts: p.contracts})
 	for _, name := range names {
 		q.runScratch(name)
 	}
 	p.found = appendAll(p.found, p.out, q.found)
 }
 
-// onePerPlace keeps the first finding of each check at each position.
+// onePerPlace keeps the first finding of each check at each position. A finding of ownership is
+// kept once for its message: one way out of a function can leave several owned parameters, and
+// its messages name no type argument, so the copies of one finding are the same text.
 func onePerPlace(found []Finding) []Finding {
 	type place struct {
-		check string
-		pos   scanner.Pos
+		check   string
+		pos     scanner.Pos
+		message string
 	}
 	seen := make(map[place]bool, context.temp)
 	n := 0
 	for _, f := range found {
-		k := place{f.Check, f.Pos}
+		k := place{f.Check, f.Pos, ""}
+		if f.Check == Ownership {
+			k.message = f.Message
+		}
 		if !seen[k] {
 			seen[k] = true
 			found[n] = f

@@ -114,3 +114,7 @@ func TestOwnershipGeneric(t *testing.T) {
 		"33:1: vet:borrow n: a parameter of the type Name has no contract; a pointer, a slice and a string have",
 	})
 }
+
+// TestOwnershipCallee checks bodies against their own contracts (step 59.2): testdata/ownership/
+// callee has a finding on each line that asks for one.
+func TestOwnershipCallee(t *testing.T) { checkDirOf(t, Ownership, "testdata", "ownership", "callee") }

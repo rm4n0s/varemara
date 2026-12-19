@@ -104,6 +104,7 @@ type release struct {
 	name     string // what the call freed: "p"
 	deferred bool   // by a deferred call, at the end of its block
 	by       string // for a block that its allocator took back all together: "ar.Reset()"
+	moved    bool   // the block was given to a function that owns it (SPEC §27.5): by names it
 }
 
 // A pending is a "defer free(x)", or a deferred call that takes back all the blocks of an
@@ -116,6 +117,8 @@ type pending struct {
 	effective bool    // it will release a block
 	reported  bool    // the block was released before the defer statement: already said
 	takes     bool    // it takes back every block of the allocator "used", and frees no one block
+	moved     bool    // a deferred call that is given the block and owns it (SPEC §27.5), by "to"
+	to        string
 }
 
 // An accessKind says how an expression uses the memory that it leads to.
@@ -139,7 +142,26 @@ type visitors struct {
 	// ret is called for each return statement that is reached, with the facts before the
 	// deferred frees of the blocks that it leaves run.
 	ret func(f *flow, s *ast.ReturnStmt)
+	// param is called for each named parameter of the function, before the first statement.
+	param func(f *flow, obj types.Object, id *ast.Ident)
+	// assign is called for each assignment that is reached, after the calls in it and before it
+	// takes effect.
+	assign func(f *flow, s *ast.AssignStmt)
+	// done is called for each way out of the function that is reached (a return, a fail, a try
+	// that fails, the end of the body) with the facts after the deferred frees of the blocks that
+	// it leaves ran: at is the statement, the try or the closing brace, how says which.
+	done func(f *flow, at scanner.Pos, how exitKind)
 }
+
+// An exitKind is a way out of a function.
+type exitKind int
+
+const (
+	exitReturn exitKind = iota
+	exitFail
+	exitTry
+	exitEnd
+)
 
 // A flow follows the origins of the local variables of one function through its statements.
 type flow struct {
@@ -159,6 +181,7 @@ type flow struct {
 	deferred *ast.CallExpr            // the call of the defer statement that is being followed
 	written  map[ast.Expr]bool        // the expressions that a statement assigns to
 	lo, hi   scanner.Pos              // the source of the function: its variables are declared in it
+	end      scanner.Pos              // the closing brace of the body
 	results  []*ast.Ident             // the named results of the function
 	label    string                   // the label of the statement that is about to be followed
 	targets  []target                 // the loops and switches that are open, inner last
@@ -251,6 +274,7 @@ func (p *pass) walkWith(typ *ast.FuncType, body *ast.BlockStmt, vis *visitors) {
 		live:     &live,
 	}
 	f.lo, f.hi = body.Pos(), body.End()
+	f.end = body.Rbrace
 	if typ != nil {
 		f.lo = typ.Pos()
 		if typ.Results != nil {
@@ -263,6 +287,9 @@ func (p *pass) walkWith(typ *ast.FuncType, body *ast.BlockStmt, vis *visitors) {
 		for _, field := range typ.Params.List {
 			for _, id := range field.Names {
 				f.param(p.info.ObjectOf(id))
+				if vis.param != nil {
+					vis.param(f, p.info.ObjectOf(id), id)
+				}
 			}
 		}
 	}
@@ -543,7 +570,7 @@ func (f *flow) calls(n ast.Node) {
 			case *ast.CallExpr:
 				f.onCall(top)
 			case *ast.TryExpr:
-				f.onTry()
+				f.onTry(top.Pos())
 			case *ast.StarExpr, *ast.SelectorExpr, *ast.IndexExpr:
 				f.onExpr(top.(ast.Expr))
 			}
@@ -570,8 +597,8 @@ func (f *flow) constantCall(call *ast.CallExpr) bool {
 
 // onTry follows the way out of a "try" that fails: every open block ends and its deferred frees
 // run, the last first, as for a return; the state is not changed, since the call went on.
-func (f *flow) onTry() {
-	if f.dead || f.vis.exit == nil {
+func (f *flow) onTry(at scanner.Pos) {
+	if f.dead || (f.vis.exit == nil && f.vis.done == nil) {
 		return
 	}
 	var added []int
@@ -583,12 +610,17 @@ func (f *flow) onTry() {
 				added = appendAll(added, context.temp, f.takeBack(d.used, d.call.Pos(), d.name, true))
 				continue
 			}
-			f.vis.exit(f, &d)
+			if f.vis.exit != nil {
+				f.vis.exit(f, &d)
+			}
 			if _, gone := f.released[d.o.id]; d.effective && !gone {
-				f.released[d.o.id] = release{site: d.call.Pos(), name: d.name, deferred: true}
+				f.released[d.o.id] = release{site: d.call.Pos(), name: d.name, deferred: true, moved: d.moved, by: d.to}
 				added = appendTo(added, context.temp, d.o.id)
 			}
 		}
+	}
+	if f.vis.done != nil {
+		f.vis.done(f, at, exitTry)
 	}
 	for _, id := range added {
 		delete(f.released, id)
@@ -755,6 +787,16 @@ func (f *flow) release(call *ast.CallExpr) {
 // history says what happened to a block that a name stands for, for a message: where it was
 // allocated and where it was freed, and the name that was freed when it is another one.
 func (f *flow) history(name string, o origin, rel release) string {
+	if rel.moved {
+		how := " at "
+		if rel.deferred {
+			how = " by the deferred call at "
+		}
+		if name != rel.name {
+			name = strings.Concat(context.temp, name, " aliases ", rel.name, ", which")
+		}
+		return strings.Concat(context.temp, name, " was given to ", rel.by, ", which owns it,", how, f.p.where(rel.site))
+	}
 	if rel.by != "" {
 		by := rel.by
 		if rel.deferred {
@@ -774,7 +816,11 @@ func (f *flow) history(name string, o origin, rel release) string {
 
 // finish ends the function: the deferred frees of its block run.
 func (f *flow) finish() {
+	dead := f.dead
 	f.pop()
+	if !dead && f.vis.done != nil {
+		f.vis.done(f, f.end, exitEnd)
+	}
 }
 
 // pop ends the innermost block: its deferred frees run, the last first.
@@ -786,10 +832,14 @@ func (f *flow) pop() {
 	f.frames = f.frames[:top]
 }
 
-// leave runs the deferred frees of every open block, for a return or a fail.
-func (f *flow) leave() {
+// leave runs the deferred frees of every open block, for a return or a fail at the position at.
+func (f *flow) leave(at scanner.Pos, how exitKind) {
+	dead := f.dead
 	for i := len(f.frames) - 1; i >= 0; i-- {
 		f.runFrame(i)
+	}
+	if !dead && f.vis.done != nil {
+		f.vis.done(f, at, how)
 	}
 	f.dead = true
 }
@@ -807,7 +857,7 @@ func (f *flow) runFrame(i int) {
 			f.vis.exit(f, &d)
 		}
 		if _, gone := f.released[d.o.id]; d.effective && !gone {
-			f.released[d.o.id] = release{site: d.call.Pos(), name: d.name, deferred: true}
+			f.released[d.o.id] = release{site: d.call.Pos(), name: d.name, deferred: true, moved: d.moved, by: d.to}
 		}
 	}
 	f.frames[i] = nil
@@ -1419,6 +1469,9 @@ func (f *flow) stmt(s ast.Stmt) {
 	case *ast.AssignStmt:
 		f.markWritten(s.Lhs)
 		f.calls(s)
+		if f.vis.assign != nil && !f.dead {
+			f.vis.assign(f, s)
+		}
 		f.assign(s)
 	case *ast.DeclStmt:
 		f.calls(s)
@@ -1439,13 +1492,13 @@ func (f *flow) stmt(s ast.Stmt) {
 		if f.vis.ret != nil && !f.dead {
 			f.vis.ret(f, s)
 		}
-		f.leave()
+		f.leave(s.Pos(), exitReturn)
 	case *ast.BranchStmt:
 		f.exitBranch(s)
 	case *ast.FailStmt:
 		f.forgetIn(s)
 		f.calls(s)
-		f.leave()
+		f.leave(s.Pos(), exitFail)
 	case *ast.BlockStmt:
 		f.frames = appendTo(f.frames, context.temp, []pending(nil))
 		f.stmts(s.List)

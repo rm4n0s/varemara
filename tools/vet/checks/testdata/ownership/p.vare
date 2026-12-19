@@ -61,7 +61,7 @@ type Ptr *int
 // vet:result 1 own
 // vet:result 2 borrow b
 // vet:result 3 borrow e
-func supported(a *int, b Buf, c string, d Name, e Ptr) (*int, []byte, Ptr) { return a, b, e }
+func supported(a *int, b Buf, c string, d Name, e Ptr) (*int, []byte, Ptr) { free(c); free(d); return new(int), b, e }
 
 // Parameters that are not there: an unnamed one, a blank one, the receiver.
 // vet:borrow x
