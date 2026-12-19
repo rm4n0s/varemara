@@ -39,7 +39,7 @@ func TestEachRouteOfPrograms(t *testing.T) {
 			}
 		}
 	}
-	keys = append(keys, "cant internal/routes/testdata/each all", "grows testdata/coverage/outcomes/game Spawn", "grows testdata/coverage/outcomes/game UseValue", "grows testdata/coverage/outcomes/game Same", "grows testdata/coverage/outcomes/game Keep", "grows testdata/coverage/outcomes/game Via", "grows testdata/coverage/outcomes/game Computed")
+	keys = append(keys, "cant internal/routes/testdata/each all", "grows testdata/coverage/outcomes/game Spawn", "grows testdata/coverage/outcomes/game UseValue", "grows testdata/coverage/outcomes/game Same", "grows testdata/coverage/outcomes/game Keep", "grows testdata/coverage/outcomes/game Via", "grows testdata/coverage/outcomes/game Computed", "cant internal/routes/testdata/bounds all", "grows internal/routes/testdata/bounds all", "cant internal/routes/testdata/densecant main")
 	if len(keys) < 60 {
 		t.Fatalf("%d functions, want 60 or more", len(keys))
 	}
@@ -56,9 +56,10 @@ func TestEachRouteOfPrograms(t *testing.T) {
 			return rerr.Error()
 		}
 		if fails != "" {
-			// Both find no function of the name, or both stop at the limit.
-			if got.exit == 0 || !strings.Contains(string(got.stderr), fails) {
-				return fmt.Sprintf("the compiler: %s; dump: exit code %d, stderr %q", fails, got.exit, got.stderr)
+			// Both find no function of the name, or both stop at the limit, after the same
+			// routes and the same steps.
+			if got.exit == 0 || !strings.Contains(string(got.stderr), fails) || string(got.stdout) != want {
+				return fmt.Sprintf("the compiler: %s; dump: exit code %d, stderr %q: %s", fails, got.exit, got.stderr, firstDifference([]byte(want), got.stdout))
 			}
 			return ""
 		}
@@ -113,7 +114,8 @@ func eachText(dir, name string, grows bool) (string, string) {
 		return "", "several packages have a function with that name"
 	}
 	var b strings.Builder
-	write := func(r *routes.Route) {
+	write := func(what string, r *routes.Route) {
+		b.WriteString(what + " ")
 		for i, n := range r.Steps {
 			if i > 0 {
 				b.WriteString(" -> ")
@@ -128,19 +130,30 @@ func eachText(dir, name string, grows bool) (string, string) {
 			}
 			b.WriteString(" [" + strings.Join(edges, ",") + "]")
 		}
-		b.WriteString(" | " + r.Decl.Pkg + "." + r.Decl.Name + " : " + r.Tag + " | " + eachPlaces(set, r.Fails) + "\n")
+		b.WriteString(" | " + r.Decl.Pkg + "." + r.Decl.Name + " : " + r.Tag + " | " + eachPlaces(set, r.Fails))
+		if r.Callee != "" {
+			b.WriteString(" | " + r.Callee)
+		}
+		b.WriteString("\n")
+	}
+	w := &routes.Walk{
+		Limit:      10000,
+		Route:      func(r *routes.Route) { write("route", r) },
+		Recursion:  func(r *routes.Route) { write("recursion", r) },
+		Unresolved: func(r *routes.Route) { write("unresolved", r) },
 	}
 	var end routes.End
 	if grows {
-		end = g.EachGrowsRoute(found[0], 10000, write)
+		end = g.WalkGrowsRoutes(found[0], w)
 	} else {
-		end = g.EachRoute(found[0], 10000, write)
+		end = g.WalkRoutes(found[0], w)
 	}
+	b.WriteString("steps " + strconv.Itoa(w.Steps) + "\n")
 	switch end {
 	case routes.TooMany:
-		return "", "the function has more routes to a tag than the limit"
+		return b.String(), "the function has more routes to a tag than the limit"
 	case routes.TooLong:
-		return "", "the search for the routes of the function took more steps than the limit allows"
+		return b.String(), "the search for the routes of the function took more steps than the limit allows"
 	}
 	return b.String(), ""
 }

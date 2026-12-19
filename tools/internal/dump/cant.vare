@@ -59,13 +59,16 @@ func cantOf(dir, name string, tree bool, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// eachOf is "dump each [-grows] <dir> <Func>" (steps 60.2 and 60.3): the program is loaded as
-// for "dump cant", and the standard output has a line for each route that EachRoute of vare/routes
-// gives for the function (with -grows, EachGrowsRoute), in its order: the steps ("path.Name",
-// joined by " -> "), " |", the places of the edges out of each step ("[file:line:col kind,...]",
-// the file by its name alone), " | ", the declaration of the tag, " : ", the tag, " | " and the
-// places of its fails or grows. internal/frontcompat writes the same lines from the compiler's
-// internal/routes. The exit codes are those of cantOf.
+// eachOf is "dump each [-grows] <dir> <Func>" (steps 60.2 to 60.4): the program is loaded as for
+// "dump cant", and the standard output has a line for each route, recursion and unresolved call
+// that WalkRoutes of vare/routes gives for the function (with -grows, WalkGrowsRoutes), in its
+// order: "route", "recursion" or "unresolved", the steps ("path.Name", joined by " -> "), " |",
+// the places of the edges out of each step ("[file:line:col kind,...]", the file by its name
+// alone), " | ", the declaration of the tag (for a recursion, the function called again), " : ",
+// the tag, " | " and the places of its fails or grows, and " | " and what an unresolved call calls;
+// then "steps" and the steps that the search took, also when it stopped at the limit or at its
+// budget. internal/frontcompat writes the same lines from the compiler's internal/routes. The exit
+// codes are those of cantOf.
 func eachOf(dir, name string, outcomes bool, stdout, stderr io.Writer) int {
 	pkgs, set, diags, code := loadProgram(dir, stderr)
 	if code != exitOK {
@@ -84,7 +87,9 @@ func eachOf(dir, name string, outcomes bool, stdout, stderr io.Writer) int {
 		return stop(stderr, message)
 	}
 	b := strings.NewBuilder(context.temp)
-	write := func(r *routes.Route) {
+	write := func(what string, r *routes.Route) {
+		b.WriteString(what)
+		b.WriteString(" ")
 		for i, n := range r.Steps {
 			if i > 0 {
 				b.WriteString(" -> ")
@@ -114,22 +119,34 @@ func eachOf(dir, name string, outcomes bool, stdout, stderr io.Writer) int {
 		b.WriteString(r.Tag)
 		b.WriteString(" | ")
 		writePlaces(&b, set, r.Fails)
+		if r.Callee != "" {
+			b.WriteString(" | ")
+			b.WriteString(r.Callee)
+		}
 		b.WriteString("\n")
 	}
+	w := new(routes.Walk, context.temp)
+	w.Limit = defaultRoutesLimit
+	w.Route = func(r *routes.Route) { write("route", r) }
+	w.Recursion = func(r *routes.Route) { write("recursion", r) }
+	w.Unresolved = func(r *routes.Route) { write("unresolved", r) }
 	var end routes.End
 	if outcomes {
-		end = g.EachGrowsRoute(node, defaultRoutesLimit, write)
+		end = g.WalkGrowsRoutes(node, w)
 	} else {
-		end = g.EachRoute(node, defaultRoutesLimit, write)
+		end = g.WalkRoutes(node, w)
+	}
+	b.WriteString("steps ")
+	b.WriteString(strconv.Itoa(w.Steps, context.temp))
+	b.WriteString("\n")
+	if _, err := io.WriteString(stdout, b.String()); err != nil {
+		return stop(stderr, "the text cannot be written")
 	}
 	switch end {
 	case routes.TooMany:
 		return stop(stderr, "the function has more routes to a tag than the limit")
 	case routes.TooLong:
 		return stop(stderr, "the search for the routes of the function took more steps than the limit allows")
-	}
-	if _, err := io.WriteString(stdout, b.String()); err != nil {
-		return stop(stderr, "the text cannot be written")
 	}
 	return exitOK
 }

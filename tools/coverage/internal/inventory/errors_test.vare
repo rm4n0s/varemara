@@ -92,6 +92,18 @@ func appendString(s []string, x string) []string {
 	return out
 }
 
+// partials returns the keys of the limitations of inv that hide routes, one a line.
+func partials(inv *model.Inventory) string {
+	b := strings.NewBuilder(context.temp)
+	for _, l := range inv.Limitations() {
+		if l.Partial() {
+			b.WriteString(l.Key(context.temp))
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
 // readWant parses the inventory written by hand.
 func readWant(t *testing.T, path string) *model.Inventory {
 	data, err := os.ReadFile(path, context.temp)
@@ -116,8 +128,9 @@ func TestErrorsOfTheFixture(t *testing.T) {
 	sel := loadSelection(t, strings.Concat(context.temp, basic, "/..."))
 	inv := model.NewInventory()
 	defer inv.Free()
-	if stopped := Errors(inv, sel, DefaultLimit); len(stopped) != 0 {
-		t.Errorf("%d searches stopped", len(stopped))
+	Errors(inv, sel, DefaultLimit)
+	if partial := partials(inv); partial != "" {
+		t.Errorf("limitations that hide routes:\n%s", partial)
 	}
 	want := readWant(t, basicWant)
 	defer want.Free()
@@ -149,8 +162,9 @@ func TestErrorsOfASelection(t *testing.T) {
 		context.allocator = a.Allocator()
 		sel := loadSelection(t, tt.pattern)
 		inv := model.NewInventory()
-		if stopped := Errors(inv, sel, DefaultLimit); len(stopped) != 0 {
-			t.Errorf("%s: %d searches stopped", tt.pattern, len(stopped))
+		Errors(inv, sel, DefaultLimit)
+		if partial := partials(inv); partial != "" {
+			t.Errorf("%s: limitations that hide routes:\n%s", tt.pattern, partial)
 		}
 		want := readWant(t, tt.want)
 		got, exp := blocks(inv, model.ErrorTag, model.ErrorRoute), blocks(want, model.ErrorTag, model.ErrorRoute)

@@ -69,7 +69,9 @@ type Node struct {
 	at     map[*Node][]edgeSite    // the places in its body of each edge of calls, by the node below (route.vare)
 	setAt  map[*funcSet][]edgeSite // the places of its calls of function values, by their set
 	lentBy map[string][]*Node      // for each outcome of lentOut, the functions with no step that declare it
-	noCant bool                    // a declared function without cant: behind a method that can fail it adds nothing (tree.vare)
+
+	unresolved []unresolvedCall // the calls of its body through an interface or a function value that nothing stands behind (route.vare)
+	noCant     bool             // a declared function without cant: behind a method that can fail it adds nothing (tree.vare)
 }
 
 // A pass is one thing that a function passes an error on from: a
@@ -161,6 +163,7 @@ type ifaceCall struct {
 	method string
 	value  *funcSet // the method is used as a value of this type; or nil
 	pos    scanner.Pos
+	called string // "Reader.Read" for a call; empty for a use as a value
 }
 
 type ifaceMethod struct {
@@ -713,7 +716,7 @@ func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[a
 	case c.to != nil:
 		cur.below(c.to, e.Pos(), EdgeCall)
 	case c.iface != nil:
-		g.iface = appendTo(g.iface, context.allocator, ifaceCall{from: cur, iface: c.iface, method: c.name[strings.LastIndex(c.name, ".")+1:], pos: e.Pos()})
+		g.iface = appendTo(g.iface, context.allocator, ifaceCall{from: cur, iface: c.iface, method: c.name[strings.LastIndex(c.name, ".")+1:], pos: e.Pos(), called: c.name})
 	case c.sig != nil:
 		set := g.valuesOf(c.sig)
 		cur.reads(set)
@@ -917,6 +920,24 @@ func (g *Graph) resolve() {
 			for _, s := range g.resumed.sets {
 				n.reads(s)
 				n.addSetAt(s, kindOf(g.resumed.setAt[s], EdgeResume)...)
+			}
+		}
+	}
+
+	// The calls that nothing stands behind: a method of an interface
+	// that no type has, a function value of a type that no function is
+	// a value of.
+	for _, c := range g.iface {
+		if c.value == nil && len(g.implementers(c.iface, c.method)) == 0 {
+			c.from.noteUnresolved(edgeSite{c.pos, EdgeInterface}, c.called)
+		}
+	}
+	for _, n := range g.list {
+		for _, s := range n.sets {
+			if len(s.list) == 0 {
+				for _, e := range n.setAt[s] {
+					n.noteUnresolved(e, types.TypeString(s.sig, nil, context.allocator))
+				}
 			}
 		}
 	}

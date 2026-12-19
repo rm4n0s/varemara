@@ -2,6 +2,27 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.9 (2026-12-19)
+
+Possible routes, SPEC §28.1 and §28.2 (milestone M60): the first part of route coverage. The compiler and the front end in Varemara can now list every route of errors and of outcomes of a selection of packages by the declarations it goes through, with the places of its calls and of its `fail` or `grow`, and say what they could not see. Nothing counts a test yet (M61) and there is no command `varemara coverage` yet (M62): this release is the inventory that they will count against. A program of 0.8.8 builds and runs as before. **The number is the one that the plan gives M60 (`docs/IMPLEMENTATION.md`, rule 14); M60 is published after M42, M56 to M59 and M43, so the final number is fixed when it is, if the order changes.**
+
+**What is new**
+
+- **The inventory** (step 60.1). `tools/coverage/internal/model` holds the four rows of §28.1 (error tags, error routes, outcome tags, outcome routes) by structural keys: the kind, the declarations of the steps with the import paths of their packages, and the tag, never a line or a printed name. `testdata/coverage/basic` is the example that the tag ledger misses: its tests pass `varemara test`, while its inventory, written by hand, has routes that no test runs and routes that a test runs without asserting.
+- **Error routes by their declarations** (step 60.2). `EachRoute` of the call graph gives every route of `cant -routes` with its steps, the places of its calls and the fails of its tag; two routes that `cant -routes` prints alike through two declarations are two. `inventory.Errors` builds the error rows of a selection of packages, those without tests and private functions included.
+- **Outcome routes and dynamic edges** (step 60.3). `EachGrowsRoute` does the same for `grows -routes`, with the kind of every edge (a call, a literal, a function value, an interface, a function with no step, a resume block); a route that only a candidate edge or a computed `branch` gives is `uncertain`, with its reasons.
+- **Bounds and limitations** (step 60.4). A search stops at its limit of routes and at its budget of steps; a recursion is reported once at the call that leads back, and a call that nothing stands behind (an interface that no type has, a function value of a type that no function is a value of) as unresolved; each is a limitation of its root and kind, and a row is `partial` only for limitations of its own kind that hide routes.
+
+**What changes**
+
+- **`varemara version` prints `0.8.9`.**
+- `varemara grows` and `grows -routes` work out which functions lead to an outcome once for a program, and not once for each function that they draw: the same output, faster on a large program.
+- `cant`, `grows` and their routes print what they printed, and fail with the same tags.
+
+**What it costs**
+
+- The search of the inventory in Varemara keeps its way on stacks: a dense graph that runs the search out of its 2,010,000 steps takes 115 MB in all (the program loaded, the library and the search), where copying the way at every step took 4.5 GB (`docs/implemented-proofs/60.4-dense.txt`).
+
 ## 0.8.8 (2026-12-18)
 
 Debuggers and profiles, SPEC §25.5 and §25.6 (milestone M43). A program that `varemara build` writes can be stopped, read and stepped in `gdb` and `lldb`, and the time and the memory of a program can be measured with the tool that Go programmers know: `varemara test -cpuprofile` and `-memprofile` write files in the format of `pprof`, `varemara prof` prints them, and `go tool pprof` reads them too. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.7 builds and runs as before. **The number is the one that the plan gives M43 (`docs/IMPLEMENTATION.md`, rule 14); M43 is published after M42 and the milestones M56 to M59, so the final number is fixed when it is, if the order changes.**

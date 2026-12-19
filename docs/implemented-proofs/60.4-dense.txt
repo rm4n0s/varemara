@@ -1,0 +1,61 @@
+Step 60.4: the cost of a search of routes on a dense graph (SPEC §28.2), in Varemara.
+
+What is measured: the search of vare/routes that tools/coverage/internal/inventory runs, through
+"dump each" of tools/internal/dump (steps 60.2 to 60.4), which loads the program, walks one root with
+the default limit (10,000 routes, so a budget of 200 * 10,000 + 10,000 = 2,010,000 steps) and writes a
+line for each route, recursion and unresolved call, and "steps N" for the steps that it took. The
+compiler's Go search gives the same lines and the same counts of steps for every function of the
+programs of internal/frontcompat.TestEachRouteOfPrograms.
+
+The command, from the root of the repository, with the compiler of this step:
+
+    export VAREMARA_STD=$PWD/std
+    D=$(varemara dev tool dump | head -1)
+    /usr/bin/time -f "TIME %e s, peak %M KB" $D each [-grows] <dir> <Func>
+
+Machine: the development machine of the project, load average 6.71, 7.26, 13.74 (other sessions' tests run beside
+it). Peak is the largest resident set of the process: the program loaded and checked, the library,
+the graph and the search.
+
+The programs: internal/routes/testdata/densecant and dense, 16 layers of two functions where each
+calls both of the next layer (2^16 ways from the root); tanglecant and tangle, nine functions that each
+call the eight others (9! ways, one route).
+
+Before (the search copied its way into context.temp at every step, and reported every recursion on
+every way that met it):
+
+    dump each -grows internal/routes/testdata/dense main:   10,000 routes, limit;    1.05 s,   162,844 KB
+    dump each internal/routes/testdata/tanglecant World.Run: 1 route, 1,786,662 recursions, budget (2,010,000 steps); 21.15 s, 3,966,364 KB
+    dump each -grows internal/routes/testdata/tangle main:  1 route, 1,786,661 recursions, budget (2,010,000 steps); 24.24 s, 4,572,572 KB
+
+After (the way on stacks that each step pushes and takes off, what the search works out of a
+function kept once, a route's identity kept once for each route given, each recursion and each
+unresolved call reported once):
+
+    == dump each internal/routes/testdata/densecant Run
+    exit 2; routes 10000; recursions 0; unresolved 0; steps 10002
+    dump: the function has more routes to a tag than the limit
+    TIME 0.27 s, peak 45468 KB
+    == dump each internal/routes/testdata/densecant f8a
+    exit 0; routes 255; recursions 0; unresolved 0; steps 255
+    TIME 0.10 s, peak 18168 KB
+    == dump each -grows internal/routes/testdata/dense main
+    exit 2; routes 10000; recursions 0; unresolved 0; steps 10003
+    dump: the function has more routes to a tag than the limit
+    TIME 1.00 s, peak 143480 KB
+    == dump each internal/routes/testdata/tanglecant World.Run
+    exit 2; routes 1; recursions 81; unresolved 0; steps 2010000
+    dump: the search for the routes of the function took more steps than the limit allows
+    TIME 1.16 s, peak 114680 KB
+    == dump each -grows internal/routes/testdata/tangle main
+    exit 2; routes 1; recursions 81; unresolved 0; steps 2010000
+    dump: the search for the routes of the function took more steps than the limit allows
+    TIME 1.41 s, peak 114552 KB
+
+Reading: a search that runs out of its budget takes about 1.2 s and 115 MB in all, of which the
+program and the library loaded and checked are most (a root of densecant with 255 routes takes
+18 MB in all); its memory now grows with the depth of the way, the functions and edges that it meets
+and the routes that it gives (at most the limit), and not with its steps. The 81 recursions are the
+calls of the nine functions back into each other and into the root, each reported once: nine calls
+of each of the nine (9 * 9). The searches of several roots of one
+inventory do not add up: each has a scratch arena of its own (tools/coverage/internal/inventory).

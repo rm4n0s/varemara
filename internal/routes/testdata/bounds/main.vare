@@ -1,0 +1,100 @@
+// The bounds of the searches of routes (step 60.4): recursion of a function and of two, a
+// diamond, and calls that nothing stands behind. The program is only checked, never run.
+package main
+
+// Never is an interface that no type of the program has.
+type Never interface {
+	Do() cant Lost
+}
+
+// self calls itself.
+func self(n int) cant Deep {
+	if n > 9 {
+		fail Deep("deep")
+	}
+	try self(n + 1)
+}
+
+// ping and pong call each other.
+func ping(n int) cant Lost {
+	if n > 9 {
+		fail Lost("lost")
+	}
+	try pong(n + 1)
+}
+
+// pong calls ping.
+func pong(n int) cant { try ping(n + 1) }
+
+// top reaches bottom by two ways: a diamond.
+func top() cant {
+	try left()
+	try right()
+}
+
+// left calls bottom.
+func left() cant { try bottom() }
+
+// right calls bottom.
+func right() cant { try bottom() }
+
+// bottom fails.
+func bottom() cant Bottom { fail Bottom("bottom") }
+
+// never calls a method that no type has.
+func never(v Never) cant { try v.Do() }
+
+// hook calls a function value of a type that no function is a value of.
+func hook(h func(int, string) bool cant) cant {
+	if try h(1, "a") {
+		return
+	}
+}
+
+// spin grows and calls itself.
+func spin(n int) grows Spun {
+	grow Spun()
+	if n < 3 {
+		spin(n + 1)
+	}
+}
+
+// watch grows and calls a method that no type has, without passing its error on.
+func watch(v Never) grows Watched {
+	grow Watched()
+	err := v.Do()
+	free(err)
+}
+
+func all() cant {
+	try self(0)
+	try pong(0)
+	try top()
+	try never(nil)
+	try hook(nil)
+	spin(0)
+	watch(nil)
+}
+
+func main() {
+	err := all()
+	free(err)
+}
+
+// A Saver saves.
+type Saver interface {
+	Save() cant
+}
+
+// disk is a Saver that is full.
+type disk struct{}
+
+// Save fails.
+func (disk) Save() cant Full { fail Full("full") }
+
+// both reaches disk.Save by its name and through the interface: one route, by two ways.
+func both(s Saver) cant {
+	var d disk
+	try d.Save()
+	try s.Save()
+}

@@ -38,8 +38,14 @@ type Route struct {
 	// or a function of a package with //vare:nostep below it.
 	Decl *Node
 
-	// Tag is the tag that ends the route.
+	// Tag is the tag that ends the route; empty for a route that Walk
+	// gives to Recursion or Unresolved.
 	Tag string
+
+	// Callee is, for a route that Walk gives to Unresolved, the method
+	// of the interface ("Reader.Read") or the type of the function
+	// value that the last call calls, which nothing stands behind.
+	Callee string
 
 	// Fails are the statements "fail Tag(...)" of Decl with the tag, in
 	// the order of the source. A tag that the function only passes on
@@ -248,27 +254,265 @@ func (n *Node) FailSites(tag string) []scanner.Pos {
 // them by their texts. The Route and its slices are in context.temp and
 // belong to EachRoute: they are changed after visit returns.
 func (g *Graph) EachRoute(root *Node, limit int, visit func(*Route)) End {
-	s := ptr(context.temp, eachSearch{g: g, limit: limit, seen: make(map[string]bool, context.temp), budget: searchBudget(limit), visit: visit})
-	s.step(root, nil, nil, nil, nil, EdgeCall)
+	return g.WalkRoutes(root, ptr(context.temp, Walk{Limit: limit, Route: visit}))
+}
+
+// A Walk says what WalkRoutes and WalkGrowsRoutes give, and how far they
+// go (SPEC §28.2), and counts what they did.
+type Walk struct {
+	// Limit is the most routes, by their functions, before the search
+	// stops with TooMany; the search also stops with TooLong after a
+	// number of steps that is a multiple of it (searchBudget).
+	Limit int
+
+	// Route is called with every route, as EachRoute calls visit.
+	Route func(*Route)
+
+	// Recursion, when it is not nil, is called for every call that leads
+	// back into a function on the way from the root, where the search
+	// does not go on: Steps end at the function that makes the call (the
+	// steps so far), the last entry of Calls has its places, and Decl is
+	// the function that it calls again. Tag is empty. The repeated
+	// depths of a recursion are no routes of the inventory (§28.2).
+	Recursion func(*Route)
+
+	// Unresolved, when it is not nil, is called for every call through
+	// an interface with no method behind it, or of a function value of a
+	// type that no function is a value of: Steps end at the function that
+	// makes it, the last entry of Calls has its places, Decl is that
+	// function and Callee says what is called. For the routes of errors
+	// it is a call whose error is passed on; for those of outcomes, any
+	// call of a function that is a step.
+	Unresolved func(*Route)
+
+	// Steps counts the steps that the search took: the calls of its
+	// step, each a function entered on a way from the root.
+	Steps int
+}
+
+// WalkRoutes is EachRoute with the walk w: it gives the routes to
+// w.Route, the recursions to w.Recursion and the unresolved calls to
+// w.Unresolved, and counts its steps in w.Steps. The way from the root is
+// kept on stacks that each step pushes and takes off again, and what the
+// search works out of a function once it keeps, so the memory of a walk
+// grows with the depth of its way, the functions that it meets and the
+// routes that it gives, and not with its steps.
+func (g *Graph) WalkRoutes(root *Node, w *Walk) End {
+	s := ptr(context.temp, eachSearch{g: g, limit: w.Limit, budget: searchBudget(w.Limit), walk: w, way: newWay(g), behinds: make(map[*pass][]*Node, context.temp), fails: make(map[declTag][]scanner.Pos, context.temp)})
+	s.step(root, EdgeCall, nil)
 	return s.end
 }
 
 // eachSearch is the state of EachRoute.
 type eachSearch struct {
-	g      *Graph
-	limit  int
-	seen   map[string]bool // the routes given, by their functions
-	budget int             // the steps of the search, each one a call of step
-	end    End
-	visit  func(*Route)
-	r      Route
+	g       *Graph
+	limit   int
+	budget  int // the steps of the search, each one a call of step
+	end     End
+	walk    *Walk
+	r       Route
+	way     *way
+	behinds map[*pass][]*Node         // what stands behind each call through an interface or a value
+	fails   map[declTag][]scanner.Pos // the fails of each function and tag
 }
 
-// step goes into the function n: path is the functions on the way from
-// the root, steps those of them that are steps, and calls the places of
-// the calls out of each of the steps but the last; at is the places of
-// the call that leads to n from the last step.
-func (s *eachSearch) step(n *Node, path, steps []*Node, calls [][]scanner.Pos, kinds [][]EdgeKind, kind EdgeKind, at ...scanner.Pos) {
+// A declTag is a function and a tag of it.
+type declTag struct {
+	n   *Node
+	tag string
+}
+
+// A way is the way of a search from its root, as stacks that each step
+// pushes and takes off again, with what the search keeps of the routes
+// that it gave and of the calls that it reported. It lives in
+// context.temp.
+type way struct {
+	path     [dynamic]*Node         // the functions on the way, those with no step too
+	steps    [dynamic]*Node         // those of them that are steps
+	calls    [dynamic][]scanner.Pos // the places of the calls out of each step but the last
+	kinds    [dynamic][]EdgeKind    // and their kinds
+	hash     [dynamic]uint64        // a hash of the steps, for each length from none
+	given    map[uint64][]*givenRoute
+	count    int // the routes given, by their functions
+	index    map[*Node]int
+	reported map[reportKey]bool
+	rows     map[kindRow][]EdgeKind
+}
+
+// A givenRoute is a route that a search gave, by its functions.
+type givenRoute struct {
+	steps []*Node
+	decl  *Node
+	tag   string
+}
+
+// A kindRow is n places of one kind.
+type kindRow struct {
+	kind EdgeKind
+	n    int
+}
+
+// A reportKey is a call that a walk reports once: the function that
+// makes it (for a recursion, the last function on the way), the function
+// that it calls again or the pass that nothing stands behind, and its
+// first place.
+type reportKey struct {
+	from *Node
+	to   *Node
+	p    *pass
+	at   scanner.Pos
+}
+
+// newWay returns an empty way of a search of the graph, in context.temp.
+func newWay(g *Graph) *way {
+	_, index := g.growth()
+	w := ptr(context.temp, way{
+		path:     make([dynamic]*Node, context.temp),
+		steps:    make([dynamic]*Node, context.temp),
+		calls:    make([dynamic][]scanner.Pos, context.temp),
+		kinds:    make([dynamic][]EdgeKind, context.temp),
+		hash:     make([dynamic]uint64, context.temp),
+		given:    make(map[uint64][]*givenRoute, context.temp),
+		index:    index,
+		reported: make(map[reportKey]bool, context.temp),
+		rows:     make(map[kindRow][]EdgeKind, context.temp),
+	})
+	w.hash = append(w.hash, 14695981039346656037)
+	return w
+}
+
+// mix adds the function with the number x to the hash h (FNV-1a).
+func mix(h uint64, x int) uint64 {
+	return (h ^ uint64(x+1)) * 1099511628211
+}
+
+// pushStep puts the step n on the way, with the places of the call that
+// leads to it from the last step, and their kinds.
+func (w *way) pushStep(n *Node, at []scanner.Pos, kinds []EdgeKind) {
+	if len(w.steps) > 0 {
+		w.calls = append(w.calls, at)
+		w.kinds = append(w.kinds, kinds)
+	}
+	w.steps = append(w.steps, n)
+	w.hash = append(w.hash, mix(w.hash[len(w.hash)-1], w.index[n]))
+}
+
+// popStep takes the last step off the way.
+func (w *way) popStep() {
+	w.steps = w.steps[:len(w.steps)-1]
+	w.hash = w.hash[:len(w.hash)-1]
+	if len(w.calls) > 0 && len(w.calls) >= len(w.steps) {
+		w.calls = w.calls[:len(w.calls)-1]
+		w.kinds = w.kinds[:len(w.kinds)-1]
+	}
+}
+
+// pushCall puts the places of one more call on the way, behind the last
+// step, and popCall takes them off: the call into a declaration with no
+// step, a recursion or an unresolved call.
+func (w *way) pushCall(at []scanner.Pos, kinds []EdgeKind) {
+	w.calls = append(w.calls, at)
+	w.kinds = append(w.kinds, kinds)
+}
+
+// popCall takes off what pushCall put on.
+func (w *way) popCall() {
+	w.calls = w.calls[:len(w.calls)-1]
+	w.kinds = w.kinds[:len(w.kinds)-1]
+}
+
+// row returns n times the kind, from a list that the way keeps.
+func (w *way) row(kind EdgeKind, n int) []EdgeKind {
+	k := kindRow{kind, n}
+	r, ok := w.rows[k]
+	if !ok {
+		r = kindsOf(kind, n)
+		w.rows[k] = r
+	}
+	return r
+}
+
+// note notes the route of the steps on the way to the tag that decl
+// declares: fresh reports whether the search had not given it, and full
+// that it is fresh and the search has given limit routes already.
+func (w *way) note(decl *Node, tag string, limit int) (fresh, full bool) {
+	h := mix(w.hash[len(w.hash)-1], w.index[decl])
+	for _, g := range w.given[h] {
+		if g.decl != decl || g.tag != tag || len(g.steps) != len(w.steps) {
+			continue
+		}
+		same := true
+		for i, n := range g.steps {
+			same = same && n == w.steps[i]
+		}
+		if same {
+			return false, false
+		}
+	}
+	if w.count == limit {
+		return true, true
+	}
+	w.count++
+	w.given[h] = appendTo(w.given[h], context.temp, ptr(context.temp, givenRoute{steps: joined(context.temp, nil, w.steps[:]), decl: decl, tag: tag}))
+	return true, false
+}
+
+// once reports whether the call of the key is met for the first time,
+// and notes it.
+func (w *way) once(k reportKey) bool {
+	if w.reported[k] {
+		return false
+	}
+	w.reported[k] = true
+	return true
+}
+
+// first returns the first of the places, or no position.
+func first(at []scanner.Pos) scanner.Pos {
+	if len(at) == 0 {
+		return scanner.NoPos
+	}
+	return at[0]
+}
+
+// report gives the walk a route that is a recursion or an unresolved
+// call: the steps so far, with the places of one more call.
+func (s *eachSearch) report(to func(*Route), at []scanner.Pos, kind EdgeKind, decl *Node, callee string) {
+	w := s.way
+	if len(w.steps) == 0 {
+		return
+	}
+	w.pushCall(at, w.row(kind, len(at)))
+	s.r = Route{Steps: w.steps[:], Calls: w.calls[:], Kinds: w.kinds[:], Decl: decl, Callee: callee}
+	to(&s.r)
+	w.popCall()
+}
+
+// failsOf returns the fails of n with the tag, which the search keeps.
+func (s *eachSearch) failsOf(n *Node, tag string) []scanner.Pos {
+	k := declTag{n, tag}
+	f, ok := s.fails[k]
+	if !ok {
+		f = n.FailSites(tag)
+		s.fails[k] = f
+	}
+	return f
+}
+
+// behindOf returns what stands behind the call of the pass, which the
+// search keeps.
+func (s *eachSearch) behindOf(p *pass) []*Node {
+	b, ok := s.behinds[p]
+	if !ok {
+		b = s.g.behind(p)
+		s.behinds[p] = b
+	}
+	return b
+}
+
+// step goes into the function n, by a call of the kind at the places at,
+// from the last step of the way.
+func (s *eachSearch) step(n *Node, kind EdgeKind, at []scanner.Pos) {
 	if s.end != Complete {
 		return
 	}
@@ -276,34 +520,44 @@ func (s *eachSearch) step(n *Node, path, steps []*Node, calls [][]scanner.Pos, k
 		s.end = TooLong
 		return
 	}
-	for _, on := range path {
+	s.walk.Steps++
+	w := s.way
+	for _, on := range w.path {
 		if on == n {
+			if s.walk.Recursion != nil && w.once(reportKey{from: w.path[len(w.path)-1], to: n, at: first(at)}) {
+				s.report(s.walk.Recursion, at, kind, n, "")
+			}
 			return
 		}
 	}
-	path = joined(context.temp, path, one(context.temp, n))
+	w.path = append(w.path, n)
 	if !n.Through {
-		if len(steps) > 0 {
-			calls = joined(context.temp, calls, one(context.temp, at))
-			kinds = joined(context.temp, kinds, one(context.temp, kindsOf(kind, len(at))))
-		}
-		steps = joined(context.temp, steps, one(context.temp, n))
+		w.pushStep(n, at, w.row(kind, len(at)))
 	}
+	s.inside(n, kind, at)
+	if !n.Through {
+		w.popStep()
+	}
+	w.path = w.path[:len(w.path)-1]
+}
+
+// inside is the work of step in the function n, once it is on the way.
+func (s *eachSearch) inside(n *Node, kind EdgeKind, at []scanner.Pos) {
+	w := s.way
 	for _, tag := range n.Tags {
-		key := eachKey(steps, n, tag)
-		if !s.seen[key] {
-			if len(s.seen) == s.limit {
-				s.end = TooMany
-				return
-			}
-			s.seen[key] = true
+		if _, full := w.note(n, tag, s.limit); full {
+			s.end = TooMany
+			return
 		}
-		s.r = Route{Steps: steps, Calls: calls, Kinds: kinds, Decl: n, Tag: tag, Fails: n.FailSites(tag)}
-		if n.Through && len(steps) > 0 {
-			s.r.Calls = joined(context.temp, calls, one(context.temp, at))
-			s.r.Kinds = joined(context.temp, kinds, one(context.temp, kindsOf(kind, len(at))))
+		through := n.Through && len(w.steps) > 0
+		if through {
+			w.pushCall(at, w.row(kind, len(at)))
 		}
-		s.visit(&s.r)
+		s.r = Route{Steps: w.steps[:], Calls: w.calls[:], Kinds: w.kinds[:], Decl: n, Tag: tag, Fails: s.failsOf(n, tag)}
+		s.walk.Route(&s.r)
+		if through {
+			w.popCall()
+		}
 	}
 	for _, p := range n.passes {
 		if p.resumed {
@@ -316,13 +570,53 @@ func (s *eachSearch) step(n *Node, path, steps []*Node, calls [][]scanner.Pos, k
 			sites, k = at, kind
 		}
 		if p.to != nil {
-			s.step(p.to, path, steps, calls, kinds, k, sites...)
+			s.step(p.to, k, sites)
 			continue
 		}
-		for _, b := range s.g.behind(p) {
-			s.step(b, path, steps, calls, kinds, k, sites...)
+		if s.g.unresolvedPass(p) {
+			// Nothing stands behind the call: the route stops at it. Its
+			// places are those of the pass when n is a step, and the
+			// call that leads into n when n is no step.
+			if s.walk.Unresolved != nil && w.once(reportKey{from: n, p: p, at: first(sites)}) {
+				s.report(s.walk.Unresolved, sites, k, n, p.name)
+			}
+			continue
+		}
+		for _, b := range s.behindOf(p) {
+			s.step(b, k, sites)
 		}
 	}
+}
+
+// An unresolvedCall is a call of a body that nothing stands behind.
+type unresolvedCall struct {
+	at     edgeSite
+	callee string // "Reader.Read", or the type of the function value
+}
+
+// noteUnresolved notes a call of n that nothing stands behind, once.
+func (n *Node) noteUnresolved(at edgeSite, callee string) {
+	for _, u := range n.unresolved {
+		if u.at.pos == at.pos {
+			return
+		}
+	}
+	n.unresolved = appendTo(n.unresolved, context.allocator, unresolvedCall{at, callee})
+}
+
+// unresolvedPass reports whether nothing can stand behind the call of
+// the pass: a method of an interface that no type of the program has, or
+// a function value of a type that no function is a value of. (A method
+// that cannot fail, behind a method that can, is a method behind it: the
+// call is resolved, and passes nothing on from it.)
+func (g *Graph) unresolvedPass(p *pass) bool {
+	switch {
+	case p.iface != nil:
+		return len(g.implementers(p.iface, p.name[strings.LastIndex(p.name, ".")+1:])) == 0
+	case p.sig != nil:
+		return len(g.valuesOf(p.sig).list) == 0
+	}
+	return false
 }
 
 // kind returns how the call of the pass goes to its function.
@@ -345,24 +639,6 @@ func kindsOf(kind EdgeKind, n int) []EdgeKind {
 	return out
 }
 
-// key returns the identity of a route: its steps, the function that
-// declares the tag, and the tag. The text is in context.temp.
-func eachKey(steps []*Node, decl *Node, tag string) string {
-	b := strings.NewBuilder(context.temp)
-	for _, n := range steps {
-		b.WriteString(n.Pkg)
-		b.WriteByte(0)
-		b.WriteString(n.Name)
-		b.WriteByte(1)
-	}
-	b.WriteString(decl.Pkg)
-	b.WriteByte(0)
-	b.WriteString(decl.Name)
-	b.WriteByte(2)
-	b.WriteString(tag)
-	return b.String()
-}
-
 // EachGrowsRoute calls visit with every route from the function root to
 // an outcome that grows below it, in the order of GrowsRoutes, and
 // returns how the search ended (SPEC §28.1, step 60.3). It follows what
@@ -380,9 +656,23 @@ func eachKey(steps []*Node, decl *Node, tag string) string {
 // context.temp and belong to EachGrowsRoute: they are changed after visit
 // returns.
 func (g *Graph) EachGrowsRoute(root *Node, limit int, visit func(*Route)) End {
+	return g.WalkGrowsRoutes(root, ptr(context.temp, Walk{Limit: limit, Route: visit}))
+}
+
+// WalkGrowsRoutes is EachGrowsRoute with the walk w, as WalkRoutes is
+// EachRoute, with a way on stacks as it has.
+func (g *Graph) WalkGrowsRoutes(root *Node, w *Walk) End {
 	reach, index := g.growth()
-	s := ptr(context.temp, eachGrowsSearch{g: g, limit: limit, seen: make(map[string]bool, context.temp), budget: searchBudget(limit), visit: visit, reach: reach, index: index})
-	s.step(root, nil, nil, nil, nil)
+	s := ptr(context.temp, eachGrowsSearch{
+		g: g, limit: w.Limit, budget: searchBudget(w.Limit), walk: w, reach: reach, index: index, way: newWay(g),
+		views:  make(map[edgeNodes]edgeView, context.temp),
+		below:  make(map[*Node][]*Node, context.temp),
+		outs:   make(map[*Node][]string, context.temp),
+		decls:  make(map[declTag][]*Node, context.temp),
+		growAt: make(map[declTag][]scanner.Pos, context.temp),
+		lent:   make(map[lentKey]edgeView, context.temp),
+	})
+	s.step(root, edgeView{})
 	return s.end
 }
 
@@ -390,19 +680,84 @@ func (g *Graph) EachGrowsRoute(root *Node, limit int, visit func(*Route)) End {
 type eachGrowsSearch struct {
 	g      *Graph
 	limit  int
-	seen   map[string]bool // the routes given, by their functions
-	budget int             // the steps of the search, each one a call of step
+	budget int // the steps of the search, each one a call of step
 	end    End
-	visit  func(*Route)
+	walk   *Walk
 	r      Route
 	reach  map[*Node]bool
 	index  map[*Node]int
+	way    *way
+
+	views  map[edgeNodes]edgeView    // the places of each edge and their kinds
+	below  map[*Node][]*Node         // grown of each function
+	outs   map[*Node][]string        // outcomes of each function
+	decls  map[declTag][]*Node       // the declarations of each outcome of a function
+	growAt map[declTag][]scanner.Pos // the grows of each declaration and outcome
+	lent   map[lentKey]edgeView      // lentAt of each function, declaration and outcome
 }
 
-// step goes into the function n, a step: path is the steps on the way
-// from the root, calls and kinds the places of the edges out of each of
-// them but the last, and at the places of the edge that leads to n.
-func (s *eachGrowsSearch) step(n *Node, path []*Node, calls [][]scanner.Pos, kinds [][]EdgeKind, at []edgeSite) {
+// An edgeNodes is an edge, by its two functions.
+type edgeNodes struct {
+	from *Node
+	to   *Node
+}
+
+// An edgeView is the places of an edge and their kinds.
+type edgeView struct {
+	pos   []scanner.Pos
+	kinds []EdgeKind
+}
+
+// A lentKey is a function, the declaration with no step of an outcome
+// that it lends, and the outcome.
+type lentKey struct {
+	n   *Node
+	d   *Node
+	tag string
+}
+
+// viewOf returns the places and kinds of the sites, in context.temp.
+func viewOf(at []edgeSite) edgeView {
+	v := edgeView{pos: make([]scanner.Pos, len(at), context.temp), kinds: make([]EdgeKind, len(at), context.temp)}
+	for i, e := range at {
+		v.pos[i], v.kinds[i] = e.pos, e.kind
+	}
+	return v
+}
+
+// view returns the places of the edge from n to b and their kinds, which
+// the search keeps.
+func (s *eachGrowsSearch) view(n, b *Node) edgeView {
+	k := edgeNodes{n, b}
+	v, ok := s.views[k]
+	if !ok {
+		v = viewOf(n.sitesTo(b, EdgeCall))
+		s.views[k] = v
+	}
+	return v
+}
+
+// declsOf returns the declarations of the outcome tag of n: n itself when
+// its grows list has it, then the functions with no step that it lends
+// it from, in the order of the program; the search keeps them.
+func (s *eachGrowsSearch) declsOf(n *Node, tag string) []*Node {
+	k := declTag{n, tag}
+	d, ok := s.decls[k]
+	if !ok {
+		if hasString(n.Grows, tag) {
+			d = appendTo(d, context.temp, n)
+		}
+		lenders := joined(context.temp, nil, n.lentBy[tag])
+		sort.Slice(lenders, func(i, j int) bool { return s.index[lenders[i]] < s.index[lenders[j]] })
+		d = appendAll(d, context.temp, lenders)
+		s.decls[k] = d
+	}
+	return d
+}
+
+// step goes into the function n, a step, by the edge whose places and
+// kinds v has, from the last step of the way.
+func (s *eachGrowsSearch) step(n *Node, v edgeView) {
 	if s.end != Complete {
 		return
 	}
@@ -410,53 +765,78 @@ func (s *eachGrowsSearch) step(n *Node, path []*Node, calls [][]scanner.Pos, kin
 		s.end = TooLong
 		return
 	}
-	for _, on := range path {
+	s.walk.Steps++
+	w := s.way
+	for _, on := range w.path {
 		if on == n {
+			if s.walk.Recursion != nil && w.once(reportKey{from: w.path[len(w.path)-1], to: n, at: first(v.pos)}) {
+				w.pushCall(v.pos, v.kinds)
+				s.r = Route{Steps: w.steps[:], Calls: w.calls[:], Kinds: w.kinds[:], Decl: n}
+				s.walk.Recursion(&s.r)
+				w.popCall()
+			}
 			return
 		}
 	}
-	if len(path) > 0 {
-		calls, kinds = edge(calls, kinds, at)
-	}
-	path = joined(context.temp, path, one(context.temp, n))
-	for _, tag := range n.outcomes() {
-		var decls []*Node
-		if hasString(n.Grows, tag) {
-			decls = appendTo(decls, context.temp, n)
-		}
-		lenders := joined(context.temp, nil, n.lentBy[tag])
-		sort.Slice(lenders, func(i, j int) bool { return s.index[lenders[i]] < s.index[lenders[j]] })
-		decls = appendAll(decls, context.temp, lenders)
-		for _, d := range decls {
-			key := eachKey(path, d, tag)
-			if !s.seen[key] {
-				if len(s.seen) == s.limit {
-					s.end = TooMany
-					return
-				}
-				s.seen[key] = true
-			}
-			s.r = Route{Steps: path, Calls: calls, Kinds: kinds, Decl: d, Tag: tag, Fails: d.GrowSites(tag)}
-			if d != n {
-				s.r.Calls, s.r.Kinds = edge(calls, kinds, lentAt(n, d, tag))
-			}
-			s.visit(&s.r)
-		}
-	}
-	for _, b := range s.g.grown(n, s.reach, s.index) {
-		s.step(b, path, calls, kinds, n.sitesTo(b, EdgeCall))
-	}
+	w.path = append(w.path, n)
+	w.pushStep(n, v.pos, v.kinds)
+	s.inside(n)
+	w.popStep()
+	w.path = w.path[:len(w.path)-1]
 }
 
-// edge returns calls and kinds with the places of one more edge, in
-// context.temp.
-func edge(calls [][]scanner.Pos, kinds [][]EdgeKind, at []edgeSite) ([][]scanner.Pos, [][]EdgeKind) {
-	pos := make([]scanner.Pos, len(at), context.temp)
-	kind := make([]EdgeKind, len(at), context.temp)
-	for i, e := range at {
-		pos[i], kind[i] = e.pos, e.kind
+// inside is the work of step in the function n, once it is on the way.
+func (s *eachGrowsSearch) inside(n *Node) {
+	w := s.way
+	outs, ok := s.outs[n]
+	if !ok {
+		outs = n.outcomes()
+		s.outs[n] = outs
 	}
-	return joined(context.temp, calls, one(context.temp, pos)), joined(context.temp, kinds, one(context.temp, kind))
+	for _, tag := range outs {
+		for _, d := range s.declsOf(n, tag) {
+			if _, full := w.note(d, tag, s.limit); full {
+				s.end = TooMany
+				return
+			}
+			k := declTag{d, tag}
+			sites, ok := s.growAt[k]
+			if !ok {
+				sites = d.GrowSites(tag)
+				s.growAt[k] = sites
+			}
+			if d != n {
+				lk := lentKey{n, d, tag}
+				lv, ok := s.lent[lk]
+				if !ok {
+					lv = viewOf(lentAt(n, d, tag))
+					s.lent[lk] = lv
+				}
+				w.pushCall(lv.pos, lv.kinds)
+			}
+			s.r = Route{Steps: w.steps[:], Calls: w.calls[:], Kinds: w.kinds[:], Decl: d, Tag: tag, Fails: sites}
+			s.walk.Route(&s.r)
+			if d != n {
+				w.popCall()
+			}
+		}
+	}
+	if s.walk.Unresolved != nil && w.once(reportKey{from: n}) {
+		for _, u := range n.unresolved {
+			w.pushCall(one(context.temp, u.at.pos), one(context.temp, u.at.kind))
+			s.r = Route{Steps: w.steps[:], Calls: w.calls[:], Kinds: w.kinds[:], Decl: n, Callee: u.callee}
+			s.walk.Unresolved(&s.r)
+			w.popCall()
+		}
+	}
+	below, ok := s.below[n]
+	if !ok {
+		below = s.g.grown(n, s.reach, s.index)
+		s.below[n] = below
+	}
+	for _, b := range below {
+		s.step(b, s.view(n, b))
+	}
 }
 
 // lentAt returns the places in n of the calls of functions with no step

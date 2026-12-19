@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"mem"
 	"tools/coverage/internal/model"
 	"vare/routes"
 )
@@ -12,14 +13,21 @@ import (
 // declarations. An outcome that a function with no step declares keeps that declaration
 // (Item.Declared). A route has the places of its calls and the grows of its outcome, as inferred
 // sites, and the reasons why it is uncertain: the kinds of its edges, and "branch" for a step that
-// names itself with a name that it works out. It returns the searches that stopped at the limit
-// or at their budget, in the order of the roots; their other routes are in inv.
-func Outcomes(inv *model.Inventory, sel Selection, limit int) []Search {
-	var stopped []Search
+// names itself with a name that it works out. What the search of a root cannot see is a
+// limitation of the inventory, as for Errors.
+func Outcomes(inv *model.Inventory, sel Selection, limit int) {
+	outer := context.temp
 	for _, n := range sel.Graph.Functions() {
 		if n.NoStep != "" || !sel.selected(n.Pkg) {
 			continue
 		}
+		// The search of each root has a scratch arena of its own: what it keeps of a dense
+		// graph goes when it is done, and the searches of many roots do not add up.
+		scratch := mem.NewArena(scratchChunk, context.allocator)
+		if scratch == nil {
+			panic("out of memory")
+		}
+		context.temp = scratch.Allocator()
 		for _, tag := range n.Grows {
 			it := newItem(model.OutcomeTag, tag)
 			it.Steps = one(decl(n))
@@ -28,7 +36,15 @@ func Outcomes(inv *model.Inventory, sel Selection, limit int) []Search {
 			}
 			inv.Add(it)
 		}
-		end := sel.Graph.EachGrowsRoute(n, limit, func(r *routes.Route) {
+		w := new(routes.Walk, context.temp)
+		w.Limit = limit
+		w.Recursion = func(r *routes.Route) {
+			inv.Limit(sel.limitation(model.OutcomeRoute, n, model.ReasonRecursion, r, decl(r.Decl).String(context.temp)))
+		}
+		w.Unresolved = func(r *routes.Route) {
+			inv.Limit(sel.limitation(model.OutcomeRoute, n, model.ReasonUnresolved, r, r.Callee))
+		}
+		w.Route = func(r *routes.Route) {
 			it := newItem(model.OutcomeRoute, r.Tag)
 			sel.fill(&it, r, model.SiteGrow)
 			for _, step := range r.Steps {
@@ -37,10 +53,9 @@ func Outcomes(inv *model.Inventory, sel Selection, limit int) []Search {
 				}
 			}
 			inv.Add(it)
-		})
-		if end != routes.Complete {
-			stopped = appendTo(stopped, Search{Root: decl(n), Kind: model.OutcomeRoute, End: end})
 		}
+		sel.ended(inv, model.OutcomeRoute, n, sel.Graph.WalkGrowsRoutes(n, w))
+		context.temp = outer
+		scratch.Destroy()
 	}
-	return stopped
 }

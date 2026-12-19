@@ -6,6 +6,7 @@
 package inventory
 
 import (
+	"mem"
 	"path/filepath"
 	"tools/coverage/internal/model"
 	"vare/load"
@@ -16,15 +17,6 @@ import (
 // DefaultLimit is the number of routes of one kind that a root has before its search stops
 // (§28.2: "-limit N").
 const DefaultLimit = 10000
-
-// A Search is the end of the search of one root for one kind of route, when it did not see every
-// route: the root, the kind, and how it ended (routes.TooMany or routes.TooLong). The routes that it
-// saw are in the inventory.
-type Search struct {
-	Root model.Decl
-	Kind model.Kind
-	End  routes.End
-}
 
 // A Selection is the packages of a program whose items are counted (§28.1): the roots that the
 // patterns named, with the graph of the whole program and the set of its files.
@@ -63,14 +55,22 @@ func (s Selection) selected(path string) bool {
 // private one, a method, a function literal and a generic declaration too; a route keeps the
 // steps and the tag of other packages that it reaches, and a tag counts as a tag of the
 // inventory only when its declaration is selected. A route has the places of its calls and the
-// fails of its tag, as inferred sites. It returns the searches that stopped at the limit or at
-// their budget, in the order of the roots; their other routes are in inv.
-func Errors(inv *model.Inventory, sel Selection, limit int) []Search {
-	var stopped []Search
+// fails of its tag, as inferred sites. What the search of a root cannot see is a limitation of the
+// inventory (§28.2): a search that stops at the limit or at its budget (the routes that it found
+// stay), a recursion at the call that leads back, a call that nothing stands behind.
+func Errors(inv *model.Inventory, sel Selection, limit int) {
+	outer := context.temp
 	for _, n := range sel.Graph.Functions() {
 		if n.NoStep != "" || !sel.selected(n.Pkg) {
 			continue
 		}
+		// The search of each root has a scratch arena of its own: what it keeps of a dense
+		// graph goes when it is done, and the searches of many roots do not add up.
+		scratch := mem.NewArena(scratchChunk, context.allocator)
+		if scratch == nil {
+			panic("out of memory")
+		}
+		context.temp = scratch.Allocator()
 		for _, tag := range n.Tags {
 			it := newItem(model.ErrorTag, tag)
 			it.Steps = one(decl(n))
@@ -79,20 +79,49 @@ func Errors(inv *model.Inventory, sel Selection, limit int) []Search {
 			}
 			inv.Add(it)
 		}
-		end := sel.Graph.EachRoute(n, limit, func(r *routes.Route) {
+		// The functions of the walk are written here, in the frame that the walk runs in: a
+		// function literal holds the frame of the function that writes it.
+		w := new(routes.Walk, context.temp)
+		w.Limit = limit
+		w.Route = func(r *routes.Route) {
 			it := newItem(model.ErrorRoute, r.Tag)
-			it.Steps = make([]model.Decl, len(r.Steps), context.temp)
-			for i, step := range r.Steps {
-				it.Steps[i] = decl(step)
-			}
 			sel.fill(&it, r, model.SiteFail)
 			inv.Add(it)
-		})
-		if end != routes.Complete {
-			stopped = appendTo(stopped, Search{Root: decl(n), Kind: model.ErrorRoute, End: end})
+		}
+		w.Recursion = func(r *routes.Route) {
+			inv.Limit(sel.limitation(model.ErrorRoute, n, model.ReasonRecursion, r, decl(r.Decl).String(context.temp)))
+		}
+		w.Unresolved = func(r *routes.Route) {
+			inv.Limit(sel.limitation(model.ErrorRoute, n, model.ReasonUnresolved, r, r.Callee))
+		}
+		sel.ended(inv, model.ErrorRoute, n, sel.Graph.WalkRoutes(n, w))
+		context.temp = outer
+		scratch.Destroy()
+	}
+}
+
+// scratchChunk is the size of a chunk of the arena of the search of one root.
+const scratchChunk = 64 * mem.KB
+
+// limitation returns the limitation of the root n for the route r, at the places of its last call.
+func (s Selection) limitation(k model.Kind, n *routes.Node, reason string, r *routes.Route, detail string) model.Limitation {
+	l := model.Limitation{Kind: k, Root: decl(n), Reason: reason, At: make([dynamic]model.Site, context.temp), Detail: detail}
+	if len(r.Calls) > 0 {
+		for _, at := range r.Calls[len(r.Calls)-1] {
+			l.At = append(l.At, s.site(model.SiteCall, at))
 		}
 	}
-	return stopped
+	return l
+}
+
+// ended notes the search of the root n that stopped at the limit or at its budget.
+func (s Selection) ended(inv *model.Inventory, k model.Kind, n *routes.Node, end routes.End) {
+	switch end {
+	case routes.TooMany:
+		inv.Limit(model.Limitation{Kind: k, Root: decl(n), Reason: model.ReasonLimit})
+	case routes.TooLong:
+		inv.Limit(model.Limitation{Kind: k, Root: decl(n), Reason: model.ReasonBudget})
+	}
 }
 
 // fill gives the item the steps of the route, the declaration of its tag when no step declares
@@ -156,12 +185,4 @@ func one(d model.Decl) []model.Decl {
 	s := make([]model.Decl, 1, context.temp)
 	s[0] = d
 	return s
-}
-
-// appendTo appends a search to a list in context.temp.
-func appendTo(s []Search, x Search) []Search {
-	out := make([]Search, len(s)+1, context.temp)
-	copy(out, s)
-	out[len(s)] = x
-	return out
 }

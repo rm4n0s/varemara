@@ -343,6 +343,12 @@ func TestSyntax(t *testing.T) {
 		{"a % that is no escape", "error-route a/b%2f.F : T\n", 1},
 		{"a tag declared elsewhere", "error-tag a/b.F : T in c.G\n", 1},
 		{"a reason that is none", "error-route a/b.F : T\n\tuncertain maybe\n", 2},
+		{"a limitation of tags", "limitation error-tag limit a/b.F\n", 1},
+		{"a limitation without a reason", "limitation error-route a/b.F\n", 1},
+		{"a limitation with a reason that is none", "limitation error-route lost a/b.F\n", 1},
+		{"a limitation without a package", "limitation error-route limit F\n", 1},
+		{"a place of a limitation that is no place", "limitation error-route limit a/b.F\n\tat b.vare\n", 2},
+		{"a line of a limitation that is no place", "limitation error-route limit a/b.F\n\tfail a/b.vare:1:2\n", 2},
 		{"a declaration that is no step", "error-route a/b.F : T in G\n", 1},
 		{"a site before an item", "\tfail a/a.vare:1:1\n", 1},
 		{"a site without a package", "error-tag a.F : T\n\tfail a.vare:1:1\n", 2},
@@ -445,5 +451,74 @@ func TestParseShapes(t *testing.T) {
 	defer empty.Free()
 	if len(empty.Items()) != 0 || empty.Text(context.temp) != "" {
 		t.Error("an empty text has items")
+	}
+}
+
+// TestLimitations notes limitations and asks for the statuses of the rows (§28.2, step 60.4): a
+// limit, a budget or an unresolved call makes its row partial and no other; a recursion keeps its
+// row complete; a limitation noted again is one, with the places of both; the text is read back.
+func TestLimitations(t *testing.T) {
+	inv := NewInventory()
+	defer inv.Free()
+	for _, k := range []Kind{ErrorTag, ErrorRoute, OutcomeTag, OutcomeRoute} {
+		if inv.Count(k).Status != Complete {
+			t.Errorf("%s: an empty inventory is not complete", k.String())
+		}
+	}
+	at := func(line int) [dynamic]Site {
+		s := make([dynamic]Site, context.temp)
+		s = append(s, Site{Kind: SiteCall, Package: "a/b", File: "b.vare", Line: line, Col: 2})
+		return s
+	}
+	inv.Limit(Limitation{Kind: OutcomeRoute, Root: Decl{Path: "a/b", Name: "spin"}, Reason: ReasonRecursion, At: at(7), Detail: "a/b.spin"})
+	if inv.Count(OutcomeRoute).Status != Complete {
+		t.Error("a recursion makes its row partial")
+	}
+	inv.Limit(Limitation{Kind: ErrorRoute, Root: Decl{Path: "a/b", Name: "never"}, Reason: ReasonUnresolved, At: at(9), Detail: "Never.Do"})
+	inv.Limit(Limitation{Kind: ErrorRoute, Root: Decl{Path: "a/b", Name: "never"}, Reason: ReasonUnresolved, At: at(11), Detail: "Never.Do"})
+	inv.Limit(Limitation{Kind: ErrorRoute, Root: Decl{Path: "a/b", Name: "never"}, Reason: ReasonUnresolved, At: at(9), Detail: "Never.Do"})
+	tests := []struct {
+		kind Kind
+		want Status
+	}{{ErrorTag, Complete}, {ErrorRoute, Partial}, {OutcomeTag, Complete}, {OutcomeRoute, Complete}}
+	for _, tt := range tests {
+		if got := inv.Count(tt.kind).Status; got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.kind.String(), got.String(), tt.want.String())
+		}
+	}
+	if n := len(inv.Limitations()); n != 2 || len(inv.Limitations()[1].At) != 2 {
+		t.Fatalf("%d limitations, want 2, the second with two places", n)
+	}
+	inv.Limit(Limitation{Kind: OutcomeRoute, Root: Decl{Path: "a/b", Name: "all"}, Reason: ReasonBudget})
+	if inv.Count(OutcomeRoute).Status != Partial {
+		t.Error("a search that ran out of steps leaves its row complete")
+	}
+
+	text := inv.Text(context.temp)
+	want := "limitation outcome-route recursion a/b.spin : a/b.spin\n\tat a/b/b.vare:7:2\n\nlimitation error-route unresolved a/b.never : Never.Do\n\tat a/b/b.vare:9:2\n\tat a/b/b.vare:11:2\n\nlimitation outcome-route budget a/b.all\n"
+	if text != want {
+		t.Errorf("the text is\n%s\nwant\n%s", text, want)
+	}
+	again, err := Parse(text)
+	if err != nil {
+		line, _ := err.Int("line")
+		t.Fatalf("line %d: %s", line, err.Message)
+	}
+	defer again.Free()
+	if got := again.Text(context.temp); got != text {
+		t.Errorf("the text read back is\n%s", got)
+	}
+	if again.Count(ErrorRoute).Status != Partial || again.Count(ErrorTag).Status != Complete {
+		t.Error("the statuses are not read back")
+	}
+
+	// A limitation is no item: the items around it stay apart.
+	mixed, err := Parse("error-route a/b.F : T\n\tfail a/b.vare:1:2\n\nlimitation error-route limit a/b.F\n\nerror-tag a/b.F : T\n\tfail a/b.vare:1:2\n")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer mixed.Free()
+	if len(mixed.Items()) != 2 || len(mixed.Limitations()) != 1 || mixed.Count(ErrorRoute).Status != Partial {
+		t.Errorf("%d items and %d limitations", len(mixed.Items()), len(mixed.Limitations()))
 	}
 }

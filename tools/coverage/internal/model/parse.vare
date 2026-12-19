@@ -20,6 +20,7 @@ func Parse(text string, a mem.Allocator = context.allocator) *Inventory cant Syn
 	inv := NewInventory(a)
 	var cur Item
 	open := false
+	var lim *Limitation
 	n := 0
 	for len(text) > 0 {
 		line, rest, _ := strings.Cut(text, "\n")
@@ -32,6 +33,20 @@ func Parse(text string, a mem.Allocator = context.allocator) *Inventory cant Syn
 			if open {
 				inv.Add(cur)
 			}
+			if lim != nil {
+				inv.Limit(*lim)
+				lim = nil
+			}
+			open = false
+			if strings.HasPrefix(line, "limitation ") {
+				l, ok := parseLimitation(line)
+				if !ok {
+					inv.Free()
+					fail Syntax("a limitation is \"limitation <kind> <reason> <root>\" and \" : <detail>\"", line: n)
+				}
+				lim = ptr(l)
+				continue
+			}
 			it, ok := parseHead(line)
 			if !ok {
 				inv.Free()
@@ -41,11 +56,21 @@ func Parse(text string, a mem.Allocator = context.allocator) *Inventory cant Syn
 			open = true
 			continue
 		}
+		word, args, _ := strings.Cut(line[1:], " ")
+		if lim != nil {
+			s, ok := parseSite(args)
+			if word != "at" || !ok {
+				inv.Free()
+				fail Syntax("a line of a limitation is \"at path/file:line:col\"", line: n)
+			}
+			s.Kind = SiteCall
+			lim.At = append(lim.At, s)
+			continue
+		}
 		if !open {
 			inv.Free()
 			fail Syntax("a site or a test before any item", line: n)
 		}
-		word, args, _ := strings.Cut(line[1:], " ")
 		switch word {
 		case "call", "fail", "grow":
 			s, ok := parseSite(args)
@@ -91,7 +116,44 @@ func Parse(text string, a mem.Allocator = context.allocator) *Inventory cant Syn
 	if open {
 		inv.Add(cur)
 	}
+	if lim != nil {
+		inv.Limit(*lim)
+	}
 	return inv
+}
+
+// parseLimitation reads "limitation <kind> <reason> <root>", with " : <detail>" behind it; its
+// places come on the lines below. It is in context.temp.
+func parseLimitation(line string) (Limitation, bool) {
+	var l Limitation
+	head, detail, _ := strings.Cut(strings.TrimPrefix(line, "limitation "), " : ")
+	f := strings.Fields(head, context.temp)
+	if len(f) != 3 {
+		return l, false
+	}
+	k, ok := KindOf(f[0])
+	if !ok || !k.IsRoute() {
+		return l, false
+	}
+	switch f[1] {
+	case ReasonLimit, ReasonBudget, ReasonRecursion, ReasonUnresolved:
+	default:
+		return l, false
+	}
+	root, ok := parseDecl(f[2])
+	if !ok {
+		return l, false
+	}
+	l.Kind, l.Reason, l.Root, l.Detail = k, f[1], root, detail
+	l.At = make([dynamic]Site, context.temp)
+	return l, true
+}
+
+// ptr returns a pointer to a copy of l in context.temp.
+func ptr(l Limitation) *Limitation {
+	p := new(Limitation, context.temp)
+	*p = l
+	return p
 }
 
 // parseHead reads the line of an item; its steps, sites and tests are in context.temp.
@@ -262,6 +324,18 @@ func (inv *Inventory) Text(a mem.Allocator = context.allocator) string {
 				b.WriteString("@")
 				b.WriteString(c.At.Place(context.temp))
 			}
+			b.WriteString("\n")
+		}
+	}
+	for _, l := range inv.limits {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(l.Key(context.temp))
+		b.WriteString("\n")
+		for _, s := range l.At {
+			b.WriteString("\tat ")
+			b.WriteString(s.Place(context.temp))
 			b.WriteString("\n")
 		}
 	}

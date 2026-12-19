@@ -298,3 +298,114 @@ func TestEdgeKinds(t *testing.T) {
 		t.Error("a kind out of range has a name")
 	}
 }
+
+// TestWalkBounds checks what WalkRoutes and WalkGrowsRoutes give of
+// testdata/bounds (SPEC §28.2, step 60.4): a recursion of a function and
+// of two at the call that leads back, where the search stops; a diamond
+// with its two routes; a call of an interface that no type has and of a
+// function value of a type that no function is a value of, as unresolved
+// calls with what they call; an unresolved call that passes no error on
+// is one of outcomes alone.
+func TestWalkBounds(t *testing.T) {
+	g, set := loadSet(t, "testdata/bounds")
+	line := func(prefix string, r *routes.Route) string {
+		return prefix + " " + describe(set, r) + " " + r.Callee
+	}
+	tests := []struct {
+		grows bool
+		want  []string
+	}{
+		{false, []string{
+			"route main.all -> main.self | [main.vare:70:6] | main.self : Deep | main.vare:13:3 ",
+			"recursion main.all -> main.self | [main.vare:70:6] [main.vare:15:6] | main.self :  |  ",
+			"route main.all -> main.pong -> main.ping | [main.vare:71:6] [main.vare:27:29] | main.ping : Lost | main.vare:21:3 ",
+			"recursion main.all -> main.pong -> main.ping | [main.vare:71:6] [main.vare:27:29] [main.vare:23:6] | main.pong :  |  ",
+			"route main.all -> main.top -> main.left -> main.bottom | [main.vare:72:6] [main.vare:31:6] [main.vare:36:24] | main.bottom : Bottom | main.vare:42:29 ",
+			"route main.all -> main.top -> main.right -> main.bottom | [main.vare:72:6] [main.vare:32:6] [main.vare:39:25] | main.bottom : Bottom | main.vare:42:29 ",
+			"unresolved main.all -> main.never | [main.vare:73:6] [main.vare:45:32] | main.never :  |  Never.Do",
+			"unresolved main.all -> main.hook | [main.vare:74:6] [main.vare:49:9] | main.hook :  |  func(int, string) bool cant",
+		}},
+		{true, []string{
+			"route main.all -> main.spin | [main.vare:75:2] | main.spin : Spun | main.vare:56:2 ",
+			"recursion main.all -> main.spin | [main.vare:75:2] [main.vare:58:3] | main.spin :  |  ",
+			"route main.all -> main.watch | [main.vare:76:2] | main.watch : Watched | main.vare:64:2 ",
+			"unresolved main.all -> main.watch | [main.vare:76:2] [main.vare:65:9] | main.watch :  |  Never.Do",
+		}},
+	}
+	for _, tt := range tests {
+		var got []string
+		w := &routes.Walk{
+			Limit:      100,
+			Route:      func(r *routes.Route) { got = append(got, line("route", r)) },
+			Recursion:  func(r *routes.Route) { got = append(got, line("recursion", r)) },
+			Unresolved: func(r *routes.Route) { got = append(got, line("unresolved", r)) },
+		}
+		var end routes.End
+		if tt.grows {
+			end = g.WalkGrowsRoutes(find(t, g, "all"), w)
+		} else {
+			end = g.WalkRoutes(find(t, g, "all"), w)
+		}
+		if end != routes.Complete || w.Steps == 0 {
+			t.Errorf("grows %v: end %d after %d steps", tt.grows, end, w.Steps)
+		}
+		if strings.Join(got, "\n") != strings.Join(tt.want, "\n") {
+			t.Errorf("grows %v:\n%s\nwant\n%s", tt.grows, strings.Join(got, "\n"), strings.Join(tt.want, "\n"))
+		}
+	}
+}
+
+// TestWalkLimits checks the limit of routes at the diamond of
+// testdata/bounds (two routes: the limit 2 is complete, 1 is TooMany
+// after one route), and the budget of steps on a dense graph: a search
+// that runs out of it ends TooLong after exactly that many steps, the
+// same each time.
+func TestWalkLimits(t *testing.T) {
+	g, _ := loadSet(t, "testdata/bounds")
+	top := find(t, g, "top")
+	for _, tt := range []struct {
+		limit  int
+		end    routes.End
+		routes int
+	}{{2, routes.Complete, 2}, {1, routes.TooMany, 1}, {3, routes.Complete, 2}} {
+		n := 0
+		w := &routes.Walk{Limit: tt.limit, Route: func(*routes.Route) { n++ }}
+		if end := g.WalkRoutes(top, w); end != tt.end || n != tt.routes {
+			t.Errorf("limit %d: end %d with %d routes, want %d with %d", tt.limit, end, n, tt.end, tt.routes)
+		}
+	}
+
+	// One route reached by two ways, by name and through an interface, is
+	// one route for the limit.
+	visits := 0
+	if end := g.WalkRoutes(find(t, g, "both"), &routes.Walk{Limit: 1, Route: func(*routes.Route) { visits++ }}); end != routes.Complete || visits != 2 {
+		t.Errorf("both with the limit 1: end %d after %d visits, want Complete after 2", end, visits)
+	}
+
+	dense, _ := loadSet(t, "testdata/tanglecant")
+	var steps []int
+	for range 2 {
+		for _, n := range dense.Functions() {
+			if n.NoStep != "" {
+				continue
+			}
+			w := &routes.Walk{Limit: 1, Route: func(*routes.Route) {}}
+			if dense.WalkRoutes(n, w) == routes.TooLong {
+				steps = append(steps, w.Steps)
+				break
+			}
+		}
+	}
+	if len(steps) != 2 || steps[0] != steps[1] || steps[0] < 10000 {
+		t.Errorf("the searches that ran out of steps took %v steps", steps)
+	}
+
+	// A recursion is reported once for each call back: the nine functions of
+	// tanglecant each call the eight others and World.Run, 81 calls back,
+	// which the search meets on more than a million ways.
+	recursions := 0
+	w := &routes.Walk{Limit: 10000, Route: func(*routes.Route) {}, Recursion: func(*routes.Route) { recursions++ }}
+	if end := dense.WalkRoutes(find(t, dense, "World.Run"), w); end != routes.TooLong || recursions != 81 || w.Steps != 2010000 {
+		t.Errorf("World.Run: end %d, %d recursions in %d steps, want TooLong, 81 and 2010000", end, recursions, w.Steps)
+	}
+}
