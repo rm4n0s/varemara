@@ -5091,3 +5091,26 @@ CHECKS-FULL-RUN-PENDING
 - **Not run:** the whole `go test -race ./...` (at the end of M58). The sanitized run of every test package (`TestVaremaraTests`, from `wt-san` at 58.2) was stopped after 93 minutes with nothing failed, so that the full run of M42 would not pass its limit of time.
 - **Proof:** `docs/implemented-proofs/58.4-routes.txt` (`scripts/proof.sh 58.4-routes testdata/asan/58.4-routes -script=proof.sh`).
 - **Deviations and follow-ups:** (1) the access has a line and no column (QUESTIONS 883). (2) A frame that the C compiler put inline is named by its own function. (3) An allocator of the program that does not invalidate the snapshot could let a stale access name the earlier block at the same address. (4) QUESTIONS 883.
+
+## 58.5: Compatibility and costs
+
+- **Date:** 2026-12-19
+- **Branch:** feat/step-58.5-costs, above `27c063ef` (step 58.4). Not rebased. The last step of M58.
+- **Summary:** what the sanitizer finds with the work of M58 and what it cannot find, what it costs, and that nothing else changes. Version `0.8.6`: `varemara version` prints it, and RELEASES has its section (diagnostics, the opt-in of pools and fixed buffers, partial coverage, reuse, the limits of the routes for each compiler).
+- **No dependency in the other modes:** `TestAsanHooksOff` (58.1) reads the symbols of the executables of gcc, gcc `-release`, clang, clang `-release`, clang `-sanitize-threads`, native and native on the C library: none has one of the sanitizer. The proof adds the freestanding kernel (`examples/kernel`) built natively and through gcc: 0 symbols of `__asan` or `vr_asan` in both. (The native kernel has the empty `runtime.Poison` of its layer, reached from the arena's code that never runs.)
+- **No added call in the normal paths of allocation:** the proof shows the machine code of `runtime_arenaChunk_take`. Natively, `asanOn` is the constant false and the function jumps over the calls of `show` and `SnapReuse`. Through gcc without the sanitizer, `runtime_asanOn` is loaded and tested, and the calls are skipped. The pool and the `Fixed` test their flag `checked`, and the heap tests `snap.on`.
+- **Cost** (the input of 55.3, `varemara test std/encoding/json`; the compiler of M57 `ccd744e0` in a tree of that commit, since the test reads the library from the tree, and this step's compiler in its tree; one warm-up, then three rounds of six settings interleaved, `ulimit -s 65536` for all of them (QUESTIONS 884), load 3 to 7; run = wall minus the build total of `-timings`):
+
+  | setting | M57 run | M58 run | build | peak |
+  |---|---|---|---|---|
+  | native | 9.35, 9.20, 9.60 s | 9.39, 9.18, 9.07 s | 14 ms (cache) | 118 MB both |
+  | gcc `-sanitize` | 9.78, 9.79, 9.77 s | 10.85 (load 5.4 → 7.4), 9.79, 9.79 s | 27 to 28 s both | 0.90 GB both (0.93 once) |
+  | gcc `-sanitize -mem-history 16` | 15.52, 15.55, 15.59 s | 18.16, 18.60, 18.22 s | 28 to 29 s both | 1.20 GB, and 1.01 to 1.19 GB |
+
+  The snapshot of the history costs about 18% of the run of a sanitized test with a history. Nothing else is measurable on this input.
+- **The clean matrix and the failures:** the isolated failures run under both compilers (`TestAsanHooks`, `TestAsanArena`, `TestAsanScoped`, `TestAsanRoutes`). Their native comparison is `TestAsanHooksOff`, `TestAsanArenaOff` and `TestAsanScopedOff`. Threads: `TestThreads` of 58.4, a release on another thread, and the build with `-sanitize-threads` in the tests of 58.1 to 58.3. The clean matrix: `TestRun/programs/.*/gcc-sanitize$` passed at 58.2 for every program of `testdata/run`, and the examples' gcc and clang `-sanitize` variants passed there too (167 s). The whole matrix, every package with every variant, is the run of `go test -race ./...` at the end of M58.
+- **Proof:** `docs/implemented-proofs/58.5-reports.txt` (`scripts/proof.sh 58.5-reports testdata/asan/58.5-reports -script=proof.sh`): the machine code above, the kernel, and the whole reports of the sanitizer as they are, for one stale access of each step with gcc and with clang, and for the step of the routes with and without `-mem-history`.
+- **Found:** `std/encoding/json` overflows the 8 MB stack under `-sanitize -mem-history 16`, as with M57 (QUESTIONS 884).
+- **Checks:** gofmt prints nothing; `go vet ./...` clean; `golangci-lint run` 0 issues; `varemara fmt -l testdata/asan/...` nothing; `go test ./cmd/varemara ./std ./tools` ok.
+- **Not run in this step:** the whole `go test -race ./...`, which is the next thing, on the last commit of M58.
+- **Deviations and follow-ups:** QUESTIONS 884. A skipped mode: none; gcc, clang, the thread sanitizer and the native backend were all there.

@@ -2,6 +2,40 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.6 (2026-12-19)
+
+Allocator-aware sanitizing, SPEC §27.4 (milestone M58). Under `-sanitize` (the C backend with gcc or clang and their address sanitizer) the allocators of the runtime and of `mem` tell the sanitizer which of their memory is not given out, and a test that keeps a history explains a read of freed memory with the routes and positions of the block. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.5 builds and runs as before; only the reports of the sanitizer are new.
+
+**What is new**
+
+- **Arenas** (step 58.2): after `Reset`, `FreeAll` or `freeAll(context.temp)` a read or a write of a block that the arena gave out before is a report of the sanitizer at the access (`use-after-poison`), also in the chunk that the arena keeps. So is a read past the end of a block into the free part of a chunk, and past the new end of a block that `Resize` shrank. What the arena gives out again is zero and can be used.
+- **Pools and fixed buffers, when asked** (step 58.3): `pool.BeginCheck()` and at once `defer pool.EndCheck()` on a `mem.Pool`, a `mem.Fixed` or a `mem.StackFallback` that has given out nothing yet: until `EndCheck` a freed pool block (with its link), the last block of a `Fixed` after its free, a shrunk tail and everything after `Reset` or `FreeAll` are reported at the access; after `EndCheck` the buffer, on the stack or on the heap, is the caller's again. A misuse panics.
+- **Routes of a stale access** (step 58.4): `varemara test -sanitize -mem-history N` follows the report of the sanitizer with `use after free` (`resize`, `freeAll`) and the lines `allocated`, `released` and `accessed`, each with its route and position. A block that the history does not know alone reads `use after release` and `unavailable`, never another block.
+- **Lines of C** (step 58.4): the C backend writes a `#line` directive before every further line of C that one line of the source becomes, so the frames of a sanitizer and of a debugger name the line of their statement, not a later one.
+- `runtime.Poison`, `runtime.Unpoison` and `runtime.Sanitized` (step 58.1) are what the allocators call; a program's own allocator can call them too.
+
+**What is not there**
+
+- A column for the access (the sanitizer gives the column of the C), the route of a frame that the C compiler put inline into another (it is named by its own function), and the check of a pool or a `Fixed` without `BeginCheck`. An allocator of a program that gives memory out again does not tell the snapshot, so it should call `runtime.Unpoison` and use only what it gives out. The native backend has no sanitizer: there all of this does nothing.
+
+**What it costs** (`varemara test std/encoding/json`, the input of 0.8.2, three rounds interleaved with the compiler of 0.8.5, load 3 to 7; the run is the wall time less the build)
+
+- Native: 9.1 to 9.4 s against 9.2 to 9.6 s, peak 118 MB for both. A native program that uses an arena is 216 bytes larger, the code of the hooks, which it never runs: the arena jumps over it.
+- `-sanitize` with gcc: the run takes 9.8 s with both compilers, the build 27 s, the peak 0.9 GB.
+- `-sanitize -mem-history 16`: the run takes 18.2 to 18.6 s against 15.5 to 15.6 s (+18%: the snapshot of the history), the peak 1.0 to 1.2 GB for both.
+- The C that the backend writes has 30% more lines (the `#line` directives); the build of `examples/http` takes as long as before.
+
+**What changes**
+
+- **`varemara version` prints `0.8.6`.**
+- A test that read memory of an arena after `Reset`, or `context.temp` after `freeAll`, and passed under `-sanitize`, now fails there: it was reading memory that the next allocation gets. The library has no such read: the tests of `std`, of `examples` and of `testdata` pass under `-sanitize` in the run of the milestone.
+- The tests of `encoding/json` overflow the 8 MB stack under `-sanitize -mem-history 16`, as with 0.8.5 (QUESTIONS 884): `ulimit -s 65536` runs them.
+
+**Known limits**
+
+- Memory that an allocator gives out again is valid again: an old pointer into it is not reported. A block's last granule of eight bytes is shared with what follows it, and its spare bytes stay readable until the next reset. A chunk that an arena gives back is its backing allocator's to check.
+- A record leaves the history when its tracker evicts it, and then the access reads `unavailable`.
+
 ## 0.8.5 (2026-12-18)
 
 Control flow and aliases in the checks of memory, SPEC §27.3 (milestone M57). The checks of 0.8.4 follow a function through its branches, its loops, the ways out of its blocks and the allocators that take their blocks back. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.4 builds and runs as before: the checks have no effect on `build`, `run` and `test`.

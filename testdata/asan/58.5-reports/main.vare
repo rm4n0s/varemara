@@ -1,0 +1,20 @@
+// A program that allocates from an arena and resets it (SPEC §27.4, step
+// 58.5): the proof of the step shows its machine code, in which a build
+// without the address sanitizer jumps over the hooks of the arena, and the
+// whole reports of the sanitizer for one stale access of each step of M58.
+package main
+
+import "mem"
+
+func main() {
+	ar := mem.NewArena(256, mem.Heap())
+	defer ar.Destroy()
+	n := 0
+	for i := 0; i < 3; i++ {
+		p := (*int)(ar.Allocator().Alloc(8, 8))
+		*p = i
+		n += *p
+		ar.Reset()
+	}
+	println(n)
+}
