@@ -2,7 +2,7 @@
 // the outcomes of a selection of packages.
 //
 //	varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N]
-//	                  [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [pattern ...]
+//	                  [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [pattern ...]
 //
 // A pattern is a directory, which names the package in it, or a directory and "/..." (or "..." for
 // the current directory), which names every package in it and below it, as for "varemara vet";
@@ -20,7 +20,10 @@
 // shows one function's rows and items in place of the packages, and a name that several packages
 // have is refused with them. These choose what is shown, never what is counted. What the tests
 // print, their failures, the ledger's and the lock's included, goes to the standard error output,
-// and so do the diagnostics of the tool.
+// and so do the diagnostics of the tool. -json FILE writes the report as JSON of schema 1
+// (tools/coverage/internal/report, docs/ROUTE_COVERAGE.md) into the file, through a file beside it
+// that takes its place when the whole report is written; -json - writes it to the standard output,
+// which then has nothing else.
 //
 // The exit code is 0 when every test passed, 1 when one failed (the report is written all the
 // same, and a test that failed credits nothing), and 2 when the command could not count: a mistake
@@ -42,6 +45,7 @@ import (
 	"tools/coverage/internal/evidence"
 	"tools/coverage/internal/inventory"
 	"tools/coverage/internal/model"
+	"tools/coverage/internal/report"
 	"tools/coverage/internal/text"
 	"tools/internal/record"
 	"vare/load"
@@ -55,7 +59,7 @@ const (
 	exitError  = 2 // a mistake of the call or of the program, or nothing to count with
 )
 
-const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [pattern ...]"
+const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [pattern ...]"
 
 func main() {
 	rec := record.Start()
@@ -82,6 +86,7 @@ type config struct {
 	limit  int
 	detail text.Detail
 	fn     string // the name of -func, or ""
+	json   string // the file of -json, "-" for the standard output, or ""
 }
 
 // A pkg is a selected package: its import path and its directory.
@@ -239,7 +244,49 @@ func run(args []string, stdout, stderr io.Writer) int {
 		unmatched = append(unmatched, strings.Concat(context.allocator, u.Key, " (", u.Reason, ") by ", strings.Join(u.Tests[:], ", ", context.temp)))
 	}
 	r.Problems, r.Failed, r.Unmatched = problems[:], fails[:], unmatched[:]
-	say(stdout, text.Write(r, context.temp))
+	if conf.json != "-" {
+		say(stdout, text.Write(r, context.temp))
+	}
+	if conf.json != "" {
+		in := report.Input{Inv: inv, Packages: names, Sources: sources, BuildLine: build, Filter: conf.run, Limit: conf.limit, Complete: m.Complete(), Failed: fails[:]}
+		in.Tests = "passed"
+		switch {
+		case len(streams) == 0:
+			in.Tests = "none"
+		case failed:
+			in.Tests = "failed"
+		}
+		in.Problems = make([]report.Problem, len(m.Problems))
+		for i, p := range m.Problems {
+			in.Problems[i] = report.Problem{Package: p.Package, Reason: p.Reason, Detail: p.Detail}
+		}
+		in.Unmatched = make([]report.Unmatched, len(m.Unmatched))
+		for i, u := range m.Unmatched {
+			in.Unmatched[i] = report.Unmatched{Key: u.Key, Reason: u.Reason, Tests: u.Tests[:]}
+		}
+		in.Labelled = make([]report.Labelled, len(m.Labelled))
+		for i, l := range m.Labelled {
+			in.Labelled[i] = report.Labelled{Test: l.Test, Status: l.Status, Executed: l.Executed[:], Asserted: l.Asserted[:]}
+		}
+		doc := report.Make(in)
+		data, err := report.Encode(&doc)
+		if err != nil {
+			say(stderr, strings.Concat(context.temp, "coverage: the report cannot be encoded: ", err.Message, "\n"))
+			free(err)
+			return exitError
+		}
+		if conf.json == "-" {
+			if _, werr := stdout.Write(data); werr != nil {
+				free(werr)
+				return exitError
+			}
+		} else if werr := report.WriteFile(conf.json, data); werr != nil {
+			detail, _ := werr.String("detail")
+			say(stderr, strings.Concat(context.temp, "coverage: ", werr.Message, ": ", conf.json, ": ", detail, "\n"))
+			free(werr)
+			return exitError
+		}
+	}
 	if failed {
 		return exitFailed
 	}
@@ -301,6 +348,12 @@ flags:
 				return conf, nil, false
 			}
 			conf.fn = v
+		case "json":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			conf.json = v
 		case "limit":
 			v, ok := value(name)
 			if !ok {

@@ -7166,3 +7166,11 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 
 **If you choose otherwise.** `-func path.Name` could choose among the candidates without a pattern; it is a change of `findFunc` alone.
 
+## 902. What schema 1 pins, and what it leaves null (2026-12-19, step 62.3)
+
+**The question.** §28.5 lists what the JSON contains and asks for a stable order, no host values and a revision "when available", but not the names of the fields, how the build is identified, what the digest covers, nor how `->` is written.
+
+**What I chose.** (1) Field names in camelCase, fixed by the Go-like struct tags of `report`, in the order of `docs/ROUTE_COVERAGE.md`. (2) The build is taken from the line `build` of the streams: the version, the target, the backend and the options; with no test, those are null rather than guessed. (3) The source digest covers the selected packages, from their hashes of §28.3, so a change to any of their non-test files changes it. (4) The revision is null: asking git would make the tool depend on a version control and on the directory it runs in; a later step can fill it. (5) The JSON is written without HTML escapes, so `A->B` stays readable; it is valid JSON either way. (6) Percentages are not stored: they follow from the integer counts.
+
+**If you choose otherwise.** Each of these is a field of schema 1; changing one after M62 is a new schema version.
+

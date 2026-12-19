@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"tools/coverage/internal/report"
 )
 
 // The module of the tests of the command, with a package for each case, and the reports that the
@@ -219,6 +220,144 @@ func TestFuncRefused(t *testing.T) {
 		code, out, errOut := call(t, "-func", tt.name, basic)
 		if code != exitError || out != "" || errOut != tt.stderr {
 			t.Errorf("-func %s: exit code %d, output %q, standard error output\n%s", tt.name, code, out, errOut)
+		}
+	}
+}
+
+// wantJSON returns the report of basic as JSON, testdata/want/basic.json.
+func wantJSON(t *testing.T) string {
+	data, err := os.ReadFile("testdata/want/basic.json", context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	return strings.FromBytes(data, context.temp)
+}
+
+// normalized returns the JSON with "*" in place of the version of the compiler, which each version
+// of the compiler changes.
+func normalized(data string) string {
+	i := strings.Index(data, "\"compiler\": \"")
+	if i < 0 {
+		return data
+	}
+	j := strings.Index(data[i+13:], "\"")
+	return strings.Concat(context.temp, data[:i+13], "*", data[i+13+j:])
+}
+
+// -json - writes the report of schema 1 alone on the standard output, the same bytes every time, also
+// when the tests print there; -json FILE writes the same into the file, beside the text.
+func TestJSON(t *testing.T) {
+	code, out, errOut := call(t, "-json", "-", basic)
+	if code != exitOK || normalized(out) != wantJSON(t) {
+		t.Errorf("exit code %d, report\n%s%s", code, out, errOut)
+	}
+	if _, again, _ := call(t, "-json", "-", basic); again != out {
+		t.Errorf("a second call wrote other bytes")
+	}
+	code, out, errOut = call(t, "-json", "-", "testdata/mod/noisy")
+	r, err := report.Decode(strings.Bytes(out, context.temp))
+	if code != exitOK || err != nil || strings.Index(errOut, "{\"noise\": true}") < 0 {
+		t.Errorf("exit code %d, %v; the standard output\n%s", code, err, out)
+	}
+	free(err)
+	r.Free()
+	dir, derr := os.MkdirTemp("", "coverage-json-", context.temp)
+	if derr != nil {
+		t.Fatal(derr.Message)
+	}
+	file := strings.Concat(context.temp, dir, "/report.json")
+	code, out, errOut = call(t, "-json", file, basic)
+	data, rerr := os.ReadFile(file, context.temp)
+	if code != exitOK || rerr != nil || normalized(strings.FromBytes(data, context.temp)) != wantJSON(t) || out != want(t, "basic-default") {
+		t.Errorf("-json FILE: exit code %d, %v\n%s", code, rerr, errOut)
+	}
+	free(rerr)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+}
+
+// An empty run, a partial one and a filtered one, as the document says them.
+func TestJSONStatus(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		args  []string
+		check func(d *report.Document) bool
+	}{
+		{"no routes", []string{"testdata/mod/noroutes"}, func(d *report.Document) bool {
+			return len(d.Items) == 0 && d.Summary.ErrorRoutes.Possible == 0 && d.Status.Tests == "passed" && d.Status.Complete
+		}},
+		{"no tests", []string{"testdata/mod/notests"}, func(d *report.Document) bool {
+			return d.Status.Tests == "none" && d.Build.Compiler == nil && d.Summary.ErrorTags.Executed == 0
+		}},
+		{"a partial search", []string{"-limit", "1", basic}, func(d *report.Document) bool {
+			return d.Summary.ErrorRoutes.Status == "partial" && len(d.Limitations) == 1 && d.Selection.RouteLimit == 1
+		}},
+		{"a filter", []string{"-run", "TestCreate", "testdata/mod/ok"}, func(d *report.Document) bool {
+			return !d.Status.Complete && d.Selection.TestFilter != nil && *d.Selection.TestFilter == "TestCreate" && len(d.Status.Problems) == 1
+		}},
+		{"a failed test", []string{"testdata/mod/failing"}, func(d *report.Document) bool {
+			return d.Status.Tests == "failed" && len(d.Status.FailedTests) == 1 && len(d.Labelled) == 1
+		}},
+	} {
+		args := make([]string, len(tt.args)+2, context.temp)
+		args[0], args[1] = "-json", "-"
+		copy(args[2:], tt.args)
+		_, out, errOut := call(t, args...)
+		r, err := report.Decode(strings.Bytes(out, context.temp))
+		if err != nil {
+			t.Errorf("%s: %s\n%s%s", tt.name, err.Route(), out, errOut)
+			free(err)
+			continue
+		}
+		if !tt.check(&r.Doc) {
+			t.Errorf("%s: the document is\n%s", tt.name, out)
+		}
+		r.Free()
+	}
+}
+
+// A report that cannot be written fails the command, and leaves no file.
+func TestJSONNotWritten(t *testing.T) {
+	code, out, errOut := call(t, "-json", "testdata/no/such/dir/report.json", "testdata/mod/ok")
+	if code != exitError || strings.Index(errOut, "coverage: the report cannot be written: testdata/no/such/dir/report.json") < 0 {
+		t.Errorf("exit code %d\n%s%s", code, out, errOut)
+	}
+	if _, err := os.Stat("testdata/no"); err == nil {
+		t.Errorf("a directory was made")
+	} else {
+		free(err)
+	}
+}
+
+// The complete example of docs/ROUTE_COVERAGE.md is what the command writes for the package ok, and
+// shows that package's files as they are.
+func TestDocumentedExample(t *testing.T) {
+	data, err := os.ReadFile("../../docs/ROUTE_COVERAGE.md", context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	doc := strings.FromBytes(data, context.temp)
+	start := strings.Index(doc, "```json\n")
+	if start < 0 {
+		t.Fatal("no example")
+	}
+	start += len("```json\n")
+	end := strings.Index(doc[start:], "```\n")
+	if end < 0 {
+		t.Fatal("the example does not end")
+	}
+	_, out, errOut := call(t, "-json", "-", "testdata/mod/ok")
+	if normalized(doc[start:start+end]) != normalized(out) {
+		t.Errorf("the example is not what the command writes:\n%s%s", out, errOut)
+	}
+	for _, name := range []string{"testdata/mod/ok/ok.vare", "testdata/mod/ok/ok_test.vare"} {
+		src, rerr := os.ReadFile(name, context.temp)
+		if rerr != nil {
+			t.Fatal(rerr.Message)
+		}
+		if strings.Index(doc, strings.FromBytes(src, context.temp)) < 0 {
+			t.Errorf("the document does not show %s as it is", name)
 		}
 	}
 }

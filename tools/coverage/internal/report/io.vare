@@ -1,0 +1,210 @@
+package report
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"mem"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Digest returns the digest of the sources of the selection: the SHA-256, in hexadecimal, of a line
+// "path hash" for each package, in the order of the paths.
+//
+// Allocates: the text is one block of a.
+func Digest(sources map[string]string, a mem.Allocator = context.allocator) string {
+	paths := make([dynamic]string, context.temp)
+	for p := range sources {
+		paths = append(paths, p)
+	}
+	list := paths[:]
+	sort.Strings(list)
+	b := strings.NewBuilder(context.temp)
+	defer b.Free()
+	for _, p := range list {
+		b.WriteString(strings.Concat(context.temp, p, " ", sources[p], "\n"))
+	}
+	sum := sha256.Sum256(strings.Bytes(b.String(), context.temp))
+	return hex.EncodeToString(sum[:], a)
+}
+
+// Encode returns the document as JSON: indented by two spaces, with a newline at the end, and
+// without the escapes of <, > and & that HTML needs, so that a route keeps its arrows.
+//
+// Allocates: the bytes are one block of a.
+func Encode(d *Document, a mem.Allocator = context.allocator) []byte cant {
+	var buf bytes.Buffer
+	defer buf.Free()
+	enc := json.NewEncoder(&buf, context.temp)
+	defer enc.Free()
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	try enc.Encode(d)
+	out := make([]byte, buf.Len(), a)
+	copy(out, buf.Bytes())
+	return out
+}
+
+// A Read is a document that Decode read, with the memory that holds it, which Free gives back.
+type Read struct {
+	Doc   Document
+	arena *mem.Arena
+}
+
+// Free gives back everything that the document holds.
+func (r *Read) Free() {
+	if r != nil {
+		r.arena.Destroy()
+	}
+}
+
+// Decode reads a document and checks it: it fails with Syntax for what is no JSON of this schema (a
+// field that the schema does not have included), with Version for another schemaVersion, with
+// Duplicate and the key ("key") for two items of one identity, and with Counts and the row ("row")
+// for counts that cannot be: more asserted than executed or more executed than possible, a summary
+// that is not the count of the items, or an item whose flags do not say what its lists hold. What
+// it read is in an arena of its own, whose chunks come from a.
+func Decode(data []byte, a mem.Allocator = context.allocator) *Read cant Syntax, Version, Duplicate, Counts {
+	r := newRead(a)
+	ra := r.arena.Allocator()
+	br := bytes.NewReader(data)
+	dec := json.NewDecoder(&br, ra)
+	dec.DisallowUnknownFields()
+	// A failure is made before the deferred Free gives back what it names: the error copies its
+	// metadata.
+	if err := dec.Decode(&r.Doc, ra); err != nil {
+		defer r.Free()
+		defer free(err)
+		fail Syntax("the report is no JSON of schema 1", detail: err.Message)
+	}
+	if dec.More() {
+		defer r.Free()
+		fail Syntax("the report has more than one value", detail: "")
+	}
+	d := &r.Doc
+	if d.SchemaVersion != Schema {
+		defer r.Free()
+		fail Version("the report is of another schema", version: d.SchemaVersion)
+	}
+	keys := make(map[string]bool, context.temp)
+	for _, it := range d.Items {
+		if keys[it.Key] {
+			defer r.Free()
+			fail Duplicate("two items of the report have one identity", key: it.Key)
+		}
+		keys[it.Key] = true
+		if it.Executed != (len(it.ExecutedBy) > 0) || it.Asserted != (len(it.AssertedBy) > 0) {
+			defer r.Free()
+			fail Counts("the flags of an item are not its tests", row: it.Key)
+		}
+	}
+	if bad := checkCounts(d); bad != "" {
+		defer r.Free()
+		fail Counts("the counts of the report cannot be", row: bad)
+	}
+	return r
+}
+
+// newRead returns a document to read into, in an arena of its own whose chunks come from a.
+func newRead(a mem.Allocator) *Read {
+	ar := mem.NewArena(16*mem.KB, a)
+	if ar == nil {
+		panic("out of memory")
+	}
+	context.allocator = ar.Allocator()
+	r := new(Read)
+	r.arena = ar
+	return r
+}
+
+// checkCounts returns the name of a row whose counts cannot be, or "": each row of the summary and
+// of the packages and functions has asserted <= executed <= possible, and the summary is the count
+// of the items (an asserted item counts when it is executed).
+func checkCounts(d *Document) string {
+	var want Summary
+	rows := [4]*Count{&want.ErrorTags, &want.ErrorRoutes, &want.OutcomeTags, &want.OutcomeRoutes}
+	for _, it := range d.Items {
+		i := rankOf(it.Kind)
+		if i >= len(rows) {
+			return strings.Concat(context.temp, "the kind ", it.Kind)
+		}
+		rows[i].Possible++
+		if it.Executed {
+			rows[i].Executed++
+			if it.Asserted {
+				rows[i].Asserted++
+			}
+		}
+	}
+	have := [4]Count{d.Summary.ErrorTags, d.Summary.ErrorRoutes, d.Summary.OutcomeTags, d.Summary.OutcomeRoutes}
+	names := [4]string{"errorTags", "errorRoutes", "outcomeTags", "outcomeRoutes"}
+	for i := range have {
+		if have[i].Possible != rows[i].Possible || have[i].Executed != rows[i].Executed || have[i].Asserted != rows[i].Asserted {
+			return strings.Concat(context.temp, "summary.", names[i])
+		}
+	}
+	check := func(where string, s Summary) string {
+		for i, c := range [4]Count{s.ErrorTags, s.ErrorRoutes, s.OutcomeTags, s.OutcomeRoutes} {
+			if c.Asserted < 0 || c.Asserted > c.Executed || c.Executed > c.Possible {
+				return strings.Concat(context.temp, where, ".", names[i])
+			}
+		}
+		return ""
+	}
+	if bad := check("summary", d.Summary); bad != "" {
+		return bad
+	}
+	for _, p := range d.Packages {
+		if bad := check(p.Path, p.Summary); bad != "" {
+			return bad
+		}
+		for _, f := range p.Functions {
+			if bad := check(strings.Concat(context.temp, p.Path, ".", f.Name), f.Summary); bad != "" {
+				return bad
+			}
+		}
+	}
+	return ""
+}
+
+// WriteFile writes the data to the file name through a file beside it, which takes the place of the
+// file only when all of it is written: a write that fails leaves the file as it was, and no other.
+func WriteFile(name string, data []byte) cant Write {
+	dir, base := filepath.Split(name)
+	if dir == "" {
+		dir = "."
+	}
+	f, err := os.CreateTemp(dir, strings.Concat(context.temp, ".", base, "-*"), context.temp)
+	if err != nil {
+		defer free(err)
+		fail Write("the report cannot be written", file: name, detail: err.Message)
+	}
+	tmp := strings.Clone(f.Name(), context.temp)
+	_, werr := f.Write(data)
+	cerr := f.Close()
+	if werr == nil && cerr == nil {
+		rerr := os.Rename(tmp, name)
+		if rerr == nil {
+			return
+		}
+		werr = rerr
+	}
+	if rmerr := os.Remove(tmp); rmerr != nil {
+		free(rmerr)
+	}
+	msg := "the file cannot be closed"
+	if werr != nil {
+		msg = werr.Message
+	}
+	defer free(werr)
+	defer free(cerr)
+	fail Write("the report cannot be written", file: name, detail: msg)
+}
+
+// itoa writes n.
+func itoa(n int) string { return strconv.Itoa(n, context.temp) }

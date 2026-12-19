@@ -1,0 +1,17 @@
+package noisy
+
+import (
+	"os"
+	"testing"
+)
+
+func TestSave(t *testing.T) {
+	if _, err := os.Stdout.WriteString("{\"noise\": true}\n"); err != nil {
+		t.Fatal(err.Message)
+	}
+	err := Save(1)
+	defer free(err)
+	if !err.HasRoute(Save.Full) {
+		t.Error("no route")
+	}
+}

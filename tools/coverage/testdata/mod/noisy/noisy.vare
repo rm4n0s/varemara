@@ -1,0 +1,9 @@
+// Package noisy has a test that writes to the standard output.
+package noisy
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}

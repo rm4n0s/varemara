@@ -628,6 +628,7 @@ func parsePlace(w string) (model.Site, bool) {
 		return site, false
 	}
 	site.Package, site.File, site.Line, site.Col = file[:slash], file[slash+1:], line, col
+	site.Observed = true // a run made the check there
 	return site, true
 }
 

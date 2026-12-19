@@ -1,0 +1,589 @@
+# Route coverage
+
+`varemara coverage` (SPEC §28) says which routes of errors and of outcomes the tests of a selection of packages ran, and which of them a test checked. A package can pass the ledger of its tags (SPEC §15) while one caller of a failure has never run it; route coverage shows the difference. This page is for the people and the programs that read its reports: the text for a terminal, and the JSON of schema 1 for agents and CI.
+
+## Running it
+
+```text
+varemara coverage ./...
+varemara coverage -errors ./service
+varemara coverage -missing ./...
+varemara coverage -unasserted ./...
+varemara coverage -func UserService.CreateUser ./service
+varemara coverage -json report.json ./...
+varemara coverage -json - ./... > report.json
+```
+
+The command loads the selected packages once, finds every route that the call graph allows from each of their functions (the inventory: `cant -routes` and `grows -routes` by declarations), runs the tests of each package with test files once, with the evidence of SPEC §28.3, and counts four rows: error tags, error routes, outcome tags and outcome routes. Each row has the **possible** items, the **executed** ones (a test ran them) and the **asserted** ones (a check in a test file found that route in the error or the leaf that the test made). An asserted item is always an executed one.
+
+The flags of the build are those of `varemara test`: `-backend native|c`, `-cc`, `-sanitize`, `-sanitize-threads`, and `-run` to filter the tests (the report then says that its evidence is incomplete). `-limit N` bounds the routes of each search (10000 by default); a row whose search stopped says `known routes only`.
+
+What the tests print, and their failures, go to the standard error output. The exit code is 0 when every test passed, 1 when a test, the ledger or the lock failed (the report is written all the same, and a test that failed counts for nothing), and 2 when nothing can be counted.
+
+## The text
+
+```text
+Varemara route coverage
+                  Possible   Executed            Asserted
+Error tags               4     3  75.00%           3  75.00%
+Error routes            12     6  50.00%           5  41.67%
+Outcome tags             1     1 100.00%           1 100.00%
+Outcome routes           4     3  75.00%           2  50.00%
+```
+
+The four rows of the selection come first, then those of each package and of each function in it. `-errors`, `-outcomes`, `-missing` and `-unasserted` list the items one by one after the functions of each package; `-func Name` shows one function in place of the packages. These flags choose what is shown, never what is counted:
+
+```text
+asserted               route UserService.CreateUser->Save.DiskFull  example.org/cov/store/store.vare:10:3
+    calls at service.vare:16:6, service.vare:17:6
+    executed by TestCreate
+    asserted by TestCreate at service_test.vare:24:6
+executed, unasserted   route UserService.UpdateUser->Save.DiskFull  example.org/cov/store/store.vare:10:3
+    calls at service.vare:25:6
+    executed by TestUpdate
+never executed         route UserService.DeleteUser->Save.DiskFull  example.org/cov/store/store.vare:10:3
+    calls at service.vare:31:6
+```
+
+An item that is `executed, unasserted` ran in a test that never checked its route. To check it, call the function in a test and ask for the route of what it gave, from the function to the tag: `err.HasRoute(UserService.UpdateUser->Save.DiskFull)` for an error, `tree.HasRoute(UserService.UpdateUser->audit.Audited)` for an outcome on the tree of the test. A check of the tag alone, or of a shorter end, does not assert the longer route.
+
+## The JSON, schema 1
+
+`-json FILE` writes the report into the file, through a file beside it that takes its place only when all of it is written; `-json -` writes it to the standard output, which then has nothing else. The same inputs and evidence give the same bytes. The document has no absolute path, no message of the tested program, no value of its metadata, no payload of a tree, no time and no address. Every list is an array, empty when it has nothing; a value that is not known is `null`.
+
+| Field | Type | What it is |
+|---|---|---|
+| `schemaVersion` | integer | `1` |
+| `build.compiler`, `build.target`, `build.backend` | string or null | the version of the compiler, the target and the backend of the instrumented tests; null when no test ran |
+| `build.options` | array of strings | `release`, `sanitize`, `sanitize-threads`, `no-bounds-check`, `no-simd`, `cpu=...` |
+| `build.sourceDigest` | string | the SHA-256, in hexadecimal, of a line `path hash` for each selected package in the order of the paths, where `hash` is the SHA-256 of its files that are no test files (SPEC §28.3) |
+| `build.revision` | string or null | the revision of the source; null when it is not known |
+| `selection.packages` | array of strings | the selected packages, by import path, sorted |
+| `selection.testFilter` | string or null | the text of `-run` |
+| `selection.routeLimit` | integer | the limit of the routes of a search |
+| `status.complete` | boolean | whether the evidence is whole: no filter, no stream cut, no record dropped or late |
+| `status.tests` | string | `passed`, `failed`, or `none` when no selected package has tests |
+| `status.problems` | array of `{package, reason, detail}` | why the evidence is not whole: `truncated`, `dropped`, `filter`, `late`, `outside`, `missing` |
+| `status.failedTests` | array of strings | the tests that failed |
+| `summary` | `{errorTags, errorRoutes, outcomeTags, outcomeRoutes}` | the four rows of the selection |
+| a row | `{possible, executed, asserted, status}` | integers, and `complete`, `partial` (the search could not see every route) or `unavailable`. A percentage is `executed / possible`; with `possible` 0 there is none |
+| `packages` | array of `{path, summary, functions}` | the rows of each package, sorted by path; `functions` is an array of `{name, summary}` sorted by name, the rows of the items that each function owns |
+| `items` | array | every possible item, sorted by the package and the name of its owner, its kind and its key |
+| `items[].key` | string | the structural identity: kind, steps by import path and name, tag; never a line or an address |
+| `items[].kind` | string | `error-tag`, `error-route`, `outcome-tag`, `outcome-route` |
+| `items[].owner` | `{package, name}` | the declaration of a tag, the root of a route |
+| `items[].tag` | string | the name of the tag |
+| `items[].declaredIn` | `{package, name}` or null | the declaration of the tag when no step declares it (a function of a package with `//vare:nostep`) |
+| `items[].steps` | array of `{package, name}` | the steps from the root to the tag; a tag has its declaration alone |
+| `items[].display` | string | the route as `cant -routes` prints it; two items may print alike |
+| `items[].sites` | array of sites | its calls, its `fail` or its `grow` |
+| a site | `{kind, package, file, line, column, observed}` | `call`, `fail`, `grow` or `check`; the file is in the directory of the package; `observed` is true for a place that a run saw |
+| `items[].uncertain` | array of strings | why the route is a candidate of the call graph: `interface`, `value`, `through`, `resume`, `branch` |
+| `items[].executed`, `items[].asserted` | boolean | whether a test executed it, asserted it |
+| `items[].executedBy` | array of strings | the tests, `path.TestName`, a case as `path.TestName/case`, sorted |
+| `items[].assertedBy` | array of `{test, site}` | the checks, sorted by test and place |
+| `unmatched` | array of `{key, reason, tests}` | paths that ran from a root of the inventory and that it does not have (`not-in-inventory`), or errors without a route (`reduced`); counted nowhere |
+| `limitations` | array of `{kind, root, reason, detail, partial, sites}` | what a search could not see: `limit`, `budget`, `unresolved` (partial) and `recursion` (not partial) |
+| `labelled` | array of `{test, status, executed, asserted}` | the evidence of runs that credit nothing: `fail`, `parent` (a parent failed), `unended`, `late` |
+| `policy`, `comparison` | null | reserved for the thresholds and the comparison with a saved report |
+
+`tools/coverage/internal/report` reads a document back with checks: a field that the schema does not have, another version, two items of one identity, flags that are not the lists, and counts that cannot be (more asserted than executed, more executed than possible, a summary that is not the count of the items) are refused.
+
+## A complete example
+
+The package `example.org/covtool/ok` (`tools/coverage/testdata/mod/ok`):
+
+```vare
+// Package ok has a route of an error and an outcome, which its test checks.
+package ok
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}
+
+// Create calls Save.
+func Create(n int) cant { try Save(n) }
+
+// Hit grows its outcome.
+func Hit(n int) grows Hit {
+	grow Hit(damage: n)
+}
+```
+
+and its test:
+
+```vare
+package ok
+
+import (
+	"destiny"
+	"os"
+	"strings"
+	"testing"
+)
+
+// count adds a line to the file that the variable COVERAGE_COUNTER names, when it names one: the
+// test of the tool counts the runs of the tests of each package by it.
+func count(t *testing.T, line string) {
+	name := os.Getenv("COVERAGE_COUNTER")
+	if name == "" {
+		return
+	}
+	old, err := os.ReadFile(name)
+	if err != nil {
+		free(err)
+		old = nil
+	}
+	all := strings.Concat(context.temp, strings.FromBytes(old, context.temp), line, "\n")
+	if err := os.WriteFile(name, strings.Bytes(all, context.temp), 0o644); err != nil {
+		t.Fatal(err.Message)
+	}
+	free(old)
+}
+
+func TestCreate(t *testing.T) {
+	count(t, "ok")
+	err := Create(1)
+	defer free(err)
+	if !err.HasRoute(Create->Save.Full) {
+		t.Error("no route")
+	}
+}
+
+func TestHit(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	Hit(1)
+	if !tree.HasRoute(Hit.Hit) {
+		t.Error("no outcome")
+	}
+}
+```
+
+`varemara coverage -json - ./ok` writes (the test of the command keeps this example true):
+
+```json
+{
+  "schemaVersion": 1,
+  "build": {
+    "compiler": "0.8.10",
+    "target": "linux/amd64",
+    "backend": "native",
+    "options": [],
+    "sourceDigest": "d370332f40e6029674828ae2e0e8d84d268c56f2277e0a12f10ebc8204eb0062",
+    "revision": null
+  },
+  "selection": {
+    "packages": [
+      "example.org/covtool/ok"
+    ],
+    "testFilter": null,
+    "routeLimit": 10000
+  },
+  "status": {
+    "complete": true,
+    "tests": "passed",
+    "problems": [],
+    "failedTests": []
+  },
+  "summary": {
+    "errorTags": {
+      "possible": 1,
+      "executed": 1,
+      "asserted": 1,
+      "status": "complete"
+    },
+    "errorRoutes": {
+      "possible": 2,
+      "executed": 2,
+      "asserted": 2,
+      "status": "complete"
+    },
+    "outcomeTags": {
+      "possible": 1,
+      "executed": 1,
+      "asserted": 1,
+      "status": "complete"
+    },
+    "outcomeRoutes": {
+      "possible": 1,
+      "executed": 1,
+      "asserted": 1,
+      "status": "complete"
+    }
+  },
+  "packages": [
+    {
+      "path": "example.org/covtool/ok",
+      "summary": {
+        "errorTags": {
+          "possible": 1,
+          "executed": 1,
+          "asserted": 1,
+          "status": "complete"
+        },
+        "errorRoutes": {
+          "possible": 2,
+          "executed": 2,
+          "asserted": 2,
+          "status": "complete"
+        },
+        "outcomeTags": {
+          "possible": 1,
+          "executed": 1,
+          "asserted": 1,
+          "status": "complete"
+        },
+        "outcomeRoutes": {
+          "possible": 1,
+          "executed": 1,
+          "asserted": 1,
+          "status": "complete"
+        }
+      },
+      "functions": [
+        {
+          "name": "Create",
+          "summary": {
+            "errorTags": {
+              "possible": 0,
+              "executed": 0,
+              "asserted": 0,
+              "status": "complete"
+            },
+            "errorRoutes": {
+              "possible": 1,
+              "executed": 1,
+              "asserted": 1,
+              "status": "complete"
+            },
+            "outcomeTags": {
+              "possible": 0,
+              "executed": 0,
+              "asserted": 0,
+              "status": "complete"
+            },
+            "outcomeRoutes": {
+              "possible": 0,
+              "executed": 0,
+              "asserted": 0,
+              "status": "complete"
+            }
+          }
+        },
+        {
+          "name": "Hit",
+          "summary": {
+            "errorTags": {
+              "possible": 0,
+              "executed": 0,
+              "asserted": 0,
+              "status": "complete"
+            },
+            "errorRoutes": {
+              "possible": 0,
+              "executed": 0,
+              "asserted": 0,
+              "status": "complete"
+            },
+            "outcomeTags": {
+              "possible": 1,
+              "executed": 1,
+              "asserted": 1,
+              "status": "complete"
+            },
+            "outcomeRoutes": {
+              "possible": 1,
+              "executed": 1,
+              "asserted": 1,
+              "status": "complete"
+            }
+          }
+        },
+        {
+          "name": "Save",
+          "summary": {
+            "errorTags": {
+              "possible": 1,
+              "executed": 1,
+              "asserted": 1,
+              "status": "complete"
+            },
+            "errorRoutes": {
+              "possible": 1,
+              "executed": 1,
+              "asserted": 1,
+              "status": "complete"
+            },
+            "outcomeTags": {
+              "possible": 0,
+              "executed": 0,
+              "asserted": 0,
+              "status": "complete"
+            },
+            "outcomeRoutes": {
+              "possible": 0,
+              "executed": 0,
+              "asserted": 0,
+              "status": "complete"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "key": "error-route example.org/covtool/ok.Create -> example.org/covtool/ok.Save : Full",
+      "kind": "error-route",
+      "owner": {
+        "package": "example.org/covtool/ok",
+        "name": "Create"
+      },
+      "tag": "Full",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/covtool/ok",
+          "name": "Create"
+        },
+        {
+          "package": "example.org/covtool/ok",
+          "name": "Save"
+        }
+      ],
+      "display": "Create->Save.Full",
+      "sites": [
+        {
+          "kind": "call",
+          "package": "example.org/covtool/ok",
+          "file": "ok.vare",
+          "line": 12,
+          "column": 31,
+          "observed": false
+        },
+        {
+          "kind": "fail",
+          "package": "example.org/covtool/ok",
+          "file": "ok.vare",
+          "line": 7,
+          "column": 3,
+          "observed": false
+        }
+      ],
+      "uncertain": [],
+      "executed": true,
+      "asserted": true,
+      "executedBy": [
+        "example.org/covtool/ok.TestCreate"
+      ],
+      "assertedBy": [
+        {
+          "test": "example.org/covtool/ok.TestCreate",
+          "site": {
+            "kind": "check",
+            "package": "example.org/covtool/ok",
+            "file": "ok_test.vare",
+            "line": 33,
+            "column": 6,
+            "observed": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "outcome-tag example.org/covtool/ok.Hit : Hit",
+      "kind": "outcome-tag",
+      "owner": {
+        "package": "example.org/covtool/ok",
+        "name": "Hit"
+      },
+      "tag": "Hit",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/covtool/ok",
+          "name": "Hit"
+        }
+      ],
+      "display": "Hit.Hit",
+      "sites": [
+        {
+          "kind": "grow",
+          "package": "example.org/covtool/ok",
+          "file": "ok.vare",
+          "line": 16,
+          "column": 2,
+          "observed": false
+        }
+      ],
+      "uncertain": [],
+      "executed": true,
+      "asserted": true,
+      "executedBy": [
+        "example.org/covtool/ok.TestHit"
+      ],
+      "assertedBy": [
+        {
+          "test": "example.org/covtool/ok.TestHit",
+          "site": {
+            "kind": "check",
+            "package": "example.org/covtool/ok",
+            "file": "ok_test.vare",
+            "line": 43,
+            "column": 6,
+            "observed": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "outcome-route example.org/covtool/ok.Hit : Hit",
+      "kind": "outcome-route",
+      "owner": {
+        "package": "example.org/covtool/ok",
+        "name": "Hit"
+      },
+      "tag": "Hit",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/covtool/ok",
+          "name": "Hit"
+        }
+      ],
+      "display": "Hit.Hit",
+      "sites": [
+        {
+          "kind": "grow",
+          "package": "example.org/covtool/ok",
+          "file": "ok.vare",
+          "line": 16,
+          "column": 2,
+          "observed": false
+        }
+      ],
+      "uncertain": [],
+      "executed": true,
+      "asserted": true,
+      "executedBy": [
+        "example.org/covtool/ok.TestHit"
+      ],
+      "assertedBy": [
+        {
+          "test": "example.org/covtool/ok.TestHit",
+          "site": {
+            "kind": "check",
+            "package": "example.org/covtool/ok",
+            "file": "ok_test.vare",
+            "line": 43,
+            "column": 6,
+            "observed": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "error-tag example.org/covtool/ok.Save : Full",
+      "kind": "error-tag",
+      "owner": {
+        "package": "example.org/covtool/ok",
+        "name": "Save"
+      },
+      "tag": "Full",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/covtool/ok",
+          "name": "Save"
+        }
+      ],
+      "display": "Save.Full",
+      "sites": [
+        {
+          "kind": "fail",
+          "package": "example.org/covtool/ok",
+          "file": "ok.vare",
+          "line": 7,
+          "column": 3,
+          "observed": false
+        }
+      ],
+      "uncertain": [],
+      "executed": true,
+      "asserted": true,
+      "executedBy": [
+        "example.org/covtool/ok.TestCreate"
+      ],
+      "assertedBy": [
+        {
+          "test": "example.org/covtool/ok.TestCreate",
+          "site": {
+            "kind": "check",
+            "package": "example.org/covtool/ok",
+            "file": "ok_test.vare",
+            "line": 33,
+            "column": 6,
+            "observed": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "error-route example.org/covtool/ok.Save : Full",
+      "kind": "error-route",
+      "owner": {
+        "package": "example.org/covtool/ok",
+        "name": "Save"
+      },
+      "tag": "Full",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/covtool/ok",
+          "name": "Save"
+        }
+      ],
+      "display": "Save.Full",
+      "sites": [
+        {
+          "kind": "fail",
+          "package": "example.org/covtool/ok",
+          "file": "ok.vare",
+          "line": 7,
+          "column": 3,
+          "observed": false
+        }
+      ],
+      "uncertain": [],
+      "executed": true,
+      "asserted": true,
+      "executedBy": [
+        "example.org/covtool/ok.TestCreate"
+      ],
+      "assertedBy": [
+        {
+          "test": "example.org/covtool/ok.TestCreate",
+          "site": {
+            "kind": "check",
+            "package": "example.org/covtool/ok",
+            "file": "ok_test.vare",
+            "line": 33,
+            "column": 6,
+            "observed": true
+          }
+        }
+      ]
+    }
+  ],
+  "unmatched": [],
+  "limitations": [],
+  "labelled": [],
+  "policy": null,
+  "comparison": null
+}
+```
