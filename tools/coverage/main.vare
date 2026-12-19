@@ -33,7 +33,11 @@
 // of the call or of the program, tests that did not build, or evidence that cannot be read.
 //
 // The tool is recorded when the variable VAREMARA_RECORD names a file (SPEC §25,
-// tools/internal/record).
+// tools/internal/record): each selected package is an Analysed, with the number of its items and
+// whether it has tests, and each report written to a file or to the standard output as JSON or as a
+// page is a Written, with its format; no name of the program that is measured is a value of them.
+// The tests that the tool runs are not recorded: their command has the environment of the tool
+// without that variable, so that neither they nor the compiler write the file of the tool.
 package main
 
 import (
@@ -221,6 +225,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	m.Finish()
+	for _, p := range list {
+		n := 0
+		for _, it := range inv.Items() {
+			if it.Owner().Path == p.path {
+				n++
+			}
+		}
+		analysed(n, hasTests(p.dir))
+	}
 
 	r := text.Report{Inv: inv, Filter: conf.run, Incomplete: !m.Complete(), Detail: conf.detail, Func: fn}
 	if fn.Name != "" {
@@ -287,6 +300,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				free(werr)
 				return exitError
 			}
+			written("html", false)
 		}
 		data, err := report.Encode(&doc)
 		if err != nil {
@@ -301,11 +315,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 				free(werr)
 				return exitError
 			}
+			written("json", true)
 		} else if werr := report.WriteFile(conf.json, data); werr != nil {
 			detail, _ := werr.String("detail")
 			say(stderr, strings.Concat(context.temp, "coverage: ", werr.Message, ": ", conf.json, ": ", detail, "\n"))
 			free(werr)
 			return exitError
+		} else {
+			written("json", false)
 		}
 	}
 	if failed {
@@ -427,6 +444,7 @@ func runTests(compiler string, conf config, dir, file string, w io.Writer) (int,
 	}
 	args = append(args, dir)
 	cmd := exec.CommandIn(context.allocator, compiler, args[:]...)
+	cmd.Env = childEnv()
 	cmd.Stdout = w
 	cmd.Stderr = w
 	err := cmd.Run()
@@ -439,6 +457,32 @@ func runTests(compiler string, conf config, dir, file string, w io.Writer) (int,
 	}
 	say(w, strings.Concat(context.temp, "coverage: varemara test cannot run: ", err.Message, "\n"))
 	return exitError, false
+}
+
+// childEnv returns the environment of the tool without the variable of its recording: the tests
+// that it measures, and the compiler that builds them, do not write the file of the tool, and are
+// not recorded as the tool is.
+func childEnv() []string {
+	prefix := strings.Concat(context.temp, record.Env, "=")
+	var env [dynamic]string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, prefix) {
+			env = append(env, kv)
+		}
+	}
+	return env[:]
+}
+
+// analysed records that the items of a selected package were counted: how many it has, and
+// whether it has tests.
+func analysed(items int, tests bool) grows Analysed {
+	grow Analysed(items: items, tests: tests)
+}
+
+// written records that a report was written: its format, "json" or "html", and whether it went to
+// the standard output.
+func written(format string, stdout bool) grows Written {
+	grow Written(format: format, stdout: stdout)
 }
 
 // findFunc returns the one declaration of the selection with the name (a function, Type.Method)

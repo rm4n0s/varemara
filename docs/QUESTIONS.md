@@ -7182,3 +7182,11 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 
 **If you choose otherwise.** A check in the browser as part of the tests would need a browser on every machine that runs them; the script can be run by hand or by CI where one is installed.
 
+
+## 904. What "without recursively instrumenting the reporter" means for the recording of `varemara coverage` (2026-12-19, step 62.5)
+
+**The question.** Step 62.5 asks the tool to grow outcomes for the packages analysed and the reports written, "without recursively instrumenting the reporter or exposing user payloads", and §28.7 to record them "without recursively measuring the reporting tool". Neither says what the recursion would be.
+
+**What I chose.** Two things could make it. (1) The tool starts `varemara test` for each package; with the variable `VAREMARA_RECORD` inherited, a test that runs a tool's `main` (as the tests of the tools do), or a later tool that the compiler starts, would write its own recording into the file of the coverage tool, or record the measured program as if it were the tool. The tool gives its child the environment without that variable (`childEnv`), and a fixture whose test fails when it has the variable (`testdata/mod/recorded`) proves it. (2) The tool's own functions could become items of its report: they never are, since the report counts the selected packages, and `varemara coverage ./tools/coverage` measures the tests of the tool, which are another program. The values of its outcomes are a number of items, a flag, a format and a flag: no route, test, function or package of the measured program. The leaves that the library grows for the files that the tool reads keep their names, as §17.5 allows for every program, and a recording of a run over a private tree of packages names its directories; that is the rule of the library, not of this tool.
+
+**If you choose otherwise.** Taking the library's leaves out of the recording (`context.fate = nil` around the loading and the tests) would leave only the two outcomes, and lose the files and the programs that the tool used, which are what a report of a mistake of the tool needs.

@@ -1,6 +1,6 @@
 # Examples
 
-The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs to run, one program that uses the library, and three programs with vectors. Each one starts with a comment that says what it shows and how to run it. The commands are for the root of the repository; `go run ./cmd/varemara` does what `varemara` does.
+The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs to run, two programs whose tests are measured by `varemara coverage`, one program that uses the library, and three programs with vectors. Each one starts with a comment that says what it shows and how to run it. The commands are for the root of the repository; `go run ./cmd/varemara` does what `varemara` does.
 
 | Example | What it shows | SPEC |
 |---|---|---|
@@ -13,6 +13,8 @@ The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs t
 | [`interfaces`](interfaces) | Interfaces | 3.7 |
 | [`closures`](closures) | Closures | 3.8 |
 | [`generics`](generics) | Generics | 3.9 |
+| [`coverage-errors`](coverage-errors) | Route coverage of errors: a route that a test executes and does not assert, and the line that asserts it | 28 |
+| [`coverage-events`](coverage-events) | Route coverage of outcomes: a tree that a test makes, workers that are joined, a cleanup that is asserted | 28 |
 | [`http`](http) | A server with three routes and a client that calls it over TLS | |
 | [`simd-sum`](simd-sum) | The sum of many numbers with vectors | 5.4 |
 | [`simd-find`](simd-find) | A byte in a file with vectors | 5.4 |

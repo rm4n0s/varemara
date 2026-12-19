@@ -48,6 +48,20 @@ never executed         route UserService.DeleteUser->Save.DiskFull  example.org/
 
 An item that is `executed, unasserted` ran in a test that never checked its route. To check it, call the function in a test and ask for the route of what it gave, from the function to the tag: `err.HasRoute(UserService.UpdateUser->Save.DiskFull)` for an error, `tree.HasRoute(UserService.UpdateUser->audit.Audited)` for an outcome on the tree of the test. A check of the tag alone, or of a shorter end, does not assert the longer route.
 
+## From executed to asserted
+
+The two examples [`coverage-errors`](../examples/coverage-errors) and [`coverage-events`](../examples/coverage-events) each have one route that a test runs and does not check, and beside the tests the same file with the check, `main_test.vare.after`. The repair is in the test that already makes the route happen, never in a new test that only calls the function:
+
+1. Find the route and the test: `varemara coverage -unasserted -func Parse ./pkg` gives `executed, unasserted   route Parse->parseLine->parseValue.BadNumber` and `executed by TestBadNumberInALine`.
+2. In that test, ask for the whole route where it asks less. An error: `err == nil` becomes `!err.HasRoute(Parse->parseLine->parseValue.BadNumber)`. An outcome: give the call a tree in `context.fate`, take it out behind the call, and ask `tree.HasRoute(Process->release.Released)`; with threads, behind the join of every thread that grows on the tree.
+3. Run the command again: the route is `asserted by TestBadNumberInALine at main_test.vare:45:6`, and the routes that end it (`parseLine->parseValue.BadNumber`) with it.
+
+A route that no test executes is not repaired by a check: a test has to make it happen first. When it cannot (a thread that the system does not give, a disk that is full), the route stays `never executed`, and that is the truth of the tests.
+
+## The recording of the tool
+
+With `VAREMARA_RECORD=FILE` in its environment the command records what it did, as every tool does (SPEC §25), and `varemara destiny FILE` reads it. Its own outcomes are `Analysed` for each selected package, with the number of its items and whether it has tests, at `main->run->analysed.Analysed`, and `Written` for each report written as JSON or as a page, with its format and whether it went to the standard output, at `main->run->written.Written`; the library adds what it did with the files and the programs that the command started. No value names a route, a test or a function of the program that was measured. The tests that the command runs do not get the variable: they and the compiler that builds them record nothing into the file of the command.
+
 ## The page
 
 `-html FILE` writes the same report as one page that works without a network and without a server: open it in a browser. The summary and the rows of each package and function come first; each package, function and item opens from the mouse or the keyboard (Tab to it, Enter), also with scripts off. With scripts on, a search of the routes and filters by kind and by evidence choose the items that are shown; the counts never change with them. `/` moves to the search and Escape clears it. The page also has the document of the JSON in it, in the element `script#coverage-data`.
@@ -175,7 +189,7 @@ func TestHit(t *testing.T) {
 {
   "schemaVersion": 1,
   "build": {
-    "compiler": "0.8.10",
+    "compiler": "0.8.11",
     "target": "linux/amd64",
     "backend": "native",
     "options": [],

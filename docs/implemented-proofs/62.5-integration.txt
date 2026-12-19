@@ -1,0 +1,209 @@
+# Step 62.5: varemara coverage on copies of the two examples, outside the repository, with an
+# empty cache (XDG_CACHE_HOME=<tmp>/cache), so that the tool is built from what the compiler
+# carries; before and after the change of their tests; and the recording of the tool.
+
+$ cp -r examples/coverage-errors <tmp>/coverage-errors && cd <tmp>/coverage-errors
+
+$ varemara run .
+width: 80
+height: 24
+Parse->parseLine.NoEquals, line 2
+Parse->parseLine.EmptyKey, line 1
+Parse->parseLine->parseValue.BadNumber
+exit 0
+
+$ varemara coverage -func Parse -errors .
+Varemara route coverage
+                  Possible   Executed            Asserted
+Error tags               3     3 100.00%           3 100.00%
+Error routes             7     7 100.00%           5  71.43%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes          30     0   0.00%           0   0.00%
+
+function coverage-errors.Parse
+                  Possible   Executed            Asserted
+Error tags               0     0     n/a           0     n/a
+Error routes             3     3 100.00%           2  66.67%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a
+
+executed, unasserted   route Parse->parseLine->parseValue.BadNumber  main.vare:65:3  main.vare:71:4
+    calls at main.vare:38:13, main.vare:58:15
+    executed by TestBadNumberInALine
+asserted               route Parse->parseLine.EmptyKey  main.vare:56:3
+    calls at main.vare:38:13
+    executed by TestEmptyKey
+    asserted by TestEmptyKey at main_test.vare:28:6
+asserted               route Parse->parseLine.NoEquals  main.vare:52:3
+    calls at main.vare:38:13
+    executed by TestNoEquals
+    asserted by TestNoEquals at main_test.vare:18:6
+
+exit 0
+(the limitations of the searches, of main's writes to the standard output, are left out)
+
+$ diff main_test.vare main_test.vare.after
+42c42
+< // The test makes the number of a line fail, and only asks whether an error came.
+---
+> // The test makes the number of a line fail, and says the way of its error.
+45,46c45,46
+< 	if err == nil {
+< 		t.Fatal("no error")
+---
+> 	if !err.HasRoute(Parse->parseLine->parseValue.BadNumber) {
+> 		t.Errorf("unexpected path: %s", err.Route())
+exit 1
+
+$ cp main_test.vare.after main_test.vare
+$ VAREMARA_RECORD=<tmp>/coverage-errors.destiny varemara coverage -func Parse -errors -json <tmp>/coverage-errors.json -html <tmp>/coverage-errors.html .
+Varemara route coverage
+                  Possible   Executed            Asserted
+Error tags               3     3 100.00%           3 100.00%
+Error routes             7     7 100.00%           7 100.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes          30     0   0.00%           0   0.00%
+
+function coverage-errors.Parse
+                  Possible   Executed            Asserted
+Error tags               0     0     n/a           0     n/a
+Error routes             3     3 100.00%           3 100.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a
+
+asserted               route Parse->parseLine->parseValue.BadNumber  main.vare:65:3  main.vare:71:4
+    calls at main.vare:38:13, main.vare:58:15
+    executed by TestBadNumberInALine
+    asserted by TestBadNumberInALine at main_test.vare:45:6
+asserted               route Parse->parseLine.EmptyKey  main.vare:56:3
+    calls at main.vare:38:13
+    executed by TestEmptyKey
+    asserted by TestEmptyKey at main_test.vare:28:6
+asserted               route Parse->parseLine.NoEquals  main.vare:52:3
+    calls at main.vare:38:13
+    executed by TestNoEquals
+    asserted by TestNoEquals at main_test.vare:18:6
+
+exit 0
+
+$ varemara destiny -counts <tmp>/coverage-errors.destiny | grep -v 'File\.\|Listed\|Shut'
+       2  main->run->WriteFile->Rename.Renamed
+       2  main->run->written.Written
+       1  main->run->MkdirTemp->Mkdir.Created
+       1  main->run->analysed.Analysed
+       1  main->run->removeAll->RemoveAll.Removed
+       1  main->run->runTests->Cmd.Run->Cmd.Start->StartProcess.Started
+       1  main->run->runTests->Cmd.Run->Cmd.Wait->Process.Wait.Exited
+
+$ varemara destiny <tmp>/coverage-errors.destiny | grep 'analysed\|written'
+       0  main->run->analysed.Analysed items=40 tests=true
+       0  main->run->written.Written format=html stdout=false
+       0  main->run->written.Written format=json stdout=false
+
+$ cp -r examples/coverage-events <tmp>/coverage-events && cd <tmp>/coverage-events
+
+$ varemara run .
+total 14
+jobs handled 5
+workers joined true
+batches released 1
+exit 0
+
+$ varemara coverage -func Process -outcomes .
+Varemara route coverage
+                  Possible   Executed            Asserted
+Error tags               0     0     n/a           0     n/a
+Error routes             1     0   0.00%           0   0.00%
+Outcome tags             2     2 100.00%           2 100.00%
+Outcome routes          29     9  31.03%           8  27.59%
+
+function coverage-events.Process
+                  Possible   Executed            Asserted
+Error tags               0     0     n/a           0     n/a
+Error routes             1     0   0.00%           0   0.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           5     5 100.00%           4  80.00%
+
+asserted               route Process->Process.func1->work.Handled  main.vare:33:3
+    calls at main.vare:51:28, main.vare:51:42, thread/pool_hosted.vare:265:9, thread/thread.vare:122:9
+    executed by TestWorkersHandleEveryJob
+    asserted by TestWorkersHandleEveryJob at main_test.vare:29:6
+asserted               route Process->Process.func2->work.Handled  main.vare:33:3
+    calls at main.vare:52:30, main.vare:52:44, thread/pool_hosted.vare:265:9, thread/thread.vare:122:9
+    executed by TestWorkersHandleEveryJob
+    asserted by TestWorkersHandleEveryJob at main_test.vare:29:62
+executed, unasserted   route Process->release.Released  main.vare:40:2
+    calls at main.vare:48:8
+    executed by TestEmptyBatch, TestWorkersHandleEveryJob
+asserted               route Process.Joined  thread/thread.vare:183:2
+    calls at main.vare:54:7, main.vare:57:12, main.vare:58:7, main.vare:61:7
+    executed by TestEmptyBatch, TestWorkersHandleEveryJob
+    asserted by TestWorkersHandleEveryJob at main_test.vare:35:41
+asserted               route Process.Started  thread/thread.vare:108:2
+    calls at main.vare:51:15, main.vare:52:17
+    executed by TestEmptyBatch, TestWorkersHandleEveryJob
+    asserted by TestWorkersHandleEveryJob at main_test.vare:35:6
+
+exit 0
+(the limitations of the searches, of main's writes to the standard output, are left out)
+
+$ diff main_test.vare main_test.vare.after
+37a38,40
+> 	if !tree.HasRoute(Process->release.Released) {
+> 		t.Errorf("the batch was not released:\n%s", tree.String())
+> 	}
+exit 1
+
+$ cp main_test.vare.after main_test.vare
+$ VAREMARA_RECORD=<tmp>/coverage-events.destiny varemara coverage -func Process -outcomes -json <tmp>/coverage-events.json -html <tmp>/coverage-events.html .
+Varemara route coverage
+                  Possible   Executed            Asserted
+Error tags               0     0     n/a           0     n/a
+Error routes             1     0   0.00%           0   0.00%
+Outcome tags             2     2 100.00%           2 100.00%
+Outcome routes          29     9  31.03%           9  31.03%
+
+function coverage-events.Process
+                  Possible   Executed            Asserted
+Error tags               0     0     n/a           0     n/a
+Error routes             1     0   0.00%           0   0.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           5     5 100.00%           5 100.00%
+
+asserted               route Process->Process.func1->work.Handled  main.vare:33:3
+    calls at main.vare:51:28, main.vare:51:42, thread/pool_hosted.vare:265:9, thread/thread.vare:122:9
+    executed by TestWorkersHandleEveryJob
+    asserted by TestWorkersHandleEveryJob at main_test.vare:29:6
+asserted               route Process->Process.func2->work.Handled  main.vare:33:3
+    calls at main.vare:52:30, main.vare:52:44, thread/pool_hosted.vare:265:9, thread/thread.vare:122:9
+    executed by TestWorkersHandleEveryJob
+    asserted by TestWorkersHandleEveryJob at main_test.vare:29:62
+asserted               route Process->release.Released  main.vare:40:2
+    calls at main.vare:48:8
+    executed by TestEmptyBatch, TestWorkersHandleEveryJob
+    asserted by TestWorkersHandleEveryJob at main_test.vare:38:6
+asserted               route Process.Joined  thread/thread.vare:183:2
+    calls at main.vare:54:7, main.vare:57:12, main.vare:58:7, main.vare:61:7
+    executed by TestEmptyBatch, TestWorkersHandleEveryJob
+    asserted by TestWorkersHandleEveryJob at main_test.vare:35:41
+asserted               route Process.Started  thread/thread.vare:108:2
+    calls at main.vare:51:15, main.vare:52:17
+    executed by TestEmptyBatch, TestWorkersHandleEveryJob
+    asserted by TestWorkersHandleEveryJob at main_test.vare:35:6
+
+exit 0
+
+$ varemara destiny -counts <tmp>/coverage-events.destiny | grep -v 'File\.\|Listed\|Shut'
+       2  main->run->WriteFile->Rename.Renamed
+       2  main->run->written.Written
+       1  main->run->MkdirTemp->Mkdir.Created
+       1  main->run->analysed.Analysed
+       1  main->run->removeAll->RemoveAll.Removed
+       1  main->run->runTests->Cmd.Run->Cmd.Start->StartProcess.Started
+       1  main->run->runTests->Cmd.Run->Cmd.Wait->Process.Wait.Exited
+
+$ varemara destiny <tmp>/coverage-events.destiny | grep 'analysed\|written'
+       0  main->run->analysed.Analysed items=32 tests=true
+       0  main->run->written.Written format=html stdout=false
+       0  main->run->written.Written format=json stdout=false
+

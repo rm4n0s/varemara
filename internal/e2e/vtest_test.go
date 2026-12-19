@@ -81,6 +81,8 @@ var threadPackages = map[string]bool{
 	"examples/http": true,
 	// A server answers on threads of its own, and fetch is its client.
 	"examples/recording": true,
+	// Two workers share a batch, and are joined.
+	"examples/coverage-events": true,
 	// A function that fails runs on a thread, and its error is asked on the other (step 26.7).
 	"std/errors": true,
 	// A Tx and a Rows under a token have a thread, and a DB is for many.

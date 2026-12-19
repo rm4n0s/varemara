@@ -1,0 +1,67 @@
+package main
+
+import (
+	"destiny"
+	"testing"
+)
+
+// record runs Process on a tree of its own, made by the test: the recording starts at the call and
+// ends behind it, when both workers have been joined.
+func record(t *testing.T, jobs []int) (*destiny.Tree, int) {
+	tree := destiny.NewTree()
+	context.fate = tree
+	total, err := Process(jobs)
+	context.fate = nil
+	if err != nil {
+		tree.Free()
+		t.Fatalf("unexpected error: %s", err.Route())
+	}
+	return tree, total
+}
+
+// Each job is handled on a worker, whose route starts at Process; both workers are joined.
+func TestWorkersHandleEveryJob(t *testing.T) {
+	tree, total := record(t, []int{3, 1, 4, 1, 5})
+	defer tree.Free()
+	if total != 14 {
+		t.Errorf("total %d", total)
+	}
+	if !tree.HasRoute(Process->Process.func1->work.Handled) || !tree.HasRoute(Process->Process.func2->work.Handled) {
+		t.Errorf("a worker handled nothing:\n%s", tree.String())
+	}
+	if n := len(tree.Find(work.Handled, context.temp)); n != 5 {
+		t.Errorf("%d jobs handled:\n%s", n, tree.String())
+	}
+	if !tree.HasRoute(Process.Started) || !tree.HasRoute(Process.Joined) {
+		t.Errorf("no worker started or joined:\n%s", tree.String())
+	}
+	if !tree.HasRoute(Process->release.Released) {
+		t.Errorf("the batch was not released:\n%s", tree.String())
+	}
+}
+
+// A batch without jobs still starts and joins its workers, and handles nothing.
+func TestEmptyBatch(t *testing.T) {
+	tree, total := record(t, nil)
+	defer tree.Free()
+	if total != 0 || len(tree.Find(work.Handled, context.temp)) != 0 {
+		t.Errorf("total %d:\n%s", total, tree.String())
+	}
+}
+
+// release says that it gave the batch back, with the number of its jobs.
+func TestRelease(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	b := Batch{jobs: []int{1, 2}, ready: true}
+	context.fate = tree
+	release(&b)
+	context.fate = nil
+	leaves := tree.Find(release.Released, context.temp)
+	if !tree.HasRoute(release.Released) || len(leaves) != 1 || b.ready {
+		t.Fatalf("ready %v:\n%s", b.ready, tree.String())
+	}
+	if n, _ := leaves[0].Int("jobs"); n != 2 {
+		t.Errorf("jobs %d", n)
+	}
+}

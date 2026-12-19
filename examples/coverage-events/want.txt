@@ -1,0 +1,4 @@
+total 14
+jobs handled 5
+workers joined true
+batches released 1

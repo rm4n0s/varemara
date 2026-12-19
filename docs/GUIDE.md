@@ -2147,7 +2147,7 @@ func main() {
 
 ## 17. Tools
 
-`varemara` has four tools that are programs in Varemara, built the first time that they are asked for (SPEC §25). They read the files of the package in the current directory; a pattern is a directory, or `dir/...` for every package below it.
+`varemara` has five tools that are programs in Varemara, built the first time that they are asked for (SPEC §25). They read the files of the package in the current directory; a pattern is a directory, or `dir/...` for every package below it.
 
 **`varemara fmt`** writes one layout, Go's `gofmt`, and keeps every comment. `-l` lists the files that it would change and ends with the exit code 1 when there are some; `-d` shows the change as a diff; without a flag it writes the files.
 
@@ -2191,6 +2191,22 @@ package brake // import "example.org/brake/brake"
 func Scale(xs []int32, k int32, a mem.Allocator = context.allocator) []int32
     Scale returns the samples times k, in memory of a.
 ```
+
+**`varemara coverage`** runs the tests of each package once and counts, for the errors and the outcomes of the package, which of them a test made happen and which a test then asked for (SPEC §28). It counts four things: the tags, and the routes to them, of errors and of outcomes. A route is *executed* when a test that passed made it happen, and *asserted* when such a test also checked it: `err.HasRoute` with that route or one that ends it, a case of a `switch` with the route, or a question to a tree (`HasRoute`, `Find`, `Only`, `Ends`). That is more than the ledger of `varemara test` asks, which is a test for every tag: a tag that is reached in three ways has three routes, and a test of one of them leaves two that a change could break unnoticed. It is not the coverage of statements (§22.3): a line that ran with no question asked of its error counts as executed and not asserted.
+
+```text
+$ varemara coverage -func Parse examples/coverage-errors
+...
+function coverage-errors.Parse
+                  Possible   Executed            Asserted
+Error routes             3     3 100.00%           2  66.67%
+...
+executed, unasserted   route Parse->parseLine->parseValue.BadNumber  main.vare:65:3  main.vare:71:4
+    calls at main.vare:38:13, main.vare:58:15
+    executed by TestBadNumberInALine
+```
+
+A route that is executed and not asserted is a test that already does the work and does not look: `TestBadNumberInALine` makes the number of a line fail and asks only `err == nil`. Asking for the route in its place, `if !err.HasRoute(Parse->parseLine->parseValue.BadNumber)`, makes it asserted, and every route that ends it with it. `-missing` lists what is not asserted, `-unasserted` only what ran, `-errors` and `-outcomes` one kind; `-json FILE` and `-html FILE` write the same report for a program and for a browser (`docs/ROUTE_COVERAGE.md`). The examples `coverage-errors` and `coverage-events` show it for an error and for the outcomes of two worker threads.
 
 **Fuzzing** is `varemara test -fuzz`. A fuzz function is Go's: `f.Add` gives inputs to start from, and `f.Fuzz` takes the function that tests one, with the types `[]byte`, `string`, `bool`, the integers and the floats after the `*testing.T`. Without `-fuzz` an ordinary `varemara test` runs it once for each `f.Add` and for each file of `testdata/fuzz/<Name>/`.
 

@@ -1,0 +1,17 @@
+package recorded
+
+import (
+	"os"
+	"testing"
+)
+
+func TestCheck(t *testing.T) {
+	if name := os.Getenv("VAREMARA_RECORD"); name != "" {
+		t.Fatalf("the tests of the tool have its recording, %s", name)
+	}
+	err := Check(0)
+	defer free(err)
+	if !err.HasRoute(Check.Zero) {
+		t.Error("no route")
+	}
+}

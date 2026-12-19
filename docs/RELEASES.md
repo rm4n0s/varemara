@@ -2,6 +2,23 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.11 (2026-12-19)
+
+Coverage reports, SPEC §28.4 and §28.5 (milestone M62): the third part of route coverage, and the first that a user runs. `varemara coverage` counts the routes of the inventory of 0.8.9 with the evidence of 0.8.10, and writes the counts as text, JSON and a page. **The number is the one that the plan gives M62 (`docs/IMPLEMENTATION.md`, rule 14); it is fixed when the milestones before it are published, if the order changes.**
+
+**What is new**
+
+- **`varemara coverage`** (step 62.1). It loads the selected packages once, runs the tests of each package with test files once through `varemara test -evidence`, with the flags of the build of `varemara test` (`-backend`, `-cc`, `-sanitize`, `-sanitize-threads`, `-run`) and `-limit N`, and prints four rows for the selection and for each package: error tags, error routes, outcome tags and outcome routes, each with its possible, executed and asserted items and two percentages. The exit code is that of the tests: 0, 1 when a test, the ledger or the lock failed (the report is written all the same), 2 when nothing can be counted.
+- **Details** (step 62.2). The rows of each function; `-errors`, `-outcomes`, `-missing` and `-unasserted` list the items one by one with their status, their places, the tests that executed them and the checks that asserted them; `-func Name` shows one function. The limitations of the searches and the paths that ran outside the inventory follow. None of these flags changes a count.
+- **JSON** (step 62.3). `-json FILE` and `-json -` write schema 1, documented field by field in `docs/ROUTE_COVERAGE.md`: identical inputs give identical bytes, with no absolute path, message or value of the tested program in it.
+- **A page** (step 62.4). `-html FILE` writes one page that works offline: the rows and every item in elements that open without a script, a search, filters by kind and evidence, keys, and every label escaped.
+- **Outcomes and examples** (step 62.5). With `VAREMARA_RECORD` the tool records an `Analysed` for each package and a `Written` for each report; the tests that it runs are not recorded with it. The examples `coverage-errors` and `coverage-events` each show a route that a test runs without asserting, and the line that asserts it; the guides say how (GUIDE §17, AI_GUIDE R6).
+
+**What changes**
+
+- **`varemara version` prints `0.8.11`.**
+- Programs, tests and the other commands are as in 0.8.10.
+
 ## 0.8.10 (2026-12-19)
 
 Test evidence, SPEC §28.3 (milestone M61): the second part of route coverage. `varemara test -evidence` writes what each test did, so that the routes of the inventory of 0.8.9 can be counted as executed and as asserted, test by test.

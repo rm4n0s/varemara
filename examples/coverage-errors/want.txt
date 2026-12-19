@@ -1,0 +1,5 @@
+width: 80
+height: 24
+Parse->parseLine.NoEquals, line 2
+Parse->parseLine.EmptyKey, line 1
+Parse->parseLine->parseValue.BadNumber

@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"destiny"
 	"mem"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"tools/coverage/internal/report"
+	"tools/internal/record"
 )
 
 // The module of the tests of the command, with a package for each case, and the reports that the
@@ -476,6 +479,73 @@ func TestCollisions(t *testing.T) {
 		t.Errorf("the tests ran")
 	} else {
 		free(serr)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+}
+
+// The tool records what it did when VAREMARA_RECORD names a file (SPEC §25, §28.7): an Analysed for
+// each selected package, with its items and whether it has tests, and a Written for each report,
+// with its format; the recording, read back, has none of the names of the program that is measured,
+// and the tests that the tool runs do not have the variable (the package recorded fails when they
+// have it).
+func TestRecording(t *testing.T) {
+	dir, err := os.MkdirTemp("", "coverage-record-", context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	name := strings.Concat(context.temp, dir, "/run.destiny")
+	if err := os.Setenv(record.Env, name); err != nil {
+		t.Fatal(err.Message)
+	}
+	rec := record.Start()
+	context.fate = rec.Tree
+	c1, _, e1 := call(t, "-json", strings.Concat(context.temp, dir, "/r.json"), "-html", strings.Concat(context.temp, dir, "/r.html"), "testdata/mod/tree/...")
+	c2, _, e2 := call(t, "-json", "-", "testdata/mod/recorded", "testdata/mod/notests")
+	context.fate = nil
+	rec.End()
+	os.Unsetenv(record.Env)
+	if c1 != exitOK || c2 != exitOK {
+		t.Fatalf("exit codes %d and %d\n%s%s", c1, c2, e1, e2)
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	tree, lerr := destiny.Load(&f)
+	if cerr := f.Close(); cerr != nil {
+		free(cerr)
+	}
+	if lerr != nil {
+		t.Fatal(lerr.Message)
+	}
+	defer tree.Free()
+	var got [dynamic]string
+	got = make([dynamic]string, context.temp)
+	for _, leaf := range tree.Find(analysed.Analysed, context.temp) {
+		items, _ := leaf.Int("items")
+		tests, _ := leaf.Bool("tests")
+		got = append(got, strings.Concat(context.temp, "Analysed items=", itoa(int(items)), " tests=", strconv.FormatBool(tests)))
+	}
+	for _, leaf := range tree.Find(written.Written, context.temp) {
+		format, _ := leaf.String("format")
+		stdout, _ := leaf.Bool("stdout")
+		got = append(got, strings.Concat(context.temp, "Written format=", format, " stdout=", strconv.FormatBool(stdout)))
+	}
+	sort.Strings(got[:])
+	const wantLeaves = "Analysed items=2 tests=false,Analysed items=2 tests=true,Analysed items=2 tests=true,Analysed items=2 tests=true,Written format=html stdout=false,Written format=json stdout=false,Written format=json stdout=true"
+	if all := strings.Join(got[:], ",", context.temp); all != wantLeaves {
+		t.Errorf("the recording has\n%s\nwant\n%s", all, wantLeaves)
+	}
+	if !tree.HasRoute(TestRecording->call->run->analysed.Analysed) || !tree.HasRoute(TestRecording->call->run->written.Written) {
+		t.Errorf("the outcomes are not at run")
+	}
+	text := tree.String(context.temp)
+	for _, secret := range []string{"Save", "Full", "Zero", "TestCheck", "TestSave"} {
+		if strings.Contains(text, secret) {
+			t.Errorf("the recording has %q", secret)
+		}
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err.Message)

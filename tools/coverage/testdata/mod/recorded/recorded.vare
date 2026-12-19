@@ -1,0 +1,10 @@
+// Package recorded is measured while the tool records itself: its test fails when the variable of
+// the recording reaches it.
+package recorded
+
+// Check fails when n is 0.
+func Check(n int) cant Zero {
+	if n == 0 {
+		fail Zero("n is zero")
+	}
+}

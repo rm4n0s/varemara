@@ -987,6 +987,23 @@ FAIL	example.org/shop/users
 
 When the tree changed on purpose, write the file again with `varemara cant -lock -all .` and read the difference of `cant.lock` as a reviewer would: every line that is new is a failure that the callers have to meet. When it changed and you did not mean it, the code is wrong, and the file stays. Never write the file again, never delete a part, and never use `-no-lock` to make a test pass: the test that fails is the one that does its work. A lock of a function that is gone is `cant.lock: no function Pay`; delete its part by hand, which is a change that a review sees.
 
+### R6. Ask `varemara coverage` which routes your tests run without checking, and check them.
+
+The ledger asks for a test of every tag; a tag that three routes reach needs three checks, and the ledger does not count them. `varemara coverage -unasserted ./...` lists every route of an error or an outcome that a passing test made happen and no test asked for, with the test that ran it and the places of the calls; `-missing` adds those that no test runs. The repair of an executed route is in the test that ran it: it already makes the failure or the event, and asks too little.
+
+```
+// Before: executed, unasserted. Any error passes.
+if err == nil {
+	t.Fatal("no error")
+}
+// After: asserted, with every route that ends it.
+if !err.HasRoute(Parse->parseLine->parseValue.BadNumber) {
+	t.Errorf("unexpected path: %s", err.Route())
+}
+```
+
+For an outcome, ask the tree that the test recorded: `tree.HasRoute(Process->release.Released)`. Never add a test that only calls a function to raise the executed count, and never assert a route the test does not mean: a check is a statement of what the code must do (O5, O6). A route of the library that no test can provoke here (a thread that the system does not give) stays not executed, and the report says why it is uncertain when it is. Coverage is no other kind of coverage: a route that is asserted says nothing of the lines beside it, and 100% of routes is not the specification (rule 9 of section 11).
+
 ## 6. Outcomes
 
 ### O1. The function that begins a frame sets `context.fate`.
@@ -1552,3 +1569,4 @@ The test runs every length from 0 to a few vectors, and slices that start at eve
 11. Every function of yours that touches the outside grows an outcome (L3), unless the library does it for you, and no value of an outcome carries content (L4).
 12. `varemara fmt -l dir/...` prints nothing: run `varemara fmt dir/...` to write the layout, and read the diff of what it changed.
 13. `varemara vet dir/...` finds nothing, or every finding is repaired or ended by `//vare:vet-ignore <check> <reason>` with a reason that a reader accepts.
+14. `varemara coverage -unasserted dir/...` lists no route that one of your tests runs and could check (R6).
