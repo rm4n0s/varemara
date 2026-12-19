@@ -96,26 +96,25 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 
 ## Git and GitHub
 - Never commit or push directly to `main`; work on a branch named `feat/...` or `fix/...`
-- **Exception:** if `docs/IMPLEMENTATION.md` lists steps, follow its Rules section for them. Each step is done on its own branch, one at a time, with its entry in `docs/IMPLEMENTED.md`; the next step starts from that branch. **A milestone is reviewed by Opus before anything of it is merged or pushed** (the owner's rule, 2026-12-12, with Opus as the reviewer since 2026-12-16; it replaces the rule of 2026-12-11 that pushed every step): see "Agents and reviews" below. Never commit work for a step directly on `main`
-- **Tags:** after the review of a milestone and its merge into the local `main`, tag the commit of each of its steps with an annotated tag `step-<id>` (e.g. `step-2.3`); a step counts as finished when the tag is on the local `main`. Never move or delete a tag. Every milestone has a version (`v0.0.1` for M0 and so on, listed in rule 14 of `docs/IMPLEMENTATION.md`): make its annotated tag on the last commit of the reviewed milestone and publish it with the milestone, without asking
+- **Exception:** if `docs/IMPLEMENTATION.md` lists steps, follow its Rules section for them. Each step is done on its own branch, one at a time, with its entry in `docs/IMPLEMENTED.md`; the next step starts from that branch. **A milestone is merged and pushed only when its last step is committed and the standard checks and the whole `go test -race ./...` pass on that commit** (the owner's rule of 2026-12-19, which ends the reviews of the rules of 2026-12-12 and 2026-12-16): see "Who does the work" below. Never commit work for a step directly on `main`
+- **Tags:** after the merge of a finished milestone into the local `main`, tag the commit of each of its steps with an annotated tag `step-<id>` (e.g. `step-2.3`); a step counts as finished when the tag is on the local `main`. Never move or delete a tag. Every milestone has a version (`v0.0.1` for M0 and so on, listed in rule 14 of `docs/IMPLEMENTATION.md`): make its annotated tag on the last commit of the milestone and publish it with the milestone, without asking
 - Commit messages: imperative mood, e.g. "Add the lexer"
 - PRs: short description, link the issue (`Closes #123`), keep them small
 - No `.github/` directory and no GitHub Actions workflows: never add them. The checks are run locally
 - This machine pushes over SSH (`git@github.com:rm4n0s/varemara.git`). The `gh` CLI may not be logged in; do not depend on it
 
-## Agents and reviews
-The owner's rules of 2026-12-12:
-- **Agents that are started for the work of this project are Sonnet 5.5** (`sonnet`), at high effort. **Never Opus** for an agent that writes code: Opus (Opus 5.5) is the reviewer of a milestone and nothing else. **Only one Sonnet agent runs at a time** (the owner's rule, 2026-12-12): the next one is started when the one before has finished.
-- **Every milestone is reviewed by one Opus agent (Opus 5.5) before it is merged, pushed or published** (the owner's rule of 2026-12-12 named Fable as the reviewer; on 2026-12-16 the owner said: "From now on use opus to review the implementation, not fable"). That one agent does the whole review itself: it starts no other agents, and its task says so. **Never two reviewer agents at the same time** (the owner's rule, 2026-12-12): a milestone that is ready while another is under review waits its turn. When the last step of a milestone is committed, start an agent with `model: opus`. It gets the range of commits of the milestone, its steps in `docs/IMPLEMENTATION.md` and the sections of the spec that they name. It reads the code and the tests themselves, not only the entries of `docs/IMPLEMENTED.md`, and reports each thing that is wrong with its file, line and what fails. It changes nothing.
-- **Every bug that it finds is fixed by a Sonnet 5.5 agent at high effort**, in commits at the end of the milestone, each with a test that fails without the fix. Only a finding that is not a bug (the reviewer is wrong, or it questions a choice of the design) may be answered instead, in the entry of the review in `docs/IMPLEMENTED.md`, with the reason. The standard checks and the tests run again on the commit that is published.
+## Who does the work
+The owner's rule of 2026-12-19: "From now on opus will work on the steps." It replaces the rules of 2026-12-12 and 2026-12-16 on agents and reviews.
+- **The steps are done by Opus (Opus 5.5) in the session itself.** No agent is started to implement a step, to fix a bug or to review a milestone, and no agents run in parallel.
+- **A milestone has no review agent.** When its last step is committed, run the standard checks and the whole `go test -race ./...` on that commit. A failure is fixed in a commit at the end of the milestone (`M58 fix: <imperative summary>`), with a test that fails without the fix, and the checks run again.
 - **Only then:** merge the milestone into `main` by fast-forward, make the step tags and the version tag, and push the branches, `main` and the tags.
-- While a milestone waits for its review, the steps of the next one may be worked on, on branches above its last commit.
+- While the whole run of a milestone goes on, the steps of the next one may be worked on, on branches above its last commit.
 
 ## Working through the steps
 - Never stop to ask for confirmation, and never end a turn with a question such as "Should I start the next step?", until every step in `docs/IMPLEMENTATION.md` is finished (through the last one). After a step is finished (committed with its entry and its checks), report it briefly and start the next step in the same turn
 - **Never stop for a question** (the owner's rule, 2026-12-11): write it to `docs/QUESTIONS.md` with the choice you made and why, and go on (`docs/IMPLEMENTATION.md`, rule 9). The owner reads that file and answers there or in a message; an answer that changes a choice is a fix step
-- **Every finished milestone is published with its version tag once its review is done**, without asking (`docs/IMPLEMENTATION.md`, rule 14, has the list of versions)
-- Steps are given to one agent at a time, in the order of their ids, never to several at once
+- **Every finished milestone is published with its version tag once its checks and its whole run pass**, without asking (`docs/IMPLEMENTATION.md`, rule 14, has the list of versions)
+- Steps are done one at a time, in the order of their ids, never several at once
 - A request such as "publish to main" that is already satisfied gets a one-line answer, then work continues with the next step
 
 ## Don't
