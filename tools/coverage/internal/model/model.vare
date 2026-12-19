@@ -165,7 +165,17 @@ type Item struct {
 	// once.
 	ExecutedBy [dynamic]string
 	AssertedBy [dynamic]Check
+	// Uncertain says why the item is a candidate of the call graph and not a certain route
+	// (§28.1–2), each reason once, in their order: "interface" (a call of a method of an
+	// interface, which may run another method), "value" (a call of a function value), "through"
+	// (a call that goes on through a function of a package with //vare:nostep, a thread among
+	// them), "resume" (a call in a resume block, under each place that was kept), "branch" (a
+	// step that names itself with a name that it works out).
+	Uncertain [dynamic]string
 }
+
+// Reasons are the reasons that Item.Uncertain may have, in their order.
+var Reasons = [...]string{"interface", "value", "through", "resume", "branch"}
 
 // Key returns the structural identity of the item: its kind, its steps and its tag, and no
 // site; " in " and the declaration of the tag when no step declares it. Two items with one key
@@ -231,6 +241,39 @@ func (it *Item) AddSite(s Site) {
 		}
 	}
 	it.Sites = append(it.Sites, s)
+}
+
+// AddUncertain notes a reason why the item is uncertain, once; the reasons stay in the order of
+// Reasons. It reports false for a reason that Reasons has not.
+func (it *Item) AddUncertain(reason string) bool {
+	known := false
+	for _, r := range Reasons {
+		known = known || r == reason
+	}
+	if !known {
+		return false
+	}
+	for _, r := range it.Uncertain {
+		if r == reason {
+			return true
+		}
+	}
+	it.Uncertain = append(it.Uncertain, reason)
+	// In the order of Reasons.
+	for i := len(it.Uncertain) - 1; i > 0 && rank(it.Uncertain[i]) < rank(it.Uncertain[i-1]); i-- {
+		it.Uncertain[i], it.Uncertain[i-1] = it.Uncertain[i-1], it.Uncertain[i]
+	}
+	return true
+}
+
+// rank returns the place of the reason in Reasons.
+func rank(reason string) int {
+	for i, r := range Reasons {
+		if r == reason {
+			return i
+		}
+	}
+	return len(Reasons)
 }
 
 // AddExecution notes that the test executed the item, once for each test.
@@ -303,6 +346,7 @@ func (inv *Inventory) Add(it Item) *Item {
 		p.Sites = make([dynamic]Site)
 		p.ExecutedBy = make([dynamic]string)
 		p.AssertedBy = make([dynamic]Check)
+		p.Uncertain = make([dynamic]string)
 		inv.items = append(inv.items, p)
 		inv.byKey[strings.Clone(key)] = p
 	}
@@ -313,6 +357,9 @@ func (inv *Inventory) Add(it Item) *Item {
 	}
 	for _, t := range it.ExecutedBy {
 		p.AddExecution(strings.Clone(t))
+	}
+	for _, r := range it.Uncertain {
+		p.AddUncertain(strings.Clone(r))
 	}
 	for _, c := range it.AssertedBy {
 		c.Test = strings.Clone(c.Test)

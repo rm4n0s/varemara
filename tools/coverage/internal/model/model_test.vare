@@ -41,6 +41,7 @@ func item(k Kind, tag string, steps ...Decl) Item {
 		Sites:      make([dynamic]Site, context.temp),
 		ExecutedBy: make([dynamic]string, context.temp),
 		AssertedBy: make([dynamic]Check, context.temp),
+		Uncertain:  make([dynamic]string, context.temp),
 	}
 }
 
@@ -341,6 +342,7 @@ func TestSyntax(t *testing.T) {
 		{"a step that ends at the dot", "error-route a/b. : T\n", 1},
 		{"a % that is no escape", "error-route a/b%2f.F : T\n", 1},
 		{"a tag declared elsewhere", "error-tag a/b.F : T in c.G\n", 1},
+		{"a reason that is none", "error-route a/b.F : T\n\tuncertain maybe\n", 2},
 		{"a declaration that is no step", "error-route a/b.F : T in G\n", 1},
 		{"a site before an item", "\tfail a/a.vare:1:1\n", 1},
 		{"a site without a package", "error-tag a.F : T\n\tfail a.vare:1:1\n", 2},
@@ -417,6 +419,24 @@ func TestParseShapes(t *testing.T) {
 	defer via.Free()
 	if it := via.Items()[0]; it.Declared.Path != "thread" || it.Declared.Name != "Start" || it.Display(context.temp) != "F.StartFailed" || it.Key(context.temp) != "error-route a/b.F : StartFailed in thread.Start" {
 		t.Errorf("the item is %s, declared in %s", it.Key(context.temp), it.Declared.String(context.temp))
+	}
+	// The reasons of uncertainty, in their order, each once.
+	unsure, err := Parse("outcome-route a/b.F -> a/b.G : T\n\tuncertain resume interface\n\nOutcome-route\n")
+	if err == nil {
+		unsure.Free()
+		t.Fatal("a line that is no item is read")
+	}
+	free(err)
+	unsure, err = Parse("outcome-route a/b.F -> a/b.G : T\n\tuncertain resume interface resume\n")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer unsure.Free()
+	if got := strings.Join(unsure.Items()[0].Uncertain[:], " ", context.temp); got != "interface resume" {
+		t.Errorf("the reasons are %s, want interface resume", got)
+	}
+	if got := unsure.Text(context.temp); got != "outcome-route a/b.F -> a/b.G : T\n\tuncertain interface resume\n" {
+		t.Errorf("the text is %q", got)
 	}
 	empty, err := Parse("")
 	if err != nil {

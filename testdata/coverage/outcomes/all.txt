@@ -1,0 +1,127 @@
+# The outcome tags and outcome routes of "./..." of example.org/out (step 60.3), checked by hand
+# against the source; only the sites in the module are written (the resume blocks of the library
+# that may call open, in thread, sync and time, are left out: their lines change with the library).
+#
+# open is called by its name (Direct, Same), through a function value (Value, and UseValue, which
+# gives it as a value: "uncertain value"), in the literal that Spawn starts on a thread (certain:
+# the literal stands in Spawn), and in the resume block of Later, under every function that keeps a
+# place: Keep and KeepToo, and Spawn, which keeps one through thread.Start ("uncertain resume";
+# Later itself has no route). wood.Knock is reached through the interface Door. Named gives its
+# step a constant name and is certain; Computed works its name out ("uncertain branch"). Started
+# and Joined are declared by thread.Start and Thread.Join, which are no steps: the routes end at
+# Spawn and keep the declarations behind "in". Same reaches two outcomes Opened of two declarations.
+# Handled handles the error of tried and still reaches its outcome Tried.
+
+outcome-route example.org/out/game.Computed : Walked
+	grow example.org/out/game/game.vare:47:2
+	uncertain branch
+
+outcome-route example.org/out/game.Direct -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:16:17
+	grow example.org/out/game/game.vare:12:2
+
+outcome-route example.org/out/game.Handled -> example.org/out/game.tried : Tried
+	call example.org/out/game/game.vare:77:12
+	grow example.org/out/game/game.vare:84:2
+
+outcome-route example.org/out/game.Keep -> example.org/out/game.Spawn.func1 -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:52:38
+	grow example.org/out/game/game.vare:12:2
+	uncertain resume
+
+outcome-route example.org/out/game.Keep -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:65:3
+	grow example.org/out/game/game.vare:12:2
+	uncertain resume
+
+outcome-route example.org/out/game.KeepToo -> example.org/out/game.Spawn.func1 -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:52:38
+	grow example.org/out/game/game.vare:12:2
+	uncertain resume
+
+outcome-route example.org/out/game.KeepToo -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:65:3
+	grow example.org/out/game/game.vare:12:2
+	uncertain resume
+
+outcome-route example.org/out/game.Named : Walked
+	grow example.org/out/game/game.vare:41:2
+
+outcome-route example.org/out/game.Same -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:71:2
+	grow example.org/out/game/game.vare:12:2
+
+outcome-route example.org/out/game.Same -> example.org/out/other.Open : Opened
+	call example.org/out/game/game.vare:72:2
+	grow example.org/out/other/other.vare:6:2
+
+outcome-route example.org/out/game.Spawn -> example.org/out/game.Spawn.func1 -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:52:24
+	call example.org/out/game/game.vare:52:38
+	grow example.org/out/game/game.vare:12:2
+
+outcome-route example.org/out/game.Spawn -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:65:3
+	grow example.org/out/game/game.vare:12:2
+	uncertain resume
+
+outcome-route example.org/out/game.Spawn : Joined in thread.Thread.Join
+	call example.org/out/game/game.vare:53:7
+
+outcome-route example.org/out/game.Spawn : Started in thread.Start
+	call example.org/out/game/game.vare:52:11
+
+outcome-route example.org/out/game.Spawn.func1 -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:52:38
+	grow example.org/out/game/game.vare:12:2
+
+outcome-route example.org/out/game.UseValue -> example.org/out/game.Value -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:36:19
+	call example.org/out/game/game.vare:33:24
+	grow example.org/out/game/game.vare:12:2
+	uncertain value
+
+outcome-route example.org/out/game.UseValue -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:36:25
+	grow example.org/out/game/game.vare:12:2
+	uncertain value
+
+outcome-route example.org/out/game.Value -> example.org/out/game.open : Opened
+	call example.org/out/game/game.vare:33:24
+	grow example.org/out/game/game.vare:12:2
+	uncertain value
+
+outcome-route example.org/out/game.Via -> example.org/out/game.wood.Knock : Knocked
+	call example.org/out/game/game.vare:30:20
+	grow example.org/out/game/game.vare:27:37
+	uncertain interface
+
+outcome-route example.org/out/game.open : Opened
+	grow example.org/out/game/game.vare:12:2
+
+outcome-route example.org/out/game.tried : Tried
+	grow example.org/out/game/game.vare:84:2
+
+outcome-route example.org/out/game.wood.Knock : Knocked
+	grow example.org/out/game/game.vare:27:37
+
+outcome-route example.org/out/other.Open : Opened
+	grow example.org/out/other/other.vare:6:2
+
+outcome-tag example.org/out/game.Computed : Walked
+	grow example.org/out/game/game.vare:47:2
+
+outcome-tag example.org/out/game.Named : Walked
+	grow example.org/out/game/game.vare:41:2
+
+outcome-tag example.org/out/game.open : Opened
+	grow example.org/out/game/game.vare:12:2
+
+outcome-tag example.org/out/game.tried : Tried
+	grow example.org/out/game/game.vare:84:2
+
+outcome-tag example.org/out/game.wood.Knock : Knocked
+	grow example.org/out/game/game.vare:27:37
+
+outcome-tag example.org/out/other.Open : Opened
+	grow example.org/out/other/other.vare:6:2

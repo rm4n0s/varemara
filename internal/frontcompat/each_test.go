@@ -13,13 +13,16 @@ import (
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
-// TestEachRouteOfPrograms is step 60.2's test of the two front ends: for every function of the
-// programs that routesFunctions lists (those of testdata/functions.txt of vare/routes) whose
-// signature has cant, and for the function all of internal/routes/testdata/each (two functions
-// Save of two packages, a method behind an interface, a literal, a generic function and a tag of
-// a function with no step), "dump each" writes, from EachRoute of vare/routes, the lines that
-// EachRoute of internal/routes gives: the same routes by their functions, in the same order, with
-// the same places of their calls and fails.
+// TestEachRouteOfPrograms is the test of the two front ends of steps 60.2 and 60.3: for every
+// function of the programs that routesFunctions lists (those of testdata/functions.txt of
+// vare/routes) whose signature has cant, and for the function all of internal/routes/testdata/each
+// (two functions Save of two packages, a method behind an interface, a literal, a generic function
+// and a tag of a function with no step), "dump each" writes, from EachRoute of vare/routes, the
+// lines that EachRoute of internal/routes gives: the same routes by their functions, in the same
+// order, with the same places and kinds of their calls and the same fails; and for every one of
+// them whose signature has grows, and six functions of testdata/coverage/outcomes (a thread, a
+// function value, two outcomes spelled alike, a kept place, an interface, a computed branch),
+// "dump each -grows" writes what EachGrowsRoute gives.
 func TestEachRouteOfPrograms(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)
@@ -28,17 +31,27 @@ func TestEachRouteOfPrograms(t *testing.T) {
 	for _, key := range routesFunctions(t) {
 		dir, name, _ := strings.Cut(strings.TrimPrefix(key, "../../../"), " ")
 		if cantOf(t, dir, name) {
-			keys = append(keys, dir+" "+name)
+			keys = append(keys, "cant "+dir+" "+name)
+		}
+		for _, g := range growsFunctionNames(t, dir) {
+			if g == name {
+				keys = append(keys, "grows "+dir+" "+name)
+			}
 		}
 	}
-	keys = append(keys, "internal/routes/testdata/each all")
-	if len(keys) < 40 {
-		t.Fatalf("%d functions, want 40 or more", len(keys))
+	keys = append(keys, "cant internal/routes/testdata/each all", "grows testdata/coverage/outcomes/game Spawn", "grows testdata/coverage/outcomes/game UseValue", "grows testdata/coverage/outcomes/game Same", "grows testdata/coverage/outcomes/game Keep", "grows testdata/coverage/outcomes/game Via", "grows testdata/coverage/outcomes/game Computed")
+	if len(keys) < 60 {
+		t.Fatalf("%d functions, want 60 or more", len(keys))
 	}
 	forEach(t, keys, func(key string) string {
-		dir, name, _ := strings.Cut(key, " ")
-		want, fails := eachText(dir, name)
-		got, rerr := run(env, repoRoot, dump, "each", dir, name)
+		kind, rest, _ := strings.Cut(key, " ")
+		dir, name, _ := strings.Cut(rest, " ")
+		want, fails := eachText(dir, name, kind == "grows")
+		args := []string{"each", dir, name}
+		if kind == "grows" {
+			args = []string{"each", "-grows", dir, name}
+		}
+		got, rerr := run(env, repoRoot, dump, args...)
 		if rerr != nil {
 			return rerr.Error()
 		}
@@ -67,11 +80,11 @@ func cantOf(t *testing.T, dir, name string) bool {
 	return false
 }
 
-// eachText writes what "dump each <dir> <name>" writes, from internal/routes: the program in dir
+// eachText writes what "dump each [-grows] <dir> <name>" writes, from internal/routes: the program in dir
 // (from the root of the repository) is loaded, and the function is the one of the package that was
 // asked for when several have the name. When that cannot be done, it returns the part of the
 // message that dump writes for it instead.
-func eachText(dir, name string) (string, string) {
+func eachText(dir, name string, grows bool) (string, string) {
 	set := source.NewSet()
 	var diags source.Diagnostics
 	pkgs, err := build.Load(filepath.Join(repoRoot, dir), set, &diags)
@@ -100,7 +113,7 @@ func eachText(dir, name string) (string, string) {
 		return "", "several packages have a function with that name"
 	}
 	var b strings.Builder
-	end := g.EachRoute(found[0], 10000, func(r *routes.Route) {
+	write := func(r *routes.Route) {
 		for i, n := range r.Steps {
 			if i > 0 {
 				b.WriteString(" -> ")
@@ -108,11 +121,21 @@ func eachText(dir, name string) (string, string) {
 			b.WriteString(n.Pkg + "." + n.Name)
 		}
 		b.WriteString(" |")
-		for _, c := range r.Calls {
-			b.WriteString(" [" + eachPlaces(set, c) + "]")
+		for i, c := range r.Calls {
+			var edges []string
+			for j := range c {
+				edges = append(edges, eachPlaces(set, c[j:j+1])+" "+r.Kinds[i][j].String())
+			}
+			b.WriteString(" [" + strings.Join(edges, ",") + "]")
 		}
 		b.WriteString(" | " + r.Decl.Pkg + "." + r.Decl.Name + " : " + r.Tag + " | " + eachPlaces(set, r.Fails) + "\n")
-	})
+	}
+	var end routes.End
+	if grows {
+		end = g.EachGrowsRoute(found[0], 10000, write)
+	} else {
+		end = g.EachRoute(found[0], 10000, write)
+	}
 	switch end {
 	case routes.TooMany:
 		return "", "the function has more routes to a tag than the limit"

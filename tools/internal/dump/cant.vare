@@ -59,13 +59,14 @@ func cantOf(dir, name string, tree bool, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// eachOf is "dump each <dir> <Func>" (step 60.2): the program is loaded as for "dump cant", and
-// the standard output has a line for each route that EachRoute of vare/routes gives for the
-// function, in its order: the steps ("path.Name", joined by " -> "), " |", the places of the calls
-// out of each step ("[file:line:col,...]", the file by its name alone), " | ", the declaration of
-// the tag, " : ", the tag, " | " and the places of its fails. internal/frontcompat writes the same
-// lines from EachRoute of the compiler's internal/routes. The exit codes are those of cantOf.
-func eachOf(dir, name string, stdout, stderr io.Writer) int {
+// eachOf is "dump each [-grows] <dir> <Func>" (steps 60.2 and 60.3): the program is loaded as
+// for "dump cant", and the standard output has a line for each route that EachRoute of vare/routes
+// gives for the function (with -grows, EachGrowsRoute), in its order: the steps ("path.Name",
+// joined by " -> "), " |", the places of the edges out of each step ("[file:line:col kind,...]",
+// the file by its name alone), " | ", the declaration of the tag, " : ", the tag, " | " and the
+// places of its fails or grows. internal/frontcompat writes the same lines from the compiler's
+// internal/routes. The exit codes are those of cantOf.
+func eachOf(dir, name string, outcomes bool, stdout, stderr io.Writer) int {
 	pkgs, set, diags, code := loadProgram(dir, stderr)
 	if code != exitOK {
 		return code
@@ -83,7 +84,7 @@ func eachOf(dir, name string, stdout, stderr io.Writer) int {
 		return stop(stderr, message)
 	}
 	b := strings.NewBuilder(context.temp)
-	end := g.EachRoute(node, defaultRoutesLimit, func(r *routes.Route) {
+	write := func(r *routes.Route) {
 		for i, n := range r.Steps {
 			if i > 0 {
 				b.WriteString(" -> ")
@@ -93,9 +94,16 @@ func eachOf(dir, name string, stdout, stderr io.Writer) int {
 			b.WriteString(n.Name)
 		}
 		b.WriteString(" |")
-		for _, c := range r.Calls {
+		for i, c := range r.Calls {
 			b.WriteString(" [")
-			writePlaces(&b, set, c)
+			for j := range c {
+				if j > 0 {
+					b.WriteString(",")
+				}
+				writePlaces(&b, set, c[j:j+1])
+				b.WriteString(" ")
+				b.WriteString(r.Kinds[i][j].String())
+			}
 			b.WriteString("]")
 		}
 		b.WriteString(" | ")
@@ -107,7 +115,13 @@ func eachOf(dir, name string, stdout, stderr io.Writer) int {
 		b.WriteString(" | ")
 		writePlaces(&b, set, r.Fails)
 		b.WriteString("\n")
-	})
+	}
+	var end routes.End
+	if outcomes {
+		end = g.EachGrowsRoute(node, defaultRoutesLimit, write)
+	} else {
+		end = g.EachRoute(node, defaultRoutesLimit, write)
+	}
 	switch end {
 	case routes.TooMany:
 		return stop(stderr, "the function has more routes to a tag than the limit")

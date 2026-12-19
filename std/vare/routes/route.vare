@@ -3,6 +3,7 @@
 package routes
 
 import (
+	"sort"
 	"strings"
 	"vare/scanner"
 )
@@ -26,6 +27,13 @@ type Route struct {
 	// that function.
 	Calls [][]scanner.Pos
 
+	// Kinds has, for each place of Calls, how the call goes there: by
+	// the name of the function, through an interface, a function value,
+	// and so on. A route with a kind other than EdgeCall and
+	// EdgeLiteral is a candidate of the graph (SPEC §28.1): a call
+	// through an interface or a value may run another function.
+	Kinds [][]EdgeKind
+
 	// Decl is the function whose cant list has the tag: the last step,
 	// or a function of a package with //vare:nostep below it.
 	Decl *Node
@@ -36,9 +44,167 @@ type Route struct {
 	// Fails are the statements "fail Tag(...)" of Decl with the tag, in
 	// the order of the source. A tag that the function only passes on
 	// from elsewhere is in no route of it as its own, so Fails is empty
-	// only for a function without a body that says where it fails.
+	// only for a function without a body that says where it fails. For
+	// a route of outcomes (EachGrowsRoute) they are the statements
+	// "grow Tag(...)".
 	Fails []scanner.Pos
 }
+
+// An EdgeKind says how a function stands below another in a route.
+type EdgeKind int
+
+// The kinds of an edge.
+const (
+	// EdgeCall is a call of the function by its name.
+	EdgeCall EdgeKind = iota
+	// EdgeLiteral is a function literal in the body.
+	EdgeLiteral
+	// EdgeValue is a function used as a value, or a call of a function
+	// value: every function of its type that is a value somewhere.
+	EdgeValue
+	// EdgeInterface is a call of a method of an interface: every method
+	// that can stand behind it.
+	EdgeInterface
+	// EdgeThrough is a call of a function of a package with
+	// //vare:nostep, below which the function stands.
+	EdgeThrough
+	// EdgeResume is a call in a resume block: it stands below every
+	// function that keeps a place (SPEC §8.4).
+	EdgeResume
+)
+
+// edgeNames are the names of the kinds of an edge.
+var edgeNames = [...]string{"call", "literal", "value", "interface", "through", "resume"}
+
+// String returns the name of the kind: "interface".
+func (k EdgeKind) String() string {
+	if k < EdgeCall || k > EdgeResume {
+		return "unknown"
+	}
+	return edgeNames[k]
+}
+
+// An edgeSite is a place of an edge in the body of a function.
+type edgeSite struct {
+	pos  scanner.Pos
+	kind EdgeKind
+}
+
+// addAt notes places of the edge from n to b, each once, and reports
+// whether one was new. The places are in the allocator of the context.
+func (n *Node) addAt(b *Node, sites ...edgeSite) bool {
+	if n.at == nil {
+		n.at = make(map[*Node][]edgeSite, context.allocator)
+	}
+	added := false
+	for _, e := range sites {
+		if !hasEdgeSite(n.at[b], e) {
+			n.at[b] = appendTo(n.at[b], context.allocator, e)
+			added = true
+		}
+	}
+	return added
+}
+
+// addSetAt notes places of the calls of the function values of s, each
+// once, and reports whether one was new.
+func (n *Node) addSetAt(s *funcSet, sites ...edgeSite) bool {
+	if n.setAt == nil {
+		n.setAt = make(map[*funcSet][]edgeSite, context.allocator)
+	}
+	added := false
+	for _, e := range sites {
+		if !hasEdgeSite(n.setAt[s], e) {
+			n.setAt[s] = appendTo(n.setAt[s], context.allocator, e)
+			added = true
+		}
+	}
+	return added
+}
+
+// hasEdgeSite reports whether list has a place at the position of e: a
+// place has the kind that it was first noted with, the one of the call
+// in the body, and not those of the ways that reach it again.
+func hasEdgeSite(list []edgeSite, e edgeSite) bool {
+	for _, x := range list {
+		if x.pos == e.pos {
+			return true
+		}
+	}
+	return false
+}
+
+// sitesTo returns the places of the edges from n to b, by its name and
+// through the function values that n calls, in the order of the source;
+// with a kind other than EdgeCall, every place has that kind. The list is
+// in context.temp.
+func (n *Node) sitesTo(b *Node, kind EdgeKind) []edgeSite {
+	out := joined(context.temp, nil, n.at[b])
+	for _, s := range n.sets {
+		if s.has[b] {
+			for _, e := range n.setAt[s] {
+				if !hasEdgeSite(out, e) {
+					out = appendTo(out, context.temp, e)
+				}
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].pos < out[j].pos })
+	if kind != EdgeCall {
+		out = kindOf(out, kind)
+	}
+	return out
+}
+
+// kindOf returns the places with the kind given, each once, in
+// context.temp.
+func kindOf(sites []edgeSite, kind EdgeKind) []edgeSite {
+	var out []edgeSite
+	for _, e := range sites {
+		e.kind = kind
+		if !hasEdgeSite(out, e) {
+			out = appendTo(out, context.temp, e)
+		}
+	}
+	return out
+}
+
+// lend notes that the function with no step l declares the outcome tag
+// that n lends from it, and reports whether that is new.
+func (n *Node) lend(tag string, l *Node) bool {
+	if n.lentBy == nil {
+		n.lentBy = make(map[string][]*Node, context.allocator)
+	}
+	for _, x := range n.lentBy[tag] {
+		if x == l {
+			return false
+		}
+	}
+	n.lentBy[tag] = appendTo(n.lentBy[tag], context.allocator, l)
+	return true
+}
+
+// GrowSites returns the places where the function grows its own outcome,
+// in the order of the source. The list is in context.temp.
+func (n *Node) GrowSites(tag string) []scanner.Pos {
+	var out []scanner.Pos
+	for _, f := range n.growAt {
+		if f.tag == tag {
+			out = appendTo(out, context.temp, f.pos)
+		}
+	}
+	return out
+}
+
+// Branched reports whether the function names its step with branch
+// (SPEC §8.3): in a route of outcomes its names stand where it would, and
+// "grows -routes" writes it in parentheses.
+func (n *Node) Branched() bool { return branchNote(n) != "" }
+
+// BranchNames returns the constant names that the function gives its step
+// with branch, in the order of the source, and whether it may give any
+// other name.
+func (n *Node) BranchNames() ([]string, bool) { return n.names, n.anyName }
 
 // String returns the route as Routes writes it: the names of the steps,
 // joined by "->", a dot and the tag. The text is in context.temp.
@@ -83,7 +249,7 @@ func (n *Node) FailSites(tag string) []scanner.Pos {
 // belong to EachRoute: they are changed after visit returns.
 func (g *Graph) EachRoute(root *Node, limit int, visit func(*Route)) End {
 	s := ptr(context.temp, eachSearch{g: g, limit: limit, seen: make(map[string]bool, context.temp), budget: searchBudget(limit), visit: visit})
-	s.step(root, nil, nil, nil)
+	s.step(root, nil, nil, nil, nil, EdgeCall)
 	return s.end
 }
 
@@ -102,7 +268,7 @@ type eachSearch struct {
 // the root, steps those of them that are steps, and calls the places of
 // the calls out of each of the steps but the last; at is the places of
 // the call that leads to n from the last step.
-func (s *eachSearch) step(n *Node, path, steps []*Node, calls [][]scanner.Pos, at ...scanner.Pos) {
+func (s *eachSearch) step(n *Node, path, steps []*Node, calls [][]scanner.Pos, kinds [][]EdgeKind, kind EdgeKind, at ...scanner.Pos) {
 	if s.end != Complete {
 		return
 	}
@@ -119,11 +285,12 @@ func (s *eachSearch) step(n *Node, path, steps []*Node, calls [][]scanner.Pos, a
 	if !n.Through {
 		if len(steps) > 0 {
 			calls = joined(context.temp, calls, one(context.temp, at))
+			kinds = joined(context.temp, kinds, one(context.temp, kindsOf(kind, len(at))))
 		}
 		steps = joined(context.temp, steps, one(context.temp, n))
 	}
 	for _, tag := range n.Tags {
-		key := s.key(steps, n, tag)
+		key := eachKey(steps, n, tag)
 		if !s.seen[key] {
 			if len(s.seen) == s.limit {
 				s.end = TooMany
@@ -131,9 +298,10 @@ func (s *eachSearch) step(n *Node, path, steps []*Node, calls [][]scanner.Pos, a
 			}
 			s.seen[key] = true
 		}
-		s.r = Route{Steps: steps, Calls: calls, Decl: n, Tag: tag, Fails: n.FailSites(tag)}
+		s.r = Route{Steps: steps, Calls: calls, Kinds: kinds, Decl: n, Tag: tag, Fails: n.FailSites(tag)}
 		if n.Through && len(steps) > 0 {
 			s.r.Calls = joined(context.temp, calls, one(context.temp, at))
+			s.r.Kinds = joined(context.temp, kinds, one(context.temp, kindsOf(kind, len(at))))
 		}
 		s.visit(&s.r)
 	}
@@ -143,23 +311,43 @@ func (s *eachSearch) step(n *Node, path, steps []*Node, calls [][]scanner.Pos, a
 		}
 		// The places of the call: those of this pass when n is a step,
 		// those of the call into n when it is no step.
-		sites := p.sites
+		sites, k := p.sites, p.kind()
 		if n.Through {
-			sites = at
+			sites, k = at, kind
 		}
 		if p.to != nil {
-			s.step(p.to, path, steps, calls, sites...)
+			s.step(p.to, path, steps, calls, kinds, k, sites...)
 			continue
 		}
 		for _, b := range s.g.behind(p) {
-			s.step(b, path, steps, calls, sites...)
+			s.step(b, path, steps, calls, kinds, k, sites...)
 		}
 	}
 }
 
+// kind returns how the call of the pass goes to its function.
+func (p *pass) kind() EdgeKind {
+	switch {
+	case p.iface != nil:
+		return EdgeInterface
+	case p.sig != nil:
+		return EdgeValue
+	}
+	return EdgeCall
+}
+
+// kindsOf returns n times the kind, in context.temp.
+func kindsOf(kind EdgeKind, n int) []EdgeKind {
+	out := make([]EdgeKind, n, context.temp)
+	for i := range out {
+		out[i] = kind
+	}
+	return out
+}
+
 // key returns the identity of a route: its steps, the function that
 // declares the tag, and the tag. The text is in context.temp.
-func (s *eachSearch) key(steps []*Node, decl *Node, tag string) string {
+func eachKey(steps []*Node, decl *Node, tag string) string {
 	b := strings.NewBuilder(context.temp)
 	for _, n := range steps {
 		b.WriteString(n.Pkg)
@@ -173,4 +361,125 @@ func (s *eachSearch) key(steps []*Node, decl *Node, tag string) string {
 	b.WriteByte(2)
 	b.WriteString(tag)
 	return b.String()
+}
+
+// EachGrowsRoute calls visit with every route from the function root to
+// an outcome that grows below it, in the order of GrowsRoutes, and
+// returns how the search ended (SPEC §28.1, step 60.3). It follows what
+// GrowsRoutes follows (every edge of the call graph that leads to an
+// outcome: calls whose errors are handled too, interfaces, function
+// values, functions with no step, resume blocks) and gives each route by
+// its functions, with the places of the edges out of each step and their
+// kinds, the function that declares the outcome and its grow statements.
+// An outcome that a function with no step declares, which its callers
+// lend (SPEC §12.3), has that function as Decl, and the last step has the
+// places of its calls that lead there; two functions with no step that
+// declare one tag give two routes. A function that names its step with
+// branch is a step as any other: Branched says so. The limit counts
+// routes by their functions. The Route and its slices are in
+// context.temp and belong to EachGrowsRoute: they are changed after visit
+// returns.
+func (g *Graph) EachGrowsRoute(root *Node, limit int, visit func(*Route)) End {
+	reach, index := g.growth()
+	s := ptr(context.temp, eachGrowsSearch{g: g, limit: limit, seen: make(map[string]bool, context.temp), budget: searchBudget(limit), visit: visit, reach: reach, index: index})
+	s.step(root, nil, nil, nil, nil)
+	return s.end
+}
+
+// eachGrowsSearch is the state of EachGrowsRoute.
+type eachGrowsSearch struct {
+	g      *Graph
+	limit  int
+	seen   map[string]bool // the routes given, by their functions
+	budget int             // the steps of the search, each one a call of step
+	end    End
+	visit  func(*Route)
+	r      Route
+	reach  map[*Node]bool
+	index  map[*Node]int
+}
+
+// step goes into the function n, a step: path is the steps on the way
+// from the root, calls and kinds the places of the edges out of each of
+// them but the last, and at the places of the edge that leads to n.
+func (s *eachGrowsSearch) step(n *Node, path []*Node, calls [][]scanner.Pos, kinds [][]EdgeKind, at []edgeSite) {
+	if s.end != Complete {
+		return
+	}
+	if s.budget--; s.budget < 0 {
+		s.end = TooLong
+		return
+	}
+	for _, on := range path {
+		if on == n {
+			return
+		}
+	}
+	if len(path) > 0 {
+		calls, kinds = edge(calls, kinds, at)
+	}
+	path = joined(context.temp, path, one(context.temp, n))
+	for _, tag := range n.outcomes() {
+		var decls []*Node
+		if hasString(n.Grows, tag) {
+			decls = appendTo(decls, context.temp, n)
+		}
+		lenders := joined(context.temp, nil, n.lentBy[tag])
+		sort.Slice(lenders, func(i, j int) bool { return s.index[lenders[i]] < s.index[lenders[j]] })
+		decls = appendAll(decls, context.temp, lenders)
+		for _, d := range decls {
+			key := eachKey(path, d, tag)
+			if !s.seen[key] {
+				if len(s.seen) == s.limit {
+					s.end = TooMany
+					return
+				}
+				s.seen[key] = true
+			}
+			s.r = Route{Steps: path, Calls: calls, Kinds: kinds, Decl: d, Tag: tag, Fails: d.GrowSites(tag)}
+			if d != n {
+				s.r.Calls, s.r.Kinds = edge(calls, kinds, lentAt(n, d, tag))
+			}
+			s.visit(&s.r)
+		}
+	}
+	for _, b := range s.g.grown(n, s.reach, s.index) {
+		s.step(b, path, calls, kinds, n.sitesTo(b, EdgeCall))
+	}
+}
+
+// edge returns calls and kinds with the places of one more edge, in
+// context.temp.
+func edge(calls [][]scanner.Pos, kinds [][]EdgeKind, at []edgeSite) ([][]scanner.Pos, [][]EdgeKind) {
+	pos := make([]scanner.Pos, len(at), context.temp)
+	kind := make([]EdgeKind, len(at), context.temp)
+	for i, e := range at {
+		pos[i], kind[i] = e.pos, e.kind
+	}
+	return joined(context.temp, calls, one(context.temp, pos)), joined(context.temp, kinds, one(context.temp, kind))
+}
+
+// lentAt returns the places in n of the calls of functions with no step
+// that lead to the function d, which declares the outcome tag: the calls
+// of d itself, or of a function with no step that lends it from d, with
+// the kinds of those calls (a call of thread.Start by its name is a
+// call). The list is in context.temp.
+func lentAt(n, d *Node, tag string) []edgeSite {
+	var out []edgeSite
+	for _, t := range n.through() {
+		leads := t == d
+		for _, l := range t.lentBy[tag] {
+			leads = leads || l == d
+		}
+		if !leads {
+			continue
+		}
+		for _, e := range n.sitesTo(t, EdgeCall) {
+			if !hasEdgeSite(out, e) {
+				out = appendTo(out, context.temp, e)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].pos < out[j].pos })
+	return out
 }

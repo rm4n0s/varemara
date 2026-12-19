@@ -1,0 +1,86 @@
+// Package game grows outcomes in each way that "grows -routes" follows, for the inventory of route
+// coverage (step 60.3). It has no tests.
+package game
+
+import (
+	"example.org/out/other"
+	"thread"
+)
+
+// open grows Opened.
+func open() grows Opened {
+	grow Opened()
+}
+
+// Direct calls open by its name.
+func Direct() { open() }
+
+// A Door is knocked on.
+type Door interface {
+	Knock()
+}
+
+// wood is a Door.
+type wood struct{}
+
+// Knock grows Knocked.
+func (wood) Knock() grows Knocked { grow Knocked() }
+
+// Via knocks through the interface.
+func Via(d Door) { d.Knock() }
+
+// Value calls a function value.
+func Value(f func()) { f() }
+
+// UseValue gives Value the function open.
+func UseValue() { Value(open) }
+
+// Named names its step with a constant.
+func Named() grows Walked {
+	branch("guard")
+	grow Walked()
+}
+
+// Computed names its step with a name that it is given.
+func Computed(name string) grows Walked {
+	branch(name)
+	grow Walked()
+}
+
+// Spawn starts a thread: thread.Start, which is no step, grows Started.
+func Spawn() cant {
+	t := try thread.Start(func() cant { open() })
+	free(t.Join())
+}
+
+// Keep and KeepToo keep places; what Later calls in its resume block grows under both.
+func Keep() place { return here() }
+
+// KeepToo keeps a place too.
+func KeepToo() place { return here() }
+
+// Later resumes a place.
+func Later(p place) {
+	resume p {
+		open()
+	}
+}
+
+// Same reaches two outcomes spelled Opened, of two declarations.
+func Same() {
+	open()
+	other.Open()
+}
+
+// Handled handles the error of tried and still reaches its outcome.
+func Handled() {
+	if err := tried(); err != nil {
+		free(err)
+	}
+}
+
+// tried grows Tried and fails.
+func tried() cant Bad grows Tried {
+	grow Tried()
+	fail Bad("bad")
+}

@@ -4,6 +4,7 @@ package routes
 
 import (
 	"math"
+	"mem"
 	"sort"
 	"strings"
 	"vare/ast"
@@ -19,13 +20,14 @@ import (
 // passing collects, in the body of one function, what the function
 // passes on. It lives in context.temp.
 type passing struct {
-	info     *types.Info
-	direct   []*ast.CallExpr     // calls under try, in "fail f()" and in "return f()"
-	passed   map[*types.Var]bool // the variables whose error leaves the function: "fail e", "return e"
-	fromCall []callFlow          // a variable gets the error of a call
-	fromVar  [][2]*types.Var     // a variable gets the error of another: to, from
-	resumes  [][2]scanner.Pos    // the blocks of the resume statements of the body
-	fails    []tagSite           // the statements "fail Tag(...)" of the body, in the order of the source
+	info      *types.Info
+	direct    []*ast.CallExpr     // calls under try, in "fail f()" and in "return f()"
+	passed    map[*types.Var]bool // the variables whose error leaves the function: "fail e", "return e"
+	fromCall  []callFlow          // a variable gets the error of a call
+	fromVar   [][2]*types.Var     // a variable gets the error of another: to, from
+	resumes   [][2]scanner.Pos    // the blocks of the resume statements of the body
+	fails     []tagSite           // the statements "fail Tag(...)" of the body, in the order of the source
+	growStmts []tagSite           // the statements "grow Tag(...)" of the body, in the order of the source
 }
 
 // A tagSite is a statement of a body that makes an error or an outcome
@@ -112,6 +114,10 @@ func (f *passing) look(x ast.Node) {
 		if x.Call != nil && x.Call.Tag != nil {
 			f.fails = appendTo(f.fails, context.temp, tagSite{x.Call.Tag.Name, x.Pos()})
 		}
+	case *ast.GrowStmt:
+		if x.Call != nil && x.Call.Tag != nil {
+			f.growStmts = appendTo(f.growStmts, context.temp, tagSite{x.Call.Tag.Name, x.Pos()})
+		}
 	case *ast.ReturnStmt:
 		for _, r := range x.Results {
 			if hasError(f.info.TypeOf(r)) {
@@ -190,6 +196,11 @@ func (g *Graph) passOn(cur *Node, f *passing) {
 	for _, t := range f.fails {
 		if !hasSite(cur.fails, t) {
 			cur.fails = appendTo(cur.fails, context.allocator, t)
+		}
+	}
+	for _, t := range f.growStmts {
+		if !hasSite(cur.growAt, t) {
+			cur.growAt = appendTo(cur.growAt, context.allocator, t)
 		}
 	}
 	calls := joined(context.temp, nil, f.direct)
@@ -499,11 +510,11 @@ func (n *Node) outcomes() []string {
 
 // growers returns the functions that have an outcome, or that a route
 // to one goes through.
-func (g *Graph) growers() map[*Node]bool {
+func (g *Graph) growers(a mem.Allocator) map[*Node]bool {
 	callers := make(map[*Node][]*Node, context.temp)
 	readers := make(map[*funcSet][]*Node, context.temp)
 	var todo []*Node
-	reach := make(map[*Node]bool, context.temp)
+	reach := make(map[*Node]bool, a)
 	for _, n := range g.list {
 		for b := range n.calls {
 			callers[b] = appendTo(callers[b], context.temp, n)
@@ -574,10 +585,22 @@ func (g *Graph) grown(n *Node, reach map[*Node]bool, index map[*Node]int) []*Nod
 	return out
 }
 
+// growth returns what growers and indexes return, worked out once for
+// the graph, which does not change after Build, in the graph's
+// allocator: every search of outcomes needs both, and a walk of all the
+// functions of a program asks for them once for each.
+func (g *Graph) growth() (map[*Node]bool, map[*Node]int) {
+	if !g.growthDone {
+		g.reach, g.index = g.growers(g.own), g.indexes(g.own)
+		g.growthDone = true
+	}
+	return g.reach, g.index
+}
+
 // indexes numbers the functions of the program in the order they were
 // made: that of the packages, and of the source of each.
-func (g *Graph) indexes() map[*Node]int {
-	index := make(map[*Node]int, len(g.list), context.temp)
+func (g *Graph) indexes(a mem.Allocator) map[*Node]int {
+	index := make(map[*Node]int, len(g.list), a)
 	for i, n := range g.list {
 		index[n] = i
 	}
@@ -690,7 +713,8 @@ func (d *growsDrawer) draw(n *Node, path []*Node, elbow, indent string) {
 // function that keeps a place with here() stands whatever a resume
 // block calls. The text is in context.temp.
 func (g *Graph) GrowsTree(root *Node) string {
-	d := ptr(context.temp, growsDrawer{g: g, sb: strings.NewBuilder(context.temp), drawn: make(map[*Node]bool, context.temp), reach: g.growers(), index: g.indexes()})
+	reach, index := g.growth()
+	d := ptr(context.temp, growsDrawer{g: g, sb: strings.NewBuilder(context.temp), drawn: make(map[*Node]bool, context.temp), reach: reach, index: index})
 	d.draw(root, nil, "", "")
 	return strings.TrimSuffix(d.sb.String(), "\n")
 }
@@ -757,7 +781,8 @@ func (s *growsSearch) visit(n *Node, path []*Node, names []string) {
 // number of steps that is a multiple of the limit (TooLong). The list and
 // its texts are in context.temp.
 func (g *Graph) GrowsRoutes(root *Node, limit int) (out []string, end End) {
-	s := ptr(context.temp, growsSearch{g: g, limit: limit, seen: make(map[string]bool, context.temp), budget: searchBudget(limit), reach: g.growers(), index: g.indexes()})
+	reach, index := g.growth()
+	s := ptr(context.temp, growsSearch{g: g, limit: limit, seen: make(map[string]bool, context.temp), budget: searchBudget(limit), reach: reach, index: index})
 	s.visit(root, nil, nil)
 	return s.out, s.end
 }

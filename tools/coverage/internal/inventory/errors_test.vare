@@ -45,9 +45,15 @@ func loadSelection(t *testing.T, patterns ...string) Selection {
 	return Select(set, programs[0])
 }
 
-// blocks returns the items of the kinds, each as its key and its sites on lines of their own,
-// in the order of their keys: what a search must find, without the evidence of the tests.
+// blocks returns the items of the kinds, each as its key, its sites and its reasons of
+// uncertainty on lines of their own, in the order of their keys: what a search must find, without
+// the evidence of the tests.
 func blocks(inv *model.Inventory, kinds ...model.Kind) string {
+	return blocksIn(inv, "", kinds...)
+}
+
+// blocksIn is blocks with the sites of the packages whose import paths start with prefix alone.
+func blocksIn(inv *model.Inventory, prefix string, kinds ...model.Kind) string {
 	var list []string
 	for _, it := range inv.Items() {
 		wanted := false
@@ -60,10 +66,17 @@ func blocks(inv *model.Inventory, kinds ...model.Kind) string {
 		b := strings.NewBuilder(context.temp)
 		b.WriteString(it.Key(context.temp))
 		for _, s := range it.Sites {
+			if !strings.HasPrefix(s.Package, prefix) {
+				continue
+			}
 			b.WriteString("\n\t")
 			b.WriteString(s.Kind.String())
 			b.WriteString(" ")
 			b.WriteString(s.Place(context.temp))
+		}
+		if len(it.Uncertain) > 0 {
+			b.WriteString("\n\tuncertain ")
+			b.WriteString(strings.Join(it.Uncertain[:], " ", context.temp))
 		}
 		list = appendString(list, b.String())
 	}

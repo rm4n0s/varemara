@@ -1,0 +1,7 @@
+// Package other grows an outcome spelled as one of game.
+package other
+
+// Open grows Opened, a declaration of its own.
+func Open() grows Opened {
+	grow Opened()
+}

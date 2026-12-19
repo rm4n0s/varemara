@@ -1,6 +1,7 @@
 package routes_test
 
 import (
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -199,5 +200,101 @@ func TestEachRouteShapes(t *testing.T) {
 	}
 	if end := g.EachRoute(pool, 1, func(*routes.Route) {}); end != routes.TooMany {
 		t.Errorf("pool with the limit 1: end %d, want TooMany: the two declarations are two routes", end)
+	}
+}
+
+// growsText writes a route of EachGrowsRoute as GrowsRoutes writes it: a
+// step that names itself with branch in parentheses.
+func growsText(r *routes.Route) string {
+	names := make([]string, len(r.Steps))
+	for i, n := range r.Steps {
+		names[i] = n.Name
+		if n.Branched() {
+			names[i] = "(" + n.Name + ")"
+		}
+	}
+	return strings.Join(names, "->") + "." + r.Tag
+}
+
+// TestEachGrowsRouteIsGrowsRoutes checks, for every function that is a
+// step of the programs of testdata and of the programs of testdata/run
+// that grow outcomes, that the texts of the routes of EachGrowsRoute, each
+// once in the order they come, are what GrowsRoutes gives (the search of
+// "grows -routes"), and that every route has a place for each edge.
+func TestEachGrowsRouteIsGrowsRoutes(t *testing.T) {
+	dirs := []string{"testdata/pass", "testdata/each", "testdata/dense", "testdata/tangle"}
+	runs, err := filepath.Glob("../../testdata/run/*/main.vare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range runs {
+		src, err := os.ReadFile(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(src), " grows ") {
+			dirs = append(dirs, filepath.Dir(m))
+		}
+	}
+	routesSeen := 0
+	for _, dir := range dirs {
+		set := source.NewSet()
+		var diags source.Diagnostics
+		pkgs, err := build.Load(dir, set, &diags)
+		if err != nil || diags.Len() != 0 {
+			continue // a program that is meant to fail to build has no graph here
+		}
+		g := build.CallGraph(pkgs)
+		for _, n := range g.Functions() {
+			if n.NoStep != "" {
+				continue
+			}
+			const limit = 300
+			want, wantEnd := g.GrowsRoutes(n, limit)
+			var got []string
+			seen := map[string]bool{}
+			end := g.EachGrowsRoute(n, limit, func(r *routes.Route) {
+				routesSeen++
+				if s := growsText(r); !seen[s] {
+					seen[s] = true
+					got = append(got, s)
+				}
+				wantCalls := len(r.Steps) - 1
+				if r.Decl != r.Steps[len(r.Steps)-1] {
+					wantCalls++
+				}
+				if len(r.Calls) != wantCalls || len(r.Kinds) != wantCalls {
+					t.Errorf("%s: %s: %d steps, %d lists of calls and %d of kinds", dir, growsText(r), len(r.Steps), len(r.Calls), len(r.Kinds))
+				}
+				for i, c := range r.Calls {
+					if len(c) == 0 || len(c) != len(r.Kinds[i]) {
+						t.Errorf("%s: %s: edge %d has %d places and %d kinds", dir, growsText(r), i, len(c), len(r.Kinds[i]))
+					}
+				}
+			})
+			if end != routes.Complete || wantEnd != routes.Complete {
+				continue
+			}
+			if strings.Join(got, " ") != strings.Join(want, " ") {
+				t.Errorf("%s: %s:\n%s\nwant\n%s", dir, n.Name, strings.Join(got, " "), strings.Join(want, " "))
+			}
+		}
+	}
+	if routesSeen < 100 {
+		t.Errorf("%d routes, want 100 or more", routesSeen)
+	}
+	t.Logf("%d programs, %d routes", len(dirs), routesSeen)
+}
+
+// TestEdgeKinds checks the names of the kinds of an edge.
+func TestEdgeKinds(t *testing.T) {
+	names := []string{"call", "literal", "value", "interface", "through", "resume"}
+	for i, name := range names {
+		if got := routes.EdgeKind(i).String(); got != name {
+			t.Errorf("kind %d is %s, want %s", i, got, name)
+		}
+	}
+	if routes.EdgeKind(len(names)).String() != "unknown" {
+		t.Error("a kind out of range has a name")
 	}
 }

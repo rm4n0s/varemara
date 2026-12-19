@@ -7086,3 +7086,11 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 
 **If you choose otherwise.** A limit by text would be a count of `Display`s in `Errors`, and a site at the name of the callee would use the position of the selector in `passOn`; both are local changes.
 
+## 892. What makes a route of outcomes uncertain, and the sites in the library (2026-12-19, step 60.3)
+
+**The question.** §28.2 asks to "distinguish resolved concrete candidates from unresolved dispatch" and to identify dynamic names, thread callbacks and saved places, without saying what a row does with them; step 60.4 decides the statuses. Step 60.3 has to say which routes are candidates.
+
+**What I chose.** (1) Every edge keeps the places of its calls with their kinds (`routes.EdgeKind`), and an item has `uncertain` with reasons. An edge is certain when one of its places is a call by name or a literal in the body; otherwise its kinds are the reasons (`interface`, `value`, `through`, `resume`). So `Spawn -> Spawn.func1` is certain (the literal is in `Spawn`, although resume blocks of the library may run it too), and `Keep -> open`, which only a resume block gives, is `resume`. (2) A step that works out the name of its `branch` is `branch`; a constant name is certain (it is one known alternative). (3) A call of a function of a package with `//vare:nostep` by its name is a call: `Spawn : Started in thread.Start` is certain; `through` is for a step reached by way of such a function (a callback that it calls). (4) A place is noted once, with the kind that the call in the body gives it, and not again with the kinds of the other ways that reach it (`Value -> open` is `value`, not `value through`). (5) The sites of a candidate route may lie in the library (the resume blocks of `thread`, `sync` and `time` that may call a function of the program); the inventory keeps them, and the inventory written by hand for the tests lists only the sites of its module, since the lines of the library change with it.
+
+**If you choose otherwise.** Counting every candidate as uncertain whatever other certain place its edge has would be a change of `Selection.fill`; leaving the sites of the library out of the inventory, a filter on the package there.
+

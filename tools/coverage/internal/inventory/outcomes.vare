@@ -1,0 +1,46 @@
+package inventory
+
+import (
+	"tools/coverage/internal/model"
+	"vare/routes"
+)
+
+// Outcomes adds to inv the outcome tags of the selected packages and the outcome routes of each
+// of their functions (§28.1, step 60.3): the routes of "grows -routes", which follow every call
+// that leads to an outcome, the calls whose errors are handled too, interfaces, function values,
+// functions of a package with //vare:nostep (a thread among them) and resume blocks, each by its
+// declarations. An outcome that a function with no step declares keeps that declaration
+// (Item.Declared). A route has the places of its calls and the grows of its outcome, as inferred
+// sites, and the reasons why it is uncertain: the kinds of its edges, and "branch" for a step that
+// names itself with a name that it works out. It returns the searches that stopped at the limit
+// or at their budget, in the order of the roots; their other routes are in inv.
+func Outcomes(inv *model.Inventory, sel Selection, limit int) []Search {
+	var stopped []Search
+	for _, n := range sel.Graph.Functions() {
+		if n.NoStep != "" || !sel.selected(n.Pkg) {
+			continue
+		}
+		for _, tag := range n.Grows {
+			it := newItem(model.OutcomeTag, tag)
+			it.Steps = one(decl(n))
+			for _, at := range n.GrowSites(tag) {
+				it.AddSite(sel.site(model.SiteGrow, at))
+			}
+			inv.Add(it)
+		}
+		end := sel.Graph.EachGrowsRoute(n, limit, func(r *routes.Route) {
+			it := newItem(model.OutcomeRoute, r.Tag)
+			sel.fill(&it, r, model.SiteGrow)
+			for _, step := range r.Steps {
+				if _, any := step.BranchNames(); any {
+					it.AddUncertain("branch")
+				}
+			}
+			inv.Add(it)
+		})
+		if end != routes.Complete {
+			stopped = appendTo(stopped, Search{Root: decl(n), Kind: model.OutcomeRoute, End: end})
+		}
+	}
+	return stopped
+}

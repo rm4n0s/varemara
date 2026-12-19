@@ -19,13 +19,14 @@ import (
 // passing collects, in the body of one function, what the function
 // passes on.
 type passing struct {
-	info     *types.Info
-	direct   []*ast.CallExpr     // calls under try, in "fail f()" and in "return f()"
-	passed   map[*types.Var]bool // the variables whose error leaves the function: "fail e", "return e"
-	fromCall []callFlow          // a variable gets the error of a call
-	fromVar  [][2]*types.Var     // a variable gets the error of another: to, from
-	resumes  [][2]source.Pos     // the blocks of the resume statements of the body
-	fails    []tagSite           // the statements "fail Tag(...)" of the body, in the order of the source
+	info      *types.Info
+	direct    []*ast.CallExpr     // calls under try, in "fail f()" and in "return f()"
+	passed    map[*types.Var]bool // the variables whose error leaves the function: "fail e", "return e"
+	fromCall  []callFlow          // a variable gets the error of a call
+	fromVar   [][2]*types.Var     // a variable gets the error of another: to, from
+	resumes   [][2]source.Pos     // the blocks of the resume statements of the body
+	fails     []tagSite           // the statements "fail Tag(...)" of the body, in the order of the source
+	growStmts []tagSite           // the statements "grow Tag(...)" of the body, in the order of the source
 }
 
 // A tagSite is a statement of a body that makes an error or an outcome
@@ -112,6 +113,10 @@ func (f *passing) look(x ast.Node) {
 		if x.Call != nil && x.Call.Tag != nil {
 			f.fails = append(f.fails, tagSite{x.Call.Tag.Name, x.Pos()})
 		}
+	case *ast.GrowStmt:
+		if x.Call != nil && x.Call.Tag != nil {
+			f.growStmts = append(f.growStmts, tagSite{x.Call.Tag.Name, x.Pos()})
+		}
 	case *ast.ReturnStmt:
 		for _, r := range x.Results {
 			if hasError(f.info.TypeOf(r)) {
@@ -190,6 +195,11 @@ func (g *Graph) passOn(cur *Node, f *passing) {
 	for _, t := range f.fails {
 		if !slices.Contains(cur.fails, t) {
 			cur.fails = append(cur.fails, t)
+		}
+	}
+	for _, t := range f.growStmts {
+		if !slices.Contains(cur.growAt, t) {
+			cur.growAt = append(cur.growAt, t)
 		}
 	}
 	calls := f.direct
@@ -530,6 +540,17 @@ func (g *Graph) grown(n *Node, reach map[*Node]bool, index map[*Node]int) []*Nod
 	return out
 }
 
+// growth returns what growers and indexes return, worked out once for
+// the graph, which does not change after Build: every search of outcomes
+// needs both, and a walk of all the functions of a program asks for them
+// once for each.
+func (g *Graph) growth() (map[*Node]bool, map[*Node]int) {
+	g.growthOnce.Do(func() {
+		g.reach, g.index = g.growers(), g.indexes()
+	})
+	return g.reach, g.index
+}
+
 // indexes numbers the functions of the program in the order they were
 // made: that of the packages, and of the source of each.
 func (g *Graph) indexes() map[*Node]int {
@@ -602,7 +623,7 @@ func searchBudget(limit int) int {
 // function that keeps a place with here() stands whatever a resume
 // block calls.
 func (g *Graph) GrowsTree(root *Node) string {
-	reach, index := g.growers(), g.indexes()
+	reach, index := g.growth()
 	var sb strings.Builder
 	drawn := map[*Node]bool{}
 	var draw func(n *Node, path []*Node, branch, indent string)
@@ -658,7 +679,7 @@ func (g *Graph) GrowsTree(root *Node) string {
 // then only the first limit of them. The search itself is bounded too, by a
 // number of steps that is a multiple of the limit (TooLong).
 func (g *Graph) GrowsRoutes(root *Node, limit int) (out []string, end End) {
-	reach, index := g.growers(), g.indexes()
+	reach, index := g.growth()
 	seen := map[string]bool{}
 	budget := searchBudget(limit) // the steps of the search, each one a call of visit
 	var visit func(n *Node, path []*Node, names []string)

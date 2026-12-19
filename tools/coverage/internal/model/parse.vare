@@ -10,7 +10,7 @@ import (
 // "<kind> <steps> : <Tag>", the steps joined by " -> ", each an import path, a dot and a name,
 // and " in " and the declaration of the tag behind it when no step declares it;
 // then, each on a line that starts with a tab, its sites ("call", "fail" or "grow" and
-// "path/file:line:col"), "executed" and the tests that executed it, and "asserted" and the checks
+// "path/file:line:col"), "uncertain" and the reasons of Item.Uncertain, "executed" and the tests that executed it, and "asserted" and the checks
 // that asserted it ("test@path/file:line:col"). A line that is empty or that starts with "#" is
 // skipped. An item that comes twice is merged.
 //
@@ -62,6 +62,13 @@ func Parse(text string, a mem.Allocator = context.allocator) *Inventory cant Syn
 				s.Kind = SiteGrow
 			}
 			cur.AddSite(s)
+		case "uncertain":
+			for _, r := range strings.Fields(args, context.temp) {
+				if !cur.AddUncertain(r) {
+					inv.Free()
+					fail Syntax("a reason of uncertainty is interface, value, through, resume or branch", line: n)
+				}
+			}
 		case "executed":
 			for _, t := range strings.Fields(args, context.temp) {
 				cur.AddExecution(t)
@@ -130,6 +137,7 @@ func parseHead(line string) (Item, bool) {
 	it.Sites = make([dynamic]Site, context.temp)
 	it.ExecutedBy = make([dynamic]string, context.temp)
 	it.AssertedBy = make([dynamic]Check, context.temp)
+	it.Uncertain = make([dynamic]string, context.temp)
 	return it, true
 }
 
@@ -228,6 +236,14 @@ func (inv *Inventory) Text(a mem.Allocator = context.allocator) string {
 			b.WriteString(s.Kind.String())
 			b.WriteString(" ")
 			b.WriteString(s.Place(context.temp))
+			b.WriteString("\n")
+		}
+		if len(it.Uncertain) > 0 {
+			b.WriteString("\tuncertain")
+			for _, r := range it.Uncertain {
+				b.WriteString(" ")
+				b.WriteString(r)
+			}
 			b.WriteString("\n")
 		}
 		if len(it.ExecutedBy) > 0 {

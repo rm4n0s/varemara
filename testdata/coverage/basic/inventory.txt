@@ -5,8 +5,8 @@
 # An item is a line "<kind> <steps> : <Tag>", the steps from the root to the declaration of the
 # tag, each the import path of its package, a dot and its name as §8.1 writes it; then, indented,
 # its sites ("call", "fail" or "grow"; the import path of the package, a slash and the name of
-# the file; line and column), the tests that executed it and the tests that asserted it, each with
-# the place of its check. The four rows:
+# the file; line and column), why it is uncertain (step 60.3), the tests that executed it and the
+# tests that asserted it, each with the place of its check. The four rows:
 #
 #   error tags      4 possible, 3 executed, 3 asserted
 #   error routes   12 possible, 6 executed, 5 asserted
@@ -73,11 +73,14 @@ error-route example.org/cov/service.UserService.DeleteUser -> example.org/cov/st
 	call example.org/cov/service/service.vare:31:6
 	fail example.org/cov/store/store.vare:10:3
 
-# A function literal, as a step and as a root.
+# A function literal, as a step and as a root. Batch calls it through the variable keep, a
+# function value: the graph has every function of its type there, so the route is a candidate
+# (step 60.3).
 error-route example.org/cov/service.UserService.Batch -> example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull
 	call example.org/cov/service/service.vare:41:7
 	call example.org/cov/service/service.vare:38:7
 	fail example.org/cov/store/store.vare:10:3
+	uncertain value
 
 error-route example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull
 	call example.org/cov/service/service.vare:38:7

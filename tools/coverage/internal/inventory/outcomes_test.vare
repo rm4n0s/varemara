@@ -1,0 +1,121 @@
+package inventory
+
+import (
+	"strings"
+	"testing"
+	"tools/coverage/internal/model"
+)
+
+// TestOutcomesOfTheFixture finds the outcome tags and the outcome routes of the module of step
+// 60.1 and asks for those of its inventory written by hand: the event audit with its three callers.
+func TestOutcomesOfTheFixture(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	sel := loadSelection(t, strings.Concat(context.temp, basic, "/..."))
+	inv := model.NewInventory()
+	defer inv.Free()
+	if stopped := Outcomes(inv, sel, DefaultLimit); len(stopped) != 0 {
+		t.Errorf("%d searches stopped", len(stopped))
+	}
+	want := readWant(t, basicWant)
+	defer want.Free()
+	got, exp := blocks(inv, model.OutcomeTag, model.OutcomeRoute), blocks(want, model.OutcomeTag, model.OutcomeRoute)
+	if got != exp {
+		t.Errorf("the items are\n%s\nwant\n%s", got, exp)
+	}
+}
+
+// TestOutcomesOfASelection finds the outcome tags and routes of the module testdata/coverage/outcomes
+// and asks for those of its inventory written by hand, with the sites in the module: a call by
+// name, an interface, a function value, a constant and a computed branch, a thread, two kept
+// places, two outcomes spelled alike, functions with no step that declare outcomes, and an outcome
+// under an error that is handled.
+func TestOutcomesOfASelection(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	const dir = "../../../../testdata/coverage/outcomes"
+	sel := loadSelection(t, dir+"/...")
+	inv := model.NewInventory()
+	defer inv.Free()
+	if stopped := Outcomes(inv, sel, DefaultLimit); len(stopped) != 0 {
+		t.Errorf("%d searches stopped", len(stopped))
+	}
+	want := readWant(t, dir+"/all.txt")
+	defer want.Free()
+	got, exp := blocksIn(inv, "example.org/", model.OutcomeTag, model.OutcomeRoute), blocks(want, model.OutcomeTag, model.OutcomeRoute)
+	if got != exp {
+		t.Errorf("the items are\n%s\nwant\n%s", got, exp)
+	}
+}
+
+// TestOutcomesAreGrowsRoutes asks, for every root of the three modules, that the outcome routes of
+// the inventory that start there, printed as "grows -routes" prints them and each once, be the
+// routes that GrowsRoutes gives for it, in its order.
+func TestOutcomesAreGrowsRoutes(t *testing.T) {
+	base := context.allocator
+	for _, pattern := range []string{basic + "/...", "../../../../testdata/coverage/errors/...", "../../../../testdata/coverage/outcomes/..."} {
+		context.allocator = base
+		a := arena(t)
+		context.allocator = a.Allocator()
+		sel := loadSelection(t, pattern)
+		inv := model.NewInventory()
+		Outcomes(inv, sel, DefaultLimit)
+		roots := 0
+		for _, n := range sel.Graph.Functions() {
+			if n.NoStep != "" || !sel.selected(n.Pkg) {
+				continue
+			}
+			want, _ := sel.Graph.GrowsRoutes(n, DefaultLimit)
+			var got []string
+			for _, it := range inv.Items() {
+				if it.Kind != model.OutcomeRoute || it.Owner() != decl(n) {
+					continue
+				}
+				d := growsDisplay(sel, it)
+				seen := false
+				for _, g := range got {
+					seen = seen || g == d
+				}
+				if !seen {
+					got = appendString(got, d)
+				}
+			}
+			roots++
+			if strings.Join(got, " ", context.temp) != strings.Join(want, " ", context.temp) {
+				t.Errorf("%s: %s:\n%s\nwant\n%s", pattern, n.Name, strings.Join(got, " ", context.temp), strings.Join(want, " ", context.temp))
+			}
+		}
+		if roots < 10 {
+			t.Errorf("%s: %d roots", pattern, roots)
+		}
+		inv.Free()
+		a.Destroy()
+	}
+}
+
+// growsDisplay writes an item as "grows -routes" writes its route: a step that names itself with
+// branch in parentheses.
+func growsDisplay(sel Selection, it *model.Item) string {
+	b := strings.NewBuilder(context.temp)
+	for i, d := range it.Steps {
+		if i > 0 {
+			b.WriteString("->")
+		}
+		branched := false
+		for _, n := range sel.Graph.Nodes(d.Name) {
+			branched = branched || n.Pkg == d.Path && n.Branched()
+		}
+		if branched {
+			b.WriteString("(")
+			b.WriteString(d.Name)
+			b.WriteString(")")
+		} else {
+			b.WriteString(d.Name)
+		}
+	}
+	b.WriteString(".")
+	b.WriteString(it.Tag)
+	return b.String()
+}

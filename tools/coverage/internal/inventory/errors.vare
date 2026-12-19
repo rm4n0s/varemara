@@ -32,12 +32,20 @@ type Selection struct {
 	Set      *scanner.Set
 	Graph    *routes.Graph
 	Packages []*load.Package
+	// packageOf has the import path of the package of each file of the program, by its name.
+	packageOf map[string]string
 }
 
 // Select returns the selection of the roots of a program that load.Config.LoadPatterns loaded.
-// The graph is a block of the allocator of the context.
+// The graph and the table of the files are blocks of the allocator of the context.
 func Select(set *scanner.Set, program *load.Program) Selection {
-	return Selection{Set: set, Graph: load.CallGraph(program.Roots), Packages: program.Roots}
+	sel := Selection{Set: set, Graph: load.CallGraph(program.Roots), Packages: program.Roots, packageOf: make(map[string]string)}
+	for _, p := range program.Packages {
+		for _, f := range p.Files {
+			sel.packageOf[set.Position(f.FileStart).File] = p.Path
+		}
+	}
+	return sel
 }
 
 // selected reports whether the package with the import path is one of the selection.
@@ -67,7 +75,7 @@ func Errors(inv *model.Inventory, sel Selection, limit int) []Search {
 			it := newItem(model.ErrorTag, tag)
 			it.Steps = one(decl(n))
 			for _, at := range n.FailSites(tag) {
-				it.AddSite(sel.site(model.SiteFail, n.Pkg, at))
+				it.AddSite(sel.site(model.SiteFail, at))
 			}
 			inv.Add(it)
 		}
@@ -77,17 +85,7 @@ func Errors(inv *model.Inventory, sel Selection, limit int) []Search {
 			for i, step := range r.Steps {
 				it.Steps[i] = decl(step)
 			}
-			if r.Decl != r.Steps[len(r.Steps)-1] {
-				it.Declared = decl(r.Decl)
-			}
-			for i, calls := range r.Calls {
-				for _, at := range calls {
-					it.AddSite(sel.site(model.SiteCall, r.Steps[i].Pkg, at))
-				}
-			}
-			for _, at := range r.Fails {
-				it.AddSite(sel.site(model.SiteFail, r.Decl.Pkg, at))
-			}
+			sel.fill(&it, r, model.SiteFail)
 			inv.Add(it)
 		})
 		if end != routes.Complete {
@@ -95,6 +93,36 @@ func Errors(inv *model.Inventory, sel Selection, limit int) []Search {
 		}
 	}
 	return stopped
+}
+
+// fill gives the item the steps of the route, the declaration of its tag when no step declares
+// it, the places of its calls and of its ends (fails or grows), and the reasons why it is
+// uncertain: the kinds of the places of an edge that has no call by name and no literal (an edge
+// with one of those is certain, whatever other ways reach it too).
+func (s Selection) fill(it *model.Item, r *routes.Route, end model.SiteKind) {
+	it.Steps = make([]model.Decl, len(r.Steps), context.temp)
+	for i, step := range r.Steps {
+		it.Steps[i] = decl(step)
+	}
+	if r.Decl != r.Steps[len(r.Steps)-1] {
+		it.Declared = decl(r.Decl)
+	}
+	for i, calls := range r.Calls {
+		certain := false
+		for j, at := range calls {
+			it.AddSite(s.site(model.SiteCall, at))
+			k := r.Kinds[i][j]
+			certain = certain || k == routes.EdgeCall || k == routes.EdgeLiteral
+		}
+		if !certain {
+			for _, k := range r.Kinds[i] {
+				it.AddUncertain(k.String())
+			}
+		}
+	}
+	for _, at := range r.Fails {
+		it.AddSite(s.site(end, at))
+	}
 }
 
 // newItem returns an item of the kind with the tag and nothing else, in context.temp.
@@ -105,6 +133,7 @@ func newItem(k model.Kind, tag string) model.Item {
 		Sites:      make([dynamic]model.Site, context.temp),
 		ExecutedBy: make([dynamic]string, context.temp),
 		AssertedBy: make([dynamic]model.Check, context.temp),
+		Uncertain:  make([dynamic]string, context.temp),
 	}
 }
 
@@ -113,11 +142,13 @@ func decl(n *routes.Node) model.Decl {
 	return model.Decl{Path: n.Pkg, Name: n.Name}
 }
 
-// site returns the place at in the package with the import path: the name of its file in the
-// directory of the package, its line and its column.
-func (s Selection) site(k model.SiteKind, pkg string, at scanner.Pos) model.Site {
+// site returns the place at: the import path of the package of its file, the name of the file in
+// the directory of the package, its line and its column. The package is that of the file, which a
+// call in a resume block or in a function of a package with //vare:nostep may have apart from the
+// step that it stands below.
+func (s Selection) site(k model.SiteKind, at scanner.Pos) model.Site {
 	p := s.Set.Position(at)
-	return model.Site{Kind: k, Package: pkg, File: filepath.Base(p.File), Line: p.Line, Col: p.Col}
+	return model.Site{Kind: k, Package: s.packageOf[p.File], File: filepath.Base(p.File), Line: p.Line, Col: p.Col}
 }
 
 // one returns a slice of the one declaration, in context.temp.

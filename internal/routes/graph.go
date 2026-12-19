@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/source"
@@ -58,7 +59,12 @@ type Node struct {
 	lentOut  []string       // and their outcomes: a leaf that grows there has the route of this function
 	passes   []*pass        // what it can pass an error on from, in the order of the source (tree.go)
 	fails    []tagSite      // where its body fails with a tag of its cant list, in the order of the source (tree.go)
-	noCant   bool           // a declared function without cant: behind a method that can fail it adds nothing (tree.go)
+	growAt   []tagSite      // where its body grows an outcome of its grows list, in the order of the source (tree.go)
+
+	at     map[*Node][]edgeSite    // the places in its body of each edge of calls, by the node below (route.go)
+	setAt  map[*funcSet][]edgeSite // the places of its calls of function values, by their set
+	lentBy map[string][]*Node      // for each outcome of lentOut, the functions with no step that declare it
+	noCant bool                    // a declared function without cant: behind a method that can fail it adds nothing (tree.go)
 }
 
 // A pass is one thing that a function passes an error on from: a
@@ -81,12 +87,14 @@ type pass struct {
 }
 
 // below notes that b may stand directly below n in a route, because the
-// body of n names it: a call, a function literal, a function as a value.
-func (n *Node) below(b *Node) {
+// body of n names it at pos: a call, a function literal, a function as a
+// value.
+func (n *Node) below(b *Node, pos source.Pos, kind EdgeKind) {
 	if !n.calls[b] {
 		n.calls[b] = true
 		n.order = append(n.order, b)
 	}
+	n.addAt(b, edgeSite{pos, kind})
 }
 
 // Calls reports whether b may stand directly below n in a route: n calls
@@ -127,6 +135,12 @@ type Graph struct {
 	branches map[string][]*Node // the names that branch gives, each with the functions that give it
 	anyNames []*Node            // the functions that call branch with a name that is not a constant
 
+	// growthOnce works out reach and index for the searches of outcomes
+	// once (tree.go: growth).
+	growthOnce sync.Once
+	reach      map[*Node]bool
+	index      map[*Node]int
+
 	// resumed is no function: it stands for every resume block of the
 	// program. What is called in such a block is called under the route
 	// of a place, and so below whoever called here() (SPEC §8.4, P9):
@@ -140,6 +154,7 @@ type ifaceCall struct {
 	iface  *types.Interface
 	method string
 	value  *funcSet // the method is used as a value of this type; or nil
+	pos    source.Pos
 }
 
 type ifaceMethod struct {
@@ -518,11 +533,11 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 					g.valuesOf(sig).add(lit)
 				}
 			}
-			cur.below(lit)
+			cur.below(lit, x.Pos(), EdgeLiteral)
 			if direct[x] && inResume(x.Pos()) {
 				// Called where it stands, in a block that resumes a place:
 				// it runs under the place, as every call in the block does.
-				g.resumed.below(lit)
+				g.resumed.below(lit, x.Pos(), EdgeLiteral)
 			}
 			g.walk(x.Type, nil, info, lit, root, lits)
 			g.walk(x.Body, x.Type, info, lit, root, lits)
@@ -573,7 +588,7 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 				if inst := info.Instances[x]; inst != nil {
 					fn = inst
 				}
-				g.used(cur, fn, info.TypeOf(x))
+				g.used(cur, fn, info.TypeOf(x), x.Pos())
 			}
 
 		case *ast.SelectorExpr:
@@ -588,9 +603,9 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 				// A method as a value: of a value, or of a type.
 				callees[x.Sel] = true
 				if iface, ok := s.Holder().Underlying().(*types.Interface); ok {
-					g.usedInterface(cur, iface, s.Method().Name(), info.TypeOf(x))
+					g.usedInterface(cur, iface, s.Method().Name(), info.TypeOf(x), x.Pos())
 				} else {
-					g.used(cur, s.Method(), info.TypeOf(x))
+					g.used(cur, s.Method(), info.TypeOf(x), x.Pos())
 				}
 			}
 		}
@@ -681,23 +696,25 @@ func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[a
 	switch {
 	case c == nil:
 	case c.to != nil:
-		cur.below(c.to)
+		cur.below(c.to, e.Pos(), EdgeCall)
 	case c.iface != nil:
-		g.iface = append(g.iface, ifaceCall{from: cur, iface: c.iface, method: c.name[strings.LastIndex(c.name, ".")+1:]})
+		g.iface = append(g.iface, ifaceCall{from: cur, iface: c.iface, method: c.name[strings.LastIndex(c.name, ".")+1:], pos: e.Pos()})
 	case c.sig != nil:
-		cur.reads(g.valuesOf(c.sig))
+		set := g.valuesOf(c.sig)
+		cur.reads(set)
+		cur.addSetAt(set, edgeSite{e.Pos(), EdgeValue})
 	}
 }
 
 // used notes that the function cur uses fn as a value of the type t.
 // Whoever gets the value may call it, also a function that is no step:
 // in a route fn then stands below cur.
-func (g *Graph) used(cur *Node, fn *types.Func, t types.Type) {
+func (g *Graph) used(cur *Node, fn *types.Func, t types.Type, pos source.Pos) {
 	n := g.funcNode(fn)
 	if n == nil {
 		return
 	}
-	cur.below(n)
+	cur.below(n, pos, EdgeValue)
 	if s := g.valuesOfType(t); s != nil {
 		s.add(n)
 	}
@@ -705,8 +722,8 @@ func (g *Graph) used(cur *Node, fn *types.Func, t types.Type) {
 
 // usedInterface notes that cur uses the method of an interface as a
 // value of the type t: every method that can stand behind it is used.
-func (g *Graph) usedInterface(cur *Node, iface *types.Interface, method string, t types.Type) {
-	g.iface = append(g.iface, ifaceCall{from: cur, iface: iface, method: method, value: g.valuesOfType(t)})
+func (g *Graph) usedInterface(cur *Node, iface *types.Interface, method string, t types.Type, pos source.Pos) {
+	g.iface = append(g.iface, ifaceCall{from: cur, iface: iface, method: method, value: g.valuesOfType(t), pos: pos})
 }
 
 // implementers returns the methods with the name given of the types
@@ -806,6 +823,7 @@ func (g *Graph) resolve() {
 		for _, c := range g.iface[:done] {
 			for _, n := range g.implementers(c.iface, c.method) {
 				c.from.calls[n] = true
+				c.from.addAt(n, edgeSite{c.pos, EdgeInterface})
 				if c.value != nil {
 					c.value.add(n)
 				}
@@ -822,15 +840,35 @@ func (g *Graph) resolve() {
 		changed = false
 		for _, n := range all {
 			for _, t := range n.through() {
+				// The places of what t calls are those of the calls of t.
+				via := n.sitesTo(t, EdgeThrough)
 				for b := range t.calls {
 					if !n.calls[b] {
 						n.calls[b] = true
+						changed = true
+					}
+					if n.addAt(b, via...) {
 						changed = true
 					}
 				}
 				for _, s := range t.sets {
 					if n.reads(s) {
 						changed = true
+					}
+					if n.addSetAt(s, via...) {
+						changed = true
+					}
+				}
+				for _, tag := range t.Grows {
+					if n.lend(tag, t) {
+						changed = true
+					}
+				}
+				for tag, lenders := range t.lentBy {
+					for _, l := range lenders {
+						if n.lend(tag, l) {
+							changed = true
+						}
 					}
 				}
 				for _, tag := range append(append([]string(nil), t.Tags...), t.lent...) {
@@ -859,9 +897,11 @@ func (g *Graph) resolve() {
 		if n.here {
 			for b := range g.resumed.calls {
 				n.calls[b] = true
+				n.addAt(b, g.resumed.sitesTo(b, EdgeResume)...)
 			}
 			for _, s := range g.resumed.sets {
 				n.reads(s)
+				n.addSetAt(s, kindOf(g.resumed.setAt[s], EdgeResume)...)
 			}
 		}
 	}
