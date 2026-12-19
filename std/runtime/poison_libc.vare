@@ -1,0 +1,44 @@
+package runtime
+
+import "unsafe"
+
+// The address sanitizer's view of a range of memory (SPEC §11.4, §27.4). A
+// program built through C calls these two functions, which the C backend
+// writes: in a build with -sanitize they make a range inaccessible and
+// accessible again; in every other build they do nothing and the call is
+// left out by the C compiler.
+
+//vare:extern vr_asan_poison
+func asanPoison(p unsafe.Pointer, n uintptr)
+
+//vare:extern vr_asan_unpoison
+func asanUnpoison(p unsafe.Pointer, n uintptr)
+
+// Poison makes the n bytes at p inaccessible to the address sanitizer, so
+// that a read or a write of them is a report at the access. Only the whole
+// granules of eight bytes inside the range are marked: a partial granule at
+// either end, and with it every live byte next to the range, stays
+// accessible, so the range may be under-marked but never over-marked. It does
+// nothing in a build without -sanitize, for a range of no bytes and for one
+// that has no whole granule. It is for the allocators of package mem; Unpoison
+// restores the access.
+func Poison(p unsafe.Pointer, n uintptr) {
+	asanPoison(p, n)
+}
+
+// Unpoison makes the n bytes at p accessible again, and any byte of them that
+// Poison did not mark stays as it was. It does nothing in a build without
+// -sanitize and for a range of no bytes. An allocator calls it before it reads
+// or writes bytes that it poisoned, and before it gives them back.
+func Unpoison(p unsafe.Pointer, n uintptr) {
+	asanUnpoison(p, n)
+}
+
+// Sanitized reports whether Poison marks anything: the program was built
+// through C with the address sanitizer.
+func Sanitized() bool {
+	return asanActive() != 0
+}
+
+//vare:extern vr_asan_active
+func asanActive() int32

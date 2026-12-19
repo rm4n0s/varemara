@@ -519,6 +519,9 @@ func (g *generator) file() {
 			g.reflectCall(f)
 		}
 	}
+	if g.part != Crypto {
+		g.asanHooks()
+	}
 	if g.main {
 		g.thread()
 		g.start()
