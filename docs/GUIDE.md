@@ -1099,7 +1099,7 @@ Compare the ones with the same count and look at the spread before the differenc
 | `useafterfree` | `*p`, `p.f`, `s[i]` or a `range` of a block that was freed on the way |
 | `viewfree` | a free of what is no block: the address of a variable or of a literal, a slice literal, a string constant, a slice of a local array, `s[1:]` |
 | `wrongallocator` | a free through an allocator that is provably not the one that gave the block |
-| `stackescape` | a return of an address or a view of a local through a name (`p := &x; return p`), or of a block that a pending `defer free` releases before the caller can use it |
+| `stackescape` | a return of an address or a view of a local through a name (`p := &x; return p`), also when the name holds it on one of the ways only (`p := args; if len(p) == 0 { p = []string{"."} }; return p`), of a block whose field was given one (`b.items = []int{1}; return b`), or of a block that a pending `defer free` releases before the caller can use it |
 | `lostmemory` | a result that is new memory and is dropped |
 
 ```text

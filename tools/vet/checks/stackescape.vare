@@ -15,7 +15,11 @@ import (
 //     the caller can use it: "p := new(T); defer free(p); return p", a view of it, and a named
 //     result that a bare "return" gives back;
 //   - a result that is a block of an allocator that a pending deferred call takes back
-//     ("defer ar.Destroy()", "defer freeAll(context.temp)") before the caller can use it.
+//     ("defer ar.Destroy()", "defer freeAll(context.temp)") before the caller can use it;
+//   - a name that holds such storage on one of the ways to the return and not on another:
+//     "p := args; if len(p) == 0 { p = []string{"."} }; return p" (QUESTIONS 900);
+//   - a block of an allocator that a field or an element of was given such storage:
+//     "b := new(Box, a); b.items = []int{1}; return b".
 //
 // A parameter, a result of a call, a block that nothing releases, a string constant and a
 // variable of the function around a function literal are not found. A deferred free through an
@@ -31,10 +35,21 @@ func stackEscape(p *pass) {
 					if len(s.Results) == 0 {
 						pos = s.Pos() // a bare return gives back the named results
 					}
+					ident, isName := unparen(e).(*ast.Ident)
+					var frame origin
+					onOneWay := false
+					if isName && (o.kind != originLocal || !o.dies) {
+						if obj := p.info.ObjectOf(ident); obj != nil {
+							frame, onOneWay = f.frame[obj]
+						}
+					}
+					held, holds := f.holds[o.id]
 					switch {
+					case onOneWay:
+						p.report(pos, "return of ", name, ": on one of the ways here ", name, " is ", frame.what, ", set at ", p.where(frame.site), ", which is gone when the function returns; take the memory from an allocator")
 					case o.kind == originLocal && o.dies:
 						why := o.what
-						if _, isName := unparen(e).(*ast.Ident); isName {
+						if isName {
 							why = strings.Concat(context.temp, why, ", set at ", p.where(o.site))
 						}
 						p.report(pos, "return of ", name, ": ", name, " is ", why, ", which is gone when the function returns; take the memory from an allocator")
@@ -43,6 +58,8 @@ func stackEscape(p *pass) {
 							p.report(pos, "return of ", name, ": the block of ", name, ", allocated at ", p.where(o.site), ", is freed by the deferred call at ", p.where(d.call.Pos()), " before the caller can use it")
 						} else if d, ok := f.pendingTakeBack(o.aid); ok {
 							p.report(pos, "return of ", name, ": the block of ", name, ", allocated at ", p.where(o.site), ", is taken back by the deferred call ", d.name, " at ", p.where(d.call.Pos()), " before the caller can use it")
+						} else if holds {
+							p.report(pos, "return of ", name, ": the block of ", name, ", allocated at ", p.where(o.site), ", holds ", held.what, ", stored at ", p.where(held.site), ", which is gone when the function returns; take that memory from an allocator too")
 						}
 					}
 				}

@@ -77,11 +77,79 @@ func namedExplicit() (p *int) {
 	return q // VET "return of q: q is the address of the local variable x"
 }
 
+// These give back storage of the function on one of the ways to the return (QUESTIONS 900).
+func branchAssigned(a mem.Allocator, n int) *int {
+	x := 1
+	p := &x
+	if n > 0 {
+		p = new(int, a)
+	}
+	return p // VET "return of p: on one of the ways here p is the address of the local variable x"
+}
+
+func oneWay(args []string) []string {
+	list := args
+	if len(list) == 0 {
+		list = []string{"."}
+	}
+	return list // VET "return of list: on one of the ways here list is a slice literal"
+}
+
+func ifElse(n int, args []string) []string {
+	var list []string
+	if n > 0 {
+		list = []string{"."}
+	} else {
+		list = args
+	}
+	return list // VET "return of list: on one of the ways here list is a slice literal"
+}
+
+func oneArm(n int, s []int) []int {
+	var arr [4]int
+	out := s
+	switch {
+	case n > 4:
+		out = s[1:]
+	case n > 0:
+		out = arr[:n]
+	}
+	return out // VET "return of out: on one of the ways here out is a slice of the array arr"
+}
+
+func oneWayNamed(args []string) (list []string) {
+	list = args
+	if len(list) == 0 {
+		list = []string{"."}
+	}
+	return // VET "return of list: on one of the ways here list is a slice literal"
+}
+
+// These give back a block of an allocator that holds storage of the function in a field.
+type Box struct {
+	items []int
+	n     *int
+}
+
+func boxed(a mem.Allocator) *Box {
+	b := new(Box, a)
+	b.items = []int{1, 2}
+	return b // VET "return of b: the block of b, allocated at testdata/stackescape/p.vare:135:7, holds a slice literal, whose elements are a variable of the function, stored at testdata/stackescape/p.vare:136:12"
+}
+
+func boxedAddress(a mem.Allocator, k int) *Box {
+	b := new(Box, a)
+	if k > 0 {
+		b.n = &k
+	}
+	return b // VET "return of b: the block of b"
+}
+
 // These give back a block that a deferred free releases before the caller can use it.
 func released(a mem.Allocator) *T {
 	p := new(T, a)
 	defer free(p, a)
-	return p // VET "return of p: the block of p, allocated at testdata/stackescape/p.vare:82:7, is freed by the deferred call at testdata/stackescape/p.vare:83:8 before the caller can use it"
+	return p // VET "return of p: the block of p, allocated at testdata/stackescape/p.vare:150:7, is freed by the deferred call at testdata/stackescape/p.vare:151:8 before the caller can use it"
 }
 
 func releasedView(a mem.Allocator, n int) []int {
@@ -186,21 +254,85 @@ func reassigned(a mem.Allocator) *int {
 	return p
 }
 
-func branchAssigned(a mem.Allocator, n int) *int {
-	x := 1
-	p := &x
-	if n > 0 {
-		p = new(int, a)
-	}
-	return p
-}
-
 func captured() *int {
 	x := 1
 	p := &x
 	f := func() { p = nil }
 	f()
 	return p
+}
+
+func bothWays(args []string, a mem.Allocator) []string {
+	list := args
+	if len(list) == 0 {
+		list = make([]string, 1, a)
+		list[0] = "."
+	}
+	return list
+}
+
+func usedOnly(args []string) int {
+	list := args
+	if len(list) == 0 {
+		list = []string{"."}
+	}
+	return len(list)
+}
+
+func replacedAfter(args []string, a mem.Allocator) []string {
+	list := args
+	if len(list) == 0 {
+		list = []string{"."}
+	}
+	list = make([]string, len(list), a)
+	return list
+}
+
+func bothArms(n int, a mem.Allocator) []string {
+	list := []string{"."}
+	if n > 0 {
+		list = make([]string, n, a)
+	} else {
+		list = make([]string, 1, a)
+	}
+	return list
+}
+
+func split(args []string) ([]string, int) {
+	return args, len(args)
+}
+
+func reassignedByCall(args []string) []string {
+	list := []string{"."}
+	n := 0
+	list, n = split(args)
+	if n > 1 {
+		return list[1:]
+	}
+	return list
+}
+
+func boxedLocal(a mem.Allocator) *Box {
+	b := new(Box, a)
+	var local Box
+	p := &local
+	p.items = []int{1}
+	b.n = p.n
+	return b
+}
+
+func boxedHeap(a mem.Allocator) *Box {
+	b := new(Box, a)
+	b.items = make([]int, 2, a)
+	return b
+}
+
+func boxedOther(a mem.Allocator) *Box {
+	b := new(Box, a)
+	c := new(Box, a)
+	c.items = []int{1}
+	free(c, a)
+	return b
 }
 
 // A variable of the function around a function literal is not one of the literal.
@@ -228,7 +360,7 @@ func arenaDestroy(a mem.Allocator) *T {
 	ar := mem.NewArena(1024, a)
 	defer ar.Destroy()
 	p := new(T, ar.Allocator())
-	return p // VET "the block of p, allocated at testdata/stackescape/p.vare:230:7, is taken back by the deferred call ar.Destroy() at testdata/stackescape/p.vare:229:8 before the caller"
+	return p // VET "the block of p, allocated at testdata/stackescape/p.vare:362:7, is taken back by the deferred call ar.Destroy() at testdata/stackescape/p.vare:361:8 before the caller"
 }
 
 func arenaResetParameter(ar *mem.Arena) *T {

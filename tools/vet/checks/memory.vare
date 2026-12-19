@@ -193,6 +193,14 @@ type flow struct {
 	second   bool                     // this is the second walk of a loop body: it is not walked again
 	live     *int                     // the facts that the copies for the branches that are open hold
 	charged  int                      // how many of them this copy holds
+	// frame: the variables that hold storage of the function (a literal, the address or a slice
+	// of a variable) on at least one of the ways to this point, with what they hold there, which
+	// a meet of two ways keeps when facts forgets it (stackescape: "p := args; if ... { p =
+	// []string{"."} }; return p"). holds: the blocks of allocators that a field or an element of
+	// holds such storage in, by allocation ("b := new(Box, a); b.items = []int{1}; return b").
+	frame map[types.Object]origin
+	holds map[int]origin
+	home  mem.Allocator // the allocator of the maps and the texts of this state
 }
 
 // A backEdge is what the ends of the body of a loop have in common: the blocks that were made
@@ -277,6 +285,9 @@ func (p *pass) walkWith(typ *ast.FuncType, body *ast.BlockStmt, vis *visitors) {
 		frames:   [][]pending{nil},
 		written:  make(map[ast.Expr]bool, context.temp),
 		live:     &live,
+		frame:    make(map[types.Object]origin, context.temp),
+		holds:    make(map[int]origin, context.temp),
+		home:     context.temp,
 	}
 	f.lo, f.hi = body.Pos(), body.End()
 	f.end = body.Rbrace
@@ -454,7 +465,7 @@ func (f *flow) copyTo(a mem.Allocator) *flow { return f.copyWith(a, false) }
 // starts with no fact: nothing is known in it, so nothing is found in it, and what it assigns
 // is not known after it.
 func (f *flow) copyForBranch() *flow {
-	n := len(f.facts) + len(f.released) + len(f.allocs) + len(f.pre)
+	n := len(f.facts) + len(f.released) + len(f.allocs) + len(f.pre) + len(f.frame) + len(f.holds)
 	if *f.live+n > FactBudget {
 		return f.copyWith(context.temp, true)
 	}
@@ -475,6 +486,9 @@ func (f *flow) copyWith(a mem.Allocator, bare bool) *flow {
 	g.released = make(map[int]release, a)
 	g.allocs = make(map[types.Object]allocID, a)
 	g.pre = make(map[types.Object]bool, a)
+	g.frame = make(map[types.Object]origin, a)
+	g.holds = make(map[int]origin, a)
+	g.home = a
 	if !bare {
 		for k, v := range f.facts {
 			g.facts[k] = v
@@ -488,6 +502,12 @@ func (f *flow) copyWith(a mem.Allocator, bare bool) *flow {
 		for k, v := range f.pre {
 			g.pre[k] = v
 		}
+		for k, v := range f.frame {
+			g.frame[k] = v
+		}
+		for k, v := range f.holds {
+			g.holds[k] = v
+		}
 	}
 	g.frames = make([][]pending, len(f.frames), a)
 	for i, fr := range f.frames {
@@ -499,6 +519,7 @@ func (f *flow) copyWith(a mem.Allocator, bare bool) *flow {
 // forget drops what is known about the variable.
 func (f *flow) forget(obj types.Object) {
 	delete(f.facts, obj)
+	delete(f.frame, obj)
 	delete(f.allocs, obj)
 	delete(f.pre, obj)
 }
@@ -512,6 +533,11 @@ func (f *flow) set(obj types.Object, o origin) {
 		return // an error or an interface: moved, freed by the block, never one block
 	}
 	f.facts[obj] = o
+	if o.kind == originLocal && o.dies {
+		f.frame[obj] = o
+	} else {
+		delete(f.frame, obj)
+	}
 }
 
 // forgetIn drops what is known about each variable that the statement assigns, in any of its
@@ -1101,8 +1127,15 @@ func (f *flow) detach(a mem.Allocator) {
 	for k, x := range f.allocs {
 		f.allocs[k] = cloneAlloc(x, a)
 	}
+	for k, o := range f.frame {
+		f.frame[k] = cloneOrigin(o, a)
+	}
+	for k, o := range f.holds {
+		f.holds[k] = cloneOrigin(o, a)
+	}
 	f.ctx = cloneAlloc(f.ctx, a)
 	f.tmp = cloneAlloc(f.tmp, a)
+	f.home = a
 }
 
 // meet keeps in f what g, the state at the end of another way to the same point, has too.
@@ -1164,6 +1197,18 @@ func (f *flow) meet(g *flow) {
 	if !sameAlloc(f.tmp, g.tmp) {
 		f.tmp = allocID{}
 	}
+	// Storage of the function that a variable or a block holds on one of the ways is kept: on
+	// that way it is still there.
+	for k, v := range g.frame {
+		if _, ok := f.frame[k]; !ok {
+			f.frame[k] = cloneOrigin(v, f.home)
+		}
+	}
+	for k, v := range g.holds {
+		if _, ok := f.holds[k]; !ok {
+			f.holds[k] = cloneOrigin(v, f.home)
+		}
+	}
 }
 
 // take makes f the state g, the end of the only way to the point that is left, for what f knows
@@ -1215,6 +1260,21 @@ func (f *flow) take(g *flow, limit int, a mem.Allocator) {
 	}
 	f.ctx = cloneAlloc(g.ctx, a)
 	f.tmp = cloneAlloc(g.tmp, a)
+	drop = drop[:0]
+	for k := range f.frame {
+		if _, ok := g.frame[k]; !ok {
+			drop = appendTo(drop, context.temp, k)
+		}
+	}
+	for _, k := range drop {
+		delete(f.frame, k)
+	}
+	for k, v := range g.frame {
+		f.frame[k] = cloneOrigin(v, a)
+	}
+	for k, v := range g.holds {
+		f.holds[k] = cloneOrigin(v, a)
+	}
 }
 
 // sameAlloc reports whether two allocators are the same to the walk.
@@ -1625,6 +1685,7 @@ func (f *flow) assign(s *ast.AssignStmt) {
 		for i, lhs := range s.Lhs {
 			f.give(lhs, os[i])
 			f.giveAllocator(lhs, as[i])
+			f.store(lhs, os[i])
 		}
 		return
 	}
@@ -1645,6 +1706,22 @@ func (f *flow) assign(s *ast.AssignStmt) {
 	}
 	for _, lhs := range s.Lhs {
 		f.forgetTarget(lhs)
+	}
+}
+
+// store records that a field or an element of a block of an allocator was given storage of the
+// function: "b.items = []int{1}" with b from new. The block outlives the function, and what it
+// holds there does not.
+func (f *flow) store(lhs ast.Expr, o origin) {
+	if o.kind != originLocal || !o.dies {
+		return
+	}
+	base := f.interiorBase(lhs) // nil for a name: it is no part of a block
+	if base == nil {
+		return
+	}
+	if b := f.originOf(base); b.kind == originAlloc && !b.container {
+		f.holds[b.id] = o
 	}
 }
 

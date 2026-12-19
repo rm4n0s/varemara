@@ -3149,7 +3149,7 @@ main.vare:7:2: vet(doublefree): free of q: q aliases p allocated at main.vare:4:
 | `doublefree` | Two releases of one block, including an alias or a pending `defer free(p)` that will release it again |
 | `useafterfree` | Dereference, indexing or other access to storage known to have been released, including a view after a known arena reset or destruction |
 | `viewfree` | A free of local storage, a literal's storage, a known borrowed view or a slice/string starting strictly inside an allocation. A slice starting at its allocated base may be freed under §11.2 |
-| `stackescape` | Returning the address or view of a local through another variable, or returning a block that pending cleanup releases before the caller can use it |
+| `stackescape` | Returning the address or view of a local through another variable, also when the variable holds it on one of the ways to the return only, returning a block of an allocator that a field or an element of was given such storage, or returning a block that pending cleanup releases before the caller can use it |
 | `wrongallocator` | The allocator used for a pointer, slice or string is provably different from the one that allocated it |
 | `lostmemory` | Extend §25.2 to discarded owned results (§27.5). A contract takes precedence over a guess based on an allocator parameter |
 
