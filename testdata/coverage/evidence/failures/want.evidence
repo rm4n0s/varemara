@@ -1,0 +1,77 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/failures
+start 1 0 0 TestCallers
+fail 1 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestCallers example.org/evidence/failures:Create example.org/evidence/failures:Save
+exit 1 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+exit 1 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Create example.org/evidence/failures:Save
+fail 1 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestCallers example.org/evidence/failures:Update example.org/evidence/failures:Save
+exit 1 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+exit 1 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Update example.org/evidence/failures:Save
+end 1 pass
+start 2 0 0 TestDeferred
+fail 2 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestDeferred example.org/evidence/failures:Deferred example.org/evidence/failures:Save
+exit 2 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+mark 2 the%20deferred%20call%20of%20Deferred
+exit 2 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Deferred example.org/evidence/failures:Save
+end 2 pass
+start 3 0 0 TestBranched
+fail 3 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestBranched example.org/evidence/failures:Branched@orc example.org/evidence/failures:Branched@attack example.org/evidence/failures:Save
+exit 3 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+exit 3 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Branched@orc example.org/evidence/failures:Branched@attack example.org/evidence/failures:Save
+end 3 pass
+start 4 0 0 TestQuiet
+fail 4 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestQuiet example.org/evidence/failures:Quiet example.org/evidence/failures:Save
+exit 4 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+end 4 pass
+start 5 0 0 TestRetry
+fail 5 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestRetry example.org/evidence/failures:Retry example.org/evidence/failures:Save
+exit 5 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+fail 5 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestRetry example.org/evidence/failures:Retry example.org/evidence/failures:Save
+exit 5 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+end 5 pass
+start 6 0 0 TestReplace
+fail 6 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestReplace example.org/evidence/failures:Replace example.org/evidence/failures:Save
+exit 6 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+fail 6 example.org/evidence/failures:Replace:Other example.org/evidence/failures/failures.vare:68 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestReplace example.org/evidence/failures:Replace
+exit 6 example.org/evidence/failures:Replace:Other example.org/evidence/failures/failures.vare:68 example.org/evidence/failures:Replace
+end 6 pass
+start 7 0 0 TestThrough
+fail 7 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestThrough example.org/evidence/failures:Through example.org/evidence/failures:Save
+exit 7 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+exit 7 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Through example.org/evidence/failures:Save
+end 7 pass
+start 8 0 0 TestDeep
+fail 8 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestDeep example.org/evidence/failures:Deep example.org/evidence/failures:Deep example.org/evidence/failures:Deep example.org/evidence/failures:Save
+exit 8 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+exit 8 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Deep example.org/evidence/failures:Save
+exit 8 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Deep example.org/evidence/failures:Deep example.org/evidence/failures:Save
+exit 8 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Deep example.org/evidence/failures:Deep example.org/evidence/failures:Deep example.org/evidence/failures:Save
+end 8 pass
+start 9 0 0 TestStarved
+fail 9 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 reduced
+exit 9 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 reduced
+exit 9 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 reduced
+end 9 pass
+start 10 0 0 TestImported
+mark 10 key%3a%20value%20%40%20place
+exit 10 ::Lost - imported
+end 10 pass
+start 11 0 0 TestSpawn
+fail 11 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestSpawn example.org/evidence/failures:Spawn example.org/evidence/failures:Spawn.func1 example.org/evidence/failures:worker example.org/evidence/failures:Save
+exit 11 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+exit 11 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:worker example.org/evidence/failures:Save
+exit 11 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Spawn.func1 example.org/evidence/failures:worker example.org/evidence/failures:Save
+exit 11 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Spawn example.org/evidence/failures:Spawn.func1 example.org/evidence/failures:worker example.org/evidence/failures:Save
+end 11 pass
+start 12 0 0 TestReuse
+fail 12 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestReuse example.org/evidence/failures:Create example.org/evidence/failures:Save
+exit 12 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+exit 12 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Create example.org/evidence/failures:Save
+fail 12 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/failures:TestReuse example.org/evidence/failures:Create example.org/evidence/failures:Save
+exit 12 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Save
+exit 12 example.org/evidence/failures:Save:DiskFull example.org/evidence/failures/failures.vare:17 example.org/evidence/failures:Create example.org/evidence/failures:Save
+end 12 pass
+dropped 0
+done

@@ -1,0 +1,117 @@
+// Package failures has the ways in which an error is made, handled, passed
+// on, replaced and returned (SPEC §28.3, step 61.2): the stream has the tag
+// of each fail statement that ran, and the route from each function that an
+// error made below it left.
+package failures
+
+import (
+	"errors"
+	"mem"
+	"runtime"
+	"thread"
+)
+
+// Save fails when n is above 0.
+func Save(n int) cant DiskFull {
+	if n > 0 {
+		fail DiskFull("the disk is full", n: n)
+	}
+}
+
+// Create and Update are two callers of one failure, which pass it on.
+func Create(n int) cant { try Save(n) }
+
+func Update(n int) cant { try Save(n) }
+
+// Deferred passes the error on after its deferred call has run: the stream
+// has the mark of the deferred call before the exit of Deferred.
+func Deferred(n int) cant {
+	defer runtime.EvidenceMark("the deferred call of Deferred")
+	try Save(n)
+}
+
+// Branched names its step with branch, and one more step below it: the
+// route from Branched has both names.
+func Branched() cant {
+	branch("orc")
+	branch("attack")
+	try Save(1)
+}
+
+// Quiet handles the error and succeeds: the route of Save ran, and none from
+// Quiet.
+func Quiet(n int) bool {
+	err := Save(n)
+	if err != nil {
+		free(err)
+		return false
+	}
+	return true
+}
+
+// Retry fails twice and then succeeds.
+func Retry() cant {
+	for i := 2; i >= 0; i-- {
+		err := Save(i)
+		if err == nil {
+			return
+		}
+		free(err)
+	}
+}
+
+// Replace makes an error of its own in place of the one of Save.
+func Replace(n int) cant Other {
+	err := Save(n)
+	if err != nil {
+		free(err)
+		fail Other("another error")
+	}
+}
+
+// lend passes on a copy of the error that it was given: it made none, and no
+// route ends below it.
+func lend(err error) cant { fail err.Clone() }
+
+// Through hands the error of Save to lend, and passes on what lend gives.
+func Through(n int) cant {
+	err := Save(n)
+	try lend(err)
+}
+
+// Deep calls itself n times before Save fails.
+func Deep(n int) cant {
+	if n == 0 {
+		try Save(1)
+		return
+	}
+	try Deep(n - 1)
+}
+
+// Starved has no memory to give: the error is the reduced one, without a
+// route.
+func Starved() cant {
+	f := mem.NewFailing(0)
+	context.allocator = f.Allocator()
+	try Save(1)
+}
+
+// Imported passes on an error that errors.FromJson made: it says nothing of
+// a route of this program.
+func Imported(data []byte) cant {
+	e := try errors.FromJson(data)
+	fail e
+}
+
+// worker is what the thread of Spawn runs.
+func worker(n int) cant { try Save(n) }
+
+// Spawn passes on the error of its thread: the route goes on through the
+// function that the thread ran.
+func Spawn(n int) cant {
+	th := try thread.Start(func() cant { try worker(n) })
+	err := th.Join()
+	if err != nil {
+		fail err
+	}
+}

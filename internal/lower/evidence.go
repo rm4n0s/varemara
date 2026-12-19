@@ -11,6 +11,14 @@ import (
 // false, and the compiler writes the body that answers true, as it writes
 // those of runtime.siteCount (site.go). Every other program keeps the body
 // of the source.
+//
+// Such a program has two probes of errors more, which no other program has
+// (step 61.2): a fail statement hands the error that it made to
+// runtime.evidenceFail, and every way out of a function that can fail and
+// has a step hands the error that it returns, after the deferred calls and
+// before its step leaves the route, to runtime.evidenceExit with the address
+// of its frame. The runtime writes the tag that ran, and the route from the
+// function to the tag when the error was made below the function.
 
 // writeEvidence writes the body of runtime.evidenceBuild in a program with
 // Options.Evidence that reaches it.
@@ -28,4 +36,12 @@ func (l *lowerer) writeEvidence() {
 	}
 	fn.Locals = nil
 	fn.Body = []Stmt{&Return{At: fn.Pos, Value: &Const{Typ: BoolType, Bits: 1}}}
+}
+
+// evidenceExit writes the call of runtime.evidenceExit with the error that
+// the function returns, a variable or a constant, and the address of the
+// frame of the function.
+func (l *lowerer) evidenceExit(err Expr) {
+	frame := &Convert{To: RawPtr, X: &AddrOf{X: l.framePlace()}}
+	l.callRuntime(l.runtimeFunc("evidenceExit", nil, ErrorType, RawPtr), err, frame)
 }

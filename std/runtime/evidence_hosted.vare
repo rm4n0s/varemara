@@ -13,9 +13,18 @@ import "unsafe"
 //
 //	start ID PARENT OCCURRENCE NAME   a run starts: PARENT is 0 for a test, OCCURRENCE counts the earlier cases of the parent with the same name
 //	end ID pass|fail                  it ended
-//	mark ID TEXT                      what a run did (EvidenceMark; the steps of M61 add the others)
-//	late ID mark TEXT                 what came for a run that had ended: it is no evidence of any test
-//	outside mark TEXT                 what came outside every test: before them, after them, or in a benchmark
+//	mark ID TEXT                      what a run did (EvidenceMark)
+//	fail ID TAG SITE STEP...          a fail statement made an error: the tag, the statement and the route it was made under
+//	fail ID TAG SITE reduced          ... the reduced error of a program without memory, which has no route
+//	exit ID TAG SITE STEP...          a function returned an error that was made below it: the route from the function to the tag
+//	exit ID TAG SITE reduced|imported ... a reduced error, or one that errors.FromJson made, which says nothing of a route
+//	late ID KIND ...                  what came for a run that had ended: it is no evidence of any test
+//	outside KIND ...                  what came outside every test: before them, after them, or in a benchmark
+//
+// A TAG is the import path of the package, the function and the name of the
+// tag, with ':' between them; a SITE the file as a trace names it, ':' and
+// the line; a STEP the import path, ':' and the name of the function as a
+// route has it, and for a step that branch made '@' and its name.
 //	dropped N                         the records that the limit left out
 //	done                              the stream is whole
 //
@@ -189,20 +198,174 @@ func EvidenceMark(text string) {
 	if evidence.closed || !evidenceRoom(len(text)) || !evidenceCount() {
 		return
 	}
+	evidenceHead(run, "mark")
+	evidenceText(" ")
+	evidenceEscaped(text)
+	evidenceText("\n")
+}
+
+// evidenceFail is what a fail statement calls in a program with evidence,
+// with the error that it made: the record "fail", with the route of the
+// error, which is the route of the moment.
+func evidenceFail(e error) {
+	run := testOf(currentContext())
+	evidenceLock()
+	defer evidenceUnlock()
+	if evidence.closed || !evidenceRoom(evidenceErrorSize(e, 0)) || !evidenceCount() {
+		return
+	}
+	evidenceHead(run, "fail")
+	evidenceError(e, 0)
+}
+
+// evidenceExit is what a function that can fail and has a step calls, in a
+// program with evidence, when it returns the error e, after its deferred
+// calls: frame is its frame, still on the route. When the error was made
+// below the function, the route of the error starts with the route up to
+// the function, and the record "exit" has the steps from the function to
+// the tag: the route ran from the function. An error that was made
+// elsewhere and only passes through (a helper that returns the error that
+// it was given) is no route of the function, and has no record. A reduced
+// error and one from outside have their record, without steps.
+func evidenceExit(e error, frame unsafe.Pointer) {
+	if e == nil {
+		return
+	}
+	fr := (*Frame)(frame)
+	k := routeLen(fr) // the steps up to and with the one of the function
+	rec := errorRecord(e)
+	if rec != nil && rec.Site.Line != outsideLine && !evidenceBelow(rec, fr, k) {
+		return
+	}
+	run := testOf(currentContext())
+	evidenceLock()
+	defer evidenceUnlock()
+	if evidence.closed || !evidenceRoom(evidenceErrorSize(e, k-1)) || !evidenceCount() {
+		return
+	}
+	evidenceHead(run, "exit")
+	evidenceError(e, k-1)
+}
+
+// evidenceBelow reports whether the error of rec was made below the
+// function whose frame fr is: whether the first k steps of the error, k the
+// steps of the route up to the function, are the first k steps of the route
+// of the moment. That route is read from the context, whose innermost
+// frames may be those of branch: the first one names the step of the
+// function, and the others are steps below it.
+func evidenceBelow(rec *ErrorRecord, fr *Frame, k int) bool {
+	if k == 0 || rec.NSteps < k {
+		return false
+	}
+	route := currentContext().Route
+	n := routeLen(route)
+	if n < k {
+		return false
+	}
+	here := (*Step)(osAlloc(uintptr(n)*unsafe.Sizeof(Step{}), unsafe.Alignof(Step{})))
+	if here == nil {
+		return false
+	}
+	view := sliceHeader{data: unsafe.Pointer(here), len: n, cap: n}
+	routeSteps(route, *(*[]Step)(unsafe.Pointer(&view)))
+	same := true
+	for i := 0; i < k && same; i++ {
+		a := (*Step)(unsafe.Add(unsafe.Pointer(here), uintptr(i)*unsafe.Sizeof(Step{})))
+		b := (*Step)(unsafe.Add(unsafe.Pointer(recordSteps(rec)), uintptr(i)*unsafe.Sizeof(Step{})))
+		same = a.Fn == b.Fn && a.Name == b.Name
+	}
+	osFree(unsafe.Pointer(here))
+	return same
+}
+
+// evidenceHead puts the start of a record of the kind given for the run
+// into the buffer: "kind ID", "late ID kind" or "outside kind". The lock is
+// held, and the stream is open to it.
+func evidenceHead(run *TestRun, kind string) {
 	switch {
 	case run == nil:
-		evidenceText("outside mark ")
+		evidenceText("outside ")
+		evidenceText(kind)
 	case run.ended:
 		evidenceText("late ")
 		evidenceInt(run.ID)
-		evidenceText(" mark ")
-	default:
-		evidenceText("mark ")
-		evidenceInt(run.ID)
 		evidenceText(" ")
+		evidenceText(kind)
+	default:
+		evidenceText(kind)
+		evidenceText(" ")
+		evidenceInt(run.ID)
 	}
-	evidenceEscaped(text)
+}
+
+// evidenceError puts the rest of a record of the error e into the buffer:
+// its tag, its statement, and its steps from the one at the index from to
+// the last; "reduced" or "imported" for an error without them, and "-" for
+// the statement of an error from outside, which has none. The lock is held.
+func evidenceError(e error, from int) {
+	site := errorSite(e)
+	rec := errorRecord(e)
+	evidenceText(" ")
+	evidenceEscaped(site.Tag.Pkg)
+	evidenceText(":")
+	evidenceEscaped(site.Tag.Func)
+	evidenceText(":")
+	evidenceEscaped(site.Tag.Name)
+	evidenceText(" ")
+	switch {
+	case rec == nil:
+		evidenceSite(site)
+		evidenceText(" reduced\n")
+		return
+	case site.Line == outsideLine:
+		evidenceText("- imported\n")
+		return
+	}
+	evidenceSite(site)
+	for i := from; i < rec.NSteps; i++ {
+		s := (*Step)(unsafe.Add(unsafe.Pointer(recordSteps(rec)), uintptr(i)*unsafe.Sizeof(Step{})))
+		evidenceText(" ")
+		if s.Fn != nil {
+			evidenceEscaped(s.Fn.Pkg)
+			evidenceText(":")
+			evidenceEscaped(s.Fn.Name)
+		} else {
+			evidenceText(":")
+		}
+		if s.Name != "" {
+			evidenceText("@")
+			evidenceEscaped(s.Name)
+		}
+	}
 	evidenceText("\n")
+}
+
+// evidenceSite puts the statement of the site into the buffer: its file,
+// ':' and its line.
+func evidenceSite(site *Site) {
+	evidenceEscaped(site.File)
+	evidenceText(":")
+	evidenceInt(site.Line)
+}
+
+// evidenceErrorSize returns the most bytes that the text of a record of the
+// error e from the step at the index from takes before it is escaped, for
+// evidenceRoom.
+func evidenceErrorSize(e error, from int) int {
+	site := errorSite(e)
+	n := len(site.Tag.Pkg) + len(site.Tag.Func) + len(site.Tag.Name) + len(site.File) + 32
+	rec := errorRecord(e)
+	if rec == nil || site.Line == outsideLine {
+		return n
+	}
+	for i := from; i < rec.NSteps; i++ {
+		s := (*Step)(unsafe.Add(unsafe.Pointer(recordSteps(rec)), uintptr(i)*unsafe.Sizeof(Step{})))
+		n += len(s.Name) + 3
+		if s.Fn != nil {
+			n += len(s.Fn.Pkg) + len(s.Fn.Name)
+		}
+	}
+	return n
 }
 
 // EvidenceClose ends the stream: the number of the records that the limit
@@ -311,15 +474,15 @@ func evidenceInt(v int) {
 	evidenceText(unsafe.String(&digits[i], 21-i))
 }
 
-// evidenceEscaped puts s into the buffer with its bytes below '!', 0x7f and
-// '%' written as '%' and two hexadecimal digits: a name or a text is one
-// word of its line.
+// evidenceEscaped puts s into the buffer with its bytes below '!', 0x7f,
+// '%', ':' and '@' written as '%' and two hexadecimal digits: a name or a
+// text is one word of its line, and a part of a word between ':' and '@'.
 func evidenceEscaped(s string) {
 	const hex = "0123456789abcdef"
 	from := 0
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c > ' ' && c != '%' && c != 0x7f {
+		if c > ' ' && c != '%' && c != 0x7f && c != ':' && c != '@' {
 			continue
 		}
 		evidenceText(s[from:i])

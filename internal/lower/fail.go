@@ -201,6 +201,10 @@ func (l *lowerer) failStmt(s *ast.FailStmt) {
 	// pointer, as the address of the description of a step does.
 	siteAddr := &Convert{To: &Ptr{Elem: st}, X: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: site}}}}
 	err := l.callRuntime(newError, siteAddr, metas, intConst(int64(len(call.Pairs))))
+	if l.opts.Evidence {
+		// The error is made: the tag ran (evidence.go).
+		l.callRuntime(l.runtimeFunc("evidenceFail", nil, ErrorType), err)
+	}
 	l.leave(0)
 	l.pos = s.Pos()
 	l.ret(l.pos, err)

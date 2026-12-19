@@ -160,6 +160,11 @@ func (l *lowerer) ret(at source.Pos, value Expr) {
 	if value == nil && l.sig != nil && l.sig.Cant() {
 		// A function that can fail returns its error: none (SPEC §21).
 		value = zero(ErrorType)
+	} else if l.opts.Evidence && l.frame != nil && l.sig != nil && l.sig.Cant() {
+		// The error leaves the function here, after its deferred calls,
+		// while its step is still on the route (evidence.go).
+		value = l.settle(value)
+		l.evidenceExit(value)
 	}
 	l.popFrame()
 	l.emit(&Return{At: at, Value: value})

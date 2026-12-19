@@ -1,0 +1,88 @@
+package failures
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestCallers(t *testing.T) {
+	for _, f := range []func(int) cant{Create, Update} {
+		if err := f(1); err != nil {
+			free(err)
+		}
+	}
+	// No failure: no record.
+	if err := Create(0); err != nil {
+		free(err)
+	}
+}
+
+func TestDeferred(t *testing.T) {
+	if err := Deferred(1); err != nil {
+		free(err)
+	}
+}
+
+func TestBranched(t *testing.T) {
+	if err := Branched(); err != nil {
+		free(err)
+	}
+}
+
+func TestQuiet(t *testing.T) { Quiet(1) }
+
+func TestRetry(t *testing.T) {
+	if err := Retry(); err != nil {
+		free(err)
+		t.Errorf("Retry failed")
+	}
+}
+
+func TestReplace(t *testing.T) {
+	if err := Replace(1); err != nil {
+		free(err)
+	}
+}
+
+func TestThrough(t *testing.T) {
+	if err := Through(1); err != nil {
+		free(err)
+	}
+}
+
+func TestDeep(t *testing.T) {
+	if err := Deep(2); err != nil {
+		free(err)
+	}
+}
+
+func TestStarved(t *testing.T) {
+	if err := Starved(); err != nil {
+		free(err)
+	}
+}
+
+func TestImported(t *testing.T) {
+	// The bytes that separate the parts of a word are escaped in a text.
+	runtime.EvidenceMark("key: value @ place")
+	text := `{"Tag":"Lost","Message":"far away","Route":"Remote.call"}`
+	if err := Imported(strings.Bytes(text, context.temp)); err != nil {
+		free(err)
+	}
+}
+
+func TestSpawn(t *testing.T) {
+	if err := Spawn(1); err != nil {
+		free(err)
+	}
+}
+
+// Two errors one after the other, in the same memory: each has its route.
+func TestReuse(t *testing.T) {
+	for i := 0; i < 2; i++ {
+		if err := Create(1); err != nil {
+			free(err)
+		}
+	}
+}
