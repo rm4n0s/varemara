@@ -4,6 +4,7 @@ import (
 	"internal/strconv"
 	"mem"
 	"runtime"
+	"unsafe"
 )
 
 // Reading a tree: the questions that return values. Each of them reads
@@ -42,11 +43,18 @@ func (t *Tree) HasRoute(r route) bool {
 	if t == nil {
 		return false
 	}
+	// The place of the question, when a test file asks it in a program
+	// with evidence (SPEC §28.3).
+	at := unsafe.Pointer(nil)
+	if runtime.EvidenceBuild() {
+		at = runtime.EvidenceQuery()
+	}
 	t.mu.Lock()
 	t.walk++
 	found := false
 	// While a ledger is open every line is looked at, so that each tag
-	// that the route ends with is marked (SPEC §15).
+	// that the route ends with is marked (SPEC §15); so is it for the
+	// evidence, which names every leaf that has the route.
 	watched := runtime.Watching()
 	for _, l := range t.leaves {
 		ln := l.line
@@ -54,12 +62,22 @@ func (t *Tree) HasRoute(r route) bool {
 			continue // the leaves of a line have one route
 		}
 		ln.walk = t.walk
-		if runtime.StepsHas(ln.path.steps, ln.tag, r) {
+		ln.hit = runtime.StepsHas(ln.path.steps, ln.tag, r)
+		if ln.hit {
 			found = true
-			if !watched {
+			if !watched && at == nil {
 				break
 			}
-			runtime.MarkOutcome(ln.tag, r)
+			if watched {
+				runtime.MarkOutcome(ln.tag, r)
+			}
+		}
+	}
+	if at != nil {
+		for _, l := range t.leaves {
+			if l.line.hit {
+				runtime.EvidenceCheckLeaf(at, string(r), unsafe.Pointer(l))
+			}
 		}
 	}
 	t.mu.Unlock()
@@ -216,6 +234,10 @@ func (t *Tree) Find(r route, a mem.Allocator = context.allocator) []*Leaf {
 	if t == nil {
 		return nil
 	}
+	at := unsafe.Pointer(nil)
+	if runtime.EvidenceBuild() {
+		at = runtime.EvidenceQuery()
+	}
 	t.mu.Lock()
 	t.walk++
 	n := 0
@@ -242,6 +264,9 @@ func (t *Tree) Find(r route, a mem.Allocator = context.allocator) []*Leaf {
 		if l.line.hit {
 			found[n] = l
 			n++
+			if at != nil {
+				runtime.EvidenceCheckLeaf(at, string(r), unsafe.Pointer(l))
+			}
 		}
 	}
 	t.mu.Unlock()

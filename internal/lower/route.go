@@ -41,7 +41,11 @@ func (l *lowerer) errorCase(err Expr, ce ast.Expr, sel Place, i int, found *Labe
 			}
 		} else {
 			r := l.value(ce, types.Typ[types.Route])
+			if l.checkSite(ce.Pos()) != nil {
+				r = l.settle(r)
+			}
 			cond = l.callRuntime(l.runtimeFunc("errHasRoute", BoolType, ErrorType, StringType), err, r)
+			l.evidenceCheck(ce.Pos(), err, r, cond)
 		}
 		found.Used = true
 		l.emit(&If{At: at, Cond: cond, Then: []Stmt{

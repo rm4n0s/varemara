@@ -270,12 +270,13 @@ func TestEvidenceStress(t *testing.T) {
 // address.
 var leafWord = regexp.MustCompile(`^#[0-9a-f]+$`)
 
-// numberLeaves writes the leaves of the records grow, loaded and copy of the
-// stream as numbers, which are the same in every variant: the record that
-// makes a leaf known (grow, loaded, and the first leaf of copy) gives its
-// address the next number, and a copy names the leaf that it copies by the
-// number that the address has then, the last one that it was given. An
-// address that no record made known is an error of the stream.
+// numberLeaves writes the leaves of the records grow, loaded, copy and check
+// of the stream as numbers, which are the same in every variant: the record
+// that makes a leaf known (grow, loaded, and the first leaf of copy) gives its
+// address the next number, and a copy names the leaf that it copies, and a
+// check the leaf that it found, by the number that the address has then, the
+// last one that it was given. An address that no record made known is an
+// error of the stream.
 func numberLeaves(t *testing.T, lines []string) {
 	t.Helper()
 	known := map[string]string{}
@@ -284,7 +285,7 @@ func numberLeaves(t *testing.T, lines []string) {
 		words := strings.Fields(line)
 		kind := ""
 		for _, w := range words {
-			if w == "grow" || w == "loaded" || w == "copy" {
+			if w == "grow" || w == "loaded" || w == "copy" || w == "check" {
 				kind = w
 				break
 			}
@@ -297,7 +298,7 @@ func numberLeaves(t *testing.T, lines []string) {
 			if !leafWord.MatchString(w) {
 				continue
 			}
-			if first || kind != "copy" {
+			if kind == "grow" || kind == "loaded" || kind == "copy" && first {
 				next++
 				known[w] = "#" + strconv.Itoa(next)
 				words[j] = known[w]

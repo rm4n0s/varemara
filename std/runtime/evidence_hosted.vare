@@ -21,6 +21,8 @@ import "unsafe"
 //	grow ID TAG SITE LEAF STEP...     a grow statement added a leaf to a tree: the leaf and its path from the root of its tree
 //	copy ID LEAF FROM                 a filter of a tree made the leaf as a copy of the leaf FROM
 //	loaded ID LEAF                    a tree that was read back has the leaf: it ran in no program here
+//	check ID AT QUERY error TAG STEP... a check in a test file found the route QUERY in an error: its tag and the steps that the check saw
+//	check ID AT QUERY leaf LEAF       a check in a test file found the route QUERY at the leaf (one record for each leaf)
 //	late ID KIND ...                  what came for a run that had ended: it is no evidence of any test
 //	outside KIND ...                  what came outside every test: before them, after them, or in a benchmark
 //
@@ -29,7 +31,8 @@ import "unsafe"
 // the line; a STEP the import path, ':' and the name of the function as a
 // route has it, and for a step that branch made '@' and its name; a LEAF
 // '#' and the address of the leaf in hexadecimal, which names it while the
-// leaf lives: the record of a leaf is the last one with its address.
+// leaf lives: the record of a leaf is the last one with its address; an AT
+// the place of a check in its test file, ':', its line, ':' and its column.
 //	dropped N                         the records that the limit left out
 //	done                              the stream is whole
 //
@@ -487,6 +490,111 @@ func evidenceLeaf(p unsafe.Pointer) {
 	i--
 	digits[i] = '#'
 	evidenceText(unsafe.String(&digits[i], len(digits)-i))
+}
+
+// An EvidenceSite is the place of a check in a test file: the compiler
+// writes one for each check that a program with evidence has there, all of
+// them in one table (internal/lower, evidence.go).
+type EvidenceSite struct {
+	File string // as a trace names it
+	Line int
+	Col  int
+}
+
+// evidenceSites returns the table of the places of the checks of the
+// program, and evidenceSiteCount how many it has. The compiler writes their
+// bodies in a program with evidence; these are those of every other.
+func evidenceSites() unsafe.Pointer { return nil }
+
+func evidenceSiteCount() int { return 0 }
+
+// evidenceCheckError is what a check in a test file of a program with
+// evidence calls when err.HasRoute(r), or a route case of a switch on the
+// error, has found the route r: the record "check" with the place of the
+// check, the route, the tag of the error and the steps that the function
+// that checks sees of its route (SPEC §8.5).
+func evidenceCheckError(e error, r string, place unsafe.Pointer) {
+	site := (*EvidenceSite)(place)
+	c := currentContext()
+	run := testOf(c)
+	var v routeView
+	v.of(e, c.Route)
+	evidenceLock()
+	defer evidenceUnlock()
+	size := len(r) + len(site.File) + len(v.tag.Pkg) + len(v.tag.Func) + len(v.tag.Name) + 96
+	for i := 0; i < v.n; i++ {
+		s := stepAt(v.first, i)
+		size += len(s.Name) + 3
+		if s.Fn != nil {
+			size += len(s.Fn.Pkg) + len(s.Fn.Name)
+		}
+	}
+	if evidence.closed || !evidenceRoom(size) || !evidenceCount() {
+		return
+	}
+	evidenceHead(run, "check")
+	evidenceText(" ")
+	evidenceAt(site)
+	evidenceText(" ")
+	evidenceEscaped(r)
+	evidenceText(" error ")
+	evidenceTag(v.tag)
+	for i := 0; i < v.n; i++ {
+		evidenceStep(stepAt(v.first, i))
+	}
+	evidenceText("\n")
+}
+
+// EvidenceQuery returns the place of the check that the function that asks
+// was called for: the compiler puts it into the context before a call of a
+// question of destiny in a test file of a program with evidence, as it puts
+// the place of a call of a function with //vare:caller (SPEC §4.5), and takes
+// it out when the call returns. It returns nil for a call from anywhere else,
+// and in every other program; the context then holds nothing that is a place
+// of the table, which is looked at to tell.
+func EvidenceQuery() unsafe.Pointer {
+	p := uintptr(unsafe.Pointer(currentContext().Caller))
+	first := uintptr(evidenceSites())
+	size := unsafe.Sizeof(EvidenceSite{})
+	if first == 0 || p < first || p >= first+uintptr(evidenceSiteCount())*size || (p-first)%size != 0 {
+		return nil
+	}
+	return unsafe.Pointer(p)
+}
+
+// EvidenceCheckLeaf is what a question of destiny calls in a program with
+// evidence for each leaf that has the route r, when the question was asked
+// in a test file (site, from EvidenceQuery, is not nil): the record "check"
+// with the leaf.
+func EvidenceCheckLeaf(site unsafe.Pointer, r string, leaf unsafe.Pointer) {
+	if site == nil {
+		return
+	}
+	run := testOf(currentContext())
+	at := (*EvidenceSite)(site)
+	evidenceLock()
+	defer evidenceUnlock()
+	if evidence.closed || !evidenceRoom(len(r)+len(at.File)+96) || !evidenceCount() {
+		return
+	}
+	evidenceHead(run, "check")
+	evidenceText(" ")
+	evidenceAt(at)
+	evidenceText(" ")
+	evidenceEscaped(r)
+	evidenceText(" leaf ")
+	evidenceLeaf(leaf)
+	evidenceText("\n")
+}
+
+// evidenceAt puts the place of a check into the buffer: its file, ':', its
+// line, ':' and its column.
+func evidenceAt(site *EvidenceSite) {
+	evidenceEscaped(site.File)
+	evidenceText(":")
+	evidenceInt(site.Line)
+	evidenceText(":")
+	evidenceInt(site.Col)
 }
 
 // EvidenceClose ends the stream: the number of the records that the limit

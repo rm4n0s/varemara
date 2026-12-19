@@ -241,25 +241,28 @@ type lowerer struct {
 	info   *types.Info
 
 	// The function being lowered.
-	fn         *Func
-	sig        *types.Signature
-	vars       map[*types.Var]*Local
-	names      map[string]bool // the names of the locals of fn
-	ctx        *Local
-	frame      *Local   // the frame of the step that the function is, or nil (frame.go)
-	given      *Local   // the context that the function was given, when it works on a copy
-	results    []*Local // the variables of named results
-	resultPtrs []*Local // the parameters that results are written through, when there are several
-	cur        *[]Stmt  // the list that statements are added to
-	pos        source.Pos
-	site       int              // the site that the memory operations of the builtin being lowered carry, or NoSite (site.go)
-	siteIDs    map[SitePos]int  // the number of each position of Program.Sites
-	siteFrame  *Struct          // the type of the frame variable of a step, with Options.Sites (site.go)
-	coverIDs   map[CoverPos]int // the number of each place of Program.Counters (cover.go)
-	counters   *Global          // the array of the counters, once the first one was written (cover.go)
-	noSite     *Assign          // the last store of NoSite into the word of a frame, which a store of a number replaces when it comes right behind it
-	targets    []*target        // the loops and switches around the statement being lowered
-	labels     int
+	fn          *Func
+	sig         *types.Signature
+	vars        map[*types.Var]*Local
+	names       map[string]bool // the names of the locals of fn
+	ctx         *Local
+	frame       *Local   // the frame of the step that the function is, or nil (frame.go)
+	given       *Local   // the context that the function was given, when it works on a copy
+	results     []*Local // the variables of named results
+	resultPtrs  []*Local // the parameters that results are written through, when there are several
+	cur         *[]Stmt  // the list that statements are added to
+	pos         source.Pos
+	site        int              // the site that the memory operations of the builtin being lowered carry, or NoSite (site.go)
+	siteIDs     map[SitePos]int  // the number of each position of Program.Sites
+	siteFrame   *Struct          // the type of the frame variable of a step, with Options.Sites (site.go)
+	coverIDs    map[CoverPos]int // the number of each place of Program.Counters (cover.go)
+	counters    *Global          // the array of the counters, once the first one was written (cover.go)
+	checkIDs    map[SitePos]int  // the number of each place of a check in the table of checkPlaces (evidence.go)
+	checkPlaces []SitePos        // the places of the checks of the test files, in a program with evidence
+	checkTable  *Global          // the table of their places, once the first one was written
+	noSite      *Assign          // the last store of NoSite into the word of a frame, which a store of a number replaces when it comes right behind it
+	targets     []*target        // the loops and switches around the statement being lowered
+	labels      int
 
 	// Maps (map.go).
 	mapType  *Struct    // the struct of a runtime.MapType
@@ -1476,6 +1479,7 @@ func (l *lowerer) start() {
 	l.writeCurrentContext()
 	l.writeSites()
 	l.writeEvidence()
+	l.writeEvidenceSites()
 	l.writeCover()
 	l.writeStepSymbols()
 	l.writeCallEqual()

@@ -167,7 +167,17 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	if obj != nil && obj.NotesCaller() {
 		l.noteCaller(l.callSite(e))
 	}
+	var check Expr // the place of a question of destiny that a test file asks (evidence.go)
+	if isDestinyQuery(obj) {
+		check = l.checkSite(e.Pos())
+	}
+	if check != nil {
+		l.setQuerySite(check)
+	}
 	l.emit(call)
+	if check != nil {
+		l.clearQuerySite()
+	}
 	if err != nil && !withError {
 		// "try f(x)": the error leaves through this function.
 		l.failed(err)

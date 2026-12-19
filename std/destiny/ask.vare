@@ -3,6 +3,7 @@ package destiny
 import (
 	"mem"
 	"runtime"
+	"unsafe"
 )
 
 // Questions about whole games: what came of something, what never
@@ -299,7 +300,25 @@ func (t *Tree) Ends(ends ...route) (missing, extra []route) {
 
 // EndsIn is Ends with the allocator of the two lists.
 func (t *Tree) EndsIn(a mem.Allocator, ends ...route) (missing, extra []route) {
+	at := unsafe.Pointer(nil)
+	if runtime.EvidenceBuild() {
+		at = runtime.EvidenceQuery()
+	}
 	routes := t.Routes(a)
+	if t != nil && at != nil {
+		// Each leaf whose route has an end is named for that end (SPEC
+		// §28.3).
+		t.mu.Lock()
+		for _, l := range t.leaves {
+			r := string(t.text(l.line))
+			for _, end := range ends {
+				if endsRoute(r, string(end)) {
+					runtime.EvidenceCheckLeaf(at, string(end), unsafe.Pointer(l))
+				}
+			}
+		}
+		t.mu.Unlock()
+	}
 	if t != nil && runtime.Watching() {
 		// The ledger of a test (SPEC §15): an end that names the
 		// function of its tag says how the leaf came.

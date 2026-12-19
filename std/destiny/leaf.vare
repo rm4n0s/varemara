@@ -41,6 +41,10 @@ func (l *Leaf) HasRoute(r route) bool {
 		return false
 	}
 	runtime.MarkOutcome(l.line.tag, r)
+	if runtime.EvidenceBuild() {
+		// A test file that asks names the leaf (SPEC §28.3).
+		runtime.EvidenceCheckLeaf(runtime.EvidenceQuery(), string(r), unsafe.Pointer(l))
+	}
 	return true
 }
 

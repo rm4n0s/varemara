@@ -1,0 +1,55 @@
+// Package checks is checked by its tests in the ways of SPEC §28.3 and step
+// 61.4: the stream names the place of each check in a test file that found
+// its route, the route that it asked for, and what it found it in, an error
+// or each leaf. What the package itself asks of its errors and trees is no
+// check of a test.
+package checks
+
+import "destiny"
+
+// Save fails when n is above 0.
+func Save(n int) cant DiskFull {
+	if n > 0 {
+		fail DiskFull("the disk is full", n: n)
+	}
+}
+
+// Create and Update are two callers of one failure.
+func Create(n int) cant { try Save(n) }
+
+func Update(n int) cant { try Save(n) }
+
+// Handled checks the route of the error itself: production handling.
+func Handled(n int) bool {
+	err := Create(n)
+	if err == nil {
+		return false
+	}
+	defer free(err)
+	return err.HasRoute(Create->Save.DiskFull)
+}
+
+// Hit grows its outcome.
+func Hit(n int) grows Hit {
+	grow Hit(damage: n)
+}
+
+// Attack and Defend are two callers of one outcome.
+func Attack(n int) { Hit(n) }
+
+func Defend(n int) { Hit(n) }
+
+// Noted is given the place of its call, which it does not take: the place is
+// left in the context, and is no place of a check.
+//
+//vare:caller
+func Noted() {}
+
+// Counted asks the tree itself: production handling.
+func Counted(t *destiny.Tree) bool { return t.HasRoute(Attack->Hit.Hit) }
+
+// Load fails, and its tests check its tag by a tag case alone: the ledger
+// lists it as untested, with evidence and without.
+func Load() cant Missing {
+	fail Missing("nothing to load")
+}

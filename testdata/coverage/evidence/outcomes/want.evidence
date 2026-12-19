@@ -11,6 +11,9 @@ mark 2 the%20metadata%20of%20Hit
 grow 2 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #2 example.org/evidence/outcomes:TestGrown example.org/evidence/outcomes:Hit
 mark 2 the%20metadata%20of%20Hit
 grow 2 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #3 example.org/evidence/outcomes:TestGrown example.org/evidence/outcomes:Hit
+check 2 example.org/evidence/outcomes/outcomes_test.vare:23:6 Hit.Hit leaf #1
+check 2 example.org/evidence/outcomes/outcomes_test.vare:23:6 Hit.Hit leaf #2
+check 2 example.org/evidence/outcomes/outcomes_test.vare:23:6 Hit.Hit leaf #3
 end 2 pass
 start 3 0 0 TestNested
 mark 3 the%20metadata%20of%20Hit

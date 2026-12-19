@@ -168,6 +168,10 @@ func (t *Tree) cutRoute(r route, has bool, a mem.Allocator) *Tree {
 	if t == nil {
 		return nil
 	}
+	at := unsafe.Pointer(nil)
+	if runtime.EvidenceBuild() {
+		at = runtime.EvidenceQuery()
+	}
 	t.mu.Lock()
 	list := t.held(a)
 	tick := t.tick
@@ -182,6 +186,9 @@ func (t *Tree) cutRoute(r route, has bool, a mem.Allocator) *Tree {
 			// Only: a test that cuts out the leaves of a route has
 			// asked for it (SPEC §15).
 			runtime.MarkOutcome(l.line.tag, r)
+			if at != nil {
+				runtime.EvidenceCheckLeaf(at, string(r), unsafe.Pointer(l))
+			}
 		}
 	}
 	t.mu.Unlock()

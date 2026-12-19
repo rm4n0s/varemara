@@ -1,0 +1,146 @@
+package checks
+
+import (
+	"destiny"
+	"testing"
+)
+
+// A check that finds its route: the whole chain from the test to the tag.
+func TestFull(t *testing.T) {
+	err := Create(1)
+	defer free(err)
+	if !err.HasRoute(Create->Save.DiskFull) {
+		t.Error("no route")
+	}
+}
+
+// A check that does not find its route, and one with a part of a name: no
+// record.
+func TestFalse(t *testing.T) {
+	err := Create(2)
+	defer free(err)
+	if err.HasRoute(Update->Save) || err.HasRoute(route("Create->Sav")) {
+		t.Error("a route that did not run")
+	}
+}
+
+// A bare tag and a shorter suffix: what the check names is what it credits.
+func TestSuffix(t *testing.T) {
+	err := Update(3)
+	defer free(err)
+	if !err.HasRoute(route("DiskFull")) || !err.HasRoute(Save.DiskFull) {
+		t.Error("no suffix")
+	}
+}
+
+// A switch: a tag case is no check of a route, and of the route cases only the
+// one that is taken has a record.
+func TestSwitch(t *testing.T) {
+	err := Update(4)
+	defer free(err)
+	switch err {
+	case Save.DiskFull:
+	}
+	switch err {
+	case Create->Save:
+		t.Error("Create")
+	case Update->Save.DiskFull:
+	}
+}
+
+// A helper of the tests checks for them: the place is in the helper, the run
+// is the test's.
+func expect(t *testing.T, err error, r route) {
+	if !err.HasRoute(r) {
+		t.Error("no route")
+	}
+}
+
+func TestHelper(t *testing.T) {
+	err := Create(5)
+	defer free(err)
+	expect(t, err, Create->Save)
+}
+
+// The package checks for itself: no record.
+func TestProduction(t *testing.T) {
+	if !Handled(6) {
+		t.Error("not handled")
+	}
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	Attack(6)
+	Noted()
+	if !Counted(tree) {
+		t.Error("not counted")
+	}
+}
+
+// The questions of a tree: each leaf that has the route has a record, also
+// when one question finds several.
+func TestTree(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	Attack(7)
+	Attack(8)
+	Defend(9)
+	if !tree.HasRoute(Attack->Hit) || tree.HasRoute(route("Defend->Attack")) {
+		t.Error("HasRoute")
+	}
+	found := tree.Find(Hit.Hit)
+	if len(found) != 3 {
+		t.Errorf("%d found", len(found))
+	}
+	if !found[2].HasRoute(Defend) || found[0].HasRoute(Defend) {
+		t.Error("Leaf.HasRoute")
+	}
+	// The place of the false question is not left for the next one, which the
+	// package asks.
+	if !Counted(tree) {
+		t.Error("not counted")
+	}
+	free(found)
+	attacks := tree.Only(Attack)
+	defer attacks.Free()
+	missing, extra := tree.Ends(Hit.Hit, Defend->Hit.Hit)
+	if len(missing) != 0 || len(extra) != 0 {
+		t.Error("Ends")
+	}
+	free(missing)
+	free(extra)
+}
+
+// Two tests with the same text: each has its own leaf.
+func TestTwinA(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	Attack(10)
+	if !tree.HasRoute(Attack->Hit) {
+		t.Error("twin")
+	}
+}
+
+func TestTwinB(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	Attack(10)
+	if !tree.HasRoute(Attack->Hit) {
+		t.Error("twin")
+	}
+}
+
+// A tag case says nothing of how the error came: the ledger lists the tag as
+// untested, with evidence and without, and the stream has no check.
+func TestTagCase(t *testing.T) {
+	err := Load()
+	defer free(err)
+	switch err {
+	case Load.Missing:
+	default:
+		t.Error("no tag")
+	}
+}

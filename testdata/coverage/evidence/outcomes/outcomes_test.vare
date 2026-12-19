@@ -19,6 +19,10 @@ func TestGrown(t *testing.T) {
 	// The same leaf twice: two outcomes.
 	Hit(2)
 	Hit(2)
+	// Without a ledger too, a question names every leaf that it found.
+	if !tree.HasRoute(Hit.Hit) {
+		t.Error("no leaf")
+	}
 }
 
 func TestNested(t *testing.T) {

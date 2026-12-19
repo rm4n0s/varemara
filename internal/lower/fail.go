@@ -303,7 +303,13 @@ func (l *lowerer) errorCall(e *ast.CallExpr, recv ast.Expr, name string) []Expr 
 		return []Expr{l.callRuntime(l.runtimeFunc("errFull", BoolType, ErrorType), err)}
 	case "HasRoute":
 		r := l.value(e.Args[0], types.Typ[types.Route])
-		return []Expr{l.callRuntime(l.runtimeFunc("errHasRoute", BoolType, ErrorType, StringType), err, r)}
+		if l.checkSite(e.Pos()) != nil {
+			// A check of a test file gives both to the runtime again.
+			err, r = l.settle(err), l.settle(r)
+		}
+		found := l.callRuntime(l.runtimeFunc("errHasRoute", BoolType, ErrorType, StringType), err, r)
+		l.evidenceCheck(e.Pos(), err, r, found)
+		return []Expr{found}
 	case "Clone":
 		return []Expr{l.callRuntime(l.runtimeFunc("errClone", ErrorType, ErrorType, InterfaceType), err, allocator("allocator"))}
 	case "Route":
