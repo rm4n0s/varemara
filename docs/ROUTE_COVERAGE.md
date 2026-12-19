@@ -15,6 +15,7 @@ varemara coverage -json - ./... > report.json
 varemara coverage -html coverage.html -json coverage.json ./...
 varemara coverage -min-errors 90 -min-outcomes 95 ./...
 varemara coverage -baseline previous.json ./...
+varemara coverage -baseline previous.json -fail-on-regression ./...
 ```
 
 The command loads the selected packages once, finds every route that the call graph allows from each of their functions (the inventory: `cant -routes` and `grows -routes` by declarations), runs the tests of each package with test files once, with the evidence of SPEC §28.3, and counts four rows: error tags, error routes, outcome tags and outcome routes. Each row has the **possible** items, the **executed** ones (a test ran them) and the **asserted** ones (a check in a test file found that route in the error or the leaf that the test made). An asserted item is always an executed one.
@@ -113,7 +114,41 @@ removed:
     route Delete->Save.Full
 ```
 
-A lost assertion is listed even when a gain elsewhere keeps the row as it was. The JSON has the same in `comparison`, the page in a section of its own. Failing on a loss is `-fail-on-regression` (step 63.3).
+A lost assertion is listed even when a gain elsewhere keeps the row as it was. The JSON has the same in `comparison`, the page in a section of its own.
+
+## Failing on a regression
+
+`-fail-on-regression` (with `-baseline`) makes the exit code 1 when, for the errors or for the outcomes, each decided apart:
+
+- an item of both reports was executed before and is not now, or was asserted before and is not now: a gain elsewhere does not hide it;
+- a row of the kind (its tags, its routes) that is not empty in either report has a smaller fraction of executed, or of asserted, items now: compared exactly, `after × possible before < before × possible after`, so that 2 of 3 and 66667 of 100001, both shown as 66.67%, are told apart;
+- the comparison is not whole for the kind: a problem of a stream of either run, filtered tests, tests that failed or did not run, a search of the kind that stopped. The result is then `incomplete`, and its losses are listed too.
+
+```text
+policy:
+    -fail-on-regression errors: failed, 1 asserted before, not now, error routes executed fell from 6 of 6 to 6 of 7
+        asserted before, not now   route Update->Save.Full
+    -fail-on-regression outcomes: passed
+```
+
+Without the flag the comparison only reports. The JSON has the results in `policy.regression`, and the page in the section of the thresholds, with links to the rows of the comparison and to the items that were lost.
+
+## In CI
+
+Keep the JSON of the main branch and compare each change with it:
+
+```text
+# on the main branch, after the tests pass
+varemara coverage -json coverage-main.json ./...
+# keep coverage-main.json as an artifact of the build
+
+# on a change, with that artifact fetched
+varemara coverage -baseline coverage-main.json -fail-on-regression \
+    -min-errors 90 -min-outcomes 95 \
+    -json coverage.json -html coverage.html ./...
+```
+
+Run both with the same patterns, `-limit`, `-run`, `-backend`, `-cc` and sanitizers: a saved report of another selection or build is refused with the exit code 2 and the field that differs. The exit code is 0 when the tests passed, the thresholds are met and nothing regressed; 1 when a test, the ledger, the lock, a threshold or a regression failed, or a gated run is not whole; 2 for a mistake of the call, a program that does not build, a saved report that cannot be compared, or a report that cannot be written. Every report that was asked for is written also when the exit code is 1.
 
 ## The page
 
@@ -160,6 +195,7 @@ A lost assertion is listed even when a gain elsewhere keeps the row as it was. T
 | `labelled` | array of `{test, status, executed, asserted}` | the evidence of runs that credit nothing: `fail`, `parent` (a parent failed), `unended`, `late` |
 | `policy` | null, or `{gates}` | the thresholds of `-min-errors` and `-min-outcomes`; null without them |
 | `policy.gates[]` | `{flag, kind, required, possible, asserted, needed, status, reasons, missing}` | one for each threshold, `-min-errors` first: the flag, `error-route` or `outcome-route`, the percentage as a string with two decimals (`"66.67"`), the row of the selection, how many asserted routes more it needs (0 when met), `passed`, `failed` or `incomplete`, why the measurement is not whole, and the keys of the routes of the kind that no test asserted, sorted |
+| `policy.regression[]` | `{kind, status, reasons, lostExecution, lostAssertion, fell}` | with `-fail-on-regression`, one for `errors` and one for `outcomes`; empty without it: the status, why the comparison is not whole, the keys of the items of the kind executed or asserted before and not now, and the rows of the kind whose fraction fell (`{row, measure, before, after}`, `measure` is `executed` or `asserted`) |
 | `comparison` | null, or an object | the comparison with the saved report of `-baseline`; null without it |
 | `comparison.baseline` | `{compiler, sourceDigest, revision}` | the identity of the saved report |
 | `comparison.notes` | array of strings | what makes either report not whole: evidence that is not whole, failed tests, no test run, a row that is `partial` or `unavailable` |

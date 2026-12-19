@@ -48,6 +48,7 @@ type item struct {
 	ExecutedBy []string
 	Checks     []string
 	Search     string // what the search looks in: the display and the key, in lower case
+	Anchor     string // the place of the item in the document, which a link of the page names
 }
 
 // A pkg is a selected package, its rows, its functions and its items.
@@ -78,7 +79,7 @@ type comparison struct {
 // A deltaRow is a row of a comparison: each cell is the count now, its change, and for the
 // executed and the asserted the change of the percentage.
 type deltaRow struct {
-	Name                         string
+	ID, Name                     string
 	Possible, Executed, Asserted string
 }
 
@@ -87,6 +88,22 @@ type list struct {
 	Title string
 	Items []string
 }
+
+// A regression is the result of -fail-on-regression for a kind as the page shows it: its status,
+// its line, and links to the items that it lost and to the rows of the comparison that fell.
+type regression struct {
+	Status string
+	Text   string
+	Links  []link
+}
+
+// A link is a line of a result that names a part of the page.
+type link struct {
+	What, Href, Text string
+}
+
+// The ids of the rows, as the JSON names them.
+var rowIDs = [...]string{"errorTags", "errorRoutes", "outcomeTags", "outcomeRoutes"}
 
 // A page is what the template is given.
 type page struct {
@@ -97,6 +114,7 @@ type page struct {
 	Unmatched   []string
 	Failed      []string
 	Policy      []gate
+	Regression  []regression
 	Comparison  *comparison
 	Build       string
 	Items       int
@@ -227,9 +245,11 @@ func Write(d *report.Document, a mem.Allocator = context.allocator) []byte cant 
 			x.Functions[j] = function{Name: f.Name, Rows: kept[:]}
 		}
 		items := make([dynamic]item, pa)
-		for _, it := range d.Items {
+		for n, it := range d.Items {
 			if it.Owner.Package == dp.Path {
-				items = append(items, itemOf(it, pa))
+				x := itemOf(it, pa)
+				x.Anchor = strconv.Itoa(n, pa)
+				items = append(items, x)
 			}
 		}
 		x.Items = items[:]
@@ -285,6 +305,7 @@ func Write(d *report.Document, a mem.Allocator = context.allocator) []byte cant 
 		x.Rows = make([]deltaRow, 4, pa)
 		for i, dl := range [4]report.Delta{c.Summary.ErrorTags, c.Summary.ErrorRoutes, c.Summary.OutcomeTags, c.Summary.OutcomeRoutes} {
 			x.Rows[i] = deltaRow{
+				ID:       rowIDs[i],
 				Name:     rowNames[i],
 				Possible: strings.Concat(pa, strconv.Itoa(dl.After.Possible, pa), " (", signed(dl.After.Possible-dl.Before.Possible, pa), ")"),
 				Executed: strings.Concat(pa, strconv.Itoa(dl.After.Executed, pa), " (", signed(dl.After.Executed-dl.Before.Executed, pa), ", ", compare.Points(dl.Before.Executed, dl.Before.Possible, dl.After.Executed, dl.After.Possible), ")"),
@@ -319,6 +340,39 @@ func Write(d *report.Document, a mem.Allocator = context.allocator) []byte cant 
 		}
 		x.Lists = lists[:]
 		p.Comparison = x
+	}
+	if d.Policy != nil && len(d.Policy.Regression) > 0 {
+		anchor := make(map[string]int, pa)
+		for n, it := range d.Items {
+			anchor[it.Key] = n
+		}
+		p.Regression = make([]regression, len(d.Policy.Regression), pa)
+		for i, r := range d.Policy.Regression {
+			x := regression{Status: r.Status, Text: strings.Concat(pa, "-fail-on-regression ", r.Kind)}
+			if len(r.Reasons) > 0 {
+				x.Text = strings.Concat(pa, x.Text, "; not whole: ", strings.Join(r.Reasons, ", ", pa))
+			}
+			links := make([dynamic]link, pa)
+			for _, l := range [2]struct {
+				what string
+				keys []string
+			}{{"asserted before, not now", r.LostAssertion}, {"executed before, not now", r.LostExecution}} {
+				for _, k := range l.keys {
+					n := anchor[k]
+					links = append(links, link{What: l.what, Href: strings.Concat(pa, "item-", strconv.Itoa(n, pa)), Text: d.Items[n].Display})
+				}
+			}
+			for _, f := range r.Fell {
+				part0, part1 := f.Before.Executed, f.After.Executed
+				if f.Measure == "asserted" {
+					part0, part1 = f.Before.Asserted, f.After.Asserted
+				}
+				text := strings.Concat(pa, strconv.Itoa(part0, pa), " of ", strconv.Itoa(f.Before.Possible, pa), " then, ", strconv.Itoa(part1, pa), " of ", strconv.Itoa(f.After.Possible, pa), " now")
+				links = append(links, link{What: strings.Concat(pa, "the ", f.Measure, " of a row fell"), Href: strings.Concat(pa, "delta-", f.Row), Text: text})
+			}
+			x.Links = links[:]
+			p.Regression[i] = x
+		}
 	}
 	if d.Policy != nil {
 		byKey := make(map[string]report.Item, pa)

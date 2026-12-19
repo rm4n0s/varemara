@@ -761,7 +761,7 @@ func TestBaseline(t *testing.T) {
 	page := slurp("now.html")
 	for _, s := range []string{
 		"<h2 id=\"comparison-title\">Compared with the saved report</h2>",
-		"<tr><th scope=\"row\">Error routes</th><td>7 (&#43;1)</td><td>6 (&#43;0, -14.29 pp)</td><td>5 (&#43;1, &#43;4.76 pp)</td></tr>",
+		"<tr id=\"delta-errorRoutes\"><th scope=\"row\">Error routes</th><td>7 (&#43;1)</td><td>6 (&#43;0, -14.29 pp)</td><td>5 (&#43;1, &#43;4.76 pp)</td></tr>",
 		"<summary>Newly asserted (1)</summary><ul><li><code>Clear-&gt;Save.Full</code></li></ul>",
 		"<summary>Removed (3)</summary><ul><li><code>error-route example.org/rev/shop.Delete -&gt; example.org/rev/shop.Save : Full</code></li>",
 	} {
@@ -822,4 +822,132 @@ func TestBaseline(t *testing.T) {
 	if slurp("saved.json") != saved {
 		t.Errorf("the saved report was changed")
 	}
+}
+
+// -fail-on-regression (SPEC §28.6, step 63.3) over the two revisions of TestBaseline: the second
+// loses the assertion of Update and gains that of Clear, and a route that no test runs makes the
+// executed error routes fall from 6 of 6 to 6 of 7, while the asserted ones rise; the outcomes are
+// empty in both. Each case checks the exit code, the text, and for the main one the JSON and the
+// page together.
+func TestRegression(t *testing.T) {
+	here, err := os.Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	revs := strings.Concat(context.temp, here, "/testdata/revisions")
+	dir, derr := os.MkdirTemp("", "coverage-regression-", context.temp)
+	if derr != nil {
+		t.Fatal(derr.Message)
+	}
+	mod := strings.Concat(context.temp, dir, "/m")
+	copyTree(t, strings.Concat(context.temp, revs, "/one"), mod)
+	if err := os.Chdir(mod); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() {
+		if err := os.Chdir(here); err != nil {
+			t.Fatal(err.Message)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err.Message)
+		}
+	}()
+	check := func(name string, args []string, code int, has, not []string) string {
+		c, out, errOut := call(t, args...)
+		all := strings.Concat(context.temp, out, errOut)
+		if c != code {
+			t.Errorf("%s: exit code %d, want %d\n%s", name, c, code, all)
+		}
+		for _, s := range has {
+			if strings.Index(all, s) < 0 {
+				t.Errorf("%s: no %q in\n%s", name, s, all)
+			}
+		}
+		for _, s := range not {
+			if strings.Index(all, s) >= 0 {
+				t.Errorf("%s: %q in\n%s", name, s, all)
+			}
+		}
+		return out
+	}
+	check("save the first", []string{"-json", "one.json", "./..."}, exitOK, nil, nil)
+	check("save it filtered", []string{"-json", "filtered.json", "-run", "TestCreate", "./..."}, exitOK, nil, nil)
+	check("no baseline", []string{"-fail-on-regression", "./..."}, exitError, []string{"coverage: -fail-on-regression compares with a saved report: name it with -baseline\n"}, []string{"Varemara route coverage"})
+	check("unchanged", []string{"-baseline", "one.json", "-fail-on-regression", "./..."}, exitOK,
+		[]string{"\npolicy:\n    -fail-on-regression errors: passed\n    -fail-on-regression outcomes: passed\n"}, nil)
+	check("filtered", []string{"-baseline", "filtered.json", "-run", "TestCreate", "-fail-on-regression", "./..."}, exitFailed,
+		[]string{"-fail-on-regression errors: incomplete; not whole: the tests of the saved report were filtered by -run TestCreate, the tests of this report were filtered by -run TestCreate\n"}, nil)
+
+	if err := os.RemoveAll("shop"); err != nil {
+		t.Fatal(err.Message)
+	}
+	copyTree(t, strings.Concat(context.temp, revs, "/two/shop"), "shop")
+	// A gain elsewhere does not hide the lost assertion, and the fall of the executed routes is told.
+	check("decreased", []string{"-baseline", "one.json", "-fail-on-regression", "-json", "two.json", "-html", "two.html", "./..."}, exitFailed, []string{
+		"\npolicy:\n    -fail-on-regression errors: failed, 1 asserted before, not now, error routes executed fell from 6 of 6 to 6 of 7\n        asserted before, not now   route Update->Save.Full\n    -fail-on-regression outcomes: passed\n",
+		"\nnewly asserted:\n    route Clear->Save.Full\n",
+	}, nil)
+	r, rerr := report.Decode(strings.Bytes(slurp("two.json"), context.temp))
+	if rerr != nil {
+		t.Fatal(rerr.Message)
+	}
+	defer r.Free()
+	p := r.Doc.Policy
+	if p == nil || len(p.Gates) != 0 || len(p.Regression) != 2 {
+		t.Fatalf("the policy is %v", p)
+	}
+	e, o := p.Regression[0], p.Regression[1]
+	if e.Kind != "errors" || e.Status != "failed" || len(e.Reasons) != 0 || len(e.LostAssertion) != 1 || strings.Index(e.LostAssertion[0], "shop.Update -> ") < 0 || len(e.LostExecution) != 0 ||
+		len(e.Fell) != 1 || e.Fell[0].Row != "errorRoutes" || e.Fell[0].Measure != "executed" || e.Fell[0].Before.Executed != 6 || e.Fell[0].After.Possible != 7 ||
+		o.Kind != "outcomes" || o.Status != "passed" || len(o.Fell) != 0 {
+		t.Errorf("the regressions are %v", p.Regression)
+	}
+	page := slurp("two.html")
+	for _, s := range []string{
+		"<tr id=\"delta-errorRoutes\"><th scope=\"row\">Error routes</th>",
+		"<li class=\"gate failed\"><details open>\n<summary><span class=\"status\">failed</span> -fail-on-regression errors</summary>",
+		"<li>the executed of a row fell: <a href=\"#delta-errorRoutes\">6 of 6 then, 6 of 7 now</a></li>",
+		"<li class=\"gate passed\"><details>\n<summary><span class=\"status\">passed</span> -fail-on-regression outcomes</summary>\n<p>Nothing was lost and no row fell.</p>",
+	} {
+		if strings.Index(page, s) < 0 {
+			t.Errorf("the page has no %q", s)
+		}
+	}
+	// The link of the lost assertion names the item of the page that is Update's route.
+	i := strings.Index(page, "<li>asserted before, not now: <a href=\"#item-")
+	if i < 0 {
+		t.Fatalf("the page has no link to the lost assertion")
+	}
+	id := page[i+len("<li>asserted before, not now: <a href=\"#") : i+strings.Index(page[i:], "\">")]
+	if j := strings.Index(page, strings.Concat(context.temp, "<li id=\"", id, "\"")); j < 0 || strings.Index(page[j:j+400], "Update-&gt;Save.Full") < 0 {
+		t.Errorf("the link #%s does not name the route of Update", id)
+	}
+
+	check("combined", []string{"-baseline", "one.json", "-fail-on-regression", "-min-errors", "50", "./..."}, exitFailed,
+		[]string{"\npolicy:\n    -min-errors 50.00: passed, 5 of 7 error routes asserted\n    -fail-on-regression errors: failed"}, nil)
+	check("a report that cannot be written", []string{"-baseline", "one.json", "-fail-on-regression", "-json", "no/such/dir/r.json", "./..."}, exitError,
+		[]string{"-fail-on-regression errors: failed"}, nil)
+	if err := os.WriteFile("two.json", strings.Bytes(slurp("two.json"), context.temp), 0o644); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	// Improved: the second revision with the assertion of Update back, against itself without it.
+	test := slurp("shop/shop_test.vare")
+	back := strings.Replace(test, "\tif err == nil {\n\t\tt.Error(\"no error\")\n\t}", "\tif !err.HasRoute(Update->Save.Full) {\n\t\tt.Error(\"no route\")\n\t}", 1, context.temp)
+	if back == test {
+		t.Fatal("the test of Update is not as expected")
+	}
+	if err := os.WriteFile("shop/shop_test.vare", strings.Bytes(back, context.temp), 0o644); err != nil {
+		t.Fatal(err.Message)
+	}
+	check("improved", []string{"-baseline", "two.json", "-fail-on-regression", "./..."}, exitOK,
+		[]string{"-fail-on-regression errors: passed\n", "\nnewly asserted:\n    route Update->Save.Full\n"}, []string{"before, not now"})
+
+	// A ledger that fails: the tag of audit loses its only test of its route.
+	audit := slurp("shop/audit/audit_test.vare")
+	if err := os.WriteFile("shop/audit/audit_test.vare", strings.Bytes(strings.Replace(audit, "!err.HasRoute(Log.Lost)", "err == nil", 1, context.temp), context.temp), 0o644); err != nil {
+		t.Fatal(err.Message)
+	}
+	check("a ledger that fails", []string{"-baseline", "two.json", "-fail-on-regression", "./..."}, exitFailed,
+		[]string{"untested tags:", "-fail-on-regression errors: incomplete, 2 asserted before, not now, error tags asserted fell from 2 of 2 to 1 of 2; not whole: tests failed in this report\n        asserted before, not now   route Log.Lost\n        asserted before, not now   tag   Log.Lost\n"}, nil)
 }

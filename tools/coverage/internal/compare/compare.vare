@@ -215,13 +215,10 @@ func notes(base, cur *report.Document, a mem.Allocator) []string {
 		d    *report.Document
 	}{{"the saved report", base}, {"this report", cur}} {
 		d := side.d
-		if !d.Status.Complete {
-			out = append(out, strings.Concat(a, "the evidence of ", side.name, " is not whole"))
+		for _, w := range wholeness(side.name, d, a) {
+			out = append(out, w)
 		}
-		switch d.Status.Tests {
-		case "failed":
-			out = append(out, strings.Concat(a, "tests failed in ", side.name))
-		case "none":
+		if d.Status.Tests == "none" {
 			out = append(out, strings.Concat(a, "no test ran for ", side.name, ": its build is not known"))
 		}
 		rows := [4]report.Count{d.Summary.ErrorTags, d.Summary.ErrorRoutes, d.Summary.OutcomeTags, d.Summary.OutcomeRoutes}
@@ -406,4 +403,28 @@ func Points(part0, whole0, part1, whole1 int) string {
 		sign = "-"
 	}
 	return strings.Concat(context.temp, sign, strconv.FormatInt(h/100, 10, context.temp), ".", cents, " pp")
+}
+
+// wholeness returns what makes the evidence of a report less than whole, its rows apart: each
+// problem of its streams but the filter, the filter, and tests that failed.
+func wholeness(name string, d *report.Document, a mem.Allocator) []string {
+	var out [dynamic]string
+	out = make([dynamic]string, a)
+	for _, p := range d.Status.Problems {
+		if p.Reason == "filter" {
+			continue
+		}
+		line := strings.Concat(a, "the evidence of ", name, " is not whole: ", p.Package, " ", p.Reason)
+		if p.Detail != "" {
+			line = strings.Concat(a, line, " ", p.Detail)
+		}
+		out = append(out, line)
+	}
+	if d.Selection.TestFilter != nil {
+		out = append(out, strings.Concat(a, "the tests of ", name, " were filtered by -run ", *d.Selection.TestFilter))
+	}
+	if d.Status.Tests == "failed" {
+		out = append(out, strings.Concat(a, "tests failed in ", name))
+	}
+	return out[:]
 }

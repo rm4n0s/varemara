@@ -37,8 +37,10 @@ type Report struct {
 	// Policy is the result of each threshold that was asked for (step 63.1), in the order of
 	// -min-errors and -min-outcomes.
 	Policy []policy.Result
-	// Comparison is the text of the comparison with a saved report (compare.Text), or "".
+	// Comparison is the text of the comparison with a saved report (compare.Text), or "", and
+	// Regression the lines of -fail-on-regression (compare.RegressionLines).
 	Comparison string
+	Regression []string
 }
 
 // A Detail chooses the items that a report shows one by one (§28.4). With none of its fields set
@@ -125,7 +127,7 @@ func Write(r Report, a mem.Allocator = context.allocator) string {
 		}
 	}
 	b.WriteString(r.Comparison)
-	if len(r.Policy) > 0 {
+	if len(r.Policy) > 0 || len(r.Regression) > 0 {
 		// Each threshold, and for one that is not met the routes of its kind that no test asserted:
 		// those are what a test has to check (or first make happen) to meet it.
 		b.WriteString("\npolicy:\n")
@@ -141,6 +143,9 @@ func Write(r Report, a mem.Allocator = context.allocator) string {
 				}
 				b.WriteString(strings.Concat(context.temp, "        ", status, " ", g.Display, "\n"))
 			}
+		}
+		for _, line := range r.Regression {
+			b.WriteString(strings.Concat(context.temp, "    ", line, "\n"))
 		}
 	}
 	return strings.Clone(b.String(), a)

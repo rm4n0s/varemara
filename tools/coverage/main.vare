@@ -3,7 +3,7 @@
 //
 //	varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N]
 //	                  [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file]
-//	                  [-min-errors P] [-min-outcomes P] [-baseline file] [pattern ...]
+//	                  [-min-errors P] [-min-outcomes P] [-baseline file] [-fail-on-regression] [pattern ...]
 //
 // A pattern is a directory, which names the package in it, or a directory and "/..." (or "..." for
 // the current directory), which names every package in it and below it, as for "varemara vet";
@@ -32,7 +32,8 @@
 // routes, of the selection are asserted (tools/coverage/internal/policy); one that is not met, or
 // that a measurement not whole cannot meet, makes the exit code 1. -baseline FILE compares the run
 // with a JSON that an earlier run wrote (tools/coverage/internal/compare), after checking that it
-// is of the same selection and build.
+// is of the same selection and build, and -fail-on-regression makes the exit code 1 when an item
+// lost its execution or its assertion or a row fell, for the errors and the outcomes apart.
 //
 // The exit code is 0 when every test passed, 1 when one failed (the report is written all the
 // same, and a test that failed credits nothing), and 2 when the command could not count: a mistake
@@ -75,7 +76,7 @@ const (
 	exitError  = 2 // a mistake of the call or of the program, or nothing to count with
 )
 
-const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [-min-errors P] [-min-outcomes P] [-baseline file] [pattern ...]"
+const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [-min-errors P] [-min-outcomes P] [-baseline file] [-fail-on-regression] [pattern ...]"
 
 func main() {
 	rec := record.Start()
@@ -105,8 +106,9 @@ type config struct {
 	json   string        // the file of -json, "-" for the standard output, or ""
 	html   string        // the file of -html, or ""
 	gates  []policy.Gate // -min-errors, then -min-outcomes
-	// baseline is the saved report of -baseline, or "".
-	baseline string
+	// baseline is the saved report of -baseline, or "", and regression says -fail-on-regression.
+	baseline   string
+	regression bool
 }
 
 // A pkg is a selected package: its import path and its directory.
@@ -358,6 +360,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 			doc.Comparison = compare.Compare(&base.Doc, &doc)
 			r.Comparison = compare.Text(doc.Comparison, &base.Doc, &doc)
+			if conf.regression {
+				regs := compare.Regressions(doc.Comparison, &base.Doc, &doc)
+				if doc.Policy == nil {
+					doc.Policy = new(report.Policy)
+					doc.Policy.Gates = make([]report.Gate, 0)
+				}
+				doc.Policy.Regression = regs
+				r.Regression = compare.RegressionLines(regs, &doc, &base.Doc)
+				for _, g := range regs {
+					unmet = unmet || g.Status != policy.Passed
+				}
+			}
 		}
 	}
 	if conf.json != "-" {
@@ -480,6 +494,8 @@ flags:
 				return conf, nil, false
 			}
 			conf.html = v
+		case "fail-on-regression":
+			conf.regression = true
 		case "baseline":
 			v, ok := value(name)
 			if !ok {
@@ -529,6 +545,10 @@ flags:
 	conf.gates = gates[:]
 	if conf.json != "" && conf.html != "" && conf.json != "-" && filepath.Clean(conf.json, context.temp) == filepath.Clean(conf.html, context.temp) {
 		say(stderr, strings.Concat(context.temp, "coverage: -json and -html name one file: ", conf.html, "\n"))
+		return conf, nil, false
+	}
+	if conf.regression && conf.baseline == "" {
+		say(stderr, "coverage: -fail-on-regression compares with a saved report: name it with -baseline\n")
 		return conf, nil, false
 	}
 	// The saved report is read, never written: no report of this run may take its place.

@@ -11,7 +11,7 @@ import "embed"
 //
 //go:embed vare.mod
 //go:embed coverage/main.vare
-//go:embed coverage/internal/compare/compare.vare
+//go:embed coverage/internal/compare/compare.vare coverage/internal/compare/regression.vare
 //go:embed coverage/internal/evidence/merge.vare coverage/internal/evidence/source.vare coverage/internal/evidence/stream.vare
 //go:embed coverage/internal/html/html.vare coverage/internal/html/page.vare
 //go:embed coverage/internal/inventory/errors.vare coverage/internal/inventory/outcomes.vare

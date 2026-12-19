@@ -98,9 +98,34 @@ type FunctionDelta struct {
 	Summary SummaryDelta `json:"summary"`
 }
 
-// Policy is the result of each threshold, -min-errors first.
+// Policy is the result of each threshold, -min-errors first, and of -fail-on-regression for each
+// kind, errors first (empty without the flag).
 type Policy struct {
-	Gates []Gate `json:"gates"`
+	Gates      []Gate       `json:"gates"`
+	Regression []Regression `json:"regression"`
+}
+
+// A Regression is the result of -fail-on-regression for one kind (compare.Regressions): "errors"
+// or "outcomes", its status ("passed", "failed", "incomplete"), why the two runs cannot be compared
+// as a whole, the keys of the items of the kind that were executed or asserted before and are not
+// now, and the rows of the kind whose exact fraction fell.
+type Regression struct {
+	Kind          string   `json:"kind"`
+	Status        string   `json:"status"`
+	Reasons       []string `json:"reasons"`
+	LostExecution []string `json:"lostExecution"`
+	LostAssertion []string `json:"lostAssertion"`
+	Fell          []Fall   `json:"fell"`
+}
+
+// A Fall is a row of the selection whose fraction of executed or asserted items fell: the row
+// ("errorRoutes" and the others), the measure ("executed" or "asserted"), and the row before and
+// after.
+type Fall struct {
+	Row     string `json:"row"`
+	Measure string `json:"measure"`
+	Before  Count  `json:"before"`
+	After   Count  `json:"after"`
 }
 
 // A Gate is the result of one threshold (policy.Result): the flag, the kind of its routes, the
@@ -435,6 +460,7 @@ func Make(in Input, a mem.Allocator = context.allocator) Document {
 	}
 	if len(in.Policy) > 0 {
 		d.Policy = new(Policy, a)
+		d.Policy.Regression = make([]Regression, 0, a)
 		d.Policy.Gates = make([]Gate, len(in.Policy), a)
 		for i, r := range in.Policy {
 			g := Gate{Flag: r.Gate.Flag, Kind: r.Gate.Kind.String(), Required: policy.Percent(r.Gate.Required, a), Possible: r.Possible, Asserted: r.Asserted, Needed: r.Needed, Status: r.Status}

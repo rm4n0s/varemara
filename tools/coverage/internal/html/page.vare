@@ -77,16 +77,19 @@ dd { margin: 0; overflow-wrap: anywhere; }
 {{if .Notes}}<ul class="notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
 <table>
 <thead><tr><th scope="col">Row</th><th scope="col">Possible</th><th scope="col">Executed</th><th scope="col">Asserted</th></tr></thead>
-<tbody>{{range .Rows}}<tr><th scope="row">{{.Name}}</th><td>{{.Possible}}</td><td>{{.Executed}}</td><td>{{.Asserted}}</td></tr>
+<tbody>{{range .Rows}}<tr id="delta-{{.ID}}"><th scope="row">{{.Name}}</th><td>{{.Possible}}</td><td>{{.Executed}}</td><td>{{.Asserted}}</td></tr>
 {{end}}</tbody>
 </table>
 {{range .Lists}}<details open><summary>{{.Title}} ({{len .Items}})</summary><ul>{{range .Items}}<li><code>{{.}}</code></li>{{end}}</ul></details>
 {{end}}</section>
-{{end}}{{if .Policy}}<section class="policy" aria-labelledby="policy-title">
+{{end}}{{if or .Policy .Regression}}<section class="policy" aria-labelledby="policy-title">
 <h2 id="policy-title">Thresholds</h2>
 <ul>{{range .Policy}}<li class="gate {{.Status}}"><details{{if ne .Status "passed"}} open{{end}}>
 <summary><span class="status">{{.Status}}</span> {{.Text}}</summary>
 {{if .Gaps}}<ul>{{range .Gaps}}<li>{{.}}</li>{{end}}</ul>{{else}}<p>Every route of the kind is asserted.</p>{{end}}
+</details></li>{{end}}{{range .Regression}}<li class="gate {{.Status}}"><details{{if ne .Status "passed"}} open{{end}}>
+<summary><span class="status">{{.Status}}</span> {{.Text}}</summary>
+{{if .Links}}<ul>{{range .Links}}<li>{{.What}}: <a href="#{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{else}}<p>Nothing was lost and no row fell.</p>{{end}}
 </details></li>{{end}}</ul>
 </section>
 {{end}}<section id="controls" class="controls" aria-label="Search and filters" hidden>
@@ -111,7 +114,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 {{template "rows" .Rows}}
 </details>
 {{end}}<ul class="items">
-{{range .Items}}<li class="item {{.Class}}" data-kind="{{.Kind}}" data-status="{{.Class}}" data-search="{{.Search}}"><details>
+{{range .Items}}<li id="item-{{.Anchor}}" class="item {{.Class}}" data-kind="{{.Kind}}" data-status="{{.Class}}" data-search="{{.Search}}"><details>
 <summary><span class="status">{{.Status}}</span> <span class="kind">{{.Kind}}</span> <code>{{.Display}}</code> <span class="site">{{.Site}}</span></summary>
 <dl>
 <dt>Key</dt><dd><code>{{.Key}}</code></dd>

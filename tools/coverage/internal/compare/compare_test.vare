@@ -75,12 +75,13 @@ func TestFields(t *testing.T) {
 func TestNotes(t *testing.T) {
 	complete := report.Count{Status: "complete"}
 	whole := report.Summary{ErrorTags: complete, ErrorRoutes: complete, OutcomeTags: complete, OutcomeRoutes: complete}
-	base := &report.Document{Status: report.Status{Complete: false, Tests: "failed"}, Summary: whole}
+	base := &report.Document{Status: report.Status{Complete: false, Tests: "failed", Problems: []report.Problem{{Package: "p", Reason: "filter"}, {Package: "p", Reason: "truncated", Detail: "at 9"}}}, Summary: whole}
+	base.Selection.TestFilter = text("TestX")
 	cur := &report.Document{Status: report.Status{Complete: true, Tests: "none"}, Summary: whole}
 	cur.Summary.OutcomeRoutes.Status = "partial"
 	c := Compare(base, cur, context.temp)
 	got := strings.Join(c.Notes, "; ", context.temp)
-	want := "the evidence of the saved report is not whole; tests failed in the saved report; no test ran for this report: its build is not known; the outcome routes of this report are partial"
+	want := "the evidence of the saved report is not whole: p truncated at 9; the tests of the saved report were filtered by -run TestX; tests failed in the saved report; no test ran for this report: its build is not known; the outcome routes of this report are partial"
 	if got != want {
 		t.Errorf("the notes are\n%s\nwant\n%s", got, want)
 	}
@@ -100,5 +101,58 @@ func TestFunctions(t *testing.T) {
 	if len(fs) != 3 || fs[0].Name != "A" || fs[0].Change != "added" || fs[1].Name != "B" || fs[1].Change != "kept" ||
 		fs[1].Summary.ErrorRoutes.Before.Possible != 2 || fs[1].Summary.ErrorRoutes.After.Possible != 3 || fs[2].Name != "C" || fs[2].Change != "removed" {
 		t.Errorf("the functions are %v", fs)
+	}
+}
+
+// A fraction that fell is told by its exact counts: 2/3 and 66667/100001 are both shown as 66.67%.
+func TestFell(t *testing.T) {
+	for _, tt := range []struct {
+		p0, w0, p1, w1 int
+		fell           bool
+	}{
+		{2, 3, 2, 3, false},
+		{2, 3, 4, 6, false},
+		{2, 3, 66667, 100001, true},
+		{2, 3, 66668, 100001, false},
+		{6, 6, 6, 7, true},
+		{0, 0, 0, 5, false}, // an empty row before: nothing to compare
+		{5, 5, 0, 0, false}, // an empty row now
+		{1 << 62, 1<<62 + 1, 1<<62 - 1, 1 << 62, true},
+	} {
+		if got := Fell(tt.p0, tt.w0, tt.p1, tt.w1); got != tt.fell {
+			t.Errorf("Fell(%d/%d, %d/%d) = %v", tt.p0, tt.w0, tt.p1, tt.w1, got)
+		}
+	}
+}
+
+// Each kind is decided apart: a lost outcome does not fail the errors, a partial search of the
+// errors makes them incomplete and leaves the outcomes, and failed tests make both incomplete.
+func TestRegressions(t *testing.T) {
+	complete := report.Count{Possible: 2, Executed: 2, Asserted: 2, Status: "complete"}
+	whole := report.Summary{ErrorTags: complete, ErrorRoutes: complete, OutcomeTags: complete, OutcomeRoutes: complete}
+	base := &report.Document{Status: report.Status{Complete: true, Tests: "passed"}, Summary: whole}
+	cur := &report.Document{Status: report.Status{Complete: true, Tests: "passed"}, Summary: whole}
+	c := &report.Comparison{Summary: delta(whole, whole), LostAssertion: []string{"outcome-route x"}}
+	regs := Regressions(c, base, cur, context.temp)
+	if regs[0].Status != "passed" || regs[1].Status != "failed" || len(regs[1].LostAssertion) != 1 {
+		t.Errorf("a lost outcome: %v", regs)
+	}
+	c.LostAssertion = nil
+	c.LostExecution = []string{"error-tag y"}
+	if regs := Regressions(c, base, cur, context.temp); regs[0].Status != "failed" || len(regs[0].LostExecution) != 1 || regs[1].Status != "passed" {
+		t.Errorf("a lost execution of an error: %v", regs)
+	}
+	c.LostExecution = nil
+	c.LostAssertion = []string{"outcome-route x"}
+	cur.Summary.ErrorRoutes.Status = "partial"
+	c.Summary = delta(whole, cur.Summary)
+	regs = Regressions(c, base, cur, context.temp)
+	if regs[0].Status != "incomplete" || strings.Join(regs[0].Reasons, "; ", context.temp) != "the error routes of this report are partial" || regs[1].Status != "failed" {
+		t.Errorf("a partial search of the errors: %v", regs)
+	}
+	base.Status.Tests = "failed"
+	regs = Regressions(c, base, cur, context.temp)
+	if regs[0].Status != "incomplete" || regs[1].Status != "incomplete" || len(regs[1].LostAssertion) != 1 {
+		t.Errorf("failed tests: %v", regs)
 	}
 }
