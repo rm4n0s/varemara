@@ -1,0 +1,16 @@
+package basic_test
+
+import (
+	"example.org/evidence/basic"
+	"runtime"
+	"testing"
+)
+
+// A test of the outer test package with the name of one of the package is
+// a run of its own, with the occurrence 1.
+func TestA(t *testing.T) {
+	runtime.EvidenceMark("in the outer A")
+	if basic.Add(2, 2) != 4 {
+		t.Errorf("Add(2, 2) is not 4")
+	}
+}

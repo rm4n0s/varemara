@@ -1,0 +1,29 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/threads
+start 1 0 0 TestJoined
+mark 1 in%20a%20joined%20thread
+end 1 pass
+start 2 0 0 TestRawThread
+mark 2 in%20a%20thread%20without%20a%20place
+end 2 pass
+start 3 0 0 TestLate
+end 3 pass
+start 4 0 0 TestPoolMade
+end 4 pass
+start 5 0 0 TestPoolUsed
+mark 5 in%20a%20job%20of%20the%20pool
+end 5 pass
+start 6 0 0 TestPlaceKept
+end 6 pass
+start 7 0 0 TestPlaceResumed
+late 6 mark in%20the%20resumed%20place
+mark 7 after%20the%20resume
+end 7 pass
+start 8 0 0 TestRelease
+late 3 mark in%20the%20late%20thread
+mark 8 after%20the%20join
+end 8 pass
+dropped 0
+done

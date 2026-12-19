@@ -30,6 +30,13 @@ const wantFailFile = "want-fail"
 // uses; that line is left out, since it is not the same in every variant.
 func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
+	return TestPackageWith(t, compiler, dir, v)
+}
+
+// TestPackageWith is TestPackage with more flags of "varemara test", which
+// stand behind those of the file "flags".
+func TestPackageWith(t testing.TB, compiler, dir string, v Variant, extra ...string) Outcome {
+	t.Helper()
 	var limits [2]time.Duration
 	for i, text := range []string{buildLimit(dir), timeLimit(dir)} {
 		seconds, err := strconv.Atoi(text)
@@ -38,7 +45,7 @@ func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 		}
 		limits[i] = time.Duration(seconds) * time.Second
 	}
-	return testPackageWithin(t, compiler, dir, v, limits[0], limits[1])
+	return testPackageWithin(t, compiler, dir, v, limits[0], limits[1], extra...)
 }
 
 // testPackageWithin is TestPackage with the limits given. A build that is still
@@ -47,11 +54,12 @@ func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 // processes were doing, with the stack of every thread of the test program, is at
 // the end of its standard error output (watchdog.go): a hang and a slow run look
 // alike from outside, and the report says which one it was and which part.
-func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit, runLimit time.Duration) Outcome {
+func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit, runLimit time.Duration, extra ...string) Outcome {
 	t.Helper()
 	args := []string{"test"}
 	args = append(args, v.Flags...)
 	args = append(args, programFlags(t, dir)...)
+	args = append(args, extra...)
 	args = append(args, dir)
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(compiler, args...)

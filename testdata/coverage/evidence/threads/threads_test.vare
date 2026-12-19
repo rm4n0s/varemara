@@ -1,0 +1,119 @@
+// Package threads has tests whose work goes on in other threads and in saved
+// places (SPEC §28.3): a thread works for the test that started it, the job
+// of a pool for the test that gave it, and a resumed place for the test that
+// kept it. What comes for a test that has ended is late, and is never counted
+// for the test that runs when it comes.
+package threads
+
+import (
+	"mem"
+	"runtime"
+	"sync/atomic"
+	"testing"
+	"thread"
+	"unsafe"
+)
+
+// What the tests leave for the ones after them. Their memory is the heap's:
+// it outlives the test that takes it, which the leak check would report.
+var (
+	released uint32
+	late     *thread.Thread
+	pool     *thread.Pool
+	saved    place
+)
+
+// A thread that the test starts and joins works for it.
+func TestJoined(t *testing.T) {
+	th, err := thread.Start(func() cant { runtime.EvidenceMark("in a joined thread") }, mem.Heap())
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if e := th.Join(); e != nil {
+		t.Fatal(e.Message)
+	}
+}
+
+// rawDone is set by the thread that runtime.StartThread starts.
+var rawDone uint32
+
+// raw is what that thread runs: it has no place, only the context that the
+// start gave it.
+func raw(arg unsafe.Pointer) {
+	runtime.EvidenceMark("in a thread without a place")
+	atomic.StoreUint32(&rawDone, 1)
+	runtime.Wake(&rawDone)
+}
+
+// A thread of the runtime, which no place carries, works for the test that
+// started it too.
+func TestRawThread(t *testing.T) {
+	if !runtime.StartThread(raw, nil) {
+		t.Fatal("no thread")
+	}
+	for atomic.LoadUint32(&rawDone) == 0 {
+		runtime.Wait(&rawDone, 0)
+	}
+}
+
+// A thread that the test leaves running works for it after it has ended:
+// TestRelease lets it go on.
+func TestLate(t *testing.T) {
+	th, err := thread.Start(func() cant {
+		for atomic.LoadUint32(&released) == 0 {
+			runtime.Wait(&released, 0)
+		}
+		runtime.EvidenceMark("in the late thread")
+	}, mem.Heap())
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	late = th
+}
+
+// The threads of a pool that this test makes work for it.
+func TestPoolMade(t *testing.T) {
+	p, err := thread.NewPool(1, mem.Heap())
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	pool = p
+}
+
+// A job works for the test that gave it to the pool, not for the one that
+// started the threads of the pool.
+func TestPoolUsed(t *testing.T) {
+	pool.Go(func() cant { runtime.EvidenceMark("in a job of the pool") })
+	if err := pool.Wait(); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+}
+
+// A place keeps the test that it was made in.
+func TestPlaceKept(t *testing.T) {
+	saved = here(mem.Heap())
+}
+
+// The block of resume works for the test that kept the place, which has
+// ended: late.
+func TestPlaceResumed(t *testing.T) {
+	resume saved {
+		runtime.EvidenceMark("in the resumed place")
+	}
+	free(saved)
+	runtime.EvidenceMark("after the resume")
+}
+
+// The late thread goes on while this test runs: what it does is late for
+// TestLate, and nothing of it is this test's.
+func TestRelease(t *testing.T) {
+	atomic.StoreUint32(&released, 1)
+	runtime.Wake(&released)
+	if err := late.Join(); err != nil {
+		t.Fatal(err.Message)
+	}
+	runtime.EvidenceMark("after the join")
+}

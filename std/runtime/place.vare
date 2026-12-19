@@ -35,6 +35,12 @@ func tryHerePlace(a Allocator) place {
 	p.Alloc = a
 	p.N = n
 	p.RootIndex = rootIndex(c, n)
+	p.Test = nil
+	if evidenceBuild() {
+		// The work that resumes the place is done for the test that kept
+		// it (SPEC §28.3).
+		p.Test = testOf(c)
+	}
 	view := sliceHeader{data: unsafe.Pointer(placeStep(p, 0)), len: n, cap: n}
 	routeSteps(c.Route, *(*[]Step)(unsafe.Pointer(&view)))
 	return place(unsafe.Pointer(p))

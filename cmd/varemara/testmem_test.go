@@ -263,7 +263,7 @@ func TestMemHistoryProgramChecks(t *testing.T) {
 			opts.Test = true
 			opts.Dir = vtestData + "54.3-history-small"
 			var stdout, stderr bytes.Buffer
-			code, err := testPackage(opts, tt.args, false, &stdout, &stderr)
+			code, err := testPackage(opts, tt.args, false, "", &stdout, &stderr)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -280,7 +280,7 @@ func TestMemHistoryProgramChecks(t *testing.T) {
 		opts.Test = true
 		opts.Dir = vtestData + "54.3-history-small"
 		var stdout, stderr bytes.Buffer
-		code, err := testPackage(opts, []string{"-mem-history", "2", "-run", "TestTruncated"}, false, &stdout, &stderr)
+		code, err := testPackage(opts, []string{"-mem-history", "2", "-run", "TestTruncated"}, false, "", &stdout, &stderr)
 		if err != nil || code != 1 || !strings.HasPrefix(stdout.String(), "--- FAIL: TestTruncated") {
 			t.Errorf("exit code %d, %v, stdout:\n%s", code, err, stdout.String())
 		}
@@ -303,7 +303,7 @@ func TestMemHistoryWithoutSites(t *testing.T) {
 	opts.Test = true
 	opts.Dir = vtestData + "54.3-history-small"
 	var stdout, stderr bytes.Buffer
-	code, err := testPackage(opts, []string{"-mem-history", "4", "-run", "TestTruncated"}, false, &stdout, &stderr)
+	code, err := testPackage(opts, []string{"-mem-history", "4", "-run", "TestTruncated"}, false, "", &stdout, &stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

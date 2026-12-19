@@ -13,8 +13,8 @@ _start:
 	lea rdx, [rsp + 8]          // the address of their table
 	and rsp, -16
 
-	// A zero Context (SPEC §21) on the stack: nine words, and one more for
-	// the alignment.
+	// A zero Context (SPEC §21) on the stack: ten words, which keep the
+	// alignment.
 	mov ecx, 10
 .zero:
 	push 0

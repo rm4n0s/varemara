@@ -254,7 +254,11 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	}
 	count := inside.len() + beside.len()
 	withFmt := fmtPkg != nil && count > 0
-	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: testMain(importPath, inside, beside, withFmt, c.profileKinds(pprofPkg != nil && osPkg != nil))})
+	content := testMain(importPath, inside, beside, withFmt, c.profileKinds(pprofPkg != nil && osPkg != nil))
+	if c.Evidence != nil {
+		content = withEvidence(content, c.Evidence, own, set)
+	}
+	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: content})
 	root.Files = []*ast.File{parser.ParseFile(main, diags)}
 	root.Imports[TestingPath] = testing
 	if inside.len() > 0 {

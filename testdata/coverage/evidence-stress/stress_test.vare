@@ -1,0 +1,49 @@
+// Package stress writes the stream of evidence from four threads at once and
+// one record that is larger than the buffer of the runtime: the e2e test
+// checks that every record is whole, on a line of its own, and there.
+package stress
+
+import (
+	"mem"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"thread"
+)
+
+// The marks of each thread, and the bytes of the large one.
+const (
+	perThread = 3000
+	large     = 100000
+)
+
+func TestThreads(t *testing.T) {
+	var threads [4]*thread.Thread
+	for k := 0; k < len(threads); k++ {
+		n := k
+		th, err := thread.Start(func() cant {
+			for i := 0; i < perThread; i++ {
+				text := strings.Concat(context.temp, "w", strconv.Itoa(n, context.temp), " ", strconv.Itoa(i, context.temp))
+				runtime.EvidenceMark(text)
+			}
+		}, mem.Heap())
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		threads[k] = th
+	}
+	for _, th := range threads {
+		if err := th.Join(); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+}
+
+func TestLarge(t *testing.T) {
+	text := make([]byte, large, context.temp)
+	for i := range text {
+		text[i] = 'a' + byte(i%26)
+	}
+	runtime.EvidenceMark(strings.FromBytes(text, context.temp))
+}

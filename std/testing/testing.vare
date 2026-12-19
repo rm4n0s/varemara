@@ -26,17 +26,19 @@ type Test struct {
 // while the test runs: a test runs with an allocator of its own, which
 // finds what it leaks (leak.vare).
 type T struct {
-	name    string // TestX, and TestX/case for a test that Run started
-	depth   int    // how many tests stand above it
-	verbose bool
-	failed  bool
-	gaveUp  bool            // it ended at once, or a test that it started did
-	base    int             // the steps of the route up to the function of the test
-	history int             // how many releases the tracker keeps (-mem-history, leak.vare); 0 for none
-	sited   bool            // the report has the source positions of the operations (leak.vare): a history above 0 in a program that carries them
-	heap    mem.Allocator   // where the tracker of the test takes its memory; nil for the heap (leak.vare)
-	out     buffer          // the lines of Errorf and Logf, and the reports of the tests that Run started
-	jump    runtime.JumpBuf // where FailNow goes back to
+	name     string // TestX, and TestX/case for a test that Run started
+	depth    int    // how many tests stand above it
+	verbose  bool
+	failed   bool
+	gaveUp   bool             // it ended at once, or a test that it started did
+	base     int              // the steps of the route up to the function of the test
+	history  int              // how many releases the tracker keeps (-mem-history, leak.vare); 0 for none
+	sited    bool             // the report has the source positions of the operations (leak.vare): a history above 0 in a program that carries them
+	heap     mem.Allocator    // where the tracker of the test takes its memory; nil for the heap (leak.vare)
+	out      buffer           // the lines of Errorf and Logf, and the reports of the tests that Run started
+	jump     runtime.JumpBuf  // where FailNow goes back to
+	evidence *runtime.TestRun // the run in the stream of evidence (evidence.vare); nil without it
+	cases    [dynamic][]byte  // the full names of the cases that Run started, with evidence: the memory of each is the heap's
 }
 
 // Name returns the name of the test: TestX, and TestX/case for a test
@@ -126,6 +128,7 @@ func (t *T) Run(name string, f func(t *T)) bool {
 	full := subName(t.name, name)
 	sub := T{name: unsafe.String(&full[0], len(full)), depth: t.depth + 1, verbose: t.verbose}
 	sub.out.init()
+	sub.evidence = t.startCase(sub.name)
 	if sub.verbose {
 		var line buffer
 		line.init()
@@ -136,6 +139,8 @@ func (t *T) Run(name string, f func(t *T)) bool {
 		line.free()
 	}
 	sub.run(f)
+	runtime.EvidenceEnd(sub.evidence, !sub.failed)
+	sub.endCases()
 	passed := !sub.failed
 	if sub.failed {
 		t.failed = true
@@ -518,6 +523,7 @@ func Main(pkg string, tests []Test) {
 		}
 		profiling = true
 	}
+	openEvidence(pkg, only)
 	ran := 0
 	failed := false
 	if len(fuzzers) > 0 {
@@ -539,6 +545,9 @@ func Main(pkg string, tests []Test) {
 		ran++
 		t := T{name: test.Name, verbose: verbose, history: history, sited: history > 0 && runtime.HasSites()}
 		t.out.init()
+		if evidenceOn {
+			t.evidence = runtime.EvidenceStart(t.name, nil, occurrence(tests[:i], test.Name, only))
+		}
 		if verbose {
 			out.text("=== RUN   ")
 			out.text(t.name)
@@ -550,6 +559,8 @@ func Main(pkg string, tests []Test) {
 		} else {
 			t.run(test.F)
 		}
+		runtime.EvidenceEnd(t.evidence, !t.failed)
+		t.endCases()
 		if t.failed {
 			failed = true
 		}
@@ -596,6 +607,7 @@ func Main(pkg string, tests []Test) {
 			failed = true
 		}
 	}
+	closeEvidence()
 	if failed {
 		out.text("FAIL\nFAIL\t")
 	} else {

@@ -1,0 +1,9 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/noisy
+start 1 0 0 TestNoisy
+mark 1 after%20the%20noise
+end 1 pass
+dropped 0
+done

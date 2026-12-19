@@ -1,0 +1,39 @@
+package basic
+
+import (
+	"runtime"
+	"testing"
+)
+
+// Two cases with one name are two runs, the second with the occurrence 1; a
+// Fatalf ends its case and the test goes on in its own run.
+func TestA(t *testing.T) {
+	runtime.EvidenceMark("in A")
+	t.Run("x", func(t *testing.T) { runtime.EvidenceMark("in the first x") })
+	t.Run("x", func(t *testing.T) {
+		runtime.EvidenceMark("in the second x")
+		t.Fatalf("the second x gives up")
+		runtime.EvidenceMark("never")
+	})
+	runtime.EvidenceMark("back in A")
+}
+
+// A case that fails fails the cases and the test above it.
+func TestNested(t *testing.T) {
+	t.Run("outer", func(t *testing.T) {
+		t.Run("inner case", func(t *testing.T) {
+			runtime.EvidenceMark("in inner")
+			t.Errorf("inner fails")
+		})
+		runtime.EvidenceMark("in outer")
+	})
+}
+
+func TestB(t *testing.T) {
+	if Add(1, 2) != 3 {
+		t.Errorf("Add(1, 2) is not 3")
+	}
+	runtime.EvidenceMark("in B")
+	// The bytes that a record cannot have as they are.
+	runtime.EvidenceMark("100% of\tB\n")
+}

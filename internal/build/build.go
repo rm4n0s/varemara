@@ -196,6 +196,8 @@ func Build(opts Options) (*Result, error) {
 		// With the address sanitizer, a report of a stale access is joined to
 		// the history (SPEC §27.4).
 		lowerOpts.Correlate = opts.MemSites && opts.Sanitize
+		// The runtime keeps the runs of the tests (SPEC §28.3).
+		lowerOpts.Evidence = opts.Loader.Evidence != nil
 	}
 	if opts.Counters {
 		lowerOpts.CoverFiles = coverFiles(pkgs, res.Set, opts.Test)

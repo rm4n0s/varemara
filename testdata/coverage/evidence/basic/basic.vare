@@ -1,0 +1,11 @@
+// Package basic is the package of the stream of evidence (SPEC §28.3): the
+// tests of its directory, and of its outer test package, name their runs.
+package basic
+
+import "runtime"
+
+// The work of the package before the tests is counted outside them.
+func init() { runtime.EvidenceMark("setup in init") }
+
+// Add adds.
+func Add(a, b int) int { return a + b }

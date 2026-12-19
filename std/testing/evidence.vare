@@ -1,0 +1,96 @@
+package testing
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// The evidence of the tests (SPEC §28.3). A program of "varemara test
+// -evidence" writes into a channel of its own which test ran, which case of
+// which test, and how each ended; the runtime keeps the runs and writes the
+// stream (runtime, evidence_hosted.vare), and what a test does is counted
+// for the run that the runtime finds in its context. The function main that
+// the compiler writes calls SetEvidence; without it a program writes
+// nothing.
+
+// What SetEvidence gave.
+var (
+	evidenceOn     bool
+	evidenceLimit  int
+	evidenceHeader string
+)
+
+// SetEvidence makes Main write the stream of the evidence: limit is the most
+// records of what the runs do (0 for no limit), and header the lines that
+// say what was built ("build ..." and "source ...", each with its end of
+// line). The function main that the compiler writes for "varemara test
+// -evidence" calls it before Main.
+func SetEvidence(limit int, header string) {
+	evidenceOn = true
+	evidenceLimit = limit
+	evidenceHeader = header
+}
+
+// openEvidence opens the stream for the tests of the package pkg, run with
+// the filter only ("" for all of them), when SetEvidence was called.
+func openEvidence(pkg, only string) {
+	if evidenceOn {
+		evidenceOn = runtime.EvidenceOpen(evidenceLimit, evidenceHeader, pkg, only)
+	}
+}
+
+// closeEvidence ends the stream.
+func closeEvidence() {
+	if evidenceOn {
+		runtime.EvidenceClose()
+	}
+}
+
+// occurrence returns how many of the tests before, that the filter only
+// lets run, have the name: a test of the package and one of its outer test
+// package can have the same.
+func occurrence(before []Test, name, only string) int {
+	n := 0
+	for i := range before {
+		if before[i].Name == name && contains(before[i].Name, only) {
+			n++
+		}
+	}
+	return n
+}
+
+// startCase starts the run of the case of t with the full name: its
+// occurrence is the number of the cases that t started before with the same
+// name. It returns nil without evidence.
+func (t *T) startCase(full string) *runtime.TestRun {
+	if !evidenceOn || t.evidence == nil {
+		return nil
+	}
+	n := 0
+	for _, name := range t.cases {
+		if len(name) == len(full) && unsafe.String(&name[0], len(name)) == full {
+			n++
+		}
+	}
+	if len(t.cases) == 0 {
+		t.cases = make([dynamic][]byte, mem.Heap())
+	}
+	copied := make([]byte, len(full), mem.Heap())
+	for i := 0; i < len(full); i++ {
+		copied[i] = full[i]
+	}
+	t.cases = append(t.cases, copied)
+	return runtime.EvidenceStart(full, t.evidence, n)
+}
+
+// endCases gives back the names that startCase kept.
+func (t *T) endCases() {
+	if len(t.cases) == 0 {
+		return
+	}
+	for _, name := range t.cases {
+		free(name, mem.Heap())
+	}
+	free(t.cases)
+}

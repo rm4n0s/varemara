@@ -13,6 +13,7 @@ type threadStart struct {
 	allocator Allocator
 	fate      unsafe.Pointer
 	cancel    unsafe.Pointer
+	test      *TestRun // the run of a test that the starter works for (SPEC §28.3)
 }
 
 // StartThread starts a thread of the system that calls run(arg) and ends
@@ -53,6 +54,10 @@ func startThread(run func(arg unsafe.Pointer), arg, fate, cancel unsafe.Pointer)
 	s.allocator = c.Allocator
 	s.fate = fate
 	s.cancel = cancel
+	s.test = nil
+	if evidenceBuild() {
+		s.test = testOf(c)
+	}
 	if !osThreadStart(unsafe.Pointer(s)) {
 		osFree(unsafe.Pointer(s))
 		return false
@@ -80,6 +85,7 @@ func threadMain(arg unsafe.Pointer) {
 	c.Temp = &temp
 	c.Fate = s.fate
 	c.Cancel = s.cancel
+	c.Test = s.test
 	osFree(arg)
 
 	run(runArg)

@@ -84,6 +84,10 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	// The program that keeps a history carries the source position of each
 	// memory operation (SPEC §27.2); the one of a test without it does not.
 	opts.MemSites = memSites(history)
+	evidence, err := evidenceArgs(fs, &opts)
+	if err != nil {
+		return exitError, err
+	}
 
 	// What is compared is the whole package, and a run of a part of its
 	// tests has not shown that the rest passes.
@@ -98,6 +102,9 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		// One package: a fuzz function is found in the package of a directory.
 		if strings.HasSuffix(filepath.ToSlash(dir), "...") {
 			return exitError, errors.New(tagBuildUsage, "-fuzz is for one package: name a directory, not dir/...", "command", "test")
+		}
+		if evidence != "" {
+			return exitError, errors.New(tagBuildUsage, "-evidence is for the tests: a fuzz function is not one", "command", "test")
 		}
 		opts.Dir = dir
 		fz := fuzzArgs{pattern: pattern, span: fs.Lookup("fuzztime").Value.String(), seed: fs.Lookup("fuzzseed").Value.String()}
@@ -114,10 +121,10 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 			atOnce = 1
 		}
 		verbose := fs.Lookup("v").Value.String() == "true" || opts.Loader.Bench
-		return testPackages(filepath.Clean(filepath.FromSlash(root)), opts, programArgs, atOnce, verbose, lock, stdout, stderr)
+		return testPackages(filepath.Clean(filepath.FromSlash(root)), opts, programArgs, atOnce, verbose, lock, evidence, stdout, stderr)
 	}
 	opts.Dir = dir
-	return testPackage(opts, programArgs, lock, stdout, stderr)
+	return testPackage(opts, programArgs, lock, evidence, stdout, stderr)
 }
 
 // testEnv returns the environment for the programs of tests: the one of the
@@ -144,8 +151,10 @@ func testEnv() []string {
 // -check" writes it, and the line "ok" of the report, which was written for
 // a package that passes, becomes "FAIL" and "FAIL" with the import path, with
 // the exit code 1. The report of a package that has the file is written when
-// the program ends.
-func testPackage(opts build.Options, programArgs []string, lock bool, stdout, stderr io.Writer) (int, error) {
+// the program ends. With evidence, the path of a file, the program writes the
+// stream of the evidence of its tests into the file (SPEC §28.3,
+// testevidence.go).
+func testPackage(opts build.Options, programArgs []string, lock bool, evidence string, stdout, stderr io.Writer) (int, error) {
 	if opts.Timings != nil {
 		// Several packages are built at the same time, each with times of
 		// its own.
@@ -168,11 +177,14 @@ func testPackage(opts build.Options, programArgs []string, lock bool, stdout, st
 	// Every program of tests is told where the compiler and the library are
 	// (SPEC §25), for the tests that read packages while they run.
 	env := testEnv()
+	run := func(out io.Writer) (int, error) {
+		return runTests(opts.Output, opts.Dir, programArgs, env, evidence, out, stderr)
+	}
 	if !lock || !hasCantLock(opts.Dir) {
-		return runProgram(opts.Output, opts.Dir, programArgs, env, stdout, stderr)
+		return run(stdout)
 	}
 	var report bytes.Buffer
-	code, err := runProgram(opts.Output, opts.Dir, programArgs, env, &report, stderr)
+	code, err := run(&report)
 	if err == nil && code == exitOK {
 		var diff bytes.Buffer
 		if code, err = cantCheck(opts.Dir, &diff, stderr); err == nil && code != exitOK {
@@ -233,7 +245,10 @@ type packageRun struct {
 //
 // It fails with the tag NoPackages when there is no package, and with the
 // error of the first package that the compiler itself could not build.
-func testPackages(root string, opts build.Options, programArgs []string, atOnce int, verbose, lock bool, stdout, stderr io.Writer) (int, error) {
+//
+// With evidence, a directory, the stream of each package goes into a file
+// of its own there (evidenceFile).
+func testPackages(root string, opts build.Options, programArgs []string, atOnce int, verbose, lock bool, evidence string, stdout, stderr io.Writer) (int, error) {
 	list, err := build.ListPackages(root)
 	if err != nil {
 		return exitError, err
@@ -242,6 +257,11 @@ func testPackages(root string, opts build.Options, programArgs []string, atOnce 
 		return exitError, errors.New(tagNoPackages, "no packages in the directory or below it", "dir", root)
 	}
 
+	if evidence != "" {
+		if err := os.MkdirAll(evidence, 0o755); err != nil {
+			return exitError, errors.NewErr(tagEvidenceDir, err).SetMetadata("dir", evidence)
+		}
+	}
 	runs := make([]packageRun, len(list))
 	slots := make(chan struct{}, atOnce)
 	var stopped atomic.Bool
@@ -255,8 +275,12 @@ func testPackages(root string, opts build.Options, programArgs []string, atOnce 
 		}
 		o := opts
 		o.Dir = list[i].Dir
+		file := ""
+		if evidence != "" {
+			file = evidenceFile(evidence, list[i].Path)
+		}
 		work := errors.Async(func() error {
-			code, err := testPackage(o, programArgs, lock, &r.stdout, &r.stderr)
+			code, err := testPackage(o, programArgs, lock, file, &r.stdout, &r.stderr)
 			r.code = code
 			return err
 		})

@@ -1,0 +1,17 @@
+// Package interrupted ends in the middle of a test: the stream has no line
+// "done", and ends with the start of the run that the program was in.
+package interrupted
+
+import (
+	"runtime"
+	"testing"
+)
+
+func TestFirst(t *testing.T) { runtime.EvidenceMark("first") }
+
+func TestSecond(t *testing.T) {
+	runtime.EvidenceMark("second")
+	runtime.Exit(3)
+}
+
+func TestThird(t *testing.T) { runtime.EvidenceMark("third") }

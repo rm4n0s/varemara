@@ -326,6 +326,13 @@ func Compare(want Expectation, got Outcome) []string {
 	return diffs
 }
 
+// ReadFlags returns the flags of the file "flags" of the test program or the
+// package in dir, which every run of it gets.
+func ReadFlags(t testing.TB, dir string) []string {
+	t.Helper()
+	return programFlags(t, dir)
+}
+
 // programFlags returns the flags of the file "flags" of a test program.
 func programFlags(t testing.TB, dir string) []string {
 	t.Helper()

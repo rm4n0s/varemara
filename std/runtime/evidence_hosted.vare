@@ -1,0 +1,360 @@
+package runtime
+
+import "unsafe"
+
+// The channel of evidence of a program of "varemara test -evidence" (SPEC
+// §28.3): text that the program writes to the file descriptor 3, which the
+// compiler opens for it, apart from its output and with no change to its
+// arguments or its environment. evidence.vare has the runs of the tests.
+//
+// The stream is lines. It starts with "varemara-evidence 1" and the lines
+// of the header that the package testing gives (build, source, package,
+// filter), and has then, in the order in which they happened:
+//
+//	start ID PARENT OCCURRENCE NAME   a run starts: PARENT is 0 for a test, OCCURRENCE counts the earlier cases of the parent with the same name
+//	end ID pass|fail                  it ended
+//	mark ID TEXT                      what a run did (EvidenceMark; the steps of M61 add the others)
+//	late ID mark TEXT                 what came for a run that had ended: it is no evidence of any test
+//	outside mark TEXT                 what came outside every test: before them, after them, or in a benchmark
+//	dropped N                         the records that the limit left out
+//	done                              the stream is whole
+//
+// A stream without "done" was cut: the program ended in the middle of a
+// test, or a write failed. The buffer is written at each start and end, so
+// a cut stream ends with the start of the run that the program was in, and
+// what that run did may be missing: a run that did not end is no evidence. A name and a text have each byte below '!', the
+// byte 0x7f and '%' written as '%' and two hexadecimal digits.
+//
+// The memory is the system's (osAlloc), outside every allocator of the
+// program, and one lock, a word that the threads spin on, guards all of it:
+// the tests and the threads that they start write at the same time. What a
+// program writes before the tests start (an init function that starts a
+// thread) waits in the buffer until EvidenceOpen.
+
+// evidenceFD is the file descriptor of the channel.
+const evidenceFD = 3
+
+// evidenceChunk is the size of the buffer: when a record does not fit, what
+// the buffer holds is written to the channel first.
+const evidenceChunk = 64 << 10
+
+// The state of the channel. The lock guards every other field.
+var evidence struct {
+	lock    uint32
+	opened  bool           // EvidenceOpen was called
+	closed  bool           // EvidenceClose was called: nothing more is written
+	broken  bool           // a write failed: nothing more is written
+	buf     unsafe.Pointer // evidenceChunk bytes, or nil before the first record
+	n       int            // the bytes in buf
+	limit   int            // the most records of what the runs did; 0 for no limit
+	records int            // the records of what the runs did, written or waiting
+	dropped int            // those that the limit left out
+	count   int            // the runs started: the number of the last one
+	runs    *TestRun       // every run, the last one first
+}
+
+// evidenceLock takes the lock of the channel.
+func evidenceLock() {
+	for !atomicCompareAndSwapUint32(&evidence.lock, 0, 1) {
+		osYield()
+	}
+}
+
+// evidenceUnlock gives it back.
+func evidenceUnlock() {
+	atomicStoreUint32(&evidence.lock, 0)
+}
+
+// EvidenceOpen opens the channel of a program that was built with evidence,
+// and reports whether it is open: false in every other program, and when the
+// file descriptor 3 cannot be written. limit is the most records of what the
+// runs do, beyond which they are counted and left out (0 for no limit),
+// header the lines that follow the first one, each with its end of line, pkg
+// the import path of the package under test and filter the text of -run, ""
+// for every test. The package testing calls it before the first test.
+func EvidenceOpen(limit int, header, pkg, filter string) bool {
+	if !evidenceBuild() {
+		return false
+	}
+	evidenceLock()
+	defer evidenceUnlock()
+	if evidence.opened {
+		return !evidence.broken
+	}
+	evidence.opened = true
+	evidence.limit = limit
+	if evidence.records > limit && limit > 0 {
+		evidence.dropped += evidence.records - limit
+		evidence.records = limit
+	}
+	// What came before waits behind the header.
+	before, n := evidence.buf, evidence.n
+	evidence.buf, evidence.n = nil, 0
+	evidenceText("varemara-evidence 1\n")
+	evidenceText(header)
+	evidenceText("package ")
+	evidenceEscaped(pkg)
+	evidenceText("\n")
+	if filter != "" {
+		evidenceText("filter ")
+		evidenceEscaped(filter)
+		evidenceText("\n")
+	}
+	evidenceFlush()
+	if before != nil {
+		evidenceBytes(before, n)
+		osFree(before)
+	}
+	return !evidence.broken
+}
+
+// EvidenceStart notes that the run of a test, or of a case of the run
+// parent, starts, and makes it the run of the context of the caller: what
+// the caller calls from now on is done for it. occurrence is the number of
+// the earlier cases of parent with the same name. It returns nil in a
+// program without evidence, and when the system has no memory for the run.
+func EvidenceStart(name string, parent *TestRun, occurrence int) *TestRun {
+	if !evidenceBuild() {
+		return nil
+	}
+	run := (*TestRun)(osAlloc(unsafe.Sizeof(TestRun{}), unsafe.Alignof(TestRun{})))
+	if run == nil {
+		return nil
+	}
+	evidenceLock()
+	evidence.count++
+	run.ID = evidence.count
+	run.Parent = parent
+	run.ended = false
+	run.next = evidence.runs
+	evidence.runs = run
+	evidenceText("start ")
+	evidenceInt(run.ID)
+	evidenceText(" ")
+	if parent != nil {
+		evidenceInt(parent.ID)
+	} else {
+		evidenceText("0")
+	}
+	evidenceText(" ")
+	evidenceInt(occurrence)
+	evidenceText(" ")
+	evidenceEscaped(name)
+	evidenceText("\n")
+	// A program that ends in the middle of the run leaves a stream that
+	// says which run it was in.
+	if evidence.opened {
+		evidenceFlush()
+	}
+	evidenceUnlock()
+	currentContext().Test = run
+	return run
+}
+
+// EvidenceEnd notes that the run has ended, passed or not, and gives the
+// context of the caller the run that started it back. What comes for the
+// run from now on is late. What the buffer holds is written to the channel.
+func EvidenceEnd(run *TestRun, passed bool) {
+	if run == nil {
+		return
+	}
+	evidenceLock()
+	run.ended = true
+	evidenceText("end ")
+	evidenceInt(run.ID)
+	if passed {
+		evidenceText(" pass\n")
+	} else {
+		evidenceText(" fail\n")
+	}
+	if evidence.opened {
+		evidenceFlush()
+	}
+	evidenceUnlock()
+	currentContext().Test = run.Parent
+}
+
+// EvidenceMark notes the text for the run that the caller works for: "mark"
+// while it runs, "late" once it has ended, and "outside" with no run. It is
+// the record that the tests of the channel write themselves; the steps that
+// observe errors and outcomes write theirs the same way. A program without
+// evidence does nothing.
+func EvidenceMark(text string) {
+	if !evidenceBuild() {
+		return
+	}
+	run := testOf(currentContext())
+	evidenceLock()
+	defer evidenceUnlock()
+	if evidence.closed || !evidenceRoom(len(text)) || !evidenceCount() {
+		return
+	}
+	switch {
+	case run == nil:
+		evidenceText("outside mark ")
+	case run.ended:
+		evidenceText("late ")
+		evidenceInt(run.ID)
+		evidenceText(" mark ")
+	default:
+		evidenceText("mark ")
+		evidenceInt(run.ID)
+		evidenceText(" ")
+	}
+	evidenceEscaped(text)
+	evidenceText("\n")
+}
+
+// EvidenceClose ends the stream: the number of the records that the limit
+// left out, and "done". Nothing is written after it, and the runs are given
+// back. The package testing calls it when the tests have ended.
+func EvidenceClose() {
+	if !evidenceBuild() {
+		return
+	}
+	evidenceLock()
+	defer evidenceUnlock()
+	if evidence.closed {
+		return
+	}
+	evidenceText("dropped ")
+	evidenceInt(evidence.dropped)
+	evidenceText("\ndone\n")
+	if evidence.opened {
+		evidenceFlush()
+	}
+	evidence.closed = true
+	// Only the lock's holder looks into a run, and only before the close.
+	for run := evidence.runs; run != nil; {
+		next := run.next
+		osFree(unsafe.Pointer(run))
+		run = next
+	}
+	evidence.runs = nil
+	if evidence.buf != nil {
+		osFree(evidence.buf)
+		evidence.buf = nil
+	}
+}
+
+// evidenceCount counts a record of what a run did, and reports whether it is
+// written: false once the limit is reached, when it is counted as dropped.
+// The lock is held.
+func evidenceCount() bool {
+	if evidence.limit > 0 && evidence.records >= evidence.limit {
+		evidence.dropped++
+		return false
+	}
+	evidence.records++
+	return true
+}
+
+// evidenceRoom reports whether a record with a text of n bytes can be put
+// into the buffer: always once the channel is open, since the buffer is then
+// written when it is full, and before only when the record fits into what is
+// left, the text written as its longest; what does not is counted as
+// dropped. The lock is held.
+func evidenceRoom(n int) bool {
+	if evidence.opened || evidence.n+3*n+64 <= evidenceChunk {
+		return true
+	}
+	evidence.dropped++
+	return false
+}
+
+// evidenceText puts s into the buffer, and writes what the buffer holds when
+// s does not fit. The lock is held.
+func evidenceText(s string) {
+	if evidence.broken {
+		return
+	}
+	if evidence.buf == nil {
+		evidence.buf = osAlloc(evidenceChunk, 1)
+		if evidence.buf == nil {
+			evidence.broken = true
+			return
+		}
+	}
+	h := (*stringHeader)(unsafe.Pointer(&s))
+	for at := 0; at < h.len; {
+		if evidence.n == evidenceChunk {
+			// Before EvidenceOpen a record is put in only when it fits
+			// (evidenceRoom).
+			evidenceFlush()
+			if evidence.broken {
+				return
+			}
+		}
+		n := h.len - at
+		if n > evidenceChunk-evidence.n {
+			n = evidenceChunk - evidence.n
+		}
+		copyBytes(unsafe.Add(evidence.buf, evidence.n), unsafe.Add(unsafe.Pointer(h.data), at), uintptr(n))
+		evidence.n += n
+		at += n
+	}
+}
+
+// evidenceInt puts v in base 10 into the buffer.
+func evidenceInt(v int) {
+	var digits [21]byte
+	neg := v < 0
+	u := uint64(v)
+	if neg {
+		u = uint64(-v)
+	}
+	i := formatUint(&digits, u)
+	if neg {
+		i--
+		digits[i] = '-'
+	}
+	evidenceText(unsafe.String(&digits[i], 21-i))
+}
+
+// evidenceEscaped puts s into the buffer with its bytes below '!', 0x7f and
+// '%' written as '%' and two hexadecimal digits: a name or a text is one
+// word of its line.
+func evidenceEscaped(s string) {
+	const hex = "0123456789abcdef"
+	from := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c > ' ' && c != '%' && c != 0x7f {
+			continue
+		}
+		evidenceText(s[from:i])
+		var esc [3]byte
+		esc[0] = '%'
+		esc[1] = hex[c>>4]
+		esc[2] = hex[c&15]
+		evidenceText(unsafe.String(&esc[0], 3))
+		from = i + 1
+	}
+	evidenceText(s[from:])
+}
+
+// evidenceFlush writes what the buffer holds to the channel. The lock is
+// held.
+func evidenceFlush() {
+	if evidence.n > 0 {
+		evidenceBytes(evidence.buf, evidence.n)
+	}
+	evidence.n = 0
+}
+
+// evidenceBytes writes the n bytes at p to the channel. A write that fails
+// breaks the channel: the stream ends there, without "done". The lock is
+// held.
+func evidenceBytes(p unsafe.Pointer, n int) {
+	at := 0
+	for at < n && !evidence.broken {
+		done, err := osWriteSome(evidenceFD, unsafe.Add(p, at), n-at)
+		switch {
+		case err == EINTR:
+		case err != 0 || done <= 0:
+			evidence.broken = true
+		default:
+			at += done
+		}
+	}
+}

@@ -1,0 +1,6 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/notests
+dropped 0
+done

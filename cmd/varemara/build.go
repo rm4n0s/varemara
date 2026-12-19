@@ -71,6 +71,8 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		fs.String("fuzzseed", "", "")
 		fs.String("cpuprofile", "", "")
 		fs.String("memprofile", "", "")
+		fs.String("evidence", "", "")
+		fs.String("evidence-limit", "", "")
 	}
 	err := fs.Parse(args)
 	if err != nil {
@@ -308,6 +310,21 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 // when the program cannot be started.
 func runProgram(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
 	cmd := programCommand(path, dir, args, env, stdout, stderr)
+	if err := cmd.Start(); err != nil {
+		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
+	}
+	// Wait fails for every program that does not end with 0: what the
+	// program did is in its state.
+	_ = cmd.Wait()
+	return programExit(cmd, 0), nil
+}
+
+// runProgramWith is runProgram for a program that is given open files
+// besides the standard three: the first of extra is its file descriptor 3,
+// and so on.
+func runProgramWith(path, dir string, args, env []string, extra []*os.File, stdout, stderr io.Writer) (int, error) {
+	cmd := programCommand(path, dir, args, env, stdout, stderr)
+	cmd.ExtraFiles = extra
 	if err := cmd.Start(); err != nil {
 		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
 	}

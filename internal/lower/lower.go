@@ -86,6 +86,12 @@ type Options struct {
 	// starts by handing them to the runtime, which notes the ones that
 	// a test asserts with a route.
 	TestTags []*types.TagName
+
+	// Evidence is for the program of "varemara test -evidence" (SPEC §28.3,
+	// evidence.go): runtime.evidenceBuild answers true, so the runtime keeps
+	// the runs of the tests and writes what they did into the channel of the
+	// evidence. Every other program is the same bytes as before.
+	Evidence bool
 }
 
 // Lower rewrites checked packages into one program of the lowered form.
@@ -1469,6 +1475,7 @@ func (l *lowerer) start() {
 	defer l.writeProfileFuncs()
 	l.writeCurrentContext()
 	l.writeSites()
+	l.writeEvidence()
 	l.writeCover()
 	l.writeStepSymbols()
 	l.writeCallEqual()

@@ -1,0 +1,8 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/interrupted
+start 1 0 0 TestFirst
+mark 1 first
+end 1 pass
+start 2 0 0 TestSecond

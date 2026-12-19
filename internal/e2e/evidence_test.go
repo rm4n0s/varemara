@@ -1,0 +1,266 @@
+package e2e
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
+)
+
+// evidenceDir holds the packages whose tests write the stream of evidence
+// (SPEC §28.3), in one module: each has want.evidence, the stream with
+// "build *" and "source *" in place of those two lines, and may have a file
+// "flags" with the flags of every run, a file "evidence-flags" with those of
+// the runs with evidence alone (-evidence-limit), and a file "tsan".
+const evidenceDir = "../../testdata/coverage/evidence"
+
+// TestEvidence runs "varemara test -evidence" on every package of
+// evidenceDir in every variant, with the native backend, gcc and clang,
+// plain, sanitized and optimized, and under the thread sanitizer for the
+// packages with threads. The stream is the one of want.evidence, its line
+// "build" names the backend and the options of the variant, and what the
+// program prints and its exit code are those of the same run without
+// evidence.
+func TestEvidence(t *testing.T) {
+	dirs := evidencePackages(t)
+	variants := testutil.Variants(t)
+	if len(variants) == 0 {
+		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
+	}
+	compiler := testutil.BuildCompiler(t)
+	t.Run("packages", func(t *testing.T) {
+		for _, dir := range dirs {
+			want, err := os.ReadFile(filepath.Join(dir, "want.evidence"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range variants {
+				if !v.For(dir) || v.Vectors {
+					continue
+				}
+				t.Run(filepath.Base(dir)+"/"+v.Name, func(t *testing.T) {
+					t.Parallel()
+					plain := testutil.TestPackage(t, compiler, dir, v)
+					file := filepath.Join(t.TempDir(), "tests.evidence")
+					got := testutil.TestPackageWith(t, compiler, dir, v, append([]string{"-evidence", file}, evidenceFlags(t, dir)...)...)
+					if !bytes.Equal(got.Output, plain.Output) || got.Exit != plain.Exit || !bytes.Equal(got.Stderr, plain.Stderr) {
+						t.Errorf("with evidence the run is another one:\n%s(exit %d, standard error %q)\n--- without:\n%s(exit %d, standard error %q)", got.Output, got.Exit, got.Stderr, plain.Output, plain.Exit, plain.Stderr)
+					}
+					stream, err := os.ReadFile(file)
+					if err != nil {
+						t.Fatal(err)
+					}
+					checkStream(t, string(stream), string(want), v.Flags)
+				})
+			}
+		}
+	})
+}
+
+// TestEvidenceOfATree runs "varemara test -evidence dir" on every package of
+// evidenceDir at once: each package with tests writes its stream into a file
+// of its own in dir, named after its import path, and the one without tests,
+// which is not built, writes none.
+func TestEvidenceOfATree(t *testing.T) {
+	dirs := evidencePackages(t)
+	testutil.NeedCC(t)
+	compiler := testutil.BuildCompiler(t)
+	out := filepath.Join(t.TempDir(), "streams")
+	v := testutil.Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true}
+	got := testutil.TestPackageWith(t, compiler, evidenceDir+"/...", v, "-evidence", out)
+	if got.Exit != 1 {
+		t.Errorf("exit code %d, want 1: basic fails, and interrupted ends with 3\n%s", got.Exit, got.Output)
+	}
+	entries, err := os.ReadDir(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	for _, dir := range dirs {
+		name := "example.org%2fevidence%2f" + filepath.Base(dir) + ".evidence"
+		if filepath.Base(dir) == "notests" {
+			if slices.Contains(names, name) {
+				t.Errorf("a stream of the package without tests: %s", name)
+			}
+			continue
+		}
+		if !slices.Contains(names, name) {
+			t.Errorf("no file %s in %v", name, names)
+			continue
+		}
+		want, err := os.ReadFile(filepath.Join(dir, "want.evidence"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream, err := os.ReadFile(filepath.Join(out, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The flags of a package, which the run of the tree does not give:
+		// filtered, limit and noisy run all of their tests without a limit.
+		if len(testutil.ReadFlags(t, dir))+len(evidenceFlags(t, dir)) > 0 {
+			if !strings.HasPrefix(string(stream), "varemara-evidence 1\n") || !strings.HasSuffix(string(stream), "\ndone\n") {
+				t.Errorf("%s: the stream is not whole:\n%s", name, stream)
+			}
+			continue
+		}
+		checkStream(t, string(stream), string(want), v.Flags)
+	}
+	if len(names) != len(dirs)-1 {
+		t.Errorf("the files %v, want one for each of the %d packages with tests", names, len(dirs)-1)
+	}
+}
+
+// evidenceFlags returns the flags of the file "evidence-flags" of dir, one
+// on each line, for the runs with evidence alone.
+func evidenceFlags(t *testing.T, dir string) []string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "evidence-flags"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Fields(string(data))
+}
+
+// evidencePackages returns the directories of evidenceDir.
+func evidencePackages(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir(evidenceDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dirs []string
+	for _, e := range entries {
+		if e.IsDir() {
+			dirs = append(dirs, filepath.Join(evidenceDir, e.Name()))
+		}
+	}
+	if len(dirs) == 0 {
+		t.Fatalf("no package in %s", evidenceDir)
+	}
+	return dirs
+}
+
+var (
+	buildLine  = regexp.MustCompile(`^build [0-9]+\.[0-9]+\.[0-9]+ [a-z0-9]+/[a-z0-9]+ (native|c)((?: [a-z=,0-9-]+)*)$`)
+	sourceLine = regexp.MustCompile(`^source [0-9a-f]{64}$`)
+)
+
+// checkStream compares the stream with want, which has "build *" and
+// "source *" for those lines, and checks that they are of their format: the
+// backend and the options of the flags of the variant.
+func checkStream(t *testing.T, stream, want string, flags []string) {
+	t.Helper()
+	lines := strings.Split(stream, "\n")
+	if len(lines) < 4 {
+		t.Fatalf("the stream is too short:\n%s", stream)
+	}
+	m := buildLine.FindStringSubmatch(lines[1])
+	if m == nil {
+		t.Fatalf("the line build: %q", lines[1])
+	}
+	backend := "c"
+	if slices.Contains(flags, "native") {
+		backend = "native"
+	}
+	if m[1] != backend {
+		t.Errorf("the line build %q names the backend %s, want %s", lines[1], m[1], backend)
+	}
+	options := strings.Fields(m[2])
+	for _, f := range []string{"-release", "-sanitize", "-sanitize-threads", "-no-simd"} {
+		if slices.Contains(flags, f) != slices.Contains(options, f[1:]) {
+			t.Errorf("the line build %q and the flag %s", lines[1], f)
+		}
+	}
+	if !sourceLine.MatchString(lines[2]) {
+		t.Errorf("the line source: %q", lines[2])
+	}
+	lines[1], lines[2] = "build *", "source *"
+	if got := strings.Join(lines, "\n"); got != want {
+		t.Errorf("the stream is\n%s--- want\n%s", got, want)
+	}
+}
+
+// evidenceStress is the package whose tests write the stream from four
+// threads at once, 3000 records each, and one record of 100000 bytes, more
+// than the buffer of the runtime holds.
+const evidenceStress = "../../testdata/coverage/evidence-stress"
+
+// TestEvidenceStress runs it in every variant, under the thread sanitizer
+// too: every record is there once, whole, on a line of its own, and the
+// stream ends.
+func TestEvidenceStress(t *testing.T) {
+	variants := testutil.Variants(t)
+	if len(variants) == 0 {
+		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
+	}
+	compiler := testutil.BuildCompiler(t)
+	var large strings.Builder
+	for i := 0; i < 100000; i++ {
+		large.WriteByte(byte('a' + i%26))
+	}
+	t.Run("variants", func(t *testing.T) {
+		for _, v := range variants {
+			if !v.For(evidenceStress) || v.Vectors {
+				continue
+			}
+			t.Run(v.Name, func(t *testing.T) {
+				t.Parallel()
+				file := filepath.Join(t.TempDir(), "tests.evidence")
+				got := testutil.TestPackageWith(t, compiler, evidenceStress, v, "-evidence", file)
+				if got.Exit != 0 || len(got.Stderr) > 0 {
+					t.Fatalf("exit %d\n%s%s", got.Exit, got.Output, got.Stderr)
+				}
+				data, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+				if len(lines) < 4 || lines[3] != "package example.org/evidencestress" {
+					t.Fatalf("the header is %q", lines[:min(4, len(lines))])
+				}
+				seen := map[string]int{}
+				var other []string
+				for _, line := range lines[4:] {
+					if strings.HasPrefix(line, "mark 1 w") {
+						seen[line]++
+						continue
+					}
+					if strings.HasPrefix(line, "mark 2 ") && len(line) > 1000 {
+						if line != "mark 2 "+large.String() {
+							t.Errorf("the large record is not whole: %d bytes", len(line))
+						}
+						continue
+					}
+					other = append(other, line)
+				}
+				for k := 0; k < 4; k++ {
+					for i := 0; i < 3000; i++ {
+						if line := "mark 1 w" + strconv.Itoa(k) + "%20" + strconv.Itoa(i); seen[line] != 1 {
+							t.Fatalf("%q is there %d times", line, seen[line])
+						}
+					}
+				}
+				if len(seen) != 12000 {
+					t.Errorf("%d records of the threads, want 12000", len(seen))
+				}
+				want := []string{"start 1 0 0 TestThreads", "end 1 pass", "start 2 0 0 TestLarge", "end 2 pass", "dropped 0", "done"}
+				if strings.Join(other, "\n") != strings.Join(want, "\n") {
+					t.Errorf("the other lines are\n%s\nwant\n%s", strings.Join(other, "\n"), strings.Join(want, "\n"))
+				}
+			})
+		}
+	})
+}

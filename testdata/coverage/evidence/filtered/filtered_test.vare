@@ -1,0 +1,14 @@
+// Package filtered is run with -run: the stream names the filter, and the
+// tests that it leaves out have no run.
+package filtered
+
+import (
+	"runtime"
+	"testing"
+)
+
+func TestLeftOut(t *testing.T) { runtime.EvidenceMark("never") }
+
+func TestKept(t *testing.T) {
+	t.Run("one case", func(t *testing.T) { runtime.EvidenceMark("in a case") })
+}

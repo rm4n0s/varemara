@@ -481,7 +481,7 @@ func TestLayout(t *testing.T) {
 		{lower.DynamicType, 40, 8, []int64{0, 8, 16, 24}},
 		{lower.FuncValueType, 16, 8, []int64{0, 8}},
 		{lower.FrameType, 16, 8, []int64{0, 8}},
-		{lower.ContextType, 72, 8, []int64{0, 8, 16, 32, 48, 56, 64}},
+		{lower.ContextType, 80, 8, []int64{0, 8, 16, 32, 48, 56, 64, 72}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.typ.String(), func(t *testing.T) {

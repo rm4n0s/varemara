@@ -45,6 +45,7 @@ type Place struct {
 	Alloc     Allocator
 	RootIndex int // the step that set the fate, or -1 when none of them did
 	N         int
+	Test      *TestRun // the run of a test that the route was kept in (evidence.vare); nil outside the tests and without evidence
 }
 
 // The descriptions that mark the two frames that are no function. Only

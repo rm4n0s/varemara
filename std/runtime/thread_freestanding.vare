@@ -64,6 +64,7 @@ func threadMain(arg unsafe.Pointer) {
 	c.Allocator = s.allocator
 	c.Fate = s.fate
 	c.Cancel = s.cancel
+	c.Test = nil // no test runs in a freestanding program
 	s.allocator.Free(arg)
 	run(runArg)
 }

@@ -1,0 +1,5 @@
+// Package notests has no tests: its stream has the header and its end.
+package notests
+
+// Two returns two.
+func Two() int { return 2 }

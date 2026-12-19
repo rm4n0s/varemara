@@ -1,0 +1,17 @@
+// Package limit is run with -evidence-limit 3: the records of what the tests
+// did beyond the third are counted and left out, and the starts and the ends
+// of the runs are all there.
+package limit
+
+import (
+	"runtime"
+	"testing"
+)
+
+func TestMany(t *testing.T) {
+	for _, text := range []string{"one", "two", "three", "four", "five"} {
+		runtime.EvidenceMark(text)
+	}
+}
+
+func TestAfter(t *testing.T) { runtime.EvidenceMark("six") }

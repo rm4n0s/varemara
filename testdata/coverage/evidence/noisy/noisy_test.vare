@@ -1,0 +1,16 @@
+// Package noisy writes much to its standard output: the stream does not get
+// any of it, and the output is that of a run without evidence.
+package noisy
+
+import (
+	"runtime"
+	"testing"
+)
+
+func TestNoisy(t *testing.T) {
+	for i := 0; i < 2000; i++ {
+		runtime.Output("varemara-evidence 1 start 1 0 0 TestNoisy mark 1 noise and more noise\n")
+	}
+	runtime.EvidenceMark("after the noise")
+	t.Logf("the log of a test")
+}

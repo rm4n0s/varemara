@@ -271,6 +271,12 @@ func entryName(opts Options, path, id string) string {
 		// same program as the one with the CPU profile.
 		parts = append(parts, "mem-profile")
 	}
+	if opts.Test && opts.Loader.Evidence != nil {
+		// The program that writes the evidence of its tests is another
+		// program (SPEC §28.3), and the limit and the line "build" are in
+		// its function main.
+		parts = append(parts, "evidence", opts.Loader.Evidence.Limit, opts.Loader.Evidence.Build)
+	}
 	if opts.Debug {
 		// A program with debug information is another one. The key of every
 		// other build is what it was.

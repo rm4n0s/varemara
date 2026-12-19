@@ -1,0 +1,12 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/filtered
+filter Kept
+start 1 0 0 TestKept
+start 2 1 0 TestKept/one_case
+mark 2 in%20a%20case
+end 2 pass
+end 1 pass
+dropped 0
+done

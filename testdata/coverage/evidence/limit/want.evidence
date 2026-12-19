@@ -1,0 +1,13 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/limit
+start 1 0 0 TestMany
+mark 1 one
+mark 1 two
+mark 1 three
+end 1 pass
+start 2 0 0 TestAfter
+end 2 pass
+dropped 3
+done

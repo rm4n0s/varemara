@@ -1,0 +1,32 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/basic
+outside mark setup%20in%20init
+start 1 0 0 TestA
+mark 1 in%20A
+start 2 1 0 TestA/x
+mark 2 in%20the%20first%20x
+end 2 pass
+start 3 1 1 TestA/x
+mark 3 in%20the%20second%20x
+end 3 fail
+mark 1 back%20in%20A
+end 1 fail
+start 4 0 0 TestNested
+start 5 4 0 TestNested/outer
+start 6 5 0 TestNested/outer/inner_case
+mark 6 in%20inner
+end 6 fail
+mark 5 in%20outer
+end 5 fail
+end 4 fail
+start 7 0 0 TestB
+mark 7 in%20B
+mark 7 100%25%20of%09B%0a
+end 7 pass
+start 8 0 1 TestA
+mark 8 in%20the%20outer%20A
+end 8 pass
+dropped 0
+done

@@ -45,6 +45,7 @@ type Context struct {
 	Fate      unsafe.Pointer // context.fate, a *destiny.Tree
 	Cancel    unsafe.Pointer // context.cancel, a *cancel.Token
 	Caller    *CallSite      // where the call of a function with //vare:caller stands, until Caller reads it
+	Test      *TestRun       // the test that the work of the thread is done for (SPEC §28.3, evidence_hosted.vare); nil outside the tests and in a program built without evidence
 }
 
 // A CallSite is where a call stands in the source. The compiler writes
