@@ -21,6 +21,8 @@ func rt0(c int32, v unsafe.Pointer) {
 	osInit()
 	// Before any map is made.
 	seedHashes()
+	// Before the first arena (SPEC §27.4).
+	asanInit()
 	// The program starts with the heap, and with an arena of the heap
 	// for what is temporary (SPEC §11.1).
 	context.allocator = Heap()

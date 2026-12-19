@@ -40,5 +40,16 @@ func Sanitized() bool {
 	return asanActive() != 0
 }
 
+// asanOn is Sanitized, read once at the start of the program (asanInit), so
+// that the allocators of the runtime call the hooks only when they mark
+// something: a build without the sanitizer has a test of a variable on those
+// paths, and no call. It does not change after the start, before any thread.
+var asanOn bool
+
+// asanInit sets asanOn. rt0 calls it before the first arena is made.
+func asanInit() {
+	asanOn = asanActive() != 0
+}
+
 //vare:extern vr_asan_active
 func asanActive() int32

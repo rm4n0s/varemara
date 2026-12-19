@@ -21,13 +21,13 @@ import (
 // case is a child of its own and the clean matrix never runs them.
 const asanProgram = "../../testdata/asan/58.1-poison"
 
-// asanBuild builds the program of the hooks with the flags and returns the
-// path of the executable.
-func asanBuild(t *testing.T, compiler string, flags ...string) string {
+// asanBuild builds the program in dir with the flags and returns the path of
+// the executable.
+func asanBuild(t *testing.T, compiler, dir string, flags ...string) string {
 	t.Helper()
-	program := filepath.Join(t.TempDir(), "poison")
+	program := filepath.Join(t.TempDir(), "program")
 	args := append([]string{"build", "-o", program}, flags...)
-	args = append(args, asanProgram)
+	args = append(args, dir)
 	cmd := exec.Command(compiler, args...)
 	cmd.Env = testutil.CompilerEnv(compiler)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -84,7 +84,7 @@ func TestAsanHooks(t *testing.T) {
 	for _, cc := range []string{"gcc", "clang"} {
 		t.Run(cc, func(t *testing.T) {
 			testutil.NeedCC(t, cc)
-			program := asanBuild(t, compiler, "-backend", "c", "-cc", cc, "-sanitize")
+			program := asanBuild(t, compiler, asanProgram, "-backend", "c", "-cc", cc, "-sanitize")
 			// The control of the check of TestAsanHooksOff: the symbols of the
 			// sanitizer are found where they are.
 			if len(asanSymbols(t, program)) == 0 {
@@ -153,7 +153,7 @@ func TestAsanHooksOff(t *testing.T) {
 			if w.cc != "" {
 				testutil.NeedCC(t, w.cc)
 			}
-			program := asanBuild(t, compiler, w.flags...)
+			program := asanBuild(t, compiler, asanProgram, w.flags...)
 			for _, c := range cases {
 				out, errOut, exit := asanRun(t, program, c)
 				if exit != 0 || !strings.Contains(out+errOut, "sanitized false") {
@@ -229,4 +229,118 @@ func asanSymbols(t *testing.T, program string) []string {
 		}
 	}
 	return names
+}
+
+// arenaProgram is the program of the arenas under the address sanitizer (SPEC
+// §27.4, step 58.2).
+const arenaProgram = "../../testdata/asan/58.2-arena"
+
+// arenaClean are the cases of arenaProgram that use only what the arena gives
+// out, with what they print: they run clean in every build.
+var arenaClean = []struct{ name, want string }{
+	{"zeroed", "zeroed true 0\nzeroed used 64\n"},
+	{"several", "several 807 0\n"},
+	{"growth", "growth 32\n"},
+	{"resize-fails", "resize fails true 48\n"},
+	{"nested", "nested 64 512\n"},
+	{"pool-backing", "pool backing true 7 0\n"},
+	{"temp", "temp 1\n"},
+}
+
+// TestAsanArena runs each case of the program of the arenas as a child under
+// the address sanitizer, with gcc and with clang. A clean case ends with 0 and
+// prints what it reads: memory that the arena gives out again after Reset is
+// zero and can be used whole. A stale case accesses a block after the
+// operation that released it, which the case prints first (the sanitizer's
+// report names the access and the allocation of the chunk, not that
+// operation): its report has the category, the kind of the access and the
+// function of the case. A block of the chunk that the arena keeps is
+// use-after-poison (this step); a block of a chunk that went back to the heap
+// is the heap's own heap-use-after-free.
+func TestAsanArena(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the program with the sanitizers")
+	}
+	compiler := testutil.BuildCompiler(t)
+	stale := []struct{ name, op, category, access, in string }{
+		{"stale-reset", "released by ar.Reset()", "use-after-poison", "READ of size 1", "main_staleReset"},
+		{"stale-write", "released by ar.FreeAll()", "use-after-poison", "WRITE of size 1", "main_staleWrite"},
+		{"stale-twice", "released by the second ar.Reset()", "use-after-poison", "READ of size 1", "main_staleTwice"},
+		{"stale-retained", "released by ar.Reset(), with two chunks given back", "use-after-poison", "READ of size 1", "main_staleRetained"},
+		{"stale-extra", "released by ar.Reset(), which gave the chunk", "heap-use-after-free", "READ of size 1", "main_staleExtra"},
+		{"stale-tail", "released by nothing: the bytes after the block were never given out", "use-after-poison", "READ of size 1", "main_staleTail"},
+		{"stale-shrink", "released by a.Resize(p, 64, 8, 8)", "use-after-poison", "READ of size 1", "main_staleShrink"},
+		{"stale-temp", "released by freeAll(context.temp)", "use-after-poison", "READ of size 1", "main_staleTemp"},
+		{"stale-inner", "released by inner.Reset()", "use-after-poison", "READ of size 1", "main_staleInner"},
+		{"stale-outer", "released by inner.Destroy(), then outer.Reset()", "use-after-poison", "READ of size 1", "main_staleOuter"},
+		{"stale-destroy", "released by ar.Destroy()", "heap-use-after-free", "READ of size 1", "main_staleDestroy"},
+	}
+	for _, cc := range []string{"gcc", "clang"} {
+		t.Run(cc, func(t *testing.T) {
+			testutil.NeedCC(t, cc)
+			program := asanBuild(t, compiler, arenaProgram, "-backend", "c", "-cc", cc, "-sanitize")
+			for _, c := range arenaClean {
+				t.Run(c.name, func(t *testing.T) {
+					out, errOut, exit := asanRun(t, program, c.name)
+					if exit != 0 || errOut != c.want {
+						t.Errorf("exit %d, want 0 and %q\nstdout:\n%s\nstderr:\n%s", exit, c.want, out, errOut)
+					}
+				})
+			}
+			for _, c := range stale {
+				t.Run(c.name, func(t *testing.T) {
+					out, errOut, exit := asanRun(t, program, c.name)
+					if exit == 0 {
+						t.Fatalf("a clean exit: the stale access was not reported\nstdout:\n%s\nstderr:\n%s", out, errOut)
+					}
+					op := strings.Index(errOut, c.op)
+					report := strings.Index(errOut, "AddressSanitizer: "+c.category)
+					if op < 0 || report < op {
+						t.Errorf("want %q, then a report of %s\nstderr:\n%s", c.op, c.category, errOut)
+					}
+					for _, want := range []string{c.access, c.in, "58.2-arena/main.vare"} {
+						if !strings.Contains(errOut, want) {
+							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+// TestAsanArenaOff runs the clean cases of the program of the arenas in the
+// builds without the address sanitizer, natively too: they print the same, so
+// the hooks change nothing that a program sees. (The stale cases read memory
+// that the heap has taken back in two of them, which is undefined without the
+// sanitizer, so they are not run here.)
+func TestAsanArenaOff(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the program in several ways")
+	}
+	compiler := testutil.BuildCompiler(t)
+	ways := []struct {
+		name  string
+		cc    string
+		flags []string
+	}{
+		{"gcc", "gcc", []string{"-backend", "c", "-cc", "gcc"}},
+		{"clang-release", "clang", []string{"-backend", "c", "-cc", "clang", "-release"}},
+		{"clang-threads", "clang", []string{"-backend", "c", "-cc", "clang", "-sanitize-threads"}},
+		{"native", "", []string{"-backend", "native"}},
+	}
+	for _, w := range ways {
+		t.Run(w.name, func(t *testing.T) {
+			if w.cc != "" {
+				testutil.NeedCC(t, w.cc)
+			}
+			program := asanBuild(t, compiler, arenaProgram, w.flags...)
+			for _, c := range arenaClean {
+				out, errOut, exit := asanRun(t, program, c.name)
+				if exit != 0 || errOut != c.want {
+					t.Errorf("case %s: exit %d, want 0 and %q\nstdout:\n%s\nstderr:\n%s", c.name, exit, c.want, out, errOut)
+				}
+			}
+		})
+	}
 }

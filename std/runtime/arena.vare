@@ -32,7 +32,10 @@ type Arena struct {
 
 // An arenaChunk is one block of the backing allocator: this header, then
 // size bytes for the blocks of the arena, of which used are given out.
-// The bytes after used are zero.
+// The bytes after used are zero. In a build with the address sanitizer
+// (SPEC §27.4) the bytes after used are poisoned too, and so are the bytes
+// that alignment skipped between two blocks: only the blocks that are given
+// out, and the header, can be read and written.
 type arenaChunk struct {
 	next *arenaChunk
 	size uintptr
@@ -41,6 +44,21 @@ type arenaChunk struct {
 }
 
 const arenaChunkHeader = unsafe.Sizeof(arenaChunk{})
+
+// hide poisons the bytes of the chunk from the offset from to its end: what
+// is not given out (SPEC §27.4). Its callers test asanOn first, so that a build
+// without the address sanitizer has no call on the paths of the arena (the
+// native backend does not put a function inline).
+func (c *arenaChunk) hide(from uintptr) {
+	Poison(unsafe.Pointer(c.base()+from), c.size-from)
+}
+
+// show unpoisons the bytes of the chunk from the offset from to the offset
+// to, before they are given out, zeroed or given back. Its callers test
+// asanOn first.
+func (c *arenaChunk) show(from, to uintptr) {
+	Unpoison(unsafe.Pointer(c.base()+from), to-from)
+}
 
 // NewArena returns a new arena that takes chunks of at least chunkSize
 // bytes from backing. Allocates: Destroy gives everything back. It
@@ -80,6 +98,9 @@ func (c *arenaChunk) take(size, align uintptr) unsafe.Pointer {
 		return nil
 	}
 	c.used = start + size
+	if asanOn {
+		c.show(start, c.used)
+	}
 	return unsafe.Pointer(base + start)
 }
 
@@ -110,6 +131,9 @@ func (a *Arena) Alloc(size, align uintptr) unsafe.Pointer {
 		return nil
 	}
 	c.size = room
+	if asanOn {
+		c.hide(0)
+	}
 	if a.current == nil {
 		a.first = c
 	} else {
@@ -137,9 +161,15 @@ func (a *Arena) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe
 		if newSize <= oldSize {
 			memZero(unsafe.Add(p, newSize), oldSize-newSize)
 			c.used = start + newSize
+			if asanOn {
+				c.hide(c.used)
+			}
 			return p
 		}
 		if newSize <= c.size-start {
+			if asanOn {
+				c.show(start+oldSize, start+newSize)
+			}
 			c.used = start + newSize
 			return p
 		}
@@ -166,12 +196,21 @@ func (a *Arena) Reset() {
 	}
 	for extra := c.next; extra != nil; {
 		next := extra.next
+		if asanOn {
+			extra.show(0, extra.size)
+		}
 		a.backing.Free(unsafe.Pointer(extra))
 		extra = next
 	}
 	c.next = nil
+	if asanOn {
+		c.show(0, c.used)
+	}
 	memZero(unsafe.Pointer(c.base()), c.used)
 	c.used = 0
+	if asanOn {
+		c.hide(0)
+	}
 	a.current = c
 	a.last = nil
 }
@@ -191,6 +230,9 @@ func (a *Arena) Used() uintptr {
 func (a *Arena) Destroy() {
 	for c := a.first; c != nil; {
 		next := c.next
+		if asanOn {
+			c.show(0, c.size)
+		}
 		a.backing.Free(unsafe.Pointer(c))
 		c = next
 	}
