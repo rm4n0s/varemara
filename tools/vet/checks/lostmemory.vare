@@ -11,13 +11,25 @@ import (
 // slice, a string, a map or a dynamic array: the function made new memory for its caller, who
 // let go of the only name of it, so nobody can free it. It does not look at a function that
 // has no allocator parameter, whose memory comes from the context, or whose result is
-// something else (a count, an error).
+// something else (a count, an error). A function with a contract of ownership (SPEC §27.5) is
+// judged by its contract alone: a dropped result that it declares owned is a finding, and no
+// other result of it is, allocator or not.
 func lostMemory(p *pass) {
 	p.eachFile(func(file *ast.File) {
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.ExprStmt:
 				if call, ok := unparen(n.X).(*ast.CallExpr); ok {
+					if c := p.contracts.of(p.callee(call)); c != nil {
+						// A contract takes the place of the guess (SPEC §27.3): its owned results.
+						for i, r := range c.results {
+							if r.mode == ownOwn {
+								p.droppedOwned(call, i)
+								break
+							}
+						}
+						return true
+					}
 					sig := p.ownsMemory(call)
 					for i := 0; sig != nil && !returnsReceiver(sig) && i < sig.Results().Len(); i++ {
 						if owned(sig.Results().At(i).Type()) {
@@ -33,6 +45,15 @@ func lostMemory(p *pass) {
 				}
 				call, ok := unparen(n.Rhs[0]).(*ast.CallExpr)
 				if !ok {
+					return true
+				}
+				if c := p.contracts.of(p.callee(call)); c != nil {
+					for i, lhs := range n.Lhs {
+						if len(n.Lhs) == len(c.results) && isBlank(lhs) && c.result(i).mode == ownOwn {
+							p.droppedOwned(call, i)
+							break
+						}
+					}
 					return true
 				}
 				sig := p.ownsMemory(call)
@@ -86,6 +107,12 @@ func (p *pass) fromArena(call *ast.CallExpr) bool {
 	}
 	t := p.info.TypeOf(sel.X)
 	return t != nil && isArena(t)
+}
+
+// droppedOwned reports the call as one whose result i (from 0), which its contract declares owned,
+// is dropped.
+func (p *pass) droppedOwned(call *ast.CallExpr, i int) {
+	p.report(call.Pos(), "the result of ", text(call.Fun), " is new memory and is dropped (vet:result ", itoa(i+1), " own)")
 }
 
 // dropped reports the call as one whose result is dropped.

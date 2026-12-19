@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"sort"
 	"vare/ast"
 	"vare/scanner"
 	"vare/token"
@@ -38,16 +39,18 @@ type seed struct {
 	retained bool // owned, and kept or given where the walk cannot follow
 }
 
-// checkBody checks the body of the declaration against its contract.
-func (p *pass) checkBody(decl *ast.FuncDecl) {
-	c := p.contracts.byDeclOf(decl)
-	if c == nil || decl.Body == nil {
+// checkFunc checks the body of a function: against its own contract when decl has one, and its
+// calls of functions with contracts (SPEC §27.5, step 59.3). A function that has no contract and
+// calls none is not walked. decl is nil for a function literal.
+func (p *pass) checkFunc(typ *ast.FuncType, body *ast.BlockStmt, decl *ast.FuncDecl) {
+	var c *contract
+	if decl != nil {
+		c = p.contracts.byDeclOf(decl)
+	}
+	if c == nil && !p.callsContract(body) {
 		return
 	}
-	if p.only == nil && len(typeParamNames(decl)) > 0 {
-		return // a generic declaration: its copies are walked, with their types
-	}
-	params := p.paramObjects(decl)
+	params := p.paramsOf(typ, decl)
 	var seeds []*seed
 	seedOf := func(o origin) *seed {
 		if o.kind != originAlloc {
@@ -60,8 +63,20 @@ func (p *pass) checkBody(decl *ast.FuncDecl) {
 		}
 		return nil
 	}
-	fname := funcName(decl)
-	p.walkWith(decl.Type, decl.Body, &visitors{
+	kept := make(map[types.Object]bool, context.temp) // retained, for the variables asked so far
+	keeps := func(obj types.Object) bool {
+		k, ok := kept[obj]
+		if !ok {
+			k = p.retained(body, obj, params)
+			kept[obj] = k
+		}
+		return k
+	}
+	fname := "the function literal"
+	if decl != nil {
+		fname = funcName(decl)
+	}
+	p.walkWith(typ, body, &visitors{
 		param: func(f *flow, obj types.Object, id *ast.Ident) {
 			mode := c.param(id.Name)
 			if obj == nil || mode == ownUnknown || f.unstable[obj] {
@@ -70,31 +85,14 @@ func (p *pass) checkBody(decl *ast.FuncDecl) {
 			sd := ptr(context.temp, seed{obj: obj, id: f.fresh(), name: id.Name, mode: mode})
 			f.set(obj, origin{kind: originAlloc, id: sd.id, site: id.Pos(), alloc: id.Name, exact: true, maybeNil: true})
 			if mode == ownOwn {
-				sd.retained = p.retained(decl.Body, obj, params)
+				sd.retained = keeps(obj)
 			}
 			seeds = appendTo(seeds, context.temp, sd)
 		},
 		call: func(f *flow, call *ast.CallExpr) {
 			if p.builtin(call) == "free" {
-				if len(call.Args) == 0 {
-					return
-				}
-				o := f.originOf(call.Args[0])
-				sd := seedOf(o)
-				if sd == nil || !o.exact || o.low != 0 {
-					return // a view is viewfree's
-				}
-				name := text(call.Args[0])
-				if sd.mode == ownBorrow {
-					p.report(call.Pos(), "free of ", name, ": ", aliasOf(name, sd.name), fname, " borrows (vet:borrow ", sd.name, "): the caller frees it")
-					return
-				}
-				// The walk of the other checks takes a parameter that may be nil for no block.
-				if call == f.deferred {
-					top := len(f.frames) - 1
-					f.frames[top] = appendTo(f.frames[top], context.temp, pending{call: call, o: o, name: name, effective: true})
-				} else if _, gone := f.released[o.id]; !gone {
-					f.released[o.id] = release{site: call.Pos(), name: name}
+				if len(call.Args) > 0 {
+					p.freed(f, call, seedOf, fname)
 				}
 				return
 			}
@@ -111,26 +109,22 @@ func (p *pass) checkBody(decl *ast.FuncDecl) {
 				if i >= sig.Params().Len() || (sig.Variadic() && i >= sig.Params().Len()-1) {
 					break
 				}
-				pname := sig.Params().At(i).Name()
-				if cc.param(pname) != ownOwn {
-					continue
+				if pname := sig.Params().At(i).Name(); cc.param(pname) == ownOwn {
+					p.givenTo(f, call, arg, pname, seedOf(f.originOf(arg)), fname)
 				}
-				o := f.originOf(arg)
-				sd := seedOf(o)
-				switch {
-				case sd == nil:
-				case sd.mode == ownBorrow:
-					p.report(arg.Pos(), text(arg), " is given to ", text(call.Fun), ", which owns it (vet:own ", pname, "), but ", aliasOf(text(arg), sd.name), fname, " borrows (vet:borrow ", sd.name, ")")
-				case o.exact && o.low == 0:
-					if call == f.deferred {
-						// A deferred call that owns its argument takes it when it runs, with
-						// the value of the defer statement (SPEC §27.5).
-						top := len(f.frames) - 1
-						f.frames[top] = appendTo(f.frames[top], context.temp, pending{call: call, o: o, name: text(arg), effective: true, moved: true, to: text(call.Fun)})
-					} else if _, gone := f.released[o.id]; !gone {
-						f.released[o.id] = release{site: call.Pos(), name: text(arg), moved: true, by: text(call.Fun)}
-					}
-				}
+			}
+		},
+		expr: func(f *flow, e ast.Expr, use accessKind) {
+			base, what := p.usedThrough(e, use)
+			if base == nil {
+				return
+			}
+			o := f.originOf(base)
+			if o.kind != originAlloc {
+				return
+			}
+			if rel, gone := f.released[o.id]; gone && rel.moved {
+				p.report(e.Pos(), what, text(e), ": ", f.history(text(base), o, rel))
 			}
 		},
 		assign: func(f *flow, s *ast.AssignStmt) {
@@ -147,18 +141,31 @@ func (p *pass) checkBody(decl *ast.FuncDecl) {
 		},
 		ret: func(f *flow, s *ast.ReturnStmt) {
 			exprs := f.resultExprs(s)
-			if len(exprs) != len(c.results) {
-				return // the results of a call with several values
-			}
 			for i, e := range exprs {
 				pos := e.Pos()
 				if len(s.Results) == 0 {
 					pos = s.Pos()
 				}
-				p.checkResult(f, pos, e, i, c.result(i), seedOf(f.originOf(e)), fname)
+				if c != nil && len(exprs) == len(c.results) {
+					p.checkResult(f, pos, e, i, c.result(i), seedOf(f.originOf(e)), fname)
+				}
+				// What is given back is the caller's, owned or not: it is no loss here.
+				o := f.originOf(e)
+				if _, gone := f.released[o.id]; o.kind == originAlloc && o.exact && o.low == 0 && o.lent == "" && !gone {
+					f.released[o.id] = release{site: pos, name: text(e), moved: true, by: "the caller"}
+				}
 			}
 		},
 		done: func(f *flow, at scanner.Pos, how exitKind) {
+			where := " before this return"
+			switch how {
+			case exitFail:
+				where = " before this fail"
+			case exitTry:
+				where = " when this try fails"
+			case exitEnd:
+				where = " before its end"
+			}
 			for _, sd := range seeds {
 				if sd.mode != ownOwn || sd.retained {
 					continue
@@ -169,19 +176,150 @@ func (p *pass) checkBody(decl *ast.FuncDecl) {
 				if o, ok := f.facts[sd.obj]; ok && o.kind == originNothing {
 					continue // nil on this way: no block
 				}
-				where := " before this return"
-				switch how {
-				case exitFail:
-					where = " before this fail"
-				case exitTry:
-					where = " when this try fails"
-				case exitEnd:
-					where = " before its end"
-				}
 				p.report(at, fname, " owns ", sd.name, " (vet:own ", sd.name, ") and neither frees it nor gives it to an owner", where)
 			}
+			p.lostResults(f, at, where, keeps)
 		},
 	})
+}
+
+// lostResults reports, at a way out of the function, each block that an owned result of a call
+// gave it (SPEC §27.5) and that is neither freed, given to an owner nor given back there, unless
+// a variable that holds it is kept where the walk cannot follow or is one of the function around
+// a function literal. Each block is said once, by the
+// variable declared first that holds it.
+func (p *pass) lostResults(f *flow, at scanner.Pos, where string, keeps func(types.Object) bool) {
+	holders := make(map[int][]types.Object, context.temp)
+	var ids []int
+	for obj, o := range f.facts {
+		if o.kind != originAlloc || o.given == "" || o.lent != "" {
+			continue
+		}
+		if _, gone := f.released[o.id]; gone {
+			continue
+		}
+		if _, seen := holders[o.id]; !seen {
+			ids = appendTo(ids, context.temp, o.id)
+		}
+		holders[o.id] = appendTo(holders[o.id], context.temp, obj)
+	}
+	sort.Ints(ids)
+	for _, id := range ids {
+		var first types.Object
+		lost := true
+		for _, obj := range holders[id] {
+			// A variable of the function around a function literal outlives the literal.
+			if v, ok := obj.(*types.Var); !ok || !f.owns(v) || keeps(obj) {
+				lost = false
+			}
+			if first == nil || obj.Pos() < first.Pos() {
+				first = obj
+			}
+		}
+		if lost {
+			o := f.facts[first]
+			p.report(at, first.Name(), " holds the block that ", o.given, " gave it, allocated at ", p.where(o.site), " (owned: vet:result 1 own), and it is neither freed nor given to an owner", where)
+		}
+	}
+}
+
+// freed follows a free in the walk of ownership: of a borrowed parameter (a finding), of a block
+// that was given to an owner (a finding), and of a parameter or a result that the function owns
+// and may be nil, whose free the walk of the other checks does not count.
+func (p *pass) freed(f *flow, call *ast.CallExpr, seedOf func(origin) *seed, fname string) {
+	o := f.originOf(call.Args[0])
+	if o.kind != originAlloc || !o.exact || o.low != 0 {
+		return // a view, a borrowed result among them, is viewfree's
+	}
+	name := text(call.Args[0])
+	if sd := seedOf(o); sd != nil && sd.mode == ownBorrow {
+		p.report(call.Pos(), "free of ", name, ": ", aliasOf(name, sd.name), fname, " borrows (vet:borrow ", sd.name, "): the caller frees it")
+		return
+	}
+	if rel, gone := f.released[o.id]; gone {
+		if rel.moved {
+			p.report(call.Pos(), "free of ", name, ": ", f.history(name, o, rel))
+		}
+		return
+	}
+	if !o.maybeNil {
+		return // the walk counts it
+	}
+	if call == f.deferred {
+		top := len(f.frames) - 1
+		f.frames[top] = appendTo(f.frames[top], context.temp, pending{call: call, o: o, name: name, effective: true})
+		return
+	}
+	f.released[o.id] = release{site: call.Pos(), name: name}
+}
+
+// givenTo follows the argument arg of a call that owns the parameter pname (SPEC §27.5): a borrow
+// given to an owner is a finding, and so is a block that was freed or given away already; any
+// other block that the walk knows is the callee's from the call on, or from when a deferred call
+// runs.
+func (p *pass) givenTo(f *flow, call *ast.CallExpr, arg ast.Expr, pname string, sd *seed, fname string) {
+	o := f.originOf(arg)
+	head := cat(text(arg), " is given to ", text(call.Fun), ", which owns it (vet:own ", pname, "), but ")
+	switch {
+	case sd != nil && sd.mode == ownBorrow:
+		p.report(arg.Pos(), head, aliasOf(text(arg), sd.name), fname, " borrows (vet:borrow ", sd.name, ")")
+	case o.lent != "":
+		p.report(arg.Pos(), head, text(arg), " is ", o.lent)
+	case o.kind == originAlloc && o.exact && o.low == 0:
+		if rel, gone := f.released[o.id]; gone {
+			p.report(arg.Pos(), head, f.history(text(arg), o, rel))
+			return
+		}
+		if call == f.deferred {
+			// A deferred call that owns its argument takes it when it runs, with the value of
+			// the defer statement.
+			top := len(f.frames) - 1
+			f.frames[top] = appendTo(f.frames[top], context.temp, pending{call: call, o: o, name: text(arg), effective: true, moved: true, to: text(call.Fun)})
+			return
+		}
+		f.released[o.id] = release{site: call.Pos(), name: text(arg), moved: true, by: text(call.Fun)}
+	}
+}
+
+// callsContract reports whether the body calls a function or a method that has a contract,
+// outside the function literals in it (which are walked as functions of their own).
+func (p *pass) callsContract(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.CallExpr:
+			found = p.contracts.of(p.callee(n)) != nil
+		}
+		return !found
+	})
+	return found
+}
+
+// paramsOf returns the variables of the receiver and of the parameters of the function.
+func (p *pass) paramsOf(typ *ast.FuncType, decl *ast.FuncDecl) map[types.Object]bool {
+	out := make(map[types.Object]bool, context.temp)
+	lists := []*ast.FieldList{typ.Params}
+	if decl != nil {
+		lists = appendTo(lists, context.temp, decl.Recv)
+	}
+	for _, list := range lists {
+		if list == nil {
+			continue
+		}
+		for _, field := range list.List {
+			for _, id := range field.Names {
+				if obj := p.info.ObjectOf(id); obj != nil {
+					out[obj] = true
+				}
+			}
+		}
+	}
+	return out
 }
 
 // checkResult checks the expression e that a return gives back as result i (from 0), whose
@@ -196,6 +334,8 @@ func (p *pass) checkResult(f *flow, pos scanner.Pos, e ast.Expr, i int, rc resul
 		switch {
 		case sd != nil && sd.mode == ownBorrow:
 			p.report(pos, "return of ", name, ": ", aliasOf(name, sd.name), fname, " borrows (vet:borrow ", sd.name, "), and result ", n, " is owned", clause)
+		case o.lent != "":
+			p.report(pos, "return of ", name, ": ", name, " is ", o.lent, ", and result ", n, " is owned", clause, ": the caller cannot free it")
 		case o.kind == originLocal && !o.dies:
 			p.report(pos, "return of ", name, ": ", name, " is ", o.what, ", and result ", n, " is owned", clause, ": the caller cannot free it")
 		case o.kind == originAlloc && o.inside():
@@ -203,8 +343,6 @@ func (p *pass) checkResult(f *flow, pos scanner.Pos, e ast.Expr, i int, rc resul
 		case o.kind == originAlloc:
 			if rel, gone := f.released[o.id]; gone {
 				p.report(pos, "return of ", name, ": ", f.history(name, o, rel), ", and result ", n, " is owned", clause)
-			} else if sd != nil && o.exact && o.low == 0 {
-				f.released[o.id] = release{site: pos, name: name, moved: true, by: "the caller"}
 			}
 		}
 	case ownBorrow:
@@ -224,10 +362,6 @@ func (p *pass) checkResult(f *flow, pos scanner.Pos, e ast.Expr, i int, rc resul
 		switch {
 		case sd != nil && sd.mode == ownBorrow:
 			p.report(pos, "return of ", name, ": ", aliasOf(name, sd.name), fname, " borrows (vet:borrow ", sd.name, "), and keeps it after the call through result ", n, ", which no contract declares; write vet:result ", n, " borrow ", sd.name)
-		case sd != nil && o.exact && o.low == 0:
-			if _, gone := f.released[o.id]; !gone {
-				f.released[o.id] = release{site: pos, name: name, moved: true, by: "the caller"}
-			}
 		}
 	}
 }
@@ -240,24 +374,6 @@ func aliasOf(name, param string) string {
 		return cat(name, " is the parameter that ")
 	}
 	return cat(name, " aliases ", param, ", which ")
-}
-
-// paramObjects returns the variables of the receiver and of the parameters of the declaration.
-func (p *pass) paramObjects(decl *ast.FuncDecl) map[types.Object]bool {
-	out := make(map[types.Object]bool, context.temp)
-	for _, list := range []*ast.FieldList{decl.Recv, decl.Type.Params} {
-		if list == nil {
-			continue
-		}
-		for _, field := range list.List {
-			for _, id := range field.Names {
-				if obj := p.info.ObjectOf(id); obj != nil {
-					out[obj] = true
-				}
-			}
-		}
-	}
-	return out
 }
 
 // outlives reports whether the place that an assignment writes is storage that the call does

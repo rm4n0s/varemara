@@ -141,22 +141,29 @@ func (t *contracts) of(f *types.Func) *contract {
 	return t.byDecl[f.Pos()]
 }
 
-// ownership reports the contracts of the package that are wrong (SPEC §27.5), and the bodies
-// that break their own contract (checkBody). The copy of a generic declaration that an instance
+// ownership reports the contracts of the package that are wrong (SPEC §27.5), the bodies that
+// break their own contract, and the calls that break the contract of their callee (checkFunc). The copy of a generic declaration that an instance
 // is (p.only) has its body checked with its types; its contract is that of the source, whose
 // mistakes are reported once.
 func ownership(p *pass) {
 	for _, file := range p.files() {
-		for _, d := range file.Decls {
-			decl, ok := d.(*ast.FuncDecl)
-			if !ok {
-				continue
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncDecl:
+				if p.only == nil && n.Doc != nil {
+					readContract(p, p.pkg, p.info, n)
+				}
+				if p.only == nil && len(typeParamNames(n)) > 0 {
+					return false // a generic declaration: its copies are walked, with their types
+				}
+				if n.Body != nil {
+					p.checkFunc(n.Type, n.Body, n)
+				}
+			case *ast.FuncLit:
+				p.checkFunc(n.Type, n.Body, nil)
 			}
-			if p.only == nil && decl.Doc != nil {
-				readContract(p, p.pkg, p.info, decl)
-			}
-			p.checkBody(decl)
-		}
+			return true
+		})
 	}
 }
 

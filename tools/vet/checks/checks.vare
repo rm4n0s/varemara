@@ -131,7 +131,7 @@ type pass struct {
 	only *ast.File
 	out  mem.Allocator // the allocator of the findings: Run's own, while a check runs in a scratch one
 	// contracts is the table of the contracts of ownership of the program (SPEC §27.5), when a
-	// check that reads them runs; nil otherwise.
+	// check of memory runs; nil otherwise.
 	contracts *contracts
 }
 
@@ -227,8 +227,10 @@ func Run(prog *Program, names []string, a mem.Allocator = context.allocator) []F
 	}
 	var found []Finding
 	var table *contracts
-	if has(names, Ownership) {
-		table = contractsOf(prog)
+	for _, name := range []string{Ownership, LostMemory, ViewFree, DoubleFree, UseAfterFree, WrongAllocator, StackEscape} {
+		if has(names, name) && table == nil {
+			table = contractsOf(prog) // the checks of memory know what a call with a contract gives
+		}
 	}
 	for _, pkg := range prog.Packages {
 		if pkg.Result == nil || pkg.Result.Info == nil {

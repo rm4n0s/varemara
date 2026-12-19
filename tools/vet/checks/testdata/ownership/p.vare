@@ -61,7 +61,7 @@ type Ptr *int
 // vet:result 1 own
 // vet:result 2 borrow b
 // vet:result 3 borrow e
-func supported(a *int, b Buf, c string, d Name, e Ptr) (*int, []byte, Ptr) { free(c); free(d); return new(int), b, e }
+func supported(a *int, b Buf, c string, d Name, e Ptr) (*int, []byte, Ptr) { return take(c, d), b, e }
 
 // Parameters that are not there: an unnamed one, a blank one, the receiver.
 // vet:borrow x
@@ -132,3 +132,13 @@ func (s *Stack[T]) CopyTo(dst []T) []T { return dst[:copy(dst, s.items)] }
 
 /* vet:borrow data is in a comment of a block, which is no line of a contract. */
 func block(data []byte) {}
+
+// take is given what supported owns.
+// vet:own c
+// vet:own d
+// vet:result 1 own
+func take(c string, d Name) *int {
+	free(c)
+	free(d)
+	return new(int)
+}

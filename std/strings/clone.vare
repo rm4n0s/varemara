@@ -28,6 +28,9 @@ import (
 //
 // Allocates: the string is one block of a, which the caller frees with
 // Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func Clone(s string, a mem.Allocator = context.allocator) string {
 	return stringslite.Clone(s, a)
 }

@@ -41,7 +41,7 @@ func frees(a mem.Allocator, n, i int, text string, param []int) {
 	free(data[1:][i:]) // VET "starts at least at 1, inside the block allocated at testdata/viewfree/p.vare:38:10"
 	free(param[1:])    // VET "a slice that starts at least at 1, inside its block"
 	str := strings.Clone(text, a)
-	free(str[3:]) // VET "a string that starts at least at 3, inside its block"
+	free(str[3:]) // VET "a string that starts at 3, inside the block allocated at testdata/viewfree/p.vare:43:9"
 	var arr [4]int
 	free(arr[:]) // VET "a slice of the array arr, which is a variable of the function"
 	view := data[1:]

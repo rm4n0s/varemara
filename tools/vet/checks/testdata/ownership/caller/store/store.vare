@@ -1,0 +1,54 @@
+// Package store declares the contracts that the package of testdata/ownership/caller calls.
+package store
+
+import "mem"
+
+// A Blob is a block of the caller.
+type Blob struct {
+	Data []byte
+}
+
+// vet:result 1 own
+func Create(n int) *Blob {
+	if n == 0 {
+		return nil
+	}
+	return new(Blob)
+}
+
+// vet:borrow b
+func Inspect(b *Blob) int {
+	if b == nil {
+		return 0
+	}
+	return len(b.Data)
+}
+
+// vet:borrow data
+// vet:result 1 borrow data
+func Tail(data []byte) []byte { return data[1:] }
+
+// vet:own b
+func Destroy(b *Blob) { free(b) }
+
+// vet:own b
+func Consume(b *Blob, fails bool) int cant Refused {
+	free(b)
+	if fails {
+		fail Refused("no")
+	}
+	return 1
+}
+
+// vet:result 1 own
+func Bytes(n int) []byte { return make([]byte, n) }
+
+// vet:own data
+func Release(data []byte) { free(data) }
+
+// Clone has an allocator and a contract that says its result is a view: the contract, not the
+// allocator, says what the caller holds.
+//
+// vet:borrow data
+// vet:result 1 borrow data
+func Clone(data []byte, a mem.Allocator = context.allocator) []byte { return data }

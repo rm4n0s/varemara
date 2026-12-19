@@ -40,6 +40,8 @@ func (f *flow) notABlock(e ast.Expr) string {
 		if _, ok := unparen(e).(*ast.Ident); ok {
 			why = strings.Concat(context.temp, why, ", set at ", f.p.where(o.site))
 		}
+	case o.lent != "":
+		why = strings.Concat(context.temp, o.lent, ", which its owner frees")
 	case o.inside():
 		why = strings.Concat(context.temp, "a ", f.p.kindOf(e), " that starts ", o.start(), " inside ", f.blockOf(o))
 	default:

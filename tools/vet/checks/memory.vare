@@ -68,6 +68,11 @@ type origin struct {
 	// is 1 and not exact.
 	low   int
 	exact bool
+	// given: the block is the owned result of a call of this function (SPEC §27.5), "store.Create",
+	// which the caller frees or gives on. lent: the value is the borrowed result of a call, a view
+	// of an argument, as a message says it; never a block of its own.
+	given string
+	lent  string
 }
 
 // inside reports whether the value is known to start strictly inside its block.
@@ -1221,7 +1226,8 @@ func sameAlloc(a, b allocID) bool {
 func sameOrigin(a, b origin) bool {
 	return a.kind == b.kind && a.id == b.id && a.site == b.site && a.alloc == b.alloc && a.explicit == b.explicit &&
 		a.what == b.what && a.dies == b.dies && a.maybeNil == b.maybeNil && a.maybeEmpty == b.maybeEmpty &&
-		a.container == b.container && sameAlloc(a.aid, b.aid) && a.low == b.low && a.exact == b.exact
+		a.container == b.container && sameAlloc(a.aid, b.aid) && a.low == b.low && a.exact == b.exact &&
+		a.given == b.given && a.lent == b.lent
 }
 
 // cloneAlloc copies the text of an allocator into the allocator a.
@@ -1234,6 +1240,8 @@ func cloneAlloc(x allocID, a mem.Allocator) allocID {
 func cloneOrigin(o origin, a mem.Allocator) origin {
 	o.alloc = strings.Clone(o.alloc, a)
 	o.what = strings.Clone(o.what, a)
+	o.given = strings.Clone(o.given, a)
+	o.lent = strings.Clone(o.lent, a)
 	o.aid = cloneAlloc(o.aid, a)
 	return o
 }
@@ -2029,7 +2037,10 @@ func (f *flow) sliceOrigin(e *ast.SliceExpr) origin {
 func (f *flow) allocation(call *ast.CallExpr) origin {
 	name := f.p.builtin(call)
 	if name == "" {
-		return f.constructor(call)
+		if o := f.constructor(call); o.kind != originUnknown {
+			return o
+		}
+		return f.contractResult(call)
 	}
 	if (name != "new" && name != "make" && name != "clone") || len(call.Args) == 0 {
 		return origin{}
@@ -2092,6 +2103,39 @@ func (f *flow) allocation(call *ast.CallExpr) origin {
 	}
 	o.id = f.fresh()
 	return o
+}
+
+// contractResult is the origin of the result of a call of a function with one result that a
+// contract of ownership declares (SPEC §27.5): "vet:result 1 own" makes it a new block that the
+// caller frees or gives on, which may be nil; "vet:result 1 borrow p" makes it a view of the
+// argument for p, which shares its block and is never one to free. Anything else is not known.
+func (f *flow) contractResult(call *ast.CallExpr) origin {
+	fn := f.p.callee(call)
+	c := f.p.contracts.of(fn)
+	if c == nil || fn.Signature() == nil || fn.Signature().Results().Len() != 1 {
+		return origin{}
+	}
+	rc := c.result(0)
+	switch rc.mode {
+	case ownOwn:
+		return origin{kind: originAlloc, id: f.fresh(), site: call.Pos(), exact: true, maybeNil: true, given: text(call.Fun)}
+	case ownBorrow:
+		lent := strings.Concat(context.temp, "the result of ", text(call.Fun), ", a view of its argument ", rc.source, " (vet:result 1 borrow ", rc.source, ")")
+		sig := fn.Signature()
+		for i := 0; i < sig.Params().Len() && i < len(call.Args) && !call.Ellipsis.IsValid(); i++ {
+			if sig.Params().At(i).Name() != rc.source {
+				continue
+			}
+			o := f.originOf(call.Args[i])
+			if o.kind == originAlloc && !o.container {
+				o.exact = false
+				o.lent = lent
+				return o
+			}
+		}
+		return origin{site: call.Pos(), lent: lent}
+	}
+	return origin{}
 }
 
 // fresh returns the number of a new allocation or allocator object.

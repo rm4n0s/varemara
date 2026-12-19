@@ -1242,6 +1242,9 @@ func trimRightUnicode(s []byte, cutset string) []byte {
 
 // TrimSpace returns a subslice of s by slicing off all leading and
 // trailing white space, as defined by Unicode.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func TrimSpace(s []byte) []byte {
 	// Fast path for ASCII: look for the first ASCII non-space byte.
 	for lo, c := range s {

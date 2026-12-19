@@ -1,0 +1,193 @@
+// Package main calls the functions of store, whose contracts it is held to (step 59.3).
+package main
+
+import "tools/vet/checks/testdata/ownership/caller/store"
+
+func main() {}
+
+// released frees what Create gave.
+func released() int {
+	b := store.Create(1)
+	n := store.Inspect(b)
+	free(b)
+	return n
+}
+
+// destroyed gives it to an owner.
+func destroyed() {
+	b := store.Create(1)
+	store.Destroy(b)
+}
+
+// deferred gives it to an owner when the function ends: the uses before are the caller's.
+func deferred() int {
+	b := store.Create(1)
+	defer store.Destroy(b)
+	return store.Inspect(b)
+}
+
+// leaked keeps it.
+func leaked() int {
+	b := store.Create(1)
+	return store.Inspect(b) // VET "b holds the block that store.Create gave it, allocated at"
+}
+
+// leakedAtEnd keeps it to the end.
+func leakedAtEnd() {
+	b := store.Create(1)
+	println(store.Inspect(b))
+} // VET "b holds the block that store.Create gave it"
+
+// nilChecked has no block on one way.
+func nilChecked() int {
+	b := store.Create(0)
+	if b == nil {
+		return 0
+	}
+	n := store.Inspect(b)
+	store.Destroy(b)
+	return n
+}
+
+// aliasAfterTransfer uses a copy of what it gave away.
+func aliasAfterTransfer() int {
+	b := store.Create(1)
+	c := b
+	store.Destroy(b)
+	return len(c.Data) // VET "read of c.Data: c aliases b, which was given to store.Destroy, which owns it, at"
+}
+
+// freeAfterTransfer frees what it gave away.
+func freeAfterTransfer() {
+	b := store.Create(1)
+	store.Destroy(b)
+	free(b) // VET "free of b: b was given to store.Destroy, which owns it, at"
+}
+
+// giveTwice gives it to two owners.
+func giveTwice() {
+	b := store.Create(1)
+	store.Destroy(b)
+	store.Destroy(b) // VET "b is given to store.Destroy, which owns it (vet:own b), but b was given to store.Destroy, which owns it, at"
+}
+
+// giveAfterFree gives an owner what it freed.
+func giveAfterFree() {
+	b := new(store.Blob)
+	free(b)
+	store.Destroy(b) // VET "b is given to store.Destroy, which owns it (vet:own b), but b was allocated at"
+}
+
+// borrowToOwner gives an owner a view that Tail lent it.
+func borrowToOwner() {
+	data := store.Bytes(8)
+	if data == nil {
+		return
+	}
+	t := store.Tail(data)
+	store.Release(t) // VET "t is given to store.Release, which owns it (vet:own data), but t is the result of store.Tail, a view of its argument data (vet:result 1 borrow data)"
+	free(data)
+}
+
+// tailAfterFree reads a view of a block that is gone.
+func tailAfterFree() byte {
+	data := make([]byte, 8)
+	t := store.Tail(data)
+	free(data)
+	return t[0]
+}
+
+// freesView frees what Tail lent.
+func freesView() {
+	data := make([]byte, 8)
+	t := store.Tail(data)
+	free(t)
+	free(data)
+}
+
+// failedCall gives it to an owner that fails: it is the owner's on both ways.
+func failedCall() int cant {
+	b := store.Create(1)
+	n := try store.Consume(b, true)
+	return n
+}
+
+// failedCallUse uses it after the owner failed.
+func failedCallUse() int cant {
+	b := store.Create(1)
+	n := try store.Consume(b, true)
+	return n + len(b.Data) // VET "read of b.Data: b was given to store.Consume, which owns it, at"
+}
+
+// keptUnknown gives it where the walk cannot follow.
+func keptUnknown() {
+	b := store.Create(1)
+	keep(b)
+}
+
+var kept *store.Blob
+
+func keep(b *store.Blob) { kept = b }
+
+// returned gives it to the caller.
+func returned() *store.Blob {
+	b := store.Create(1)
+	return b
+}
+
+// inLiteral runs a function literal with its own walk.
+func inLiteral() {
+	f := func() int {
+		b := store.Create(1)
+		return store.Inspect(b) // VET "b holds the block that store.Create gave it"
+	}
+	println(f())
+}
+
+// dropped lets go of what Create and Bytes gave: lostmemory's.
+func dropped() {
+	store.Create(1)
+	_ = store.Bytes(4)
+	data := store.Bytes(4)
+	_ = store.Clone(data)
+	store.Release(data)
+}
+
+// doubleFreed frees twice what Bytes gave, after a check for nil.
+func doubleFreed() {
+	data := store.Bytes(4)
+	if data == nil {
+		return
+	}
+	free(data)
+	free(data)
+}
+
+// outerVariable keeps what a function literal is given in a variable of the function around it.
+func outerVariable() *store.Blob {
+	var b *store.Blob
+	f := func() {
+		b = store.Create(1)
+	}
+	f()
+	return b
+}
+
+func keepBytes(b []byte) {}
+
+// viewKept keeps a view of what Bytes gave where the walk cannot follow: the block is still lost.
+func viewKept() {
+	data := store.Bytes(8)
+	if data == nil {
+		return
+	}
+	t := store.Tail(data)
+	keepBytes(t)
+} // VET "data holds the block that store.Bytes gave it"
+
+// paramView gives an owner, and frees, a view that Tail lent of a parameter.
+func paramView(data []byte) {
+	store.Release(store.Tail(data)) // VET "store.Tail(data) is given to store.Release, which owns it (vet:own data), but store.Tail(data) is the result of store.Tail"
+	t := store.Tail(data)
+	free(t)
+}
