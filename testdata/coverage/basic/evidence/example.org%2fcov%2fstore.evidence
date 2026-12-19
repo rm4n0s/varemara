@@ -1,0 +1,16 @@
+varemara-evidence 1
+build *
+source cd2f6a88121163166e0334dc5be5258dfdafa35b0c532d21a7fb2d4a403dd1a4
+package example.org/cov/store
+start 1 0 0 TestSave
+fail 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/cov/store:TestSave example.org/cov/store:Save
+exit 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 example.org/cov/store:Save
+check 1 example.org/cov/store/store_test.vare:8:6 Save.DiskFull error example.org/cov/store:Save:DiskFull example.org/cov/store:Save
+end 1 pass
+start 2 0 0 TestPut
+fail 2 example.org/cov/store:Repo.Put:Full example.org/cov/store/store.vare:20 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/cov/store:TestPut example.org/cov/store:Repo.Put
+exit 2 example.org/cov/store:Repo.Put:Full example.org/cov/store/store.vare:20 example.org/cov/store:Repo.Put
+check 2 example.org/cov/store/store_test.vare:17:6 Repo.Put.Full error example.org/cov/store:Repo.Put:Full example.org/cov/store:Repo.Put
+end 2 pass
+dropped 0
+done

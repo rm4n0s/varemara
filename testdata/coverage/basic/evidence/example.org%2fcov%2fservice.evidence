@@ -1,0 +1,26 @@
+varemara-evidence 1
+build *
+source 3bc91232ddebac7b1394c767889aa914359b5fb0123b8da2b2b5bcaec9b747a7
+package example.org/cov/service
+start 1 0 0 TestCreate
+grow 1 example.org/cov/service:audit:Audited example.org/cov/service/service.vare:47 #1 example.org/cov/service:TestCreate example.org/cov/service:UserService.CreateUser example.org/cov/service:audit
+check 1 example.org/cov/service/service_test.vare:18:6 UserService.CreateUser->audit.Audited leaf #1
+fail 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/cov/service:TestCreate example.org/cov/service:UserService.CreateUser example.org/cov/store:Save
+exit 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 example.org/cov/store:Save
+exit 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 example.org/cov/service:UserService.CreateUser example.org/cov/store:Save
+check 1 example.org/cov/service/service_test.vare:24:6 UserService.CreateUser->Save.DiskFull error example.org/cov/store:Save:DiskFull example.org/cov/service:UserService.CreateUser example.org/cov/store:Save
+end 1 pass
+start 2 0 0 TestUpdate
+grow 2 example.org/cov/service:audit:Audited example.org/cov/service/service.vare:47 #2 example.org/cov/service:TestUpdate example.org/cov/service:UserService.UpdateUser example.org/cov/service:audit
+fail 2 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/cov/service:TestUpdate example.org/cov/service:UserService.UpdateUser example.org/cov/store:Save
+exit 2 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 example.org/cov/store:Save
+exit 2 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 example.org/cov/service:UserService.UpdateUser example.org/cov/store:Save
+end 2 pass
+start 3 0 0 TestFirst
+fail 3 example.org/cov/service:First:Empty example.org/cov/service/service.vare:53 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/cov/service:TestFirst example.org/cov/service:FirstName example.org/cov/service:First
+exit 3 example.org/cov/service:First:Empty example.org/cov/service/service.vare:53 example.org/cov/service:First
+exit 3 example.org/cov/service:First:Empty example.org/cov/service/service.vare:53 example.org/cov/service:FirstName example.org/cov/service:First
+check 3 example.org/cov/service/service_test.vare:50:6 FirstName->First.Empty error example.org/cov/service:First:Empty example.org/cov/service:FirstName example.org/cov/service:First
+end 3 pass
+dropped 0
+done

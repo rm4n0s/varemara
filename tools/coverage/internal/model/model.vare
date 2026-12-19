@@ -510,14 +510,32 @@ type Count struct {
 // kind hides routes (Limitation.Partial), and Complete otherwise: a limitation of another kind
 // leaves it alone.
 func (inv *Inventory) Count(k Kind) Count {
+	return inv.count(k, func(d Decl) bool { return true })
+}
+
+// CountIn returns the row of the kind for the items whose owner (Item.Owner) is in the package
+// with the import path, and CountOf for those whose owner is the declaration: the rows of a
+// breakdown by package and by function, counted as Count counts. A row is Partial when a
+// limitation of its kind hides routes of one of those roots.
+func (inv *Inventory) CountIn(k Kind, path string) Count {
+	return inv.count(k, func(d Decl) bool { return d.Path == path })
+}
+
+// CountOf is CountIn for one declaration.
+func (inv *Inventory) CountOf(k Kind, owner Decl) Count {
+	return inv.count(k, func(d Decl) bool { return d == owner })
+}
+
+// count counts the items of the kind whose owner is one that in reports.
+func (inv *Inventory) count(k Kind, in func(d Decl) bool) Count {
 	var c Count
 	for _, l := range inv.limits {
-		if l.Kind == k && l.Partial() {
+		if l.Kind == k && l.Partial() && in(l.Root) {
 			c.Status = Partial
 		}
 	}
 	for _, it := range inv.items {
-		if it.Kind != k {
+		if it.Kind != k || !in(it.Owner()) {
 			continue
 		}
 		c.Possible++

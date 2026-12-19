@@ -1,0 +1,655 @@
+package evidence
+
+import (
+	"mem"
+	"sort"
+	"strconv"
+	"strings"
+	"tools/coverage/internal/model"
+)
+
+// A Merge adds the evidence of streams to an inventory (§28.3). Only a run that passed, in a
+// hierarchy of runs that all passed, credits an item: the item is executed by the test, or
+// asserted by a check of it. The evidence of other runs is Labelled, with their status; a path
+// that ran from a root of the inventory and that the inventory does not have is Unmatched, with
+// the reason; what makes the evidence incomplete is a Problem. Nothing of these is counted.
+//
+// An error route is executed by a test when an error that a run of it made left the root of the
+// route through its steps (the record "exit"), and an error tag when a fail statement made it
+// ("fail"). An outcome route is executed when a leaf that a run grew has the steps from the root,
+// which may be any step of the path of the leaf, and an outcome tag with every leaf of it ("grow").
+// A check asserts a route when what it asked for is the end of the route of what it found, from
+// the root, at the start of a step, and up to the tag, as written; and the routes of the steps
+// after that root, which it names too. It asserts the tag by the rules of the ledger (§15). A
+// check of an error asserts only what the same run executed; a check of a leaf what the leaf
+// executed, and nothing for a leaf that was read back.
+//
+// Everything that it holds besides the inventory is in an arena of its own, which Free gives back.
+type Merge struct {
+	inv     *model.Inventory
+	build   string
+	sources map[string]string
+	roots   map[string]bool // "kind decl" of each root of a route of the inventory
+	tags    map[string]bool // the packages that declare a tag of the inventory
+	// Labelled is the evidence of the runs that credit nothing, by test and status, in the order
+	// of their tests.
+	Labelled [dynamic]*Labelled
+	// Unmatched is what ran from a root of the inventory and is not one of its items, by key and
+	// reason, in the order of their keys.
+	Unmatched [dynamic]*Unmatched
+	// Problems are what makes the evidence of a package incomplete, in the order of the packages.
+	Problems [dynamic]Problem
+	arena    *mem.Arena
+	alloc    mem.Allocator
+}
+
+// Labelled is the evidence of a run that credits nothing: the test, its status ("fail" for a run
+// that failed, "parent" for one whose parent failed, "unended" for one that did not end, "late"
+// for what came after its end), and the keys of what it executed and of what it asserted.
+type Labelled struct {
+	Test     string
+	Status   string
+	Executed [dynamic]string
+	Asserted [dynamic]string
+}
+
+// Unmatched is a path that ran and that the inventory does not have: the key that its item would
+// have, why it is not counted, and the tests that ran it.
+type Unmatched struct {
+	Key    string
+	Reason string
+	Tests  [dynamic]string
+}
+
+// The reasons of Unmatched.
+const (
+	// NotInInventory is a path from a root of the inventory that its search did not find.
+	NotInInventory = "not-in-inventory"
+	// Reduced is an error that left a function without its route (§9.4): its route is not known,
+	// and the key is the one of its tag.
+	Reduced = "reduced"
+)
+
+// A Problem makes the evidence of a package incomplete: the stream was cut ("truncated"), its
+// limit left records out ("dropped", with their number), its tests were filtered ("filter", with
+// the text of -run), or records came late or outside every run ("late", "outside", with their
+// number).
+type Problem struct {
+	Package string
+	Reason  string
+	Detail  string
+}
+
+// NewMerge returns a merge into inv of the streams of a build: build is the line "build" that each
+// stream must have, sources the SHA-256 that the line "source" of the stream of each selected
+// package must have (SourceHash). Its arena takes its chunks from a.
+func NewMerge(inv *model.Inventory, build string, sources map[string]string, a mem.Allocator = context.allocator) *Merge {
+	ar := mem.NewArena(16*mem.KB, a)
+	if ar == nil {
+		panic("out of memory")
+	}
+	context.allocator = ar.Allocator()
+	m := new(Merge)
+	m.inv = inv
+	m.build = strings.Clone(build)
+	m.sources = make(map[string]string)
+	for p, h := range sources {
+		m.sources[strings.Clone(p)] = strings.Clone(h)
+	}
+	m.roots = make(map[string]bool)
+	m.tags = make(map[string]bool)
+	for _, it := range inv.Items() {
+		if it.Kind.IsRoute() {
+			m.roots[rootKey(it.Kind, it.Steps[0], context.allocator)] = true
+		} else {
+			m.tags[strings.Clone(it.Steps[0].Path)] = true
+		}
+	}
+	m.Labelled = make([dynamic]*Labelled)
+	m.Unmatched = make([dynamic]*Unmatched)
+	m.Problems = make([dynamic]Problem)
+	m.arena = ar
+	m.alloc = ar.Allocator()
+	return m
+}
+
+// Free gives back what the merge holds, and not the inventory.
+func (m *Merge) Free() {
+	if m != nil {
+		m.arena.Destroy()
+	}
+}
+
+// rootKey returns "kind decl": a root of a route of the kind.
+func rootKey(k model.Kind, d model.Decl, a mem.Allocator) string {
+	return strings.Concat(a, k.String(), " ", d.String(context.temp))
+}
+
+// A leaf is what the stream says of a leaf of a tree: its steps and its tag, when a run grew it; a
+// leaf read back has none, and no evidence.
+type leaf struct {
+	steps  []step
+	tag    model.Decl // the function that declares the tag
+	name   string     // the name of the tag
+	grown  bool
+	keys   []string // the keys of the items that it executed
+	loaded bool
+}
+
+// A step of a route of the stream: its declaration, and the name that branch gave it, if any.
+type step struct {
+	decl   model.Decl
+	branch string
+}
+
+// Add adds the evidence of a stream. It fails with WrongBuild when the stream is of another build,
+// with NotSelected when its package is no selected package, and with WrongSource when the files of
+// the package are not those that the stream was written for: evidence of another program is
+// never counted. A stream of a package that was added already adds what it has again, which
+// changes nothing that is counted.
+func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
+	if s.Build != m.build {
+		fail WrongBuild("the stream is of another build", have: s.Build, want: m.build)
+	}
+	want, ok := m.sources[s.Package]
+	if !ok {
+		fail NotSelected("the stream is of a package that is not selected", pkg: s.Package)
+	}
+	if s.Source != want {
+		fail WrongSource("the files of the package are not those of the stream", pkg: s.Package)
+	}
+	context.allocator = m.alloc
+	if !s.Done {
+		m.problem(s.Package, "truncated", "")
+	}
+	if s.Dropped > 0 {
+		m.problem(s.Package, "dropped", itoa(s.Dropped))
+	}
+	if s.Filter != "" {
+		m.problem(s.Package, "filter", s.Filter)
+	}
+	names := make([]string, len(s.Runs), context.temp)
+	status := make([]string, len(s.Runs), context.temp)
+	for i, r := range s.Runs {
+		names[i] = runName(s, &s.Runs[i])
+		switch {
+		case !r.Ended:
+			status[i] = "unended"
+		case !r.Passed:
+			status[i] = "fail"
+		case r.Parent > 0 && status[r.Parent-1] != "":
+			// A parent that failed, also after its case passed, or one above it: a parent
+			// starts before its cases, so its status is known here.
+			status[i] = "parent"
+		}
+	}
+	leaves := make(map[string]*leaf, context.temp)
+	executed := make(map[string]bool, context.temp) // "run key" of what each run executed
+	late, outside := 0, 0
+	for _, r := range s.Records {
+		if r.Run == 0 {
+			outside++
+			continue
+		}
+		test, st := names[r.Run-1], status[r.Run-1]
+		if r.Late {
+			late++
+			st = "late"
+		}
+		switch r.Kind {
+		case "fail":
+			if tag, name, ok := parseTag(r.Words, 0); ok {
+				key := tagKey(model.ErrorTag, tag, name)
+				m.execute(test, st, r.Run, executed, key, model.ErrorTag, tag)
+			}
+		case "exit":
+			tag, name, ok := parseTag(r.Words, 0)
+			if !ok || len(r.Words) < 3 {
+				continue
+			}
+			if r.Words[2] == "reduced" {
+				m.unmatched(tagKey(model.ErrorTag, tag, name), Reduced, test)
+				continue
+			}
+			if r.Words[2] == "imported" {
+				continue // it ran in no program here
+			}
+			steps, ok := parseSteps(r.Words[2:])
+			if !ok || len(steps) == 0 {
+				continue
+			}
+			key := routeKey(model.ErrorRoute, steps, tag, name)
+			m.execute(test, st, r.Run, executed, key, model.ErrorRoute, steps[0].decl)
+		case "grow":
+			tag, name, ok := parseTag(r.Words, 0)
+			if !ok || len(r.Words) < 3 {
+				continue
+			}
+			steps, ok := parseSteps(r.Words[3:])
+			if !ok {
+				continue
+			}
+			l := new(leaf, context.temp)
+			l.steps, l.tag, l.name, l.grown = steps, tag, name, true
+			keys := make([dynamic]string, context.temp)
+			key := tagKey(model.OutcomeTag, tag, name)
+			m.execute(test, st, r.Run, executed, key, model.OutcomeTag, tag)
+			keys = append(keys, key)
+			for j := range steps {
+				key := routeKey(model.OutcomeRoute, steps[j:], tag, name)
+				if m.execute(test, st, r.Run, executed, key, model.OutcomeRoute, steps[j].decl) {
+					keys = append(keys, key)
+				}
+			}
+			l.keys = keys[:]
+			leaves[strings.Clone(r.Words[2], context.temp)] = l
+		case "copy":
+			if len(r.Words) == 2 {
+				// A copy is known as the leaf that it copies, while it is known.
+				from := leaves[r.Words[1]]
+				if from == nil {
+					from = new(leaf, context.temp)
+				}
+				leaves[strings.Clone(r.Words[0], context.temp)] = from
+			}
+		case "loaded":
+			if len(r.Words) == 1 {
+				l := new(leaf, context.temp)
+				l.loaded = true
+				leaves[strings.Clone(r.Words[0], context.temp)] = l
+			}
+		case "check":
+			m.check(r, test, st, executed, leaves)
+		}
+	}
+	if late > 0 {
+		m.problem(s.Package, "late", itoa(late))
+	}
+	if outside > 0 {
+		m.problem(s.Package, "outside", itoa(outside))
+	}
+}
+
+// execute notes that the run executed the item with the key: the test of a run that credits
+// executed it, and any other run has it as Labelled. A path that the inventory does not have is
+// Unmatched when its root is a root of the inventory of the kind, or its tag a tag of a selected
+// package; any other is outside what is counted (a root in a test file, or a package that is not
+// selected). It reports whether the inventory has the item.
+func (m *Merge) execute(test, st string, run int, executed map[string]bool, key string, k model.Kind, root model.Decl) bool {
+	it := m.inv.Find(key)
+	if it == nil {
+		if k.IsRoute() && m.roots[rootKey(k, root, context.temp)] || !k.IsRoute() && m.tags[root.Path] {
+			m.unmatched(key, NotInInventory, test)
+		}
+		return false
+	}
+	executed[strings.Concat(context.temp, itoa(run), " ", key)] = true
+	if st != "" {
+		m.label(test, st).add(key, false)
+		return true
+	}
+	m.credit(it, test, nil)
+	return true
+}
+
+// credit adds to the item of the inventory the test that executed it, or the check that asserted
+// it, through Inventory.Add, which copies their texts into the inventory.
+func (m *Merge) credit(it *model.Item, test string, c *model.Check) {
+	x := model.Item{Kind: it.Kind, Steps: it.Steps, Tag: it.Tag, Declared: it.Declared}
+	if c != nil {
+		x.AssertedBy = make([dynamic]model.Check, context.temp)
+		x.AssertedBy = append(x.AssertedBy, *c)
+	} else {
+		x.ExecutedBy = make([dynamic]string, context.temp)
+		x.ExecutedBy = append(x.ExecutedBy, test)
+	}
+	m.inv.Add(x)
+}
+
+// check credits the checks of the record "check ID AT QUERY error TAG STEP..." or "check ID AT
+// QUERY leaf LEAF".
+func (m *Merge) check(r Record, test, st string, executed map[string]bool, leaves map[string]*leaf) {
+	if len(r.Words) < 4 {
+		return
+	}
+	at, ok := parsePlace(r.Words[0])
+	query, qok := unescape(r.Words[1], context.temp)
+	if !ok || !qok {
+		return
+	}
+	var steps []step
+	var tag model.Decl
+	var name string
+	var kinds [2]model.Kind
+	var origin func(key string) bool
+	tagRule := false
+	switch r.Words[2] {
+	case "error":
+		t, n, ok := parseTag(r.Words, 3)
+		s, sok := parseSteps(r.Words[4:])
+		if !ok || !sok || len(s) == 0 {
+			return
+		}
+		steps, tag, name = s, t, n
+		kinds = [2]model.Kind{model.ErrorTag, model.ErrorRoute}
+		// What the same run executed (§15: a route of one step, or a query with an arrow, marks
+		// the tag).
+		run := itoa(r.Run)
+		origin = func(key string) bool { return executed[strings.Concat(context.temp, run, " ", key)] }
+		tagRule = len(steps) == 1 || strings.Index(query, "->") >= 0
+	case "leaf":
+		l := leaves[r.Words[3]]
+		if l == nil || !l.grown {
+			return // a leaf read back, or one that the stream does not know: no evidence
+		}
+		steps, tag, name = l.steps, l.tag, l.name
+		kinds = [2]model.Kind{model.OutcomeTag, model.OutcomeRoute}
+		keys := l.keys
+		origin = func(key string) bool {
+			for _, k := range keys {
+				if k == key {
+					return true
+				}
+			}
+			return false
+		}
+		// §15: the query ends with the name of the tag and names more than it.
+		tagRule = len(query) > len(name)+1 && strings.HasSuffix(query, name) && query[len(query)-len(name)-1] == '.'
+	default:
+		return
+	}
+	credit := func(key string) {
+		if !origin(key) {
+			return
+		}
+		if st != "" {
+			m.label(test, st).add(key, true)
+			return
+		}
+		if it := m.inv.Find(key); it != nil {
+			m.credit(it, "", &model.Check{Test: test, At: at})
+		}
+	}
+	if tagRule {
+		credit(tagKey(kinds[0], tag, name))
+	}
+	if first, ok := named(steps, name, query); ok {
+		for j := first; j < len(steps); j++ {
+			credit(routeKey(kinds[1], steps[j:], tag, name))
+		}
+	}
+}
+
+// named returns the first step whose route the query names whole (§28.3, 4): the query is the end
+// of the text of the route, up to the tag, and the step starts in it. A query that starts inside
+// the name of a step does not name that step, and names the ones after it.
+func named(steps []step, tag, query string) (int, bool) {
+	b := strings.NewBuilder(context.temp)
+	defer b.Free()
+	starts := make([]int, len(steps), context.temp)
+	for i, s := range steps {
+		if i > 0 {
+			b.WriteString("->")
+		}
+		starts[i] = b.Len()
+		if s.branch != "" {
+			b.WriteString(s.branch)
+		} else {
+			b.WriteString(s.decl.Name)
+		}
+	}
+	b.WriteString(".")
+	b.WriteString(tag)
+	text := b.String()
+	if !strings.HasSuffix(text, query) {
+		return 0, false
+	}
+	from := len(text) - len(query)
+	for i, at := range starts {
+		if at >= from {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// label returns the Labelled of the test and the status, which it adds when it is new.
+func (m *Merge) label(test, st string) *Labelled {
+	context.allocator = m.alloc
+	for _, l := range m.Labelled {
+		if l.Test == test && l.Status == st {
+			return l
+		}
+	}
+	l := new(Labelled)
+	l.Test, l.Status = strings.Clone(test), strings.Clone(st)
+	l.Executed = make([dynamic]string)
+	l.Asserted = make([dynamic]string)
+	m.Labelled = append(m.Labelled, l)
+	return l
+}
+
+// add notes a key in the list of what the run executed, or of what it asserted, once.
+func (l *Labelled) add(key string, asserted bool) {
+	list := &l.Executed
+	if asserted {
+		list = &l.Asserted
+	}
+	for _, k := range *list {
+		if k == key {
+			return
+		}
+	}
+	*list = append(*list, strings.Clone(key))
+}
+
+// unmatched notes a path that the inventory does not have, once for each key and reason.
+func (m *Merge) unmatched(key, reason, test string) {
+	context.allocator = m.alloc
+	var u *Unmatched
+	for _, x := range m.Unmatched {
+		if x.Key == key && x.Reason == reason {
+			u = x
+		}
+	}
+	if u == nil {
+		u = new(Unmatched)
+		u.Key, u.Reason = strings.Clone(key), reason
+		u.Tests = make([dynamic]string)
+		m.Unmatched = append(m.Unmatched, u)
+	}
+	for _, t := range u.Tests {
+		if t == test {
+			return
+		}
+	}
+	u.Tests = append(u.Tests, strings.Clone(test))
+}
+
+// problem notes a problem, once.
+func (m *Merge) problem(pkg, reason, detail string) {
+	context.allocator = m.alloc
+	for _, p := range m.Problems {
+		if p.Package == pkg && p.Reason == reason && p.Detail == detail {
+			return
+		}
+	}
+	m.Problems = append(m.Problems, Problem{Package: strings.Clone(pkg), Reason: reason, Detail: strings.Clone(detail)})
+}
+
+// Finish puts what was merged in an order that does not depend on the order of the streams or of
+// their records: the tests of each item, its checks by their tests and places, and the lists of
+// the merge.
+func (m *Merge) Finish() {
+	for _, it := range m.inv.Items() {
+		sort.Strings(it.ExecutedBy[:])
+		checks := it.AssertedBy[:]
+		sort.Slice(checks, func(i, j int) bool { return checkLess(checks[i], checks[j]) })
+	}
+	labelled := m.Labelled[:]
+	sort.Slice(labelled, func(i, j int) bool {
+		return labelled[i].Test < labelled[j].Test || labelled[i].Test == labelled[j].Test && labelled[i].Status < labelled[j].Status
+	})
+	for _, l := range labelled {
+		sort.Strings(l.Executed[:])
+		sort.Strings(l.Asserted[:])
+	}
+	unmatched := m.Unmatched[:]
+	sort.Slice(unmatched, func(i, j int) bool {
+		return unmatched[i].Key < unmatched[j].Key || unmatched[i].Key == unmatched[j].Key && unmatched[i].Reason < unmatched[j].Reason
+	})
+	for _, u := range unmatched {
+		sort.Strings(u.Tests[:])
+	}
+	problems := m.Problems[:]
+	sort.Slice(problems, func(i, j int) bool {
+		a, b := problems[i], problems[j]
+		return a.Package < b.Package || a.Package == b.Package && (a.Reason < b.Reason || a.Reason == b.Reason && a.Detail < b.Detail)
+	})
+}
+
+// checkLess orders checks by their tests, then by their places.
+func checkLess(a, b model.Check) bool {
+	if a.Test != b.Test {
+		return a.Test < b.Test
+	}
+	if a.At.Package != b.At.Package {
+		return a.At.Package < b.At.Package
+	}
+	if a.At.File != b.At.File {
+		return a.At.File < b.At.File
+	}
+	if a.At.Line != b.At.Line {
+		return a.At.Line < b.At.Line
+	}
+	return a.At.Col < b.At.Col
+}
+
+// Missing notes that a package whose tests ran wrote no stream: its evidence is lost ("missing").
+// A package without test files writes none, and is not missing.
+func (m *Merge) Missing(pkg string) {
+	m.problem(pkg, "missing", "")
+}
+
+// Complete reports whether the evidence is whole: no problem makes the evidence of a package
+// incomplete. A count whose evidence is not whole is no count that a gate may pass (§28.3, 5).
+func (m *Merge) Complete() bool {
+	return len(m.Problems) == 0
+}
+
+// Count returns the row of the kind of all the items (model.Inventory.Count), Partial when the
+// evidence is not whole.
+func (m *Merge) Count(k model.Kind) model.Count {
+	c := m.inv.Count(k)
+	if !m.Complete() && c.Status == model.Complete {
+		c.Status = model.Partial
+	}
+	return c
+}
+
+// runName returns the name of a run as the inventory writes a test: the import path of the
+// package, a dot and the name of the test, then "/" and the name of each case below it, each with
+// "#" and its occurrence when an earlier run under the same parent had its name (as Go's "#01").
+func runName(s *Stream, r *Run) string {
+	name := r.Name
+	if r.Occurrence > 0 {
+		occ := itoa(r.Occurrence)
+		if len(occ) < 2 {
+			occ = strings.Concat(context.temp, "0", occ)
+		}
+		name = strings.Concat(context.temp, name, "#", occ)
+	}
+	if r.Parent == 0 {
+		return strings.Concat(context.temp, s.Package, ".", name)
+	}
+	return strings.Concat(context.temp, runName(s, s.RunOf(r.Parent)), "/", name)
+}
+
+// parseTag reads the word i of f as a tag of the stream, "path:Func:Name": the declaration of the
+// function and the name.
+func parseTag(f []string, i int) (model.Decl, string, bool) {
+	if i >= len(f) {
+		return model.Decl{}, "", false
+	}
+	parts := strings.Split(f[i], ":", context.temp)
+	if len(parts) != 3 {
+		return model.Decl{}, "", false
+	}
+	path, ok1 := unescape(parts[0], context.temp)
+	fn, ok2 := unescape(parts[1], context.temp)
+	name, ok3 := unescape(parts[2], context.temp)
+	if !ok1 || !ok2 || !ok3 || path == "" || fn == "" || name == "" {
+		return model.Decl{}, "", false
+	}
+	return model.Decl{Path: path, Name: fn}, name, true
+}
+
+// parseSteps reads the steps of a route of the stream, "path:Name" or "path:Name@branch". The
+// further names that branch gives a function after its first one are no declarations of their
+// own: a step with the declaration of the one before it, which it takes the place of in the
+// text, is the same step.
+func parseSteps(f []string) ([]step, bool) {
+	out := make([dynamic]step, context.temp)
+	for _, w := range f {
+		path, rest, ok := strings.Cut(w, ":")
+		name, branch, _ := strings.Cut(rest, "@")
+		p, ok1 := unescape(path, context.temp)
+		n, ok2 := unescape(name, context.temp)
+		b, ok3 := unescape(branch, context.temp)
+		if !ok || !ok1 || !ok2 || !ok3 || p == "" || n == "" {
+			return nil, false
+		}
+		s := step{decl: model.Decl{Path: p, Name: n}, branch: b}
+		if len(out) > 0 && b != "" && out[len(out)-1].decl == s.decl {
+			out[len(out)-1].branch = strings.Concat(context.temp, out[len(out)-1].branch, "->", b)
+			continue
+		}
+		out = append(out, s)
+	}
+	return out[:], true
+}
+
+// parsePlace reads the place of a check, "file:line:col" with the file escaped: the import path,
+// a slash and the name of the file.
+func parsePlace(w string) (model.Site, bool) {
+	var site model.Site
+	i := strings.LastIndex(w, ":")
+	if i < 0 {
+		return site, false
+	}
+	j := strings.LastIndex(w[:i], ":")
+	if j < 0 {
+		return site, false
+	}
+	file, ok := unescape(w[:j], context.temp)
+	line, col := atoi([]string{w[j+1 : i]}, 0), atoi([]string{w[i+1:]}, 0)
+	slash := strings.LastIndex(file, "/")
+	if !ok || slash <= 0 || line < 1 || col < 1 {
+		return site, false
+	}
+	site.Package, site.File, site.Line, site.Col = file[:slash], file[slash+1:], line, col
+	return site, true
+}
+
+// tagKey returns the key of a tag of the kind.
+func tagKey(k model.Kind, tag model.Decl, name string) string {
+	it := model.Item{Kind: k, Steps: []model.Decl{tag}, Tag: name}
+	return it.Key(context.temp)
+}
+
+// routeKey returns the key of a route of the kind: its steps from the root, and the tag, with the
+// declaration of the tag when no step declares it.
+func routeKey(k model.Kind, steps []step, tag model.Decl, name string) string {
+	decls := make([]model.Decl, len(steps), context.temp)
+	for i, s := range steps {
+		decls[i] = s.decl
+	}
+	it := model.Item{Kind: k, Steps: decls, Tag: name}
+	if decls[len(decls)-1] != tag {
+		it.Declared = tag
+	}
+	return it.Key(context.temp)
+}
+
+// itoa writes n.
+func itoa(n int) string { return strconv.Itoa(n, context.temp) }

@@ -1,0 +1,281 @@
+// Package evidence reads the streams of evidence that "varemara test -evidence" writes (SPEC
+// §28.3, steps 61.1 to 61.4) and merges them into an inventory of route coverage (step 61.5): the
+// tests that executed each item and the checks that asserted it, each once, from the runs that
+// passed in a hierarchy of runs that passed. What cannot be credited is kept apart and said: the
+// evidence of runs that failed or did not end, the paths that ran and that the inventory does
+// not have, and what makes the evidence of a stream incomplete.
+package evidence
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+)
+
+// Version is the version of the stream that this package reads.
+const Version = "1"
+
+// A Run is a run of a test or of a case, as the lines "start" and "end" of the stream say.
+type Run struct {
+	ID         int
+	Parent     int // the run of the test that the case is of; 0 for a test
+	Occurrence int // the runs before it with its name under its parent
+	Name       string
+	Ended      bool
+	Passed     bool
+}
+
+// A Record is a line of the stream that says what a run did ("fail", "exit", "grow", "copy",
+// "loaded", "check", "mark"), or what came for a run that had ended (Late) or outside every run
+// (Run 0). Words are the words after the run, as the stream writes them.
+type Record struct {
+	Kind  string
+	Run   int
+	Late  bool
+	Words []string
+}
+
+// A Stream is a stream of evidence: its header, its runs in the order of their starts, its
+// records in their order, the records that its limit left out, and whether it is whole.
+// Everything that it holds is in an arena of its own, which Free gives back.
+type Stream struct {
+	Build   string // the line "build" without its word: the version, the target, the backend and the options
+	Source  string // the SHA-256 of the files of the package, in hexadecimal
+	Package string
+	Filter  string // the text of -run, or ""
+	Runs    [dynamic]Run
+	Records [dynamic]Record
+	Dropped int
+	Done    bool // the stream ends with "done"; one without it was cut
+	arena   *mem.Arena
+}
+
+// Free gives back the stream and everything in it.
+func (s *Stream) Free() {
+	if s != nil {
+		s.arena.Destroy()
+	}
+}
+
+// RunOf returns the run with the id, or nil.
+func (s *Stream) RunOf(id int) *Run {
+	if id < 1 || id > len(s.Runs) {
+		return nil
+	}
+	return &s.Runs[id-1]
+}
+
+// The kinds of the records of what a run did.
+var recordKinds = [...]string{"fail", "exit", "grow", "copy", "loaded", "check", "mark"}
+
+// isRecordKind reports whether k is one of recordKinds.
+func isRecordKind(k string) bool {
+	for _, r := range recordKinds {
+		if r == k {
+			return true
+		}
+	}
+	return false
+}
+
+// Parse reads a stream. Its first line is "varemara-evidence 1"; then come "build", "source" and
+// "package", "filter" when there is one, the starts and ends of the runs and their records, and at
+// the end "dropped N" and "done". A stream that ends before "done" was cut (Done is false): what
+// it has is read, and a last line without its end of line is left out. The runs are numbered from
+// 1 in the order of their starts, and a record names a run that has started and not ended, or
+// comes as "late" for one that has ended.
+//
+// It fails with OtherVersion when the first line is of another version, and with Syntax and the
+// number of the line ("line") when a line is not of the format or breaks the order above. The
+// stream is in an arena of a; Free gives it back.
+func Parse(text string, a mem.Allocator = context.allocator) *Stream cant Syntax, OtherVersion {
+	s := newStream(a)
+	sa := s.arena.Allocator() // what the stream holds; a failure is made with the allocator of the context
+	n := 0
+	header := 0 // the lines of the header that were read
+	for len(text) > 0 {
+		line, rest, whole := strings.Cut(text, "\n")
+		text = rest
+		n++
+		if !whole {
+			break // the last line was cut
+		}
+		if s.Done {
+			s.Free()
+			fail Syntax("a line after \"done\"", line: n)
+		}
+		word, args, _ := strings.Cut(line, " ")
+		switch {
+		case header == 0:
+			if word != "varemara-evidence" {
+				s.Free()
+				fail Syntax("a stream starts with \"varemara-evidence 1\"", line: n)
+			}
+			if args != Version {
+				s.Free()
+				fail OtherVersion("a stream of another version", version: args)
+			}
+			header++
+			continue
+		case header == 1 && word == "build" && args != "":
+			s.Build = strings.Clone(args, sa)
+			header++
+			continue
+		case header == 2 && word == "source" && len(args) == 64:
+			s.Source = strings.Clone(args, sa)
+			header++
+			continue
+		case header == 3 && word == "package" && args != "":
+			s.Package = strings.Clone(args, sa)
+			header++
+			continue
+		case header < 4:
+			s.Free()
+			fail Syntax("the header is \"build\", \"source\" and \"package\"", line: n)
+		case word == "filter" && len(s.Runs) == 0 && len(s.Records) == 0 && s.Filter == "":
+			s.Filter = strings.Clone(args, sa)
+			continue
+		}
+		f := strings.Fields(args, context.temp)
+		switch word {
+		case "start":
+			id, parent, occ, ok := numbers3(f)
+			if !ok || len(f) != 4 || id != len(s.Runs)+1 || parent < 0 || parent >= id || occ < 0 || parent > 0 && s.Runs[parent-1].Ended {
+				s.Free()
+				fail Syntax("a run is \"start ID PARENT OCCURRENCE NAME\", with the next id and a parent that has not ended", line: n)
+			}
+			s.Runs = append(s.Runs, Run{ID: id, Parent: parent, Occurrence: occ, Name: strings.Clone(f[3], sa)})
+		case "end":
+			r := s.RunOf(atoi(f, 0))
+			if r == nil || r.Ended || len(f) != 2 || f[1] != "pass" && f[1] != "fail" {
+				s.Free()
+				fail Syntax("an end is \"end ID pass|fail\" of a run that has not ended", line: n)
+			}
+			r.Ended = true
+			r.Passed = f[1] == "pass"
+		case "late":
+			r := s.RunOf(atoi(f, 0))
+			if r == nil || !r.Ended || len(f) < 2 || !isRecordKind(f[1]) {
+				s.Free()
+				fail Syntax("a late record is \"late ID KIND ...\" of a run that has ended", line: n)
+			}
+			s.Records = append(s.Records, Record{Kind: strings.Clone(f[1], sa), Run: r.ID, Late: true, Words: clones(f[2:], sa)})
+		case "outside":
+			if len(f) < 1 || !isRecordKind(f[0]) {
+				s.Free()
+				fail Syntax("a record outside the runs is \"outside KIND ...\"", line: n)
+			}
+			s.Records = append(s.Records, Record{Kind: strings.Clone(f[0], sa), Words: clones(f[1:], sa)})
+		case "dropped":
+			d := atoi(f, 0)
+			if len(f) != 1 || d < 0 {
+				s.Free()
+				fail Syntax("\"dropped N\"", line: n)
+			}
+			s.Dropped = d
+		case "done":
+			if len(f) != 0 {
+				s.Free()
+				fail Syntax("\"done\" has no words", line: n)
+			}
+			s.Done = true
+		default:
+			r := s.RunOf(atoi(f, 0))
+			if !isRecordKind(word) || r == nil || r.Ended {
+				s.Free()
+				fail Syntax("a record is \"KIND ID ...\" of a run that has started and not ended", line: n)
+			}
+			s.Records = append(s.Records, Record{Kind: strings.Clone(word, sa), Run: r.ID, Words: clones(f[1:], sa)})
+		}
+	}
+	if header < 4 {
+		s.Free()
+		fail Syntax("the stream has no header", line: n)
+	}
+	return s
+}
+
+// numbers3 reads the first three words as numbers.
+func numbers3(f []string) (a, b, c int, ok bool) {
+	if len(f) < 3 {
+		return 0, 0, 0, false
+	}
+	a, b, c = atoi(f, 0), atoi(f, 1), atoi(f, 2)
+	return a, b, c, a >= 0 && b >= 0 && c >= 0
+}
+
+// atoi returns the word i of f as a number, or -1 when it is none.
+func atoi(f []string, i int) int {
+	if i >= len(f) {
+		return -1
+	}
+	v, err := strconv.Atoi(f[i])
+	if err != nil {
+		free(err)
+		return -1
+	}
+	return v
+}
+
+// clones copies the words with a.
+func clones(f []string, a mem.Allocator) []string {
+	out := make([]string, len(f), a)
+	for i, w := range f {
+		out[i] = strings.Clone(w, a)
+	}
+	return out
+}
+
+// newStream returns a stream with nothing, in an arena of its own whose chunks come from a. Memory
+// that runs out is the panic "out of memory".
+func newStream(a mem.Allocator) *Stream {
+	ar := mem.NewArena(16*mem.KB, a)
+	if ar == nil {
+		panic("out of memory")
+	}
+	context.allocator = ar.Allocator()
+	s := new(Stream)
+	s.arena = ar
+	s.Runs = make([dynamic]Run)
+	s.Records = make([dynamic]Record)
+	return s
+}
+
+// unescape returns a word of the stream as it was before the runtime escaped it: "%" and two
+// hexadecimal digits are that byte. It reports false for a "%" that two digits do not follow.
+func unescape(w string, a mem.Allocator = context.allocator) (string, bool) {
+	if strings.Index(w, "%") < 0 {
+		return strings.Clone(w, a), true
+	}
+	b := strings.NewBuilder(context.temp)
+	defer b.Free()
+	for i := 0; i < len(w); i++ {
+		if w[i] != '%' {
+			b.WriteByte(w[i])
+			continue
+		}
+		if i+2 >= len(w) {
+			return "", false
+		}
+		hi, lo := hexDigit(w[i+1]), hexDigit(w[i+2])
+		if hi < 0 || lo < 0 {
+			return "", false
+		}
+		b.WriteByte(byte(hi<<4 | lo))
+		i += 2
+	}
+	return strings.Clone(b.String(), a), true
+}
+
+// hexDigit returns the value of a hexadecimal digit, or -1.
+func hexDigit(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10
+	}
+	return -1
+}

@@ -120,6 +120,75 @@ func TestEvidenceOfATree(t *testing.T) {
 	}
 }
 
+// coverageBasic is the module of step 60.1, whose packages with tests have the
+// streams that "varemara test -evidence dir ./..." writes for them in its
+// directory evidence: the Varemara tests of tools/coverage/internal/evidence
+// merge them into its inventory (SPEC §28.3, step 61.5).
+const coverageBasic = "../../testdata/coverage/basic"
+
+// TestEvidenceOfBasic keeps those streams true: in every variant the module
+// writes them, with "build *", the leaves numbered, and the line "source" as it
+// is, which the merge checks against the hashes that tools/coverage works out.
+func TestEvidenceOfBasic(t *testing.T) {
+	variants := testutil.Variants(t)
+	if len(variants) == 0 {
+		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
+	}
+	compiler := testutil.BuildCompiler(t)
+	stored := filepath.Join(coverageBasic, "evidence")
+	entries, err := os.ReadDir(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 2 {
+		t.Fatalf("the streams %v, want those of store and service", names)
+	}
+	t.Run("variants", func(t *testing.T) {
+		for _, v := range variants {
+			if !v.For(coverageBasic) || v.Vectors {
+				continue
+			}
+			t.Run(v.Name, func(t *testing.T) {
+				t.Parallel()
+				out := filepath.Join(t.TempDir(), "streams")
+				got := testutil.TestPackageWith(t, compiler, coverageBasic+"/...", v, "-evidence", out)
+				if got.Exit != 0 || len(got.Stderr) > 0 {
+					t.Fatalf("exit %d\n%s%s", got.Exit, got.Output, got.Stderr)
+				}
+				written, err := os.ReadDir(out)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(written) != len(names) {
+					t.Errorf("%d streams, want %d", len(written), len(names))
+				}
+				for _, name := range names {
+					want, err := os.ReadFile(filepath.Join(stored, name))
+					if err != nil {
+						t.Fatal(err)
+					}
+					stream, err := os.ReadFile(filepath.Join(out, name))
+					if err != nil {
+						t.Fatal(err)
+					}
+					wantLines := strings.Split(string(want), "\n")
+					gotLines := strings.Split(string(stream), "\n")
+					if len(wantLines) < 3 || len(gotLines) < 3 || gotLines[2] != wantLines[2] {
+						t.Errorf("%s: the line source is not the stored one", name)
+						continue
+					}
+					wantLines[2] = "source *"
+					checkStream(t, string(stream), strings.Join(wantLines, "\n"), v.Flags)
+				}
+			})
+		}
+	})
+}
+
 // evidenceFlags returns the flags of the file "evidence-flags" of dir, one
 // on each line, for the runs with evidence alone.
 func evidenceFlags(t *testing.T, dir string) []string {

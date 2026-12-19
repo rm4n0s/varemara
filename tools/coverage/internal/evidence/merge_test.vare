@@ -1,0 +1,556 @@
+package evidence
+
+import (
+	"mem"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+	"tools/coverage/internal/inventory"
+	"tools/coverage/internal/model"
+	"vare/load"
+	"vare/scanner"
+)
+
+// The module of step 60.1, the inventory written by hand for it with the evidence of its tests,
+// and the streams that "varemara test -evidence" writes for its two packages with tests
+// (internal/e2e.TestEvidenceOfBasic keeps them true in every variant).
+const (
+	basic         = "../../../../testdata/coverage/basic"
+	basicWant     = "../../../../testdata/coverage/basic/inventory.txt"
+	storeStream   = "../../../../testdata/coverage/basic/evidence/example.org%2fcov%2fstore.evidence"
+	serviceStream = "../../../../testdata/coverage/basic/evidence/example.org%2fcov%2fservice.evidence"
+)
+
+// The build of the streams of testdata: the test of internal/e2e writes the line "build" of a
+// stream as "*", since it differs between the variants.
+const build = "*"
+
+// A fixture is the inventory of basic without evidence, and the hashes of its packages.
+type fixture struct {
+	inv     *model.Inventory
+	sources map[string]string
+}
+
+// arena returns an arena for what a test loads and merges, which the test destroys at its end.
+func arena(t *testing.T) *mem.Arena {
+	ar := mem.NewArena(256 * mem.KB)
+	if ar == nil {
+		t.Fatal("no memory")
+	}
+	return ar
+}
+
+// loadBasic loads the packages of basic, finds their items, and works out their hashes, with the
+// allocator of the context.
+func loadBasic(t *testing.T) fixture {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var conf load.Config
+	programs, err := conf.LoadPatterns([]string{basic + "/..."}, set, diags)
+	if err != nil {
+		t.Fatalf("LoadPatterns: %s", err.Route())
+	}
+	if diags.Len() > 0 || len(programs) != 1 {
+		t.Fatalf("%d mistakes, %d programs", diags.Len(), len(programs))
+	}
+	sel := inventory.Select(set, programs[0])
+	f := fixture{inv: model.NewInventory(), sources: make(map[string]string)}
+	inventory.Errors(f.inv, sel, inventory.DefaultLimit)
+	inventory.Outcomes(f.inv, sel, inventory.DefaultLimit)
+	for _, p := range sel.Packages {
+		f.sources[p.Path] = SourceHash(set, p)
+	}
+	return f
+}
+
+// read returns the text of a file of testdata.
+func read(t *testing.T, name string) string {
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatalf("%s: %s", name, err.Route())
+	}
+	return strings.FromBytes(data)
+}
+
+// parse reads a stream, or fails the test.
+func parse(t *testing.T, text string) *Stream {
+	s, err := Parse(text)
+	if err != nil {
+		t.Fatalf("Parse: %s (line %d)", err.Route(), lineOf(err))
+	}
+	return s
+}
+
+// lineOf returns the line of a failure Syntax.
+func lineOf(err error) int {
+	n, _ := err.Int("line")
+	return int(n)
+}
+
+// merge merges the streams of the texts in their order, and finishes the merge.
+func merge(t *testing.T, f fixture, texts ...string) *Merge {
+	m := NewMerge(f.inv, build, f.sources)
+	for _, text := range texts {
+		s := parse(t, text)
+		if err := m.Add(s); err != nil {
+			t.Fatalf("Add: %s", err.Route())
+		}
+		s.Free()
+	}
+	m.Finish()
+	return m
+}
+
+// evidenceOf returns the evidence of each item of inv that has some, in the order of the keys: its
+// key, the line "executed" and the line "asserted", as the inventory file writes them.
+func evidenceOf(inv *model.Inventory) string {
+	items := make([dynamic]*model.Item, context.temp)
+	for _, it := range inv.Items() {
+		if it.Executed() || it.Asserted() {
+			items = append(items, it)
+		}
+	}
+	list := items[:]
+	sort.Slice(list, func(i, j int) bool { return list[i].Key(context.temp) < list[j].Key(context.temp) })
+	b := strings.NewBuilder(context.temp)
+	for _, it := range list {
+		b.WriteString(it.Key(context.temp))
+		b.WriteString("\n")
+		if it.Executed() {
+			b.WriteString("\texecuted ")
+			b.WriteString(strings.Join(it.ExecutedBy[:], " ", context.temp))
+			b.WriteString("\n")
+		}
+		if it.Asserted() {
+			b.WriteString("\tasserted")
+			for _, c := range it.AssertedBy {
+				b.WriteString(" ")
+				b.WriteString(c.Test)
+				b.WriteString("@")
+				b.WriteString(c.At.Place(context.temp))
+			}
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
+// rows returns the four rows of inv, "possible executed asserted" each.
+func rows(c func(k model.Kind) model.Count) string {
+	b := strings.NewBuilder(context.temp)
+	for k := model.ErrorTag; k <= model.OutcomeRoute; k++ {
+		r := c(k)
+		b.WriteString(strings.Concat(context.temp, k.String(), " ", itoa(r.Possible), " ", itoa(r.Executed), " ", itoa(r.Asserted), " ", r.Status.String(), "\n"))
+	}
+	return b.String()
+}
+
+// The rows of basic that inventory.txt says.
+const basicRows = `error-tag 4 3 3 complete
+error-route 12 6 5 complete
+outcome-tag 1 1 1 complete
+outcome-route 4 3 2 complete
+`
+
+// The streams of basic give the evidence of the inventory written by hand for it, test for test
+// and check for check, the tests in the order of their names: its four rows, and nothing
+// labelled, unmatched or missing.
+func TestBasic(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	f := loadBasic(t)
+	want, err := model.Parse(read(t, basicWant))
+	if err != nil {
+		t.Fatalf("Parse of the inventory: %s", err.Route())
+	}
+	defer want.Free()
+	m := merge(t, f, read(t, storeStream), read(t, serviceStream))
+	defer m.Free()
+	if got, w := evidenceOf(f.inv), evidenceOf(want); got != w {
+		t.Errorf("the evidence is\n%s\nwant\n%s", got, w)
+	}
+	if got := rows(m.Count); got != basicRows {
+		t.Errorf("the rows are\n%s\nwant\n%s", got, basicRows)
+	}
+	if len(m.Labelled) != 0 || len(m.Unmatched) != 0 || len(m.Problems) != 0 || !m.Complete() {
+		t.Errorf("%d labelled, %d unmatched, %d problems", len(m.Labelled), len(m.Unmatched), len(m.Problems))
+	}
+}
+
+// The order of the streams, a stream added twice and records that come twice change nothing.
+func TestOrderAndDuplicates(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	store, service := read(t, storeStream), read(t, serviceStream)
+	first := loadBasic(t)
+	merge(t, first, store, service).Free()
+	want := evidenceOf(first.inv)
+	// Each record of what a run did, twice.
+	twice := strings.NewBuilder(context.temp)
+	for _, line := range strings.SplitAfter(service, "\n", context.temp) {
+		twice.WriteString(line)
+		w, _, _ := strings.Cut(line, " ")
+		if isRecordKind(w) {
+			twice.WriteString(line)
+		}
+	}
+	for _, tt := range []struct {
+		name  string
+		texts []string
+	}{
+		{"service then store", []string{service, store}},
+		{"each twice", []string{service, store, store, service}},
+		{"records twice", []string{store, twice.String()}},
+	} {
+		f := loadBasic(t)
+		m := merge(t, f, tt.texts...)
+		if got := evidenceOf(f.inv); got != want {
+			t.Errorf("%s: the evidence is\n%s\nwant\n%s", tt.name, got, want)
+		}
+		if got := rows(m.Count); got != basicRows {
+			t.Errorf("%s: the rows are\n%s", tt.name, got)
+		}
+		m.Free()
+	}
+}
+
+// A test that fails after its checks succeeded credits nothing: what it executed and asserted is
+// labelled with its status, and the rows lose what only it gave.
+func TestFailedAfterAssertion(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	f := loadBasic(t)
+	service := strings.Replace(read(t, serviceStream), "end 1 pass", "end 1 fail", 1, context.temp)
+	m := merge(t, f, read(t, storeStream), service)
+	defer m.Free()
+	for _, it := range f.inv.Items() {
+		for _, test := range it.ExecutedBy {
+			if test == "example.org/cov/service.TestCreate" {
+				t.Errorf("%s is executed by the test that failed", it.Key(context.temp))
+			}
+		}
+	}
+	if len(m.Labelled) != 1 || m.Labelled[0].Test != "example.org/cov/service.TestCreate" || m.Labelled[0].Status != "fail" {
+		t.Fatalf("labelled: %d", len(m.Labelled))
+	}
+	l := m.Labelled[0]
+	wantAsserted := []string{
+		"error-route example.org/cov/service.UserService.CreateUser -> example.org/cov/store.Save : DiskFull",
+		"error-route example.org/cov/store.Save : DiskFull",
+		"error-tag example.org/cov/store.Save : DiskFull",
+		"outcome-route example.org/cov/service.UserService.CreateUser -> example.org/cov/service.audit : Audited",
+		"outcome-route example.org/cov/service.audit : Audited",
+		"outcome-tag example.org/cov/service.audit : Audited",
+	}
+	if got, want := strings.Join(l.Asserted[:], "\n", context.temp), strings.Join(wantAsserted, "\n", context.temp); got != want {
+		t.Errorf("asserted by the failed test:\n%s\nwant\n%s", got, want)
+	}
+	if len(l.Executed) != 6 {
+		t.Errorf("%d executed by the failed test, want 6:\n%s", len(l.Executed), strings.Join(l.Executed[:], "\n", context.temp))
+	}
+	// TestSave still asserts the error of Save; nothing asserts the route from CreateUser or the
+	// outcome, which TestUpdate still executes.
+	const want = `error-tag 4 3 3 complete
+error-route 12 5 4 complete
+outcome-tag 1 1 0 complete
+outcome-route 4 2 0 complete
+`
+	if got := rows(m.Count); got != want {
+		t.Errorf("the rows are\n%s\nwant\n%s", got, want)
+	}
+}
+
+// A case: it credits under the name of its test and its own, with the number of its occurrence
+// when it has the name of one before it; the case of a test that failed credits nothing.
+func TestCases(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	head := "varemara-evidence 1\nbuild *\n" + "source "
+	tail := `package example.org/cov/store
+start 1 0 0 TestSave
+start 2 1 0 full
+end 2 pass
+start 3 1 1 full
+fail 3 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 example.org/cov/store:TestSave example.org/cov/store:Save
+exit 3 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 example.org/cov/store:Save
+check 3 example.org/cov/store/store_test.vare:8:6 Save.DiskFull error example.org/cov/store:Save:DiskFull example.org/cov/store:Save
+end 3 pass
+end 1 PARENT
+start 4 0 0 TestPut
+start 5 4 0 x
+fail 5 example.org/cov/store:Repo.Put:Full example.org/cov/store/store.vare:20 example.org/cov/store:TestPut example.org/cov/store:Repo.Put
+exit 5 example.org/cov/store:Repo.Put:Full example.org/cov/store/store.vare:20 example.org/cov/store:Repo.Put
+end 5 pass
+end 4 fail
+dropped 0
+done
+`
+	for _, tt := range []struct {
+		parent string
+		want   string
+	}{
+		{"pass", "error-route example.org/cov/store.Save : DiskFull\n\texecuted example.org/cov/store.TestSave/full#01\n\tasserted example.org/cov/store.TestSave/full#01@example.org/cov/store/store_test.vare:8:6\nerror-tag example.org/cov/store.Save : DiskFull\n\texecuted example.org/cov/store.TestSave/full#01\n\tasserted example.org/cov/store.TestSave/full#01@example.org/cov/store/store_test.vare:8:6\n"},
+		{"fail", ""},
+	} {
+		f := loadBasic(t)
+		text := strings.Concat(context.temp, head, f.sources["example.org/cov/store"], "\n", strings.Replace(tail, "PARENT", tt.parent, 1, context.temp))
+		m := merge(t, f, text)
+		if got := evidenceOf(f.inv); got != tt.want {
+			t.Errorf("parent %s: the evidence is\n%s\nwant\n%s", tt.parent, got, tt.want)
+		}
+		// The case of TestPut passed and its test failed.
+		found := false
+		for _, l := range m.Labelled {
+			found = found || l.Test == "example.org/cov/store.TestPut/x" && l.Status == "parent"
+		}
+		if !found {
+			t.Errorf("parent %s: the case of the test that failed is not labelled", tt.parent)
+		}
+		m.Free()
+	}
+}
+
+// A stream that was cut: the runs that ended before the cut count, the rest is no evidence, and the
+// evidence is not whole.
+func TestTruncated(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	f := loadBasic(t)
+	service := read(t, serviceStream)
+	cut := strings.Index(service, "start 2 ")
+	text := strings.Concat(context.temp, service[:cut], "start 2 0 0 TestUpdate\nend 2 pa")
+	s := parse(t, text)
+	if s.Done || len(s.Runs) != 2 || s.Runs[1].Ended {
+		t.Fatalf("done %v, %d runs", s.Done, len(s.Runs))
+	}
+	s.Free()
+	m := merge(t, f, read(t, storeStream), text)
+	defer m.Free()
+	if m.Complete() || len(m.Problems) != 1 || m.Problems[0].Reason != "truncated" || m.Problems[0].Package != "example.org/cov/service" {
+		t.Errorf("problems: %d", len(m.Problems))
+	}
+	const want = `error-tag 4 2 2 partial
+error-route 12 3 3 partial
+outcome-tag 1 1 1 partial
+outcome-route 4 2 2 partial
+`
+	if got := rows(m.Count); got != want {
+		t.Errorf("the rows are\n%s\nwant\n%s", got, want)
+	}
+	// What else makes the evidence incomplete.
+	for _, tt := range []struct {
+		edit, reason string
+	}{
+		{"dropped 0", "dropped"},
+		{"package example.org/cov/store\n", "filter"},
+		{"end 1 pass\n", "late"},
+		{"start 1 ", "outside"},
+	} {
+		g := loadBasic(t)
+		store := read(t, storeStream)
+		switch tt.reason {
+		case "dropped":
+			store = strings.Replace(store, tt.edit, "dropped 3", 1, context.temp)
+		case "filter":
+			store = strings.Replace(store, tt.edit, strings.Concat(context.temp, tt.edit, "filter TestSave\n"), 1, context.temp)
+		case "late":
+			store = strings.Replace(store, tt.edit, strings.Concat(context.temp, tt.edit, "late 1 mark text\n"), 1, context.temp)
+		case "outside":
+			store = strings.Replace(store, tt.edit, strings.Concat(context.temp, "outside mark text\n", tt.edit), 1, context.temp)
+		}
+		m := merge(t, g, store)
+		if len(m.Problems) != 1 || m.Problems[0].Reason != tt.reason || m.Complete() || m.Count(model.ErrorTag).Status != model.Partial {
+			t.Errorf("%s: %d problems", tt.reason, len(m.Problems))
+		}
+		m.Free()
+	}
+	g := loadBasic(t)
+	m2 := merge(t, g, read(t, storeStream))
+	m2.Missing("example.org/cov/service")
+	if m2.Complete() {
+		t.Error("a missing stream leaves the evidence whole")
+	}
+	m2.Free()
+}
+
+// A stream of another version, build, package or program, and one that is not of the format, are
+// refused: no evidence of them is counted.
+func TestRefused(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	store := read(t, storeStream)
+	for _, tt := range []struct {
+		name, old, new, route string
+		line                  int
+	}{
+		{"version", "varemara-evidence 1", "varemara-evidence 2", "Parse.OtherVersion", 0},
+		{"no header", "varemara-evidence 1", "evidence 1", "Parse.Syntax", 1},
+		{"no source", "source ", "sauce ", "Parse.Syntax", 3},
+		{"a run of no parent", "start 2 0 0", "start 2 7 0", "Parse.Syntax", 10},
+		{"two ends", "end 1 pass\n", "end 1 pass\nend 1 pass\n", "Parse.Syntax", 10},
+		{"a record of no run", "exit 2 ", "exit 9 ", "Parse.Syntax", 12},
+		{"a record of a run that ended", "end 1 pass\n", "end 1 pass\nmark 1 x\n", "Parse.Syntax", 10},
+		{"after done", "done\n", "done\ndropped 0\n", "Parse.Syntax", 17},
+		{"unknown", "dropped 0", "dropped zero", "Parse.Syntax", 15},
+	} {
+		_, err := Parse(strings.Replace(store, tt.old, tt.new, 1, context.temp))
+		if err == nil {
+			t.Errorf("%s: no failure", tt.name)
+			continue
+		}
+		if !err.HasRoute(route(tt.route)) || tt.line > 0 && lineOf(err) != tt.line {
+			t.Errorf("%s: %s at line %d, want %s at line %d", tt.name, err.Route(), lineOf(err), tt.route, tt.line)
+		}
+		free(err)
+	}
+	f := loadBasic(t)
+	for _, tt := range []struct {
+		name, route string
+		edit        func(text string) string
+		build       string
+	}{
+		{"build", "Merge.Add.WrongBuild", func(text string) string { return text }, "0.8.10 linux/amd64 native"},
+		{"source", "Merge.Add.WrongSource", func(text string) string {
+			return strings.Replace(text, f.sources["example.org/cov/store"], f.sources["example.org/cov/service"], 1, context.temp)
+		}, build},
+		{"package", "Merge.Add.NotSelected", func(text string) string {
+			return strings.Replace(text, "package example.org/cov/store", "package example.org/other", 1, context.temp)
+		}, build},
+	} {
+		m := NewMerge(f.inv, tt.build, f.sources)
+		s := parse(t, tt.edit(store))
+		err := m.Add(s)
+		if err == nil || !err.HasRoute(route(tt.route)) {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+		free(err)
+		s.Free()
+		m.Free()
+	}
+	if got := rows(f.inv.Count); got != "error-tag 4 0 0 complete\nerror-route 12 0 0 complete\noutcome-tag 1 0 0 complete\noutcome-route 4 0 0 complete\n" {
+		t.Errorf("a refused stream counted:\n%s", got)
+	}
+}
+
+// What a check credits: a query from the start of a step to the tag, with the routes of the later
+// steps; not a query that starts inside the name of a step, and the tag by the rules of the ledger;
+// for an error, only what the same run executed; for a copy of a leaf, what the leaf executed.
+func TestCredit(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	f := loadBasic(t)
+	service := read(t, serviceStream)
+	// In TestUpdate: a query that starts in the middle of UserService.UpdateUser, a bare tag, and
+	// the route from CreateUser, which TestUpdate did not run.
+	service = strings.Replace(service, "end 2 pass\n", `check 2 example.org/cov/service/service_test.vare:40:2 UpdateUser->Save.DiskFull error example.org/cov/store:Save:DiskFull example.org/cov/service:UserService.UpdateUser example.org/cov/store:Save
+check 2 example.org/cov/service/service_test.vare:41:2 DiskFull error example.org/cov/store:Save:DiskFull example.org/cov/service:UserService.UpdateUser example.org/cov/store:Save
+check 2 example.org/cov/service/service_test.vare:42:2 UserService.CreateUser->Save.DiskFull error example.org/cov/store:Save:DiskFull example.org/cov/service:UserService.CreateUser example.org/cov/store:Save
+end 2 pass
+`, 1, context.temp)
+	// In TestCreate: a check of a copy of its leaf.
+	service = strings.Replace(service, "end 1 pass\n", `copy 1 #20 #1
+check 1 example.org/cov/service/service_test.vare:43:2 UserService.CreateUser->audit.Audited leaf #20
+end 1 pass
+`, 1, context.temp)
+	m := merge(t, f, read(t, storeStream), service)
+	defer m.Free()
+	checks := func(key string) string {
+		it := f.inv.Find(key)
+		if it == nil {
+			t.Fatalf("no item %s", key)
+		}
+		b := strings.NewBuilder(context.temp)
+		for _, c := range it.AssertedBy {
+			b.WriteString(strings.Concat(context.temp, c.Test, "@", itoa(c.At.Line), " "))
+		}
+		return b.String()
+	}
+	for _, tt := range []struct{ key, want string }{
+		// The step Save is named whole by the checks at 40 and 42, which TestUpdate ran: its route
+		// and its tag (a query with an arrow); the bare tag at 41 asserts neither.
+		{"error-route example.org/cov/store.Save : DiskFull", "example.org/cov/service.TestCreate@24 example.org/cov/service.TestUpdate@40 example.org/cov/service.TestUpdate@42 example.org/cov/store.TestSave@8 "},
+		{"error-tag example.org/cov/store.Save : DiskFull", "example.org/cov/service.TestCreate@24 example.org/cov/service.TestUpdate@40 example.org/cov/service.TestUpdate@42 example.org/cov/store.TestSave@8 "},
+		// UpdateUser is not named whole; CreateUser did not run in TestUpdate.
+		{"error-route example.org/cov/service.UserService.UpdateUser -> example.org/cov/store.Save : DiskFull", ""},
+		{"error-route example.org/cov/service.UserService.CreateUser -> example.org/cov/store.Save : DiskFull", "example.org/cov/service.TestCreate@24 "},
+		// The copy is the leaf of TestCreate.
+		{"outcome-route example.org/cov/service.UserService.CreateUser -> example.org/cov/service.audit : Audited", "example.org/cov/service.TestCreate@18 example.org/cov/service.TestCreate@43 "},
+	} {
+		if got := checks(tt.key); got != tt.want {
+			t.Errorf("%s: asserted by %s, want %s", tt.key, got, tt.want)
+		}
+	}
+}
+
+// What ran from a root of the inventory and is not one of its items is listed with its reason and
+// counts nothing; a root of a test, a leaf read back and a leaf that the stream does not know
+// credit nothing either.
+func TestUnmatched(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	f := loadBasic(t)
+	text := strings.Replace(read(t, serviceStream), "end 1 pass\n", `exit 1 example.org/cov/cache:Save:DiskFull example.org/cov/cache/cache.vare:7 example.org/cov/service:UserService.DeleteUser example.org/cov/cache:Save
+exit 1 example.org/cov/cache:Save:DiskFull example.org/cov/cache/cache.vare:7 example.org/cov/service:TestCreate example.org/cov/cache:Save
+exit 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 reduced
+loaded 1 #9
+check 1 example.org/cov/service/service_test.vare:30:2 audit.Audited leaf #9
+check 1 example.org/cov/service/service_test.vare:31:2 audit.Audited leaf #10
+end 1 pass
+`, 1, context.temp)
+	m := merge(t, f, read(t, storeStream), text)
+	defer m.Free()
+	if got := rows(m.Count); got != basicRows {
+		t.Errorf("the rows are\n%s\nwant\n%s", got, basicRows)
+	}
+	plain := loadBasic(t)
+	merge(t, plain, read(t, storeStream), read(t, serviceStream)).Free()
+	if got, want := evidenceOf(f.inv), evidenceOf(plain.inv); got != want {
+		t.Errorf("the evidence is\n%s\nwant\n%s", got, want)
+	}
+	b := strings.NewBuilder(context.temp)
+	for _, u := range m.Unmatched {
+		b.WriteString(strings.Concat(context.temp, u.Key, " (", u.Reason, ") ", strings.Join(u.Tests[:], " ", context.temp), "\n"))
+	}
+	const want = `error-route example.org/cov/service.UserService.DeleteUser -> example.org/cov/cache.Save : DiskFull (not-in-inventory) example.org/cov/service.TestCreate
+error-tag example.org/cov/store.Save : DiskFull (reduced) example.org/cov/service.TestCreate
+`
+	if got := b.String(); got != want {
+		t.Errorf("unmatched:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Each row of each package and of each function has no more asserted items than executed ones,
+// and no more executed than possible.
+func TestRowsAreSubsets(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	f := loadBasic(t)
+	m := merge(t, f, read(t, storeStream), read(t, serviceStream))
+	defer m.Free()
+	for _, it := range f.inv.Items() {
+		for k := model.ErrorTag; k <= model.OutcomeRoute; k++ {
+			for _, c := range []model.Count{f.inv.CountIn(k, it.Owner().Path), f.inv.CountOf(k, it.Owner())} {
+				if c.Asserted > c.Executed || c.Executed > c.Possible {
+					t.Errorf("%s: %d asserted, %d executed, %d possible", it.Owner().String(context.temp), c.Asserted, c.Executed, c.Possible)
+				}
+			}
+		}
+	}
+	store := model.Decl{Path: "example.org/cov/store", Name: "Save"}
+	if c := f.inv.CountOf(model.ErrorRoute, store); c.Possible != 1 || c.Executed != 1 || c.Asserted != 1 {
+		t.Errorf("the routes of store.Save: %d %d %d", c.Possible, c.Executed, c.Asserted)
+	}
+	if c := f.inv.CountIn(model.ErrorRoute, "example.org/cov/service"); c.Possible != 9 || c.Executed != 4 || c.Asserted != 3 {
+		t.Errorf("the routes of service: %d %d %d", c.Possible, c.Executed, c.Asserted)
+	}
+}

@@ -6,7 +6,9 @@
 # tag, each the import path of its package, a dot and its name as §8.1 writes it; then, indented,
 # its sites ("call", "fail" or "grow"; the import path of the package, a slash and the name of
 # the file; line and column), why it is uncertain (step 60.3), the tests that executed it and the
-# tests that asserted it, each with the place of its check. The four rows:
+# tests that asserted it, each with the place of its check, the tests in the order of their names
+# and the checks by their tests and places, as the merge of the evidence (step 61.5) puts them. The
+# four rows:
 #
 #   error tags      4 possible, 3 executed, 3 asserted
 #   error routes   12 possible, 6 executed, 5 asserted
@@ -15,8 +17,8 @@
 
 error-tag example.org/cov/store.Save : DiskFull
 	fail example.org/cov/store/store.vare:10:3
-	executed example.org/cov/store.TestSave example.org/cov/service.TestCreate example.org/cov/service.TestUpdate
-	asserted example.org/cov/store.TestSave@example.org/cov/store/store_test.vare:8:6 example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:24:6
+	executed example.org/cov/service.TestCreate example.org/cov/service.TestUpdate example.org/cov/store.TestSave
+	asserted example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:24:6 example.org/cov/store.TestSave@example.org/cov/store/store_test.vare:8:6
 
 error-tag example.org/cov/store.Repo.Put : Full
 	fail example.org/cov/store/store.vare:20:3
@@ -37,8 +39,8 @@ error-tag example.org/cov/service.First : Empty
 # and which a longer check asserts with its suffix.
 error-route example.org/cov/store.Save : DiskFull
 	fail example.org/cov/store/store.vare:10:3
-	executed example.org/cov/store.TestSave example.org/cov/service.TestCreate example.org/cov/service.TestUpdate
-	asserted example.org/cov/store.TestSave@example.org/cov/store/store_test.vare:8:6 example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:24:6
+	executed example.org/cov/service.TestCreate example.org/cov/service.TestUpdate example.org/cov/store.TestSave
+	asserted example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:24:6 example.org/cov/store.TestSave@example.org/cov/store/store_test.vare:8:6
 
 # A method.
 error-route example.org/cov/store.Repo.Put : Full

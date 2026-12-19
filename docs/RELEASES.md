@@ -2,6 +2,24 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.10 (2026-12-19)
+
+Test evidence, SPEC §28.3 (milestone M61): the second part of route coverage. `varemara test -evidence` writes what each test did, so that the routes of the inventory of 0.8.9 can be counted as executed and as asserted, test by test.
+
+**What is new**
+
+- **A channel of evidence** (step 61.1). `varemara test -evidence FILE` (or a directory, for `dir/...`) builds the program of the tests with evidence and writes a stream of lines: the build, the hash of the sources of the package, the runs of the tests and of their cases with their parents and occurrences, and what each run did, attributed through threads, `here` and `resume`. `-evidence-limit N` bounds it. A program built without the flag has no probe and writes nothing.
+- **Errors** (step 61.2). Each `fail` writes its tag and the whole route it was made under; each function that an error made below it leaves writes the route from it, after its deferred calls.
+- **Outcomes** (step 61.3). Each leaf that a grow statement adds to the tree of the context is written with its path from the step that set the fate; the copies of a filter and the leaves of a recording read back are no new outcomes.
+- **Checks** (step 61.4). A check in a test file that finds its route (`err.HasRoute`, a route case of `switch err`, and `HasRoute`, `Find`, `Only` and `Ends` of `destiny`) writes its place, what it asked and what it found: the error with the steps it saw, or each leaf. The package's own handling of its errors and trees is no check.
+- **The merge** (step 61.5). `tools/coverage/internal/evidence` reads the streams, refuses one of another version, build or program, and adds to the inventory the tests that executed each item and the checks that asserted it, from the runs that passed in a hierarchy that passed. The evidence of failed and unfinished runs, the paths that ran outside the inventory and what makes the evidence incomplete are kept apart. The rows are counted overall, by package and by function.
+
+**What changes**
+
+- **`varemara version` prints `0.8.10`.**
+- Every context has one word more, the run of the test that it works for: a context is 80 bytes.
+- Ordinary builds and ordinary test runs give the same output, the same dumps and the same requests to their allocators as before.
+
 ## 0.8.9 (2026-12-19)
 
 Possible routes, SPEC §28.1 and §28.2 (milestone M60): the first part of route coverage. The compiler and the front end in Varemara can now list every route of errors and of outcomes of a selection of packages by the declarations it goes through, with the places of its calls and of its `fail` or `grow`, and say what they could not see. Nothing counts a test yet (M61) and there is no command `varemara coverage` yet (M62): this release is the inventory that they will count against. A program of 0.8.8 builds and runs as before. **The number is the one that the plan gives M60 (`docs/IMPLEMENTATION.md`, rule 14); M60 is published after M42, M56 to M59 and M43, so the final number is fixed when it is, if the order changes.**
