@@ -1,0 +1,45 @@
+// Package outcomes grows leaves in the ways of SPEC §28.3 and step 61.3: the
+// stream has each leaf that a grow statement added to the tree of the
+// context, with its path from the root of that tree; a copy made by a filter
+// and a leaf read back from a dump are no new outcomes.
+package outcomes
+
+import (
+	"destiny"
+	"runtime"
+	"thread"
+)
+
+// noted is the metadata of Hit: it says that it was worked out, which a
+// grow without a tree does not do.
+func noted(n int) int {
+	runtime.EvidenceMark("the metadata of Hit")
+	return n
+}
+
+// Hit grows its outcome.
+func Hit(n int) grows Hit {
+	grow Hit(damage: noted(n))
+}
+
+// Attack calls Hit.
+func Attack(n int) { Hit(n) }
+
+// Nested grows on the tree of the context, then on a tree of its own: the
+// path of the second leaf starts at Nested, the root of its tree.
+func Nested(n int) {
+	Attack(n)
+	inner := destiny.NewTree()
+	defer inner.Free()
+	context.fate = inner
+	Attack(n)
+}
+
+// Spawn grows in a thread that it starts and joins.
+func Spawn(n int) cant {
+	th := try thread.Start(func() cant { Attack(n) })
+	err := th.Join()
+	if err != nil {
+		fail err
+	}
+}

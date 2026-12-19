@@ -188,6 +188,7 @@ func checkStream(t *testing.T, stream, want string, flags []string) {
 		t.Errorf("the line source: %q", lines[2])
 	}
 	lines[1], lines[2] = "build *", "source *"
+	numberLeaves(t, lines)
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Errorf("the stream is\n%s--- want\n%s", got, want)
 	}
@@ -263,4 +264,53 @@ func TestEvidenceStress(t *testing.T) {
 			})
 		}
 	})
+}
+
+// leafWord is the name of a leaf in a record of the stream: '#' and its
+// address.
+var leafWord = regexp.MustCompile(`^#[0-9a-f]+$`)
+
+// numberLeaves writes the leaves of the records grow, loaded and copy of the
+// stream as numbers, which are the same in every variant: the record that
+// makes a leaf known (grow, loaded, and the first leaf of copy) gives its
+// address the next number, and a copy names the leaf that it copies by the
+// number that the address has then, the last one that it was given. An
+// address that no record made known is an error of the stream.
+func numberLeaves(t *testing.T, lines []string) {
+	t.Helper()
+	known := map[string]string{}
+	next := 0
+	for i, line := range lines {
+		words := strings.Fields(line)
+		kind := ""
+		for _, w := range words {
+			if w == "grow" || w == "loaded" || w == "copy" {
+				kind = w
+				break
+			}
+		}
+		if kind == "" {
+			continue
+		}
+		first := true
+		for j, w := range words {
+			if !leafWord.MatchString(w) {
+				continue
+			}
+			if first || kind != "copy" {
+				next++
+				known[w] = "#" + strconv.Itoa(next)
+				words[j] = known[w]
+				first = false
+				continue
+			}
+			name, ok := known[w]
+			if !ok {
+				t.Errorf("the line %q names a leaf that no record made known", line)
+				name = "#?"
+			}
+			words[j] = name
+		}
+		lines[i] = strings.Join(words, " ")
+	}
 }

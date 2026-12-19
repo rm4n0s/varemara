@@ -93,6 +93,11 @@ func part(list []*Leaf, n int, tick int, a mem.Allocator) *Tree {
 			}
 		}
 		p.leaves = append(p.leaves, c)
+		if runtime.EvidenceBuild() {
+			// The copy is no new outcome: it is known as the leaf that it
+			// copies (SPEC §28.3).
+			runtime.EvidenceCopy(unsafe.Pointer(c), unsafe.Pointer(l))
+		}
 	}
 	if list != nil {
 		free(list, a)

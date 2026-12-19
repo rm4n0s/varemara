@@ -55,7 +55,7 @@ func startThread(run func(arg unsafe.Pointer), arg, fate, cancel unsafe.Pointer)
 	s.fate = fate
 	s.cancel = cancel
 	s.test = nil
-	if evidenceBuild() {
+	if EvidenceBuild() {
 		s.test = testOf(c)
 	}
 	if !osThreadStart(unsafe.Pointer(s)) {

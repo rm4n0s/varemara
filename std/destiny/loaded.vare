@@ -151,6 +151,10 @@ func (t *Tree) addLoaded(p *Path, name string, tick int, metas *runtime.Meta, n 
 		}
 	}
 	t.leaves = append(t.leaves, l)
+	if runtime.EvidenceBuild() {
+		// A leaf that was read back ran in no program here (SPEC §28.3).
+		runtime.EvidenceLoaded(unsafe.Pointer(l))
+	}
 	if tick > t.tick {
 		t.tick = tick
 	}

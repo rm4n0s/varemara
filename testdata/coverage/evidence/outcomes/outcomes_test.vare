@@ -1,0 +1,115 @@
+package outcomes
+
+import (
+	"bytes"
+	"destiny"
+	"mem"
+	"testing"
+)
+
+// Without a tree a grow statement does nothing: its metadata is not worked
+// out, and there is no record.
+func TestNoTree(t *testing.T) { Attack(1) }
+
+func TestGrown(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	Attack(1)
+	// The same leaf twice: two outcomes.
+	Hit(2)
+	Hit(2)
+}
+
+func TestNested(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	Nested(3)
+}
+
+func TestThread(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	if err := Spawn(4); err != nil {
+		t.Fatal(err.Message)
+	}
+}
+
+// A filter copies leaves: the copies are known as the leaves that they copy,
+// also once the tree that they come from is freed.
+func TestCopy(t *testing.T) {
+	tree := destiny.NewTree()
+	context.fate = tree
+	Attack(5)
+	copied := tree.Tagged("Hit")
+	context.fate = nil
+	tree.Free()
+	if copied.Len() != 1 {
+		t.Errorf("%d leaves copied", copied.Len())
+	}
+	copied.Free()
+}
+
+// A tree read back from a dump has leaves that ran nowhere here.
+func TestLoaded(t *testing.T) {
+	tree := destiny.NewTree()
+	context.fate = tree
+	Attack(6)
+	context.fate = nil
+	var buf bytes.Buffer
+	if err := tree.Dump(&buf); err != nil {
+		t.Fatal(err.Message)
+	}
+	tree.Free()
+	back, err := destiny.Load(&buf)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if back.Len() != 1 {
+		t.Errorf("%d leaves read back", back.Len())
+	}
+	back.Free()
+	buf.Free()
+}
+
+// A place kept by one test and resumed under a tree by the next: the leaf is
+// on the tree of the second, and it is late for the first.
+var kept place
+
+func TestKeep(t *testing.T) { kept = here(mem.Heap()) }
+
+func TestResume(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	resume kept {
+		Attack(7)
+	}
+	free(kept)
+}
+
+// The program with evidence asks the allocators of the program for nothing
+// more, and its dump is the bytes of the dump of every other program: the
+// log of the test, which "varemara test -v" prints, is the same with and
+// without evidence.
+func TestSameBytes(t *testing.T) {
+	counting := mem.NewFailing(-1)
+	tree := destiny.NewTree(counting.Allocator())
+	context.fate = tree
+	for i := 0; i < 3; i++ {
+		Attack(i)
+	}
+	copied := tree.TaggedIn(counting.Allocator(), "Hit")
+	context.fate = nil
+	var buf bytes.Buffer
+	if err := tree.Dump(&buf); err != nil {
+		t.Fatal(err.Message)
+	}
+	t.Logf("allocations: %d", counting.Allocations())
+	t.Logf("dump: %x", buf.Bytes())
+	copied.Free()
+	tree.Free()
+	buf.Free()
+}

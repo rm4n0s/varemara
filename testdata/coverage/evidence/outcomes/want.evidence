@@ -1,0 +1,57 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/outcomes
+start 1 0 0 TestNoTree
+end 1 pass
+start 2 0 0 TestGrown
+mark 2 the%20metadata%20of%20Hit
+grow 2 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #1 example.org/evidence/outcomes:TestGrown example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
+mark 2 the%20metadata%20of%20Hit
+grow 2 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #2 example.org/evidence/outcomes:TestGrown example.org/evidence/outcomes:Hit
+mark 2 the%20metadata%20of%20Hit
+grow 2 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #3 example.org/evidence/outcomes:TestGrown example.org/evidence/outcomes:Hit
+end 2 pass
+start 3 0 0 TestNested
+mark 3 the%20metadata%20of%20Hit
+grow 3 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #4 example.org/evidence/outcomes:TestNested example.org/evidence/outcomes:Nested example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
+mark 3 the%20metadata%20of%20Hit
+grow 3 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #5 example.org/evidence/outcomes:Nested example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
+end 3 pass
+start 4 0 0 TestThread
+grow 4 thread:Start:Started std/thread/thread.vare:108 #6 example.org/evidence/outcomes:TestThread example.org/evidence/outcomes:Spawn
+mark 4 the%20metadata%20of%20Hit
+grow 4 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #7 example.org/evidence/outcomes:TestThread example.org/evidence/outcomes:Spawn example.org/evidence/outcomes:Spawn.func1 example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
+grow 4 thread:Thread.Join:Joined std/thread/thread.vare:183 #8 example.org/evidence/outcomes:TestThread example.org/evidence/outcomes:Spawn
+end 4 pass
+start 5 0 0 TestCopy
+mark 5 the%20metadata%20of%20Hit
+grow 5 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #9 example.org/evidence/outcomes:TestCopy example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
+copy 5 #10 #9
+end 5 pass
+start 6 0 0 TestLoaded
+mark 6 the%20metadata%20of%20Hit
+grow 6 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #11 example.org/evidence/outcomes:TestLoaded example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
+loaded 6 #12
+fail 6 bytes:Buffer.Read:EOF std/bytes/buffer.vare:361 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/outcomes:TestLoaded bytes:Buffer.Read
+exit 6 bytes:Buffer.Read:EOF std/bytes/buffer.vare:361 bytes:Buffer.Read
+end 6 pass
+start 7 0 0 TestKeep
+end 7 pass
+start 8 0 0 TestResume
+late 7 mark the%20metadata%20of%20Hit
+late 7 grow example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #13 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/outcomes:TestKeep example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
+end 8 pass
+start 9 0 0 TestSameBytes
+mark 9 the%20metadata%20of%20Hit
+grow 9 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #14 example.org/evidence/outcomes:TestSameBytes example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
+mark 9 the%20metadata%20of%20Hit
+grow 9 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #15 example.org/evidence/outcomes:TestSameBytes example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
+mark 9 the%20metadata%20of%20Hit
+grow 9 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #16 example.org/evidence/outcomes:TestSameBytes example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
+copy 9 #17 #14
+copy 9 #18 #15
+copy 9 #19 #16
+end 9 pass
+dropped 0
+done

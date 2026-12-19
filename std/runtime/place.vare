@@ -36,7 +36,7 @@ func tryHerePlace(a Allocator) place {
 	p.N = n
 	p.RootIndex = rootIndex(c, n)
 	p.Test = nil
-	if evidenceBuild() {
+	if EvidenceBuild() {
 		// The work that resumes the place is done for the test that kept
 		// it (SPEC §28.3).
 		p.Test = testOf(c)

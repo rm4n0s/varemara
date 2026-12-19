@@ -46,4 +46,8 @@ func growLeaf(fate unsafe.Pointer, site *runtime.Site, metas *runtime.Meta, n in
 	if deep {
 		free(steps, a)
 	}
+	if runtime.EvidenceBuild() {
+		// The leaf grew: the outcome ran (SPEC §28.3).
+		runtime.EvidenceGrow(site, unsafe.Pointer(l))
+	}
 }

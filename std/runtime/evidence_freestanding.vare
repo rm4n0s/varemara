@@ -1,0 +1,16 @@
+package runtime
+
+import "unsafe"
+
+// The probes of the outcomes that the package destiny calls in a program
+// with evidence (evidence_hosted.vare). A freestanding program has no tests
+// and no channel: they do nothing, and are there because destiny names them.
+
+// EvidenceGrow does nothing in a freestanding program.
+func EvidenceGrow(site *Site, leaf unsafe.Pointer) {}
+
+// EvidenceCopy does nothing in a freestanding program.
+func EvidenceCopy(leaf, from unsafe.Pointer) {}
+
+// EvidenceLoaded does nothing in a freestanding program.
+func EvidenceLoaded(leaf unsafe.Pointer) {}

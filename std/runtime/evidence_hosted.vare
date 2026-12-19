@@ -18,13 +18,18 @@ import "unsafe"
 //	fail ID TAG SITE reduced          ... the reduced error of a program without memory, which has no route
 //	exit ID TAG SITE STEP...          a function returned an error that was made below it: the route from the function to the tag
 //	exit ID TAG SITE reduced|imported ... a reduced error, or one that errors.FromJson made, which says nothing of a route
+//	grow ID TAG SITE LEAF STEP...     a grow statement added a leaf to a tree: the leaf and its path from the root of its tree
+//	copy ID LEAF FROM                 a filter of a tree made the leaf as a copy of the leaf FROM
+//	loaded ID LEAF                    a tree that was read back has the leaf: it ran in no program here
 //	late ID KIND ...                  what came for a run that had ended: it is no evidence of any test
 //	outside KIND ...                  what came outside every test: before them, after them, or in a benchmark
 //
 // A TAG is the import path of the package, the function and the name of the
 // tag, with ':' between them; a SITE the file as a trace names it, ':' and
 // the line; a STEP the import path, ':' and the name of the function as a
-// route has it, and for a step that branch made '@' and its name.
+// route has it, and for a step that branch made '@' and its name; a LEAF
+// '#' and the address of the leaf in hexadecimal, which names it while the
+// leaf lives: the record of a leaf is the last one with its address.
 //	dropped N                         the records that the limit left out
 //	done                              the stream is whole
 //
@@ -82,7 +87,7 @@ func evidenceUnlock() {
 // the import path of the package under test and filter the text of -run, ""
 // for every test. The package testing calls it before the first test.
 func EvidenceOpen(limit int, header, pkg, filter string) bool {
-	if !evidenceBuild() {
+	if !EvidenceBuild() {
 		return false
 	}
 	evidenceLock()
@@ -123,7 +128,7 @@ func EvidenceOpen(limit int, header, pkg, filter string) bool {
 // the earlier cases of parent with the same name. It returns nil in a
 // program without evidence, and when the system has no memory for the run.
 func EvidenceStart(name string, parent *TestRun, occurrence int) *TestRun {
-	if !evidenceBuild() {
+	if !EvidenceBuild() {
 		return nil
 	}
 	run := (*TestRun)(osAlloc(unsafe.Sizeof(TestRun{}), unsafe.Alignof(TestRun{})))
@@ -189,7 +194,7 @@ func EvidenceEnd(run *TestRun, passed bool) {
 // observe errors and outcomes write theirs the same way. A program without
 // evidence does nothing.
 func EvidenceMark(text string) {
-	if !evidenceBuild() {
+	if !EvidenceBuild() {
 		return
 	}
 	run := testOf(currentContext())
@@ -306,11 +311,7 @@ func evidenceError(e error, from int) {
 	site := errorSite(e)
 	rec := errorRecord(e)
 	evidenceText(" ")
-	evidenceEscaped(site.Tag.Pkg)
-	evidenceText(":")
-	evidenceEscaped(site.Tag.Func)
-	evidenceText(":")
-	evidenceEscaped(site.Tag.Name)
+	evidenceTag(site.Tag)
 	evidenceText(" ")
 	switch {
 	case rec == nil:
@@ -323,21 +324,37 @@ func evidenceError(e error, from int) {
 	}
 	evidenceSite(site)
 	for i := from; i < rec.NSteps; i++ {
-		s := (*Step)(unsafe.Add(unsafe.Pointer(recordSteps(rec)), uintptr(i)*unsafe.Sizeof(Step{})))
-		evidenceText(" ")
-		if s.Fn != nil {
-			evidenceEscaped(s.Fn.Pkg)
-			evidenceText(":")
-			evidenceEscaped(s.Fn.Name)
-		} else {
-			evidenceText(":")
-		}
-		if s.Name != "" {
-			evidenceText("@")
-			evidenceEscaped(s.Name)
-		}
+		evidenceStep((*Step)(unsafe.Add(unsafe.Pointer(recordSteps(rec)), uintptr(i)*unsafe.Sizeof(Step{}))))
 	}
 	evidenceText("\n")
+}
+
+// evidenceTag puts the tag into the buffer: the import path of its
+// package, its function and its name, with ':' between them.
+func evidenceTag(t *Tag) {
+	evidenceEscaped(t.Pkg)
+	evidenceText(":")
+	evidenceEscaped(t.Func)
+	evidenceText(":")
+	evidenceEscaped(t.Name)
+}
+
+// evidenceStep puts a space and the step into the buffer: the import path
+// of its function, ':' and its name, and for a step of branch '@' and its
+// name.
+func evidenceStep(s *Step) {
+	evidenceText(" ")
+	if s.Fn != nil {
+		evidenceEscaped(s.Fn.Pkg)
+		evidenceText(":")
+		evidenceEscaped(s.Fn.Name)
+	} else {
+		evidenceText(":")
+	}
+	if s.Name != "" {
+		evidenceText("@")
+		evidenceEscaped(s.Name)
+	}
 }
 
 // evidenceSite puts the statement of the site into the buffer: its file,
@@ -368,11 +385,115 @@ func evidenceErrorSize(e error, from int) int {
 	return n
 }
 
+// EvidenceGrow is what destiny calls, in a program with evidence, when a
+// grow statement has added the leaf to the tree of the context: the record
+// "grow", with the tag and the statement of site and the path of the leaf,
+// the steps of the route of the moment from the one that set the fate, as
+// the leaf has them.
+func EvidenceGrow(site *Site, leaf unsafe.Pointer) {
+	c := currentContext()
+	run := testOf(c)
+	n := routeLen(c.Route)
+	root := rootIndex(c, n)
+	if root < 0 {
+		root = 0
+	}
+	steps := (*Step)(nil)
+	if n > 0 {
+		steps = (*Step)(osAlloc(uintptr(n)*unsafe.Sizeof(Step{}), unsafe.Alignof(Step{})))
+		if steps == nil {
+			return
+		}
+		view := sliceHeader{data: unsafe.Pointer(steps), len: n, cap: n}
+		routeSteps(c.Route, *(*[]Step)(unsafe.Pointer(&view)))
+	}
+	evidenceLock()
+	size := len(site.Tag.Pkg) + len(site.Tag.Func) + len(site.Tag.Name) + len(site.File) + 64
+	for i := root; i < n; i++ {
+		s := (*Step)(unsafe.Add(unsafe.Pointer(steps), uintptr(i)*unsafe.Sizeof(Step{})))
+		size += len(s.Name) + 3
+		if s.Fn != nil {
+			size += len(s.Fn.Pkg) + len(s.Fn.Name)
+		}
+	}
+	if !evidence.closed && evidenceRoom(size) && evidenceCount() {
+		evidenceHead(run, "grow")
+		evidenceText(" ")
+		evidenceTag(site.Tag)
+		evidenceText(" ")
+		evidenceSite(site)
+		evidenceText(" ")
+		evidenceLeaf(leaf)
+		for i := root; i < n; i++ {
+			evidenceStep((*Step)(unsafe.Add(unsafe.Pointer(steps), uintptr(i)*unsafe.Sizeof(Step{}))))
+		}
+		evidenceText("\n")
+	}
+	evidenceUnlock()
+	if steps != nil {
+		osFree(unsafe.Pointer(steps))
+	}
+}
+
+// EvidenceCopy is what destiny calls, in a program with evidence, when a
+// filter of a tree has made the leaf as a copy of the leaf from: the record
+// "copy". What is known of the leaf from is known of the copy, which is no
+// new outcome.
+func EvidenceCopy(leaf, from unsafe.Pointer) {
+	evidenceLeaves("copy", leaf, from)
+}
+
+// EvidenceLoaded is what destiny calls, in a program with evidence, when it
+// has read a leaf of a recording back into a tree: the record "loaded". The
+// leaf ran in no program here.
+func EvidenceLoaded(leaf unsafe.Pointer) {
+	evidenceLeaves("loaded", leaf, nil)
+}
+
+// evidenceLeaves writes the record of the kind given with the leaf, and the
+// leaf from when it is not nil.
+func evidenceLeaves(kind string, leaf, from unsafe.Pointer) {
+	run := testOf(currentContext())
+	evidenceLock()
+	defer evidenceUnlock()
+	if evidence.closed || !evidenceRoom(64) || !evidenceCount() {
+		return
+	}
+	evidenceHead(run, kind)
+	evidenceText(" ")
+	evidenceLeaf(leaf)
+	if from != nil {
+		evidenceText(" ")
+		evidenceLeaf(from)
+	}
+	evidenceText("\n")
+}
+
+// evidenceLeaf puts the name of the leaf at p into the buffer: '#' and its
+// address in hexadecimal.
+func evidenceLeaf(p unsafe.Pointer) {
+	const hex = "0123456789abcdef"
+	var digits [17]byte
+	v := uint64(uintptr(p))
+	i := len(digits)
+	for {
+		i--
+		digits[i] = hex[v&15]
+		v >>= 4
+		if v == 0 {
+			break
+		}
+	}
+	i--
+	digits[i] = '#'
+	evidenceText(unsafe.String(&digits[i], len(digits)-i))
+}
+
 // EvidenceClose ends the stream: the number of the records that the limit
 // left out, and "done". Nothing is written after it, and the runs are given
 // back. The package testing calls it when the tests have ended.
 func EvidenceClose() {
-	if !evidenceBuild() {
+	if !EvidenceBuild() {
 		return
 	}
 	evidenceLock()

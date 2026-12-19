@@ -35,7 +35,10 @@ func testOf(c *Context) *TestRun {
 	return c.Test
 }
 
-// evidenceBuild reports whether the program was built with evidence. The
-// compiler writes its body in such a program (internal/lower, evidence.go):
-// the one here is that of every other.
-func evidenceBuild() bool { return false }
+// EvidenceBuild reports whether the program was built with evidence
+// (varemara test -evidence). The compiler answers a call of it itself, as a
+// constant of the program (internal/lower, evidence.go), and the side of an
+// if statement whose condition is the call alone and that cannot run is not
+// in the program: a probe written "if runtime.EvidenceBuild() { ... }" costs
+// every other program nothing. The body here is that of every other program.
+func EvidenceBuild() bool { return false }
