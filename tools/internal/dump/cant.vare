@@ -2,9 +2,12 @@ package main
 
 import (
 	"io"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"vare/load"
 	"vare/routes"
+	"vare/scanner"
 )
 
 // defaultRoutesLimit is the most routes that "varemara cant -routes" prints when -limit does not
@@ -54,6 +57,82 @@ func cantOf(dir, name string, tree bool, stdout, stderr io.Writer) int {
 		return stop(stderr, "the text cannot be written")
 	}
 	return exitOK
+}
+
+// eachOf is "dump each <dir> <Func>" (step 60.2): the program is loaded as for "dump cant", and
+// the standard output has a line for each route that EachRoute of vare/routes gives for the
+// function, in its order: the steps ("path.Name", joined by " -> "), " |", the places of the calls
+// out of each step ("[file:line:col,...]", the file by its name alone), " | ", the declaration of
+// the tag, " : ", the tag, " | " and the places of its fails. internal/frontcompat writes the same
+// lines from EachRoute of the compiler's internal/routes. The exit codes are those of cantOf.
+func eachOf(dir, name string, stdout, stderr io.Writer) int {
+	pkgs, set, diags, code := loadProgram(dir, stderr)
+	if code != exitOK {
+		return code
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if err := diags.Print(stderr, set); err != nil {
+			return stop(stderr, "the diagnostics cannot be written")
+		}
+		return exitDiagnostics
+	}
+	g := load.CallGraph(pkgs)
+	node, message := findCant(g, pkgs, name)
+	if node == nil {
+		return stop(stderr, message)
+	}
+	b := strings.NewBuilder(context.temp)
+	end := g.EachRoute(node, defaultRoutesLimit, func(r *routes.Route) {
+		for i, n := range r.Steps {
+			if i > 0 {
+				b.WriteString(" -> ")
+			}
+			b.WriteString(n.Pkg)
+			b.WriteString(".")
+			b.WriteString(n.Name)
+		}
+		b.WriteString(" |")
+		for _, c := range r.Calls {
+			b.WriteString(" [")
+			writePlaces(&b, set, c)
+			b.WriteString("]")
+		}
+		b.WriteString(" | ")
+		b.WriteString(r.Decl.Pkg)
+		b.WriteString(".")
+		b.WriteString(r.Decl.Name)
+		b.WriteString(" : ")
+		b.WriteString(r.Tag)
+		b.WriteString(" | ")
+		writePlaces(&b, set, r.Fails)
+		b.WriteString("\n")
+	})
+	switch end {
+	case routes.TooMany:
+		return stop(stderr, "the function has more routes to a tag than the limit")
+	case routes.TooLong:
+		return stop(stderr, "the search for the routes of the function took more steps than the limit allows")
+	}
+	if _, err := io.WriteString(stdout, b.String()); err != nil {
+		return stop(stderr, "the text cannot be written")
+	}
+	return exitOK
+}
+
+// writePlaces writes places as "file:line:col", the file by its name alone, joined by ",".
+func writePlaces(b *strings.Builder, set *scanner.Set, ps []scanner.Pos) {
+	for i, p := range ps {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		at := set.Position(p)
+		b.WriteString(filepath.Base(at.File))
+		b.WriteString(":")
+		b.WriteString(strconv.Itoa(at.Line, context.temp))
+		b.WriteString(":")
+		b.WriteString(strconv.Itoa(at.Col, context.temp))
+	}
 }
 
 // findCant returns the function that name stands for, or a message: the program has none, or

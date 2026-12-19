@@ -57,6 +57,7 @@ type Node struct {
 	lent     []string       // the tags of the functions that it calls and that are no steps (Through)
 	lentOut  []string       // and their outcomes: a leaf that grows there has the route of this function
 	passes   []*pass        // what it can pass an error on from, in the order of the source (tree.go)
+	fails    []tagSite      // where its body fails with a tag of its cant list, in the order of the source (tree.go)
 	noCant   bool           // a declared function without cant: behind a method that can fail it adds nothing (tree.go)
 }
 
@@ -73,6 +74,10 @@ type pass struct {
 	// The call stands in a resume block: the error is passed on, and
 	// its route is that of the place, not of the function (SPEC §8.4).
 	resumed bool
+
+	// sites are the calls of the body that pass the error on, in the
+	// order of the source: each the position of the call (route.go).
+	sites []source.Pos
 }
 
 // below notes that b may stand directly below n in a route, because the
@@ -165,6 +170,11 @@ func (g *Graph) AddBranch(from *Node, name string) {
 
 // Nodes returns the functions with the name given, of every package.
 func (g *Graph) Nodes(name string) []*Node { return g.byName[name] }
+
+// Functions returns every function of the program, in the order they
+// were made: that of the packages, and of the source of each. The slice
+// belongs to the graph.
+func (g *Graph) Functions() []*Node { return g.list }
 
 // Infos returns every Info that holds a part of the program: those of
 // the packages, and those of the instances of generic code that were

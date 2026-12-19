@@ -1,0 +1,55 @@
+// Package flow has the ways in which an error is passed on, and those in which it is not, for
+// the inventory of route coverage (step 60.2). It has no tests.
+package flow
+
+import "example.org/errs/lib"
+
+// Wrap fails with a tag of its own in place of the one that it got.
+func Wrap(n int) cant Wrapped {
+	if _, err := lib.Fetch(n); err != nil {
+		free(err)
+		fail Wrapped("wrapped")
+	}
+}
+
+// Caught handles the error and succeeds.
+func Caught(n int) int {
+	v, err := lib.Fetch(n)
+	if err != nil {
+		free(err)
+		return 0
+	}
+	return v
+}
+
+// Direct returns the error that it got.
+func Direct(n int) error {
+	_, err := lib.Fetch(n)
+	return err
+}
+
+// Indirect returns the call of a function that returns an error.
+func Indirect(n int) error {
+	return Direct(n)
+}
+
+// private is seen by no other package.
+func private(n int) cant Private {
+	if n == 3 {
+		fail Private("three")
+	}
+}
+
+// Public passes on the error of private.
+func Public(n int) cant { try private(n) }
+
+// Later keeps a place.
+func Later() place { return here() }
+
+// Resume passes on, in a resume block, an error whose route is that of the place: no route of
+// Resume.
+func Resume(p place, n int) cant {
+	resume p {
+		try lib.Fetch(n)
+	}
+}

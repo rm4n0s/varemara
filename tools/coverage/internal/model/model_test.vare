@@ -340,6 +340,8 @@ func TestSyntax(t *testing.T) {
 		{"a step without a package", "error-route F : T\n", 1},
 		{"a step that ends at the dot", "error-route a/b. : T\n", 1},
 		{"a % that is no escape", "error-route a/b%2f.F : T\n", 1},
+		{"a tag declared elsewhere", "error-tag a/b.F : T in c.G\n", 1},
+		{"a declaration that is no step", "error-route a/b.F : T in G\n", 1},
 		{"a site before an item", "\tfail a/a.vare:1:1\n", 1},
 		{"a site without a package", "error-tag a.F : T\n\tfail a.vare:1:1\n", 2},
 		{"a site without a file", "error-tag a.F : T\n\tfail a/:1:1\n", 2},
@@ -406,6 +408,15 @@ func TestParseShapes(t *testing.T) {
 	}
 	if (Decl{Path: "gopkg.in/yaml", Name: "v3.Marshal"}).String(context.temp) == (Decl{Path: "gopkg.in/yaml.v3", Name: "Marshal"}).String(context.temp) {
 		t.Error("two declarations have one text")
+	}
+	// The tag of a function that is no step.
+	via, err := Parse("error-route a/b.F : StartFailed in thread.Start\n")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer via.Free()
+	if it := via.Items()[0]; it.Declared.Path != "thread" || it.Declared.Name != "Start" || it.Display(context.temp) != "F.StartFailed" || it.Key(context.temp) != "error-route a/b.F : StartFailed in thread.Start" {
+		t.Errorf("the item is %s, declared in %s", it.Key(context.temp), it.Declared.String(context.temp))
 	}
 	empty, err := Parse("")
 	if err != nil {

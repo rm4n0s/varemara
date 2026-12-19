@@ -54,7 +54,7 @@ const (
 	exitError       = 2 // the program could not do what it was asked
 )
 
-const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump cant [-tree] <dir> <Func> | dump universe"
+const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump cant [-tree] <dir> <Func> | dump each <dir> <Func> | dump universe"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -84,6 +84,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) == 4 && args[0] == "cant" && args[1] == "-tree" {
 		return cantOf(args[2], args[3], true, stdout, stderr)
+	}
+	if len(args) == 3 && args[0] == "each" {
+		return eachOf(args[1], args[2], stdout, stderr)
 	}
 	if len(args) >= 2 && args[0] == "check" {
 		return check(args[1:], stdout, stderr)

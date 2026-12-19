@@ -1,0 +1,235 @@
+package routes_test
+
+import (
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"vare/load"
+	"vare/routes"
+	"vare/scanner"
+)
+
+// The tests of route_test.go of internal/routes (step 60.2), with Go's names.
+
+// loadSet loads the program at path as loadGraph does, with the set of its files, to say where a
+// place is.
+func loadSet(t *testing.T, path string) (*routes.Graph, *scanner.Set) {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	conf := load.Config{Std: "../.."}
+	pkgs, err := conf.Load(path, set, diags)
+	if err != nil {
+		t.Fatalf("Load %s: %s", path, err.Message)
+	}
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	return load.CallGraph(pkgs), set
+}
+
+// places writes places as "file:line:col" with the name of the file alone, joined by ",".
+func places(set *scanner.Set, ps []scanner.Pos) string {
+	b := strings.NewBuilder(context.temp)
+	for i, p := range ps {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		at := set.Position(p)
+		b.WriteString(filepath.Base(at.File))
+		b.WriteString(":")
+		b.WriteString(strconv.Itoa(at.Line, context.temp))
+		b.WriteString(":")
+		b.WriteString(strconv.Itoa(at.Col, context.temp))
+	}
+	return b.String()
+}
+
+// describe writes a route of EachRoute on one line: its steps by package and name, the places of
+// the calls out of each step, the function that declares the tag, the tag and its fails.
+func describe(set *scanner.Set, r *routes.Route) string {
+	b := strings.NewBuilder(context.temp)
+	for i, n := range r.Steps {
+		if i > 0 {
+			b.WriteString(" -> ")
+		}
+		b.WriteString(n.Pkg)
+		b.WriteString(".")
+		b.WriteString(n.Name)
+	}
+	b.WriteString(" |")
+	for _, c := range r.Calls {
+		b.WriteString(" [")
+		b.WriteString(places(set, c))
+		b.WriteString("]")
+	}
+	b.WriteString(" | ")
+	b.WriteString(r.Decl.Pkg)
+	b.WriteString(".")
+	b.WriteString(r.Decl.Name)
+	b.WriteString(" : ")
+	b.WriteString(r.Tag)
+	b.WriteString(" | ")
+	b.WriteString(places(set, r.Fails))
+	return b.String()
+}
+
+// TestEachRoute checks the routes that EachRoute gives, by their functions, with the places of
+// their calls and of their fails (SPEC §28.1, step 60.2): two routes that Routes writes alike,
+// through Save of store and Save of cache, are two; two calls of one function are one route with
+// both places; a method behind an interface, a function literal, a generic function, and a tag of
+// a function with no step (thread.Start), whose route ends at its caller with the call that leads
+// to it.
+func TestEachRoute(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	g, set := loadSet(t, "testdata/each")
+	want := []string{
+		"main.all -> main.twice -> example.org/each/store.Save | [main.vare:45:6] [main.vare:18:6,main.vare:19:6] | example.org/each/store.Save : DiskFull | store.vare:7:3,store.vare:10:3",
+		"main.all -> main.twice -> example.org/each/cache.Save | [main.vare:45:6] [main.vare:20:6] | example.org/each/cache.Save : DiskFull | cache.vare:7:3",
+		"main.all -> main.viaIface -> main.disk.Put -> example.org/each/store.Save | [main.vare:46:6] [main.vare:23:42] [main.vare:15:35] | example.org/each/store.Save : DiskFull | store.vare:7:3,store.vare:10:3",
+		"main.all -> main.useFirst -> main.first | [main.vare:47:6] [main.vare:32:39] | main.first : Empty | main.vare:27:3",
+		"main.all -> main.literal -> main.literal.func1 -> example.org/each/store.Save | [main.vare:48:6] [main.vare:36:6] [main.vare:35:28] | example.org/each/store.Save : DiskFull | store.vare:7:3,store.vare:10:3",
+		"main.all -> main.spawn | [main.vare:49:6] [main.vare:40:11] | thread.Start : StartFailed | thread.vare",
+	}
+	var got [dynamic]string
+	got = make([dynamic]string, context.temp)
+	end := g.EachRoute(find(t, g, "all"), 100, func(r *routes.Route) {
+		line := describe(set, r)
+		if r.Decl.Through {
+			// The places of the library change with it: only that there are some.
+			line = strings.Concat(context.temp, line[:strings.LastIndex(line, " | ")+3], "thread.vare")
+			if len(r.Fails) == 0 {
+				t.Errorf("%s: no place where %s fails", line, r.Decl.Name)
+			}
+		}
+		got = append(got, line)
+	})
+	if end != routes.Complete {
+		t.Errorf("the search ended with %d", int(end))
+	}
+	if strings.Join(got[:], "\n", context.temp) != strings.Join(want, "\n", context.temp) {
+		t.Errorf("the routes are\n%s\nwant\n%s", strings.Join(got[:], "\n", context.temp), strings.Join(want, "\n", context.temp))
+	}
+	if r, _ := g.Routes(find(t, g, "twice"), 100); strings.Join(r, " ", context.temp) != "twice->Save.DiskFull" {
+		t.Errorf("Routes of twice: %s", strings.Join(r, " ", context.temp))
+	}
+}
+
+// TestEachRouteLimit checks that the limit counts routes by their functions: twice has two routes
+// that Routes writes as one.
+func TestEachRouteLimit(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	g, _ := loadSet(t, "testdata/each")
+	twice := find(t, g, "twice")
+	n := 0
+	end := g.EachRoute(twice, 1, func(r *routes.Route) { n++ })
+	if end != routes.TooMany || n != 1 {
+		t.Errorf("limit 1: end %d, %d routes, want TooMany and 1", int(end), n)
+	}
+	if _, end := g.Routes(twice, 1); end != routes.Complete {
+		t.Errorf("Routes with limit 1: end %d, want Complete", int(end))
+	}
+	n = 0
+	if end := g.EachRoute(twice, 2, func(r *routes.Route) { n++ }); end != routes.Complete || n != 2 {
+		t.Errorf("limit 2: end %d, %d routes, want Complete and 2", int(end), n)
+	}
+}
+
+// TestEachRouteIsRoutes checks, for every function that is a step of each program of testdata,
+// that the texts of the routes of EachRoute, each once in the order they come, are what Routes
+// gives: the same search, by functions in place of names.
+func TestEachRouteIsRoutes(t *testing.T) {
+	base := context.allocator
+	for _, dir := range []string{"testdata/pass", "testdata/each", "testdata/dense", "testdata/densecant", "testdata/tangle", "testdata/tanglecant"} {
+		context.allocator = base
+		a := arena(t)
+		context.allocator = a.Allocator()
+		g, _ := loadSet(t, dir)
+		checked := 0
+		for _, n := range g.Functions() {
+			if n.NoStep != "" {
+				continue
+			}
+			const limit = 500
+			want, wantEnd := g.Routes(n, limit)
+			got := make([dynamic]string, context.temp)
+			seen := make(map[string]bool, context.temp)
+			end := g.EachRoute(n, limit, func(r *routes.Route) {
+				if s := r.String(); !seen[s] {
+					seen[s] = true
+					got = append(got, s)
+				}
+				if len(r.Calls) != len(r.Steps)-1 && !(r.Decl.Through && len(r.Calls) == len(r.Steps)) {
+					t.Errorf("%s: %s: %d steps and %d lists of calls", dir, r.String(), len(r.Steps), len(r.Calls))
+				}
+				for i, c := range r.Calls {
+					if len(c) == 0 {
+						t.Errorf("%s: %s: no place for the call out of step %d", dir, r.String(), i)
+					}
+				}
+			})
+			if end != routes.Complete || wantEnd != routes.Complete {
+				continue
+			}
+			checked++
+			if strings.Join(got[:], " ", context.temp) != strings.Join(want, " ", context.temp) {
+				t.Errorf("%s: %s:\n%s\nwant\n%s", dir, n.Name, strings.Join(got[:], " ", context.temp), strings.Join(want, " ", context.temp))
+			}
+		}
+		if checked == 0 {
+			t.Errorf("%s: no function was compared", dir)
+		}
+		t.Logf("%s: %d functions compared", dir, checked)
+		a.Destroy()
+	}
+}
+
+// TestEachRouteShapes checks three shapes of testdata/each beside the routes of all: a generic
+// function with two instances has its fail once; a function with no step (thread.NewPool) that
+// passes on the error of another (thread.Start) gives a route for each declaration, both ending at
+// pool with the call of pool that leads there, and two for the limit; a function with two tags has
+// the fails of each with its tag.
+func TestEachRouteShapes(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	g, set := loadSet(t, "testdata/each")
+	tests := []struct {
+		fn   string
+		want []string
+	}{
+		{"useFirstName", []string{"main.useFirstName -> main.first | [main.vare:58:46] | main.first : Empty | main.vare:27:3"}},
+		{"two", []string{
+			"main.two | | main.two : Low | main.vare:70:3",
+			"main.two | | main.two : High | main.vare:73:3",
+		}},
+	}
+	for _, tt := range tests {
+		got := make([dynamic]string, context.temp)
+		g.EachRoute(find(t, g, tt.fn), 100, func(r *routes.Route) { got = append(got, describe(set, r)) })
+		if strings.Join(got[:], "\n", context.temp) != strings.Join(tt.want, "\n", context.temp) {
+			t.Errorf("%s:\n%s\nwant\n%s", tt.fn, strings.Join(got[:], "\n", context.temp), strings.Join(tt.want, "\n", context.temp))
+		}
+	}
+
+	pool := find(t, g, "pool")
+	newPool, start := false, false
+	g.EachRoute(pool, 100, func(r *routes.Route) {
+		d := strings.Concat(context.temp, r.Decl.Pkg, ".", r.Decl.Name, " : ", r.Tag)
+		newPool = newPool || d == "thread.NewPool : StartFailed"
+		start = start || d == "thread.Start : StartFailed"
+		if len(r.Steps) != 1 || len(r.Calls) != 1 || places(set, r.Calls[0]) != "main.vare:63:11" || !r.Decl.Through {
+			t.Errorf("pool: %s", describe(set, r))
+		}
+	})
+	if !newPool || !start {
+		t.Errorf("pool: NewPool %v, Start %v", newPool, start)
+	}
+	if end := g.EachRoute(pool, 1, func(r *routes.Route) {}); end != routes.TooMany {
+		t.Errorf("pool with the limit 1: end %d, want TooMany: the two declarations are two routes", int(end))
+	}
+}

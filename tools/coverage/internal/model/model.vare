@@ -154,6 +154,10 @@ type Item struct {
 	// to the one that declares the tag.
 	Steps []Decl
 	Tag   string
+	// Declared is the declaration of the tag when it is no step of the route: a function of a
+	// package with //vare:nostep, below the last step (§8.1). It is the zero Decl when the last
+	// step declares the tag, as it does for every tag of a package that is a step.
+	Declared Decl
 	// Sites are where it is in the source, in the order they were found: the calls of the
 	// route, then its fail or grow.
 	Sites [dynamic]Site
@@ -164,7 +168,8 @@ type Item struct {
 }
 
 // Key returns the structural identity of the item: its kind, its steps and its tag, and no
-// site. Two items with one key are one item.
+// site; " in " and the declaration of the tag when no step declares it. Two items with one key
+// are one item.
 //
 // Allocates: the text is one block of a.
 func (it *Item) Key(a mem.Allocator = context.allocator) string {
@@ -181,6 +186,10 @@ func (it *Item) Key(a mem.Allocator = context.allocator) string {
 	}
 	b.WriteString(" : ")
 	b.WriteString(it.Tag)
+	if it.Declared.Name != "" {
+		b.WriteString(" in ")
+		it.Declared.write(&b)
+	}
 	return strings.Clone(b.String(), a)
 }
 
@@ -288,6 +297,9 @@ func (inv *Inventory) Add(it Item) *Item {
 			p.Steps[i] = Decl{Path: strings.Clone(d.Path), Name: strings.Clone(d.Name)}
 		}
 		p.Tag = strings.Clone(it.Tag)
+		if it.Declared.Name != "" {
+			p.Declared = Decl{Path: strings.Clone(it.Declared.Path), Name: strings.Clone(it.Declared.Name)}
+		}
 		p.Sites = make([dynamic]Site)
 		p.ExecutedBy = make([dynamic]string)
 		p.AssertedBy = make([dynamic]Check)

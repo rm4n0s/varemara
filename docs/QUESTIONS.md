@@ -7078,3 +7078,11 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 
 **If you choose otherwise.** The key and the site are made by `Item.Key`, `Decl.String` and `Site.Place` alone; another separator or a module-relative file is a change of those three, of `Parse`, and of the fixture.
 
+## 891. Routes by their functions, and the limit counted that way (2026-12-19, step 60.2)
+
+**The question.** The search of `cant -routes` keeps a route once by its text, and its limit counts texts. The inventory needs routes by their declarations (§28.1), and §28.2 says that the limit is "routes per root per kind" without saying which routes.
+
+**What I chose.** (1) `EachRoute` follows exactly the edges of `Routes` and gives a route for every way it reaches one, with the places of that way; the inventory merges two ways to one route (`Inventory.Add`), so a call by name and a call through an interface to the same method are one route with both places. (2) The limit counts routes by their functions, so a root can reach it where `cant -routes`, which counts texts, does not (`TestEachRouteLimit`: two routes that print as one, with the limit 1); a search that stops is reported (`inventory.Search`) and keeps the routes it found. In the programs of the tests the two agree: `testdata/run/19.10-fs` `show` passes 10,000 both ways, and `cant -routes` refuses it too. Counting texts would hide routes that print alike and that the inventory counts apart. (3) A route whose tag a function of a package with `//vare:nostep` declares keeps that declaration in its key (`... : StartFailed in thread.Start`): two such functions with one tag are two routes, as they are two declarations. (4) A call site is the start of the call expression (the receiver of a method call, `s.Put(n)` at the `s`), the position that the compiler gives the call. (5) The package `main` of a module loaded by patterns has the import path of its directory, as the loader names it (`example.org/each`), so its keys are those of any other package.
+
+**If you choose otherwise.** A limit by text would be a count of `Display`s in `Errors`, and a site at the name of the callee would use the position of the selector in `passOn`; both are local changes.
+

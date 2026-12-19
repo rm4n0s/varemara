@@ -1,0 +1,30 @@
+# The error tags and error routes of the package flow selected alone (step 60.2), written by hand
+# from the source: lib, which flow imports, is not selected, so its tag Missing is no tag of the
+# inventory, while the routes of flow that end there are. Caught handles the error and has no
+# route; Wrap has its own tag in place of the one it got; Resume passes on an error in a resume
+# block, whose route is that of the place, and has no route either.
+
+error-tag example.org/errs/flow.Wrap : Wrapped
+	fail example.org/errs/flow/flow.vare:11:3
+
+error-tag example.org/errs/flow.private : Private
+	fail example.org/errs/flow/flow.vare:39:3
+
+error-route example.org/errs/flow.Wrap : Wrapped
+	fail example.org/errs/flow/flow.vare:11:3
+
+error-route example.org/errs/flow.Direct -> example.org/errs/lib.Fetch : Missing
+	call example.org/errs/flow/flow.vare:27:12
+	fail example.org/errs/lib/lib.vare:7:3
+
+error-route example.org/errs/flow.Indirect -> example.org/errs/flow.Direct -> example.org/errs/lib.Fetch : Missing
+	call example.org/errs/flow/flow.vare:33:9
+	call example.org/errs/flow/flow.vare:27:12
+	fail example.org/errs/lib/lib.vare:7:3
+
+error-route example.org/errs/flow.private : Private
+	fail example.org/errs/flow/flow.vare:39:3
+
+error-route example.org/errs/flow.Public -> example.org/errs/flow.private : Private
+	call example.org/errs/flow/flow.vare:44:31
+	fail example.org/errs/flow/flow.vare:39:3

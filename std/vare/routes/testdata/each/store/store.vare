@@ -1,0 +1,12 @@
+// Package store fails when it is full.
+package store
+
+// Save keeps a name.
+func Save(n int) cant DiskFull {
+	if n > 3 {
+		fail DiskFull("full")
+	}
+	if n > 2 {
+		fail DiskFull("almost")
+	}
+}

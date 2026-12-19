@@ -2,6 +2,7 @@ package routes
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -24,6 +25,14 @@ type passing struct {
 	fromCall []callFlow          // a variable gets the error of a call
 	fromVar  [][2]*types.Var     // a variable gets the error of another: to, from
 	resumes  [][2]source.Pos     // the blocks of the resume statements of the body
+	fails    []tagSite           // the statements "fail Tag(...)" of the body, in the order of the source
+}
+
+// A tagSite is a statement of a body that makes an error or an outcome
+// with a tag of the function's own list.
+type tagSite struct {
+	tag string
+	pos source.Pos
 }
 
 type callFlow struct {
@@ -100,6 +109,9 @@ func (f *passing) look(x ast.Node) {
 		if x.X != nil {
 			f.out(x.X)
 		}
+		if x.Call != nil && x.Call.Tag != nil {
+			f.fails = append(f.fails, tagSite{x.Call.Tag.Name, x.Pos()})
+		}
 	case *ast.ReturnStmt:
 		for _, r := range x.Results {
 			if hasError(f.info.TypeOf(r)) {
@@ -175,6 +187,11 @@ func (g *Graph) passOn(cur *Node, f *passing) {
 			}
 		}
 	}
+	for _, t := range f.fails {
+		if !slices.Contains(cur.fails, t) {
+			cur.fails = append(cur.fails, t)
+		}
+	}
 	calls := f.direct
 	for _, c := range f.fromCall {
 		if f.passed[c.v] {
@@ -196,9 +213,13 @@ func (g *Graph) passOn(cur *Node, f *passing) {
 		for _, have := range cur.passes {
 			if have.to == c.to && have.name == c.name && have.resumed == c.resumed {
 				known = true
+				if !slices.Contains(have.sites, call.Pos()) {
+					have.sites = append(have.sites, call.Pos())
+				}
 			}
 		}
 		if !known {
+			c.sites = []source.Pos{call.Pos()}
 			cur.passes = append(cur.passes, c)
 		}
 	}

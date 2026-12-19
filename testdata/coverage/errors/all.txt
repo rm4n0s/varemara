@@ -1,0 +1,33 @@
+# The error tags and error routes of "./..." (step 60.2): those of flow.txt, and the tag and the
+# route of lib, now selected.
+
+error-tag example.org/errs/lib.Fetch : Missing
+	fail example.org/errs/lib/lib.vare:7:3
+
+error-route example.org/errs/lib.Fetch : Missing
+	fail example.org/errs/lib/lib.vare:7:3
+
+error-tag example.org/errs/flow.Wrap : Wrapped
+	fail example.org/errs/flow/flow.vare:11:3
+
+error-tag example.org/errs/flow.private : Private
+	fail example.org/errs/flow/flow.vare:39:3
+
+error-route example.org/errs/flow.Wrap : Wrapped
+	fail example.org/errs/flow/flow.vare:11:3
+
+error-route example.org/errs/flow.Direct -> example.org/errs/lib.Fetch : Missing
+	call example.org/errs/flow/flow.vare:27:12
+	fail example.org/errs/lib/lib.vare:7:3
+
+error-route example.org/errs/flow.Indirect -> example.org/errs/flow.Direct -> example.org/errs/lib.Fetch : Missing
+	call example.org/errs/flow/flow.vare:33:9
+	call example.org/errs/flow/flow.vare:27:12
+	fail example.org/errs/lib/lib.vare:7:3
+
+error-route example.org/errs/flow.private : Private
+	fail example.org/errs/flow/flow.vare:39:3
+
+error-route example.org/errs/flow.Public -> example.org/errs/flow.private : Private
+	call example.org/errs/flow/flow.vare:44:31
+	fail example.org/errs/flow/flow.vare:39:3

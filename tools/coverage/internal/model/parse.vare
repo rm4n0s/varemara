@@ -7,7 +7,8 @@ import (
 )
 
 // Parse reads an inventory written in the format of Text: an item is a line
-// "<kind> <steps> : <Tag>", the steps joined by " -> ", each an import path, a dot and a name;
+// "<kind> <steps> : <Tag>", the steps joined by " -> ", each an import path, a dot and a name,
+// and " in " and the declaration of the tag behind it when no step declares it;
 // then, each on a line that starts with a tab, its sites ("call", "fail" or "grow" and
 // "path/file:line:col"), "executed" and the tests that executed it, and "asserted" and the checks
 // that asserted it ("test@path/file:line:col"). A line that is empty or that starts with "#" is
@@ -98,8 +99,19 @@ func parseHead(line string) (Item, bool) {
 		return it, false
 	}
 	steps, tag, found := strings.Cut(rest, " : ")
-	if !found || tag == "" || strings.Index(tag, " ") >= 0 {
+	if !found {
 		return it, false
+	}
+	tag, declared, in := strings.Cut(tag, " in ")
+	if tag == "" || strings.Index(tag, " ") >= 0 {
+		return it, false
+	}
+	if in {
+		d, ok := parseDecl(declared)
+		if !ok || !k.IsRoute() {
+			return it, false
+		}
+		it.Declared = d
 	}
 	names := strings.Split(steps, " -> ", context.temp)
 	if !k.IsRoute() && len(names) != 1 {

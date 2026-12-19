@@ -1,0 +1,75 @@
+package main
+
+import (
+	"example.org/each/cache"
+	"example.org/each/store"
+	"thread"
+)
+
+type Saver interface {
+	Put(n int) cant
+}
+
+type disk struct{}
+
+func (disk) Put(n int) cant { try store.Save(n) }
+
+func twice(n int) cant {
+	try store.Save(n)
+	try store.Save(n + 1)
+	try cache.Save(n)
+}
+
+func viaIface(s Saver, n int) cant { try s.Put(n) }
+
+func first[T any](xs []T) T cant Empty {
+	if len(xs) == 0 {
+		fail Empty("none")
+	}
+	return xs[0]
+}
+
+func useFirst() int cant { return try first([]int{1}) }
+
+func literal(n int) cant {
+	keep := func() cant { try store.Save(n) }
+	try keep()
+}
+
+func spawn() cant {
+	t := try thread.Start(func() cant { return })
+	free(t.Join())
+}
+
+func all() cant {
+	try twice(1)
+	try viaIface(disk{}, 1)
+	try useFirst()
+	try literal(1)
+	try spawn()
+}
+
+func main() {
+	err := all()
+	free(err)
+}
+
+// A second instance of the generic function: its fail is one place.
+func useFirstName() string cant { return try first([]string{"a"}) }
+
+// NewPool, of a package with //vare:nostep, passes on the error of Start of the same package: a
+// route ends at pool for each, with the call of pool that leads there.
+func pool() cant {
+	p := try thread.NewPool(1)
+	free(p.Close())
+}
+
+// Two tags, each with its own fails.
+func two(n int) cant Low, High {
+	if n < 0 {
+		fail Low("low")
+	}
+	if n > 9 {
+		fail High("high")
+	}
+}

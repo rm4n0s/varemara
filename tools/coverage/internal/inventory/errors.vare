@@ -1,0 +1,136 @@
+// Package inventory finds the possible items of route coverage (SPEC §28.1, steps 60.2 and 60.3):
+// it walks the call graph of the selected packages with the searches of "cant -routes" and
+// "grows -routes" (vare/routes), and adds each tag and each route to a model.Inventory by its
+// declarations, with the places of its calls and of its fail or grow. It never reads a printed
+// route: two routes that print alike are two items when their declarations differ.
+package inventory
+
+import (
+	"path/filepath"
+	"tools/coverage/internal/model"
+	"vare/load"
+	"vare/routes"
+	"vare/scanner"
+)
+
+// DefaultLimit is the number of routes of one kind that a root has before its search stops
+// (§28.2: "-limit N").
+const DefaultLimit = 10000
+
+// A Search is the end of the search of one root for one kind of route, when it did not see every
+// route: the root, the kind, and how it ended (routes.TooMany or routes.TooLong). The routes that it
+// saw are in the inventory.
+type Search struct {
+	Root model.Decl
+	Kind model.Kind
+	End  routes.End
+}
+
+// A Selection is the packages of a program whose items are counted (§28.1): the roots that the
+// patterns named, with the graph of the whole program and the set of its files.
+type Selection struct {
+	Set      *scanner.Set
+	Graph    *routes.Graph
+	Packages []*load.Package
+}
+
+// Select returns the selection of the roots of a program that load.Config.LoadPatterns loaded.
+// The graph is a block of the allocator of the context.
+func Select(set *scanner.Set, program *load.Program) Selection {
+	return Selection{Set: set, Graph: load.CallGraph(program.Roots), Packages: program.Roots}
+}
+
+// selected reports whether the package with the import path is one of the selection.
+func (s Selection) selected(path string) bool {
+	for _, p := range s.Packages {
+		if p.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
+// Errors adds to inv the error tags of the selected packages and the error routes of each of
+// their functions (§28.1): every function of a selected package that is a step is a root, a
+// private one, a method, a function literal and a generic declaration too; a route keeps the
+// steps and the tag of other packages that it reaches, and a tag counts as a tag of the
+// inventory only when its declaration is selected. A route has the places of its calls and the
+// fails of its tag, as inferred sites. It returns the searches that stopped at the limit or at
+// their budget, in the order of the roots; their other routes are in inv.
+func Errors(inv *model.Inventory, sel Selection, limit int) []Search {
+	var stopped []Search
+	for _, n := range sel.Graph.Functions() {
+		if n.NoStep != "" || !sel.selected(n.Pkg) {
+			continue
+		}
+		for _, tag := range n.Tags {
+			it := newItem(model.ErrorTag, tag)
+			it.Steps = one(decl(n))
+			for _, at := range n.FailSites(tag) {
+				it.AddSite(sel.site(model.SiteFail, n.Pkg, at))
+			}
+			inv.Add(it)
+		}
+		end := sel.Graph.EachRoute(n, limit, func(r *routes.Route) {
+			it := newItem(model.ErrorRoute, r.Tag)
+			it.Steps = make([]model.Decl, len(r.Steps), context.temp)
+			for i, step := range r.Steps {
+				it.Steps[i] = decl(step)
+			}
+			if r.Decl != r.Steps[len(r.Steps)-1] {
+				it.Declared = decl(r.Decl)
+			}
+			for i, calls := range r.Calls {
+				for _, at := range calls {
+					it.AddSite(sel.site(model.SiteCall, r.Steps[i].Pkg, at))
+				}
+			}
+			for _, at := range r.Fails {
+				it.AddSite(sel.site(model.SiteFail, r.Decl.Pkg, at))
+			}
+			inv.Add(it)
+		})
+		if end != routes.Complete {
+			stopped = appendTo(stopped, Search{Root: decl(n), Kind: model.ErrorRoute, End: end})
+		}
+	}
+	return stopped
+}
+
+// newItem returns an item of the kind with the tag and nothing else, in context.temp.
+func newItem(k model.Kind, tag string) model.Item {
+	return model.Item{
+		Kind:       k,
+		Tag:        tag,
+		Sites:      make([dynamic]model.Site, context.temp),
+		ExecutedBy: make([dynamic]string, context.temp),
+		AssertedBy: make([dynamic]model.Check, context.temp),
+	}
+}
+
+// decl returns the declaration of the function n.
+func decl(n *routes.Node) model.Decl {
+	return model.Decl{Path: n.Pkg, Name: n.Name}
+}
+
+// site returns the place at in the package with the import path: the name of its file in the
+// directory of the package, its line and its column.
+func (s Selection) site(k model.SiteKind, pkg string, at scanner.Pos) model.Site {
+	p := s.Set.Position(at)
+	return model.Site{Kind: k, Package: pkg, File: filepath.Base(p.File), Line: p.Line, Col: p.Col}
+}
+
+// one returns a slice of the one declaration, in context.temp.
+func one(d model.Decl) []model.Decl {
+	s := make([]model.Decl, 1, context.temp)
+	s[0] = d
+	return s
+}
+
+// appendTo appends a search to a list in context.temp.
+func appendTo(s []Search, x Search) []Search {
+	out := make([]Search, len(s)+1, context.temp)
+	copy(out, s)
+	out[len(s)] = x
+	return out
+}

@@ -1,0 +1,10 @@
+// Package lib is imported by flow; a selection of flow alone leaves it out.
+package lib
+
+// Fetch fails when there is nothing.
+func Fetch(n int) int cant Missing {
+	if n < 0 {
+		fail Missing("nothing")
+	}
+	return n
+}

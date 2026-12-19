@@ -1,0 +1,9 @@
+// Package cache has a Save of its own, with the same tag.
+package cache
+
+// Save keeps a name in memory.
+func Save(n int) cant DiskFull {
+	if n > 9 {
+		fail DiskFull("no room")
+	}
+}
