@@ -1,0 +1,8 @@
+// Package leak has a test that does not free what it made, so that its report of the leak is
+// compared with and without evidence (step 63.4).
+package leak
+
+// Make returns a new slice of n numbers.
+func Make(n int) []int {
+	return make([]int, n)
+}

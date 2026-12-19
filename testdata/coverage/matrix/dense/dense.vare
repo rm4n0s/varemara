@@ -1,0 +1,76 @@
+// Package dense has many routes from few functions (step 63.4): three leaves with a tag each,
+// four middles that call the three, and three tops that call the four, 51 error routes in all.
+package dense
+
+// L1 fails when n is 1.
+func L1(n int) cant E1 {
+	if n == 1 {
+		fail E1("one")
+	}
+}
+
+// L2 fails when n is 2.
+func L2(n int) cant E2 {
+	if n == 2 {
+		fail E2("two")
+	}
+}
+
+// L3 fails when n is 3.
+func L3(n int) cant E3 {
+	if n == 3 {
+		fail E3("three")
+	}
+}
+
+// M1 calls the leaves.
+func M1(n int) cant {
+	try L1(n)
+	try L2(n)
+	try L3(n)
+}
+
+// M2 calls the leaves.
+func M2(n int) cant {
+	try L1(n)
+	try L2(n)
+	try L3(n)
+}
+
+// M3 calls the leaves.
+func M3(n int) cant {
+	try L1(n)
+	try L2(n)
+	try L3(n)
+}
+
+// M4 calls the leaves.
+func M4(n int) cant {
+	try L1(n)
+	try L2(n)
+	try L3(n)
+}
+
+// T1 calls the middles.
+func T1(n int) cant {
+	try M1(n)
+	try M2(n)
+	try M3(n)
+	try M4(n)
+}
+
+// T2 calls the middles.
+func T2(n int) cant {
+	try M1(n)
+	try M2(n)
+	try M3(n)
+	try M4(n)
+}
+
+// T3 calls the middles.
+func T3(n int) cant {
+	try M1(n)
+	try M2(n)
+	try M3(n)
+	try M4(n)
+}

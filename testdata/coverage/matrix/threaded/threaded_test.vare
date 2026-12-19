@@ -1,0 +1,25 @@
+package threaded
+
+import (
+	"destiny"
+	"testing"
+)
+
+func TestRun(t *testing.T) {
+	err := Run(-1)
+	if !err.HasRoute(Run->Run.func1->work.Bad) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	free(err)
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	err = Run(1)
+	context.fate = nil
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err.Route())
+	}
+	if !tree.HasRoute(Run->Run.func1->work.Done) {
+		t.Errorf("no Done:\n%s", tree.String())
+	}
+}

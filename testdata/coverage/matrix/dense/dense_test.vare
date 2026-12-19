@@ -1,0 +1,31 @@
+package dense
+
+import "testing"
+
+// Each leaf fails through T1 and the first middle, and the test says the whole way.
+func TestT1(t *testing.T) {
+	err := T1(1)
+	if !err.HasRoute(T1->M1->L1.E1) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	free(err)
+	err = T1(2)
+	if !err.HasRoute(T1->M1->L2.E2) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	free(err)
+	err = T1(3)
+	if !err.HasRoute(T1->M1->L3.E3) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	free(err)
+}
+
+// T2 runs, and the test asks only whether an error came.
+func TestT2(t *testing.T) {
+	err := T2(1)
+	defer free(err)
+	if err == nil {
+		t.Error("no error")
+	}
+}

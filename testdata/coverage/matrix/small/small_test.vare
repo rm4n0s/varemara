@@ -1,0 +1,11 @@
+package small
+
+import "testing"
+
+func TestCreate(t *testing.T) {
+	err := Create(1)
+	defer free(err)
+	if !err.HasRoute(Create->Save.Full) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}

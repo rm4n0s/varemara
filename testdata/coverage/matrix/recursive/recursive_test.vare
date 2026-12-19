@@ -1,0 +1,30 @@
+package recursive
+
+import "testing"
+
+// At the bottom at once, the route is the one of the inventory; three levels down it repeats Walk,
+// which the inventory stops at (a recursion), so the run is a path outside it.
+func TestWalk(t *testing.T) {
+	err := Walk(0, true)
+	if !err.HasRoute(Walk.Bottom) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	free(err)
+	err = Walk(3, true)
+	if !err.HasRoute(Walk->Walk->Walk->Walk.Bottom) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	free(err)
+	if err := Walk(3, false); err != nil {
+		t.Errorf("unexpected error: %s", err.Route())
+		free(err)
+	}
+}
+
+func TestEven(t *testing.T) {
+	err := Even(2)
+	defer free(err)
+	if !err.HasRoute(Even->Odd->Even.Zero) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}

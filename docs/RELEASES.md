@@ -2,6 +2,22 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.12 (2026-12-19)
+
+Coverage policy, SPEC §28.6 and §28.7 (milestone M63): the last part of route coverage. CI can now require a percentage of asserted routes, compare a run with the report of an earlier revision, and fail when a route that a test asserted is no longer asserted. **The number is the one that the plan gives M63 (`docs/IMPLEMENTATION.md`, rule 14).**
+
+**What is new**
+
+- **Thresholds** (step 63.1). `-min-errors P` and `-min-outcomes P` require P percent of the error routes, or of the outcome routes, of the selection to be asserted, compared by exact counts (2 of 3 does not meet 66.67). A run that is not whole (filtered, failed tests, evidence that was cut, a search that stopped) cannot meet a threshold of its kind. The report lists the routes that are missing.
+- **Comparison** (step 63.2). `-baseline FILE` compares the run with a JSON of an earlier run of the same selection and build: the rows before and after, the packages and functions that changed, and the routes newly executed or asserted, those that lost either, and those added and removed. A route whose lines moved is unchanged. Schema 1 gains `selection.patterns`.
+- **Regressions** (step 63.3). `-fail-on-regression` fails when, for the errors or the outcomes, a route of both runs lost its execution or its assertion, or a row's exact fraction fell, whatever was gained elsewhere. `docs/ROUTE_COVERAGE.md` has a workflow for CI.
+- **Backends and costs** (step 63.4). The report is the same with every backend, compiler and sanitizer, but for the build it names; an ordinary program carries nothing of the evidence; `docs/BENCHMARKS.md` has what route coverage costs, and `docs/ROUTE_COVERAGE.md` what it cannot see.
+
+**What changes**
+
+- **`varemara version` prints `0.8.12`.**
+- Programs, tests and the other commands are as in 0.8.11.
+
 ## 0.8.11 (2026-12-19)
 
 Coverage reports, SPEC §28.4 and §28.5 (milestone M62): the third part of route coverage, and the first that a user runs. `varemara coverage` counts the routes of the inventory of 0.8.9 with the evidence of 0.8.10, and writes the counts as text, JSON and a page. **The number is the one that the plan gives M62 (`docs/IMPLEMENTATION.md`, rule 14); it is fixed when the milestones before it are published, if the order changes.**

@@ -150,6 +150,37 @@ varemara coverage -baseline coverage-main.json -fail-on-regression \
 
 Run both with the same patterns, `-limit`, `-run`, `-backend`, `-cc` and sanitizers: a saved report of another selection or build is refused with the exit code 2 and the field that differs. The exit code is 0 when the tests passed, the thresholds are met and nothing regressed; 1 when a test, the ledger, the lock, a threshold or a regression failed, or a gated run is not whole; 2 for a mistake of the call, a program that does not build, a saved report that cannot be compared, or a report that cannot be written. Every report that was asked for is written also when the exit code is 1.
 
+## What it counts, and what it cannot see
+
+Route coverage is not the coverage of statements or branches. It counts the **tags** of errors and outcomes (the ledger of `varemara test` asks for a test of each), the **routes** to them, a route for each way through the declarations of the selected packages, and for each whether a test **executed** it (made it happen in a test that passed) and **asserted** it (asked for that route, or one that ends it, of the error or the tree that the test made). A line that ran is no route that was asserted, and a route that was asserted says nothing of the lines beside it. The coverage of statements is step 27.8; when it comes, the two are to be measured together and compared again.
+
+The inventory is what the call graph allows, as `varemara cant -routes` and `varemara grows -routes` print it. What the graph cannot follow is said, never guessed:
+
+- **An error that a thread passes back.** `fail t.Join()` passes on an error whose route was made on the thread; `Join` returns an `error`, not a `cant`, so the inventory has no route from the function to the tag of the thread's work. A test that makes it happen shows it under "ran outside the inventory". An outcome that the thread grows is in the inventory: its route goes through the function literal of the thread.
+- **Recursion.** A route stops where a function would call itself again, directly or through others (a `recursion` limitation, which hides no route of its own: the routes without the repetition are all there). A run that repeats a function, `Walk->Walk->Walk.Bottom`, is outside the inventory; the route without the repetition is in it.
+- **Candidates.** A call of a method of an interface may run any method of that name that the program has, and a call of a function value any function that is stored as one: such routes are counted, with `uncertain: interface` or `value`, and so are routes through a package with `//vare:nostep` (`through`), from a `resume` block (`resume`) and from a step that names itself with `branch` (`branch`).
+- **Limits.** `-limit N` (10000 by default) bounds the routes of each search, and the work of a search has a budget; a search that stopped makes its row `known routes only`, and its thresholds and regressions incomplete. A call whose target the graph does not know is an `unresolved` limitation.
+- **Evidence.** An error in its reduced form (§9.4: a `fail` or a `Clone` that had no memory for its route) cannot be placed on a route: it is listed as `reduced` under "ran outside the inventory". An error that `FromJson` made ran in no function of the program, and counts for nothing. A leaf that a recording read back (`Load`) credits nothing, a copy of a leaf (`Without`, `Only`) credits its original, and a check through a function value or a method value of a question is not seen.
+- **Builds.** The report is the same with the native backend, gcc and clang, plain or sanitized, and under the thread sanitizer, but for the backend and the options of the build (`internal/e2e.TestCoverageMatrix`). An ordinary program has nothing of the evidence, and an ordinary program of tests only the bookkeeping that does nothing without `-evidence` (`TestEvidenceAbsent`). `docs/BENCHMARKS.md` has what it costs.
+
+## Every command
+
+```text
+varemara coverage ./...                                     # the four rows, by package and function
+varemara coverage -errors ./... ; varemara coverage -outcomes ./...
+varemara coverage -missing ./... ; varemara coverage -unasserted ./...
+varemara coverage -func UserService.CreateUser ./service
+varemara coverage -run TestCreate ./service                 # filtered: incomplete
+varemara coverage -limit 500 ./...                          # a smaller bound of each search
+varemara coverage -backend c -cc clang -sanitize ./...      # the build of the tests
+varemara coverage -json report.json -html report.html ./...
+varemara coverage -json - ./... > report.json
+varemara coverage -min-errors 90 -min-outcomes 95 ./...
+varemara coverage -baseline main.json -fail-on-regression ./...
+VAREMARA_RECORD=coverage.destiny varemara coverage ./...    # what the tool did
+varemara test -evidence tests.evidence ./service            # the stream alone (SPEC §28.3)
+```
+
 ## The page
 
 `-html FILE` writes the same report as one page that works without a network and without a server: open it in a browser. The summary and the rows of each package and function come first; each package, function and item opens from the mouse or the keyboard (Tab to it, Enter), also with scripts off. With scripts on, a search of the routes and filters by kind and by evidence choose the items that are shown; the counts never change with them. `/` moves to the search and Escape clears it. The page also has the document of the JSON in it, in the element `script#coverage-data`.
@@ -288,7 +319,7 @@ func TestHit(t *testing.T) {
 {
   "schemaVersion": 1,
   "build": {
-    "compiler": "0.8.11",
+    "compiler": "0.8.12",
     "target": "linux/amd64",
     "backend": "native",
     "options": [],

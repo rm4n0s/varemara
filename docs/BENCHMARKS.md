@@ -178,3 +178,21 @@ The script itself marks a row noisy (the last column), and these are what it mar
 - **The native build.** A build with debug information takes 4% to 8% more time of the wall and 4% to 10% more of the processor (the three measurements of fifteen builds; 1.1% for 1,000 functions in one wall time, and 9.7% of the processor for 10,000 in another). All of the extra is in two stages: `generate` takes 1.7 to 1.8 times as long (the notes of the lines, the frames and the variables) and `write` 2.2 to 2.6 times (the sections), 232 and 145 ms at 50,000 functions, together 7.5 microseconds for each function; `lower` takes a few percent more (the names and the types of the variables), but its noise is larger than that. The peak of memory is up to 11% higher in the measurements of fifteen builds.
 - **The C build.** `gcc` takes 3% to 10% more processor time with `-g` at `-O0` (2.6% for 1,000 functions, 6.6% for 10,000; 9.6% for 50,000 in a noisy row), and 19% to 24% more at `-O2` (24.3%, 24.3%, 20.1% and 18.6%), and its peak of memory 24% to 35% more.
 - **The choice of §25.5.** `build` writes the information and `run` and `test` do not. For the native backend the information costs 4% to 8% of a build that takes from 0.2 seconds (1,000 functions) to 6 to 10 seconds (50,000), and 38% of the file: a few hundredths of a second for a program of a thousand functions, which is why leaving it out of `run` and `test` saves little time and why writing it by default in `build` costs little. Through C with `-release` it costs a fifth of the time of the C compiler and a file three times as large, which is a reason to write `-no-debug` when a release is made (QUESTIONS 745).
+
+## What route coverage costs (step 63.4)
+
+`scripts/bench-coverage.sh -runs 3` with the compiler of 0.8.12, on the packages of `testdata/coverage/matrix`, on 16 processors while two full runs of the tests of other milestones used the machine (the load is that of each row: these times are an upper bound). "test" is `varemara test` with a warm cache, where the program of the tests comes from the cache and the tests run; "-evidence" is the same with `-evidence FILE`, whose program is another one, cached in the same way; "program" is the size of the native program of the tests (`.text`, `.rodata`, `.data` from `-keep`) without and with evidence; "coverage" is `varemara coverage -json -html` with a warm cache. Each time is the median of three runs: wall, processor, peak of memory.
+
+| package | load | test: wall, cpu, peak | -evidence: wall, cpu, peak | program | with evidence | stream | coverage: wall, cpu, peak | JSON | page |
+|---|---|---|---|---|---|---|---|---|---|
+| small | 26.55 | 0.05 s, 0.02 s, 7 MB | 0.06 s, 0.02 s, 7 MB | 387300 B | 392324 B | 882 B | 0.31 s, 0.23 s, 21 MB | 7009 B | 14465 B |
+| dense | 26.21 | 0.04 s, 0.02 s, 8 MB | 0.06 s, 0.02 s, 7 MB | 391980 B | 397580 B | 3446 B | 0.39 s, 0.25 s, 22 MB | 80869 B | 98081 B |
+| recursive | 26.75 | 0.03 s, 0.01 s, 7 MB | 0.05 s, 0.01 s, 8 MB | 389444 B | 394732 B | 3105 B | 0.31 s, 0.23 s, 21 MB | 13297 B | 21930 B |
+| threaded | 27.48 | 0.04 s, 0.02 s, 7 MB | 0.05 s, 0.02 s, 7 MB | 451116 B | 457124 B | 1834 B | 1.84 s, 1.55 s, 129 MB | 18411 B | 27539 B |
+
+All four packages at once: 11.94 s on the wall, 12.33 s of processor and 330 MB with an empty cache, where the command builds the tool, the library and the programs of the tests first; 1.99 s, 1.64 s and 129 MB with the cache warm. A cold build of the program of the tests of `dense` alone is 1.65 s.
+
+- **The evidence costs little to a run.** The probes add 5 to 6 KB to a program of 390 to 460 KB (1.3%), and a run of these tests is the same on the wall within the noise of the load; the stream is 1 to 4 KB.
+- **The command costs its analysis.** Most of `varemara coverage` is the front end in Varemara loading the selected packages and the library and searching the routes (0.3 s and 21 MB for one small package). The threaded package costs more (1.8 s, 129 MB): it imports `thread`, whose package and the packages below it are loaded and searched too.
+- **The reports are small.** The JSON is 7 to 81 KB and the page 14 to 98 KB here, about 1.6 KB of JSON for each route of the dense package.
+

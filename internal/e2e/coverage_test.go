@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -247,5 +248,237 @@ func copyTree(t *testing.T, from, to string) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// matrixDir is the module of the fixtures of step 63.4: small, dense (51 error routes from ten
+// functions), recursive (a function that calls itself, two that call each other) and threaded (an
+// error and an outcome on a thread that is joined).
+const matrixDir = "../../testdata/coverage/matrix"
+
+// TestCoverageMatrix runs "varemara coverage -json -" on every fixture of matrixDir with the native
+// backend, gcc and clang, plain and sanitized, and under the thread sanitizer: the reports are the
+// same but for the backend and the options of the build (the identities, the evidence of every item,
+// the statuses, the rows, the limitations and the paths outside the inventory). The first native run
+// has an empty cache and the second one the same, full: the bytes are the same. With -limit 5 the
+// searches of the dense fixture overflow, the rows of the error routes are partial, and every variant
+// still says the same.
+func TestCoverageMatrix(t *testing.T) {
+	variants := coverageVariants(t)
+	compiler := testutil.BuildCompiler(t)
+	cache := t.TempDir()
+	run := func(t *testing.T, args ...string) []byte {
+		t.Helper()
+		cmd := exec.Command(compiler, append(append([]string{"coverage", "-json", "-"}, args...), "./...")...)
+		cmd.Dir = matrixDir
+		cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("coverage %v: %v\n%s", args, err, stderr.String())
+		}
+		return stdout.Bytes()
+	}
+	cold := run(t, "-backend", "native")
+	if hot := run(t, "-backend", "native"); !bytes.Equal(cold, hot) {
+		t.Errorf("the run with a full cache wrote other bytes")
+	}
+	want := normalizeReport(t, cold)
+	checkMatrix(t, cold, false)
+	limited := normalizeReport(t, run(t, "-backend", "native", "-limit", "5"))
+	checkMatrix(t, []byte(limited), true)
+	for _, v := range variants {
+		t.Run(v.Name, func(t *testing.T) {
+			if got := normalizeReport(t, run(t, v.Flags...)); got != want {
+				t.Errorf("the report of %s differs from the native one:\n%s\n--- native:\n%s", v.Name, got, want)
+			}
+			if got := normalizeReport(t, run(t, append(slices.Clone(v.Flags), "-limit", "5")...)); got != limited {
+				t.Errorf("with -limit 5 the report of %s differs from the native one", v.Name)
+			}
+		})
+	}
+}
+
+// coverageVariants returns the variants that the command takes the flags of, but the native one:
+// gcc and clang, plain and sanitized, and the first that runs the thread sanitizer.
+func coverageVariants(t *testing.T) []testutil.Variant {
+	var out []testutil.Variant
+	for _, v := range testutil.Variants(t) {
+		switch {
+		case v.Name == "gcc", v.Name == "clang", v.Name == "gcc-sanitize", v.Name == "clang-sanitize", v.Threads:
+			out = append(out, v)
+		}
+	}
+	if len(out) == 0 {
+		t.Skip("no C compiler is installed: gcc or clang is needed to compare the backends")
+	}
+	return out
+}
+
+// normalizeReport returns the JSON of a report without the backend and the options of its build,
+// which differ by the variant and are all that may.
+func normalizeReport(t *testing.T, data []byte) string {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("%v\n%s", err, data)
+	}
+	build, ok := doc["build"].(map[string]any)
+	if !ok {
+		t.Fatalf("no build in\n%s", data)
+	}
+	delete(build, "backend")
+	delete(build, "options")
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// checkMatrix checks what the reports of the matrix have in every variant: every test passed, the
+// evidence is whole, and the rows of the selection; with limited, the searches that overflowed.
+func checkMatrix(t *testing.T, data []byte, limited bool) {
+	t.Helper()
+	var doc struct {
+		Status struct {
+			Complete bool   `json:"complete"`
+			Tests    string `json:"tests"`
+		} `json:"status"`
+		Summary map[string]struct {
+			Possible int    `json:"possible"`
+			Executed int    `json:"executed"`
+			Asserted int    `json:"asserted"`
+			Status   string `json:"status"`
+		} `json:"summary"`
+		Limitations []struct {
+			Reason  string `json:"reason"`
+			Partial bool   `json:"partial"`
+		} `json:"limitations"`
+		Unmatched []struct {
+			Reason string `json:"reason"`
+		} `json:"unmatched"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !doc.Status.Complete || doc.Status.Tests != "passed" {
+		t.Errorf("complete %v, tests %q", doc.Status.Complete, doc.Status.Tests)
+	}
+	routes := doc.Summary["errorRoutes"]
+	limits := 0
+	for _, l := range doc.Limitations {
+		if l.Reason == "limit" && l.Partial {
+			limits++
+		}
+	}
+	switch {
+	case !limited && (routes.Possible < 50 || routes.Status != "complete" || limits != 0 || len(doc.Unmatched) == 0):
+		t.Errorf("the error routes are %+v, %d limits, %d paths outside the inventory", routes, limits, len(doc.Unmatched))
+	case limited && (routes.Status != "partial" || limits < 3):
+		t.Errorf("with -limit 5 the error routes are %+v and %d searches stopped", routes, limits)
+	}
+}
+
+// TestEvidenceAbsent: what a program built without -evidence has of the evidence (SPEC §28.3). An
+// ordinary program has no symbol of it, natively; an ordinary program of tests has the bookkeeping of
+// the runtime that testing calls for each test, which does nothing without a channel, and none of the
+// probes (the writing of a fail, of the end of an error, of a check, the table of the places of the
+// checks), natively and in the C that is written; with -evidence it has them.
+func TestEvidenceAbsent(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	dir := filepath.Join(examplesDir, "coverage-errors")
+	keep := func(args ...string) string {
+		out := filepath.Join(t.TempDir(), "kept")
+		cmd := exec.Command(compiler, append(append([]string{args[0], "-keep", out}, args[1:]...), dir)...)
+		cmd.Env = testutil.CompilerEnv(compiler)
+		if args[0] == "build" {
+			cmd.Args = append(cmd.Args[:len(cmd.Args)-1], "-o", filepath.Join(t.TempDir(), "program"), dir)
+		}
+		if msg, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v\n%s", cmd.Args, err, msg)
+		}
+		var text []byte
+		entries, err := os.ReadDir(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".c") || e.Name() == "symbols.txt" {
+				data, err := os.ReadFile(filepath.Join(out, e.Name()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				text = append(text, data...)
+			}
+		}
+		if len(text) == 0 {
+			t.Fatalf("%v kept no symbols and no C", cmd.Args)
+		}
+		return string(text)
+	}
+	probes := []string{"runtime_evidenceFail", "runtime_evidenceExit", "runtime_evidenceBelow", "runtime_evidenceCheckError", "runtime_evidence_sites", "testing_SetEvidence"}
+	if s := keep("build", "-backend", "native"); strings.Contains(strings.ToLower(s), "evidence") {
+		t.Errorf("an ordinary program has a symbol of the evidence")
+	}
+	for _, backend := range []string{"native", "c"} {
+		if backend == "c" {
+			testutil.NeedCC(t)
+		}
+		ordinary := keep("test", "-backend", backend)
+		if !strings.Contains(ordinary, "runtime_EvidenceStart") {
+			t.Errorf("%s: the program of the tests has no bookkeeping of the runtime: the check reads the wrong file", backend)
+		}
+		evidence := keep("test", "-backend", backend, "-evidence", filepath.Join(t.TempDir(), "tests.evidence"))
+		for _, p := range probes {
+			if strings.Contains(ordinary, p) {
+				t.Errorf("%s: an ordinary program of tests has %s", backend, p)
+			}
+			if !strings.Contains(evidence, p) {
+				t.Errorf("%s: the program of the tests with evidence has no %s", backend, p)
+			}
+		}
+	}
+}
+
+// TestCoverageDiagnostics: what the tests print is the same under "varemara coverage" as under
+// "varemara test": the failure of the ledger, of the lock and of a test, and the report of a leak,
+// which the command passes on to its standard error output; and a profile is written with evidence as
+// without it.
+func TestCoverageDiagnostics(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	durations := regexp.MustCompile(`\([0-9.]+s\)`)
+	for _, dir := range []string{"../../tools/coverage/testdata/mod/untested", "../../tools/coverage/testdata/mod/locked", "../../tools/coverage/testdata/mod/failing", "../../testdata/coverage/diagnostics/leak"} {
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			test := exec.Command(compiler, "test", ".")
+			test.Dir = dir
+			test.Env = testutil.CompilerEnv(compiler)
+			plain, _ := test.CombinedOutput()
+			cov := exec.Command(compiler, "coverage", ".")
+			cov.Dir = dir
+			cov.Env = testutil.CompilerEnv(compiler)
+			var stdout, stderr bytes.Buffer
+			cov.Stdout, cov.Stderr = &stdout, &stderr
+			if err := cov.Run(); err == nil {
+				t.Fatalf("coverage passed:\n%s", stderr.String())
+			}
+			got := durations.ReplaceAllString(stderr.String(), "(*)")
+			want := durations.ReplaceAllString(string(plain), "(*)")
+			if got != want || len(want) == 0 {
+				t.Errorf("under coverage the tests print\n%s\n--- under varemara test:\n%s", got, want)
+			}
+		})
+	}
+	small := filepath.Join(matrixDir, "small")
+	for _, with := range [][]string{nil, {"-evidence", filepath.Join(t.TempDir(), "tests.evidence")}} {
+		profile := filepath.Join(t.TempDir(), "cpu.prof")
+		cmd := exec.Command(compiler, append(append([]string{"test", "-cpuprofile", profile}, with...), small)...)
+		cmd.Env = testutil.CompilerEnv(compiler)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v\n%s", cmd.Args, err, out)
+		}
+		if info, err := os.Stat(profile); err != nil || info.Size() == 0 {
+			t.Errorf("%v wrote no profile: %v", cmd.Args, err)
+		}
 	}
 }

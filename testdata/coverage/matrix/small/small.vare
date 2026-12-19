@@ -1,0 +1,12 @@
+// Package small has one route and its test (step 63.4).
+package small
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}
+
+// Create saves.
+func Create(n int) cant { try Save(n) }

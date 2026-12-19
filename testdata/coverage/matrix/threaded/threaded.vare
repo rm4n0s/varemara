@@ -1,0 +1,18 @@
+// Package threaded fails and grows on a thread that its function starts and joins (step 63.4).
+package threaded
+
+import "thread"
+
+// work fails for a negative n, and grows Done otherwise.
+func work(n int) cant Bad grows Done {
+	if n < 0 {
+		fail Bad("n is negative")
+	}
+	grow Done(n: n)
+}
+
+// Run does the work on a thread and passes its error on.
+func Run(n int) cant {
+	t := try thread.Start(func() cant { try work(n) })
+	fail t.Join() // the error of the thread, when it is not nil
+}

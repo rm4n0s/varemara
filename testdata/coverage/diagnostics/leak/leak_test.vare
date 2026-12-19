@@ -1,0 +1,9 @@
+package leak
+
+import "testing"
+
+func TestLeak(t *testing.T) {
+	if s := Make(4); len(s) != 4 {
+		t.Error("length")
+	}
+}

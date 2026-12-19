@@ -1,0 +1,28 @@
+// Package recursive has a function that calls itself and two that call each other (step 63.4).
+package recursive
+
+// Walk goes down n levels and fails at the bottom when it is bad.
+func Walk(n int, bad bool) cant Bottom {
+	if n == 0 {
+		if bad {
+			fail Bottom("the bottom is bad")
+		}
+		return
+	}
+	try Walk(n-1, bad)
+}
+
+// Even fails at zero, and calls Odd above it.
+func Even(n int) cant Zero {
+	if n == 0 {
+		fail Zero("zero is even")
+	}
+	try Odd(n - 1)
+}
+
+// Odd calls Even above zero.
+func Odd(n int) cant {
+	if n > 0 {
+		try Even(n - 1)
+	}
+}
