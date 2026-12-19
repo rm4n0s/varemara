@@ -12,6 +12,7 @@ varemara coverage -unasserted ./...
 varemara coverage -func UserService.CreateUser ./service
 varemara coverage -json report.json ./...
 varemara coverage -json - ./... > report.json
+varemara coverage -html coverage.html -json coverage.json ./...
 ```
 
 The command loads the selected packages once, finds every route that the call graph allows from each of their functions (the inventory: `cant -routes` and `grows -routes` by declarations), runs the tests of each package with test files once, with the evidence of SPEC §28.3, and counts four rows: error tags, error routes, outcome tags and outcome routes. Each row has the **possible** items, the **executed** ones (a test ran them) and the **asserted** ones (a check in a test file found that route in the error or the leaf that the test made). An asserted item is always an executed one.
@@ -46,6 +47,10 @@ never executed         route UserService.DeleteUser->Save.DiskFull  example.org/
 ```
 
 An item that is `executed, unasserted` ran in a test that never checked its route. To check it, call the function in a test and ask for the route of what it gave, from the function to the tag: `err.HasRoute(UserService.UpdateUser->Save.DiskFull)` for an error, `tree.HasRoute(UserService.UpdateUser->audit.Audited)` for an outcome on the tree of the test. A check of the tag alone, or of a shorter end, does not assert the longer route.
+
+## The page
+
+`-html FILE` writes the same report as one page that works without a network and without a server: open it in a browser. The summary and the rows of each package and function come first; each package, function and item opens from the mouse or the keyboard (Tab to it, Enter), also with scripts off. With scripts on, a search of the routes and filters by kind and by evidence choose the items that are shown; the counts never change with them. `/` moves to the search and Escape clears it. The page also has the document of the JSON in it, in the element `script#coverage-data`.
 
 ## The JSON, schema 1
 

@@ -1,0 +1,88 @@
+# Step 62.4: the page that varemara coverage -html writes, checked offline in a browser.
+# Written by the commands below, from the root of the repository; the page is removed after.
+
+$ varemara coverage -html coverage-basic.html testdata/coverage/basic/...
+Varemara route coverage
+                  Possible   Executed            Asserted
+Error tags               4     3  75.00%           3  75.00%
+Error routes            12     6  50.00%           5  41.67%
+Outcome tags             1     1 100.00%           1 100.00%
+Outcome routes           4     3  75.00%           2  50.00%
+
+package example.org/cov/cache
+                  Possible   Executed            Asserted
+Error tags               1     0   0.00%           0   0.00%
+Error routes             1     0   0.00%           0   0.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a
+function Save
+Error tags               1     0   0.00%           0   0.00%
+Error routes             1     0   0.00%           0   0.00%
+
+package example.org/cov/service
+                  Possible   Executed            Asserted
+Error tags               1     1 100.00%           1 100.00%
+Error routes             9     4  44.44%           3  33.33%
+Outcome tags             1     1 100.00%           1 100.00%
+Outcome routes           4     3  75.00%           2  50.00%
+function First
+Error tags               1     1 100.00%           1 100.00%
+Error routes             1     1 100.00%           1 100.00%
+function FirstCount
+Error routes             1     0   0.00%           0   0.00%
+function FirstName
+Error routes             1     1 100.00%           1 100.00%
+function UserService.Batch
+Error routes             1     0   0.00%           0   0.00%
+function UserService.Batch.func1
+Error routes             1     0   0.00%           0   0.00%
+function UserService.CreateUser
+Error routes             2     1  50.00%           1  50.00%
+Outcome routes           1     1 100.00%           1 100.00%
+function UserService.DeleteUser
+Error routes             1     0   0.00%           0   0.00%
+Outcome routes           1     0   0.00%           0   0.00%
+function UserService.UpdateUser
+Error routes             1     1 100.00%           0   0.00%
+Outcome routes           1     1 100.00%           0   0.00%
+function audit
+Outcome tags             1     1 100.00%           1 100.00%
+Outcome routes           1     1 100.00%           1 100.00%
+
+package example.org/cov/store
+                  Possible   Executed            Asserted
+Error tags               2     2 100.00%           2 100.00%
+Error routes             2     2 100.00%           2 100.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a
+function Repo.Put
+Error tags               1     1 100.00%           1 100.00%
+Error routes             1     1 100.00%           1 100.00%
+function Save
+Error tags               1     1 100.00%           1 100.00%
+Error routes             1     1 100.00%           1 100.00%
+exit 0
+
+$ node scripts/coverage-html.mjs coverage-basic.html
+browser: Chrome/156.0.8078.79
+page: coverage-basic.html
+PASS the controls are shown with scripts on
+PASS every item is shown at first: 21 items
+PASS the summary has four rows: Error tags 4 3 75.00% 3 75.00% | Error routes 12 6 50.00% 5 41.67% | Outcome tags 1 1 100.00% 1 100.00% | Outcome routes 4 3 75.00% 2 50.00%
+PASS the search keeps the routes that have its text: 2 of 21
+PASS the status line says what is shown
+PASS the filter of evidence hides the asserted items: 10 shown
+PASS the filter of kinds keeps the outcomes: 5 shown
+PASS a filter does not change a count
+PASS / moves the focus to the search
+PASS Escape clears the search
+PASS Escape clears the search by the script of the page: 5 then 21 of 21
+PASS the keyboard reaches the controls, with a visible focus: INPUT solid 3px
+PASS Enter opens an item from the keyboard
+PASS the narrow layout (360 px) has no sideways scrolling of the page: 0 px over
+PASS the wide layout (1600 px) has no sideways scrolling of the page: 0 px over
+PASS with scripts off the controls stay hidden
+PASS with scripts off the summary and every item are there
+PASS the page asks for nothing outside itself: 4 request(s), all of the file
+every check passed
+exit 0

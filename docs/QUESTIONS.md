@@ -7154,7 +7154,7 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 
 **The question.** The first version of `tools/coverage` returned `patterns`, which held the slice literal `[]string{"."}` on one way and a view of the arguments on the other: the array of the literal is in the frame of the function, and the caller read garbage (an empty directory with the C backend, a crash with the native one). `varemara vet` did not find it: `stackescape` finds `p := []string{"."}; return p`, but the flow of the memory checks (M56, M57) forgets what a variable holds where two ways meet and hold it differently, so the literal of one way is not seen at the return.
 
-**What I chose.** The tool takes the list from an allocator (fixed in 62.1). The check is to keep, where two ways meet, that a variable may hold storage of the frame on one of them, and report its return as such; that changes the flow that every memory check shares and must leave `varemara vet std/... tools/...` clean, so it is a fix of its own at the end of M62, with the case of the tool as its test.
+**What I chose.** The tool takes the list from an allocator (fixed in 62.1). A second case of the same kind came in step 62.4, in a test: a function stored slice literals into the fields of a block that it returned, and the test program crashed with both backends; `vet` did not find that either. The check is to keep, where two ways meet, that a variable may hold storage of the frame on one of them, and report its return as such; that changes the flow that every memory check shares and must leave `varemara vet std/... tools/...` clean, so it is a fix of its own at the end of M62, with the case of the tool as its test.
 
 **If you choose otherwise.** Leaving the check as it is keeps the false negative; the compiler itself refuses only a literal written in the return statement.
 
@@ -7173,4 +7173,12 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** (1) Field names in camelCase, fixed by the Go-like struct tags of `report`, in the order of `docs/ROUTE_COVERAGE.md`. (2) The build is taken from the line `build` of the streams: the version, the target, the backend and the options; with no test, those are null rather than guessed. (3) The source digest covers the selected packages, from their hashes of §28.3, so a change to any of their non-test files changes it. (4) The revision is null: asking git would make the tool depend on a version control and on the directory it runs in; a later step can fill it. (5) The JSON is written without HTML escapes, so `A->B` stays readable; it is valid JSON either way. (6) Percentages are not stored: they follow from the integer counts.
 
 **If you choose otherwise.** Each of these is a field of schema 1; changing one after M62 is a new schema version.
+
+## 903. How the page of `varemara coverage -html` works without a server (2026-12-19, step 62.4)
+
+**The question.** §28.5 asks for a self-contained, interactive page that is usable offline and without scripting, with filters, search, drill-down, keyboard use and escaping of every label, but not how it is built nor how it is checked in a browser.
+
+**What I chose.** (1) Everything that the page shows is markup that `html/template` writes, and the elements `details` give the drill-down without a script; the script adds only the search, the filters and two keys, and works on attributes `data-kind`, `data-status` and `data-search` of the items. (2) The document is also embedded as JSON in the page, so that a reader of the page gets the same data as `-json`; `html/template` writes it with `<` escaped, so a name with `</script>` in it cannot end the script. (3) The page is checked in a real browser by `scripts/coverage-html.mjs` (Node and headless Chrome, offline), whose output is the proof of the step: the tests of the tool check the escaping, the counts and that nothing outside the page is named, but a test of `varemara test` cannot start a browser. (4) `-html -` is refused: the page is a file, and the standard output stays for the text or for `-json -`.
+
+**If you choose otherwise.** A check in the browser as part of the tests would need a browser on every machine that runs them; the script can be run by hand or by CI where one is installed.
 

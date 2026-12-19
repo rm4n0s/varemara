@@ -2,7 +2,8 @@
 // the outcomes of a selection of packages.
 //
 //	varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N]
-//	                  [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [pattern ...]
+//	                  [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file]
+//	                  [pattern ...]
 //
 // A pattern is a directory, which names the package in it, or a directory and "/..." (or "..." for
 // the current directory), which names every package in it and below it, as for "varemara vet";
@@ -23,7 +24,9 @@
 // and so do the diagnostics of the tool. -json FILE writes the report as JSON of schema 1
 // (tools/coverage/internal/report, docs/ROUTE_COVERAGE.md) into the file, through a file beside it
 // that takes its place when the whole report is written; -json - writes it to the standard output,
-// which then has nothing else.
+// which then has nothing else. -html FILE writes the same report as one page that works offline
+// (tools/coverage/internal/html), in the same way. The tests run once for every report that is
+// asked for, and two reports that would go to one place are refused before they run.
 //
 // The exit code is 0 when every test passed, 1 when one failed (the report is written all the
 // same, and a test that failed credits nothing), and 2 when the command could not count: a mistake
@@ -43,6 +46,7 @@ import (
 	"strconv"
 	"strings"
 	"tools/coverage/internal/evidence"
+	"tools/coverage/internal/html"
 	"tools/coverage/internal/inventory"
 	"tools/coverage/internal/model"
 	"tools/coverage/internal/report"
@@ -59,7 +63,7 @@ const (
 	exitError  = 2 // a mistake of the call or of the program, or nothing to count with
 )
 
-const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [pattern ...]"
+const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [pattern ...]"
 
 func main() {
 	rec := record.Start()
@@ -87,6 +91,7 @@ type config struct {
 	detail text.Detail
 	fn     string // the name of -func, or ""
 	json   string // the file of -json, "-" for the standard output, or ""
+	html   string // the file of -html, or ""
 }
 
 // A pkg is a selected package: its import path and its directory.
@@ -247,7 +252,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if conf.json != "-" {
 		say(stdout, text.Write(r, context.temp))
 	}
-	if conf.json != "" {
+	if conf.json != "" || conf.html != "" {
 		in := report.Input{Inv: inv, Packages: names, Sources: sources, BuildLine: build, Filter: conf.run, Limit: conf.limit, Complete: m.Complete(), Failed: fails[:]}
 		in.Tests = "passed"
 		switch {
@@ -269,13 +274,29 @@ func run(args []string, stdout, stderr io.Writer) int {
 			in.Labelled[i] = report.Labelled{Test: l.Test, Status: l.Status, Executed: l.Executed[:], Asserted: l.Asserted[:]}
 		}
 		doc := report.Make(in)
+		if conf.html != "" {
+			page, herr := html.Write(&doc)
+			if herr != nil {
+				say(stderr, strings.Concat(context.temp, "coverage: the page cannot be made: ", herr.Message, "\n"))
+				free(herr)
+				return exitError
+			}
+			if werr := report.WriteFile(conf.html, page); werr != nil {
+				detail, _ := werr.String("detail")
+				say(stderr, strings.Concat(context.temp, "coverage: ", werr.Message, ": ", conf.html, ": ", detail, "\n"))
+				free(werr)
+				return exitError
+			}
+		}
 		data, err := report.Encode(&doc)
 		if err != nil {
 			say(stderr, strings.Concat(context.temp, "coverage: the report cannot be encoded: ", err.Message, "\n"))
 			free(err)
 			return exitError
 		}
-		if conf.json == "-" {
+		if conf.json == "" {
+			// Only the page was asked for.
+		} else if conf.json == "-" {
 			if _, werr := stdout.Write(data); werr != nil {
 				free(werr)
 				return exitError
@@ -354,6 +375,16 @@ flags:
 				return conf, nil, false
 			}
 			conf.json = v
+		case "html":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			if v == "-" {
+				say(stderr, "coverage: -html writes a file: name it\n")
+				return conf, nil, false
+			}
+			conf.html = v
 		case "limit":
 			v, ok := value(name)
 			if !ok {
@@ -372,6 +403,10 @@ flags:
 		}
 	}
 	conf.test = test[:]
+	if conf.json != "" && conf.html != "" && conf.json != "-" && filepath.Clean(conf.json, context.temp) == filepath.Clean(conf.html, context.temp) {
+		say(stderr, strings.Concat(context.temp, "coverage: -json and -html name one file: ", conf.html, "\n"))
+		return conf, nil, false
+	}
 	patterns := args[i:]
 	if len(patterns) == 0 {
 		// The current directory. The list outlives this function: it is no literal, whose array

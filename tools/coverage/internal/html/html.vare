@@ -1,0 +1,269 @@
+// Package html writes the report of route coverage as one page that works offline (SPEC §28.5, step
+// 62.4): the rows of the selection, of each package and of each function, and every item with its
+// status, its places, its tests and its checks, in elements that open without a script; then a
+// small script, in the page itself, adds a search of the routes, filters by kind and by evidence,
+// and keys. Its style and its script are in the page, which names nothing outside itself. It is made
+// from the same document as the JSON (tools/coverage/internal/report), with html/template, which
+// escapes each value for the place where it stands: the text of an element, an attribute, the data
+// of the script.
+package html
+
+import (
+	"bytes"
+	"html/template"
+	"mem"
+	"strconv"
+	"strings"
+	"tools/coverage/internal/report"
+)
+
+// A row is one row of a table of counts, with its percentages for the display.
+type row struct {
+	Name      string
+	Possible  int
+	Executed  int
+	Asserted  int
+	Executedp string
+	Assertedp string
+	Note      string // "known routes only", "unavailable" or ""
+}
+
+// A function is a declaration with its rows.
+type function struct {
+	Name string
+	Rows []row
+}
+
+// An item is an item of the document as the page shows it.
+type item struct {
+	Status     string // "asserted", "executed, unasserted", "never executed"
+	Class      string // "asserted", "unasserted", "never": the class of the status, and its filter
+	Kind       string // the kind of the item: "error-tag" and the others
+	Display    string
+	Key        string
+	Site       string // the place of its fail or grow
+	Calls      []string
+	Uncertain  string
+	ExecutedBy []string
+	Checks     []string
+	Search     string // what the search looks in: the display and the key, in lower case
+}
+
+// A pkg is a selected package, its rows, its functions and its items.
+type pkg struct {
+	Path      string
+	Rows      []row
+	Functions []function
+	Items     []item
+}
+
+// A page is what the template is given.
+type page struct {
+	Rows        []row
+	Packages    []pkg
+	Notices     []string
+	Limitations []string
+	Unmatched   []string
+	Failed      []string
+	Build       string
+	Items       int
+	Data        *report.Document
+}
+
+// The names of the rows, in the order of the summary.
+var rowNames = [...]string{"Error tags", "Error routes", "Outcome tags", "Outcome routes"}
+
+// rowsOf returns the four rows of a summary.
+func rowsOf(s report.Summary, incomplete bool, a mem.Allocator) []row {
+	counts := [4]report.Count{s.ErrorTags, s.ErrorRoutes, s.OutcomeTags, s.OutcomeRoutes}
+	out := make([]row, 4, a)
+	for i, c := range counts {
+		r := row{Name: rowNames[i], Possible: c.Possible, Executed: c.Executed, Asserted: c.Asserted, Executedp: percent(c.Executed, c.Possible, a), Assertedp: percent(c.Asserted, c.Possible, a)}
+		switch c.Status {
+		case "partial":
+			r.Note = "known routes only"
+		case "unavailable":
+			r.Note = "unavailable"
+		}
+		if incomplete {
+			if r.Note != "" {
+				r.Note = strings.Concat(a, r.Note, ", incomplete evidence")
+			} else {
+				r.Note = "incomplete evidence"
+			}
+		}
+		out[i] = r
+	}
+	return out
+}
+
+// percent returns part of whole with two decimals, as the text writes it (text.Percent): rounded
+// half up, never 100.00% for a part nor 0.00% for something, and "n/a" for no whole.
+func percent(part, whole int, a mem.Allocator) string {
+	if whole <= 0 {
+		return "n/a"
+	}
+	h := (int64(part)*20000 + int64(whole)) / (2 * int64(whole))
+	if h >= 10000 && part < whole {
+		h = 9999
+	}
+	if h == 0 && part > 0 {
+		h = 1
+	}
+	cents := strconv.FormatInt(h%100, 10, a)
+	if len(cents) < 2 {
+		cents = strings.Concat(a, "0", cents)
+	}
+	return strings.Concat(a, strconv.FormatInt(h/100, 10, a), ".", cents, "%")
+}
+
+// place writes a site as "file:line:col", with the path of its package in front when it is not pkg.
+func place(s report.Site, pkgPath string, a mem.Allocator) string {
+	where := strings.Concat(a, s.File, ":", strconv.Itoa(s.Line, a), ":", strconv.Itoa(s.Column, a))
+	if s.Package == pkgPath {
+		return where
+	}
+	return strings.Concat(a, s.Package, "/", where)
+}
+
+// test writes the name of a test without the path of its package when that is pkgPath.
+func test(name, pkgPath string) string {
+	if strings.HasPrefix(name, pkgPath) && len(name) > len(pkgPath) && name[len(pkgPath)] == '.' {
+		return name[len(pkgPath)+1:]
+	}
+	return name
+}
+
+// itemOf returns the item of the document as the page shows it.
+func itemOf(it report.Item, a mem.Allocator) item {
+	x := item{Kind: it.Kind, Display: it.Display, Key: it.Key, Status: "never executed", Class: "never"}
+	switch {
+	case it.Asserted:
+		x.Status, x.Class = "asserted", "asserted"
+	case it.Executed:
+		x.Status, x.Class = "executed, unasserted", "unasserted"
+	}
+	p := it.Owner.Package
+	var calls [dynamic]string
+	calls = make([dynamic]string, a)
+	for _, s := range it.Sites {
+		if s.Kind == "call" {
+			calls = append(calls, place(s, p, a))
+		} else {
+			x.Site = place(s, p, a)
+		}
+	}
+	x.Calls = calls[:]
+	x.Uncertain = strings.Join(it.Uncertain, ", ", a)
+	x.ExecutedBy = make([]string, len(it.ExecutedBy), a)
+	for i, t := range it.ExecutedBy {
+		x.ExecutedBy[i] = test(t, p)
+	}
+	x.Checks = make([]string, len(it.AssertedBy), a)
+	for i, c := range it.AssertedBy {
+		x.Checks[i] = strings.Concat(a, test(c.Test, p), " at ", place(c.Site, p, a))
+	}
+	x.Search = strings.ToLower(strings.Concat(a, it.Display, " ", it.Key), a)
+	return x
+}
+
+// Write returns the page of the document.
+//
+// Allocates: the page is one block of a.
+func Write(d *report.Document, a mem.Allocator = context.allocator) []byte cant {
+	ar := mem.NewArena(64*mem.KB, a)
+	if ar == nil {
+		panic("out of memory")
+	}
+	defer ar.Destroy()
+	pa := ar.Allocator()
+	incomplete := !d.Status.Complete
+	p := page{Rows: rowsOf(d.Summary, incomplete, pa), Data: d, Items: len(d.Items)}
+	p.Packages = make([]pkg, len(d.Packages), pa)
+	for i, dp := range d.Packages {
+		x := pkg{Path: dp.Path, Rows: rowsOf(dp.Summary, incomplete, pa)}
+		x.Functions = make([]function, len(dp.Functions), pa)
+		for j, f := range dp.Functions {
+			rows := rowsOf(f.Summary, incomplete, pa)
+			kept := make([dynamic]row, pa)
+			for _, r := range rows {
+				if r.Possible > 0 || r.Note != "" && r.Note != "incomplete evidence" {
+					kept = append(kept, r)
+				}
+			}
+			x.Functions[j] = function{Name: f.Name, Rows: kept[:]}
+		}
+		items := make([dynamic]item, pa)
+		for _, it := range d.Items {
+			if it.Owner.Package == dp.Path {
+				items = append(items, itemOf(it, pa))
+			}
+		}
+		x.Items = items[:]
+		p.Packages[i] = x
+	}
+	notices := make([dynamic]string, pa)
+	if d.Selection.TestFilter != nil {
+		notices = append(notices, strings.Concat(pa, "The tests were filtered by -run ", *d.Selection.TestFilter, ": the evidence is incomplete."))
+	}
+	for _, pr := range d.Status.Problems {
+		if pr.Reason == "filter" {
+			continue
+		}
+		line := strings.Concat(pa, "The evidence of ", pr.Package, " is incomplete: ", pr.Reason)
+		if pr.Detail != "" {
+			line = strings.Concat(pa, line, " ", pr.Detail)
+		}
+		notices = append(notices, strings.Concat(pa, line, "."))
+	}
+	for _, r := range p.Rows {
+		if strings.HasPrefix(r.Note, "known routes only") {
+			notices = append(notices, "Some searches stopped before they saw every route: the rows marked \"known routes only\" count the routes that they found.")
+			break
+		}
+	}
+	if d.Status.Tests == "failed" {
+		notices = append(notices, "Some tests failed: what they did is not counted.")
+	}
+	p.Notices = notices[:]
+	lims := make([dynamic]string, pa)
+	for _, l := range d.Limitations {
+		line := strings.Concat(pa, l.Kind, " ", l.Reason, " from ", l.Root.Package, ".", l.Root.Name)
+		if l.Detail != "" {
+			line = strings.Concat(pa, line, ": ", l.Detail)
+		}
+		if l.Partial {
+			line = strings.Concat(pa, line, " (partial)")
+		}
+		for _, s := range l.Sites {
+			line = strings.Concat(pa, line, ", at ", place(s, "", pa))
+		}
+		lims = append(lims, line)
+	}
+	p.Limitations = lims[:]
+	unmatched := make([dynamic]string, pa)
+	for _, u := range d.Unmatched {
+		unmatched = append(unmatched, strings.Concat(pa, u.Key, " (", u.Reason, ") by ", strings.Join(u.Tests, ", ", pa)))
+	}
+	p.Unmatched = unmatched[:]
+	p.Failed = d.Status.FailedTests
+	if d.Build.Compiler != nil && d.Build.Target != nil && d.Build.Backend != nil {
+		p.Build = strings.Concat(pa, "varemara ", *d.Build.Compiler, ", ", *d.Build.Target, ", ", *d.Build.Backend)
+		if len(d.Build.Options) > 0 {
+			p.Build = strings.Concat(pa, p.Build, " (", strings.Join(d.Build.Options, ", ", pa), ")")
+		}
+	} else {
+		p.Build = "no test ran"
+	}
+
+	context.allocator = pa
+	tmpl := template.New("coverage")
+	defer tmpl.Free()
+	try tmpl.Parse(pageTemplate)
+	var buf bytes.Buffer
+	defer buf.Free()
+	try tmpl.Execute(&buf, &p)
+	out := make([]byte, buf.Len(), a)
+	copy(out, buf.Bytes())
+	return out
+}

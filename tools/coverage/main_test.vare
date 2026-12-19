@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"mem"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"tools/coverage/internal/report"
@@ -359,5 +360,124 @@ func TestDocumentedExample(t *testing.T) {
 		if strings.Index(doc, strings.FromBytes(src, context.temp)) < 0 {
 			t.Errorf("the document does not show %s as it is", name)
 		}
+	}
+}
+
+// htmlRows returns the counts of the first table of a page, the rows of the selection: for each row
+// its name and its possible, executed and asserted items, a line each.
+func htmlRows(page string) string {
+	b := strings.NewBuilder(context.temp)
+	rest := page
+	for n := 0; n < 4; n++ {
+		i := strings.Index(rest, "<th scope=\"row\">")
+		if i < 0 {
+			break
+		}
+		rest = rest[i+len("<th scope=\"row\">"):]
+		name := rest[:strings.Index(rest, "<")]
+		b.WriteString(name)
+		for _, class := range []string{"possible", "executed", "asserted"} {
+			open := strings.Concat(context.temp, "<td class=\"", class, "\">")
+			j := strings.Index(rest, open) + len(open)
+			b.WriteString(strings.Concat(context.temp, " ", rest[j:j+strings.Index(rest[j:], "<")]))
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// textRows returns the same of a text report: its four rows of the selection.
+func textRows(report string) string {
+	b := strings.NewBuilder(context.temp)
+	lines := strings.Split(report, "\n", context.temp)
+	for _, line := range lines[2:6] {
+		f := strings.Fields(line, context.temp)
+		// The name has two words, then the possible, the executed, a percentage, the asserted.
+		b.WriteString(strings.Concat(context.temp, f[0], " ", f[1], " ", f[2], " ", f[3], " ", f[5], "\n"))
+	}
+	return b.String()
+}
+
+// -html and -json together: the tests of each package run once, and the page, the JSON and the text
+// have the same counts.
+func TestHTML(t *testing.T) {
+	dir, err := os.MkdirTemp("", "coverage-html-", context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	counter := strings.Concat(context.temp, dir, "/runs")
+	if err := os.Setenv("COVERAGE_COUNTER", counter); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer os.Unsetenv("COVERAGE_COUNTER")
+	page := strings.Concat(context.temp, dir, "/report.html")
+	file := strings.Concat(context.temp, dir, "/report.json")
+	code, out, errOut := call(t, "-html", page, "-json", file, "testdata/mod/tree/...")
+	if code != exitOK {
+		t.Fatalf("exit code %d\n%s", code, errOut)
+	}
+	runs, rerr := os.ReadFile(counter, context.temp)
+	if rerr != nil || strings.FromBytes(runs, context.temp) != "a\nb\n" {
+		t.Errorf("the tests ran %q", runs)
+	}
+	free(rerr)
+	html, herr := os.ReadFile(page, context.temp)
+	data, jerr := os.ReadFile(file, context.temp)
+	if herr != nil || jerr != nil {
+		t.Fatal("a report is missing")
+	}
+	r, derr := report.Decode(data)
+	if derr != nil {
+		t.Fatal(derr.Message)
+	}
+	defer r.Free()
+	s := r.Doc.Summary
+	fromJSON := strings.Concat(context.temp,
+		"Error tags ", itoa(s.ErrorTags.Possible), " ", itoa(s.ErrorTags.Executed), " ", itoa(s.ErrorTags.Asserted), "\n",
+		"Error routes ", itoa(s.ErrorRoutes.Possible), " ", itoa(s.ErrorRoutes.Executed), " ", itoa(s.ErrorRoutes.Asserted), "\n",
+		"Outcome tags ", itoa(s.OutcomeTags.Possible), " ", itoa(s.OutcomeTags.Executed), " ", itoa(s.OutcomeTags.Asserted), "\n",
+		"Outcome routes ", itoa(s.OutcomeRoutes.Possible), " ", itoa(s.OutcomeRoutes.Executed), " ", itoa(s.OutcomeRoutes.Asserted), "\n")
+	if got := htmlRows(strings.FromBytes(html, context.temp)); got != fromJSON || textRows(out) != fromJSON {
+		t.Errorf("the page has\n%s\nthe text\n%s\nthe JSON\n%s", got, textRows(out), fromJSON)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+}
+
+// itoa writes n.
+func itoa(n int) string { return strconv.Itoa(n, context.temp) }
+
+// Two reports for one place are refused before the tests run, and the page is a file.
+func TestCollisions(t *testing.T) {
+	dir, err := os.MkdirTemp("", "coverage-collide-", context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	counter := strings.Concat(context.temp, dir, "/runs")
+	if err := os.Setenv("COVERAGE_COUNTER", counter); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer os.Unsetenv("COVERAGE_COUNTER")
+	same := strings.Concat(context.temp, dir, "/report")
+	for _, tt := range []struct {
+		args   []string
+		stderr string
+	}{
+		{[]string{"-json", same, "-html", strings.Concat(context.temp, dir, "/./report"), "testdata/mod/tree/..."}, "coverage: -json and -html name one file"},
+		{[]string{"-html", "-", "testdata/mod/tree/..."}, "coverage: -html writes a file"},
+	} {
+		code, out, errOut := call(t, tt.args...)
+		if code != exitError || out != "" || strings.Index(errOut, tt.stderr) < 0 {
+			t.Errorf("%v: exit code %d\n%s%s", tt.args, code, out, errOut)
+		}
+	}
+	if _, serr := os.Stat(counter); serr == nil {
+		t.Errorf("the tests ran")
+	} else {
+		free(serr)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err.Message)
 	}
 }

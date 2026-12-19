@@ -1,0 +1,165 @@
+package html
+
+// pageTemplate is the page: its markup, its style and its script, with nothing that it loads from
+// elsewhere. Without the script the rows, the notices and every item are there, and the items open
+// as the elements details do; the script shows the controls of the search and the filters, which
+// hide items and never change a count, and the keys: / to search, Escape to clear it.
+const pageTemplate = `{{define "rows"}}<div class="table"><table class="rows">
+<thead><tr><th scope="col">Row</th><th scope="col">Possible</th><th scope="col">Executed</th><th scope="col">Executed %</th><th scope="col">Asserted</th><th scope="col">Asserted %</th><th scope="col">Note</th></tr></thead>
+<tbody>{{range .}}<tr><th scope="row">{{.Name}}</th><td class="possible">{{.Possible}}</td><td class="executed">{{.Executed}}</td><td>{{.Executedp}}</td><td class="asserted">{{.Asserted}}</td><td>{{.Assertedp}}</td><td class="note">{{.Note}}</td></tr>
+{{end}}</tbody></table></div>{{end}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Varemara route coverage</title>
+<style>
+:root { color-scheme: light dark; --asserted: #1a7f37; --unasserted: #9a6700; --never: #cf222e; --line: #8c959f; }
+body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0 auto; max-width: 72em; padding: 1em; }
+h1 { font-size: 1.5em; margin: 0 0 .25em; }
+h2 { font-size: 1.15em; margin: 0; display: inline; }
+.build { margin: 0 0 1em; opacity: .8; }
+.table { overflow-x: auto; }
+table.rows { border-collapse: collapse; margin: .5em 0 1em; min-width: 32em; }
+table.rows th, table.rows td { border-bottom: 1px solid var(--line); padding: .2em .6em; text-align: right; }
+table.rows th[scope="row"], table.rows th:first-child, table.rows td.note { text-align: left; }
+section, details.package { margin: 1em 0; }
+details.package > summary { cursor: pointer; padding: .3em 0; }
+details.function { margin-left: 1em; }
+details.function > summary { cursor: pointer; }
+.notices { border: 2px solid var(--unasserted); padding: .5em 1em; }
+.notices h2 { display: block; }
+.controls { display: flex; flex-wrap: wrap; gap: 1em; align-items: flex-end; border: 1px solid var(--line); padding: .5em 1em; }
+.controls[hidden] { display: none; }
+.controls fieldset { border: 0; padding: 0; margin: 0; }
+.controls input[type="search"] { font: inherit; padding: .2em .4em; min-width: 16em; }
+ul.items { list-style: none; padding: 0; margin: .5em 0; }
+li.item { border-left: 4px solid var(--line); margin: .3em 0; padding-left: .5em; }
+li.item.asserted { border-color: var(--asserted); }
+li.item.unasserted { border-color: var(--unasserted); }
+li.item.never { border-color: var(--never); }
+li.item summary { cursor: pointer; overflow-wrap: anywhere; }
+.status { font-weight: 600; }
+li.asserted .status { color: var(--asserted); }
+li.unasserted .status { color: var(--unasserted); }
+li.never .status { color: var(--never); }
+.kind, .site { opacity: .8; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .1em 1em; margin: .3em 0 .6em 1em; }
+dt { font-weight: 600; }
+dd { margin: 0; overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid #0969da; outline-offset: 2px; }
+@media (max-width: 40em) {
+  body { padding: .5em; font-size: 14px; }
+  dl { grid-template-columns: 1fr; }
+  .controls input[type="search"] { min-width: 0; width: 100%; }
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Varemara route coverage</h1>
+<p class="build">{{.Build}}</p>
+</header>
+<main>
+{{if .Notices}}<section class="notices" aria-labelledby="notices-title">
+<h2 id="notices-title">The report is incomplete</h2>
+<ul>{{range .Notices}}<li>{{.}}</li>{{end}}</ul>
+</section>
+{{end}}<section aria-labelledby="summary-title">
+<h2 id="summary-title">Summary of the selection</h2>
+{{template "rows" .Rows}}
+</section>
+<section id="controls" class="controls" aria-label="Search and filters" hidden>
+<label>Search routes <input id="search" type="search" autocomplete="off" aria-describedby="shown"></label>
+<fieldset><legend>Kind</legend>
+<label><input type="checkbox" name="kind" value="error-tag" checked> error tags</label>
+<label><input type="checkbox" name="kind" value="error-route" checked> error routes</label>
+<label><input type="checkbox" name="kind" value="outcome-tag" checked> outcome tags</label>
+<label><input type="checkbox" name="kind" value="outcome-route" checked> outcome routes</label>
+</fieldset>
+<fieldset><legend>Evidence</legend>
+<label><input type="checkbox" name="status" value="asserted" checked> asserted</label>
+<label><input type="checkbox" name="status" value="unasserted" checked> executed, unasserted</label>
+<label><input type="checkbox" name="status" value="never" checked> never executed</label>
+</fieldset>
+<p id="shown" role="status" aria-live="polite">{{.Items}} items</p>
+</section>
+{{range .Packages}}<details class="package" open>
+<summary><h2>package {{.Path}}</h2></summary>
+{{template "rows" .Rows}}
+{{range .Functions}}<details class="function"><summary>function {{.Name}}</summary>
+{{template "rows" .Rows}}
+</details>
+{{end}}<ul class="items">
+{{range .Items}}<li class="item {{.Class}}" data-kind="{{.Kind}}" data-status="{{.Class}}" data-search="{{.Search}}"><details>
+<summary><span class="status">{{.Status}}</span> <span class="kind">{{.Kind}}</span> <code>{{.Display}}</code> <span class="site">{{.Site}}</span></summary>
+<dl>
+<dt>Key</dt><dd><code>{{.Key}}</code></dd>
+{{if .Calls}}<dt>Calls</dt><dd>{{range $i, $c := .Calls}}{{if $i}}, {{end}}{{$c}}{{end}}</dd>
+{{end}}{{if .Uncertain}}<dt>Uncertain</dt><dd>{{.Uncertain}}</dd>
+{{end}}<dt>Executed by</dt><dd>{{if .ExecutedBy}}{{range $i, $t := .ExecutedBy}}{{if $i}}, {{end}}{{$t}}{{end}}{{else}}no test{{end}}</dd>
+<dt>Asserted by</dt><dd>{{if .Checks}}{{range $i, $c := .Checks}}{{if $i}}; {{end}}{{$c}}{{end}}{{else}}no check{{end}}</dd>
+</dl>
+</details></li>
+{{end}}</ul>
+</details>
+{{end}}{{if .Limitations}}<section aria-labelledby="limits-title">
+<h2 id="limits-title">Limitations of the searches</h2>
+<ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul>
+</section>
+{{end}}{{if .Unmatched}}<section aria-labelledby="unmatched-title">
+<h2 id="unmatched-title">Ran outside the inventory, not counted</h2>
+<ul>{{range .Unmatched}}<li>{{.}}</li>{{end}}</ul>
+</section>
+{{end}}{{if .Failed}}<section aria-labelledby="failed-title">
+<h2 id="failed-title">Tests that failed, whose evidence is not counted</h2>
+<ul>{{range .Failed}}<li>{{.}}</li>{{end}}</ul>
+</section>
+{{end}}</main>
+<script type="application/json" id="coverage-data">{{.Data}}</script>
+<script>
+(function () {
+  "use strict";
+  var controls = document.getElementById("controls");
+  var search = document.getElementById("search");
+  var shown = document.getElementById("shown");
+  var items = Array.prototype.slice.call(document.querySelectorAll("li.item"));
+  controls.hidden = false;
+  function chosen(name) {
+    var out = {};
+    Array.prototype.forEach.call(document.querySelectorAll("input[name=" + name + "]"), function (box) {
+      out[box.value] = box.checked;
+    });
+    return out;
+  }
+  function apply() {
+    var q = search.value.trim().toLowerCase();
+    var kinds = chosen("kind");
+    var statuses = chosen("status");
+    var n = 0;
+    items.forEach(function (li) {
+      var show = kinds[li.dataset.kind] && statuses[li.dataset.status] && (q === "" || li.dataset.search.indexOf(q) >= 0);
+      li.hidden = !show;
+      if (show) {
+        n++;
+      }
+    });
+    shown.textContent = n + " of " + items.length + " items shown; the counts are of every item.";
+  }
+  controls.addEventListener("input", apply);
+  controls.addEventListener("change", apply);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "/" && document.activeElement !== search) {
+      e.preventDefault();
+      search.focus();
+    } else if (e.key === "Escape" && document.activeElement === search) {
+      search.value = "";
+      apply();
+    }
+  });
+  apply();
+})();
+</script>
+</body>
+</html>
+`
