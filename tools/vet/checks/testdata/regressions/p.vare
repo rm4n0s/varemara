@@ -1,0 +1,74 @@
+// Package regressions has the shapes of the memory regressions of the library that the proof of
+// step 55.3 lists, reduced to a few lines, for the table of step 59.5: what the checks of vet
+// find in each, and what they miss. The two fixes of the compiler (46061393, f112fc5e) and the
+// one of a test (0ca8e218) have no shape here: their source was right.
+package regressions
+
+// ab709ee4: a Free that frees a field which embedding hid and which holds a string constant. A
+// field is not followed (a contract says nothing of what a block holds): missed.
+type Hidden struct{ name string }
+
+func freeHidden(h *Hidden) { free(h.name) }
+
+func useHidden() {
+	h := new(Hidden)
+	h.name = "a constant"
+	freeHidden(h)
+	free(h)
+}
+
+// 2328fe64, its second half: a call that fails leaves the block of its result. With a contract
+// on the function that makes the block, the way out by the fail is a finding of ownership.
+type Result struct{ n int }
+
+// vet:result 1 own
+func newResult() *Result { return new(Result) }
+
+func call(bad bool) *Result cant Bad {
+	r := newResult()
+	if bad {
+		fail Bad("the call failed")
+	}
+	return r
+}
+
+// The same with new: a block that new gives is not followed to a way out: missed.
+func callPlain(bad bool) *Result cant Bad {
+	r := new(Result)
+	if bad {
+		fail Bad("the call failed")
+	}
+	return r
+}
+
+// 2328fe64, its first half: a Free that frees the map that a result holds, and leaves the block
+// of the result. What a block holds is not followed: missed.
+type MapResult struct{ m map[string]int }
+
+func freeResult(r *MapResult) { free(r.m) }
+
+// bc2c67f1: keys that are views of the entries. With a contract that ties the keys to the entries,
+// a read of them after the entries are freed is a finding of useafterfree.
+//
+// vet:borrow entries
+// vet:result 1 borrow entries
+func keysOf(entries []string) []string { return entries[:] }
+
+func keysAfterFree() string {
+	entries := make([]string, 4)
+	keys := keysOf(entries)
+	free(entries)
+	return keys[0]
+}
+
+// The same keys after the entries grow: a growth gives the old block back, which no walk follows:
+// missed.
+func keysAfterGrowth() int {
+	entries := make([dynamic]int, 0, 1)
+	entries = append(entries, 1)
+	keys := entries[:]
+	entries = append(entries, 2, 3, 4, 5)
+	n := keys[0]
+	free(entries)
+	return n
+}

@@ -173,8 +173,11 @@ func (p *pass) checkFunc(typ *ast.FuncType, body *ast.BlockStmt, decl *ast.FuncD
 				if _, gone := f.released[sd.id]; gone {
 					continue
 				}
-				if o, ok := f.facts[sd.obj]; ok && o.kind == originNothing {
-					continue // nil on this way: no block
+				// Nil on this way is no block; and a way that knows nothing of the parameter (a
+				// branch past the budget of facts, a loop that assigns it) knows nothing of its
+				// release either.
+				if o, ok := f.facts[sd.obj]; !ok || o.kind == originNothing {
+					continue
 				}
 				p.report(at, fname, " owns ", sd.name, " (vet:own ", sd.name, ") and neither frees it nor gives it to an owner", where)
 			}

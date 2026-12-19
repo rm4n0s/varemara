@@ -371,15 +371,15 @@ func TestOutOfMemory(t *testing.T) {
 	checks.Scratch = failing.Allocator()
 	checks.ScratchChunk = 256
 	defer func() { checks.Scratch, checks.ScratchChunk = nil, 0 }()
-	code := run([]string{"-checks", "deferblock,selfassign,unreachable,copylock,printf,lostmemory,bymessage,viewfree,doublefree,useafterfree,wrongallocator,stackescape", "testdata/sweep"}, &out, &errOut)
+	code := run([]string{"-checks", "deferblock,selfassign,unreachable,copylock,printf,lostmemory,bymessage,viewfree,doublefree,useafterfree,wrongallocator,stackescape,ownership,missingownership", "testdata/sweep"}, &out, &errOut)
 	context.allocator = base
 	if value == "count" {
 		t.Logf("VET_OOM_COUNT=%d", failing.Allocations())
 	} else {
 		t.Logf("VET_OOM_DONE: no request was refused")
 	}
-	if code != 1 || errOut.String() != "" || strings.Count(out.String(), "\n") != 13 {
-		t.Errorf("exit code %d, %d findings, standard error output %q, want 1, 13 and none:\n%s", code, strings.Count(out.String(), "\n"), errOut.String(), out.String())
+	if code != 1 || errOut.String() != "" || strings.Count(out.String(), "\n") != 19 {
+		t.Errorf("exit code %d, %d findings, standard error output %q, want 1, 19 and none:\n%s", code, strings.Count(out.String(), "\n"), errOut.String(), out.String())
 	}
 }
 

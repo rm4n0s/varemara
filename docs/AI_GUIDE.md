@@ -925,6 +925,8 @@ A function may state what it does with a pointer, a slice or a string parameter 
 
 `varemara vet -checks missingownership dir/...` (it is not run by default; combine it as `-checks missingownership,ownership`) lists each parameter and result of a pointer, a slice or a string that no valid clause decides. Use it to find what to decide, one function at a time, after reading the body: for `// vet:borrow src` alone on `func CopyInto(dst []byte, src []byte) []byte`, which copies into `dst` and returns it, add `// vet:borrow dst` and `// vet:result 1 borrow dst`. Never add a clause only to empty the list, and never guess one from a name; a slot that no clause can describe (a view of the receiver) gets `//vare:vet-ignore missingownership <reason>` or stays on the list.
 
+Run `varemara vet` and the tests with `-mem-history 16`, and under `-sanitize` where gcc or clang is there: `vet` does not see what a block holds, a growth that gives memory back, nor a mistake of the compiler, and the runtime tools see only the paths that the tests take. A clean run of one is no proof that the other would be clean.
+
 To say what the history costs for a package, run the same `varemara test` with `-mem-history 0`, `16` and `1024`, alternating (`0 16 1024 0 16 1024 ...`, three rounds or more), with `/usr/bin/time -f "%e s, peak %M KB"` and `uptime` beside each run, and report the spread and the load with the numbers: on a shared machine the load moves a run more than the count does.
 
 ### R4. A test that needs a package which imports yours says `package x_test`.

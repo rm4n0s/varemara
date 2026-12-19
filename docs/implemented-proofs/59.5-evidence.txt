@@ -1,0 +1,113 @@
+# Step 59.5: the evidence of M54 to M59, and what remains (SPEC §27.6)
+#
+# The compiler of this step (feat/step-59.5-evidence) and, for the comparisons, the compiler of
+# 0.8.6 (step 58.5 on M42, commit f8bdc58c). Every claim names the test that holds it; a claim
+# that no test holds says "untested". The machine was shared with other work: the load is next
+# to each measurement.
+
+## 1. The six historical regressions (the table of step 55.3, its last column filled)
+
+Layers: the checker, the lowering, the library, a test. "Runtime" is the tracker with its history
+(M54, M55) and the address sanitizer with the routes (M58); "vet" is the checks of memory and of
+ownership (M56, M57, M59).
+
+| fix | layer | the mistake | runtime: found by | vet: found | vet: missed, and why | held by |
+|---|---|---|---|---|---|---|
+| 46061393 | checker + lowering | `error(err)`, `any(err)` freed twice; `v.(error)` not lent | the counter `DoubleFrees()`, the output, the sanitizer (exit 139) | nothing | the source was right, the compiler was wrong: a reader of the source cannot see it (untested: there is no shape of source to give vet) | testdata/run/23.1-lent, testdata/errors/23.1-lent.vare, corpus TestConvertedErrors |
+| f112fc5e | lowering | a package variable took an error from its place and left it there | the output, the sanitizer | nothing | as above: the compiler's (untested, no shape) | testdata/run/53.1-package-move, corpus TestPackageInit |
+| ab709ee4 | library | `json.Free` freed fields that embedding hid: a constant, memory of another allocator | the counter (2 double frees), the history report (`bad free` at free.vare:62:3 with its route), gcc's C library | nothing | a field is not followed, and a contract says nothing of what a block holds (deep ownership, SPEC §27.5) | std/encoding/json TestFreeHiddenFields, testdata/run/38.3-free-hidden, corpus TestHiddenFields; vet: TestRegressions `freeHidden` (no finding) |
+| 2328fe64 (a) | library | `reflect.Free` freed the map that a result holds and left the result's block | the counter, a panic | nothing | as above: deep ownership | std/reflect TestCallResultIsAMap, corpus TestReflectMapResult; vet: TestRegressions `freeResult` (no finding) |
+| 2328fe64 (b) | library | a failing call left a block | the counter (a block left) | ownership, when the function that makes the block has `vet:result 1 own`: "r holds the block that newResult gave it ... before this fail" | with `new` alone: a block of `new` is not followed to a way out (only contracts give a block an owner) | testdata/run/40.R-call-free-results; vet: TestRegressions `call` (found) and `callPlain` (no finding) |
+| bc2c67f1 | library | `MapKeys` gave views of the entries, and a growth of the map freed them | an allocator that wipes what it frees, the sanitizer | useafterfree, when the function that makes the views has `vet:result 1 borrow`: a read after the entries are freed | after a growth: the walk has no release by growth of a dynamic array or a map | std/reflect TestMapKeysAreCopies, corpus TestMapKeysSurviveGrowth; vet: TestRegressions `keysAfterFree` (found) and `keysAfterGrowth` (no finding); the routes of 58.4 for this shape: untested |
+| 0ca8e218 | test | the check of double frees read the list of a tracker without routes, always empty | the counter `DoubleFrees()` and not the list; a history gives the positions | nothing | a mistake of what a test asserts, not of memory (untested, no shape) | testdata/run/38.3-embedded-json, corpus TestCounterWithoutRoutes |
+
+So vet finds two of the six shapes, and only with a contract on the function that makes the
+block or the view; the runtime layers found all six when they happened. The corpus of 55.3 is
+files of tests only, which vet does not read (QUESTIONS 846: "no source files").
+
+The corpus, run again for this step:
+
+varemara test -mem-history 16 -v testdata/vtest/55.3-corpus                                  # 6 PASS
+varemara test -backend c -cc gcc -sanitize -mem-history 16 -v testdata/vtest/55.3-corpus     # 6 PASS
+
+## 2. The new cases of M56 to M59, what finds each and the negative controls
+
+| kind of mistake | found by | test of the finding | negative controls in the same test |
+|---|---|---|---|
+| a block freed twice, through any alias, a pending defer, on every arm | doublefree | TestDoublefree, TestDoublefreeMessages, TestBranchMemory | the frees of one arm, a nil block, an arena's free, a loop that turns once |
+| a use of a freed block, a view of one, after an arena reset | useafterfree | TestUseafterfree, TestUseafterfreeMessages | a use before a deferred free, a block made after the reset, another arena |
+| a free of what is no block | viewfree | TestViewfree, TestViewfreeMessages, TestViewfreeUserDefined | a slice that starts at its block, an unknown start |
+| a return of local storage, of a block that a defer frees | stackescape | TestStackescape, TestStackescapeMessages | a parameter, a result of a call, a string constant |
+| a free through another allocator | wrongallocator | TestWrongallocator, TestWrongallocatorMessages | a Locked, a Failing, a StackFallback over the same allocator |
+| a dropped result that is new memory | lostmemory | TestLostmemory, TestContractsInOtherChecks | context.temp, nil, a contract that declares a view |
+| a wrong contract | ownership | TestOwnership, TestOwnershipGeneric, TestOwnershipCommand | the four examples of §27.5, every eligible type |
+| a body that breaks its contract | ownership | TestOwnershipCallee (31 functions) | legal mutation, declared views, nine ways of keeping an owned block, nil checks, cleanup on fail and try |
+| a caller that breaks a callee's contract | ownership | TestOwnershipCaller, TestContractsInOtherChecks | release, transfer, deferred transfer, a failed owner, a literal storing in its outer variable |
+| a slot that no contract decides | missingownership (named only) | TestMissingOwnership, TestMissingOwnershipCommand | complete contracts, excluded slots, the default set |
+| a stale access to tracked memory | the sanitizer with routes | TestAsanArena, TestAsanScoped, TestAsanRoutes (internal/e2e) | TestAsanArenaOff, TestAsanScopedOff, TestAsanHooksOff |
+| a double free, a bad free, a leak with positions | the history | the tests of 54.1 to 55.3, corpus | ordinary tests without -mem-history |
+
+Allocation failures: TestVetOutOfMemory (internal/e2e) refuses each request of a run of vet in
+turn over tools/vet/testdata/sweep, which from this step also has a function with a contract and
+runs ownership and missingownership (19 findings, exit 1 at every index, or the message of no
+memory); TestFactBudget and TestRepeatable now include the fixtures of ownership, of the audit
+and of the regressions. TestFactBudget found a false report of ownership in a branch past the
+budget (an owned parameter whose release that branch no longer knew), fixed in this step.
+
+## 3. False alarms
+
+- The checks of memory with ownership over every directory of testdata/run and testdata/vtest
+  with a file that is not a test (step 59.3): 3 findings, the same 3 as with 0.8.6, each a
+  deliberate mistake of a test of the tracker (53.8-free-string:106 a free inside a block,
+  5.5-tracking:51 and 8.2-tracking-routes:151 a double free that the test counts). No false alarm.
+- varemara vet std/... tools/... with the default checks: nothing, with 0.8.6 and with this step.
+- Found and fixed while the milestone was made: three reports of a lost owned result in
+  `archive/tar`, `archive/zip` and `os` (a function literal stored the result of strings.Clone in
+  a variable of the function around it, step 59.3), and one of a lost owned parameter in a branch
+  past the budget of facts (this step). Each has a test that failed before its fix.
+
+## 4. What it costs (same workload, same commands, alternated)
+
+varemara vet std/... tools/... (the default checks; 0.8.6 against this step, alternated).
+
+  When the load fell (two rounds each, CPU time, which the load moves least):
+  0.8.6     user 16.49 s, 16.82 s   sys 2.14 s, 2.14 s   wall 18.85 s, 19.19 s   peak 1,475,572 to 1,475,924 KB
+  0.8.7     user 17.57 s, 17.57 s   sys 2.17 s, 2.45 s   wall 20.00 s, 20.24 s   peak 1,475,988 to 1,476,116 KB
+  so +5% of CPU, the same peak.
+
+  At load 34 to 46, wall time only, five rounds each, too noisy to say more than the above:
+  0.8.6     41.80 s  40.19 s  41.75 s  37.22 s  23.73 s
+  0.8.7     40.56 s  41.07 s  61.35 s  54.60 s  29.35 s
+  and at step 59.3, at load 35: 0.8.6 35.9 s and 36.1 s, 59.3 37.6 s and 39.1 s.
+
+  The 5% is the table of contracts, which is read for every root package (vet runs the checks
+  one package at a time), the test of each function for a call with a contract, and the lookup
+  of a contract for each call in the walk of the checks of memory.
+
+varemara vet -checks missingownership std/...: 20.8 s, 1,132,820 KB (step 59.4).
+
+The history and the sanitizer, measured in their milestones (docs/RELEASES.md): -mem-history 16
+costs nothing visible on std/encoding/json, 1024 about a fifth (0.8.2); -sanitize
+-mem-history 16 costs 18% over -sanitize alone (0.8.6).
+
+## 5. The audit baseline (step 59.4)
+
+varemara vet -checks missingownership std/...: 11,856 slots without a clause in 172 packages,
+and 4 slots decided (strings.Clone, bytes.TrimSpace). A line of the audit is a decision that is
+missing, not a mistake: none of them is a violation, and the default run is clean. A proven
+violation is a finding of ownership (or of the other checks), at a contract that is there.
+
+## 6. The cost to existing code of the ways forward
+
+- More contracts: a comment per decided slot. The library has 11,860 eligible slots; a port of
+  Go keeps Go's code, so a contract is a reading of a body that exists, slot by slot (the two
+  of the pilot took a read of each body). No code changes; a wrong contract is reported.
+- Stronger static checks without contracts (fields, growth of a dynamic array or a map, a block
+  of new to a way out): changes in vet alone. The risk is false alarms on code that is right
+  (a block of new kept in a field the walk cannot see); each new rule needs the discipline of
+  M56 to M59 (the corpus, the library clean, negative controls).
+- A mandatory borrow checker: every function of the library and of every program gets lifetimes
+  of its references; assignment of a pointer becomes a move or a borrow; Go's ports stop being
+  Go's code. It would have caught none of the two compiler regressions and the test one, and
+  the deep-ownership ones only with lifetimes for fields. It is a change of the language, not
+  of a tool (SPEC §27.6), and is not proposed here.

@@ -2,6 +2,38 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.7 (2026-12-19)
+
+Ownership contracts, SPEC §27.5 (milestone M59). A function or a method can say in its documentation comment what it does with a pointer, a slice or a string that it is given, and what its results are; `varemara vet` holds the function and every caller to it. Nothing changes for the compiler: the contracts are comments, and a program of 0.8.6 builds, runs and vets as before. Linux on x86-64 is the one system, as in 0.8.
+
+**What is new**
+
+- **Contracts** (step 59.1): `// vet:borrow p`, `// vet:own p`, `// vet:result n own` and `// vet:result n borrow p`, one per line of the documentation comment. The check `ownership`, one of the default checks of `vet`, reports a contract that is wrong at its line (no such parameter, a type that is not a pointer, a slice or a string, a bad index, a duplicate, a contradiction, a borrowed result of a parameter that is not borrowed). `varemara fmt` keeps them.
+- **The function is held to its contract** (step 59.2): a borrowed parameter that it frees, keeps in a global or in what a parameter leads to, gives to an owner or gives back undeclared; an owned parameter that it neither frees nor gives on before a return, a fail, a failing `try` or its end; a result that is not what its clause says.
+- **Its callers are held to it** (step 59.3): what an owned result gives is the caller's to free or give on; what an owned parameter takes is gone (a use, a free or a second transfer of it, through any copy, is a finding, also after the call failed); a borrowed result is a view of its argument, which `viewfree`, `useafterfree` and `lostmemory` now know too. A contract takes the place of the guess of `lostmemory` from an allocator parameter.
+- **The library** (step 59.3): `strings.Clone` (`vet:result 1 own`) and `bytes.TrimSpace` (`vet:result 1 borrow s`) have contracts.
+- **The audit** (step 59.4): `varemara vet -checks missingownership dir/...` lists each parameter and result that a contract could name and that none does. It is not in the default set; `-checks missingownership,ownership` runs both.
+- **The evidence** (step 59.5): `docs/implemented-proofs/59.5-evidence.txt` has the six memory regressions of the past with what finds and what misses each, the false alarms, the costs and the recommendation of QUESTIONS 889.
+
+**What is not there**
+
+- A contract describes the outer block only: what a block holds (fields, elements, entries), a result that is new on one way and the argument on another, a transfer only on success, a result of several values, the receiver of a method and a variadic parameter have no clause. A call through a function value or an interface is not resolved. An owned block that the code gives anywhere the walk cannot follow (an unknown call, a field, a literal, a closure) is not looked at again.
+- A general borrow checker: not proposed (QUESTIONS 889).
+
+**What it costs**
+
+- `varemara vet std/... tools/...` takes 5% more CPU than with 0.8.6 (17.6 s against 16.5 to 16.8 s of user time, alternated), with the same peak (1.48 GB): the table of contracts is read for each package, and each call of the walk looks for a contract. The audit of `std/...` takes 20.8 s and 1.13 GB.
+
+**What changes**
+
+- **`varemara version` prints `0.8.7`.**
+- `varemara vet` has a sixteenth default check, `ownership`; it is silent on code without contracts that calls no function with one. `checks.Optional` lists the checks that run only when named.
+- `viewfree` names the block of a `strings.Clone` in its message ("inside the block allocated at ..." where it said "inside its block").
+
+**Known limits**
+
+- The audit of the library lists 11,856 slots without a contract in 172 packages: the work that is left, not mistakes. A result that is a view of the receiver (`Builder.String`) has no clause and stays on the list.
+
 ## 0.8.6 (2026-12-19)
 
 Allocator-aware sanitizing, SPEC §27.4 (milestone M58). Under `-sanitize` (the C backend with gcc or clang and their address sanitizer) the allocators of the runtime and of `mem` tell the sanitizer which of their memory is not given out, and a test that keeps a history explains a read of freed memory with the routes and positions of the block. Linux on x86-64 is the one system, as in 0.8. A program of 0.8.5 builds and runs as before; only the reports of the sanitizer are new.

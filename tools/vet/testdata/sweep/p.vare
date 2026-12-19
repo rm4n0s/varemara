@@ -55,3 +55,19 @@ func escape() *int {
 	r := &y
 	return r
 }
+
+// vet:own data
+// vet:result 1 own
+func take(data []byte, fails bool) []byte {
+	if fails {
+		return nil
+	}
+	return data
+}
+
+func useTake() int {
+	b := take(make([]byte, 4), false)
+	c := b
+	free(b)
+	return len(c)
+}

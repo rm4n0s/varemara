@@ -1173,6 +1173,8 @@ $ echo $?
 
 Decide each slot after reading the body, never from the name of the function, and never write a clause to make the list shorter. A result that is a view of the receiver (`Builder.String`) has no clause in this version; a line `//vare:vet-ignore missingownership <reason>` at the end of its line takes it off the list, and decides nothing. The library has two contracts so far, so `varemara vet -checks missingownership std/...` lists more than eleven thousand slots: that list is the work that is left, not a mistake.
 
+**Which tool finds which mistake.** The tools of memory see different things, and none sees everything. A test with `-mem-history N` names the operations that were wrong when they ran, and `-sanitize` stops a read of freed memory where it happens; they find a mistake of the library or of the compiler as well as yours, but only on the paths that the tests take. `varemara vet` reads code that has not run, but only the code: a mistake of the compiler, or of what a test asserts, is not in your source. Of the six memory mistakes that the project itself made and fixed, the runtime tools found all six; `vet` finds two of their shapes, and only where a contract says who owns the block (a call that fails and leaves a block, a view used after its block was freed). What it does not follow: the blocks that a block holds (a field, an element, an entry of a map), memory that a growth of a dynamic array or a map gives back, and a block of `new` kept anywhere it cannot see. The table, with the test of each claim, is in `docs/implemented-proofs/59.5-evidence.txt`.
+
 ```vare
 package main
 

@@ -3226,6 +3226,8 @@ For each memory bug fixed, keep a regression that fails for the original reason 
 
 After the library pilot, record which regressions each check catches, misses and false alarms, the runtime and memory cost of history, and the cost of running `vet`. Decide whether additional checks, more contracts or a general borrow checker would address the remaining cases. A mandatory borrow checker, automatic cleanup of ordinary values and a change to assignment semantics require a separate language decision.
 
+The evidence of M59 (step 59.5) is in `docs/implemented-proofs/59.5-evidence.txt`: of the six regressions that the reviews of M23, M38, M40 and M53 fixed, two were mistakes of the compiler and one of a test, which no reader of the source can see; of the three of the library, `vet` finds the shape of two when the function that makes the block or the view has a contract, and none finds what a block holds or the release by a growth. The recommendation and the decisions that remain are QUESTIONS 889.
+
 ## 28. Route coverage for errors and outcomes (O52, O53, P73)
 
 This is planned work. An event here is a Varemara outcome emitted by `grow`. A package can pass the tag ledger (§15) even when one caller has never exercised a failure another caller checked. Coverage shows the difference. It leaves the meaning of `cant`, `grows`, matching, recording and ordinary tests unchanged.

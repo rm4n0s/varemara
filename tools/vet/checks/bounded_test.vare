@@ -263,11 +263,11 @@ func TestFactBudget(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()
-	names := []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, ViewFree, LostMemory}
+	names := []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, ViewFree, LostMemory, Ownership}
 	old := FactBudget
 	defer func() { FactBudget = old }()
 	all, left := 0, 0
-	for _, dir := range []string{"doublefree", "useafterfree", "stackescape", "wrongallocator", "viewfree", "lostmemory", "released"} {
+	for _, dir := range []string{"doublefree", "useafterfree", "stackescape", "wrongallocator", "viewfree", "lostmemory", "released", "ownership/callee", "ownership/caller", "regressions"} {
 		prog := loadDir(t, filepath.Join("testdata", dir))
 		FactBudget = old
 		full := make(map[string]bool, context.allocator)
@@ -304,9 +304,9 @@ func TestRepeatable(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()
-	names := []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, ViewFree, LostMemory}
+	names := []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, ViewFree, LostMemory, Ownership, MissingOwnership}
 	var first []string
-	for _, dir := range []string{"doublefree", "useafterfree", "stackescape", "wrongallocator", "viewfree", "lostmemory"} {
+	for _, dir := range []string{"doublefree", "useafterfree", "stackescape", "wrongallocator", "viewfree", "lostmemory", "ownership", "ownership/callee", "ownership/caller", "missingownership", "regressions"} {
 		prog := loadDir(t, filepath.Join("testdata", dir))
 		var runs [3]string
 		for i := range runs {
