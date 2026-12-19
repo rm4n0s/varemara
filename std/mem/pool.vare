@@ -1,6 +1,9 @@
 package mem
 
-import "unsafe"
+import (
+	"runtime"
+	"unsafe"
+)
 
 // A Pool gives out blocks of one size from memory that the program gives
 // it. A block that is freed is the next one to be given out again, so a
@@ -16,6 +19,7 @@ type Pool struct {
 	fresh     int            // how many of them were given out at least once
 	free      unsafe.Pointer // the blocks that were freed: each has the address of the next in its first bytes
 	inUse     int
+	checked   bool // between BeginCheck and EndCheck: the blocks that are not in use are poisoned
 }
 
 // poolAlign is the least alignment of a pool, and the least size of a block:
@@ -62,16 +66,61 @@ func (p *Pool) Alloc(size, align uintptr) unsafe.Pointer {
 	switch {
 	case p.free != nil:
 		block = p.free
+		if p.checked {
+			// The link and the rest of the block were poisoned by Free.
+			runtime.Unpoison(block, p.blockSize)
+		}
 		p.free = *(*unsafe.Pointer)(block)
 	case p.fresh < p.blocks:
 		block = unsafe.Pointer(p.base + uintptr(p.fresh)*p.blockSize)
 		p.fresh++
+		if p.checked {
+			runtime.Unpoison(block, p.blockSize)
+		}
 	default:
 		return nil
 	}
 	p.inUse++
 	Zero(block, p.blockSize)
 	return block
+}
+
+// blocksSize returns how many bytes the blocks of the pool cover, from base.
+func (p *Pool) blocksSize() uintptr { return uintptr(p.blocks) * p.blockSize }
+
+// BeginCheck starts a check of the pool under the address sanitizer (SPEC
+// §27.4): until EndCheck, every block that is not in use is poisoned, its link
+// to the next free block too, so a read or a write of a block after its Free or
+// after FreeAll is a report at the access. The pool must be fresh, with no
+// block given out yet, and the program must use its memory only through the
+// pool until EndCheck: call it as
+//
+//	pool.BeginCheck()
+//	defer pool.EndCheck()
+//
+// so that EndCheck runs on every way out of the function, and the memory is the
+// caller's again after it. It does nothing in a build without the sanitizer
+// but mark the pool; a pool that is not checked calls no hook.
+func (p *Pool) BeginCheck() {
+	if p.checked {
+		panic("mem: BeginCheck of a pool that is checked already")
+	}
+	if p.fresh != 0 || p.inUse != 0 {
+		panic("mem: BeginCheck of a pool that has given out blocks")
+	}
+	p.checked = true
+	runtime.Poison(unsafe.Pointer(p.base), p.blocksSize())
+}
+
+// EndCheck ends the check of BeginCheck: the whole memory of the blocks is
+// accessible again, and the pool goes on without a check. It does nothing for a
+// pool that is not checked.
+func (p *Pool) EndCheck() {
+	if !p.checked {
+		return
+	}
+	p.checked = false
+	runtime.Unpoison(unsafe.Pointer(p.base), p.blocksSize())
 }
 
 // Free makes the block the next one that Alloc gives out.
@@ -82,6 +131,9 @@ func (p *Pool) Free(block unsafe.Pointer) {
 	*(*unsafe.Pointer)(block) = p.free
 	p.free = block
 	p.inUse--
+	if p.checked {
+		runtime.Poison(block, p.blockSize)
+	}
 }
 
 // Resize returns the same block when newSize fits in a block, and nil
@@ -104,6 +156,9 @@ func (p *Pool) FreeAll() {
 	p.free = nil
 	p.fresh = 0
 	p.inUse = 0
+	if p.checked {
+		runtime.Poison(unsafe.Pointer(p.base), p.blocksSize())
+	}
 }
 
 // Blocks returns how many blocks the pool has.

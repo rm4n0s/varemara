@@ -87,6 +87,21 @@ func (s *StackFallback) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr
 // stay.
 func (s *StackFallback) FreeAll() { s.fixed.Reset() }
 
+// BeginCheck starts a check of the buffer under the address sanitizer, as
+// Fixed.BeginCheck does (SPEC §27.4): until EndCheck, what is not given out of
+// the buffer is poisoned. The blocks of the other allocator are that
+// allocator's to check. Call it as
+//
+//	scratch.BeginCheck()
+//	defer scratch.EndCheck()
+//
+// so that the buffer, usually an array of the function, is accessible again on
+// every way out of it.
+func (s *StackFallback) BeginCheck() { s.fixed.BeginCheck() }
+
+// EndCheck ends the check of BeginCheck: the whole buffer is accessible again.
+func (s *StackFallback) EndCheck() { s.fixed.EndCheck() }
+
 // Used returns how many bytes of the buffer are given out.
 func (s *StackFallback) Used() uintptr { return s.fixed.Used() }
 

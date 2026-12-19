@@ -1,0 +1,414 @@
+// Pools and fixed buffers under the address sanitizer (SPEC §27.4, step 58.3):
+// between BeginCheck and EndCheck what the allocator has not given out is
+// poisoned, and after EndCheck the buffer is the caller's again, on the stack
+// or on the heap. One case for each argument; a case that reads stale memory
+// says first which operation released it.
+package main
+
+import (
+	"mem"
+	"os"
+	"unsafe"
+)
+
+// readByte reads the byte at offset off of p.
+func readByte(p unsafe.Pointer, off uintptr) byte {
+	return *(*byte)(unsafe.Add(p, off))
+}
+
+// writeByte writes the byte at offset off of p.
+func writeByte(p unsafe.Pointer, off uintptr, v byte) {
+	*(*byte)(unsafe.Add(p, off)) = v
+}
+
+// fill writes n bytes of v at p.
+func fill(p unsafe.Pointer, n uintptr, v byte) {
+	for i := uintptr(0); i < n; i++ {
+		writeByte(p, i, v)
+	}
+}
+
+// sum adds the n bytes at p.
+func sum(p unsafe.Pointer, n uintptr) int {
+	s := 0
+	for i := uintptr(0); i < n; i++ {
+		s += int(readByte(p, i))
+	}
+	return s
+}
+
+// released says which operation released the memory of the next access.
+func released(op string) {
+	println("released by", op)
+}
+
+// poolLinks frees blocks in an order and takes them back: the pool follows its
+// links through blocks that are poisoned, and every block that it gives out
+// again is zero; blocks next to a freed one stay usable.
+func poolLinks() {
+	buf := make([]byte, 1024)
+	defer free(buf)
+	pool := mem.NewPool(buf, 64)
+	pool.BeginCheck()
+	defer pool.EndCheck()
+	a := pool.Allocator()
+	var blocks [6]unsafe.Pointer
+	for i := 0; i < 6; i++ {
+		blocks[i] = a.Alloc(64, 16)
+		fill(blocks[i], 64, byte(i+1))
+	}
+	a.Free(blocks[1])
+	a.Free(blocks[3])
+	a.Free(blocks[4])
+	live := sum(blocks[0], 64) + sum(blocks[2], 64) + sum(blocks[5], 64)
+	total := 0
+	for i := 0; i < 3; i++ {
+		b := a.Alloc(48, 16)
+		total += sum(b, 64)
+		fill(b, 64, 1)
+	}
+	println("pool links", live, total, pool.InUse())
+}
+
+// poolResize: a block grows inside its size, which is zero; a resize past the
+// size of a block fails and leaves the block as it was.
+func poolResize() {
+	buf := make([]byte, 512)
+	defer free(buf)
+	pool := mem.NewPool(buf, 64, 32)
+	pool.BeginCheck()
+	defer pool.EndCheck()
+	a := pool.Allocator()
+	p := a.Alloc(16, 32)
+	fill(p, 16, 2)
+	p = a.Resize(p, 16, 64, 32)
+	q := a.Resize(p, 64, 65, 32)
+	println("pool resize", uintptr(p)%32, sum(p, 64), q == nil)
+}
+
+// poolFreeAll: after FreeAll the blocks are given out again, zero.
+func poolFreeAll() {
+	buf := make([]byte, 512)
+	defer free(buf)
+	pool := mem.NewPool(buf, 64)
+	pool.BeginCheck()
+	defer pool.EndCheck()
+	a := pool.Allocator()
+	fill(a.Alloc(64, 16), 64, 3)
+	fill(a.Alloc(64, 16), 64, 3)
+	pool.FreeAll()
+	p := a.Alloc(64, 16)
+	println("pool freeAll", sum(p, 64), pool.InUse())
+}
+
+// fixedBlocks: blocks of several sizes and alignments; the last one is freed,
+// shrunk and grown again, which zeroes what it gains; a free of another block
+// does nothing; a resize that does not fit fails.
+func fixedBlocks() {
+	var buf [256]byte
+	fx := mem.NewFixed(buf[:])
+	fx.BeginCheck()
+	defer fx.EndCheck()
+	a := fx.Allocator()
+	p := a.Alloc(5, 1)
+	fill(p, 5, 1)
+	q := a.Alloc(24, 16)
+	fill(q, 24, 2)
+	a.Free(p) // not the last block: nothing
+	r := a.Alloc(40, 8)
+	fill(r, 40, 3)
+	r = a.Resize(r, 40, 8, 8)
+	r = a.Resize(r, 8, 32, 8)
+	big := a.Resize(r, 32, 1000, 8)
+	a.Free(r)
+	s := a.Alloc(16, 8)
+	println("fixed blocks", sum(p, 5), sum(q, 24), uintptr(q)%16, sum(s, 16), big == nil)
+}
+
+// fallback: a StackFallback over an array of the function, checked; what does
+// not fit comes from the heap.
+func fallback() {
+	var buf [128]byte
+	sf := mem.NewStackFallback(buf[:], mem.Heap())
+	sf.BeginCheck()
+	defer sf.EndCheck()
+	a := sf.Allocator()
+	p := a.Alloc(64, 8)
+	fill(p, 64, 1)
+	big := a.Alloc(512, 8)
+	fill(big, 512, 1)
+	n := sum(p, 64) + sum(big, 512)
+	a.Free(big)
+	a.Free(p)
+	println("fallback", n, sf.Used())
+}
+
+// early checks a Fixed over an array of the function and returns early, at
+// once after a block was freed: EndCheck runs by its defer.
+func early(stop bool) int {
+	var buf [256]byte
+	fx := mem.NewFixed(buf[:])
+	fx.BeginCheck()
+	defer fx.EndCheck()
+	p := fx.Allocator().Alloc(200, 8)
+	fill(p, 200, 1)
+	fx.Allocator().Free(p)
+	if stop {
+		return 1
+	}
+	return 2
+}
+
+// stackAfter uses an array of its own, which lies where the array of early lay.
+func stackAfter() int {
+	var buf [256]byte
+	for i := 0; i < 256; i++ {
+		buf[i] = 1
+	}
+	n := 0
+	for i := 0; i < 256; i++ {
+		n += int(buf[i])
+	}
+	return n
+}
+
+// earlyReturn: after a checked function returned early, the caller's stack is
+// not poisoned.
+func earlyReturn() {
+	r := early(true)
+	println("early return", r, stackAfter())
+}
+
+// useAll writes and reads every byte of buf directly, not through an
+// allocator.
+func useAll(buf []byte) int {
+	n := 0
+	for i := 0; i < len(buf); i++ {
+		buf[i] = 2
+		n += int(buf[i])
+	}
+	return n
+}
+
+// heapAfter: the caller gives a heap buffer to a checked pool, and then to a
+// checked Fixed, and uses it directly after each EndCheck.
+func heapAfter() {
+	buf := make([]byte, 256)
+	defer free(buf)
+	func() {
+		pool := mem.NewPool(buf, 64)
+		pool.BeginCheck()
+		defer pool.EndCheck()
+		a := pool.Allocator()
+		a.Free(a.Alloc(64, 16))
+	}()
+	afterPool := useAll(buf)
+	func() {
+		fx := mem.NewFixed(buf)
+		fx.BeginCheck()
+		defer fx.EndCheck()
+		fx.Allocator().Alloc(32, 8)
+		fx.Reset()
+	}()
+	println("heap after", afterPool, useAll(buf))
+}
+
+// unchecked: a pool and a Fixed without BeginCheck work as before.
+func unchecked() {
+	buf := make([]byte, 256)
+	defer free(buf)
+	pool := mem.NewPool(buf, 64)
+	a := pool.Allocator()
+	p := a.Alloc(64, 16)
+	a.Free(p)
+	var fb [64]byte
+	fx := mem.NewFixed(fb[:])
+	q := fx.Allocator().Alloc(16, 8)
+	fx.Reset()
+	println("unchecked", readByte(p, 32), readByte(q, 8))
+}
+
+// beginLatePool starts a check of a pool that has given out a block: a panic.
+func beginLatePool() {
+	buf := make([]byte, 256)
+	pool := mem.NewPool(buf, 64)
+	pool.Allocator().Alloc(64, 16)
+	pool.BeginCheck()
+	println("not reached")
+}
+
+// beginLateFixed starts a check of a Fixed that has given out a block.
+func beginLateFixed() {
+	var buf [64]byte
+	fx := mem.NewFixed(buf[:])
+	fx.Allocator().Alloc(8, 8)
+	fx.BeginCheck()
+	println("not reached")
+}
+
+// beginTwice starts a check of a pool twice.
+func beginTwice() {
+	buf := make([]byte, 256)
+	pool := mem.NewPool(buf, 64)
+	pool.BeginCheck()
+	pool.BeginCheck()
+	println("not reached")
+}
+
+// stalePool reads a block of a checked pool after its Free.
+func stalePool() {
+	buf := make([]byte, 512)
+	pool := mem.NewPool(buf, 64)
+	pool.BeginCheck()
+	a := pool.Allocator()
+	p := a.Alloc(64, 16)
+	a.Alloc(64, 16)
+	a.Free(p)
+	released("a.Free(p) of the pool")
+	println("read", readByte(p, 32))
+}
+
+// stalePoolFresh reads a block of a checked pool that was never given out.
+func stalePoolFresh() {
+	buf := make([]byte, 512)
+	pool := mem.NewPool(buf, 64)
+	pool.BeginCheck()
+	p := pool.Allocator().Alloc(64, 16)
+	released("nothing: the next block of the pool was never given out")
+	println("read", readByte(p, 64+8))
+}
+
+// stalePoolLink writes into the link of a freed block.
+func stalePoolLink() {
+	buf := make([]byte, 512)
+	pool := mem.NewPool(buf, 64)
+	pool.BeginCheck()
+	a := pool.Allocator()
+	p := a.Alloc(64, 16)
+	a.Free(p)
+	released("a.Free(p) of the pool, whose link is in the block")
+	writeByte(p, 0, 1)
+	println("written")
+}
+
+// stalePoolAll reads a block after FreeAll.
+func stalePoolAll() {
+	buf := make([]byte, 512)
+	pool := mem.NewPool(buf, 64)
+	pool.BeginCheck()
+	p := pool.Allocator().Alloc(64, 16)
+	pool.FreeAll()
+	released("pool.FreeAll()")
+	println("read", readByte(p, 8))
+}
+
+// staleFixed reads the last block of a checked Fixed after its Free.
+func staleFixed() {
+	var buf [256]byte
+	fx := mem.NewFixed(buf[:])
+	fx.BeginCheck()
+	a := fx.Allocator()
+	a.Alloc(16, 8)
+	p := a.Alloc(64, 8)
+	a.Free(p)
+	released("a.Free(p), the last block of the Fixed")
+	println("read", readByte(p, 16))
+}
+
+// staleFixedFresh reads the part of the buffer of a checked Fixed that was
+// never given out.
+func staleFixedFresh() {
+	buf := make([]byte, 256)
+	fx := mem.NewFixed(buf)
+	fx.BeginCheck()
+	p := fx.Allocator().Alloc(16, 8)
+	released("nothing: the bytes after the block were never given out")
+	println("read", readByte(p, 64))
+}
+
+// staleTail reads past the new end of a shrunk last block.
+func staleTail() {
+	var buf [256]byte
+	fx := mem.NewFixed(buf[:])
+	fx.BeginCheck()
+	a := fx.Allocator()
+	p := a.Alloc(64, 8)
+	p = a.Resize(p, 64, 16, 8)
+	released("a.Resize(p, 64, 16, 8) of the Fixed")
+	println("read", readByte(p, 40))
+}
+
+// staleView reads through a slice of a block after Reset.
+func staleView() {
+	buf := make([]byte, 256)
+	fx := mem.NewFixed(buf)
+	fx.BeginCheck()
+	b := make([]byte, 64, fx.Allocator())
+	view := b[8:40]
+	fx.Reset()
+	released("fx.Reset()")
+	println("read", view[20])
+}
+
+// staleFallback reads a block of the buffer of a StackFallback after its Free.
+func staleFallback() {
+	var buf [128]byte
+	sf := mem.NewStackFallback(buf[:], mem.Heap())
+	sf.BeginCheck()
+	p := sf.Allocator().Alloc(64, 8)
+	sf.Allocator().Free(p)
+	released("Free of the last block of the buffer of the StackFallback")
+	println("read", readByte(p, 8))
+}
+
+func main() {
+	if len(os.Args) != 2 {
+		println("usage: scoped <case>")
+		os.Exit(2)
+	}
+	switch os.Args[1] {
+	case "pool-links":
+		poolLinks()
+	case "pool-resize":
+		poolResize()
+	case "pool-freeall":
+		poolFreeAll()
+	case "fixed-blocks":
+		fixedBlocks()
+	case "fallback":
+		fallback()
+	case "early-return":
+		earlyReturn()
+	case "heap-after":
+		heapAfter()
+	case "unchecked":
+		unchecked()
+	case "begin-late-pool":
+		beginLatePool()
+	case "begin-late-fixed":
+		beginLateFixed()
+	case "begin-twice":
+		beginTwice()
+	case "stale-pool":
+		stalePool()
+	case "stale-pool-fresh":
+		stalePoolFresh()
+	case "stale-fixed-fresh":
+		staleFixedFresh()
+	case "stale-pool-link":
+		stalePoolLink()
+	case "stale-pool-all":
+		stalePoolAll()
+	case "stale-fixed":
+		staleFixed()
+	case "stale-tail":
+		staleTail()
+	case "stale-view":
+		staleView()
+	case "stale-fallback":
+		staleFallback()
+	default:
+		println("no such case")
+		os.Exit(2)
+	}
+}
