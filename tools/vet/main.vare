@@ -14,7 +14,10 @@
 //	file:line:col: vet(check): message
 //
 // on the standard output. -checks chooses the checks by their names, with commas between
-// them. A line that ends with the comment //vare:vet-ignore <check> <reason> is not reported
+// them; without it the checks of the default set run (checks.Names). The audit of the contracts
+// of ownership that are missing, missingownership (SPEC §27.5), runs only when it is named:
+// "varemara vet -checks missingownership dir/...", or "-checks missingownership,ownership" for
+// the audit and the check of the contracts that are there. A line that ends with the comment //vare:vet-ignore <check> <reason> is not reported
 // for that check. The exit code is 1 with a finding, 2 with a mistake of the program or of
 // the call, and 0 otherwise.
 //

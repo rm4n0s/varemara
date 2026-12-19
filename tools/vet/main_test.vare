@@ -417,3 +417,103 @@ func TestOwnershipCommand(t *testing.T) {
 		}
 	}
 }
+
+// The packages of TestMissingOwnershipCommand: b has CopyInto with one parameter annotated, as in
+// SPEC §27.5; a imports b and has one declaration without a contract; c has CopyInto complete.
+const (
+	partialB  = "package b\n\n// vet:borrow src\nfunc CopyInto(dst []byte, src []byte) []byte {\n\tcopy(dst, src)\n\treturn dst\n}\n"
+	importerA = "package a\n\nimport \"example.org/m/b\"\n\nfunc Use(p *int) int {\n\treturn len(b.CopyInto(nil, nil)) + *p\n}\n"
+	completeC = "package c\n\n// vet:borrow dst\n// vet:borrow src\n// vet:result 1 borrow dst\nfunc CopyInto(dst []byte, src []byte) []byte {\n\tcopy(dst, src)\n\treturn dst\n}\n"
+	malformed = "package d\n\n// vet:borow src\nfunc Copy(src []byte) int { return len(src) }\n"
+)
+
+// TestMissingOwnershipCommand: the audit through the command (step 59.4): the packages that the
+// patterns select and not those they import, overlapping patterns, the exit codes before and
+// after the annotation, nothing of it in the default run, the same output twice, and the audit
+// with ownership.
+func TestMissingOwnershipCommand(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	std := useLibrary(t)
+	defer restoreLibrary(std)
+	w := newWorkspace(t)
+	defer w.remove()
+	fileB := w.write("b/b.vare", partialB)
+	fileA := w.write("a/a.vare", importerA)
+	w.write("c/c.vare", completeC)
+	fileD := w.write("d/d.vare", malformed)
+	gapsB := cat(fileB, ":4:15: vet(missingownership): b.CopyInto parameter dst needs vet:borrow dst or vet:own dst\n",
+		fileB, ":4:39: vet(missingownership): b.CopyInto result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>\n")
+	gapsA := cat(fileA, ":5:10: vet(missingownership): a.Use parameter p needs vet:borrow p or vet:own p\n")
+	audit := "missingownership"
+	tests := []struct {
+		name string
+		args []string
+		code int
+		out  string
+	}{
+		{"one package, not what it imports", []string{"-checks", audit, w.path("a")}, 1, gapsA},
+		{"both", []string{"-checks", audit, w.path("a"), w.path("b")}, 1, cat(gapsA, gapsB)},
+		{"overlapping patterns", []string{"-checks", audit, w.path("b"), cat(w.path("b"), "/..."), w.path("b")}, 1, gapsB},
+		{"before the annotation", []string{"-checks", audit, w.path("b")}, 1, gapsB},
+		{"after it", []string{"-checks", audit, w.path("c")}, 0, ""},
+		{"the default checks", []string{w.path("a"), w.path("b"), w.path("c")}, 0, ""},
+		{"with ownership", []string{"-checks", "missingownership,ownership", w.path("d")}, 1, cat(fileD, ":3:1: vet(ownership): vet:borow src is no contract: the forms are vet:borrow <parameter>, vet:own <parameter>, vet:result <n> own or vet:result <n> borrow <parameter>\n",
+			fileD, ":4:11: vet(missingownership): d.Copy parameter src needs vet:borrow src or vet:own src\n")},
+		{"ownership alone", []string{"-checks", "ownership", w.path("d")}, 1, cat(fileD, ":3:1: vet(ownership): vet:borow src is no contract: the forms are vet:borrow <parameter>, vet:own <parameter>, vet:result <n> own or vet:result <n> borrow <parameter>\n")},
+	}
+	for _, tt := range tests {
+		for round := 0; round < 2; round++ { // the same output each time
+			code, stdout, stderr := do(tt.args...)
+			if code != tt.code || stdout != tt.out || stderr != "" {
+				t.Errorf("%s, round %d: exit code %d, standard output %q, want %d and %q (stderr %q)", tt.name, round, code, stdout, tt.code, tt.out, stderr)
+			}
+		}
+	}
+}
+
+// TestRecordingMissingOwnership: one Found of the recording for each finding of the audit, with
+// its check and its line.
+func TestRecordingMissingOwnership(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	std := useLibrary(t)
+	defer restoreLibrary(std)
+	w := newWorkspace(t)
+	defer w.remove()
+	w.write("b/b.vare", partialB)
+	name := w.path("run.destiny")
+	if err := os.Setenv(record.Env, name); err != nil {
+		t.Fatal(err.Route())
+	}
+	defer os.Unsetenv(record.Env)
+	rec := record.Start()
+	context.fate = rec.Tree
+	code, stdout, _ := do("-checks", "missingownership", w.path("b"))
+	context.fate = nil
+	rec.End()
+	if code != 1 || strings.Count(stdout, "\n") != 2 {
+		t.Fatalf("exit code %d, standard output:\n%s", code, stdout)
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { _ = f.Close() }()
+	tree, err := destiny.Load(&f)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer tree.Free()
+	got := make([dynamic]string, context.allocator)
+	for _, leaf := range tree.Find(report.Found) {
+		check, _ := leaf.String("check")
+		line, _ := leaf.Int("line")
+		got = append(got, cat(check, ":", strconv.Itoa(int(line), context.allocator)))
+	}
+	if want := "missingownership:4 missingownership:4"; strings.Join(got[:], " ", context.allocator) != want {
+		t.Errorf("the findings of the recording are %q, want %q:\n%s", got, want, tree.String())
+	}
+}

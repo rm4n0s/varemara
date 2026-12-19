@@ -1,0 +1,655 @@
+# Step 59.4: the audit of the contracts of ownership that are missing (SPEC §27.5)
+#
+# The compiler of this step (feat/step-59.4-audit), run from the root of the repository.
+# A gap is a parameter or a result that a contract could name and that no valid clause names;
+# the eligible slots are the gaps and the slots that a valid clause decides.
+
+## Commands
+
+varemara vet -checks missingownership std/strings   # exit 1
+varemara vet -checks missingownership std/bytes     # exit 1
+varemara vet -checks missingownership std/...       # exit 1, 20.8 s, 1,132,820 KB peak
+varemara vet std/... tools/...                      # exit 0: the default checks find nothing
+
+## Counts
+
+std/strings: 236 gaps, 2 valid clauses (Clone: borrow s, result 1 own), 238 eligible slots
+std/bytes:   211 gaps, 2 valid clauses (TrimSpace: borrow s, result 1 borrow s), 213 eligible slots
+std/...:     11856 gaps in 172 packages, 4 valid clauses, 11860 eligible slots
+
+## Reviewed exclusions
+
+Not counted as slots, because no clause can describe them (SPEC §27.5): receivers, unnamed and
+blank parameters, variadic tails, the error of cant, function literals, and parameters and
+results of other types than a pointer, a slice and a string (an allocator, a map, a dynamic
+array, an interface, a number). Counted, and not closable by a clause in this version: a result
+that is a view of the receiver (strings.Builder.String, bytes.Buffer.Bytes, Buffer.String,
+Buffer.Next and the like), which only //vare:vet-ignore missingownership <reason> answers.
+
+## The gaps of std, by package
+
+    124 std/archive/tar
+     62 std/archive/zip
+     28 std/bufio
+    211 std/bytes
+      6 std/c
+      6 std/cancel
+     24 std/compress/bzip2
+    131 std/compress/flate
+      9 std/compress/gzip
+      5 std/compress/lzw
+      8 std/compress/zlib
+     29 std/container/list
+      8 std/container/ring
+      4 std/crypto
+      1 std/crypto/aes
+     31 std/crypto/chacha20
+     31 std/crypto/chacha20poly1305
+     62 std/crypto/cipher
+     64 std/crypto/cryptobyte
+     23 std/crypto/ecdh
+     37 std/crypto/ecdsa
+     28 std/crypto/ed25519
+      1 std/crypto/elliptic
+     10 std/crypto/hkdf
+      6 std/crypto/hmac
+     90 std/crypto/internal/aes
+     66 std/crypto/internal/aes/gcm
+      5 std/crypto/internal/alias
+     88 std/crypto/internal/bigmod
+     32 std/crypto/internal/cryptotest
+      2 std/crypto/internal/drbg
+     15 std/crypto/internal/ecdh
+     49 std/crypto/internal/ecdsa
+    121 std/crypto/internal/edwards25519
+     49 std/crypto/internal/edwards25519/field
+     13 std/crypto/internal/hkdf
+    152 std/crypto/internal/nistec
+    188 std/crypto/internal/nistec/fiat
+     23 std/crypto/internal/poly1305
+      2 std/crypto/internal/rand
+     95 std/crypto/internal/rsa
+     18 std/crypto/internal/sha256
+     27 std/crypto/internal/sha3
+     14 std/crypto/internal/sha512
+     28 std/crypto/internal/subtle
+      3 std/crypto/internal/sysrand
+     11 std/crypto/internal/tls12
+     26 std/crypto/internal/tls13
+     15 std/crypto/md5
+      5 std/crypto/pbkdf2
+      3 std/crypto/rand
+     67 std/crypto/rsa
+     17 std/crypto/sha1
+      2 std/crypto/sha256
+     19 std/crypto/sha3
+      4 std/crypto/sha512
+      7 std/crypto/subtle
+    290 std/crypto/tls
+    225 std/crypto/x509
+     17 std/crypto/x509/pkix
+    140 std/database/sql
+     12 std/database/sql/driver
+    185 std/destiny
+     23 std/destiny/cmd/destiny
+      3 std/encoding/asn1
+     40 std/encoding/base32
+     49 std/encoding/base64
+     47 std/encoding/binary
+     14 std/encoding/csv
+     55 std/encoding/hex
+    186 std/encoding/json
+     22 std/encoding/pem
+     96 std/encoding/xml
+     31 std/errors
+    187 std/flag
+    102 std/fmt
+      8 std/hash/adler32
+     26 std/hash/crc32
+     28 std/hash/crc64
+     20 std/hash/fnv
+     12 std/html
+    208 std/html/template
+     31 std/image
+     78 std/image/draw
+     20 std/image/gif
+     16 std/image/internal/imageutil
+    113 std/image/jpeg
+     62 std/image/png
+    109 std/internal/bytealg
+     12 std/internal/byteorder
+    135 std/internal/bytescan
+     42 std/internal/dnsmessage
+     11 std/internal/errjson
+      1 std/internal/errno
+     30 std/internal/filepathlite
+      4 std/internal/fmtsort
+     22 std/internal/hpack
+     16 std/internal/httpguts
+     23 std/internal/httpproxy
+     14 std/internal/idna
+     10 std/internal/jsonwire
+     11 std/internal/multimap
+     37 std/internal/netfd
+     48 std/internal/strconv
+     25 std/internal/stringslite
+     14 std/internal/testhash
+     38 std/io
+     51 std/io/fs
+     39 std/log
+    134 std/log/slog
+      2 std/maps
+    542 std/math/big
+     12 std/math/rand
+     20 std/mem
+     76 std/mime
+     53 std/mime/multipart
+      9 std/mime/quotedprintable
+    352 std/net
+    544 std/net/http
+     56 std/net/http/cookiejar
+     19 std/net/http/httptest
+      4 std/net/http/httptrace
+     13 std/net/http/httputil
+     28 std/net/http/internal
+      6 std/net/http/internal/ascii
+    338 std/net/http/internal/http2
+     29 std/net/http/internal/httpcommon
+     54 std/net/http/internal/httpsfv
+      3 std/net/http/internal/testcert
+     42 std/net/netip
+     57 std/net/textproto
+     99 std/net/url
+    238 std/os
+     34 std/os/exec
+     19 std/os/signal
+     25 std/path
+     69 std/path/filepath
+    112 std/reflect
+    181 std/regexp
+    168 std/regexp/syntax
+    441 std/runtime
+      1 std/simd
+     57 std/slices
+     17 std/sort
+     50 std/strconv
+    236 std/strings
+     28 std/sync
+     45 std/sync/atomic
+     96 std/testing
+     67 std/testing/fstest
+     30 std/testing/fuzzhost
+     14 std/testing/quick
+     14 std/testing/simdtest
+      6 std/testing/slogtest
+      8 std/text/tabwriter
+    130 std/text/template
+    220 std/text/template/parse
+      4 std/thread
+    119 std/time
+     15 std/unicode
+     28 std/unicode/utf16
+     34 std/unicode/utf8
+    211 std/vare/ast
+     52 std/vare/doc
+     95 std/vare/load
+     74 std/vare/parser
+     83 std/vare/printer
+    129 std/vare/routes
+     33 std/vare/scanner
+      5 std/vare/token
+    846 std/vare/types
+     87 std/vare/types/internal/constant
+
+## The gaps of std/strings
+
+std/strings/builder.vare:65:28: vet(missingownership): strings.Builder.String result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/builder.vare:125:25: vet(missingownership): strings.Builder.Write parameter p needs vet:borrow p or vet:own p
+std/strings/builder.vare:149:31: vet(missingownership): strings.Builder.WriteString parameter s needs vet:borrow s or vet:own s
+std/strings/compare.vare:17:14: vet(missingownership): strings.Compare parameter a needs vet:borrow a or vet:own a
+std/strings/compare.vare:17:17: vet(missingownership): strings.Compare parameter b needs vet:borrow b or vet:own b
+std/strings/convert.vare:19:12: vet(missingownership): strings.Bytes parameter s needs vet:borrow s or vet:own s
+std/strings/convert.vare:19:59: vet(missingownership): strings.Bytes result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/convert.vare:29:16: vet(missingownership): strings.FromBytes parameter b needs vet:borrow b or vet:own b
+std/strings/convert.vare:29:63: vet(missingownership): strings.FromBytes result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/convert.vare:43:12: vet(missingownership): strings.Runes parameter s needs vet:borrow s or vet:own s
+std/strings/convert.vare:43:59: vet(missingownership): strings.Runes result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/convert.vare:58:16: vet(missingownership): strings.FromRunes parameter runes needs vet:borrow runes or vet:own runes
+std/strings/convert.vare:58:67: vet(missingownership): strings.FromRunes result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/convert.vare:84:60: vet(missingownership): strings.FromRune result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/memory.vare:17:47: vet(missingownership): strings.Concat result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/memory.vare:46:11: vet(missingownership): strings.Free parameter s needs vet:borrow s or vet:own s
+std/strings/reader.vare:43:23: vet(missingownership): strings.Reader.Read parameter b needs vet:borrow b or vet:own b
+std/strings/reader.vare:56:25: vet(missingownership): strings.Reader.ReadAt parameter b needs vet:borrow b or vet:own b
+std/strings/reader.vare:157:24: vet(missingownership): strings.Reader.Reset parameter s needs vet:borrow s or vet:own s
+std/strings/reader.vare:165:16: vet(missingownership): strings.NewReader parameter s needs vet:borrow s or vet:own s
+std/strings/reader.vare:169:14: vet(missingownership): strings.bytesOf parameter s needs vet:borrow s or vet:own s
+std/strings/reader.vare:169:24: vet(missingownership): strings.bytesOf result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/replace.vare:113:28: vet(missingownership): strings.Replacer.Replace parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:113:75: vet(missingownership): strings.Replacer.Replace result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/replace.vare:129:45: vet(missingownership): strings.Replacer.WriteString parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:196:24: vet(missingownership): strings.trieNode.add parameter key needs vet:borrow key or vet:own key
+std/strings/replace.vare:196:29: vet(missingownership): strings.trieNode.add parameter val needs vet:borrow val or vet:own val
+std/strings/replace.vare:196:55: vet(missingownership): strings.trieNode.add parameter r needs vet:borrow r or vet:own r
+std/strings/replace.vare:257:34: vet(missingownership): strings.genericReplacer.lookup parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:257:62: vet(missingownership): strings.genericReplacer.lookup result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/replace.vare:308:26: vet(missingownership): strings.makeGenericReplacer parameter oldnew needs vet:borrow oldnew or vet:own oldnew
+std/strings/replace.vare:308:60: vet(missingownership): strings.makeGenericReplacer result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/replace.vare:341:35: vet(missingownership): strings.genericReplacer.Replace parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:341:62: vet(missingownership): strings.genericReplacer.Replace result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/replace.vare:356:52: vet(missingownership): strings.genericReplacer.WriteString parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:401:59: vet(missingownership): strings.genericReplacer.writeStringGeneric parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:440:31: vet(missingownership): strings.makeSingleStringReplacer parameter pattern needs vet:borrow pattern or vet:own pattern
+std/strings/replace.vare:440:47: vet(missingownership): strings.makeSingleStringReplacer parameter value needs vet:borrow value or vet:own value
+std/strings/replace.vare:440:78: vet(missingownership): strings.makeSingleStringReplacer result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/replace.vare:447:40: vet(missingownership): strings.singleStringReplacer.Replace parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:447:67: vet(missingownership): strings.singleStringReplacer.Replace result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/replace.vare:472:57: vet(missingownership): strings.singleStringReplacer.WriteString parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:494:32: vet(missingownership): strings.byteReplacer.Replace parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:494:59: vet(missingownership): strings.byteReplacer.Replace result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/replace.vare:505:49: vet(missingownership): strings.byteReplacer.WriteString parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:550:38: vet(missingownership): strings.byteStringReplacer.Replace parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:550:65: vet(missingownership): strings.byteStringReplacer.Replace result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/replace.vare:589:55: vet(missingownership): strings.byteStringReplacer.WriteString parameter s needs vet:borrow s or vet:own s
+std/strings/replace.vare:632:62: vet(missingownership): strings.byteStringReplacer.writeStringGeneric parameter s needs vet:borrow s or vet:own s
+std/strings/search.vare:52:23: vet(missingownership): strings.makeStringFinder parameter pattern needs vet:borrow pattern or vet:own pattern
+std/strings/search.vare:52:56: vet(missingownership): strings.makeStringFinder result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/search.vare:94:26: vet(missingownership): strings.longestCommonSuffix parameter a needs vet:borrow a or vet:own a
+std/strings/search.vare:94:29: vet(missingownership): strings.longestCommonSuffix parameter b needs vet:borrow b or vet:own b
+std/strings/search.vare:105:29: vet(missingownership): strings.stringFinder.next parameter text needs vet:borrow text or vet:own text
+std/strings/simd.vare:18:13: vet(missingownership): strings.isByte parameter chars needs vet:borrow chars or vet:own chars
+std/strings/simd.vare:23:15: vet(missingownership): strings.stringOf parameter b needs vet:borrow b or vet:own b
+std/strings/simd.vare:23:25: vet(missingownership): strings.stringOf result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/simd.vare:29:16: vet(missingownership): strings.splitByte parameter s needs vet:borrow s or vet:own s
+std/strings/simd.vare:29:19: vet(missingownership): strings.splitByte parameter sep needs vet:borrow sep or vet:own sep
+std/strings/simd.vare:29:65: vet(missingownership): strings.splitByte result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/simd.vare:74:17: vet(missingownership): strings.fieldsSIMD parameter s needs vet:borrow s or vet:own s
+std/strings/simd.vare:74:45: vet(missingownership): strings.fieldsSIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/simd.vare:132:18: vet(missingownership): strings.toUpperSIMD parameter s needs vet:borrow s or vet:own s
+std/strings/simd.vare:132:45: vet(missingownership): strings.toUpperSIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/simd.vare:146:18: vet(missingownership): strings.toLowerSIMD parameter s needs vet:borrow s or vet:own s
+std/strings/simd.vare:146:45: vet(missingownership): strings.toLowerSIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/simd.vare:178:35: vet(missingownership): strings.genericReplacer.prepare parameter oldnew needs vet:borrow oldnew or vet:own oldnew
+std/strings/simd.vare:193:19: vet(missingownership): strings.indexAnySIMD parameter s needs vet:borrow s or vet:own s
+std/strings/simd.vare:193:29: vet(missingownership): strings.indexAnySIMD parameter chars needs vet:borrow chars or vet:own chars
+std/strings/simd.vare:203:23: vet(missingownership): strings.lastIndexAnySIMD parameter s needs vet:borrow s or vet:own s
+std/strings/simd.vare:203:33: vet(missingownership): strings.lastIndexAnySIMD parameter chars needs vet:borrow chars or vet:own chars
+std/strings/simd.vare:216:18: vet(missingownership): strings.toTitleSIMD parameter s needs vet:borrow s or vet:own s
+std/strings/simd.vare:216:45: vet(missingownership): strings.toTitleSIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/simd.vare:227:22: vet(missingownership): strings.toValidUTF8SIMD parameter s needs vet:borrow s or vet:own s
+std/strings/simd.vare:227:25: vet(missingownership): strings.toValidUTF8SIMD parameter replacement needs vet:borrow replacement or vet:own replacement
+std/strings/simd.vare:227:62: vet(missingownership): strings.toValidUTF8SIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/simd.vare:238:20: vet(missingownership): strings.equalFoldSIMD parameter s needs vet:borrow s or vet:own s
+std/strings/simd.vare:238:23: vet(missingownership): strings.equalFoldSIMD parameter t needs vet:borrow t or vet:own t
+std/strings/strings.vare:26:11: vet(missingownership): strings.view parameter b needs vet:borrow b or vet:own b
+std/strings/strings.vare:26:21: vet(missingownership): strings.view result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:36:14: vet(missingownership): strings.explode parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:36:49: vet(missingownership): strings.explode result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:55:12: vet(missingownership): strings.Count parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:55:15: vet(missingownership): strings.Count parameter substr needs vet:borrow substr or vet:own substr
+std/strings/strings.vare:75:15: vet(missingownership): strings.Contains parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:75:18: vet(missingownership): strings.Contains parameter substr needs vet:borrow substr or vet:own substr
+std/strings/strings.vare:80:18: vet(missingownership): strings.ContainsAny parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:80:21: vet(missingownership): strings.ContainsAny parameter chars needs vet:borrow chars or vet:own chars
+std/strings/strings.vare:85:19: vet(missingownership): strings.ContainsRune parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:91:19: vet(missingownership): strings.ContainsFunc parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:96:16: vet(missingownership): strings.LastIndex parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:96:19: vet(missingownership): strings.LastIndex parameter substr needs vet:borrow substr or vet:own substr
+std/strings/strings.vare:106:23: vet(missingownership): strings.lastIndexGeneric parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:106:26: vet(missingownership): strings.lastIndexGeneric parameter substr needs vet:borrow substr or vet:own substr
+std/strings/strings.vare:125:16: vet(missingownership): strings.IndexByte parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:133:16: vet(missingownership): strings.IndexRune parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:217:15: vet(missingownership): strings.IndexAny parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:217:18: vet(missingownership): strings.IndexAny parameter chars needs vet:borrow chars or vet:own chars
+std/strings/strings.vare:227:22: vet(missingownership): strings.indexAnyGeneric parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:227:25: vet(missingownership): strings.indexAnyGeneric parameter chars needs vet:borrow chars or vet:own chars
+std/strings/strings.vare:261:19: vet(missingownership): strings.LastIndexAny parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:261:22: vet(missingownership): strings.LastIndexAny parameter chars needs vet:borrow chars or vet:own chars
+std/strings/strings.vare:271:26: vet(missingownership): strings.lastIndexAnyGeneric parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:271:29: vet(missingownership): strings.lastIndexAnyGeneric parameter chars needs vet:borrow chars or vet:own chars
+std/strings/strings.vare:321:20: vet(missingownership): strings.LastIndexByte parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:327:15: vet(missingownership): strings.genSplit parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:327:18: vet(missingownership): strings.genSplit parameter sep needs vet:borrow sep or vet:own sep
+std/strings/strings.vare:327:64: vet(missingownership): strings.genSplit result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:370:13: vet(missingownership): strings.SplitN parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:370:16: vet(missingownership): strings.SplitN parameter sep needs vet:borrow sep or vet:own sep
+std/strings/strings.vare:370:72: vet(missingownership): strings.SplitN result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:392:18: vet(missingownership): strings.SplitAfterN parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:392:21: vet(missingownership): strings.SplitAfterN parameter sep needs vet:borrow sep or vet:own sep
+std/strings/strings.vare:392:77: vet(missingownership): strings.SplitAfterN result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:416:12: vet(missingownership): strings.Split parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:416:15: vet(missingownership): strings.Split parameter sep needs vet:borrow sep or vet:own sep
+std/strings/strings.vare:416:64: vet(missingownership): strings.Split result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:438:17: vet(missingownership): strings.SplitAfter parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:438:20: vet(missingownership): strings.SplitAfter parameter sep needs vet:borrow sep or vet:own sep
+std/strings/strings.vare:438:69: vet(missingownership): strings.SplitAfter result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:457:13: vet(missingownership): strings.Fields parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:457:61: vet(missingownership): strings.Fields result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:467:20: vet(missingownership): strings.fieldsGeneric parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:467:48: vet(missingownership): strings.fieldsGeneric result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:528:17: vet(missingownership): strings.FieldsFunc parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:528:84: vet(missingownership): strings.FieldsFunc result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:578:11: vet(missingownership): strings.Join parameter elems needs vet:borrow elems or vet:own elems
+std/strings/strings.vare:578:27: vet(missingownership): strings.Join parameter sep needs vet:borrow sep or vet:own sep
+std/strings/strings.vare:578:76: vet(missingownership): strings.Join result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:612:16: vet(missingownership): strings.HasPrefix parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:612:19: vet(missingownership): strings.HasPrefix parameter prefix needs vet:borrow prefix or vet:own prefix
+std/strings/strings.vare:617:16: vet(missingownership): strings.HasSuffix parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:617:19: vet(missingownership): strings.HasSuffix parameter suffix needs vet:borrow suffix or vet:own suffix
+std/strings/strings.vare:628:35: vet(missingownership): strings.Map parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:628:82: vet(missingownership): strings.Map result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:696:13: vet(missingownership): strings.Repeat parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:696:71: vet(missingownership): strings.Repeat result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:760:14: vet(missingownership): strings.ToUpper parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:760:61: vet(missingownership): strings.ToUpper result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:770:21: vet(missingownership): strings.toUpperGeneric parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:770:48: vet(missingownership): strings.toUpperGeneric result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:813:14: vet(missingownership): strings.ToLower parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:813:61: vet(missingownership): strings.ToLower result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:823:21: vet(missingownership): strings.toLowerGeneric parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:823:48: vet(missingownership): strings.toLowerGeneric result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:867:14: vet(missingownership): strings.ToTitle parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:867:61: vet(missingownership): strings.ToTitle result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:877:21: vet(missingownership): strings.toTitleGeneric parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:877:48: vet(missingownership): strings.toTitleGeneric result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:887:21: vet(missingownership): strings.ToUpperSpecial parameter c needs vet:borrow c or vet:own c
+std/strings/strings.vare:887:44: vet(missingownership): strings.ToUpperSpecial parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:887:91: vet(missingownership): strings.ToUpperSpecial result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:897:21: vet(missingownership): strings.ToLowerSpecial parameter c needs vet:borrow c or vet:own c
+std/strings/strings.vare:897:44: vet(missingownership): strings.ToLowerSpecial parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:897:91: vet(missingownership): strings.ToLowerSpecial result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:907:21: vet(missingownership): strings.ToTitleSpecial parameter c needs vet:borrow c or vet:own c
+std/strings/strings.vare:907:44: vet(missingownership): strings.ToTitleSpecial parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:907:91: vet(missingownership): strings.ToTitleSpecial result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:917:18: vet(missingownership): strings.ToValidUTF8 parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:917:21: vet(missingownership): strings.ToValidUTF8 parameter replacement needs vet:borrow replacement or vet:own replacement
+std/strings/strings.vare:917:78: vet(missingownership): strings.ToValidUTF8 result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:927:25: vet(missingownership): strings.toValidUTF8Generic parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:927:28: vet(missingownership): strings.toValidUTF8Generic parameter replacement needs vet:borrow replacement or vet:own replacement
+std/strings/strings.vare:927:65: vet(missingownership): strings.toValidUTF8Generic result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:978:19: vet(missingownership): strings.TrimLeftFunc parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:978:48: vet(missingownership): strings.TrimLeftFunc result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:988:20: vet(missingownership): strings.TrimRightFunc parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:988:49: vet(missingownership): strings.TrimRightFunc result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1001:15: vet(missingownership): strings.TrimFunc parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1001:44: vet(missingownership): strings.TrimFunc result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1007:16: vet(missingownership): strings.IndexFunc parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1013:20: vet(missingownership): strings.LastIndexFunc parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1020:16: vet(missingownership): strings.indexFunc parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1032:20: vet(missingownership): strings.lastIndexFunc parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1062:19: vet(missingownership): strings.makeASCIISet parameter chars needs vet:borrow chars or vet:own chars
+std/strings/strings.vare:1090:11: vet(missingownership): strings.Trim parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1090:14: vet(missingownership): strings.Trim parameter cutset needs vet:borrow cutset or vet:own cutset
+std/strings/strings.vare:1090:29: vet(missingownership): strings.Trim result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1107:15: vet(missingownership): strings.TrimLeft parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1107:18: vet(missingownership): strings.TrimLeft parameter cutset needs vet:borrow cutset or vet:own cutset
+std/strings/strings.vare:1107:33: vet(missingownership): strings.TrimLeft result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1120:19: vet(missingownership): strings.trimLeftByte parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1120:37: vet(missingownership): strings.trimLeftByte result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1127:20: vet(missingownership): strings.trimLeftASCII parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1127:30: vet(missingownership): strings.trimLeftASCII parameter as needs vet:borrow as or vet:own as
+std/strings/strings.vare:1127:44: vet(missingownership): strings.trimLeftASCII result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1137:22: vet(missingownership): strings.trimLeftUnicode parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1137:25: vet(missingownership): strings.trimLeftUnicode parameter cutset needs vet:borrow cutset or vet:own cutset
+std/strings/strings.vare:1137:40: vet(missingownership): strings.trimLeftUnicode result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1152:16: vet(missingownership): strings.TrimRight parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1152:19: vet(missingownership): strings.TrimRight parameter cutset needs vet:borrow cutset or vet:own cutset
+std/strings/strings.vare:1152:34: vet(missingownership): strings.TrimRight result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1165:20: vet(missingownership): strings.trimRightByte parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1165:38: vet(missingownership): strings.trimRightByte result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1172:21: vet(missingownership): strings.trimRightASCII parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1172:31: vet(missingownership): strings.trimRightASCII parameter as needs vet:borrow as or vet:own as
+std/strings/strings.vare:1172:45: vet(missingownership): strings.trimRightASCII result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1182:23: vet(missingownership): strings.trimRightUnicode parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1182:26: vet(missingownership): strings.trimRightUnicode parameter cutset needs vet:borrow cutset or vet:own cutset
+std/strings/strings.vare:1182:41: vet(missingownership): strings.trimRightUnicode result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1199:16: vet(missingownership): strings.TrimSpace parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1199:26: vet(missingownership): strings.TrimSpace result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1232:17: vet(missingownership): strings.TrimPrefix parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1232:20: vet(missingownership): strings.TrimPrefix parameter prefix needs vet:borrow prefix or vet:own prefix
+std/strings/strings.vare:1232:35: vet(missingownership): strings.TrimPrefix result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1238:17: vet(missingownership): strings.TrimSuffix parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1238:20: vet(missingownership): strings.TrimSuffix parameter suffix needs vet:borrow suffix or vet:own suffix
+std/strings/strings.vare:1238:35: vet(missingownership): strings.TrimSuffix result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1252:14: vet(missingownership): strings.Replace parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1252:17: vet(missingownership): strings.Replace parameter old needs vet:borrow old or vet:own old
+std/strings/strings.vare:1252:22: vet(missingownership): strings.Replace parameter new needs vet:borrow new or vet:own new
+std/strings/strings.vare:1252:78: vet(missingownership): strings.Replace result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1300:17: vet(missingownership): strings.ReplaceAll parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1300:20: vet(missingownership): strings.ReplaceAll parameter old needs vet:borrow old or vet:own old
+std/strings/strings.vare:1300:25: vet(missingownership): strings.ReplaceAll parameter new needs vet:borrow new or vet:own new
+std/strings/strings.vare:1300:74: vet(missingownership): strings.ReplaceAll result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1307:16: vet(missingownership): strings.EqualFold parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1307:19: vet(missingownership): strings.EqualFold parameter t needs vet:borrow t or vet:own t
+std/strings/strings.vare:1317:23: vet(missingownership): strings.equalFoldGeneric parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1317:26: vet(missingownership): strings.equalFoldGeneric parameter t needs vet:borrow t or vet:own t
+std/strings/strings.vare:1399:12: vet(missingownership): strings.Index parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1399:15: vet(missingownership): strings.Index parameter substr needs vet:borrow substr or vet:own substr
+std/strings/strings.vare:1407:10: vet(missingownership): strings.Cut parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1407:13: vet(missingownership): strings.Cut parameter sep needs vet:borrow sep or vet:own sep
+std/strings/strings.vare:1407:26: vet(missingownership): strings.Cut result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1407:34: vet(missingownership): strings.Cut result 2 needs vet:result 2 own or vet:result 2 borrow <parameter>
+std/strings/strings.vare:1415:16: vet(missingownership): strings.CutPrefix parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1415:19: vet(missingownership): strings.CutPrefix parameter prefix needs vet:borrow prefix or vet:own prefix
+std/strings/strings.vare:1415:35: vet(missingownership): strings.CutPrefix result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1423:16: vet(missingownership): strings.CutSuffix parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1423:19: vet(missingownership): strings.CutSuffix parameter suffix needs vet:borrow suffix or vet:own suffix
+std/strings/strings.vare:1423:35: vet(missingownership): strings.CutSuffix result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1431:14: vet(missingownership): strings.CutLast parameter s needs vet:borrow s or vet:own s
+std/strings/strings.vare:1431:17: vet(missingownership): strings.CutLast parameter sep needs vet:borrow sep or vet:own sep
+std/strings/strings.vare:1431:30: vet(missingownership): strings.CutLast result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/strings/strings.vare:1431:38: vet(missingownership): strings.CutLast result 2 needs vet:result 2 own or vet:result 2 borrow <parameter>
+
+## The gaps of std/bytes
+
+std/bytes/buffer.vare:73:26: vet(missingownership): bytes.Buffer.Bytes result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/buffer.vare:79:36: vet(missingownership): bytes.Buffer.AvailableBuffer result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/buffer.vare:88:27: vet(missingownership): bytes.Buffer.String result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/buffer.vare:102:30: vet(missingownership): bytes.Buffer.Peek result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/buffer.vare:219:24: vet(missingownership): bytes.Buffer.Write parameter p needs vet:borrow p or vet:own p
+std/bytes/buffer.vare:231:30: vet(missingownership): bytes.Buffer.WriteString parameter s needs vet:borrow s or vet:own s
+std/bytes/buffer.vare:279:16: vet(missingownership): bytes.growSlice parameter b needs vet:borrow b or vet:own b
+std/bytes/buffer.vare:353:23: vet(missingownership): bytes.Buffer.Read parameter p needs vet:borrow p or vet:own p
+std/bytes/buffer.vare:375:30: vet(missingownership): bytes.Buffer.Next result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/buffer.vare:464:77: vet(missingownership): bytes.Buffer.ReadBytes result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/buffer.vare:476:41: vet(missingownership): bytes.Buffer.readSlice result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/buffer.vare:498:78: vet(missingownership): bytes.Buffer.ReadString result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/buffer.vare:530:22: vet(missingownership): bytes.NewBufferString parameter s needs vet:borrow s or vet:own s
+std/bytes/buffer.vare:548:14: vet(missingownership): bytes.bytesOf parameter s needs vet:borrow s or vet:own s
+std/bytes/buffer.vare:548:24: vet(missingownership): bytes.bytesOf result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:23:11: vet(missingownership): bytes.view parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:23:21: vet(missingownership): bytes.view result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:34:12: vet(missingownership): bytes.clone parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:34:39: vet(missingownership): bytes.clone result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:43:12: vet(missingownership): bytes.Equal parameter a needs vet:borrow a or vet:own a
+std/bytes/bytes.vare:43:15: vet(missingownership): bytes.Equal parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:51:14: vet(missingownership): bytes.Compare parameter a needs vet:borrow a or vet:own a
+std/bytes/bytes.vare:51:17: vet(missingownership): bytes.Compare parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:58:14: vet(missingownership): bytes.explode parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:58:49: vet(missingownership): bytes.explode result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:81:12: vet(missingownership): bytes.Count parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:81:15: vet(missingownership): bytes.Count parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:101:15: vet(missingownership): bytes.Contains parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:101:18: vet(missingownership): bytes.Contains parameter subslice needs vet:borrow subslice or vet:own subslice
+std/bytes/bytes.vare:106:18: vet(missingownership): bytes.ContainsAny parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:106:28: vet(missingownership): bytes.ContainsAny parameter chars needs vet:borrow chars or vet:own chars
+std/bytes/bytes.vare:111:19: vet(missingownership): bytes.ContainsRune parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:117:19: vet(missingownership): bytes.ContainsFunc parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:122:16: vet(missingownership): bytes.IndexByte parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:127:16: vet(missingownership): bytes.LastIndex parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:127:19: vet(missingownership): bytes.LastIndex parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:137:23: vet(missingownership): bytes.lastIndexGeneric parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:137:26: vet(missingownership): bytes.lastIndexGeneric parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:156:20: vet(missingownership): bytes.LastIndexByte parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:165:16: vet(missingownership): bytes.IndexRune parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:255:15: vet(missingownership): bytes.IndexAny parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:255:25: vet(missingownership): bytes.IndexAny parameter chars needs vet:borrow chars or vet:own chars
+std/bytes/bytes.vare:265:22: vet(missingownership): bytes.indexAnyGeneric parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:265:32: vet(missingownership): bytes.indexAnyGeneric parameter chars needs vet:borrow chars or vet:own chars
+std/bytes/bytes.vare:346:19: vet(missingownership): bytes.LastIndexAny parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:346:29: vet(missingownership): bytes.LastIndexAny parameter chars needs vet:borrow chars or vet:own chars
+std/bytes/bytes.vare:356:26: vet(missingownership): bytes.lastIndexAnyGeneric parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:356:36: vet(missingownership): bytes.lastIndexAnyGeneric parameter chars needs vet:borrow chars or vet:own chars
+std/bytes/bytes.vare:441:15: vet(missingownership): bytes.genSplit parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:441:18: vet(missingownership): bytes.genSplit parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:441:64: vet(missingownership): bytes.genSplit result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:481:13: vet(missingownership): bytes.SplitN parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:481:16: vet(missingownership): bytes.SplitN parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:481:72: vet(missingownership): bytes.SplitN result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:500:18: vet(missingownership): bytes.SplitAfterN parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:500:21: vet(missingownership): bytes.SplitAfterN parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:500:77: vet(missingownership): bytes.SplitAfterN result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:518:12: vet(missingownership): bytes.Split parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:518:15: vet(missingownership): bytes.Split parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:518:64: vet(missingownership): bytes.Split result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:534:17: vet(missingownership): bytes.SplitAfter parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:534:20: vet(missingownership): bytes.SplitAfter parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:534:69: vet(missingownership): bytes.SplitAfter result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:554:13: vet(missingownership): bytes.Fields parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:554:61: vet(missingownership): bytes.Fields result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:564:20: vet(missingownership): bytes.fieldsGeneric parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:564:48: vet(missingownership): bytes.fieldsGeneric result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:627:17: vet(missingownership): bytes.FieldsFunc parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:627:84: vet(missingownership): bytes.FieldsFunc result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:675:11: vet(missingownership): bytes.Join parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:675:23: vet(missingownership): bytes.Join parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:675:72: vet(missingownership): bytes.Join result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:708:16: vet(missingownership): bytes.HasPrefix parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:708:19: vet(missingownership): bytes.HasPrefix parameter prefix needs vet:borrow prefix or vet:own prefix
+std/bytes/bytes.vare:713:16: vet(missingownership): bytes.HasSuffix parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:713:19: vet(missingownership): bytes.HasSuffix parameter suffix needs vet:borrow suffix or vet:own suffix
+std/bytes/bytes.vare:724:37: vet(missingownership): bytes.Map parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:724:84: vet(missingownership): bytes.Map result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:747:13: vet(missingownership): bytes.Repeat parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:747:71: vet(missingownership): bytes.Repeat result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:800:14: vet(missingownership): bytes.ToUpper parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:800:61: vet(missingownership): bytes.ToUpper result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:810:21: vet(missingownership): bytes.toUpperGeneric parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:810:48: vet(missingownership): bytes.toUpperGeneric result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:844:14: vet(missingownership): bytes.ToLower parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:844:61: vet(missingownership): bytes.ToLower result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:854:21: vet(missingownership): bytes.toLowerGeneric parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:854:48: vet(missingownership): bytes.toLowerGeneric result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:886:14: vet(missingownership): bytes.ToTitle parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:886:61: vet(missingownership): bytes.ToTitle result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:896:21: vet(missingownership): bytes.toTitleGeneric parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:896:48: vet(missingownership): bytes.toTitleGeneric result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:905:21: vet(missingownership): bytes.ToUpperSpecial parameter c needs vet:borrow c or vet:own c
+std/bytes/bytes.vare:905:44: vet(missingownership): bytes.ToUpperSpecial parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:905:91: vet(missingownership): bytes.ToUpperSpecial result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:914:21: vet(missingownership): bytes.ToLowerSpecial parameter c needs vet:borrow c or vet:own c
+std/bytes/bytes.vare:914:44: vet(missingownership): bytes.ToLowerSpecial parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:914:91: vet(missingownership): bytes.ToLowerSpecial result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:923:21: vet(missingownership): bytes.ToTitleSpecial parameter c needs vet:borrow c or vet:own c
+std/bytes/bytes.vare:923:44: vet(missingownership): bytes.ToTitleSpecial parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:923:91: vet(missingownership): bytes.ToTitleSpecial result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:932:18: vet(missingownership): bytes.ToValidUTF8 parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:932:21: vet(missingownership): bytes.ToValidUTF8 parameter replacement needs vet:borrow replacement or vet:own replacement
+std/bytes/bytes.vare:932:78: vet(missingownership): bytes.ToValidUTF8 result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:942:25: vet(missingownership): bytes.toValidUTF8Generic parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:942:28: vet(missingownership): bytes.toValidUTF8Generic parameter replacement needs vet:borrow replacement or vet:own replacement
+std/bytes/bytes.vare:942:65: vet(missingownership): bytes.toValidUTF8Generic result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:971:19: vet(missingownership): bytes.TrimLeftFunc parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:971:50: vet(missingownership): bytes.TrimLeftFunc result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:981:20: vet(missingownership): bytes.TrimRightFunc parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:981:51: vet(missingownership): bytes.TrimRightFunc result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:994:15: vet(missingownership): bytes.TrimFunc parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:994:46: vet(missingownership): bytes.TrimFunc result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1000:17: vet(missingownership): bytes.TrimPrefix parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1000:20: vet(missingownership): bytes.TrimPrefix parameter prefix needs vet:borrow prefix or vet:own prefix
+std/bytes/bytes.vare:1000:35: vet(missingownership): bytes.TrimPrefix result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1009:17: vet(missingownership): bytes.TrimSuffix parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1009:20: vet(missingownership): bytes.TrimSuffix parameter suffix needs vet:borrow suffix or vet:own suffix
+std/bytes/bytes.vare:1009:35: vet(missingownership): bytes.TrimSuffix result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1019:16: vet(missingownership): bytes.IndexFunc parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1026:20: vet(missingownership): bytes.LastIndexFunc parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1033:16: vet(missingownership): bytes.indexFunc parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1048:20: vet(missingownership): bytes.lastIndexFunc parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1081:19: vet(missingownership): bytes.makeASCIISet parameter chars needs vet:borrow chars or vet:own chars
+std/bytes/bytes.vare:1110:19: vet(missingownership): bytes.containsRune parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1121:11: vet(missingownership): bytes.Trim parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1121:21: vet(missingownership): bytes.Trim parameter cutset needs vet:borrow cutset or vet:own cutset
+std/bytes/bytes.vare:1121:36: vet(missingownership): bytes.Trim result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1140:15: vet(missingownership): bytes.TrimLeft parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1140:25: vet(missingownership): bytes.TrimLeft parameter cutset needs vet:borrow cutset or vet:own cutset
+std/bytes/bytes.vare:1140:40: vet(missingownership): bytes.TrimLeft result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1157:19: vet(missingownership): bytes.trimLeftByte parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1157:37: vet(missingownership): bytes.trimLeftByte result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1168:20: vet(missingownership): bytes.trimLeftASCII parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1168:30: vet(missingownership): bytes.trimLeftASCII parameter as needs vet:borrow as or vet:own as
+std/bytes/bytes.vare:1168:44: vet(missingownership): bytes.trimLeftASCII result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1182:22: vet(missingownership): bytes.trimLeftUnicode parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1182:32: vet(missingownership): bytes.trimLeftUnicode parameter cutset needs vet:borrow cutset or vet:own cutset
+std/bytes/bytes.vare:1182:47: vet(missingownership): bytes.trimLeftUnicode result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1199:16: vet(missingownership): bytes.TrimRight parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1199:26: vet(missingownership): bytes.TrimRight parameter cutset needs vet:borrow cutset or vet:own cutset
+std/bytes/bytes.vare:1199:41: vet(missingownership): bytes.TrimRight result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1212:20: vet(missingownership): bytes.trimRightByte parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1212:38: vet(missingownership): bytes.trimRightByte result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1219:21: vet(missingownership): bytes.trimRightASCII parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1219:31: vet(missingownership): bytes.trimRightASCII parameter as needs vet:borrow as or vet:own as
+std/bytes/bytes.vare:1219:45: vet(missingownership): bytes.trimRightASCII result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1229:23: vet(missingownership): bytes.trimRightUnicode parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1229:33: vet(missingownership): bytes.trimRightUnicode parameter cutset needs vet:borrow cutset or vet:own cutset
+std/bytes/bytes.vare:1229:48: vet(missingownership): bytes.trimRightUnicode result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1284:12: vet(missingownership): bytes.Runes parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1284:59: vet(missingownership): bytes.Runes result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1294:19: vet(missingownership): bytes.runesGeneric parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1294:46: vet(missingownership): bytes.runesGeneric result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1315:14: vet(missingownership): bytes.Replace parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1315:17: vet(missingownership): bytes.Replace parameter old needs vet:borrow old or vet:own old
+std/bytes/bytes.vare:1315:22: vet(missingownership): bytes.Replace parameter new needs vet:borrow new or vet:own new
+std/bytes/bytes.vare:1315:78: vet(missingownership): bytes.Replace result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1362:17: vet(missingownership): bytes.ReplaceAll parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1362:20: vet(missingownership): bytes.ReplaceAll parameter old needs vet:borrow old or vet:own old
+std/bytes/bytes.vare:1362:25: vet(missingownership): bytes.ReplaceAll parameter new needs vet:borrow new or vet:own new
+std/bytes/bytes.vare:1362:74: vet(missingownership): bytes.ReplaceAll result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1369:16: vet(missingownership): bytes.EqualFold parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1369:19: vet(missingownership): bytes.EqualFold parameter t needs vet:borrow t or vet:own t
+std/bytes/bytes.vare:1379:23: vet(missingownership): bytes.equalFoldGeneric parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1379:26: vet(missingownership): bytes.equalFoldGeneric parameter t needs vet:borrow t or vet:own t
+std/bytes/bytes.vare:1458:12: vet(missingownership): bytes.Index parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1458:15: vet(missingownership): bytes.Index parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:1551:10: vet(missingownership): bytes.Cut parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1551:13: vet(missingownership): bytes.Cut parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:1551:26: vet(missingownership): bytes.Cut result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1551:34: vet(missingownership): bytes.Cut result 2 needs vet:result 2 own or vet:result 2 borrow <parameter>
+std/bytes/bytes.vare:1564:12: vet(missingownership): bytes.Clone parameter b needs vet:borrow b or vet:own b
+std/bytes/bytes.vare:1564:59: vet(missingownership): bytes.Clone result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1577:16: vet(missingownership): bytes.CutPrefix parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1577:19: vet(missingownership): bytes.CutPrefix parameter prefix needs vet:borrow prefix or vet:own prefix
+std/bytes/bytes.vare:1577:35: vet(missingownership): bytes.CutPrefix result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1590:16: vet(missingownership): bytes.CutSuffix parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1590:19: vet(missingownership): bytes.CutSuffix parameter suffix needs vet:borrow suffix or vet:own suffix
+std/bytes/bytes.vare:1590:35: vet(missingownership): bytes.CutSuffix result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1603:14: vet(missingownership): bytes.CutLast parameter s needs vet:borrow s or vet:own s
+std/bytes/bytes.vare:1603:17: vet(missingownership): bytes.CutLast parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/bytes.vare:1603:30: vet(missingownership): bytes.CutLast result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/bytes.vare:1603:38: vet(missingownership): bytes.CutLast result 2 needs vet:result 2 own or vet:result 2 borrow <parameter>
+std/bytes/reader.vare:42:23: vet(missingownership): bytes.Reader.Read parameter b needs vet:borrow b or vet:own b
+std/bytes/reader.vare:55:25: vet(missingownership): bytes.Reader.ReadAt parameter b needs vet:borrow b or vet:own b
+std/bytes/reader.vare:160:24: vet(missingownership): bytes.Reader.Reset parameter b needs vet:borrow b or vet:own b
+std/bytes/reader.vare:167:16: vet(missingownership): bytes.NewReader parameter b needs vet:borrow b or vet:own b
+std/bytes/simd.vare:17:13: vet(missingownership): bytes.isByte parameter chars needs vet:borrow chars or vet:own chars
+std/bytes/simd.vare:23:16: vet(missingownership): bytes.splitByte parameter s needs vet:borrow s or vet:own s
+std/bytes/simd.vare:23:19: vet(missingownership): bytes.splitByte parameter sep needs vet:borrow sep or vet:own sep
+std/bytes/simd.vare:23:65: vet(missingownership): bytes.splitByte result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/simd.vare:67:17: vet(missingownership): bytes.fieldsSIMD parameter s needs vet:borrow s or vet:own s
+std/bytes/simd.vare:67:45: vet(missingownership): bytes.fieldsSIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/simd.vare:123:18: vet(missingownership): bytes.toUpperSIMD parameter s needs vet:borrow s or vet:own s
+std/bytes/simd.vare:123:45: vet(missingownership): bytes.toUpperSIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/simd.vare:137:18: vet(missingownership): bytes.toLowerSIMD parameter s needs vet:borrow s or vet:own s
+std/bytes/simd.vare:137:45: vet(missingownership): bytes.toLowerSIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/simd.vare:153:16: vet(missingownership): bytes.runesSIMD parameter s needs vet:borrow s or vet:own s
+std/bytes/simd.vare:153:43: vet(missingownership): bytes.runesSIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/simd.vare:178:19: vet(missingownership): bytes.indexAnySIMD parameter s needs vet:borrow s or vet:own s
+std/bytes/simd.vare:178:29: vet(missingownership): bytes.indexAnySIMD parameter chars needs vet:borrow chars or vet:own chars
+std/bytes/simd.vare:188:23: vet(missingownership): bytes.lastIndexAnySIMD parameter s needs vet:borrow s or vet:own s
+std/bytes/simd.vare:188:33: vet(missingownership): bytes.lastIndexAnySIMD parameter chars needs vet:borrow chars or vet:own chars
+std/bytes/simd.vare:201:18: vet(missingownership): bytes.toTitleSIMD parameter s needs vet:borrow s or vet:own s
+std/bytes/simd.vare:201:45: vet(missingownership): bytes.toTitleSIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/simd.vare:213:22: vet(missingownership): bytes.toValidUTF8SIMD parameter s needs vet:borrow s or vet:own s
+std/bytes/simd.vare:213:25: vet(missingownership): bytes.toValidUTF8SIMD parameter replacement needs vet:borrow replacement or vet:own replacement
+std/bytes/simd.vare:213:62: vet(missingownership): bytes.toValidUTF8SIMD result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+std/bytes/simd.vare:225:20: vet(missingownership): bytes.equalFoldSIMD parameter s needs vet:borrow s or vet:own s
+std/bytes/simd.vare:225:23: vet(missingownership): bytes.equalFoldSIMD parameter t needs vet:borrow t or vet:own t

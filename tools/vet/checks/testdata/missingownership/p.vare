@@ -1,0 +1,64 @@
+// Package buffer has declarations with and without contracts of ownership, for the audit of
+// SPEC §27.5 (step 59.4).
+package buffer
+
+// vet:borrow src
+func CopyInto(dst []byte, src []byte) []byte {
+	copy(dst, src)
+	return dst
+}
+
+// vet:borrow dst
+// vet:borrow src
+// vet:result 1 borrow dst
+func CopyIntoAll(dst []byte, src []byte) []byte {
+	copy(dst, src)
+	return dst
+}
+
+func Unannotated(p *int, s string) *int { return p }
+
+func Grouped(a, b []byte, n int) int { return len(a) + len(b) + n }
+
+func Shared() (x, y []byte) { return nil, nil }
+
+func Two() ([]byte, string) { return nil, "" }
+
+type Buf struct{ b []byte }
+
+func (b *Buf) Read(dst []byte) []byte { return dst[:copy(dst, b.b)] }
+
+type Bytes []byte
+
+func Named(b Bytes) Bytes { return b }
+
+func First[T any](s []T) *T { return &s[0] }
+
+func useFirst() int { return *First([]int{1}) + len(*First([]string{"a"})) }
+
+func Unsupported(m map[string]int, n int, f func(), d [dynamic]int, rest ...[]byte) error { return nil }
+
+func Unnamed([]byte, *int) {}
+
+func Blank(_ []byte) {}
+
+// vet:borrow nope
+// vet:lend s
+func Invalid(s string) {}
+
+// vet:borrow s
+// vet:own s
+func Contradicted(s string) {}
+
+// vet:own s
+// vet:result 1 borrow s
+func BorrowOfOwned(s string) string { return s }
+
+func Literal() int {
+	f := func(b []byte) []byte { return b }
+	return len(f(nil))
+}
+
+func Ignored(p *int) {} //vare:vet-ignore missingownership the pointer is a handle that nobody frees
+
+func NoReason(p *int) {} //vare:vet-ignore missingownership

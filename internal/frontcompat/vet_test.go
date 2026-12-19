@@ -157,6 +157,7 @@ func TestVetMemoryChecks(t *testing.T) {
 	write("m/m.vare", strings.Replace(body, "%s", "", 1))
 	write("n/n.vare", strings.Replace(strings.Replace(body, "package m", "package n", 1), "%s", " //vare:vet-ignore stackescape the address is for the test", 1))
 	write("d/d.vare", "package d\n\nfunc f() *int {\n\tx := 1\n\treturn &x\n}\n")
+	write("o/o.vare", "package o\n\n// vet:borrow src\nfunc CopyInto(dst []byte, src []byte) []byte {\n\tcopy(dst, src)\n\treturn dst\n}\n")
 	const (
 		view   = "m/m.vare:9:2: vet(viewfree): free of &x: the address of the local variable x\n"
 		double = "m/m.vare:12:2: vet(doublefree): free of p: p was allocated at m/m.vare:10:7 and freed at m/m.vare:11:2\n"
@@ -182,6 +183,9 @@ func TestVetMemoryChecks(t *testing.T) {
 		{"the checks of M56 by name", []string{"-checks", "doublefree,useafterfree,viewfree,stackescape,wrongallocator,lostmemory", "m"}, 1, view + double + after + lost + escape},
 		{"one check", []string{"-checks", "doublefree", "m"}, 1, double},
 		{"a finding with its comment", []string{"n"}, 1, strings.ReplaceAll(view+double+after+lost, "m/m.vare", "n/n.vare")},
+		{"the audit of the contracts, by name", []string{"-checks", "missingownership", "o"}, 1, "o/o.vare:4:15: vet(missingownership): o.CopyInto parameter dst needs vet:borrow dst or vet:own dst\n" +
+			"o/o.vare:4:39: vet(missingownership): o.CopyInto result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>\n"},
+		{"not by default", []string{"o"}, 0, ""},
 	} {
 		out := vetRun(tt.args...)
 		if out.exit != tt.exit || string(out.stdout) != tt.stdout {

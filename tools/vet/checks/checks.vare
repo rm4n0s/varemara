@@ -60,13 +60,17 @@ const (
 	StackEscape    = "stackescape"
 
 	Ownership = "ownership"
+
+	// MissingOwnership is the audit of SPEC §27.5: it runs only when it is named.
+	MissingOwnership = "missingownership"
 )
 
 // The name that the findings of a comment //vare:vet-ignore with a mistake have. It is not a
 // check that -checks selects: a comment that is wrong is always reported.
 const ignoreName = "ignore"
 
-// Names returns the names of the checks that Run knows, in the order in which they run.
+// Names returns the names of the checks that run by default, in the order in which they run.
+// Known also knows those that run only when they are named (Optional).
 //
 // Allocates: the list is a block of a.
 func Names(a mem.Allocator = context.allocator) []string {
@@ -74,14 +78,18 @@ func Names(a mem.Allocator = context.allocator) []string {
 	return joined(a, first, []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, Ownership})
 }
 
-// Known reports whether name is the name of a check.
+// Optional returns the names of the checks that run only when they are named: the audit of the
+// contracts that are missing (SPEC §27.5).
+//
+// Allocates: the list is a block of a.
+func Optional(a mem.Allocator = context.allocator) []string {
+	return joined(a, []string{MissingOwnership}, nil)
+}
+
+// Known reports whether name is the name of a check, one that runs by default or one that runs
+// only when it is named.
 func Known(name string) bool {
-	for _, n := range Names(context.temp) {
-		if n == name {
-			return true
-		}
-	}
-	return false
+	return has(Names(context.temp), name) || has(Optional(context.temp), name)
 }
 
 // Scratch is where the scratch arenas of the checks take their chunks from; nil means the heap.
@@ -209,10 +217,12 @@ func (p *pass) run(name string) {
 		stackEscape(p)
 	case Ownership:
 		ownership(p)
+	case MissingOwnership:
+		missingOwnership(p)
 	}
 }
 
-// Run runs the checks named (all of them when names is empty) over each function of the
+// Run runs the checks named (those of Names when names is empty) over each function of the
 // packages of the program, and returns what they found, less what a comment
 // //vare:vet-ignore on the line of a finding names, and the mistakes of such comments, in
 // the order of the files, the lines, the columns and the names of the checks. A name that
@@ -237,7 +247,7 @@ func Run(prog *Program, names []string, a mem.Allocator = context.allocator) []F
 			continue
 		}
 		p := ptr(context.temp, pass{prog: prog, pkg: pkg, info: pkg.Result.Info, out: a, contracts: table})
-		for _, name := range Names(context.temp) {
+		for _, name := range joined(context.temp, Names(context.temp), Optional(context.temp)) {
 			if has(names, name) {
 				p.runScratch(name)
 			}

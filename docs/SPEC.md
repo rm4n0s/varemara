@@ -3218,6 +3218,8 @@ buffer.vare:2:39: vet(missingownership): buffer.CopyInto result 1 needs vet:resu
 
 After reviewing this body, add `// vet:borrow dst` and `// vet:result 1 borrow dst`. The audit is then clean for this declaration and the caller knows the result shares the lifetime of `dst`.
 
+How it is done (step 59.4). The checks are of two sets: those that run by default (`checks.Names`, the set that the editor and the playground of M45 use), and those that run only when they are named (`checks.Optional`): `missingownership`. Both share `slotsOf` and `readContract` with `ownership`, so a slot is eligible and a clause valid for one exactly when they are for the other. The audit reads each declaration of the selected packages once, from its source (a generic declaration is not read again in its instances), and a package that two patterns select is loaded once. The qualified name is the name of the package, the receiver type for a method, and the function: `buffer.CopyInto`, `bytes.Buffer.Bytes`. A result that is a view of the receiver is a slot that no clause can close in this version. The audit of the library at step 59.4 (`docs/implemented-proofs/59.4-audit.txt`): 11,856 slots without a clause in 172 packages, four decided.
+
 ### 27.6 Evidence and decision after M59
 
 For each memory bug fixed, keep a regression that fails for the original reason before the fix and passes afterwards. Include allocation failure and early exits where relevant. Check the compiler's error moves and cleanup on both backends, and library ownership under tracking and sanitizers. Separate mistakes in lowering from mistakes in library contracts and in user code.

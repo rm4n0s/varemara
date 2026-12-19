@@ -1,0 +1,50 @@
+package checks
+
+import (
+	"strings"
+	"vare/ast"
+)
+
+// missingOwnership is the audit of SPEC §27.5 (step 59.4): for each function and method that a
+// package declares, each parameter and each result that a contract could name and that no valid
+// clause names is a finding at the name of the parameter, or at the name or the type of the
+// result, which says the forms that would decide it. It is not one of the checks that run by
+// default: it is asked for by name (-checks missingownership), and it says what is not yet
+// decided, not what is wrong. The slots are those of ownership (slotsOf): named, not blank, not
+// variadic parameters, and results, of a pointer, a slice or a string, also of a named type; a
+// receiver, an error, a function literal and the other types have no contract. A clause that
+// is wrong decides nothing, so its slot is a finding too (ownership says what is wrong with it).
+// A generic declaration is read once, from its source.
+func missingOwnership(p *pass) {
+	if p.pkg.Result == nil || p.pkg.Result.Pkg == nil {
+		return
+	}
+	pkgName := p.pkg.Result.Pkg.Name()
+	for _, file := range p.files() {
+		for _, d := range file.Decls {
+			decl, ok := d.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			s := slotsOf(p.pkg, p.info, decl)
+			var c *contract
+			if decl.Doc != nil {
+				c = readContract(nil, p.pkg, p.info, decl)
+			}
+			name := strings.Concat(context.temp, pkgName, ".", funcName(decl))
+			for _, sl := range s.params {
+				if sl.name == "" || sl.name == "_" || sl.variadic || !sl.eligible || c.param(sl.name) != ownUnknown {
+					continue
+				}
+				p.report(sl.pos, name, " parameter ", sl.name, " needs vet:borrow ", sl.name, " or vet:own ", sl.name)
+			}
+			for i, sl := range s.results {
+				if !sl.eligible || c.result(i).mode != ownUnknown {
+					continue
+				}
+				n := itoa(i + 1)
+				p.report(sl.pos, name, " result ", n, " needs vet:result ", n, " own or vet:result ", n, " borrow <parameter>")
+			}
+		}
+	}
+}

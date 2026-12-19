@@ -1,0 +1,11 @@
+// Package none has no contract at all: the audit asks for every slot all the same.
+package none
+
+func Clone(s string) string { return s }
+
+func Fill(b []byte, v byte) []byte {
+	for i := range b {
+		b[i] = v
+	}
+	return b
+}

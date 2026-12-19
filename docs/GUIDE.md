@@ -1133,6 +1133,46 @@ store/use.vare:14:2: vet(ownership): free of b: b was given to store.Destroy, wh
 
 What the comments cannot say is left to the code and its documentation: a result that is new on one way and the argument on another, a transfer only on success, the blocks that a block holds (the elements of the list that `strings.Split` returns are views of `s`, the list is yours), the receiver of a method, and which allocator a block needs.
 
+**What is not decided yet: `-checks missingownership`.** The checks of contracts hold code to the contracts that are written; the audit lists where none is. It is not one of the default checks: name it, for one package (`varemara vet -checks missingownership ./buffer`), for a tree (`./...`), or with the check of the contracts that are there (`-checks missingownership,ownership`). Each parameter and result that a contract could name (a pointer, a slice or a string, also of a named type; not a receiver, an unnamed, blank or variadic parameter, or the error of `cant`) and that no valid clause names is a line, at the name of the parameter or at the name or type of the result. A clause that is wrong decides nothing, so its slot is on the list too. Here only `src` is decided:
+
+```vare
+package buffer
+
+// vet:borrow src
+func CopyInto(dst []byte, src []byte) []byte {
+	copy(dst, src)
+	return dst
+}
+```
+
+```text
+$ varemara vet -checks missingownership ./buffer
+buffer/buffer.vare:4:15: vet(missingownership): buffer.CopyInto parameter dst needs vet:borrow dst or vet:own dst
+buffer/buffer.vare:4:39: vet(missingownership): buffer.CopyInto result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>
+```
+
+The body copies into `dst` and gives it back: `dst` is borrowed and the result is a view of it. With the two lines that say so, the audit is clean (exit code 0), and `ownership` holds the body and its callers to them:
+
+```vare
+package buffer
+
+// vet:borrow dst
+// vet:borrow src
+// vet:result 1 borrow dst
+func CopyInto(dst []byte, src []byte) []byte {
+	copy(dst, src)
+	return dst
+}
+```
+
+```text
+$ varemara vet -checks missingownership ./buffer
+$ echo $?
+0
+```
+
+Decide each slot after reading the body, never from the name of the function, and never write a clause to make the list shorter. A result that is a view of the receiver (`Builder.String`) has no clause in this version; a line `//vare:vet-ignore missingownership <reason>` at the end of its line takes it off the list, and decides nothing. The library has two contracts so far, so `varemara vet -checks missingownership std/...` lists more than eleven thousand slots: that list is the work that is left, not a mistake.
+
 ```vare
 package main
 

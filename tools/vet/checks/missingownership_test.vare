@@ -1,0 +1,56 @@
+package checks
+
+import "testing"
+
+// TestMissingOwnership: the audit of the contracts that are missing (step 59.4), every finding
+// exact, in the order of the positions.
+func TestMissingOwnership(t *testing.T) {
+	checkMessages(t, "testdata/missingownership", MissingOwnership, []string{
+		"6:15: buffer.CopyInto parameter dst needs vet:borrow dst or vet:own dst",
+		"6:39: buffer.CopyInto result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>",
+		"19:18: buffer.Unannotated parameter p needs vet:borrow p or vet:own p",
+		"19:26: buffer.Unannotated parameter s needs vet:borrow s or vet:own s",
+		"19:36: buffer.Unannotated result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>",
+		"21:14: buffer.Grouped parameter a needs vet:borrow a or vet:own a",
+		"21:17: buffer.Grouped parameter b needs vet:borrow b or vet:own b",
+		"23:16: buffer.Shared result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>",
+		"23:19: buffer.Shared result 2 needs vet:result 2 own or vet:result 2 borrow <parameter>",
+		"25:13: buffer.Two result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>",
+		"25:21: buffer.Two result 2 needs vet:result 2 own or vet:result 2 borrow <parameter>",
+		"29:20: buffer.Buf.Read parameter dst needs vet:borrow dst or vet:own dst",
+		"29:32: buffer.Buf.Read result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>",
+		"33:12: buffer.Named parameter b needs vet:borrow b or vet:own b",
+		"33:21: buffer.Named result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>",
+		"35:19: buffer.First parameter s needs vet:borrow s or vet:own s",
+		"35:26: buffer.First result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>",
+		"47:14: buffer.Invalid parameter s needs vet:borrow s or vet:own s",
+		"51:19: buffer.Contradicted parameter s needs vet:borrow s or vet:own s",
+		"55:30: buffer.BorrowOfOwned result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>",
+		"64:15: buffer.NoReason parameter p needs vet:borrow p or vet:own p",
+		"64:26: //vare:vet-ignore missingownership needs a reason",
+	})
+}
+
+// TestMissingOwnershipUnannotated: a package without a single contract is audited all the same,
+// when the check is named.
+func TestMissingOwnershipUnannotated(t *testing.T) {
+	checkMessages(t, "testdata/missingownership/none", MissingOwnership, []string{
+		"4:12: none.Clone parameter s needs vet:borrow s or vet:own s",
+		"4:22: none.Clone result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>",
+		"6:11: none.Fill parameter b needs vet:borrow b or vet:own b",
+		"6:29: none.Fill result 1 needs vet:result 1 own or vet:result 1 borrow <parameter>",
+	})
+}
+
+// TestMissingOwnershipOptional: the audit is no check of the default set, and is known by name.
+func TestMissingOwnershipOptional(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	if has(Names(context.temp), MissingOwnership) || !Known(MissingOwnership) {
+		t.Fatal("missingownership is in the default set, or not known")
+	}
+	if found := Run(loadDir(t, "testdata/missingownership/none"), nil); len(found) != 0 {
+		t.Errorf("the default checks find %d things in a package without contracts: %s", len(found), found[0].String(context.temp))
+	}
+}

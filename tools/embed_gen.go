@@ -16,5 +16,5 @@ import "embed"
 //go:embed internal/dump/cant.vare internal/dump/load.vare internal/dump/main.vare
 //go:embed internal/record/record.vare
 //go:embed vet/main.vare
-//go:embed vet/checks/bymessage.vare vet/checks/checks.vare vet/checks/contractflow.vare vet/checks/copylock.vare vet/checks/deferblock.vare vet/checks/doublefree.vare vet/checks/helpers.vare vet/checks/ignore.vare vet/checks/lostmemory.vare vet/checks/memory.vare vet/checks/ownership.vare vet/checks/printf.vare vet/checks/selfassign.vare vet/checks/shadow.vare vet/checks/stackescape.vare vet/checks/stdmethods.vare vet/checks/structtag.vare vet/checks/unreachable.vare vet/checks/useafterfree.vare vet/checks/util.vare vet/checks/viewfree.vare vet/checks/wrongallocator.vare
+//go:embed vet/checks/bymessage.vare vet/checks/checks.vare vet/checks/contractflow.vare vet/checks/copylock.vare vet/checks/deferblock.vare vet/checks/doublefree.vare vet/checks/helpers.vare vet/checks/ignore.vare vet/checks/lostmemory.vare vet/checks/memory.vare vet/checks/missingownership.vare vet/checks/ownership.vare vet/checks/printf.vare vet/checks/selfassign.vare vet/checks/shadow.vare vet/checks/stackescape.vare vet/checks/stdmethods.vare vet/checks/structtag.vare vet/checks/unreachable.vare vet/checks/useafterfree.vare vet/checks/util.vare vet/checks/viewfree.vare vet/checks/wrongallocator.vare
 var FS embed.FS
