@@ -15,6 +15,7 @@ import "embed"
 //go:embed coverage/internal/html/html.vare coverage/internal/html/page.vare
 //go:embed coverage/internal/inventory/errors.vare coverage/internal/inventory/outcomes.vare
 //go:embed coverage/internal/model/model.vare coverage/internal/model/parse.vare
+//go:embed coverage/internal/policy/policy.vare
 //go:embed coverage/internal/report/io.vare coverage/internal/report/report.vare
 //go:embed coverage/internal/text/text.vare
 //go:embed doc/html.vare doc/main.vare doc/text.vare

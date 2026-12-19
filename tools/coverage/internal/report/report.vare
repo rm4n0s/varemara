@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"tools/coverage/internal/model"
+	"tools/coverage/internal/policy"
 )
 
 // Schema is the version of the document that this package writes and reads.
@@ -35,14 +36,35 @@ type Document struct {
 	Unmatched     []Unmatched  `json:"unmatched"`
 	Limitations   []Limitation `json:"limitations"`
 	Labelled      []Labelled   `json:"labelled"`
-	// Policy and Comparison are reserved for the thresholds and the comparison with a saved
-	// report (M63): null in schema 1 as this step writes it.
-	Policy     *Reserved `json:"policy"`
+	// Policy is the thresholds that were asked for (step 63.1), null without -min-errors and
+	// -min-outcomes. Comparison is reserved for the comparison with a saved report (step 63.2).
+	Policy     *Policy   `json:"policy"`
 	Comparison *Reserved `json:"comparison"`
 }
 
 // Reserved is a field that a later step of schema 1 fills.
 type Reserved struct{}
+
+// Policy is the result of each threshold, -min-errors first.
+type Policy struct {
+	Gates []Gate `json:"gates"`
+}
+
+// A Gate is the result of one threshold (policy.Result): the flag, the kind of its routes, the
+// percentage that it requires as written with two decimals, the row of the selection, how many
+// asserted routes more it needs, its status ("passed", "failed", "incomplete"), why the measurement
+// is not whole, and the keys of the routes of the kind that no test asserted, in their order.
+type Gate struct {
+	Flag     string   `json:"flag"`
+	Kind     string   `json:"kind"`
+	Required string   `json:"required"`
+	Possible int      `json:"possible"`
+	Asserted int      `json:"asserted"`
+	Needed   int      `json:"needed"`
+	Status   string   `json:"status"`
+	Reasons  []string `json:"reasons"`
+	Missing  []string `json:"missing"`
+}
 
 // Build is the identity of the build of the tests: the version of the compiler, the target, the
 // backend and the options of the instrumented program, as its streams say them (null when no test
@@ -290,6 +312,7 @@ type Input struct {
 	Failed    []string
 	Unmatched []Unmatched
 	Labelled  []Labelled
+	Policy    []policy.Result // the thresholds; none for a null policy
 }
 
 // Make returns the document of the input. Everything that it holds is a block of a, or a string of
@@ -352,6 +375,19 @@ func Make(in Input, a mem.Allocator = context.allocator) Document {
 			x.Sites[j] = site(s, "call")
 		}
 		d.Limitations[i] = x
+	}
+	if len(in.Policy) > 0 {
+		d.Policy = new(Policy, a)
+		d.Policy.Gates = make([]Gate, len(in.Policy), a)
+		for i, r := range in.Policy {
+			g := Gate{Flag: r.Gate.Flag, Kind: r.Gate.Kind.String(), Required: policy.Percent(r.Gate.Required, a), Possible: r.Possible, Asserted: r.Asserted, Needed: r.Needed, Status: r.Status}
+			g.Reasons = strings0(r.Reasons, a)
+			g.Missing = make([]string, len(r.Gaps), a)
+			for j, gap := range r.Gaps {
+				g.Missing[j] = gap.Key
+			}
+			d.Policy.Gates[i] = g
+		}
 	}
 	return d
 }

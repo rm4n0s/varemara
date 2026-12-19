@@ -551,3 +551,106 @@ func TestRecording(t *testing.T) {
 		t.Fatal(err.Message)
 	}
 }
+
+// The thresholds (SPEC §28.6, step 63.1): each case, its exit code, lines that the report or the
+// standard error output must have, and lines that they must not. The package gates has 2 of 3
+// error routes asserted (66.67% shown), partial has a function with two error routes that -limit 1
+// cuts and an outcome that it does not, ok has every route of both kinds asserted.
+func TestPolicy(t *testing.T) {
+	const gates, partial, ok = "testdata/mod/gates", "testdata/mod/partial", "testdata/mod/ok"
+	for _, tt := range []struct {
+		name string
+		args []string
+		code int
+		has  []string
+		not  []string
+	}{
+		{"zero", []string{"-min-errors", "0", gates}, exitOK, []string{"\npolicy:\n    -min-errors 0.00: passed, 2 of 3 error routes asserted\n"}, []string{"executed, unasserted"}},
+		{"below 2/3", []string{"-min-errors", "66.66", gates}, exitOK, []string{"-min-errors 66.66: passed, 2 of 3"}, nil},
+		{"2/3 against 66.67", []string{"-min-errors", "66.67", gates}, exitFailed, []string{
+			"    -min-errors 66.67: failed, 2 of 3 error routes asserted, 1 more needed\n        executed, unasserted B->Save.Full\n",
+			"Error routes             3     3 100.00%           2  66.67%",
+		}, nil},
+		{"hundred", []string{"-min-errors", "100", gates}, exitFailed, []string{"-min-errors 100.00: failed, 2 of 3 error routes asserted, 1 more needed"}, nil},
+		{"equality at 100", []string{"-min-errors", "100", "-min-outcomes", "100.00", ok}, exitOK, []string{"-min-errors 100.00: passed", "-min-outcomes 100.00: passed"}, nil},
+		{"combined", []string{"-min-errors", "90", "-min-outcomes", "100", gates, partial}, exitFailed, []string{
+			"    -min-errors 90.00: failed, 6 of 7 error routes asserted, 1 more needed\n        executed, unasserted B->Save.Full\n    -min-outcomes 100.00: passed, 1 of 1 outcome routes asserted\n",
+		}, nil},
+		{"the details do not choose", []string{"-func", "A", "-errors", "-min-errors", "66.67", gates}, exitFailed, []string{"-min-errors 66.67: failed, 2 of 3 error routes asserted"}, nil},
+		{"filtered", []string{"-run", "TestA", "-min-errors", "0", gates}, exitFailed, []string{"-min-errors 0.00: incomplete, 2 of 3 error routes asserted; not whole: the tests were filtered by -run TestA\n"}, nil},
+		{"partial", []string{"-limit", "1", "-min-errors", "0", partial}, exitFailed, []string{"-min-errors 0.00: incomplete, 3 of 3 error routes asserted; not whole: a search stopped: known routes only\n"}, nil},
+		{"another kind partial", []string{"-limit", "1", "-min-outcomes", "100", partial}, exitOK, []string{"-min-outcomes 100.00: passed, 1 of 1 outcome routes asserted\n"}, []string{"incomplete"}},
+		{"failed tests", []string{"-min-errors", "0", "testdata/mod/failing"}, exitFailed, []string{"-min-errors 0.00: incomplete", "not whole: tests failed"}, nil},
+		{"malformed", []string{"-min-errors", "66.671", gates}, exitError, []string{"coverage: -min-errors is a percentage from 0 to 100 with at most two decimals, not 66.671\n"}, []string{"ok  \texample.org/covtool/gates"}},
+		{"overflow", []string{"-min-outcomes=99999999999999999999", gates}, exitError, []string{"coverage: -min-outcomes is a percentage from 0 to 100 with at most two decimals, not 99999999999999999999\n"}, []string{"Varemara route coverage"}},
+		{"above 100", []string{"-min-errors", "100.01", gates}, exitError, []string{"not 100.01\n"}, nil},
+		{"empty kind", []string{"-min-outcomes", "90", gates}, exitError, []string{"coverage: -min-outcomes 90.00: the selection has no outcome routes to require a percentage of\n"}, []string{"ok  \texample.org/covtool/gates", "Varemara route coverage"}},
+		{"a build that fails first", []string{"-min-errors", "100", "testdata/mod/broken"}, exitError, nil, []string{"policy:"}},
+		{"a report that cannot be written first", []string{"-min-errors", "100", "-json", "testdata/no/such/dir/r.json", gates}, exitError, []string{"-min-errors 100.00: failed"}, nil},
+	} {
+		code, out, errOut := call(t, tt.args...)
+		all := strings.Concat(context.temp, out, errOut)
+		if code != tt.code {
+			t.Errorf("%s: exit code %d, want %d\n%s", tt.name, code, tt.code, all)
+		}
+		for _, s := range tt.has {
+			if strings.Index(all, s) < 0 {
+				t.Errorf("%s: no %q in\n%s", tt.name, s, all)
+			}
+		}
+		for _, s := range tt.not {
+			if strings.Index(all, s) >= 0 {
+				t.Errorf("%s: %q in\n%s", tt.name, s, all)
+			}
+		}
+	}
+}
+
+// The JSON has the result of each threshold, and the page shows it.
+func TestPolicyJSON(t *testing.T) {
+	code, out, errOut := call(t, "-json", "-", "-min-errors", "66.67", "testdata/mod/gates")
+	if code != exitFailed {
+		t.Fatalf("exit code %d\n%s", code, errOut)
+	}
+	r, err := report.Decode(strings.Bytes(out, context.temp))
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer r.Free()
+	p := r.Doc.Policy
+	if p == nil || len(p.Gates) != 1 {
+		t.Fatalf("the policy is %v", p)
+	}
+	g := p.Gates[0]
+	if g.Flag != "-min-errors" || g.Kind != "error-route" || g.Required != "66.67" || g.Possible != 3 || g.Asserted != 2 || g.Needed != 1 || g.Status != "failed" || len(g.Reasons) != 0 || len(g.Missing) != 1 || strings.Index(g.Missing[0], "gates.B") < 0 {
+		t.Errorf("the gate is %v", g)
+	}
+	code, out, _ = call(t, "-json", "-", "testdata/mod/gates")
+	if code != exitOK || strings.Index(out, "\"policy\": null") < 0 {
+		t.Errorf("without a threshold: exit code %d, policy not null", code)
+	}
+	dir, derr := os.MkdirTemp("", "coverage-policy-", context.temp)
+	if derr != nil {
+		t.Fatal(derr.Message)
+	}
+	page := strings.Concat(context.temp, dir, "/r.html")
+	if code, _, errOut := call(t, "-html", page, "-min-errors", "66.67", "testdata/mod/gates"); code != exitFailed {
+		t.Fatalf("-html: exit code %d\n%s", code, errOut)
+	}
+	data, rerr := os.ReadFile(page, context.temp)
+	if rerr != nil {
+		t.Fatal(rerr.Message)
+	}
+	html := strings.FromBytes(data, context.temp)
+	for _, s := range []string{
+		"<li class=\"gate failed\"><details open>\n<summary><span class=\"status\">failed</span> -min-errors 66.67%: 2 of 3 error routes asserted, 1 more needed</summary>",
+		"<li>executed, unasserted: B-&gt;Save.Full</li>",
+	} {
+		if strings.Index(html, s) < 0 {
+			t.Errorf("the page has no %q", s)
+		}
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"tools/coverage/internal/model"
+	"tools/coverage/internal/policy"
 )
 
 // A Report is what the text shows: the inventory with its evidence, the selected packages in their
@@ -33,6 +34,9 @@ type Report struct {
 	// the one function whose rows and items the report shows in place of the packages.
 	Detail Detail
 	Func   model.Decl
+	// Policy is the result of each threshold that was asked for (step 63.1), in the order of
+	// -min-errors and -min-outcomes.
+	Policy []policy.Result
 }
 
 // A Detail chooses the items that a report shows one by one (§28.4). With none of its fields set
@@ -116,6 +120,24 @@ func Write(r Report, a mem.Allocator = context.allocator) string {
 		b.WriteString("\ntests that failed, whose evidence is not counted:\n")
 		for _, t := range r.Failed {
 			b.WriteString(strings.Concat(context.temp, "    ", t, "\n"))
+		}
+	}
+	if len(r.Policy) > 0 {
+		// Each threshold, and for one that is not met the routes of its kind that no test asserted:
+		// those are what a test has to check (or first make happen) to meet it.
+		b.WriteString("\npolicy:\n")
+		for _, res := range r.Policy {
+			b.WriteString(strings.Concat(context.temp, "    ", policy.Line(res, context.temp), "\n"))
+			if res.Status == policy.Passed {
+				continue
+			}
+			for _, g := range res.Gaps {
+				status := "never executed      "
+				if g.Executed {
+					status = "executed, unasserted"
+				}
+				b.WriteString(strings.Concat(context.temp, "        ", status, " ", g.Display, "\n"))
+			}
 		}
 	}
 	return strings.Clone(b.String(), a)

@@ -43,6 +43,8 @@ li.item summary { cursor: pointer; overflow-wrap: anywhere; }
 li.asserted .status { color: var(--asserted); }
 li.unasserted .status { color: var(--unasserted); }
 li.never .status { color: var(--never); }
+li.gate.passed .status { color: var(--asserted); }
+li.gate.failed .status, li.gate.incomplete .status { color: var(--never); }
 .kind, .site { opacity: .8; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: .1em 1em; margin: .3em 0 .6em 1em; }
 dt { font-weight: 600; }
@@ -69,7 +71,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 <h2 id="summary-title">Summary of the selection</h2>
 {{template "rows" .Rows}}
 </section>
-<section id="controls" class="controls" aria-label="Search and filters" hidden>
+{{if .Policy}}<section class="policy" aria-labelledby="policy-title">
+<h2 id="policy-title">Thresholds</h2>
+<ul>{{range .Policy}}<li class="gate {{.Status}}"><details{{if ne .Status "passed"}} open{{end}}>
+<summary><span class="status">{{.Status}}</span> {{.Text}}</summary>
+{{if .Gaps}}<ul>{{range .Gaps}}<li>{{.}}</li>{{end}}</ul>{{else}}<p>Every route of the kind is asserted.</p>{{end}}
+</details></li>{{end}}</ul>
+</section>
+{{end}}<section id="controls" class="controls" aria-label="Search and filters" hidden>
 <label>Search routes <input id="search" type="search" autocomplete="off" aria-describedby="shown"></label>
 <fieldset><legend>Kind</legend>
 <label><input type="checkbox" name="kind" value="error-tag" checked> error tags</label>

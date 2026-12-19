@@ -1,0 +1,72 @@
+package policy
+
+import (
+	"math"
+	"testing"
+)
+
+// The value of a threshold: 0 to 100 with at most two decimals, and nothing else.
+func TestParse(t *testing.T) {
+	for _, tt := range []struct {
+		in   string
+		want int
+		ok   bool
+	}{
+		{"0", 0, true}, {"100", 10000, true}, {"100.00", 10000, true}, {"66.67", 6667, true},
+		{"90.5", 9050, true}, {"007", 700, true}, {"0100", 10000, true}, {"000000000000000000000000042.5", 4250, true},
+		{"0.01", 1, true}, {"99.99", 9999, true}, {"18446744073709551616", 0, false}, {"9223372036854775808", 0, false},
+		{"", 0, false}, {"100.01", 0, false}, {"101", 0, false}, {"-1", 0, false}, {"+1", 0, false},
+		{" 1", 0, false}, {"1 ", 0, false}, {"1e2", 0, false}, {"1.", 0, false}, {".5", 0, false},
+		{"1.234", 0, false}, {"1000", 0, false}, {"99999999999999999999", 0, false}, {"50%", 0, false},
+		{"1,5", 0, false}, {"1.5.", 0, false}, {"0x10", 0, false},
+	} {
+		got, ok := Parse(tt.in)
+		if got != tt.want || ok != tt.ok {
+			t.Errorf("Parse(%q) = %d, %v, want %d, %v", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// A row meets a threshold by its exact counts: 2 of 3 is shown as 66.67% and is less than it.
+func TestMeets(t *testing.T) {
+	max := math.MaxInt64
+	for _, tt := range []struct {
+		asserted, possible, required int
+		meets                        bool
+		needed                       int
+	}{
+		{0, 0, 0, true, 0},
+		{0, 5, 0, true, 0},
+		{5, 5, 10000, true, 0},
+		{4, 5, 10000, false, 1},
+		{9, 10, 9000, true, 0},  // equality passes
+		{8, 10, 9000, false, 1}, // one short
+		{2, 3, 6667, false, 1},  // 66.666...% < 66.67%
+		{2, 3, 6666, true, 0},
+		{132, 180, 9000, false, 30},
+		{0, 180, 9000, false, 162},
+		{1, 200000, 1, false, 19}, // 0.0005% is less than 0.01%, though both are shown as 0.01%
+		{max, max, 10000, true, 0},
+		{max - 1, max, 10000, false, 1},
+		{max / 2, max, 5000, false, 1},
+		{max/2 + 1, max, 5000, true, 0},
+	} {
+		if got := Meets(tt.asserted, tt.possible, tt.required); got != tt.meets {
+			t.Errorf("Meets(%d, %d, %d) = %v", tt.asserted, tt.possible, tt.required, got)
+		}
+		if got := Needed(tt.asserted, tt.possible, tt.required); got != tt.needed {
+			t.Errorf("Needed(%d, %d, %d) = %d, want %d", tt.asserted, tt.possible, tt.required, got, tt.needed)
+		}
+	}
+}
+
+func TestPercent(t *testing.T) {
+	for _, tt := range []struct {
+		h    int
+		want string
+	}{{0, "0.00"}, {1, "0.01"}, {6667, "66.67"}, {9050, "90.50"}, {10000, "100.00"}} {
+		if got := Percent(tt.h, context.temp); got != tt.want {
+			t.Errorf("Percent(%d) = %s, want %s", tt.h, got, tt.want)
+		}
+	}
+}

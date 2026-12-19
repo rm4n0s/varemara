@@ -13,6 +13,7 @@ varemara coverage -func UserService.CreateUser ./service
 varemara coverage -json report.json ./...
 varemara coverage -json - ./... > report.json
 varemara coverage -html coverage.html -json coverage.json ./...
+varemara coverage -min-errors 90 -min-outcomes 95 ./...
 ```
 
 The command loads the selected packages once, finds every route that the call graph allows from each of their functions (the inventory: `cant -routes` and `grows -routes` by declarations), runs the tests of each package with test files once, with the evidence of SPEC §28.3, and counts four rows: error tags, error routes, outcome tags and outcome routes. Each row has the **possible** items, the **executed** ones (a test ran them) and the **asserted** ones (a check in a test file found that route in the error or the leaf that the test made). An asserted item is always an executed one.
@@ -62,6 +63,25 @@ A route that no test executes is not repaired by a check: a test has to make it 
 
 With `VAREMARA_RECORD=FILE` in its environment the command records what it did, as every tool does (SPEC §25), and `varemara destiny FILE` reads it. Its own outcomes are `Analysed` for each selected package, with the number of its items and whether it has tests, at `main->run->analysed.Analysed`, and `Written` for each report written as JSON or as a page, with its format and whether it went to the standard output, at `main->run->written.Written`; the library adds what it did with the files and the programs that the command started. No value names a route, a test or a function of the program that was measured. The tests that the command runs do not get the variable: they and the compiler that builds them record nothing into the file of the command.
 
+## Thresholds
+
+```text
+varemara coverage -min-errors 90 -min-outcomes 95 ./...
+```
+
+`-min-errors P` and `-min-outcomes P` require that at least P percent of the **error routes**, or of the **outcome routes**, of the whole selection are asserted. P is a number from 0 to 100 with at most two decimals (`90`, `66.67`, `100.00`); anything else is refused with the exit code 2 before the tests run, and so is a threshold of a kind that the selection does not have (no denominator). A row meets P when `asserted × 10000 ≥ P × 100 × possible`, worked out exactly: 2 of 3 routes is shown as 66.67% and does not meet 66.67, and equality passes. The thresholds look at the rows of the selection; `-func`, `-errors`, `-missing` and the other details never change them.
+
+A measurement that is not whole cannot meet a threshold of its kind: tests filtered by `-run`, tests that failed, evidence that was cut, and a search of that kind that stopped (`known routes only`). Such a threshold is `incomplete`. A search that stopped for the other kind does not matter.
+
+```text
+policy:
+    -min-errors 66.67: failed, 2 of 3 error routes asserted, 1 more needed
+        executed, unasserted B->Save.Full
+    -min-outcomes 100.00: passed, 1 of 1 outcome routes asserted
+```
+
+The report ends with a line for each threshold and, under one that is not met, the routes of its kind that no test asserted. The exit code is 1 when a threshold is failed or incomplete, as when a test fails, and every report that was asked for is written all the same. A mistake of the call, a program that does not build or a report that cannot be written is 2, before any threshold.
+
 ## The page
 
 `-html FILE` writes the same report as one page that works without a network and without a server: open it in a browser. The summary and the rows of each package and function come first; each package, function and item opens from the mouse or the keyboard (Tab to it, Enter), also with scripts off. With scripts on, a search of the routes and filters by kind and by evidence choose the items that are shown; the counts never change with them. `/` moves to the search and Escape clears it. The page also has the document of the JSON in it, in the element `script#coverage-data`.
@@ -104,7 +124,9 @@ With `VAREMARA_RECORD=FILE` in its environment the command records what it did, 
 | `unmatched` | array of `{key, reason, tests}` | paths that ran from a root of the inventory and that it does not have (`not-in-inventory`), or errors without a route (`reduced`); counted nowhere |
 | `limitations` | array of `{kind, root, reason, detail, partial, sites}` | what a search could not see: `limit`, `budget`, `unresolved` (partial) and `recursion` (not partial) |
 | `labelled` | array of `{test, status, executed, asserted}` | the evidence of runs that credit nothing: `fail`, `parent` (a parent failed), `unended`, `late` |
-| `policy`, `comparison` | null | reserved for the thresholds and the comparison with a saved report |
+| `policy` | null, or `{gates}` | the thresholds of `-min-errors` and `-min-outcomes`; null without them |
+| `policy.gates[]` | `{flag, kind, required, possible, asserted, needed, status, reasons, missing}` | one for each threshold, `-min-errors` first: the flag, `error-route` or `outcome-route`, the percentage as a string with two decimals (`"66.67"`), the row of the selection, how many asserted routes more it needs (0 when met), `passed`, `failed` or `incomplete`, why the measurement is not whole, and the keys of the routes of the kind that no test asserted, sorted |
+| `comparison` | null | reserved for the comparison with a saved report |
 
 `tools/coverage/internal/report` reads a document back with checks: a field that the schema does not have, another version, two items of one identity, flags that are not the lists, and counts that cannot be (more asserted than executed, more executed than possible, a summary that is not the count of the items) are refused.
 

@@ -1,0 +1,21 @@
+package gates
+
+import "testing"
+
+// A's route is asserted, and with it Save's, which ends it.
+func TestA(t *testing.T) {
+	err := A(1)
+	defer free(err)
+	if !err.HasRoute(A->Save.Full) {
+		t.Error("no route")
+	}
+}
+
+// B's route runs, and the test asks only whether an error came.
+func TestB(t *testing.T) {
+	err := B(1)
+	defer free(err)
+	if err == nil {
+		t.Error("no error")
+	}
+}

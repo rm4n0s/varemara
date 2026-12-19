@@ -1,0 +1,225 @@
+// Package policy is the thresholds of route coverage (SPEC §28.6, step 63.1): -min-errors P and
+// -min-outcomes P require that at least P percent of the error routes, or of the outcome routes,
+// of the whole selection are asserted. P is 0 to 100 with at most two decimals, read exactly as
+// hundredths of a percent, and a row meets it when asserted × 10000 ≥ P × possible, worked out in
+// 128 bits: no rounding of a percentage and no overflow decides a gate. A gate looks at the rows of
+// the selection, never at what a flag of the details shows. A measurement that is not whole for
+// the kind of a gate (filtered tests, tests that failed, evidence that is cut, a search that
+// stopped, a row that could not be counted) cannot meet it: the gate is incomplete, and the command
+// fails as when it is not met.
+package policy
+
+import (
+	"math/bits"
+	"mem"
+	"sort"
+	"strconv"
+	"strings"
+	"tools/coverage/internal/model"
+)
+
+// The statuses of a result.
+const (
+	Passed     = "passed"
+	Failed     = "failed"
+	Incomplete = "incomplete"
+)
+
+// A Gate is a threshold that was asked for: the flag, the kind of the routes that it counts and
+// the percentage that they need, in hundredths.
+type Gate struct {
+	Flag     string     // "-min-errors" or "-min-outcomes"
+	Kind     model.Kind // model.ErrorRoute or model.OutcomeRoute
+	Required int        // 0 to 10000: 66.67% is 6667
+}
+
+// Noun returns what the gate counts, in words: "error routes" or "outcome routes".
+func (g Gate) Noun() string {
+	if g.Kind == model.OutcomeRoute {
+		return "outcome routes"
+	}
+	return "error routes"
+}
+
+// Errors returns the gate of -min-errors with the percentage in hundredths.
+func Errors(required int) Gate {
+	return Gate{Flag: "-min-errors", Kind: model.ErrorRoute, Required: required}
+}
+
+// Outcomes returns the gate of -min-outcomes with the percentage in hundredths.
+func Outcomes(required int) Gate {
+	return Gate{Flag: "-min-outcomes", Kind: model.OutcomeRoute, Required: required}
+}
+
+// Parse reads the value of -min-errors or -min-outcomes: digits, then a point and one or two
+// digits if there is a fraction, from 0 to 100. It returns the hundredths, and false for anything
+// else: a sign, a space, an exponent, a point without digits, a third decimal, more than 100. The
+// reading stops as soon as the whole part is above 100, so that no number of digits overflows.
+func Parse(s string) (int, bool) {
+	whole, frac := s, ""
+	if i := strings.IndexByte(s, '.'); i >= 0 {
+		whole, frac = s[:i], s[i+1:]
+		if len(frac) == 0 || len(frac) > 2 {
+			return 0, false
+		}
+	}
+	if len(whole) == 0 {
+		return 0, false
+	}
+	n := 0
+	for i := range len(whole) {
+		c := whole[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+		if n > 100 {
+			return 0, false
+		}
+	}
+	n *= 100
+	for i := range 2 {
+		d := 0
+		if i < len(frac) {
+			c := frac[i]
+			if c < '0' || c > '9' {
+				return 0, false
+			}
+			d = int(c - '0')
+		}
+		if i == 0 {
+			n += d * 10
+		} else {
+			n += d
+		}
+	}
+	if n > 10000 {
+		return 0, false
+	}
+	return n, true
+}
+
+// Percent writes hundredths of a percent with two decimals: 6667 is "66.67".
+func Percent(h int, a mem.Allocator = context.allocator) string {
+	cents := strconv.Itoa(h%100, context.temp)
+	if len(cents) < 2 {
+		cents = strings.Concat(context.temp, "0", cents)
+	}
+	return strings.Concat(a, strconv.Itoa(h/100, context.temp), ".", cents)
+}
+
+// Meets reports whether asserted of possible items is at least required hundredths of a percent:
+// asserted × 10000 ≥ required × possible, each product in 128 bits.
+func Meets(asserted, possible, required int) bool {
+	ahi, alo := bits.Mul64(uint64(asserted), 10000)
+	rhi, rlo := bits.Mul64(uint64(required), uint64(possible))
+	return ahi > rhi || ahi == rhi && alo >= rlo
+}
+
+// Needed returns how many asserted items more the row needs to meet required: the least n with
+// (asserted + n) × 10000 ≥ required × possible, which is the ceiling of required × possible / 10000
+// less asserted, and 0 when the row meets it.
+func Needed(asserted, possible, required int) int {
+	hi, lo := bits.Mul64(uint64(required), uint64(possible))
+	// required ≤ 10000, so hi < 10000 and the quotient fits in 64 bits.
+	q, r := bits.Div64(hi, lo, 10000)
+	if r != 0 {
+		q++
+	}
+	if q <= uint64(asserted) {
+		return 0
+	}
+	return int(q - uint64(asserted))
+}
+
+// A Measure is what makes the evidence of every kind less than whole: the filter of -run, tests
+// that failed, and the problems of the streams ("example.org/p truncated").
+type Measure struct {
+	Filter   string
+	Failed   bool
+	Problems []string
+}
+
+// A Gap is an item of the kind of a gate that no test asserted.
+type Gap struct {
+	Executed bool
+	Display  string
+	Key      string
+}
+
+// A Result is a gate applied to the selection: the row, how many asserted items more it needs, its
+// status, why its measurement is not whole, and its gaps, in the order of their keys.
+type Result struct {
+	Gate     Gate
+	Possible int
+	Asserted int
+	Needed   int
+	Status   string
+	Reasons  []string
+	Gaps     []Gap
+}
+
+// Apply applies the gate to the items of the inventory, with what the measure says of the evidence.
+//
+// Allocates: the reasons, the gaps and their texts are blocks of a.
+func Apply(g Gate, inv *model.Inventory, m Measure, a mem.Allocator = context.allocator) Result {
+	c := inv.Count(g.Kind)
+	r := Result{Gate: g, Possible: c.Possible, Asserted: c.Asserted}
+	r.Needed = Needed(c.Asserted, c.Possible, g.Required)
+	reasons := make([dynamic]string, a)
+	if m.Filter != "" {
+		reasons = append(reasons, strings.Concat(a, "the tests were filtered by -run ", m.Filter))
+	}
+	if m.Failed {
+		reasons = append(reasons, "tests failed")
+	}
+	for _, p := range m.Problems {
+		reasons = append(reasons, strings.Concat(a, "the evidence of ", p))
+	}
+	switch c.Status {
+	case model.Partial:
+		reasons = append(reasons, "a search stopped: known routes only")
+	case model.Unavailable:
+		reasons = append(reasons, "the routes could not be counted")
+	}
+	r.Reasons = reasons[:]
+	switch {
+	case len(r.Reasons) > 0:
+		r.Status = Incomplete
+	case Meets(c.Asserted, c.Possible, g.Required):
+		r.Status = Passed
+	default:
+		r.Status = Failed
+	}
+	gaps := make([dynamic]Gap, a)
+	for _, it := range inv.Items() {
+		if it.Kind == g.Kind && !(it.Asserted() && it.Executed()) {
+			gaps = append(gaps, Gap{Executed: it.Executed(), Display: it.Display(a), Key: it.Key(a)})
+		}
+	}
+	list := gaps[:]
+	sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key })
+	r.Gaps = list
+	return r
+}
+
+// Empty reports whether the gate has nothing to count: the search of its kind saw everything, and
+// there are no routes of it. A percentage of nothing cannot be required.
+func Empty(g Gate, inv *model.Inventory) bool {
+	c := inv.Count(g.Kind)
+	return c.Possible == 0 && c.Status == model.Complete
+}
+
+// Line returns the line of a result for the text: the flag and its percentage, the status, the
+// count, and how many more are needed or why the measurement is not whole.
+func Line(r Result, a mem.Allocator = context.allocator) string {
+	line := strings.Concat(context.temp, r.Gate.Flag, " ", Percent(r.Gate.Required, context.temp), ": ", r.Status, ", ",
+		strconv.Itoa(r.Asserted, context.temp), " of ", strconv.Itoa(r.Possible, context.temp), " ", r.Gate.Noun(), " asserted")
+	if r.Needed > 0 {
+		line = strings.Concat(context.temp, line, ", ", strconv.Itoa(r.Needed, context.temp), " more needed")
+	}
+	if len(r.Reasons) > 0 {
+		line = strings.Concat(context.temp, line, "; not whole: ", strings.Join(r.Reasons, ", ", context.temp))
+	}
+	return strings.Clone(line, a)
+}

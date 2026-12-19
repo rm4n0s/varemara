@@ -53,6 +53,7 @@ import (
 	"tools/coverage/internal/html"
 	"tools/coverage/internal/inventory"
 	"tools/coverage/internal/model"
+	"tools/coverage/internal/policy"
 	"tools/coverage/internal/report"
 	"tools/coverage/internal/text"
 	"tools/internal/record"
@@ -67,7 +68,7 @@ const (
 	exitError  = 2 // a mistake of the call or of the program, or nothing to count with
 )
 
-const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [pattern ...]"
+const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [-min-errors P] [-min-outcomes P] [pattern ...]"
 
 func main() {
 	rec := record.Start()
@@ -93,9 +94,10 @@ type config struct {
 	run    string   // the filter of the tests
 	limit  int
 	detail text.Detail
-	fn     string // the name of -func, or ""
-	json   string // the file of -json, "-" for the standard output, or ""
-	html   string // the file of -html, or ""
+	fn     string        // the name of -func, or ""
+	json   string        // the file of -json, "-" for the standard output, or ""
+	html   string        // the file of -html, or ""
+	gates  []policy.Gate // -min-errors, then -min-outcomes
 }
 
 // A pkg is a selected package: its import path and its directory.
@@ -165,6 +167,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if conf.fn != "" {
 		var ok bool
 		if fn, ok = findFunc(inv, conf.fn, stderr); !ok {
+			return exitError
+		}
+	}
+	// A threshold of a kind that the selection does not have has no denominator: it is refused
+	// before the tests run, as a mistake of the call.
+	for _, g := range conf.gates {
+		if policy.Empty(g, inv) {
+			say(stderr, strings.Concat(context.temp, "coverage: ", g.Flag, " ", policy.Percent(g.Required, context.temp), ": the selection has no ", g.Noun(), " to require a percentage of\n"))
 			return exitError
 		}
 	}
@@ -244,13 +254,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		names[i] = p.path
 	}
 	r.Packages = names
-	var problems, fails [dynamic]string
+	var problems, fails, cut [dynamic]string
 	for _, p := range m.Problems {
 		line := strings.Concat(context.temp, p.Package, " ", p.Reason)
 		if p.Detail != "" {
 			line = strings.Concat(context.temp, line, " ", p.Detail)
 		}
 		problems = append(problems, line)
+		if p.Reason != "filter" {
+			cut = append(cut, line) // the filter is said once, by Measure.Filter
+		}
 	}
 	for _, l := range m.Labelled {
 		if l.Status == "fail" {
@@ -262,11 +275,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		unmatched = append(unmatched, strings.Concat(context.allocator, u.Key, " (", u.Reason, ") by ", strings.Join(u.Tests[:], ", ", context.temp)))
 	}
 	r.Problems, r.Failed, r.Unmatched = problems[:], fails[:], unmatched[:]
+	// The thresholds look at the rows of the whole selection, whatever the details show.
+	measure := policy.Measure{Filter: conf.run, Failed: failed, Problems: cut[:]}
+	results := make([]policy.Result, len(conf.gates))
+	unmet := false
+	for i, g := range conf.gates {
+		results[i] = policy.Apply(g, inv, measure)
+		unmet = unmet || results[i].Status != policy.Passed
+	}
+	r.Policy = results
 	if conf.json != "-" {
 		say(stdout, text.Write(r, context.temp))
 	}
 	if conf.json != "" || conf.html != "" {
-		in := report.Input{Inv: inv, Packages: names, Sources: sources, BuildLine: build, Filter: conf.run, Limit: conf.limit, Complete: m.Complete(), Failed: fails[:]}
+		in := report.Input{Inv: inv, Packages: names, Sources: sources, BuildLine: build, Filter: conf.run, Limit: conf.limit, Complete: m.Complete(), Failed: fails[:], Policy: results}
 		in.Tests = "passed"
 		switch {
 		case len(streams) == 0:
@@ -325,7 +347,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			written("json", false)
 		}
 	}
-	if failed {
+	if failed || unmet {
 		return exitFailed
 	}
 	return exitOK
@@ -335,6 +357,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // to stderr.
 func parseFlags(args []string, stderr io.Writer) (config, []string, bool) {
 	conf := config{limit: inventory.DefaultLimit}
+	minErrors, minOutcomes := -1, -1 // the thresholds in hundredths, -1 when not asked for
 	var test [dynamic]string
 	i := 0
 	value := func(name string) (string, bool) {
@@ -402,6 +425,21 @@ flags:
 				return conf, nil, false
 			}
 			conf.html = v
+		case "min-errors", "min-outcomes":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			h, ok := policy.Parse(v)
+			if !ok {
+				say(stderr, strings.Concat(context.temp, "coverage: -", name, " is a percentage from 0 to 100 with at most two decimals, not ", v, "\n"))
+				return conf, nil, false
+			}
+			if name == "min-errors" {
+				minErrors = h
+			} else {
+				minOutcomes = h
+			}
 		case "limit":
 			v, ok := value(name)
 			if !ok {
@@ -420,6 +458,14 @@ flags:
 		}
 	}
 	conf.test = test[:]
+	var gates [dynamic]policy.Gate
+	if minErrors >= 0 {
+		gates = append(gates, policy.Errors(minErrors))
+	}
+	if minOutcomes >= 0 {
+		gates = append(gates, policy.Outcomes(minOutcomes))
+	}
+	conf.gates = gates[:]
 	if conf.json != "" && conf.html != "" && conf.json != "-" && filepath.Clean(conf.json, context.temp) == filepath.Clean(conf.html, context.temp) {
 		say(stderr, strings.Concat(context.temp, "coverage: -json and -html name one file: ", conf.html, "\n"))
 		return conf, nil, false

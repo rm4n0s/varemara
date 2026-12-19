@@ -1,0 +1,28 @@
+// Package partial has a function with two error routes, so that -limit 1 stops its search, and
+// an outcome, whose search does not stop.
+package partial
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}
+
+// Load fails when n is above 1.
+func Load(n int) cant Missing {
+	if n > 1 {
+		fail Missing("nothing to load")
+	}
+}
+
+// Both loads and saves.
+func Both(n int) cant {
+	try Load(n)
+	try Save(n)
+}
+
+// Note grows Noted.
+func Note() grows Noted {
+	grow Noted()
+}

@@ -1,0 +1,30 @@
+package partial
+
+import (
+	"destiny"
+	"testing"
+)
+
+func TestBoth(t *testing.T) {
+	err := Both(1)
+	if !err.HasRoute(Both->Save.Full) {
+		t.Error("no route to Full")
+	}
+	free(err)
+	err = Both(2)
+	if !err.HasRoute(Both->Load.Missing) {
+		t.Error("no route to Missing")
+	}
+	free(err)
+}
+
+func TestNote(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	Note()
+	context.fate = nil
+	if !tree.HasRoute(TestNote->Note.Noted) {
+		t.Error("no Noted")
+	}
+}

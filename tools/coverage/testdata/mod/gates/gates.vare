@@ -1,0 +1,15 @@
+// Package gates has three error routes, and its tests assert two of them: 66.67% shown, 2/3 exact.
+package gates
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}
+
+// A saves through Save.
+func A(n int) cant { try Save(n) }
+
+// B saves through Save.
+func B(n int) cant { try Save(n) }

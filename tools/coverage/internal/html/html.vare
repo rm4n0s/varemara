@@ -57,6 +57,14 @@ type pkg struct {
 	Items     []item
 }
 
+// A gate is the result of a threshold as the page shows it: its status, its line, and the routes
+// of its kind that no test asserted, with their statuses.
+type gate struct {
+	Status string
+	Text   string
+	Gaps   []string
+}
+
 // A page is what the template is given.
 type page struct {
 	Rows        []row
@@ -65,6 +73,7 @@ type page struct {
 	Limitations []string
 	Unmatched   []string
 	Failed      []string
+	Policy      []gate
 	Build       string
 	Items       int
 	Data        *report.Document
@@ -247,6 +256,36 @@ func Write(d *report.Document, a mem.Allocator = context.allocator) []byte cant 
 	}
 	p.Unmatched = unmatched[:]
 	p.Failed = d.Status.FailedTests
+	if d.Policy != nil {
+		byKey := make(map[string]report.Item, pa)
+		for _, it := range d.Items {
+			byKey[it.Key] = it
+		}
+		p.Policy = make([]gate, len(d.Policy.Gates), pa)
+		for i, g := range d.Policy.Gates {
+			noun := "error routes"
+			if g.Kind == "outcome-route" {
+				noun = "outcome routes"
+			}
+			text := strings.Concat(pa, g.Flag, " ", g.Required, "%: ", strconv.Itoa(g.Asserted, pa), " of ", strconv.Itoa(g.Possible, pa), " ", noun, " asserted")
+			if g.Needed > 0 {
+				text = strings.Concat(pa, text, ", ", strconv.Itoa(g.Needed, pa), " more needed")
+			}
+			if len(g.Reasons) > 0 {
+				text = strings.Concat(pa, text, "; not whole: ", strings.Join(g.Reasons, ", ", pa))
+			}
+			gaps := make([]string, len(g.Missing), pa)
+			for j, k := range g.Missing {
+				it := byKey[k]
+				status := "never executed"
+				if it.Executed {
+					status = "executed, unasserted"
+				}
+				gaps[j] = strings.Concat(pa, status, ": ", it.Display)
+			}
+			p.Policy[i] = gate{Status: g.Status, Text: text, Gaps: gaps}
+		}
+	}
 	if d.Build.Compiler != nil && d.Build.Target != nil && d.Build.Backend != nil {
 		p.Build = strings.Concat(pa, "varemara ", *d.Build.Compiler, ", ", *d.Build.Target, ", ", *d.Build.Backend)
 		if len(d.Build.Options) > 0 {
