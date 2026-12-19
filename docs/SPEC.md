@@ -1719,6 +1719,8 @@ A `panic` on any thread ends the program, with the route of that thread. The hea
 - `runtime.Sleep(ns int64)` puts the thread to sleep for at least that long.
 - `runtime.WaitFor(addr *uint32, expect uint32, ns int64)` is `runtime.Wait` that returns after `ns` nanoseconds at the latest: the thread of the timers sleeps in it until the next timer is due or the list of the timers changes. Over the C library the end of the wait is a time of the wall clock, which is what a condition variable waits by there.
 
+A fifth, `runtime.ThreadTime() int64`, is the processor time that the thread that asks has used, in nanoseconds (`CLOCK_THREAD_CPUTIME_ID`). The timer of a CPU profile counts processor time, so a test that needs a number of samples works for an amount of it, never for a time of the wall clock, which a machine busy with other programs makes worth fewer samples.
+
 **Random bytes.** The package `crypto/internal/sysrand`, which `crypto/rand` and the packages under `crypto` ask, is written over `runtime.Getrandom(p []byte) (n, errno)` (`std/runtime/random_hosted.vare`): random bytes of the system that are good for keys. It may give fewer than it was asked for, and is not repeated here. It is the call `getrandom` of Linux in the first two layers below, and `vr_os_random` of the program in the third.
 
 Below it is the **layer to the system**: get and give back pages of memory, start a thread, a mutex and a condition variable, write bytes, files and directories, the time, end the program. It has three forms:

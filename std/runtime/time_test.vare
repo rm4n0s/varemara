@@ -1,0 +1,41 @@
+// The clock of the processor time of a thread (time_hosted.vare), which the
+// tests of runtime/pprof burn by: it grows by the work of the thread that
+// asks, and not by the time that the thread sleeps.
+
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+)
+
+// spin works until the clock of the thread has gone forward by ns, and
+// returns what the wall clock went forward by meanwhile.
+func spin(ns int64) int64 {
+	wall, start := runtime.Nanotime(), runtime.ThreadTime()
+	sum := 0
+	for runtime.ThreadTime()-start < ns {
+		for i := 0; i < 1000; i++ {
+			sum += i
+		}
+	}
+	if sum < 0 {
+		return 0
+	}
+	return runtime.Nanotime() - wall
+}
+
+func TestThreadTime(t *testing.T) {
+	const ms = 1000000
+	// Work: the wall clock goes forward by at least as much as the time of
+	// the thread, which it can only be more than.
+	if wall := spin(50 * ms); wall < 50*ms {
+		t.Errorf("50 ms of processor time took %d ns of the wall clock", wall)
+	}
+	// Sleep: 200 ms of the wall clock, and next to nothing of the processor.
+	before := runtime.ThreadTime()
+	runtime.Sleep(200 * ms)
+	if used := runtime.ThreadTime() - before; used < 0 || used >= 50*ms {
+		t.Errorf("a sleep of 200 ms used %d ns of the processor", used)
+	}
+}

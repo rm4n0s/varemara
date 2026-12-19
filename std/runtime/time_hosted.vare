@@ -13,6 +13,13 @@ func Now() (sec int64, nsec int32) { return osNow() }
 // and means nothing by itself: two readings are subtracted.
 func Nanotime() int64 { return osNanotime() }
 
+// ThreadTime returns the nanoseconds of processor time that the thread that
+// asks has used since it started. The timer of a CPU profile counts processor
+// time (profile_hosted.vare), and a thread is in as many samples as its share
+// of it: on a machine that is busy with other programs a second of the wall
+// clock is less. Two readings are subtracted.
+func ThreadTime() int64 { return osThreadTime() }
+
 // Sleep puts the thread to sleep for at least ns nanoseconds. It returns
 // at once for a number that is not positive.
 func Sleep(ns int64) { osSleep(ns) }

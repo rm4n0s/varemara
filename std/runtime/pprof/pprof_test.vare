@@ -30,13 +30,24 @@ func fib(n int) int {
 	return fib(n-1) + fib(n-2)
 }
 
-// burn uses the processor for at least d, and returns what it worked out.
+// burn uses the processor for at least d of the processor time of its thread,
+// which is what the timer of the profile counts, however long the machine takes
+// to give it that, and returns what it worked out. The clock of the thread is a
+// call to the system, whose code is in no function of the table: it is read once
+// in a millisecond of the wall clock, which the C library reads without one, so
+// that the samples are of the work.
 func burn(d time.Duration, work func() int) int {
 	sum := 0
-	for start := time.Now(); time.Since(start) < d; {
+	start, next := runtime.ThreadTime(), runtime.Nanotime()
+	for {
 		sum += work()
+		if now := runtime.Nanotime(); now >= next {
+			if time.Duration(runtime.ThreadTime()-start) >= d {
+				return sum
+			}
+			next = now + int64(time.Millisecond)
+		}
 	}
-	return sum
 }
 
 // name returns the name of the function that the address pc is in, with the
@@ -827,7 +838,9 @@ func TestLostSamples(t *testing.T) {
 	defer runtime.ProfileFree()
 	lost := runtime.ProfileLost()
 	if lost < 100 {
-		t.Fatalf("%d samples lost with a buffer of 4096 words in 900 ms at 1000 Hz", lost)
+		// Not Fatalf: it would not run the deferred ProfileFree, and the
+		// tests after this one would find the profile in use.
+		t.Errorf("%d samples lost with a buffer of 4096 words in 900 ms of processor time at 1000 Hz", lost)
 	}
 	records := 0
 	for samples, i := runtime.ProfileSamples(), 0; i < len(samples); i += 1 + int(samples[i]) {

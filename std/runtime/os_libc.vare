@@ -812,6 +812,14 @@ func osNanotime() int64 {
 	return ts.sec*1000000000 + ts.nsec
 }
 
+// osThreadTime returns the nanoseconds of processor time that the thread that
+// asks has used since it started.
+func osThreadTime() int64 {
+	var ts timespec
+	_ = cclockGettime(clockThreadCPUTime, &ts)
+	return ts.sec*1000000000 + ts.nsec
+}
+
 // osSleep puts the thread to sleep for ns nanoseconds, and again for the
 // rest when a signal woke it.
 func osSleep(ns int64) {
