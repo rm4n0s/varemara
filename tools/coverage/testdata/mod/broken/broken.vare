@@ -1,0 +1,9 @@
+// Package broken has a test file that does not compile.
+package broken
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}

@@ -1,0 +1,17 @@
+// Package ok has a route of an error and an outcome, which its test checks.
+package ok
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}
+
+// Create calls Save.
+func Create(n int) cant { try Save(n) }
+
+// Hit grows its outcome.
+func Hit(n int) grows Hit {
+	grow Hit(damage: n)
+}

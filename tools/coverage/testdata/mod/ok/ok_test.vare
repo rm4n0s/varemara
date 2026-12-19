@@ -1,0 +1,46 @@
+package ok
+
+import (
+	"destiny"
+	"os"
+	"strings"
+	"testing"
+)
+
+// count adds a line to the file that the variable COVERAGE_COUNTER names, when it names one: the
+// test of the tool counts the runs of the tests of each package by it.
+func count(t *testing.T, line string) {
+	name := os.Getenv("COVERAGE_COUNTER")
+	if name == "" {
+		return
+	}
+	old, err := os.ReadFile(name)
+	if err != nil {
+		free(err)
+		old = nil
+	}
+	all := strings.Concat(context.temp, strings.FromBytes(old, context.temp), line, "\n")
+	if err := os.WriteFile(name, strings.Bytes(all, context.temp), 0o644); err != nil {
+		t.Fatal(err.Message)
+	}
+	free(old)
+}
+
+func TestCreate(t *testing.T) {
+	count(t, "ok")
+	err := Create(1)
+	defer free(err)
+	if !err.HasRoute(Create->Save.Full) {
+		t.Error("no route")
+	}
+}
+
+func TestHit(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	Hit(1)
+	if !tree.HasRoute(Hit.Hit) {
+		t.Error("no outcome")
+	}
+}

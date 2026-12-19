@@ -26,13 +26,14 @@ type tool struct {
 }
 
 // tools is the table of the tools that the compiler has. Each of the steps that
-// write a tool adds its row: fmt (tools/fmt), vet, doc, prof, get (tools/mod,
+// write a tool adds its row: fmt (tools/fmt), vet, doc, coverage, prof, get (tools/mod,
 // with the argument get in front), mod, lsp and play. A name that is not here
 // is no command.
 var tools = []tool{
 	{name: "fmt", dir: "fmt"},
 	{name: "vet", dir: "vet"},
 	{name: "doc", dir: "doc"},
+	{name: "coverage", dir: "coverage"},
 	{name: "fuzz", dir: "fuzz", internal: true},
 }
 

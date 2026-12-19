@@ -1,0 +1,9 @@
+// Package locked has a cant.lock that is not what it can fail with.
+package locked
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}

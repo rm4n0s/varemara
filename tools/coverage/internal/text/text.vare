@@ -1,0 +1,136 @@
+// Package text writes the reports of route coverage for a terminal (SPEC §28.4): the four rows of
+// the selection, then those of each package, what makes the counts incomplete, and the tests that
+// failed. The counts are exact; a percentage is worked out from them for the display alone, rounded
+// to two decimals, and an empty row has none (n/a).
+package text
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+	"tools/coverage/internal/model"
+)
+
+// A Report is what the text shows: the inventory with its evidence, the selected packages in their
+// order, and what the run of the tests said.
+type Report struct {
+	Inv      *model.Inventory
+	Packages []string
+	// Problems are the lines that say why the evidence is not whole ("example.org/p truncated"),
+	// Failed the tests that failed, in their order; the filter of the tests, or "".
+	Problems []string
+	Failed   []string
+	Filter   string
+	// Incomplete says that the evidence is not whole: every row is marked "incomplete evidence".
+	Incomplete bool
+}
+
+// The names of the rows, in the order of the kinds.
+var rowNames = [...]string{"Error tags", "Error routes", "Outcome tags", "Outcome routes"}
+
+// Write returns the report.
+//
+// Allocates: the text is one block of a.
+func Write(r Report, a mem.Allocator = context.allocator) string {
+	b := strings.NewBuilder(context.temp)
+	defer b.Free()
+	b.WriteString("Varemara route coverage\n")
+	if r.Filter != "" {
+		b.WriteString(strings.Concat(context.temp, "tests filtered by -run ", r.Filter, "\n"))
+	}
+	rows(&b, r, func(k model.Kind) model.Count { return r.Inv.Count(k) })
+	for _, p := range r.Packages {
+		b.WriteString(strings.Concat(context.temp, "\npackage ", p, "\n"))
+		rows(&b, r, func(k model.Kind) model.Count { return r.Inv.CountIn(k, p) })
+	}
+	if len(r.Problems) > 0 {
+		b.WriteString("\nthe evidence is not whole:\n")
+		for _, p := range r.Problems {
+			b.WriteString(strings.Concat(context.temp, "    ", p, "\n"))
+		}
+	}
+	if len(r.Failed) > 0 {
+		b.WriteString("\ntests that failed, whose evidence is not counted:\n")
+		for _, t := range r.Failed {
+			b.WriteString(strings.Concat(context.temp, "    ", t, "\n"))
+		}
+	}
+	return strings.Clone(b.String(), a)
+}
+
+// rows writes the header and the four rows that count gives.
+func rows(b *strings.Builder, r Report, count func(k model.Kind) model.Count) {
+	b.WriteString("                  Possible   Executed            Asserted\n")
+	for k := model.ErrorTag; k <= model.OutcomeRoute; k++ {
+		b.WriteString(Row(rowNames[k], count(k), r.Incomplete, context.temp))
+		b.WriteString("\n")
+	}
+}
+
+// Row returns one row: its name, the possible items, the executed ones and their percentage, the
+// asserted ones and theirs, then "known routes only" when the searches could not see every route
+// of the row (it is partial), "incomplete evidence" when incomplete says that some evidence of the
+// tests is missing, and "unavailable" when the row could not be counted.
+//
+// Allocates: the text is one block of a.
+func Row(name string, c model.Count, incomplete bool, a mem.Allocator = context.allocator) string {
+	b := strings.NewBuilder(context.temp)
+	defer b.Free()
+	b.WriteString(name)
+	for i := len(name); i < 16; i++ {
+		b.WriteByte(' ')
+	}
+	if c.Status == model.Unavailable {
+		b.WriteString(right("n/a", 10))
+		b.WriteString(right("n/a", 14))
+		b.WriteString(right("n/a", 20))
+		b.WriteString("  unavailable")
+		return strings.Clone(b.String(), a)
+	}
+	b.WriteString(right(strconv.Itoa(c.Possible, context.temp), 10))
+	b.WriteString(right(strconv.Itoa(c.Executed, context.temp), 6))
+	b.WriteString(right(Percent(c.Executed, c.Possible, context.temp), 8))
+	b.WriteString(right(strconv.Itoa(c.Asserted, context.temp), 12))
+	b.WriteString(right(Percent(c.Asserted, c.Possible, context.temp), 8))
+	if c.Status == model.Partial {
+		b.WriteString("  known routes only")
+	}
+	if incomplete {
+		b.WriteString("  incomplete evidence")
+	}
+	return strings.Clone(b.String(), a)
+}
+
+// Percent returns part of whole as a percentage with two decimals, "83.89%", rounded half up from
+// the exact quotient, and "n/a" when whole is 0. A part that is not the whole is never shown as
+// 100.00%, and one that is not nothing never as 0.00%: 99.99% and 0.01% stand for them.
+//
+// Allocates: the text is one block of a.
+func Percent(part, whole int, a mem.Allocator = context.allocator) string {
+	if whole <= 0 {
+		return strings.Clone("n/a", a)
+	}
+	// Hundredths of a percent, rounded half up: (part * 10000 / whole) + 1/2, in integers. The
+	// counts are numbers of items, far from overflowing 64 bits when multiplied by 20000.
+	h := (int64(part)*20000 + int64(whole)) / (2 * int64(whole))
+	if h >= 10000 && part < whole {
+		h = 9999
+	}
+	if h == 0 && part > 0 {
+		h = 1
+	}
+	units := strconv.FormatInt(h/100, 10, context.temp)
+	cents := strconv.FormatInt(h%100, 10, context.temp)
+	if len(cents) < 2 {
+		cents = strings.Concat(context.temp, "0", cents)
+	}
+	return strings.Concat(a, units, ".", cents, "%")
+}
+
+// right returns s with spaces before it up to the width.
+func right(s string, width int) string {
+	if len(s) >= width {
+		return strings.Concat(context.temp, " ", s)
+	}
+	return strings.Concat(context.temp, strings.Repeat(" ", width-len(s), context.temp), s)
+}

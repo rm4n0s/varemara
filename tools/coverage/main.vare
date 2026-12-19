@@ -1,0 +1,339 @@
+// Command coverage is "varemara coverage" (SPEC §28.4, step 62.1): route coverage of the errors and
+// the outcomes of a selection of packages.
+//
+//	varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [pattern ...]
+//
+// A pattern is a directory, which names the package in it, or a directory and "/..." (or "..." for
+// the current directory), which names every package in it and below it, as for "varemara vet";
+// without a pattern the command takes the current directory. The packages are loaded once, and the
+// searches of §28.1 find their possible items (tools/coverage/internal/inventory), each root's
+// search bounded by -limit routes of each kind (10000 by default). Then the tests of each selected
+// package with test files run once, through "varemara test -evidence" of the compiler that started
+// the tool (the variable VAREMARA), with the flags -backend, -cc, -sanitize, -sanitize-threads and
+// -run; the streams are merged into the items (tools/coverage/internal/evidence), and the report
+// (tools/coverage/internal/text) is written to the standard output: the four rows of the
+// selection and those of each package. What the tests print, their failures, the ledger's and the
+// lock's included, goes to the standard error output, and so do the diagnostics of the tool.
+//
+// The exit code is 0 when every test passed, 1 when one failed (the report is written all the
+// same, and a test that failed credits nothing), and 2 when the command could not count: a mistake
+// of the call or of the program, tests that did not build, or evidence that cannot be read.
+//
+// The tool is recorded when the variable VAREMARA_RECORD names a file (SPEC §25,
+// tools/internal/record).
+package main
+
+import (
+	"io"
+	"mem"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"tools/coverage/internal/evidence"
+	"tools/coverage/internal/inventory"
+	"tools/coverage/internal/model"
+	"tools/coverage/internal/text"
+	"tools/internal/record"
+	"vare/load"
+	"vare/scanner"
+)
+
+// The exit codes are those of the compiler (cmd/varemara).
+const (
+	exitOK     = 0
+	exitFailed = 1 // a test failed
+	exitError  = 2 // a mistake of the call or of the program, or nothing to count with
+)
+
+const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [pattern ...]"
+
+func main() {
+	rec := record.Start()
+	context.fate = rec.Tree
+	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	context.fate = nil
+	rec.End()
+	os.Exit(code)
+}
+
+// The chunk that the arena of a run takes from the allocator.
+var arenaChunk uintptr = 4 * mem.MB
+
+// say writes the text to w. A text that cannot be written is lost: the command has no other place
+// to say so.
+func say(w io.Writer, s string) {
+	_, _ = io.WriteString(w, s)
+}
+
+// A config is what the flags ask for.
+type config struct {
+	test  []string // the flags that go to "varemara test"
+	run   string   // the filter of the tests
+	limit int
+}
+
+// A pkg is a selected package: its import path and its directory.
+type pkg struct {
+	path string
+	dir  string
+}
+
+// run does the work of the command, with the arguments after "coverage", writing to stdout and
+// stderr, and returns the exit code.
+func run(args []string, stdout, stderr io.Writer) int {
+	arena := mem.NewArena(arenaChunk)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	conf, patterns, ok := parseFlags(args, stderr)
+	if !ok {
+		return exitError
+	}
+	compiler := os.Getenv("VAREMARA")
+	if compiler == "" {
+		say(stderr, "coverage: the variable VAREMARA does not name the compiler: run the tool as varemara coverage\n")
+		return exitError
+	}
+
+	// The selection, loaded once, and its items.
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var lc load.Config
+	programs, err := lc.LoadPatterns(patterns, set, diags)
+	if err != nil {
+		msg := strings.Concat(context.temp, "coverage: ", err.Message)
+		if dir, ok := err.String("dir"); ok {
+			msg = strings.Concat(context.temp, msg, ": ", dir)
+		}
+		say(stderr, strings.Concat(context.temp, msg, " (", string(err.Route(context.temp)), ")\n"))
+		free(err)
+		return exitError
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if perr := diags.Print(stderr, set); perr != nil {
+			say(stderr, "coverage: the diagnostics cannot be written\n")
+		}
+		return exitError
+	}
+	inv := model.NewInventory()
+	defer inv.Free()
+	sources := make(map[string]string)
+	var pkgs [dynamic]pkg
+	for _, program := range programs {
+		sel := inventory.Select(set, program)
+		inventory.Errors(inv, sel, conf.limit)
+		inventory.Outcomes(inv, sel, conf.limit)
+		// LoadPatterns gives each package once, also when several patterns name it.
+		for _, p := range program.Roots {
+			sources[p.Path] = evidence.SourceHash(set, p)
+			pkgs = append(pkgs, pkg{path: p.Path, dir: p.Dir})
+		}
+	}
+	list := pkgs[:]
+	sort.Slice(list, func(i, j int) bool { return list[i].path < list[j].path })
+
+	// The tests of each package, once.
+	work, err := os.MkdirTemp("", "varemara-coverage-")
+	if err != nil {
+		say(stderr, strings.Concat(context.temp, "coverage: ", err.Message, "\n"))
+		return exitError
+	}
+	defer removeAll(work)
+	failed := false
+	var streams [dynamic]*evidence.Stream
+	defer func() {
+		for _, s := range streams {
+			s.Free()
+		}
+	}()
+	for i, p := range list {
+		if !hasTests(p.dir) {
+			continue
+		}
+		file := filepath.Join(work, strings.Concat(context.temp, strconv.Itoa(i, context.temp), ".evidence"))
+		code, ok := runTests(compiler, conf, p.dir, file, stderr)
+		if !ok {
+			return exitError
+		}
+		data, rerr := os.ReadFile(file)
+		if rerr != nil {
+			// No stream: the tests did not build, and nothing of the package can be counted.
+			free(rerr)
+			say(stderr, strings.Concat(context.temp, "coverage: the tests of ", p.path, " did not run\n"))
+			return exitError
+		}
+		s, perr := evidence.Parse(strings.FromBytes(data))
+		if perr != nil {
+			line, _ := perr.Int("line")
+			say(stderr, strings.Concat(context.temp, "coverage: the evidence of ", p.path, " cannot be read: ", perr.Message, " (line ", strconv.FormatInt(line, 10, context.temp), ")\n"))
+			free(perr)
+			return exitError
+		}
+		streams = append(streams, s)
+		failed = failed || code != exitOK
+	}
+
+	// The evidence, merged into the items.
+	build := ""
+	if len(streams) > 0 {
+		build = streams[0].Build
+	}
+	m := evidence.NewMerge(inv, build, sources)
+	defer m.Free()
+	for _, s := range streams {
+		if aerr := m.Add(s); aerr != nil {
+			say(stderr, strings.Concat(context.temp, "coverage: the evidence of ", s.Package, " is not of this program: ", aerr.Message, "\n"))
+			free(aerr)
+			return exitError
+		}
+	}
+	m.Finish()
+
+	r := text.Report{Inv: inv, Filter: conf.run, Incomplete: !m.Complete()}
+	names := make([]string, len(list))
+	for i, p := range list {
+		names[i] = p.path
+	}
+	r.Packages = names
+	var problems, fails [dynamic]string
+	for _, p := range m.Problems {
+		line := strings.Concat(context.temp, p.Package, " ", p.Reason)
+		if p.Detail != "" {
+			line = strings.Concat(context.temp, line, " ", p.Detail)
+		}
+		problems = append(problems, line)
+	}
+	for _, l := range m.Labelled {
+		if l.Status == "fail" {
+			fails = append(fails, l.Test)
+		}
+	}
+	r.Problems, r.Failed = problems[:], fails[:]
+	say(stdout, text.Write(r, context.temp))
+	if failed {
+		return exitFailed
+	}
+	return exitOK
+}
+
+// parseFlags reads the flags, and returns what they ask for and the patterns; a mistake is written
+// to stderr.
+func parseFlags(args []string, stderr io.Writer) (config, []string, bool) {
+	conf := config{limit: inventory.DefaultLimit}
+	var test [dynamic]string
+	i := 0
+	value := func(name string) (string, bool) {
+		arg := args[i]
+		if _, v, found := strings.Cut(arg, "="); found {
+			return v, true
+		}
+		if i+1 >= len(args) {
+			say(stderr, strings.Concat(context.temp, "coverage: flag needs an argument: -", name, "\n", usage, "\n"))
+			return "", false
+		}
+		i++
+		return args[i], true
+	}
+flags:
+	for ; i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "-"; i++ {
+		name := strings.TrimPrefix(strings.TrimPrefix(args[i], "-"), "-")
+		name, _, _ = strings.Cut(name, "=")
+		switch name {
+		case "":
+			i++
+			break flags
+		case "backend", "cc", "run":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			if name == "backend" && v != "native" && v != "c" {
+				say(stderr, strings.Concat(context.temp, "coverage: -backend is native or c, not ", v, "\n"))
+				return conf, nil, false
+			}
+			if name == "run" {
+				conf.run = v
+			}
+			test = append(test, strings.Concat(context.allocator, "-", name), v)
+		case "sanitize", "sanitize-threads":
+			test = append(test, strings.Concat(context.allocator, "-", name))
+		case "limit":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				free(err)
+				say(stderr, strings.Concat(context.temp, "coverage: -limit is a positive number of routes, not ", v, "\n"))
+				return conf, nil, false
+			}
+			conf.limit = n
+		default:
+			say(stderr, strings.Concat(context.temp, "coverage: flag provided but not defined: ", args[i], "\n", usage, "\n"))
+			return conf, nil, false
+		}
+	}
+	conf.test = test[:]
+	patterns := args[i:]
+	if len(patterns) == 0 {
+		// The current directory. The list outlives this function: it is no literal, whose array
+		// would be in the frame of this function.
+		patterns = make([]string, 1)
+		patterns[0] = "."
+	}
+	return conf, patterns, true
+}
+
+// runTests runs "varemara test -evidence file" with the flags of the call on the package in dir,
+// what it prints going to w, and returns its exit code. It reports false when it could not start.
+func runTests(compiler string, conf config, dir, file string, w io.Writer) (int, bool) {
+	var args [dynamic]string
+	args = append(args, "test", "-evidence", file)
+	for _, f := range conf.test {
+		args = append(args, f)
+	}
+	args = append(args, dir)
+	cmd := exec.CommandIn(context.allocator, compiler, args[:]...)
+	cmd.Stdout = w
+	cmd.Stderr = w
+	err := cmd.Run()
+	if err == nil {
+		return exitOK, true
+	}
+	defer free(err)
+	if code, ok := err.Int("code"); ok && code > 0 {
+		return int(code), true
+	}
+	say(w, strings.Concat(context.temp, "coverage: varemara test cannot run: ", err.Message, "\n"))
+	return exitError, false
+}
+
+// hasTests reports whether the directory has a test file.
+func hasTests(dir string) bool {
+	entries, err := os.ReadDir(dir, context.temp)
+	if err != nil {
+		free(err)
+		return false
+	}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), "_test.vare") {
+			return true
+		}
+	}
+	return false
+}
+
+// removeAll removes the directory of the work; what cannot be removed is left.
+func removeAll(dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		free(err)
+	}
+}

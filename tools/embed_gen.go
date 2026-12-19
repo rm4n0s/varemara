@@ -10,9 +10,11 @@ import "embed"
 // no test file, no testdata and no document.
 //
 //go:embed vare.mod
+//go:embed coverage/main.vare
 //go:embed coverage/internal/evidence/merge.vare coverage/internal/evidence/source.vare coverage/internal/evidence/stream.vare
 //go:embed coverage/internal/inventory/errors.vare coverage/internal/inventory/outcomes.vare
 //go:embed coverage/internal/model/model.vare coverage/internal/model/parse.vare
+//go:embed coverage/internal/text/text.vare
 //go:embed doc/html.vare doc/main.vare doc/text.vare
 //go:embed fmt/diff.vare fmt/main.vare
 //go:embed fuzz/corpus.vare fuzz/main.vare fuzz/memory.vare fuzz/minimize.vare fuzz/mutate.vare fuzz/tail.vare fuzz/worker.vare

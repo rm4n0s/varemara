@@ -1,0 +1,151 @@
+package main
+
+import (
+	"bytes"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+)
+
+// The module of the tests of the command, with a package for each case, and the reports that the
+// command writes for them (testdata/want). The program of the tests has VAREMARA, the compiler that
+// runs it, as the command has it.
+
+// call runs the command with the arguments, in an arena that it destroys, and returns its exit code,
+// its standard output and its standard error output, copied to context.temp.
+func call(t *testing.T, args ...string) (int, string, string) {
+	ar := mem.NewArena(256 * mem.KB)
+	if ar == nil {
+		t.Fatal("no memory")
+	}
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	var out, errOut bytes.Buffer
+	code := run(args, &out, &errOut)
+	o := strings.Clone(out.String(), context.temp)
+	e := strings.Clone(errOut.String(), context.temp)
+	out.Free()
+	errOut.Free()
+	return code, o, e
+}
+
+// want returns the report of testdata/want/name.txt.
+func want(t *testing.T, name string) string {
+	data, err := os.ReadFile(strings.Concat(context.temp, "testdata/want/", name, ".txt"), context.temp)
+	if err != nil {
+		t.Fatalf("%s: %s", name, err.Message)
+	}
+	return strings.FromBytes(data, context.temp)
+}
+
+// The reports of the cases, their exit codes, and what the standard error output has: the output
+// of the tests, the ledger's and the lock's failures included, and nothing of the report.
+func TestReports(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		args   []string
+		code   int
+		stderr string
+	}{
+		{"ok", []string{"testdata/mod/ok"}, exitOK, "ok  \texample.org/covtool/ok"},
+		{"notests", []string{"testdata/mod/notests"}, exitOK, ""},
+		{"noroutes", []string{"testdata/mod/noroutes"}, exitOK, "ok  \texample.org/covtool/noroutes"},
+		{"failing", []string{"testdata/mod/failing"}, exitFailed, "a failure after the check"},
+		{"untested", []string{"testdata/mod/untested"}, exitFailed, "untested tags:\n    Load.Missing"},
+		{"locked", []string{"testdata/mod/locked"}, exitFailed, "cant.lock: the tree of Save changed"},
+		{"filtered", []string{"-run", "TestCreate", "testdata/mod/ok"}, exitOK, "ok  \texample.org/covtool/ok"},
+		{"tree", []string{"testdata/mod/tree/..."}, exitOK, "ok  \texample.org/covtool/tree/b"},
+	} {
+		code, out, errOut := call(t, tt.args...)
+		if code != tt.code {
+			t.Errorf("%s: exit code %d, want %d\n%s", tt.name, code, tt.code, errOut)
+		}
+		if w := want(t, tt.name); out != w {
+			t.Errorf("%s: the report is\n%s\nwant\n%s", tt.name, out, w)
+		}
+		if strings.Index(errOut, tt.stderr) < 0 || strings.Index(errOut, "Varemara route coverage") >= 0 {
+			t.Errorf("%s: the standard error output is\n%s\nwant it to have %q", tt.name, errOut, tt.stderr)
+		}
+	}
+}
+
+// Without a pattern the command takes the current directory.
+func TestCurrentDirectory(t *testing.T) {
+	here, err := os.Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := os.Chdir("testdata/mod/ok"); err != nil {
+		t.Fatal(err.Message)
+	}
+	code, out, errOut := call(t)
+	if err := os.Chdir(here); err != nil {
+		t.Fatal(err.Message)
+	}
+	if code != exitOK || out != want(t, "ok") {
+		t.Errorf("exit code %d, report\n%s%s", code, out, errOut)
+	}
+}
+
+// A call that the command cannot count with: the exit code 2, a line on the standard error output,
+// and no report.
+func TestRefused(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		args   []string
+		stderr string
+	}{
+		{"an unknown package", []string{"testdata/mod/nosuch"}, "coverage: "},
+		{"a flag that is not defined", []string{"-bogus", "testdata/mod/ok"}, "flag provided but not defined: -bogus"},
+		{"a flag without its value", []string{"testdata/mod/ok", "-run"}, ""},
+		{"a value at the end", []string{"-run"}, "flag needs an argument: -run"},
+		{"a limit of 0", []string{"-limit", "0", "testdata/mod/ok"}, "-limit is a positive number of routes, not 0"},
+		{"a limit that is no number", []string{"-limit=many", "testdata/mod/ok"}, "not many"},
+		{"another backend", []string{"-backend", "llvm", "testdata/mod/ok"}, "-backend is native or c, not llvm"},
+		{"tests that do not build", []string{"testdata/mod/broken"}, "coverage: the tests of example.org/covtool/broken did not run"},
+	} {
+		code, out, errOut := call(t, tt.args...)
+		if code != exitError || out != "" || strings.Index(errOut, tt.stderr) < 0 {
+			t.Errorf("%s: exit code %d, output %q, standard error output\n%s", tt.name, code, out, errOut)
+		}
+	}
+}
+
+// Two calls write the same report, and the tests of each package run once, also when two patterns
+// name it: the tests of the tree add a line each to the file of COVERAGE_COUNTER.
+func TestOnceAndAgain(t *testing.T) {
+	dir, err := os.MkdirTemp("", "coverage-counter-", context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	counter := strings.Concat(context.temp, dir, "/runs")
+	if err := os.Setenv("COVERAGE_COUNTER", counter); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer os.Unsetenv("COVERAGE_COUNTER")
+	var reports [2]string
+	for i := range reports {
+		code, out, errOut := call(t, "testdata/mod/tree/...", "testdata/mod/tree/a", "testdata/mod/tree/b")
+		if code != exitOK {
+			t.Fatalf("exit code %d\n%s", code, errOut)
+		}
+		reports[i] = out
+		data, err := os.ReadFile(counter, context.temp)
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		if got := strings.FromBytes(data, context.temp); got != "a\nb\n" {
+			t.Errorf("call %d: the tests ran\n%s", i+1, got)
+		}
+		if err := os.Remove(counter); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	if reports[0] != reports[1] || reports[0] != want(t, "tree") {
+		t.Errorf("the reports differ:\n%s\n%s", reports[0], reports[1])
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+}

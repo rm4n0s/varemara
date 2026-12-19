@@ -1,0 +1,7 @@
+// Package untested has a tag that no test asserts: the ledger fails.
+package untested
+
+// Load fails.
+func Load() cant Missing {
+	fail Missing("nothing to load")
+}

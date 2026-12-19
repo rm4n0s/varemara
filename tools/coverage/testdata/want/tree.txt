@@ -1,0 +1,20 @@
+Varemara route coverage
+                  Possible   Executed            Asserted
+Error tags               2     2 100.00%           2 100.00%
+Error routes             2     2 100.00%           2 100.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a
+
+package example.org/covtool/tree/a
+                  Possible   Executed            Asserted
+Error tags               1     1 100.00%           1 100.00%
+Error routes             1     1 100.00%           1 100.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a
+
+package example.org/covtool/tree/b
+                  Possible   Executed            Asserted
+Error tags               1     1 100.00%           1 100.00%
+Error routes             1     1 100.00%           1 100.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a

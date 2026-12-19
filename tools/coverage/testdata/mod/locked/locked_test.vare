@@ -1,0 +1,11 @@
+package locked
+
+import "testing"
+
+func TestSave(t *testing.T) {
+	err := Save(1)
+	defer free(err)
+	if !err.HasRoute(Save.Full) {
+		t.Error("no route")
+	}
+}

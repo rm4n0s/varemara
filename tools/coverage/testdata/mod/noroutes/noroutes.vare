@@ -1,0 +1,5 @@
+// Package noroutes has a test and no failure and no outcome: its rows are empty.
+package noroutes
+
+// Add adds.
+func Add(a, b int) int { return a + b }

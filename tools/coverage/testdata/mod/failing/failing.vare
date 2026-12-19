@@ -1,0 +1,9 @@
+// Package failing has a test that fails after its check succeeded.
+package failing
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}

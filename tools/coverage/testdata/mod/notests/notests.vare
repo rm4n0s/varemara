@@ -1,0 +1,9 @@
+// Package notests has a failure and no test: its items are counted, none of them executed.
+package notests
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}

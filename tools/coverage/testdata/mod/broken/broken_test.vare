@@ -1,0 +1,8 @@
+package broken
+
+import "testing"
+
+func TestSave(t *testing.T) {
+	var n int = "one"
+	_ = n
+}

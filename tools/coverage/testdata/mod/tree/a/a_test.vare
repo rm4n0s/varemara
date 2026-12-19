@@ -1,0 +1,27 @@
+package a
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestSave(t *testing.T) {
+	if name := os.Getenv("COVERAGE_COUNTER"); name != "" {
+		old, err := os.ReadFile(name)
+		if err != nil {
+			free(err)
+			old = nil
+		}
+		all := strings.Concat(context.temp, strings.FromBytes(old, context.temp), "a\n")
+		if err := os.WriteFile(name, strings.Bytes(all, context.temp), 0o644); err != nil {
+			t.Fatal(err.Message)
+		}
+		free(old)
+	}
+	err := Save(1)
+	defer free(err)
+	if !err.HasRoute(Save.Full) {
+		t.Error("no route")
+	}
+}

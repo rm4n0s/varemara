@@ -1,0 +1,9 @@
+// Package a is one of the two packages of a tree.
+package a
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}

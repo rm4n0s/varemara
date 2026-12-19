@@ -7142,3 +7142,19 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 
 **If you choose otherwise.** Unmatched paths from test roots, or a partial merge of a stream of another build, are changes of the merge alone; a per-kind status would need the kind of each dropped record, which the stream does not keep.
 
+## 899. How `varemara coverage` runs the tests and what it prints (2026-12-19, step 62.1)
+
+**The question.** §28.4 asks the command to run the tests once per package, to follow the flags of the build, to keep the output of the tests apart from the report, and to print exact counts with percentages rounded for the display, but not how the tool reaches the tests, in what order, what it does when they do not build, nor what its exit code says.
+
+**What I chose.** (1) The tool runs `varemara test -evidence FILE` of the compiler that started it (`VAREMARA`) once for each selected package with a test file, one after the other: `varemara test` takes one pattern, and a package that two patterns name is run once. Running the packages at the same time is left for later; the order of the report does not depend on it. (2) The line `build` that the merge requires is the one of the first stream: the tool does not know the version and the options of the compiler better than its streams, and the merge still refuses a stream of another build. (3) A package with test files that wrote no stream did not build: the command fails with 2 and prints no report, since that package cannot be counted and a report without it would be a false zero. (4) The exit code is 1 when a test, the ledger or the lock failed, and the report is written all the same; gates (M63) will add their own failure. (5) A percentage is rounded half up, but 99.99% stands for any part short of the whole and 0.01% for any part above nothing, so that 100.00% and 0.00% are true. (6) "known routes only" is for a partial search, as §28.2 says, and "incomplete evidence" for a filter, a cut stream, dropped or late records.
+
+**If you choose otherwise.** Running the packages in parallel, or reporting the packages that built when another did not, are changes of the tool alone.
+
+## 900. `vet` misses a literal of the frame that reaches a return on one way only (2026-12-19, found in step 62.1)
+
+**The question.** The first version of `tools/coverage` returned `patterns`, which held the slice literal `[]string{"."}` on one way and a view of the arguments on the other: the array of the literal is in the frame of the function, and the caller read garbage (an empty directory with the C backend, a crash with the native one). `varemara vet` did not find it: `stackescape` finds `p := []string{"."}; return p`, but the flow of the memory checks (M56, M57) forgets what a variable holds where two ways meet and hold it differently, so the literal of one way is not seen at the return.
+
+**What I chose.** The tool takes the list from an allocator (fixed in 62.1). The check is to keep, where two ways meet, that a variable may hold storage of the frame on one of them, and report its return as such; that changes the flow that every memory check shares and must leave `varemara vet std/... tools/...` clean, so it is a fix of its own at the end of M62, with the case of the tool as its test.
+
+**If you choose otherwise.** Leaving the check as it is keeps the false negative; the compiler itself refuses only a literal written in the return statement.
+
