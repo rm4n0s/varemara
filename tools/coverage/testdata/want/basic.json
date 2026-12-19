@@ -9,6 +9,9 @@
     "revision": null
   },
   "selection": {
+    "patterns": [
+      "../../testdata/coverage/basic/..."
+    ],
     "packages": [
       "example.org/cov/cache",
       "example.org/cov/service",

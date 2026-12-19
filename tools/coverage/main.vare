@@ -3,7 +3,7 @@
 //
 //	varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N]
 //	                  [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file]
-//	                  [pattern ...]
+//	                  [-min-errors P] [-min-outcomes P] [-baseline file] [pattern ...]
 //
 // A pattern is a directory, which names the package in it, or a directory and "/..." (or "..." for
 // the current directory), which names every package in it and below it, as for "varemara vet";
@@ -28,6 +28,12 @@
 // (tools/coverage/internal/html), in the same way. The tests run once for every report that is
 // asked for, and two reports that would go to one place are refused before they run.
 //
+// -min-errors P and -min-outcomes P require that P percent of the error routes, or of the outcome
+// routes, of the selection are asserted (tools/coverage/internal/policy); one that is not met, or
+// that a measurement not whole cannot meet, makes the exit code 1. -baseline FILE compares the run
+// with a JSON that an earlier run wrote (tools/coverage/internal/compare), after checking that it
+// is of the same selection and build.
+//
 // The exit code is 0 when every test passed, 1 when one failed (the report is written all the
 // same, and a test that failed credits nothing), and 2 when the command could not count: a mistake
 // of the call or of the program, tests that did not build, or evidence that cannot be read.
@@ -49,6 +55,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"tools/coverage/internal/compare"
 	"tools/coverage/internal/evidence"
 	"tools/coverage/internal/html"
 	"tools/coverage/internal/inventory"
@@ -68,7 +75,7 @@ const (
 	exitError  = 2 // a mistake of the call or of the program, or nothing to count with
 )
 
-const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [-min-errors P] [-min-outcomes P] [pattern ...]"
+const usage = "usage: varemara coverage [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [-min-errors P] [-min-outcomes P] [-baseline file] [pattern ...]"
 
 func main() {
 	rec := record.Start()
@@ -98,6 +105,8 @@ type config struct {
 	json   string        // the file of -json, "-" for the standard output, or ""
 	html   string        // the file of -html, or ""
 	gates  []policy.Gate // -min-errors, then -min-outcomes
+	// baseline is the saved report of -baseline, or "".
+	baseline string
 }
 
 // A pkg is a selected package: its import path and its directory.
@@ -167,6 +176,41 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if conf.fn != "" {
 		var ok bool
 		if fn, ok = findFunc(inv, conf.fn, stderr); !ok {
+			return exitError
+		}
+	}
+	// The saved report is read and checked before the tests run: one that cannot be read, or of
+	// another selection, cannot be compared with anything that they give.
+	var base *report.Read
+	if conf.baseline != "" {
+		data, rerr := os.ReadFile(conf.baseline)
+		if rerr != nil {
+			say(stderr, strings.Concat(context.temp, "coverage: the saved report cannot be read: ", conf.baseline, ": ", rerr.Message, "\n"))
+			free(rerr)
+			return exitError
+		}
+		b, derr := report.Decode(data)
+		if derr != nil {
+			what := ""
+			for _, key := range [3]string{"detail", "key", "row"} {
+				if v, ok := derr.String(key); ok && v != "" {
+					what = strings.Concat(context.temp, ": ", v)
+				}
+			}
+			say(stderr, strings.Concat(context.temp, "coverage: the saved report ", conf.baseline, " is refused: ", derr.Message, what, "\n"))
+			free(derr)
+			return exitError
+		}
+		base = b
+		defer base.Free()
+		sel := report.Selection{Patterns: make([]string, len(patterns)), RouteLimit: conf.limit}
+		copy(sel.Patterns, patterns)
+		sort.Strings(sel.Patterns)
+		if conf.run != "" {
+			sel.TestFilter = &conf.run
+		}
+		if field, before, after := compare.Selection(base.Doc.Selection, sel); field != "" {
+			say(stderr, strings.Concat(context.temp, "coverage: the saved report ", conf.baseline, " is of another selection: ", field, " is ", before, " there and ", after, " here\n"))
 			return exitError
 		}
 	}
@@ -284,11 +328,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		unmet = unmet || results[i].Status != policy.Passed
 	}
 	r.Policy = results
-	if conf.json != "-" {
-		say(stdout, text.Write(r, context.temp))
-	}
-	if conf.json != "" || conf.html != "" {
-		in := report.Input{Inv: inv, Packages: names, Sources: sources, BuildLine: build, Filter: conf.run, Limit: conf.limit, Complete: m.Complete(), Failed: fails[:], Policy: results}
+	var doc report.Document
+	if conf.json != "" || conf.html != "" || base != nil {
+		in := report.Input{Inv: inv, Patterns: patterns, Packages: names, Sources: sources, BuildLine: build, Filter: conf.run, Limit: conf.limit, Complete: m.Complete(), Failed: fails[:], Policy: results}
 		in.Tests = "passed"
 		switch {
 		case len(streams) == 0:
@@ -308,7 +350,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		for i, l := range m.Labelled {
 			in.Labelled[i] = report.Labelled{Test: l.Test, Status: l.Status, Executed: l.Executed[:], Asserted: l.Asserted[:]}
 		}
-		doc := report.Make(in)
+		doc = report.Make(in)
+		if base != nil {
+			if field, before, after := compare.Build(base.Doc.Build, doc.Build); field != "" {
+				say(stderr, strings.Concat(context.temp, "coverage: the saved report ", conf.baseline, " is of another build: ", field, " is ", before, " there and ", after, " here\n"))
+				return exitError
+			}
+			doc.Comparison = compare.Compare(&base.Doc, &doc)
+			r.Comparison = compare.Text(doc.Comparison, &base.Doc, &doc)
+		}
+	}
+	if conf.json != "-" {
+		say(stdout, text.Write(r, context.temp))
+	}
+	if conf.json != "" || conf.html != "" {
 		if conf.html != "" {
 			page, herr := html.Write(&doc)
 			if herr != nil {
@@ -425,6 +480,12 @@ flags:
 				return conf, nil, false
 			}
 			conf.html = v
+		case "baseline":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			conf.baseline = v
 		case "min-errors", "min-outcomes":
 			v, ok := value(name)
 			if !ok {
@@ -469,6 +530,17 @@ flags:
 	if conf.json != "" && conf.html != "" && conf.json != "-" && filepath.Clean(conf.json, context.temp) == filepath.Clean(conf.html, context.temp) {
 		say(stderr, strings.Concat(context.temp, "coverage: -json and -html name one file: ", conf.html, "\n"))
 		return conf, nil, false
+	}
+	// The saved report is read, never written: no report of this run may take its place.
+	if conf.baseline != "" {
+		for _, out := range [2]struct {
+			flag, file string
+		}{{"-json", conf.json}, {"-html", conf.html}} {
+			if out.file != "" && out.file != "-" && filepath.Clean(out.file, context.temp) == filepath.Clean(conf.baseline, context.temp) {
+				say(stderr, strings.Concat(context.temp, "coverage: -baseline and ", out.flag, " name one file: ", conf.baseline, "\n"))
+				return conf, nil, false
+			}
+		}
 	}
 	patterns := args[i:]
 	if len(patterns) == 0 {

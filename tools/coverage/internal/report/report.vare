@@ -37,13 +37,66 @@ type Document struct {
 	Limitations   []Limitation `json:"limitations"`
 	Labelled      []Labelled   `json:"labelled"`
 	// Policy is the thresholds that were asked for (step 63.1), null without -min-errors and
-	// -min-outcomes. Comparison is reserved for the comparison with a saved report (step 63.2).
-	Policy     *Policy   `json:"policy"`
-	Comparison *Reserved `json:"comparison"`
+	// -min-outcomes. Comparison is the comparison with a saved report (step 63.2), null without
+	// -baseline.
+	Policy     *Policy     `json:"policy"`
+	Comparison *Comparison `json:"comparison"`
 }
 
-// Reserved is a field that a later step of schema 1 fills.
-type Reserved struct{}
+// Comparison is what changed since a saved report of the same selection (tools/coverage/internal/
+// compare): the identity of the saved report, why some of it cannot be compared, the four rows
+// before and after, those of each package and function, and the keys of the items that changed,
+// each list sorted.
+type Comparison struct {
+	Baseline      Side           `json:"baseline"`
+	Notes         []string       `json:"notes"`
+	Summary       SummaryDelta   `json:"summary"`
+	Packages      []PackageDelta `json:"packages"`
+	NewlyExecuted []string       `json:"newlyExecuted"`
+	NewlyAsserted []string       `json:"newlyAsserted"`
+	LostExecution []string       `json:"lostExecution"`
+	LostAssertion []string       `json:"lostAssertion"`
+	Added         []string       `json:"added"`
+	NewUncovered  []string       `json:"newUncovered"`
+	Removed       []string       `json:"removed"`
+}
+
+// A Side is the identity of a report: the compiler, the digest of the sources and the revision.
+type Side struct {
+	Compiler     *string `json:"compiler"`
+	SourceDigest string  `json:"sourceDigest"`
+	Revision     *string `json:"revision"`
+}
+
+// A Delta is a row before (in the saved report) and after (now).
+type Delta struct {
+	Before Count `json:"before"`
+	After  Count `json:"after"`
+}
+
+// SummaryDelta is the four rows, before and after.
+type SummaryDelta struct {
+	ErrorTags     Delta `json:"errorTags"`
+	ErrorRoutes   Delta `json:"errorRoutes"`
+	OutcomeTags   Delta `json:"outcomeTags"`
+	OutcomeRoutes Delta `json:"outcomeRoutes"`
+}
+
+// A PackageDelta is a package of either report: "added" (only now), "removed" (only before) or
+// "kept", its rows before and after (zero rows where it was not), and its functions so.
+type PackageDelta struct {
+	Path      string          `json:"path"`
+	Change    string          `json:"change"`
+	Summary   SummaryDelta    `json:"summary"`
+	Functions []FunctionDelta `json:"functions"`
+}
+
+// A FunctionDelta is a function of either report, as a PackageDelta is a package.
+type FunctionDelta struct {
+	Name    string       `json:"name"`
+	Change  string       `json:"change"`
+	Summary SummaryDelta `json:"summary"`
+}
 
 // Policy is the result of each threshold, -min-errors first.
 type Policy struct {
@@ -79,9 +132,11 @@ type Build struct {
 	Revision     *string  `json:"revision"`
 }
 
-// Selection is what was asked for: the selected packages, the filter of the tests (null without
-// -run) and the limit of the routes of a search.
+// Selection is what was asked for: the patterns of the call as they were given, sorted, the
+// selected packages, the filter of the tests (null without -run) and the limit of the routes of a
+// search.
 type Selection struct {
+	Patterns   []string `json:"patterns"`
 	Packages   []string `json:"packages"`
 	TestFilter *string  `json:"testFilter"`
 	RouteLimit int      `json:"routeLimit"`
@@ -301,6 +356,7 @@ func rankOf(name string) int {
 // An Input is what a document is made of.
 type Input struct {
 	Inv       *model.Inventory
+	Patterns  []string          // the patterns of the call, as they were given
 	Packages  []string          // the selected packages, by their import paths
 	Sources   map[string]string // the hash of the sources of each (evidence.SourceHash)
 	BuildLine string            // the line "build" of the streams, without its word; "" when no test ran
@@ -321,7 +377,8 @@ func Make(in Input, a mem.Allocator = context.allocator) Document {
 	d := Document{SchemaVersion: Schema}
 	d.Build = buildOf(in.BuildLine, a)
 	d.Build.SourceDigest = Digest(in.Sources, a)
-	d.Selection = Selection{Packages: strings0(in.Packages, a), RouteLimit: in.Limit}
+	d.Selection = Selection{Patterns: strings0(in.Patterns, a), Packages: strings0(in.Packages, a), RouteLimit: in.Limit}
+	sort.Strings(d.Selection.Patterns)
 	sort.Strings(d.Selection.Packages)
 	if in.Filter != "" {
 		f := new(string, a)

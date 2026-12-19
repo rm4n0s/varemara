@@ -1,0 +1,37 @@
+package shop
+
+import "testing"
+
+func TestCreate(t *testing.T) {
+	err := Create(1)
+	defer free(err)
+	if !err.HasRoute(Create->Save.Full) {
+		t.Error("no route")
+	}
+}
+
+// The assertion of Update is lost: the test only asks whether an error came.
+func TestUpdate(t *testing.T) {
+	err := Update(1)
+	defer free(err)
+	if err == nil {
+		t.Error("no error")
+	}
+}
+
+func TestRemove(t *testing.T) {
+	err := Remove(1)
+	defer free(err)
+	if !err.HasRoute(Remove->Save.Full) {
+		t.Error("no route")
+	}
+}
+
+// The assertion of Clear is new.
+func TestClear(t *testing.T) {
+	err := Clear(1)
+	defer free(err)
+	if !err.HasRoute(Clear->Save.Full) {
+		t.Error("no route")
+	}
+}

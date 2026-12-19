@@ -1,0 +1,11 @@
+package audit
+
+import "testing"
+
+func TestLog(t *testing.T) {
+	err := Log(1)
+	defer free(err)
+	if !err.HasRoute(Log.Lost) {
+		t.Error("no route")
+	}
+}

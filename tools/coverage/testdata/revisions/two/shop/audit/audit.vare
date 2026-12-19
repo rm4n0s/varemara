@@ -1,0 +1,12 @@
+// Package audit is new in the second revision, under the same pattern.
+package audit
+
+// Log fails when n is above 0.
+func Log(n int) cant Lost {
+	if n > 0 {
+		fail Lost("the log is lost")
+	}
+}
+
+// Flush logs; no test calls it.
+func Flush(n int) cant { try Log(n) }

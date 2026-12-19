@@ -1,0 +1,28 @@
+// Package shop is the first revision of a package that changes (step 63.2).
+package shop
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}
+
+// Create saves.
+func Create(n int) cant { try Save(n) }
+
+// Update saves.
+func Update(n int) cant { try Save(n) }
+
+// Delete saves.
+func Delete(n int) cant { try Save(n) }
+
+// Clear saves.
+func Clear(n int) cant { try Save(n) }
+
+// Pay fails when n is above 0.
+func Pay(n int) cant Declined {
+	if n > 0 {
+		fail Declined("the card is declined")
+	}
+}

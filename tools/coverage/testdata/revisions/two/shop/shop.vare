@@ -1,0 +1,24 @@
+// Package shop is the second revision of a package that changes (step 63.2): every line below
+// this comment moved, Delete is Remove, Pay is gone, and a package audit is new.
+//
+// The lines above the functions are new too, so that no site is where it was.
+package shop
+
+// Save fails when n is above 0.
+func Save(n int) cant Full {
+	if n > 0 {
+		fail Full("the disk is full")
+	}
+}
+
+// Create saves.
+func Create(n int) cant { try Save(n) }
+
+// Update saves.
+func Update(n int) cant { try Save(n) }
+
+// Remove saves.
+func Remove(n int) cant { try Save(n) }
+
+// Clear saves.
+func Clear(n int) cant { try Save(n) }

@@ -1,0 +1,409 @@
+// Package compare compares a saved report of route coverage with the report of now (SPEC §28.6,
+// step 63.2): "varemara coverage -baseline FILE" reads a JSON of schema 1 that an earlier run wrote,
+// at another revision of the source, and says what changed. The two must be of the same selection
+// and the same build: the patterns, the limit of the routes and the filter of the tests (checked
+// before the tests run), the target, the backend and the options of the build (checked after, from
+// the streams). The version of the compiler, the revision and the lines of the source may differ:
+// items are matched by their structural keys, which have no line, so a route that moved is the same
+// route, and one that was renamed is one removed and one added. Packages and functions may come and
+// go under the same patterns.
+//
+// The comparison has the four rows before and after, of the selection, of each package and of each
+// function, and the items that changed, each list sorted: newly executed, newly asserted, executed
+// before and not now, asserted before and not now, added (and among them those not asserted), and
+// removed. What makes a part of either report not whole is said, not hidden: evidence that is not
+// whole, tests that failed, a search that stopped, a build that cannot be compared since no test
+// ran.
+package compare
+
+import (
+	"mem"
+	"sort"
+	"strconv"
+	"strings"
+	"tools/coverage/internal/report"
+)
+
+// Selection returns the first field of the selection in which the saved report differs from the
+// selection of now, with its value there and here; "" when there is none.
+func Selection(base, cur report.Selection, a mem.Allocator = context.allocator) (field, before, after string) {
+	if b, c := strings.Join(base.Patterns, " ", a), strings.Join(cur.Patterns, " ", a); b != c {
+		return "selection.patterns", b, c
+	}
+	if base.RouteLimit != cur.RouteLimit {
+		return "selection.routeLimit", strconv.Itoa(base.RouteLimit, a), strconv.Itoa(cur.RouteLimit, a)
+	}
+	if b, c := optional(base.TestFilter), optional(cur.TestFilter); b != c {
+		return "selection.testFilter", b, c
+	}
+	return "", "", ""
+}
+
+// Build returns the first field of the build in which the saved report differs from the build of
+// now; "" when there is none, or when no test ran for one of them, so that its build is not known
+// (Compare notes it).
+func Build(base, cur report.Build, a mem.Allocator = context.allocator) (field, before, after string) {
+	if base.Target == nil || cur.Target == nil {
+		return "", "", ""
+	}
+	if *base.Target != *cur.Target {
+		return "build.target", *base.Target, *cur.Target
+	}
+	if optional(base.Backend) != optional(cur.Backend) {
+		return "build.backend", optional(base.Backend), optional(cur.Backend)
+	}
+	if b, c := strings.Join(base.Options, " ", a), strings.Join(cur.Options, " ", a); b != c {
+		return "build.options", b, c
+	}
+	return "", "", ""
+}
+
+// optional writes a value that may be null: "null", or the text in quotes.
+func optional(s *string) string {
+	if s == nil {
+		return "null"
+	}
+	return strings.Concat(context.temp, "\"", *s, "\"")
+}
+
+// Compare returns what changed from the saved report base to the report cur. Their selections and
+// builds were found comparable (Selection, Build).
+//
+// Allocates: the comparison, its lists and its texts are blocks of a; the keys and the names are
+// strings of the two documents.
+func Compare(base, cur *report.Document, a mem.Allocator = context.allocator) *report.Comparison {
+	c := new(report.Comparison, a)
+	c.Baseline = report.Side{Compiler: base.Build.Compiler, SourceDigest: base.Build.SourceDigest, Revision: base.Build.Revision}
+	c.Notes = notes(base, cur, a)
+	c.Summary = delta(base.Summary, cur.Summary)
+	c.Packages = packages(base, cur, a)
+	before := make(map[string]*report.Item, context.temp)
+	for i := range base.Items {
+		before[base.Items[i].Key] = &base.Items[i]
+	}
+	var newlyExecuted, newlyAsserted, lostExecution, lostAssertion, added, uncovered, removed [dynamic]string
+	newlyExecuted = make([dynamic]string, a)
+	newlyAsserted = make([dynamic]string, a)
+	lostExecution = make([dynamic]string, a)
+	lostAssertion = make([dynamic]string, a)
+	added = make([dynamic]string, a)
+	uncovered = make([dynamic]string, a)
+	removed = make([dynamic]string, a)
+	now := make(map[string]bool, context.temp)
+	for i := range cur.Items {
+		it := &cur.Items[i]
+		now[it.Key] = true
+		b, ok := before[it.Key]
+		if !ok {
+			added = append(added, it.Key)
+			if !it.Asserted {
+				uncovered = append(uncovered, it.Key)
+			}
+			continue
+		}
+		switch {
+		case !b.Executed && it.Executed:
+			newlyExecuted = append(newlyExecuted, it.Key)
+		case b.Executed && !it.Executed:
+			lostExecution = append(lostExecution, it.Key)
+		}
+		switch {
+		case !b.Asserted && it.Asserted:
+			newlyAsserted = append(newlyAsserted, it.Key)
+		case b.Asserted && !it.Asserted:
+			lostAssertion = append(lostAssertion, it.Key)
+		}
+	}
+	for i := range base.Items {
+		if !now[base.Items[i].Key] {
+			removed = append(removed, base.Items[i].Key)
+		}
+	}
+	c.NewlyExecuted = sorted(newlyExecuted[:])
+	c.NewlyAsserted = sorted(newlyAsserted[:])
+	c.LostExecution = sorted(lostExecution[:])
+	c.LostAssertion = sorted(lostAssertion[:])
+	c.Added = sorted(added[:])
+	c.NewUncovered = sorted(uncovered[:])
+	c.Removed = sorted(removed[:])
+	return c
+}
+
+// sorted sorts the list in place and returns it.
+func sorted(list []string) []string {
+	sort.Strings(list)
+	return list
+}
+
+// delta pairs the four rows of two summaries.
+func delta(before, after report.Summary) report.SummaryDelta {
+	return report.SummaryDelta{
+		ErrorTags:     report.Delta{Before: before.ErrorTags, After: after.ErrorTags},
+		ErrorRoutes:   report.Delta{Before: before.ErrorRoutes, After: after.ErrorRoutes},
+		OutcomeTags:   report.Delta{Before: before.OutcomeTags, After: after.OutcomeTags},
+		OutcomeRoutes: report.Delta{Before: before.OutcomeRoutes, After: after.OutcomeRoutes},
+	}
+}
+
+// packages returns the packages of either report, in the order of their paths, with their
+// functions in the order of their names.
+func packages(base, cur *report.Document, a mem.Allocator) []report.PackageDelta {
+	byPath := make(map[string]int, context.temp)
+	var out [dynamic]report.PackageDelta
+	out = make([dynamic]report.PackageDelta, a)
+	for _, p := range base.Packages {
+		byPath[p.Path] = len(out)
+		out = append(out, report.PackageDelta{Path: p.Path, Change: "removed", Summary: delta(p.Summary, report.Summary{})})
+	}
+	for _, p := range cur.Packages {
+		if i, ok := byPath[p.Path]; ok {
+			out[i].Change = "kept"
+			out[i].Summary.ErrorTags.After = p.Summary.ErrorTags
+			out[i].Summary.ErrorRoutes.After = p.Summary.ErrorRoutes
+			out[i].Summary.OutcomeTags.After = p.Summary.OutcomeTags
+			out[i].Summary.OutcomeRoutes.After = p.Summary.OutcomeRoutes
+			continue
+		}
+		out = append(out, report.PackageDelta{Path: p.Path, Change: "added", Summary: delta(report.Summary{}, p.Summary)})
+	}
+	list := out[:]
+	for i := range list {
+		list[i].Functions = functions(find(base, list[i].Path), find(cur, list[i].Path), a)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Path < list[j].Path })
+	return list
+}
+
+// find returns the functions of the package of the report, or none.
+func find(d *report.Document, path string) []report.Function {
+	for _, p := range d.Packages {
+		if p.Path == path {
+			return p.Functions
+		}
+	}
+	return nil
+}
+
+// functions pairs the functions of a package before and after, by name.
+func functions(before, after []report.Function, a mem.Allocator) []report.FunctionDelta {
+	byName := make(map[string]int, context.temp)
+	var out [dynamic]report.FunctionDelta
+	out = make([dynamic]report.FunctionDelta, a)
+	for _, f := range before {
+		byName[f.Name] = len(out)
+		out = append(out, report.FunctionDelta{Name: f.Name, Change: "removed", Summary: delta(f.Summary, report.Summary{})})
+	}
+	for _, f := range after {
+		if i, ok := byName[f.Name]; ok {
+			out[i].Change = "kept"
+			out[i].Summary = delta(before[i].Summary, f.Summary)
+			continue
+		}
+		out = append(out, report.FunctionDelta{Name: f.Name, Change: "added", Summary: delta(report.Summary{}, f.Summary)})
+	}
+	list := out[:]
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	return list
+}
+
+// notes returns why a part of either report cannot be compared as a whole.
+func notes(base, cur *report.Document, a mem.Allocator) []string {
+	var out [dynamic]string
+	out = make([dynamic]string, a)
+	for _, side := range [2]struct {
+		name string
+		d    *report.Document
+	}{{"the saved report", base}, {"this report", cur}} {
+		d := side.d
+		if !d.Status.Complete {
+			out = append(out, strings.Concat(a, "the evidence of ", side.name, " is not whole"))
+		}
+		switch d.Status.Tests {
+		case "failed":
+			out = append(out, strings.Concat(a, "tests failed in ", side.name))
+		case "none":
+			out = append(out, strings.Concat(a, "no test ran for ", side.name, ": its build is not known"))
+		}
+		rows := [4]report.Count{d.Summary.ErrorTags, d.Summary.ErrorRoutes, d.Summary.OutcomeTags, d.Summary.OutcomeRoutes}
+		for i, r := range rows {
+			if r.Status != "complete" {
+				out = append(out, strings.Concat(a, "the ", rowNames[i], " of ", side.name, " are ", r.Status))
+			}
+		}
+	}
+	return out[:]
+}
+
+// The names of the rows, in words.
+var rowNames = [...]string{"error tags", "error routes", "outcome tags", "outcome routes"}
+
+// Text writes the comparison for the terminal: the identities of the two reports, the notes, the
+// four rows of the selection with their counts now and their changes (the percentages by points,
+// rounded for the display alone), the packages and functions that changed with their rows that
+// changed, and the items of each list with their routes as a route prints them.
+//
+// Allocates: the text is one block of a.
+func Text(c *report.Comparison, base, cur *report.Document, a mem.Allocator = context.allocator) string {
+	b := strings.NewBuilder(context.temp)
+	defer b.Free()
+	b.WriteString(strings.Concat(context.temp, "\ncompared with the saved report (sources ", short(c.Baseline.SourceDigest), " then, ", short(cur.Build.SourceDigest), " now", revisions(c.Baseline.Revision, cur.Build.Revision), "):\n"))
+	for _, n := range c.Notes {
+		b.WriteString(strings.Concat(context.temp, "    ", n, "\n"))
+	}
+	b.WriteString(strings.Concat(context.temp, pad("", 16, false), "Possible", pad("", 6, false), "Executed", pad("", 17, false), "Asserted\n"))
+	rows(&b, c.Summary, true)
+	for _, p := range c.Packages {
+		if p.Change == "kept" && same(p.Summary) && functionsSame(p.Functions) {
+			continue
+		}
+		b.WriteString(strings.Concat(context.temp, "package ", p.Path, change(p.Change), "\n"))
+		rows(&b, p.Summary, false)
+		for _, f := range p.Functions {
+			if f.Change == "kept" && same(f.Summary) {
+				continue
+			}
+			b.WriteString(strings.Concat(context.temp, "function ", f.Name, change(f.Change), "\n"))
+			rows(&b, f.Summary, false)
+		}
+	}
+	display := make(map[string]string, context.temp)
+	for _, d := range [2]*report.Document{base, cur} {
+		for _, it := range d.Items {
+			word := "route"
+			if strings.HasSuffix(it.Kind, "-tag") {
+				word = "tag  "
+			}
+			display[it.Key] = strings.Concat(context.temp, word, " ", it.Display)
+		}
+	}
+	for _, l := range [...]struct {
+		title string
+		keys  []string
+	}{
+		{"newly asserted", c.NewlyAsserted},
+		{"newly executed", c.NewlyExecuted},
+		{"asserted before, not now", c.LostAssertion},
+		{"executed before, not now", c.LostExecution},
+		{"added, not asserted", c.NewUncovered},
+		{"removed", c.Removed},
+	} {
+		if len(l.keys) == 0 {
+			continue
+		}
+		b.WriteString(strings.Concat(context.temp, "\n", l.title, ":\n"))
+		for _, k := range l.keys {
+			b.WriteString(strings.Concat(context.temp, "    ", display[k], "\n"))
+		}
+	}
+	if n := len(c.Added) - len(c.NewUncovered); n > 0 {
+		b.WriteString(strings.Concat(context.temp, "\nadded and asserted: ", strconv.Itoa(n, context.temp), "\n"))
+	}
+	return strings.Clone(b.String(), a)
+}
+
+// short returns the first twelve characters of a digest.
+func short(digest string) string {
+	if len(digest) > 12 {
+		return digest[:12]
+	}
+	return digest
+}
+
+// revisions says the two revisions, when both are known.
+func revisions(before, after *string) string {
+	if before == nil || after == nil {
+		return "; the revisions are not known"
+	}
+	return strings.Concat(context.temp, "; revisions ", *before, " then, ", *after, " now")
+}
+
+// change writes the change of a package or a function after its name.
+func change(c string) string {
+	if c == "kept" {
+		return ""
+	}
+	return strings.Concat(context.temp, " (", c, ")")
+}
+
+// same reports whether the four rows are the same before and after.
+func same(s report.SummaryDelta) bool {
+	for _, d := range [4]report.Delta{s.ErrorTags, s.ErrorRoutes, s.OutcomeTags, s.OutcomeRoutes} {
+		if d.Before.Possible != d.After.Possible || d.Before.Executed != d.After.Executed || d.Before.Asserted != d.After.Asserted {
+			return false
+		}
+	}
+	return true
+}
+
+// functionsSame reports whether no function of a package changed.
+func functionsSame(list []report.FunctionDelta) bool {
+	for _, f := range list {
+		if f.Change != "kept" || !same(f.Summary) {
+			return false
+		}
+	}
+	return true
+}
+
+// The names of the rows, as the text writes them.
+var titles = [...]string{"Error tags", "Error routes", "Outcome tags", "Outcome routes"}
+
+// rows writes the four rows of a delta: every row when all is set, else those that changed.
+func rows(b *strings.Builder, s report.SummaryDelta, all bool) {
+	for i, d := range [4]report.Delta{s.ErrorTags, s.ErrorRoutes, s.OutcomeTags, s.OutcomeRoutes} {
+		if !all && d.Before.Possible == d.After.Possible && d.Before.Executed == d.After.Executed && d.Before.Asserted == d.After.Asserted {
+			continue
+		}
+		line := strings.Concat(context.temp, pad(titles[i], 16, false),
+			pad(strconv.Itoa(d.After.Possible, context.temp), 8, true), pad(signed(d.After.Possible-d.Before.Possible), 6, true),
+			pad(strconv.Itoa(d.After.Executed, context.temp), 8, true), pad(signed(d.After.Executed-d.Before.Executed), 6, true),
+			pad(Points(d.Before.Executed, d.Before.Possible, d.After.Executed, d.After.Possible), 11, true),
+			pad(strconv.Itoa(d.After.Asserted, context.temp), 8, true), pad(signed(d.After.Asserted-d.Before.Asserted), 6, true),
+			pad(Points(d.Before.Asserted, d.Before.Possible, d.After.Asserted, d.After.Possible), 11, true))
+		b.WriteString(strings.Concat(context.temp, strings.TrimRight(line, " "), "\n"))
+	}
+}
+
+// pad pads s with spaces to width, on the left when right is set.
+func pad(s string, width int, right bool) string {
+	if len(s) >= width {
+		return strings.Concat(context.temp, " ", s)
+	}
+	fill := strings.Repeat(" ", width-len(s), context.temp)
+	if right {
+		return strings.Concat(context.temp, fill, s)
+	}
+	return strings.Concat(context.temp, s, fill)
+}
+
+// signed writes n with its sign: +3, -1, +0.
+func signed(n int) string {
+	if n < 0 {
+		return strconv.Itoa(n, context.temp)
+	}
+	return strings.Concat(context.temp, "+", strconv.Itoa(n, context.temp))
+}
+
+// Points returns the change of a percentage, from part0 of whole0 to part1 of whole1, in
+// percentage points with two decimals and a sign ("+3.85 pp"), rounded half away from zero for the
+// display alone; "n/a" when either whole is 0.
+func Points(part0, whole0, part1, whole1 int) string {
+	if whole0 <= 0 || whole1 <= 0 {
+		return "n/a"
+	}
+	x := (float64(part1)/float64(whole1) - float64(part0)/float64(whole0)) * 10000
+	neg := x < 0
+	if neg {
+		x = -x
+	}
+	h := int64(x + 0.5)
+	cents := strconv.FormatInt(h%100, 10, context.temp)
+	if len(cents) < 2 {
+		cents = strings.Concat(context.temp, "0", cents)
+	}
+	sign := "+"
+	if neg && h > 0 {
+		sign = "-"
+	}
+	return strings.Concat(context.temp, sign, strconv.FormatInt(h/100, 10, context.temp), ".", cents, " pp")
+}

@@ -14,6 +14,7 @@ varemara coverage -json report.json ./...
 varemara coverage -json - ./... > report.json
 varemara coverage -html coverage.html -json coverage.json ./...
 varemara coverage -min-errors 90 -min-outcomes 95 ./...
+varemara coverage -baseline previous.json ./...
 ```
 
 The command loads the selected packages once, finds every route that the call graph allows from each of their functions (the inventory: `cant -routes` and `grows -routes` by declarations), runs the tests of each package with test files once, with the evidence of SPEC §28.3, and counts four rows: error tags, error routes, outcome tags and outcome routes. Each row has the **possible** items, the **executed** ones (a test ran them) and the **asserted** ones (a check in a test file found that route in the error or the leaf that the test made). An asserted item is always an executed one.
@@ -82,6 +83,38 @@ policy:
 
 The report ends with a line for each threshold and, under one that is not met, the routes of its kind that no test asserted. The exit code is 1 when a threshold is failed or incomplete, as when a test fails, and every report that was asked for is written all the same. A mistake of the call, a program that does not build or a report that cannot be written is 2, before any threshold.
 
+## Comparing with a saved report
+
+```text
+varemara coverage -json coverage.json ./...                 # at one revision, kept by CI
+varemara coverage -baseline coverage.json ./...             # at a later one
+```
+
+`-baseline FILE` reads a JSON of schema 1 that an earlier run wrote and compares it with this run; the file is read and never written, and `-json` or `-html` that name it are refused. It is checked before the tests run: a file that is no report of this schema (the checked reader of the JSON, which refuses counts that cannot be), or one of another selection (`selection.patterns`, `selection.routeLimit`, `selection.testFilter`) is refused with the exit code 2 and the field that differs, its value there and here. After the tests the builds are compared (`build.target`, `build.backend`, `build.options`) when both reports ran tests. The version of the compiler, the revision and the lines of the sources may differ, and packages and functions may come and go under the same patterns.
+
+Items are matched by their keys, which have no line: a route whose lines moved is unchanged, and one that was renamed is removed and added. The text says the digests of the two sources, what makes either side not whole, the four rows now with their changes (counts, and the percentages in points, rounded for the display alone), the packages and functions that changed, and the lists:
+
+```text
+compared with the saved report (sources f9bb0b4c4f11 then, 419a55239094 now; the revisions are not known):
+                Possible      Executed                 Asserted
+Error tags             2    +0       2    +0   +0.00 pp       2    +0   +0.00 pp
+Error routes           7    +1       6    +0  -14.29 pp       5    +1   +4.76 pp
+...
+newly asserted:
+    route Clear->Save.Full
+
+asserted before, not now:
+    route Update->Save.Full
+
+added, not asserted:
+    route Flush->Log.Lost
+
+removed:
+    route Delete->Save.Full
+```
+
+A lost assertion is listed even when a gain elsewhere keeps the row as it was. The JSON has the same in `comparison`, the page in a section of its own. Failing on a loss is `-fail-on-regression` (step 63.3).
+
 ## The page
 
 `-html FILE` writes the same report as one page that works without a network and without a server: open it in a browser. The summary and the rows of each package and function come first; each package, function and item opens from the mouse or the keyboard (Tab to it, Enter), also with scripts off. With scripts on, a search of the routes and filters by kind and by evidence choose the items that are shown; the counts never change with them. `/` moves to the search and Escape clears it. The page also has the document of the JSON in it, in the element `script#coverage-data`.
@@ -97,6 +130,7 @@ The report ends with a line for each threshold and, under one that is not met, t
 | `build.options` | array of strings | `release`, `sanitize`, `sanitize-threads`, `no-bounds-check`, `no-simd`, `cpu=...` |
 | `build.sourceDigest` | string | the SHA-256, in hexadecimal, of a line `path hash` for each selected package in the order of the paths, where `hash` is the SHA-256 of its files that are no test files (SPEC §28.3) |
 | `build.revision` | string or null | the revision of the source; null when it is not known |
+| `selection.patterns` | array of strings | the patterns of the call as they were given (`./...`, `service`), sorted; `.` when none was given |
 | `selection.packages` | array of strings | the selected packages, by import path, sorted |
 | `selection.testFilter` | string or null | the text of `-run` |
 | `selection.routeLimit` | integer | the limit of the routes of a search |
@@ -126,7 +160,14 @@ The report ends with a line for each threshold and, under one that is not met, t
 | `labelled` | array of `{test, status, executed, asserted}` | the evidence of runs that credit nothing: `fail`, `parent` (a parent failed), `unended`, `late` |
 | `policy` | null, or `{gates}` | the thresholds of `-min-errors` and `-min-outcomes`; null without them |
 | `policy.gates[]` | `{flag, kind, required, possible, asserted, needed, status, reasons, missing}` | one for each threshold, `-min-errors` first: the flag, `error-route` or `outcome-route`, the percentage as a string with two decimals (`"66.67"`), the row of the selection, how many asserted routes more it needs (0 when met), `passed`, `failed` or `incomplete`, why the measurement is not whole, and the keys of the routes of the kind that no test asserted, sorted |
-| `comparison` | null | reserved for the comparison with a saved report |
+| `comparison` | null, or an object | the comparison with the saved report of `-baseline`; null without it |
+| `comparison.baseline` | `{compiler, sourceDigest, revision}` | the identity of the saved report |
+| `comparison.notes` | array of strings | what makes either report not whole: evidence that is not whole, failed tests, no test run, a row that is `partial` or `unavailable` |
+| `comparison.summary` | the four rows, each `{before, after}` of counts | the rows of the selection in the saved report and now |
+| `comparison.packages[]` | `{path, change, summary, functions}` | every package of either report, sorted, `added`, `removed` or `kept`, with its rows before and after (a zero row where it was not) and its functions so (`{name, change, summary}`, sorted) |
+| `comparison.newlyExecuted`, `newlyAsserted` | arrays of keys | items of both reports that were not executed, not asserted, before, and are now |
+| `comparison.lostExecution`, `lostAssertion` | arrays of keys | items of both reports that were executed, asserted, before, and are not now |
+| `comparison.added`, `newUncovered`, `removed` | arrays of keys | items only now, those of them not asserted, and items only before |
 
 `tools/coverage/internal/report` reads a document back with checks: a field that the schema does not have, another version, two items of one identity, flags that are not the lists, and counts that cannot be (more asserted than executed, more executed than possible, a summary that is not the count of the items) are refused.
 
@@ -205,7 +246,7 @@ func TestHit(t *testing.T) {
 }
 ```
 
-`varemara coverage -json - ./ok` writes (the test of the command keeps this example true):
+`varemara coverage -json - testdata/mod/ok`, in `tools/coverage`, writes (the test of the command keeps this example true):
 
 ```json
 {
@@ -219,6 +260,9 @@ func TestHit(t *testing.T) {
     "revision": null
   },
   "selection": {
+    "patterns": [
+      "testdata/mod/ok"
+    ],
     "packages": [
       "example.org/covtool/ok"
     ],

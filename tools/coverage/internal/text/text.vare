@@ -37,6 +37,8 @@ type Report struct {
 	// Policy is the result of each threshold that was asked for (step 63.1), in the order of
 	// -min-errors and -min-outcomes.
 	Policy []policy.Result
+	// Comparison is the text of the comparison with a saved report (compare.Text), or "".
+	Comparison string
 }
 
 // A Detail chooses the items that a report shows one by one (§28.4). With none of its fields set
@@ -122,6 +124,7 @@ func Write(r Report, a mem.Allocator = context.allocator) string {
 			b.WriteString(strings.Concat(context.temp, "    ", t, "\n"))
 		}
 	}
+	b.WriteString(r.Comparison)
 	if len(r.Policy) > 0 {
 		// Each threshold, and for one that is not met the routes of its kind that no test asserted:
 		// those are what a test has to check (or first make happen) to meet it.

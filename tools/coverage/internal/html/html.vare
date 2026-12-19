@@ -14,6 +14,7 @@ import (
 	"mem"
 	"strconv"
 	"strings"
+	"tools/coverage/internal/compare"
 	"tools/coverage/internal/report"
 )
 
@@ -65,6 +66,28 @@ type gate struct {
 	Gaps   []string
 }
 
+// A comparison is the comparison with a saved report as the page shows it: the digests, the
+// notes, the four rows with their counts now and their changes, and the lists that are not empty.
+type comparison struct {
+	Before, After string
+	Notes         []string
+	Rows          []deltaRow
+	Lists         []list
+}
+
+// A deltaRow is a row of a comparison: each cell is the count now, its change, and for the
+// executed and the asserted the change of the percentage.
+type deltaRow struct {
+	Name                         string
+	Possible, Executed, Asserted string
+}
+
+// A list is a list of a comparison: its title and its routes.
+type list struct {
+	Title string
+	Items []string
+}
+
 // A page is what the template is given.
 type page struct {
 	Rows        []row
@@ -74,6 +97,7 @@ type page struct {
 	Unmatched   []string
 	Failed      []string
 	Policy      []gate
+	Comparison  *comparison
 	Build       string
 	Items       int
 	Data        *report.Document
@@ -256,6 +280,46 @@ func Write(d *report.Document, a mem.Allocator = context.allocator) []byte cant 
 	}
 	p.Unmatched = unmatched[:]
 	p.Failed = d.Status.FailedTests
+	if c := d.Comparison; c != nil {
+		x := &comparison{Before: short(c.Baseline.SourceDigest), After: short(d.Build.SourceDigest), Notes: c.Notes}
+		x.Rows = make([]deltaRow, 4, pa)
+		for i, dl := range [4]report.Delta{c.Summary.ErrorTags, c.Summary.ErrorRoutes, c.Summary.OutcomeTags, c.Summary.OutcomeRoutes} {
+			x.Rows[i] = deltaRow{
+				Name:     rowNames[i],
+				Possible: strings.Concat(pa, strconv.Itoa(dl.After.Possible, pa), " (", signed(dl.After.Possible-dl.Before.Possible, pa), ")"),
+				Executed: strings.Concat(pa, strconv.Itoa(dl.After.Executed, pa), " (", signed(dl.After.Executed-dl.Before.Executed, pa), ", ", compare.Points(dl.Before.Executed, dl.Before.Possible, dl.After.Executed, dl.After.Possible), ")"),
+				Asserted: strings.Concat(pa, strconv.Itoa(dl.After.Asserted, pa), " (", signed(dl.After.Asserted-dl.Before.Asserted, pa), ", ", compare.Points(dl.Before.Asserted, dl.Before.Possible, dl.After.Asserted, dl.After.Possible), ")"),
+			}
+		}
+		shown := make(map[string]string, pa)
+		for _, it := range d.Items {
+			shown[it.Key] = it.Display
+		}
+		lists := make([dynamic]list, pa)
+		for _, l := range [...]struct {
+			title string
+			keys  []string
+		}{
+			{"Newly asserted", c.NewlyAsserted}, {"Newly executed", c.NewlyExecuted},
+			{"Asserted before, not now", c.LostAssertion}, {"Executed before, not now", c.LostExecution},
+			{"Added, not asserted", c.NewUncovered}, {"Removed", c.Removed},
+		} {
+			if len(l.keys) == 0 {
+				continue
+			}
+			items := make([]string, len(l.keys), pa)
+			for i, k := range l.keys {
+				if s, ok := shown[k]; ok {
+					items[i] = s
+				} else {
+					items[i] = k // a removed item: the key says it
+				}
+			}
+			lists = append(lists, list{Title: l.title, Items: items})
+		}
+		x.Lists = lists[:]
+		p.Comparison = x
+	}
 	if d.Policy != nil {
 		byKey := make(map[string]report.Item, pa)
 		for _, it := range d.Items {
@@ -305,4 +369,20 @@ func Write(d *report.Document, a mem.Allocator = context.allocator) []byte cant 
 	out := make([]byte, buf.Len(), a)
 	copy(out, buf.Bytes())
 	return out
+}
+
+// short returns the first twelve characters of a digest.
+func short(digest string) string {
+	if len(digest) > 12 {
+		return digest[:12]
+	}
+	return digest
+}
+
+// signed writes n with its sign.
+func signed(n int, a mem.Allocator) string {
+	if n < 0 {
+		return strconv.Itoa(n, a)
+	}
+	return strings.Concat(a, "+", strconv.Itoa(n, a))
 }

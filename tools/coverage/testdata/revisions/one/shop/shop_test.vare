@@ -1,0 +1,43 @@
+package shop
+
+import "testing"
+
+func TestCreate(t *testing.T) {
+	err := Create(1)
+	defer free(err)
+	if !err.HasRoute(Create->Save.Full) {
+		t.Error("no route")
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	err := Update(1)
+	defer free(err)
+	if !err.HasRoute(Update->Save.Full) {
+		t.Error("no route")
+	}
+}
+
+func TestDelete(t *testing.T) {
+	err := Delete(1)
+	defer free(err)
+	if err == nil {
+		t.Error("no error")
+	}
+}
+
+func TestClear(t *testing.T) {
+	err := Clear(1)
+	defer free(err)
+	if err == nil {
+		t.Error("no error")
+	}
+}
+
+func TestPay(t *testing.T) {
+	err := Pay(1)
+	defer free(err)
+	if !err.HasRoute(Pay.Declined) {
+		t.Error("no route")
+	}
+}

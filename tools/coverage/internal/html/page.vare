@@ -71,7 +71,18 @@ dd { margin: 0; overflow-wrap: anywhere; }
 <h2 id="summary-title">Summary of the selection</h2>
 {{template "rows" .Rows}}
 </section>
-{{if .Policy}}<section class="policy" aria-labelledby="policy-title">
+{{with .Comparison}}<section class="comparison" aria-labelledby="comparison-title">
+<h2 id="comparison-title">Compared with the saved report</h2>
+<p>Sources {{.Before}} then, {{.After}} now.</p>
+{{if .Notes}}<ul class="notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<table>
+<thead><tr><th scope="col">Row</th><th scope="col">Possible</th><th scope="col">Executed</th><th scope="col">Asserted</th></tr></thead>
+<tbody>{{range .Rows}}<tr><th scope="row">{{.Name}}</th><td>{{.Possible}}</td><td>{{.Executed}}</td><td>{{.Asserted}}</td></tr>
+{{end}}</tbody>
+</table>
+{{range .Lists}}<details open><summary>{{.Title}} ({{len .Items}})</summary><ul>{{range .Items}}<li><code>{{.}}</code></li>{{end}}</ul></details>
+{{end}}</section>
+{{end}}{{if .Policy}}<section class="policy" aria-labelledby="policy-title">
 <h2 id="policy-title">Thresholds</h2>
 <ul>{{range .Policy}}<li class="gate {{.Status}}"><details{{if ne .Status "passed"}} open{{end}}>
 <summary><span class="status">{{.Status}}</span> {{.Text}}</summary>
