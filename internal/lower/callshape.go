@@ -17,6 +17,16 @@ import (
 // it in its functions calls through reflect.
 const ReflectCallExtern = "vr_reflect_call"
 
+// The functions of C that mark a range of memory for the address sanitizer
+// (runtime.Poison, Unpoison and Sanitized, std/runtime/poison_libc.vare): the C
+// backend writes them, with the calls of the sanitizer in a build that has it
+// and with nothing in the others (SPEC §27.4).
+const (
+	PoisonExtern    = "vr_asan_poison"
+	UnpoisonExtern  = "vr_asan_unpoison"
+	SanitizedExtern = "vr_asan_active"
+)
+
 // callShape returns the number of the signature sig among the signatures that
 // a call through reflect has, and adds it when it is new. Two signatures that
 // lower to the same function are one.

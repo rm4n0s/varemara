@@ -1,0 +1,232 @@
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"debug/elf"
+	stderrors "errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
+)
+
+// asanProgram is the program of the tests of runtime.Poison and Unpoison
+// (SPEC §27.4, step 58.1). It is outside testdata/run and testdata/vtest: its
+// cases that read poisoned memory end in a report of the sanitizer, so each
+// case is a child of its own and the clean matrix never runs them.
+const asanProgram = "../../testdata/asan/58.1-poison"
+
+// asanBuild builds the program of the hooks with the flags and returns the
+// path of the executable.
+func asanBuild(t *testing.T, compiler string, flags ...string) string {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "poison")
+	args := append([]string{"build", "-o", program}, flags...)
+	args = append(args, asanProgram)
+	cmd := exec.Command(compiler, args...)
+	cmd.Env = testutil.CompilerEnv(compiler)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return program
+}
+
+// asanRun runs one case of the program as a child, with a limit of time, and
+// returns its standard output, its standard error output and its exit code. A
+// child that does not end in the time is a failure: a report of the sanitizer
+// that hangs is not evidence of anything.
+func asanRun(t *testing.T, program, name string) (stdout, stderr string, exit int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, program, name)
+	cmd.WaitDelay = 5 * time.Second
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	cmd.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		t.Fatalf("case %s did not end in 60 s\nstderr:\n%s", name, errOut.String())
+	}
+	if err != nil && cmd.ProcessState == nil {
+		t.Fatalf("case %s cannot be run: %v", name, err)
+	}
+	return out.String(), errOut.String(), cmd.ProcessState.ExitCode()
+}
+
+// TestAsanHooks runs each case of the program built through C with the
+// address sanitizer, with gcc and with clang. A case that is legal must end
+// with 0, print what it reads and have no report. A case that reads or writes
+// a poisoned range must end in the category use-after-poison of the sanitizer,
+// with the kind and size of the access and the function that made it: a crash
+// alone, a clean exit or the whole log are no evidence (the addresses are not
+// compared). A toolchain that is not there skips its test.
+func TestAsanHooks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the program with the sanitizers")
+	}
+	compiler := testutil.BuildCompiler(t)
+	clean := []struct{ name, want string }{
+		{"restored", "restored 2016"},
+		{"neighbours", "neighbours 1 2"},
+		{"zero", "zero 0 0 0 0"},
+	}
+	stale := []struct{ name, access, in string }{
+		{"stale-read", "READ of size 1", "main_readByte"},
+		{"stale-write", "WRITE of size 1", "main_writeByte"},
+		{"inside", "READ of size 1", "main_readByte"},
+	}
+	for _, cc := range []string{"gcc", "clang"} {
+		t.Run(cc, func(t *testing.T) {
+			testutil.NeedCC(t, cc)
+			program := asanBuild(t, compiler, "-backend", "c", "-cc", cc, "-sanitize")
+			// The control of the check of TestAsanHooksOff: the symbols of the
+			// sanitizer are found where they are.
+			if len(asanSymbols(t, program)) == 0 {
+				t.Errorf("the sanitized program has no symbol of the address sanitizer")
+			}
+			for _, c := range clean {
+				t.Run(c.name, func(t *testing.T) {
+					out, errOut, exit := asanRun(t, program, c.name)
+					if exit != 0 || strings.Contains(errOut, "AddressSanitizer") {
+						t.Errorf("exit %d, want 0 and no report\nstdout:\n%s\nstderr:\n%s", exit, out, errOut)
+					}
+					// println writes to the standard error output.
+					if !strings.Contains(errOut+out, "sanitized true") || !strings.Contains(errOut+out, c.want) {
+						t.Errorf("want %q after \"sanitized true\"\nstdout:\n%s\nstderr:\n%s", c.want, out, errOut)
+					}
+				})
+			}
+			for _, c := range stale {
+				t.Run(c.name, func(t *testing.T) {
+					out, errOut, exit := asanRun(t, program, c.name)
+					if exit == 0 {
+						t.Fatalf("a clean exit: the access of a poisoned range was not reported\nstdout:\n%s\nstderr:\n%s", out, errOut)
+					}
+					for _, want := range []string{"AddressSanitizer: use-after-poison", c.access, c.in, "main.vare"} {
+						if !strings.Contains(errOut, want) {
+							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
+						}
+					}
+					if strings.Contains(errOut, "read ") && strings.Contains(out+errOut, "\nread ") {
+						t.Errorf("the case went on after the access\n%s", errOut)
+					}
+				})
+			}
+		})
+	}
+}
+
+// TestAsanHooksOff builds the same program without the address sanitizer, in
+// every way that must not have it: plain C, optimized C, the thread sanitizer
+// and the native backend. The hooks do nothing there, so every case, also the
+// ones that read what is marked in the sanitized build, ends with 0 and says
+// "sanitized false"; and the executable has no reference to the sanitizer.
+func TestAsanHooksOff(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the program in several ways")
+	}
+	compiler := testutil.BuildCompiler(t)
+	ways := []struct {
+		name  string
+		cc    string
+		flags []string
+	}{
+		{"gcc", "gcc", []string{"-backend", "c", "-cc", "gcc"}},
+		{"gcc-release", "gcc", []string{"-backend", "c", "-cc", "gcc", "-release"}},
+		{"clang", "clang", []string{"-backend", "c", "-cc", "clang"}},
+		{"clang-release", "clang", []string{"-backend", "c", "-cc", "clang", "-release"}},
+		{"clang-threads", "clang", []string{"-backend", "c", "-cc", "clang", "-sanitize-threads"}},
+		{"native", "", []string{"-backend", "native"}},
+		// A native program that uses C stands on the C library: its start file
+		// has the hooks (internal/build).
+		{"native-libc", "gcc", []string{"-backend", "native", "-layer", "libc"}},
+	}
+	cases := []string{"restored", "neighbours", "zero", "stale-read", "stale-write", "inside"}
+	for _, w := range ways {
+		t.Run(w.name, func(t *testing.T) {
+			if w.cc != "" {
+				testutil.NeedCC(t, w.cc)
+			}
+			program := asanBuild(t, compiler, w.flags...)
+			for _, c := range cases {
+				out, errOut, exit := asanRun(t, program, c)
+				if exit != 0 || !strings.Contains(out+errOut, "sanitized false") {
+					t.Errorf("case %s: exit %d\nstdout:\n%s\nstderr:\n%s", c, exit, out, errOut)
+				}
+			}
+			for _, name := range asanSymbols(t, program) {
+				t.Errorf("the program has the symbol %s of the address sanitizer", name)
+			}
+		})
+	}
+}
+
+// TestAsanHooksCache builds the program with one cache in the order sanitized
+// C, native, sanitized C again, and native again: each build is what its mode
+// asks, so a sanitized program never comes from the entry of a native one, or
+// the other way (the cache keeps native programs only, SPEC §16.2).
+func TestAsanHooksCache(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the program four times")
+	}
+	testutil.NeedCC(t, "gcc")
+	compiler := testutil.BuildCompiler(t)
+	cache := t.TempDir()
+	steps := []struct {
+		flags []string
+		want  string
+	}{
+		{[]string{"-backend", "c", "-cc", "gcc", "-sanitize"}, "sanitized true"},
+		{[]string{"-backend", "native"}, "sanitized false"},
+		{[]string{"-backend", "c", "-cc", "gcc", "-sanitize"}, "sanitized true"},
+		{[]string{"-backend", "native"}, "sanitized false"},
+	}
+	for i, s := range steps {
+		program := filepath.Join(t.TempDir(), "poison")
+		args := append([]string{"build", "-o", program}, s.flags...)
+		cmd := exec.Command(compiler, append(args, asanProgram)...)
+		cmd.Env = append(testutil.CompilerEnv(compiler), "XDG_CACHE_HOME="+cache)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build %d: %v\n%s", i, err, out)
+		}
+		out, errOut, exit := asanRun(t, program, "zero")
+		if exit != 0 || !strings.Contains(out+errOut, s.want) {
+			t.Errorf("build %d (%s): exit %d, want %q\n%s%s", i, strings.Join(s.flags, " "), exit, s.want, out, errOut)
+		}
+	}
+}
+
+// asanSymbols returns the names of the symbols of the executable that belong
+// to the address sanitizer, from its table of symbols and its table of dynamic
+// symbols. A table that the executable does not have is empty.
+func asanSymbols(t *testing.T, program string) []string {
+	t.Helper()
+	f, err := elf.Open(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	syms, err := f.Symbols()
+	if err != nil && !stderrors.Is(err, elf.ErrNoSymbols) {
+		t.Fatal(err)
+	}
+	dyn, err := f.DynamicSymbols()
+	if err != nil && !stderrors.Is(err, elf.ErrNoSymbols) {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range append(syms, dyn...) {
+		if strings.Contains(s.Name, "__asan") {
+			names = append(names, s.Name)
+		}
+	}
+	return names
+}

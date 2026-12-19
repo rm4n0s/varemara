@@ -1,0 +1,126 @@
+// The address sanitizer's view of a range of memory (SPEC §27.4, step 58.1):
+// runtime.Poison and runtime.Unpoison, one case for each argument. A program
+// of the tests of internal/e2e, outside testdata/run and testdata/vtest: the
+// cases that read poisoned memory end in a report of the sanitizer, so they
+// are run one by one, as children.
+package main
+
+import (
+	"os"
+	"runtime"
+	"unsafe"
+)
+
+// block is 64 zeroed bytes from the heap.
+func block() unsafe.Pointer {
+	return runtime.Heap().Alloc(64, 8)
+}
+
+// readByte reads the byte at offset off of p. The sanitizer's report names
+// this function and its line.
+func readByte(p unsafe.Pointer, off uintptr) byte {
+	return *(*byte)(unsafe.Add(p, off))
+}
+
+// writeByte writes the byte at offset off of p.
+func writeByte(p unsafe.Pointer, off uintptr, v byte) {
+	*(*byte)(unsafe.Add(p, off)) = v
+}
+
+// staleRead reads the byte at offset 24 of a block whose bytes 16 to 47 are
+// poisoned: the report is a READ of size 1 at that access.
+func staleRead() byte {
+	p := block()
+	runtime.Poison(unsafe.Add(p, 16), 32)
+	return readByte(p, 24)
+}
+
+// staleWrite writes inside the poisoned range.
+func staleWrite() {
+	p := block()
+	runtime.Poison(unsafe.Add(p, 16), 32)
+	writeByte(p, 40, 1)
+}
+
+// restored poisons a range, restores it, and uses every byte of it.
+func restored() {
+	p := block()
+	defer runtime.Heap().Free(p)
+	runtime.Poison(p, 64)
+	runtime.Unpoison(p, 64)
+	for i := uintptr(0); i < 64; i++ {
+		writeByte(p, i, byte(i))
+	}
+	sum := 0
+	for i := uintptr(0); i < 64; i++ {
+		sum += int(readByte(p, i))
+	}
+	println("restored", sum)
+}
+
+// neighbours poisons the range 3 to 20 of a block, which has one whole
+// granule (bytes 8 to 15): the live bytes next to it, in the granules that
+// the range only touches, stay accessible.
+func neighbours() {
+	p := block()
+	defer runtime.Heap().Free(p)
+	runtime.Poison(unsafe.Add(p, 3), 17)
+	for i := uintptr(0); i < 8; i++ {
+		writeByte(p, i, 1)
+	}
+	for i := uintptr(16); i < 64; i++ {
+		writeByte(p, i, 2)
+	}
+	println("neighbours", readByte(p, 7), readByte(p, 16))
+	runtime.Unpoison(unsafe.Add(p, 3), 17)
+	println("neighbours restored", readByte(p, 9))
+}
+
+// inside reads the first byte of the one whole granule of the range of
+// neighbours.
+func inside() byte {
+	p := block()
+	runtime.Poison(unsafe.Add(p, 3), 17)
+	return readByte(p, 8)
+}
+
+// zero poisons and restores ranges of no bytes and ranges with no whole
+// granule; nothing is marked and nothing is reported.
+func zero() {
+	p := block()
+	defer runtime.Heap().Free(p)
+	runtime.Poison(p, 0)
+	runtime.Poison(unsafe.Add(p, 5), 0)
+	runtime.Poison(unsafe.Add(p, 1), 7)
+	runtime.Poison(unsafe.Add(p, 9), 6)
+	runtime.Poison(nil, 0)
+	runtime.Unpoison(nil, 0)
+	runtime.Unpoison(p, 0)
+	println("zero", readByte(p, 0), readByte(p, 7), readByte(p, 9), readByte(p, 14))
+}
+
+func main() {
+	if len(os.Args) != 2 {
+		println("usage: poison <case>")
+		os.Exit(2)
+	}
+	println("sanitized", runtime.Sanitized())
+	switch os.Args[1] {
+	case "stale-read":
+		println("read", staleRead())
+	case "stale-write":
+		staleWrite()
+		println("written")
+	case "restored":
+		restored()
+	case "neighbours":
+		neighbours()
+	case "inside":
+		println("read", inside())
+	case "zero":
+		zero()
+	default:
+		println("no such case")
+		os.Exit(2)
+	}
+}

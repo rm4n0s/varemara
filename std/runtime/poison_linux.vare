@@ -1,0 +1,16 @@
+package runtime
+
+import "unsafe"
+
+// A program that is not built through C has no address sanitizer (SPEC
+// §27.4): the functions of the sanitizer's view of memory do nothing, and the
+// program has no reference to it.
+
+// Poison does nothing in a program that is not built through C.
+func Poison(p unsafe.Pointer, n uintptr) {}
+
+// Unpoison does nothing in a program that is not built through C.
+func Unpoison(p unsafe.Pointer, n uintptr) {}
+
+// Sanitized is false in a program that is not built through C.
+func Sanitized() bool { return false }

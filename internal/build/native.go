@@ -172,6 +172,18 @@ func startC(prog *lower.Program) string {
 		fmt.Fprintf(&b, "\nvoid %s(void *ctx, void *arg);\nvoid vr_thread_main(void *arg);\n\n", prog.Thread.Symbol)
 		fmt.Fprintf(&b, "void vr_thread_main(void *arg) {\n%s    %s(ctx, arg);\n}\n", context, prog.Thread.Symbol)
 	}
+	// The runtime marks memory for the address sanitizer through functions
+	// of C (SPEC §27.4); an object file has none, and nothing here is built
+	// with the sanitizer, so they do nothing.
+	var hooks []string
+	for _, f := range prog.Funcs {
+		if f.Extern != "" {
+			hooks = append(hooks, f.Extern)
+		}
+	}
+	if text := cgen.AsanHooks(hooks...); text != "" {
+		b.WriteString("\n" + text)
+	}
 	return b.String()
 }
 
