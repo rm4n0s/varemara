@@ -14,3 +14,6 @@ func Unpoison(p unsafe.Pointer, n uintptr) {}
 
 // Sanitized is false in a program that is not built through C.
 func Sanitized() bool { return false }
+
+// asanOn is false: the allocators of the runtime have no call of the hooks.
+const asanOn = false

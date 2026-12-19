@@ -1,0 +1,656 @@
+== testdata/asan/58.2-arena/main.vare
+// An arena under the address sanitizer (SPEC §27.4, step 58.2): after Reset
+// or FreeAll the used part of the chunk that the arena keeps is poisoned, so a
+// block that was given out before is a report at its access, while what the
+// arena gives out again is zero and can be used. One case for each argument;
+// a case that reads stale memory says first which operation released it,
+// since the report of the sanitizer names the access and the allocation of the
+// chunk, not that operation.
+package main
+
+import (
+	"mem"
+	"os"
+	"unsafe"
+)
+
+// readByte reads the byte at offset off of p.
+func readByte(p unsafe.Pointer, off uintptr) byte {
+	return *(*byte)(unsafe.Add(p, off))
+}
+
+// writeByte writes the byte at offset off of p.
+func writeByte(p unsafe.Pointer, off uintptr, v byte) {
+	*(*byte)(unsafe.Add(p, off)) = v
+}
+
+// fill writes n bytes of v at p.
+func fill(p unsafe.Pointer, n uintptr, v byte) {
+	for i := uintptr(0); i < n; i++ {
+		writeByte(p, i, v)
+	}
+}
+
+// sum adds the n bytes at p.
+func sum(p unsafe.Pointer, n uintptr) int {
+	s := 0
+	for i := uintptr(0); i < n; i++ {
+		s += int(readByte(p, i))
+	}
+	return s
+}
+
+// released says which operation released the memory of the next access.
+func released(op string) {
+	println("released by", op)
+}
+
+// zeroed: after Reset the arena gives the same bytes out again, zero.
+func zeroed() {
+	ar := mem.NewArena(256, mem.Heap())
+	defer ar.Destroy()
+	a := ar.Allocator()
+	p := a.Alloc(64, 8)
+	fill(p, 64, 7)
+	ar.Reset()
+	q := a.Alloc(64, 8)
+	println("zeroed", q == p, sum(q, 64))
+	fill(q, 64, 1)
+	println("zeroed used", sum(q, 64))
+}
+
+// several: three resets, each after blocks of several sizes and alignments,
+// and with chunks beyond the first; what is given out after each reset can be
+// used whole.
+func several() {
+	ar := mem.NewArena(128, mem.Heap())
+	defer ar.Destroy()
+	a := ar.Allocator()
+	total := 0
+	for round := 0; round < 3; round++ {
+		sizes := [5]uintptr{3, 17, 40, 200, 9}
+		aligns := [5]uintptr{1, 8, 16, 8, 1}
+		for i := 0; i < 5; i++ {
+			p := a.Alloc(sizes[i], aligns[i])
+			total += sum(p, sizes[i])
+			fill(p, sizes[i], 1)
+			total += sum(p, sizes[i])
+		}
+		ar.Reset()
+	}
+	println("several", total, ar.Used())
+}
+
+// growth: the last block grows and shrinks where it is; what it gains is zero
+// and can be used.
+func growth() {
+	ar := mem.NewArena(256, mem.Heap())
+	defer ar.Destroy()
+	a := ar.Allocator()
+	p := a.Alloc(16, 8)
+	fill(p, 16, 1)
+	p = a.Resize(p, 16, 100, 8)
+	fill(unsafe.Add(p, 16), 84, 2)
+	p = a.Resize(p, 100, 24, 8)
+	p = a.Resize(p, 24, 64, 8)
+	println("growth", sum(p, 64))
+}
+
+// resizeFails: a resize that cannot be made returns nil and leaves the block
+// as it was, readable.
+func resizeFails() {
+	ar := mem.NewArena(64, mem.Heap())
+	defer ar.Destroy()
+	a := ar.Allocator()
+	p := a.Alloc(16, 8)
+	fill(p, 16, 3)
+	a.Alloc(8, 8) // p is not the last block
+	q := a.Resize(p, 16, ^uintptr(0)/2, 8)
+	println("resize fails", q == nil, sum(p, 16))
+}
+
+// nested: an arena whose chunks are blocks of another arena; the inner one is
+// reset and used again, destroyed, and the outer one is reset and used again.
+func nested() {
+	outer := mem.NewArena(1024, mem.Heap())
+	defer outer.Destroy()
+	inner := mem.NewArena(128, outer.Allocator())
+	a := inner.Allocator()
+	p := a.Alloc(32, 8)
+	fill(p, 32, 1)
+	inner.Reset()
+	q := a.Alloc(32, 8)
+	fill(q, 32, 2)
+	n := sum(q, 32)
+	inner.Destroy()
+	outer.Reset()
+	r := outer.Allocator().Alloc(512, 8)
+	fill(r, 512, 1)
+	println("nested", n, sum(r, 512))
+}
+
+// poolBacking: an arena whose chunks are blocks of a pool. Reset gives the
+// chunks beyond the first back to the pool and Destroy gives every chunk back;
+// the pool zeroes a block whole when it gives it out again, so the bytes that
+// the arena poisoned must be accessible when the arena gives a chunk back.
+func poolBacking() {
+	buf := make([]byte, 4096)
+	defer free(buf)
+	pool := mem.NewPool(buf, 512)
+	ar := mem.NewArena(128, pool.Allocator())
+	a := ar.Allocator()
+	a.Alloc(100, 8)
+	a.Alloc(300, 8)
+	ar.Reset()
+	again := pool.Allocator().Alloc(512, 8)
+	ar.Destroy()
+	// Every block of the pool, the chunks of the arena among them: each is
+	// zeroed whole as it is given out.
+	n := 0
+	total := 0
+	for {
+		b := pool.Allocator().Alloc(512, 8)
+		if b == nil {
+			break
+		}
+		n++
+		total += sum(b, 512)
+	}
+	println("pool backing", again != nil, n, total)
+}
+
+// temp: a block of context.temp, freeAll, and a block again.
+func temp() {
+	p := new([64]byte, context.temp)
+	p[63] = 9
+	freeAll(context.temp)
+	q := new([64]byte, context.temp)
+	q[0] = 1
+	println("temp", q[0]+q[63])
+}
+
+// staleReset reads a block of the first chunk after Reset.
+func staleReset() {
+	ar := mem.NewArena(256, mem.Heap())
+	p := ar.Allocator().Alloc(64, 8)
+	fill(p, 64, 1)
+	ar.Reset()
+	released("ar.Reset()")
+	println("read", readByte(p, 40))
+}
+
+// staleWrite writes into a block of the first chunk after FreeAll.
+func staleWrite() {
+	ar := mem.NewArena(256, mem.Heap())
+	p := ar.Allocator().Alloc(64, 8)
+	ar.FreeAll()
+	released("ar.FreeAll()")
+	writeByte(p, 8, 1)
+	println("written")
+}
+
+// staleTwice: after a reset a small block is given out at the same place, and
+// after a second reset the old block is read past it.
+func staleTwice() {
+	ar := mem.NewArena(256, mem.Heap())
+	a := ar.Allocator()
+	p := a.Alloc(64, 8)
+	ar.Reset()
+	q := a.Alloc(8, 8)
+	writeByte(q, 0, 1)
+	ar.Reset()
+	released("the second ar.Reset()")
+	println("read", readByte(p, 32))
+}
+
+// staleRetained: the arena has chunks beyond the first; after Reset a block of
+// the first chunk, which the arena keeps, is stale.
+func staleRetained() {
+	ar := mem.NewArena(64, mem.Heap())
+	a := ar.Allocator()
+	p := a.Alloc(48, 8)
+	a.Alloc(200, 8)
+	a.Alloc(300, 8)
+	ar.Reset()
+	released("ar.Reset(), with two chunks given back")
+	println("read", readByte(p, 16))
+}
+
+// staleExtra reads a block of a chunk that Reset gave back to the heap: the
+// heap's own report.
+func staleExtra() {
+	ar := mem.NewArena(64, mem.Heap())
+	a := ar.Allocator()
+	a.Alloc(48, 8)
+	p := a.Alloc(200, 8)
+	ar.Reset()
+	released("ar.Reset(), which gave the chunk of the block to the heap")
+	println("read", readByte(p, 16))
+}
+
+// staleTail reads past the end of a block into the part of the chunk that the
+// arena has not given out.
+func staleTail() {
+	ar := mem.NewArena(256, mem.Heap())
+	p := ar.Allocator().Alloc(16, 8)
+	released("nothing: the bytes after the block were never given out")
+	println("read", readByte(p, 40))
+}
+
+// staleShrink: the last block shrinks where it is, and is read past its new
+// end.
+func staleShrink() {
+	ar := mem.NewArena(256, mem.Heap())
+	a := ar.Allocator()
+	p := a.Alloc(64, 8)
+	p = a.Resize(p, 64, 8, 8)
+	released("a.Resize(p, 64, 8, 8)")
+	println("read", readByte(p, 40))
+}
+
+// staleTemp reads a block of context.temp after freeAll.
+func staleTemp() {
+	p := new([64]byte, context.temp)
+	p[10] = 1
+	freeAll(context.temp)
+	released("freeAll(context.temp)")
+	println("read", p[10])
+}
+
+// staleInner reads a block of an inner arena after its Reset.
+func staleInner() {
+	outer := mem.NewArena(1024, mem.Heap())
+	inner := mem.NewArena(128, outer.Allocator())
+	p := inner.Allocator().Alloc(32, 8)
+	inner.Reset()
+	released("inner.Reset()")
+	println("read", readByte(p, 8))
+}
+
+// staleOuter reads a block of an inner arena after the inner arena was
+// destroyed and the outer one reset.
+func staleOuter() {
+	outer := mem.NewArena(1024, mem.Heap())
+	inner := mem.NewArena(128, outer.Allocator())
+	p := inner.Allocator().Alloc(32, 8)
+	inner.Destroy()
+	outer.Reset()
+	released("inner.Destroy(), then outer.Reset()")
+	println("read", readByte(p, 8))
+}
+
+// staleDestroy reads a block after Destroy gave every chunk to the heap.
+func staleDestroy() {
+	ar := mem.NewArena(256, mem.Heap())
+	p := ar.Allocator().Alloc(64, 8)
+	ar.Destroy()
+	released("ar.Destroy()")
+	println("read", readByte(p, 8))
+}
+
+func main() {
+	if len(os.Args) != 2 {
+		println("usage: arena <case>")
+		os.Exit(2)
+	}
+	switch os.Args[1] {
+	case "zeroed":
+		zeroed()
+	case "several":
+		several()
+	case "growth":
+		growth()
+	case "resize-fails":
+		resizeFails()
+	case "nested":
+		nested()
+	case "pool-backing":
+		poolBacking()
+	case "temp":
+		temp()
+	case "stale-reset":
+		staleReset()
+	case "stale-write":
+		staleWrite()
+	case "stale-twice":
+		staleTwice()
+	case "stale-retained":
+		staleRetained()
+	case "stale-extra":
+		staleExtra()
+	case "stale-tail":
+		staleTail()
+	case "stale-shrink":
+		staleShrink()
+	case "stale-temp":
+		staleTemp()
+	case "stale-inner":
+		staleInner()
+	case "stale-outer":
+		staleOuter()
+	case "stale-destroy":
+		staleDestroy()
+	default:
+		println("no such case")
+		os.Exit(2)
+	}
+}
+
+== testdata/asan/58.2-arena/proof.sh
+#!/bin/bash
+# The proof of step 58.2 (scripts/proof.sh 58.2-arena testdata/asan/58.2-arena -script=proof.sh):
+# each case of the program as a child under the address sanitizer with gcc
+# and clang: the clean ones with what they print, the stale ones with the
+# operation that released the memory (printed by the case) and the first lines
+# of the report (addresses and numbers of processes as ADDR and PID); and the
+# clean cases built natively, which print the same. $VAREMARA is the compiler
+# built from this tree.
+set -u
+export LC_ALL=C
+dir=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+clean() {
+	sed -E -e 's/0x[0-9a-f]+/ADDR/g' -e 's/==[0-9]+==/==PID==/g' -e 's/BuildId: [0-9a-f]+/BuildId: ID/g' \
+		-e "s|$work|WORK|g" -e "s|$(pwd)/||g"
+}
+
+cleanCases="zeroed several growth resize-fails nested pool-backing temp"
+staleCases="stale-reset stale-write stale-twice stale-retained stale-extra stale-tail stale-shrink stale-temp stale-inner stale-outer stale-destroy"
+
+for cc in gcc clang; do
+	echo "== $cc -sanitize"
+	"$VAREMARA" build -backend c -cc "$cc" -sanitize -o "$work/$cc" "$dir" || exit 1
+	for c in $cleanCases $staleCases; do
+		echo "\$ program $c"
+		status=0
+		timeout -k 5 60 "$work/$cc" "$c" > "$work/out" 2>&1 || status=$?
+		# The released line, the heading of the report, the access and the
+		# first two frames: what the test asks for.
+		grep -E -v '^\s*#([2-9]|[1-9][0-9]) |^=+$' "$work/out" | head -7 | clean
+		echo "exit code $status"
+	done
+	echo
+done
+
+echo "== -backend native"
+"$VAREMARA" build -backend native -o "$work/native" "$dir" || exit 1
+for c in $cleanCases; do
+	echo "\$ program $c"
+	status=0
+	timeout -k 5 60 "$work/native" "$c" 2>&1 || status=$?
+	echo "exit code $status"
+done
+
+$ testdata/asan/58.2-arena/proof.sh
+== gcc -sanitize
+$ program zeroed
+zeroed true 0
+zeroed used 64
+exit code 0
+$ program several
+several 807 0
+exit code 0
+$ program growth
+growth 32
+exit code 0
+$ program resize-fails
+resize fails true 48
+exit code 0
+$ program nested
+nested 64 512
+exit code 0
+$ program pool-backing
+pool backing true 7 0
+exit code 0
+$ program temp
+temp 1
+exit code 0
+$ program stale-reset
+released by ar.Reset()
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19
+    #1 ADDR in main_staleReset testdata/asan/58.2-arena/main.vare:178
+
+ADDR is located 72 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-write
+released by ar.FreeAll()
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+WRITE of size 1 at ADDR thread T0
+    #0 ADDR in main_writeByte testdata/asan/58.2-arena/main.vare:23
+    #1 ADDR in main_staleWrite testdata/asan/58.2-arena/main.vare:187
+
+ADDR is located 40 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-twice
+released by the second ar.Reset()
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19
+    #1 ADDR in main_staleTwice testdata/asan/58.2-arena/main.vare:202
+
+ADDR is located 64 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-retained
+released by ar.Reset(), with two chunks given back
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19
+    #1 ADDR in main_staleRetained testdata/asan/58.2-arena/main.vare:215
+
+ADDR is located 48 bytes inside of 96-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-extra
+released by ar.Reset(), which gave the chunk of the block to the heap
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19
+    #1 ADDR in main_staleExtra testdata/asan/58.2-arena/main.vare:227
+
+ADDR is located 48 bytes inside of 240-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-tail
+released by nothing: the bytes after the block were never given out
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19
+    #1 ADDR in main_staleTail testdata/asan/58.2-arena/main.vare:236
+
+ADDR is located 72 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-shrink
+released by a.Resize(p, 64, 8, 8)
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19
+    #1 ADDR in main_staleShrink testdata/asan/58.2-arena/main.vare:247
+
+ADDR is located 72 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-temp
+released by freeAll(context.temp)
+read =================================================================
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_staleTemp testdata/asan/58.2-arena/main.vare:258
+    #1 ADDR in main_main testdata/asan/58.2-arena/main.vare:325
+
+exit code 1
+$ program stale-inner
+released by inner.Reset()
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19
+    #1 ADDR in main_staleInner testdata/asan/58.2-arena/main.vare:266
+
+ADDR is located 136 bytes inside of 1056-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-outer
+released by inner.Destroy(), then outer.Reset()
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19
+    #1 ADDR in main_staleOuter testdata/asan/58.2-arena/main.vare:278
+
+ADDR is located 136 bytes inside of 1056-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-destroy
+released by ar.Destroy()
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19
+    #1 ADDR in main_staleDestroy testdata/asan/58.2-arena/main.vare:287
+
+ADDR is located 40 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+
+== clang -sanitize
+$ program zeroed
+zeroed true 0
+zeroed used 64
+exit code 0
+$ program several
+several 807 0
+exit code 0
+$ program growth
+growth 32
+exit code 0
+$ program resize-fails
+resize fails true 48
+exit code 0
+$ program nested
+nested 64 512
+exit code 0
+$ program pool-backing
+pool backing true 7 0
+exit code 0
+$ program temp
+temp 1
+exit code 0
+$ program stale-reset
+released by ar.Reset()
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19:12
+    #1 ADDR in main_staleReset testdata/asan/58.2-arena/main.vare:178:11
+
+ADDR is located 72 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-write
+released by ar.FreeAll()
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+WRITE of size 1 at ADDR thread T0
+    #0 ADDR in main_writeByte testdata/asan/58.2-arena/main.vare:23:55
+    #1 ADDR in main_staleWrite testdata/asan/58.2-arena/main.vare:187:5
+
+ADDR is located 40 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-twice
+released by the second ar.Reset()
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19:12
+    #1 ADDR in main_staleTwice testdata/asan/58.2-arena/main.vare:202:12
+
+ADDR is located 64 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-retained
+released by ar.Reset(), with two chunks given back
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19:12
+    #1 ADDR in main_staleRetained testdata/asan/58.2-arena/main.vare:215:12
+
+ADDR is located 48 bytes inside of 96-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-extra
+released by ar.Reset(), which gave the chunk of the block to the heap
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19:12
+    #1 ADDR in main_staleExtra testdata/asan/58.2-arena/main.vare:227:12
+
+ADDR is located 48 bytes inside of 240-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-tail
+released by nothing: the bytes after the block were never given out
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19:12
+    #1 ADDR in main_staleTail testdata/asan/58.2-arena/main.vare:236:11
+
+ADDR is located 72 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-shrink
+released by a.Resize(p, 64, 8, 8)
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19:12
+    #1 ADDR in main_staleShrink testdata/asan/58.2-arena/main.vare:247:12
+
+ADDR is located 72 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-temp
+released by freeAll(context.temp)
+read =================================================================
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_staleTemp testdata/asan/58.2-arena/main.vare:258:38
+    #1 ADDR in main_main testdata/asan/58.2-arena/main.vare:325:13
+
+exit code 1
+$ program stale-inner
+released by inner.Reset()
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19:12
+    #1 ADDR in main_staleInner testdata/asan/58.2-arena/main.vare:266:11
+
+ADDR is located 136 bytes inside of 1056-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-outer
+released by inner.Destroy(), then outer.Reset()
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19:12
+    #1 ADDR in main_staleOuter testdata/asan/58.2-arena/main.vare:278:11
+
+ADDR is located 136 bytes inside of 1056-byte region [ADDR,ADDR)
+exit code 1
+$ program stale-destroy
+released by ar.Destroy()
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 1 at ADDR thread T0
+    #0 ADDR in main_readByte testdata/asan/58.2-arena/main.vare:19:12
+    #1 ADDR in main_staleDestroy testdata/asan/58.2-arena/main.vare:287:11
+
+ADDR is located 40 bytes inside of 288-byte region [ADDR,ADDR)
+exit code 1
+
+== -backend native
+$ program zeroed
+zeroed true 0
+zeroed used 64
+exit code 0
+$ program several
+several 807 0
+exit code 0
+$ program growth
+growth 32
+exit code 0
+$ program resize-fails
+resize fails true 48
+exit code 0
+$ program nested
+nested 64 512
+exit code 0
+$ program pool-backing
+pool backing true 7 0
+exit code 0
+$ program temp
+temp 1
+exit code 0
+exit code 0
