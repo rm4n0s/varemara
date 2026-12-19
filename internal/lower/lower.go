@@ -55,6 +55,13 @@ type Options struct {
 	// cover.go): the names, as the set has them, of the files whose
 	// statements are counted. Nil is a program without counters.
 	CoverFiles map[string]bool
+	// Correlate adds to a program with Sites what joins a report of the
+	// address sanitizer to the history of its trackers (SPEC §27.4): the
+	// table of the functions by their names in C (runtime.stepSymbols) and the
+	// function that the callback of the sanitizer calls (Program.AsanReport).
+	// It is set for the program of a test that keeps a history and is built
+	// with -sanitize, and for no other.
+	Correlate bool
 
 	// CPU is what the program may assume of the processor besides what all of
 	// its target have (SPEC §5.4, -cpu), with everything that comes with it.
@@ -874,6 +881,10 @@ func (l *lowerer) roots() {
 		l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
 	}
 	l.runtimeFunc("runMain", nil)
+	if l.opts.Sites && l.opts.Correlate {
+		// What the callback of the address sanitizer calls (cgen).
+		l.prog.AsanReport = l.runtimeFunc("asanExplain", nil, BytePtr, UintType, BytePtr)
+	}
 	if len(l.opts.TestTags) > 0 {
 		// What the start of a test program calls first (start).
 		l.runtimeFunc("setTestTags", nil, RawPtr, IntType)
@@ -1446,6 +1457,7 @@ func (l *lowerer) start() {
 	l.writeCurrentContext()
 	l.writeSites()
 	l.writeCover()
+	l.writeStepSymbols()
 	l.writeCallEqual()
 	l.writeCallHash()
 	l.writeOutcomes()

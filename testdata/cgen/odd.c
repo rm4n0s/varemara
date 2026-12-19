@@ -237,11 +237,17 @@ int64_t main_names(vr_ctx *ctx, int64_t register_, int64_t auto_) {
     while_ = auto_ + 2;
 #line 30
     lit = (main_Words){0};
+#line 30
     lit.int_ = goto_;
+#line 30
     lit.char_ = while_;
+#line 30
     lit.goto_ = 3;
+#line 30
     lit.NULL_ = 4;
+#line 30
     lit.bool_ = 5;
+#line 30
     static_ = lit;
 #line 31
     static_.register_ = &static_;
@@ -256,6 +262,7 @@ int64_t main_names(vr_ctx *ctx, int64_t register_, int64_t auto_) {
 #line 37 "../../testdata/cgen/odd.vare"
 vr_string main_bytes(vr_ctx *ctx) {
     (void)ctx;
+#line 37
     return str_1;
 }
 
@@ -279,8 +286,11 @@ int64_t main_sizes(vr_ctx *ctx) {
     (void)y;
 #line 44
     lit = (main_Holder){0};
+#line 44
     lit.before = (int8_t)1;
+#line 44
     lit.after = (int8_t)2;
+#line 44
     h = lit;
 #line 45
     g = h;
@@ -288,8 +298,11 @@ int64_t main_sizes(vr_ctx *ctx) {
     k = 0;
 #line 49
     index = 0;
+#line 49
     for (;;) {
+#line 49
         if (index >= 0) {
+#line 49
             goto L1;
         }
 #line 50
@@ -297,16 +310,23 @@ int64_t main_sizes(vr_ctx *ctx) {
 #line 49
         index = index + 1;
     }
+#line 49
 L1:;
 #line 52
     t_1 = true;
+#line 52
     if (t_1) {
+#line 52
         t_1 = true;
     }
+#line 52
     t = t_1;
+#line 52
     if (t) {
+#line 52
         t = (((h.before == g.before) & true) & true) & (h.after == g.after);
     }
+#line 52
     if (t) {
 #line 53
         k = k + 10;
@@ -367,12 +387,15 @@ int64_t main_warnings(vr_ctx *ctx, uint32_t u, int64_t x, double f) {
     }
 #line 86
     for (;;) {
+#line 86
         if (!false) {
+#line 86
             goto L1;
         }
 #line 87
         n = n + 16;
     }
+#line 87
 L1:;
 #line 89
     return n + x;

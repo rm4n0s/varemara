@@ -1068,6 +1068,17 @@ func TestPop(t *testing.T) {
 
 The first line names the mistake: `double free`, `free after resize`, `free after freeAll`, `bad resize after free` (also after `resize` and `freeAll`), `bad free` or `bad resize`, and for an address inside a block that is in use `bad free, inside a block of 32 bytes at offset 8`. The lines under it are in the order in which the things happened: where the block was allocated, what ended it (`first freed`, `moved by resize`, `released by freeAll`) and the operation that was wrong (`freed again`, `freed`, `resized`). Two calls on one line have two columns. A position that is not known reads `unavailable`: the growth of a dynamic array or of a map, and the memory of an error, are made for no call of yours, and have the route and nothing more; so has the copy that `err.Clone(a)` makes, which is a call of yours but is not numbered (QUESTIONS 560). Only the last N releases are kept, and the invalid operations after the first N are counted (`more invalid operations without details: K`). A tracker made without routes counts the invalid frees (`DoubleFrees()`) and says nothing of where.
 
+**A read after a free, with the sanitizer.** A free that is wrong is caught by the tracker; a read or a write of memory that was freed is not, since no allocator is called. `varemara test -sanitize -mem-history N dir/...` catches it too: the address sanitizer stops the test at the access with its own report, and the report goes on with the block of the history that the address lies in, from the routes of the tracker, and the access, from the stack of the report:
+
+```text
+use after free
+    allocated  TestServer->Server.Start->NewConn  example.org/kit/conn/conn.vare:18:9
+    released   TestServer->Server.Stop->Conn.Close  example.org/kit/conn/conn.vare:23:2
+    accessed   TestServer->work->Conn.Read  example.org/kit/conn/conn.vare:29
+```
+
+The access has its line and no column (the sanitizer reports the column of the C). The heading is `use after free`, `use after resize` (a pointer into a dynamic array that grew) or `use after freeAll` (a block of an arena after `Reset`, or of a tracker after `FreeAll`). A block that the history no longer keeps, memory that was given out again, and memory that no tracker saw (C's own, a pool without its check) read `use after release` and `unavailable`: the lines never name a block that the address did not belong to.
+
 **What the history costs.** The history is for tests, and it is not free: every step of the program that the tests run has one word more in its frame, and every allocation and every resize scans the N records of the ring (a release does not: it puts one record in the ring). To measure it on your own tests, run the same command with the count off and on, alternating, and say how loaded the machine was, since a shared machine moves the numbers more than the history does:
 
 ```text

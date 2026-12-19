@@ -69,6 +69,7 @@ func (p *Pool) Alloc(size, align uintptr) unsafe.Pointer {
 		if p.checked {
 			// The link and the rest of the block were poisoned by Free.
 			runtime.Unpoison(block, p.blockSize)
+			runtime.SnapReuse(block, p.blockSize)
 		}
 		p.free = *(*unsafe.Pointer)(block)
 	case p.fresh < p.blocks:
@@ -76,6 +77,7 @@ func (p *Pool) Alloc(size, align uintptr) unsafe.Pointer {
 		p.fresh++
 		if p.checked {
 			runtime.Unpoison(block, p.blockSize)
+			runtime.SnapReuse(block, p.blockSize)
 		}
 	default:
 		return nil

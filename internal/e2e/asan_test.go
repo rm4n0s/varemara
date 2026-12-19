@@ -481,3 +481,127 @@ func TestAsanScopedOff(t *testing.T) {
 		})
 	}
 }
+
+// routesPackage is the package of tests whose tests access memory after its
+// release (SPEC §27.4, step 58.4).
+const routesPackage = "../../testdata/asan/58.4-routes"
+
+// routesTest runs "varemara test" on routesPackage with the flags, for the one
+// test name, as a child with a limit of time: a report that hangs (a deadlock
+// in the callback of the sanitizer) is a failure. It returns the standard
+// output and the standard error output together, and the exit code.
+func routesTest(t *testing.T, compiler, name string, env []string, flags ...string) (string, int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	args := append([]string{"test"}, flags...)
+	args = append(args, "-run", name, routesPackage)
+	cmd := exec.CommandContext(ctx, compiler, args...)
+	cmd.WaitDelay = 5 * time.Second
+	cmd.Env = append(testutil.CompilerEnv(compiler), env...)
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("varemara %s did not end in 5 minutes\n%s", strings.Join(args, " "), out)
+	}
+	if err != nil && cmd.ProcessState == nil {
+		t.Fatalf("varemara %s cannot be run: %v", strings.Join(args, " "), err)
+	}
+	return string(out), cmd.ProcessState.ExitCode()
+}
+
+// TestAsanRoutes runs each test of the package of the routes with -sanitize and
+// -mem-history 4, with gcc and with clang, one by one. A stale access must keep
+// the report of the sanitizer, its category and the failing exit code, and be
+// followed by the lines of SPEC §27.4: the allocation and the release of the
+// block from the history, with their routes and positions, where the history
+// knows the block alone (a direct read, a write through a view inside the
+// block, a release on another thread, a FreeAll through an arena, a growth,
+// whose release has no position), and "unavailable" where it does not (a block
+// that left the history, also when another tracker made the snapshot larger,
+// memory that an untracked allocation of an arena gave out again, a block of the
+// C library): never the lifetime of another block. The access is
+// the route of the stack of the report and the line of its position (the column
+// of a report is one of the C). The control passes, and
+// without -mem-history the report has nothing more.
+func TestAsanRoutes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the tests with the sanitizers, once for each test")
+	}
+	compiler := testutil.BuildCompiler(t)
+	const file = "58.4-routes/routes.vare"
+	const tests = "58.4-routes/routes_test.vare"
+	cases := []struct {
+		name, category, heading, allocated, released, accessed string
+		env                                                    []string
+	}{
+		{"TestStaleRead", "heap-use-after-free", "use after free",
+			"TestStaleRead->Server.Start->NewConn  " + file + ":18:9",
+			"TestStaleRead->Server.Stop->Conn.Close  " + file + ":23:2",
+			"TestStaleRead->work->Conn.Read  " + file + ":28", nil},
+		{"TestViewWrite", "heap-use-after-free", "use after free",
+			"TestViewWrite  " + tests + ":32:7",
+			"TestViewWrite  " + tests + ":34:2",
+			"TestViewWrite  " + tests + ":35", nil},
+		{"TestThreads", "heap-use-after-free", "use after free",
+			"TestThreads->NewConn  " + file + ":18:9",
+			"TestThreads->TestThreads.func1->Conn.Close  " + file + ":23:2",
+			"TestThreads->Conn.Read  " + file + ":28", nil},
+		{"TestEvicted", "heap-use-after-free", "use after release",
+			"unavailable", "unavailable",
+			"TestEvicted->Conn.Read  " + file + ":28", nil},
+		{"TestFreeAll", "use-after-poison", "use after freeAll",
+			"TestFreeAll  " + tests + ":81:14",
+			"TestFreeAll  " + tests + ":82:2",
+			"TestFreeAll  " + tests + ":84", nil},
+		{"TestReuse", "use-after-poison", "use after release",
+			"unavailable", "unavailable",
+			"TestReuse  " + tests + ":112", nil},
+		{"TestGrowth", "heap-use-after-free", "use after resize",
+			"TestGrowth  " + tests + ":120:7",
+			"TestGrowth  unavailable",
+			"TestGrowth  " + tests + ":126", nil},
+		{"TestUntracked", "heap-use-after-free", "use after release",
+			"unavailable", "unavailable",
+			"TestUntracked  " + tests + ":134", nil},
+	}
+	for _, cc := range []string{"gcc", "clang"} {
+		t.Run(cc, func(t *testing.T) {
+			testutil.NeedCC(t, cc)
+			flags := []string{"-backend", "c", "-cc", cc, "-sanitize", "-mem-history", "4"}
+			t.Run("TestClean", func(t *testing.T) {
+				out, exit := routesTest(t, compiler, "TestClean", nil, flags...)
+				if exit != 0 || !strings.Contains(out, "ok  \t58.4-routes\n") || strings.Contains(out, "AddressSanitizer") {
+					t.Errorf("exit %d, want 0 and ok\n%s", exit, out)
+				}
+			})
+			for _, c := range cases {
+				t.Run(c.name, func(t *testing.T) {
+					out, exit := routesTest(t, compiler, c.name, c.env, flags...)
+					if exit == 0 {
+						t.Fatalf("a clean exit: the stale access was not reported\n%s", out)
+					}
+					report := strings.Index(out, "ERROR: AddressSanitizer: "+c.category)
+					lines := strings.Index(out, "\n"+c.heading+"\n"+
+						"    allocated  "+c.allocated+"\n"+
+						"    released   "+c.released+"\n"+
+						"    accessed   "+c.accessed)
+					if report < 0 || lines < report {
+						t.Fatalf("want the report of %s, then %q with its three lines\n%s", c.category, c.heading, out)
+					}
+					// The position of the access is the line: the column of a
+					// report is one of the C.
+					rest := out[lines+len("\n"+c.heading+"\n    allocated  "+c.allocated+"\n    released   "+c.released+"\n    accessed   "+c.accessed):]
+					if !strings.HasPrefix(rest, "\n") {
+						t.Errorf("the position of the access goes on with %q\n%s", rest[:strings.IndexByte(rest+"\n", '\n')], out)
+					}
+				})
+			}
+			t.Run("NoHistory", func(t *testing.T) {
+				out, exit := routesTest(t, compiler, "TestStaleRead", nil, "-backend", "c", "-cc", cc, "-sanitize")
+				if exit == 0 || !strings.Contains(out, "ERROR: AddressSanitizer: heap-use-after-free") || strings.Contains(out, "\nuse after ") {
+					t.Errorf("want the report of the sanitizer and nothing more\n%s", out)
+				}
+			})
+		})
+	}
+}

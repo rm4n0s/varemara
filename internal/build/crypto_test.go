@@ -121,7 +121,7 @@ func TestCryptoFlags(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				text[name] = string(code)
+				text[name] = string(lineDirectives.ReplaceAll(code, nil))
 			}
 			const compare = "int64_t crypto__subtle_ConstantTimeCompare(vr_ctx *ctx, vr_slice x, vr_slice y)"
 			const length = "int64_t math__bits_Len32(vr_ctx *ctx, uint32_t x)"

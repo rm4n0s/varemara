@@ -20,3 +20,19 @@ const asanOn = false
 
 // asanInit does nothing.
 func asanInit() {}
+
+// The snapshot of the retired blocks of SPEC §27.4 (asanroute_libc.vare) is
+// for a program built through C with the address sanitizer: here its functions
+// do nothing.
+
+// SnapEnable does nothing in a program that is not built through C.
+func SnapEnable(n int) {}
+
+// SnapRetire does nothing in a program that is not built through C.
+func SnapRetire(base, size uintptr, reason int, alloc, freed []Step) {}
+
+// SnapForget does nothing in a program that is not built through C.
+func SnapForget(base, size uintptr) {}
+
+// SnapReuse does nothing in a program that is not built through C.
+func SnapReuse(p unsafe.Pointer, n uintptr) {}

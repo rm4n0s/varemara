@@ -218,262 +218,336 @@ void main_constants(vr_ctx *ctx, int8_t *result0, uint8_t *result1, int16_t *res
 #line 4 "../../testdata/cgen/arith.vare"
 int8_t main_add8(vr_ctx *ctx, int8_t a, int8_t b) {
     (void)ctx;
+#line 4
     return (int8_t)(a + b);
 }
 
 #line 5 "../../testdata/cgen/arith.vare"
 int8_t main_sub8(vr_ctx *ctx, int8_t a, int8_t b) {
     (void)ctx;
+#line 5
     return (int8_t)(a - b);
 }
 
 #line 6 "../../testdata/cgen/arith.vare"
 int8_t main_mul8(vr_ctx *ctx, int8_t a, int8_t b) {
     (void)ctx;
+#line 6
     return (int8_t)(a * b);
 }
 
 #line 7 "../../testdata/cgen/arith.vare"
 int8_t main_div8(vr_ctx *ctx, int8_t a, int8_t b) {
     int8_t t = 0;
+#line 7
     if (b == (int8_t)0) {
+#line 7
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 7
     t = vr_div_s8(a, b);
+#line 7
     return t;
 }
 
 #line 8 "../../testdata/cgen/arith.vare"
 int8_t main_rem8(vr_ctx *ctx, int8_t a, int8_t b) {
     int8_t t = 0;
+#line 8
     if (b == (int8_t)0) {
+#line 8
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 8
     t = vr_rem_s8(a, b);
+#line 8
     return t;
 }
 
 #line 9 "../../testdata/cgen/arith.vare"
 int8_t main_neg8(vr_ctx *ctx, int8_t a) {
     (void)ctx;
+#line 9
     return (int8_t)(-a);
 }
 
 #line 10 "../../testdata/cgen/arith.vare"
 uint8_t main_addu8(vr_ctx *ctx, uint8_t a, uint8_t b) {
     (void)ctx;
+#line 10
     return (uint8_t)(a + b);
 }
 
 #line 11 "../../testdata/cgen/arith.vare"
 uint8_t main_subu8(vr_ctx *ctx, uint8_t a, uint8_t b) {
     (void)ctx;
+#line 11
     return (uint8_t)(a - b);
 }
 
 #line 12 "../../testdata/cgen/arith.vare"
 uint8_t main_mulu8(vr_ctx *ctx, uint8_t a, uint8_t b) {
     (void)ctx;
+#line 12
     return (uint8_t)(a * b);
 }
 
 #line 13 "../../testdata/cgen/arith.vare"
 uint8_t main_divu8(vr_ctx *ctx, uint8_t a, uint8_t b) {
     uint8_t t = 0;
+#line 13
     if (b == (uint8_t)0) {
+#line 13
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 13
     t = (uint8_t)(a / b);
+#line 13
     return t;
 }
 
 #line 15 "../../testdata/cgen/arith.vare"
 int16_t main_add16(vr_ctx *ctx, int16_t a, int16_t b) {
     (void)ctx;
+#line 15
     return (int16_t)(a + b);
 }
 
 #line 16 "../../testdata/cgen/arith.vare"
 int16_t main_mul16(vr_ctx *ctx, int16_t a, int16_t b) {
     (void)ctx;
+#line 16
     return (int16_t)(a * b);
 }
 
 #line 17 "../../testdata/cgen/arith.vare"
 int16_t main_div16(vr_ctx *ctx, int16_t a, int16_t b) {
     int16_t t = 0;
+#line 17
     if (b == (int16_t)0) {
+#line 17
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 17
     t = vr_div_s16(a, b);
+#line 17
     return t;
 }
 
 #line 18 "../../testdata/cgen/arith.vare"
 int16_t main_rem16(vr_ctx *ctx, int16_t a, int16_t b) {
     int16_t t = 0;
+#line 18
     if (b == (int16_t)0) {
+#line 18
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 18
     t = vr_rem_s16(a, b);
+#line 18
     return t;
 }
 
 #line 19 "../../testdata/cgen/arith.vare"
 uint16_t main_mulu16(vr_ctx *ctx, uint16_t a, uint16_t b) {
     (void)ctx;
+#line 19
     return (uint16_t)(a * b);
 }
 
 #line 20 "../../testdata/cgen/arith.vare"
 uint16_t main_subu16(vr_ctx *ctx, uint16_t a, uint16_t b) {
     (void)ctx;
+#line 20
     return (uint16_t)(a - b);
 }
 
 #line 22 "../../testdata/cgen/arith.vare"
 int32_t main_add32(vr_ctx *ctx, int32_t a, int32_t b) {
     (void)ctx;
+#line 22
     return a + b;
 }
 
 #line 23 "../../testdata/cgen/arith.vare"
 int32_t main_sub32(vr_ctx *ctx, int32_t a, int32_t b) {
     (void)ctx;
+#line 23
     return a - b;
 }
 
 #line 24 "../../testdata/cgen/arith.vare"
 int32_t main_mul32(vr_ctx *ctx, int32_t a, int32_t b) {
     (void)ctx;
+#line 24
     return a * b;
 }
 
 #line 25 "../../testdata/cgen/arith.vare"
 int32_t main_div32(vr_ctx *ctx, int32_t a, int32_t b) {
     int32_t t = 0;
+#line 25
     if (b == (int32_t)0) {
+#line 25
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 25
     t = vr_div_s32(a, b);
+#line 25
     return t;
 }
 
 #line 26 "../../testdata/cgen/arith.vare"
 int32_t main_rem32(vr_ctx *ctx, int32_t a, int32_t b) {
     int32_t t = 0;
+#line 26
     if (b == (int32_t)0) {
+#line 26
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 26
     t = vr_rem_s32(a, b);
+#line 26
     return t;
 }
 
 #line 27 "../../testdata/cgen/arith.vare"
 int32_t main_neg32(vr_ctx *ctx, int32_t a) {
     (void)ctx;
+#line 27
     return -a;
 }
 
 #line 28 "../../testdata/cgen/arith.vare"
 uint32_t main_mulu32(vr_ctx *ctx, uint32_t a, uint32_t b) {
     (void)ctx;
+#line 28
     return a * b;
 }
 
 #line 29 "../../testdata/cgen/arith.vare"
 uint32_t main_divu32(vr_ctx *ctx, uint32_t a, uint32_t b) {
     uint32_t t = 0;
+#line 29
     if (b == (uint32_t)0) {
+#line 29
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 29
     t = a / b;
+#line 29
     return t;
 }
 
 #line 30 "../../testdata/cgen/arith.vare"
 uint32_t main_remu32(vr_ctx *ctx, uint32_t a, uint32_t b) {
     uint32_t t = 0;
+#line 30
     if (b == (uint32_t)0) {
+#line 30
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 30
     t = a % b;
+#line 30
     return t;
 }
 
 #line 32 "../../testdata/cgen/arith.vare"
 int64_t main_add64(vr_ctx *ctx, int64_t a, int64_t b) {
     (void)ctx;
+#line 32
     return a + b;
 }
 
 #line 33 "../../testdata/cgen/arith.vare"
 int64_t main_sub64(vr_ctx *ctx, int64_t a, int64_t b) {
     (void)ctx;
+#line 33
     return a - b;
 }
 
 #line 34 "../../testdata/cgen/arith.vare"
 int64_t main_mul64(vr_ctx *ctx, int64_t a, int64_t b) {
     (void)ctx;
+#line 34
     return a * b;
 }
 
 #line 35 "../../testdata/cgen/arith.vare"
 int64_t main_div64(vr_ctx *ctx, int64_t a, int64_t b) {
     int64_t t = 0;
+#line 35
     if (b == 0) {
+#line 35
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 35
     t = vr_div_s64(a, b);
+#line 35
     return t;
 }
 
 #line 36 "../../testdata/cgen/arith.vare"
 int64_t main_rem64(vr_ctx *ctx, int64_t a, int64_t b) {
     int64_t t = 0;
+#line 36
     if (b == 0) {
+#line 36
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 36
     t = vr_rem_s64(a, b);
+#line 36
     return t;
 }
 
 #line 37 "../../testdata/cgen/arith.vare"
 int64_t main_neg64(vr_ctx *ctx, int64_t a) {
     (void)ctx;
+#line 37
     return -a;
 }
 
 #line 38 "../../testdata/cgen/arith.vare"
 uint64_t main_addu64(vr_ctx *ctx, uint64_t a, uint64_t b) {
     (void)ctx;
+#line 38
     return a + b;
 }
 
 #line 39 "../../testdata/cgen/arith.vare"
 uint64_t main_mulu64(vr_ctx *ctx, uint64_t a, uint64_t b) {
     (void)ctx;
+#line 39
     return a * b;
 }
 
 #line 40 "../../testdata/cgen/arith.vare"
 uint64_t main_divu64(vr_ctx *ctx, uint64_t a, uint64_t b) {
     uint64_t t = 0;
+#line 40
     if (b == UINT64_C(0)) {
+#line 40
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 40
     t = a / b;
+#line 40
     return t;
 }
 
 #line 41 "../../testdata/cgen/arith.vare"
 uint64_t main_remu64(vr_ctx *ctx, uint64_t a, uint64_t b) {
     uint64_t t = 0;
+#line 41
     if (b == UINT64_C(0)) {
+#line 41
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 41
     t = a % b;
+#line 41
     return t;
 }
 
@@ -500,7 +574,9 @@ void main_incdec(vr_ctx *ctx, int8_t a, uint16_t u, int8_t *result0, uint16_t *r
     u = (uint16_t)(u - (uint16_t)1);
 #line 54
     *result0 = a;
+#line 54
     *result1 = u;
+#line 54
     return;
 }
 
@@ -546,6 +622,7 @@ float main_floats32(vr_ctx *ctx, float x, float y) {
 #line 78 "../../testdata/cgen/arith.vare"
 double main_divf(vr_ctx *ctx, double x, double y) {
     (void)ctx;
+#line 78
     return x / y;
 }
 
@@ -609,12 +686,20 @@ void main_constants(vr_ctx *ctx, int8_t *result0, uint8_t *result1, int16_t *res
     (void)ctx;
 #line 113
     *result0 = (int8_t)-128;
+#line 113
     *result1 = (uint8_t)255;
+#line 113
     *result2 = (int16_t)-32768;
+#line 113
     *result3 = (uint32_t)4294967295;
+#line 113
     *result4 = INT64_MIN;
+#line 113
     *result5 = UINT64_C(18446744073709551615);
+#line 113
     *result6 = 0x1.99999ap-04f;
+#line 113
     *result7 = -0x1.47ae147ae147bp-09;
+#line 113
     return;
 }

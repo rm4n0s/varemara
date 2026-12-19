@@ -416,7 +416,7 @@ type "mem.Fixed"
   Align: 8
   Kind: 18
   Shape:
-    Fields: 4
+    Fields: 5
       [0]:
         Name: "buf"
         Key: "buf"
@@ -439,6 +439,12 @@ type "mem.Fixed"
         Name: "hasLast"
         Key: "hasLast"
         Offset: 40
+        Typ: &type "bool"
+        Flags: 2
+      [4]:
+        Name: "checked"
+        Key: "checked"
+        Offset: 41
         Typ: &type "bool"
         Flags: 2
 

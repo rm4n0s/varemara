@@ -170,6 +170,8 @@ type generator struct {
 	ctx      string     // the C name of its context parameter
 	pos      source.Pos // where in the source the statement being written comes from
 	line     int        // the line of the last #line directive, 0 for none
+	drift    int        // the lines written since the last #line directive
+	head     bool       // the declarations at the top of a function are written: they need no directive of their own
 	lineFile string     // its file
 }
 
@@ -182,19 +184,36 @@ type arrayType struct {
 // printf writes to the file. An error of the writer stays in the
 // bufio.Writer, which Flush reports at the end of Generate.
 func (g *generator) printf(format string, args ...any) {
-	_, _ = fmt.Fprintf(g.w, format, args...)
+	text := fmt.Sprintf(format, args...)
+	g.drift += strings.Count(text, "\n")
+	_, _ = g.w.WriteString(text)
 }
 
 // linef writes one line at the depth of the statement being written.
 func (g *generator) linef(format string, args ...any) {
+	text := fmt.Sprintf(format, args...)
 	if g.locals != nil {
-		g.lineDirective()
+		// A declaration, and a line that only closes or opens a block, can
+		// make no report of its own: it gets a directive only when the line
+		// of the source changes.
+		g.lineDirective(!g.head && !braceOnly(text))
 	}
 	for i := 0; i < g.depth; i++ {
 		_, _ = g.w.WriteString("    ")
 	}
-	_, _ = fmt.Fprintf(g.w, format, args...)
+	_, _ = g.w.WriteString(text)
 	_ = g.w.WriteByte('\n')
+	g.drift++
+}
+
+// braceOnly reports whether the line of C closes a block, opens one, or both
+// ("}", "{", "} else {").
+func braceOnly(text string) bool {
+	switch strings.TrimSpace(text) {
+	case "}", "{", "} else {":
+		return true
+	}
+	return false
 }
 
 // collect gives every type, function, global and constant of the program

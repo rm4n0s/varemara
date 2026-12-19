@@ -1,0 +1,397 @@
+== testdata/asan/58.4-routes/routes.vare
+// A small package whose tests access memory after its release (SPEC §27.4,
+// step 58.4): run with -sanitize and -mem-history, the report of the address
+// sanitizer is followed by the routes and the positions of the allocation, the
+// release and the access of the block. Each test ends the program, so the
+// tests of internal/e2e run them one by one, as children.
+package routes
+
+import "unsafe"
+
+// A Conn is a connection with a buffer of its own.
+type Conn struct {
+	n   int
+	buf [8]int
+}
+
+// NewConn returns a new connection. Allocates: Close frees it.
+func NewConn() *Conn {
+	return new(Conn)
+}
+
+// Close frees the connection.
+func (c *Conn) Close() {
+	free(c)
+}
+
+// Read returns what the connection holds.
+func (c *Conn) Read() int {
+	return c.n + c.buf[3]
+}
+
+// A Server holds a connection.
+type Server struct {
+	conn *Conn
+}
+
+// Start opens the connection of the server.
+func (s *Server) Start() {
+	s.conn = NewConn()
+}
+
+// Stop closes the connection of the server.
+func (s *Server) Stop() {
+	s.conn.Close()
+}
+
+// work reads the connection of the server.
+func work(s *Server) int {
+	return s.conn.Read()
+}
+
+// A block of C that no tracker sees.
+
+//vare:extern c_block
+func cBlock() unsafe.Pointer
+
+//vare:extern c_release
+func cRelease(p unsafe.Pointer)
+
+== testdata/asan/58.4-routes/routes_test.vare
+package routes
+
+import (
+	"mem"
+	"testing"
+	"thread"
+	"unsafe"
+)
+
+// TestClean is the control: everything is freed once and used before.
+func TestClean(t *testing.T) {
+	var s Server
+	s.Start()
+	n := work(&s)
+	s.Stop()
+	if n != 0 {
+		t.Errorf("read %d", n)
+	}
+}
+
+// TestStaleRead reads a connection after the server closed it.
+func TestStaleRead(t *testing.T) {
+	var s Server
+	s.Start()
+	s.Stop()
+	println("read", work(&s))
+}
+
+// TestViewWrite writes through a view of a block after the block was freed:
+// the address lies inside the block, at offset 28.
+func TestViewWrite(t *testing.T) {
+	b := make([]byte, 64)
+	view := b[8:40]
+	free(b)
+	view[20] = 1
+}
+
+// TestThreads frees the block on another thread, which the test waits for, and
+// reads it afterwards.
+func TestThreads(t *testing.T) {
+	c := NewConn()
+	th, err := thread.Start(func() cant { c.Close() })
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := th.Join(); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	println("read", c.Read())
+}
+
+// TestEvicted frees the block, then four more: the history keeps the last four,
+// so the first is gone from it, and the report has no allocation and no release
+// to show. Another tracker asks for a history of 16 first, so the snapshot has
+// room for more than the four: it must forget what the tracker of the test
+// evicts.
+func TestEvicted(t *testing.T) {
+	big := mem.NewTracking(mem.Heap(), true)
+	defer big.Destroy()
+	if !big.EnableHistory(16) {
+		t.Fatalf("no history")
+	}
+	c := NewConn()
+	c.Close()
+	for i := 0; i < 4; i++ {
+		NewConn().Close()
+	}
+	println("read", c.Read())
+}
+
+// TestFreeAll: a tracker of the test over an arena retires its blocks with
+// FreeAll, and the arena's Reset makes them inaccessible.
+func TestFreeAll(t *testing.T) {
+	ar := mem.NewArena(1024, mem.Heap())
+	defer ar.Destroy()
+	tr := mem.NewTracking(ar.Allocator(), true)
+	defer tr.Destroy()
+	if !tr.EnableHistory(4) {
+		t.Fatalf("no history")
+	}
+	p := (*int)(tr.Allocator().Alloc(8, 8))
+	tr.FreeAll()
+	ar.Reset()
+	println("read", *p)
+}
+
+// TestReuse: a block of a tracker over an arena is freed and the arena reset;
+// the arena gives the same memory out again, without the tracker, and is reset
+// again: the stale read is of the new block, which no tracker knows. The old
+// block must not be named.
+func TestReuse(t *testing.T) {
+	ar := mem.NewArena(1024, mem.Heap())
+	defer ar.Destroy()
+	tr := mem.NewTracking(ar.Allocator(), true)
+	defer tr.Destroy()
+	if !tr.EnableHistory(4) {
+		t.Fatalf("no history")
+	}
+	p := tr.Allocator().Alloc(8, 8)
+	tr.Allocator().Free(p)
+	ar.Reset()
+	// The memory of the tracker is in the arena too: the blocks are given out
+	// again from the start of the chunk until the one at p.
+	var q unsafe.Pointer
+	for i := 0; i < 128 && q != p; i++ {
+		q = ar.Allocator().Alloc(8, 8)
+	}
+	if q != p {
+		t.Fatalf("the arena gave other memory")
+	}
+	ar.Reset()
+	println("read", *(*int)(q))
+}
+
+// TestGrowth reads an element of a dynamic array through a pointer after the
+// array grew into new memory: the old block was released by the growth, which
+// is no operation of the source and has no position. Two growths, which the
+// history of four keeps.
+func TestGrowth(t *testing.T) {
+	d := make([dynamic]int, 1, 1)
+	defer free(d)
+	p := &d[0]
+	for i := 0; i < 3; i++ {
+		d = append(d, i)
+	}
+	println("read", *p)
+}
+
+// TestUntracked reads a block of the C library after C freed it: no tracker
+// knows it.
+func TestUntracked(t *testing.T) {
+	p := cBlock()
+	cRelease(p)
+	println("read", *(*int)(p))
+}
+
+== testdata/asan/58.4-routes/proof.sh
+#!/bin/bash
+# The proof of step 58.4 (scripts/proof.sh 58.4-routes testdata/asan/58.4-routes -script=proof.sh):
+# each test of the package run alone with "varemara test -sanitize
+# -mem-history 4", with gcc and with clang: the heading and the first frame of
+# the report of the address sanitizer (addresses and numbers of processes as
+# ADDR and PID), and the lines that follow it; then one test without
+# -mem-history, whose report has nothing more. $VAREMARA is the compiler built
+# from this tree.
+set -u
+export LC_ALL=C
+dir=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+clean() {
+	sed -E -e 's/0x[0-9a-f]+/ADDR/g' -e 's/==[0-9]+==/==PID==/g' -e "s|$(pwd)/||g"
+}
+
+for cc in gcc clang; do
+	for t in TestClean TestStaleRead TestViewWrite TestThreads TestEvicted TestFreeAll TestReuse TestGrowth TestUntracked; do
+		echo "\$ varemara test -backend c -cc $cc -sanitize -mem-history 4 -run $t $dir"
+		status=0
+		timeout -k 5 600 "$VAREMARA" test -backend c -cc "$cc" -sanitize -mem-history 4 -run "$t" "$dir" > "$work/out" 2>&1 || status=$?
+		grep -E '^(ok|FAIL|PASS)|ERROR: AddressSanitizer|^(READ|WRITE) of size|^    #0 |^use after|^    (allocated|released|accessed) ' "$work/out" | grep -v -E 'in (calloc|free|malloc)' | head -8 | clean
+		echo "exit code $status"
+	done
+	echo
+done
+
+echo "\$ varemara test -backend c -cc gcc -sanitize -run TestStaleRead $dir"
+status=0
+timeout -k 5 600 "$VAREMARA" test -backend c -cc gcc -sanitize -run TestStaleRead "$dir" > "$work/out" 2>&1 || status=$?
+grep -E 'ERROR: AddressSanitizer|^use after|^    (allocated|released|accessed) ' "$work/out" | clean
+echo "lines after the report: $(grep -c -E '^use after|^    (allocated|released|accessed) ' "$work/out")"
+echo "exit code $status"
+
+$ testdata/asan/58.4-routes/proof.sh
+$ varemara test -backend c -cc gcc -sanitize -mem-history 4 -run TestClean testdata/asan/58.4-routes
+PASS
+ok  	58.4-routes
+exit code 0
+$ varemara test -backend c -cc gcc -sanitize -mem-history 4 -run TestStaleRead testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_Conn_Read testdata/asan/58.4-routes/routes.vare:28
+use after free
+    allocated  TestStaleRead->Server.Start->NewConn  58.4-routes/routes.vare:18:9
+    released   TestStaleRead->Server.Stop->Conn.Close  58.4-routes/routes.vare:23:2
+    accessed   TestStaleRead->work->Conn.Read  58.4-routes/routes.vare:28
+exit code 1
+$ varemara test -backend c -cc gcc -sanitize -mem-history 4 -run TestViewWrite testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+WRITE of size 1 at ADDR thread T0
+    #0 ADDR in _58_4_routes_TestViewWrite testdata/asan/58.4-routes/routes_test.vare:35
+use after free
+    allocated  TestViewWrite  58.4-routes/routes_test.vare:32:7
+    released   TestViewWrite  58.4-routes/routes_test.vare:34:2
+    accessed   TestViewWrite  58.4-routes/routes_test.vare:35
+exit code 1
+$ varemara test -backend c -cc gcc -sanitize -mem-history 4 -run TestThreads testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_Conn_Read testdata/asan/58.4-routes/routes.vare:28
+    #0 ADDR in pthread_create (/lib64/libasan.so.8+ADDR) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+use after free
+    allocated  TestThreads->NewConn  58.4-routes/routes.vare:18:9
+    released   TestThreads->TestThreads.func1->Conn.Close  58.4-routes/routes.vare:23:2
+    accessed   TestThreads->Conn.Read  58.4-routes/routes.vare:28
+exit code 1
+$ varemara test -backend c -cc gcc -sanitize -mem-history 4 -run TestEvicted testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_Conn_Read testdata/asan/58.4-routes/routes.vare:28
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestEvicted->Conn.Read  58.4-routes/routes.vare:28
+exit code 1
+$ varemara test -backend c -cc gcc -sanitize -mem-history 4 -run TestFreeAll testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_TestFreeAll testdata/asan/58.4-routes/routes_test.vare:84
+use after freeAll
+    allocated  TestFreeAll  58.4-routes/routes_test.vare:81:14
+    released   TestFreeAll  58.4-routes/routes_test.vare:82:2
+    accessed   TestFreeAll  58.4-routes/routes_test.vare:84
+exit code 1
+$ varemara test -backend c -cc gcc -sanitize -mem-history 4 -run TestReuse testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_TestReuse testdata/asan/58.4-routes/routes_test.vare:112
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestReuse  58.4-routes/routes_test.vare:112
+exit code 1
+$ varemara test -backend c -cc gcc -sanitize -mem-history 4 -run TestGrowth testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_TestGrowth testdata/asan/58.4-routes/routes_test.vare:126
+    #0 ADDR in realloc.part.0 (/lib64/libasan.so.8+ADDR) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+use after resize
+    allocated  TestGrowth  58.4-routes/routes_test.vare:120:7
+    released   TestGrowth  unavailable
+    accessed   TestGrowth  58.4-routes/routes_test.vare:126
+exit code 1
+$ varemara test -backend c -cc gcc -sanitize -mem-history 4 -run TestUntracked testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_TestUntracked testdata/asan/58.4-routes/routes_test.vare:134
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestUntracked  58.4-routes/routes_test.vare:134
+exit code 1
+
+$ varemara test -backend c -cc clang -sanitize -mem-history 4 -run TestClean testdata/asan/58.4-routes
+PASS
+ok  	58.4-routes
+exit code 0
+$ varemara test -backend c -cc clang -sanitize -mem-history 4 -run TestStaleRead testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_Conn_Read testdata/asan/58.4-routes/routes.vare:28:17
+use after free
+    allocated  TestStaleRead->Server.Start->NewConn  58.4-routes/routes.vare:18:9
+    released   TestStaleRead->Server.Stop->Conn.Close  58.4-routes/routes.vare:23:2
+    accessed   TestStaleRead->work->Conn.Read  58.4-routes/routes.vare:28
+exit code 1
+$ varemara test -backend c -cc clang -sanitize -mem-history 4 -run TestViewWrite testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+WRITE of size 1 at ADDR thread T0
+    #0 ADDR in _58_4_routes_TestViewWrite testdata/asan/58.4-routes/routes_test.vare:35:34
+use after free
+    allocated  TestViewWrite  58.4-routes/routes_test.vare:32:7
+    released   TestViewWrite  58.4-routes/routes_test.vare:34:2
+    accessed   TestViewWrite  58.4-routes/routes_test.vare:35
+exit code 1
+$ varemara test -backend c -cc clang -sanitize -mem-history 4 -run TestThreads testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_Conn_Read testdata/asan/58.4-routes/routes.vare:28:17
+    #0 ADDR in pthread_create (/tmp/varemara-test-380870933/tests+ADDR) (BuildId: 06de9045a617126dc23d09e409f93d3f9813ea91)
+use after free
+    allocated  TestThreads->NewConn  58.4-routes/routes.vare:18:9
+    released   TestThreads->TestThreads.func1->Conn.Close  58.4-routes/routes.vare:23:2
+    accessed   TestThreads->Conn.Read  58.4-routes/routes.vare:28
+exit code 1
+$ varemara test -backend c -cc clang -sanitize -mem-history 4 -run TestEvicted testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_Conn_Read testdata/asan/58.4-routes/routes.vare:28:17
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestEvicted->Conn.Read  58.4-routes/routes.vare:28
+exit code 1
+$ varemara test -backend c -cc clang -sanitize -mem-history 4 -run TestFreeAll testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_TestFreeAll testdata/asan/58.4-routes/routes_test.vare:84:27
+use after freeAll
+    allocated  TestFreeAll  58.4-routes/routes_test.vare:81:14
+    released   TestFreeAll  58.4-routes/routes_test.vare:82:2
+    accessed   TestFreeAll  58.4-routes/routes_test.vare:84
+exit code 1
+$ varemara test -backend c -cc clang -sanitize -mem-history 4 -run TestReuse testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: use-after-poison on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_TestReuse testdata/asan/58.4-routes/routes_test.vare:112:27
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestReuse  58.4-routes/routes_test.vare:112
+exit code 1
+$ varemara test -backend c -cc clang -sanitize -mem-history 4 -run TestGrowth testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_TestGrowth testdata/asan/58.4-routes/routes_test.vare:126:27
+    #0 ADDR in realloc (/tmp/varemara-test-84811493/tests+ADDR) (BuildId: 20d014955130b0da682c67f9e4c7e97c8cf789f3)
+use after resize
+    allocated  TestGrowth  58.4-routes/routes_test.vare:120:7
+    released   TestGrowth  unavailable
+    accessed   TestGrowth  58.4-routes/routes_test.vare:126
+exit code 1
+$ varemara test -backend c -cc clang -sanitize -mem-history 4 -run TestUntracked testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+READ of size 8 at ADDR thread T0
+    #0 ADDR in _58_4_routes_TestUntracked testdata/asan/58.4-routes/routes_test.vare:134:27
+use after release
+    allocated  unavailable
+    released   unavailable
+    accessed   TestUntracked  58.4-routes/routes_test.vare:134
+exit code 1
+
+$ varemara test -backend c -cc gcc -sanitize -run TestStaleRead testdata/asan/58.4-routes
+==PID==ERROR: AddressSanitizer: heap-use-after-free on address ADDR at pc ADDR bp ADDR sp ADDR
+lines after the report: 0
+exit code 1
+exit code 0

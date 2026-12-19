@@ -30,6 +30,12 @@ type Program struct {
 	// (SPEC §16.6). It is nil in a program that starts no thread.
 	Thread *Func
 
+	// AsanReport is the function asanExplain of the runtime, which the
+	// callback of the address sanitizer calls with a zero context, the text of
+	// the report, the address and the kind of the report (SPEC §27.4). It is
+	// nil in a program without Options.Correlate.
+	AsanReport *Func
+
 	// CallShapes are the signatures of the calls that the program makes by
 	// the address of a function, for the library (runtime.CallFunc,
 	// SPEC §24.6): the type of the code that is called, with the context

@@ -58,6 +58,7 @@ func (f *Fixed) Alloc(size, align uintptr) unsafe.Pointer {
 	p := unsafe.Pointer(base + start)
 	if f.checked {
 		runtime.Unpoison(p, size)
+		runtime.SnapReuse(p, size)
 	}
 	Zero(p, size)
 	return p

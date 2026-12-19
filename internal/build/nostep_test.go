@@ -287,6 +287,7 @@ func TestThreadsFile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			code = lineDirectives.ReplaceAll(code, nil)
 			const entry = "void vr_thread_main(void *arg) {\n    vr_ctx ctx = {0};\n    runtime_threadMain(&ctx, arg);\n}\n"
 			if got := strings.Contains(string(code), entry); got != tt.threads {
 				t.Errorf("the C has the start of a thread: %v, want %v", got, tt.threads)

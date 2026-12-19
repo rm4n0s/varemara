@@ -181,7 +181,7 @@ func startC(prog *lower.Program) string {
 			hooks = append(hooks, f.Extern)
 		}
 	}
-	if text := cgen.AsanHooks(hooks...); text != "" {
+	if text := cgen.AsanHooks("", hooks...); text != "" {
 		b.WriteString("\n" + text)
 	}
 	return b.String()

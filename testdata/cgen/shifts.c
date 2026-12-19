@@ -194,96 +194,112 @@ uint16_t main_assign(vr_ctx *ctx, uint16_t a, uint64_t n);
 #line 5 "../../testdata/cgen/shifts.vare"
 int8_t main_shl8(vr_ctx *ctx, int8_t a, uint64_t n) {
     (void)ctx;
+#line 5
     return vr_shl_s8(a, n);
 }
 
 #line 6 "../../testdata/cgen/shifts.vare"
 int8_t main_shr8(vr_ctx *ctx, int8_t a, uint64_t n) {
     (void)ctx;
+#line 6
     return vr_shr_s8(a, n);
 }
 
 #line 7 "../../testdata/cgen/shifts.vare"
 uint8_t main_shlu8(vr_ctx *ctx, uint8_t a, uint64_t n) {
     (void)ctx;
+#line 7
     return vr_shl_u8(a, n);
 }
 
 #line 8 "../../testdata/cgen/shifts.vare"
 uint8_t main_shru8(vr_ctx *ctx, uint8_t a, uint64_t n) {
     (void)ctx;
+#line 8
     return vr_shr_u8(a, n);
 }
 
 #line 10 "../../testdata/cgen/shifts.vare"
 int16_t main_shl16(vr_ctx *ctx, int16_t a, uint64_t n) {
     (void)ctx;
+#line 10
     return vr_shl_s16(a, n);
 }
 
 #line 11 "../../testdata/cgen/shifts.vare"
 int16_t main_shr16(vr_ctx *ctx, int16_t a, uint64_t n) {
     (void)ctx;
+#line 11
     return vr_shr_s16(a, n);
 }
 
 #line 12 "../../testdata/cgen/shifts.vare"
 uint16_t main_shlu16(vr_ctx *ctx, uint16_t a, uint64_t n) {
     (void)ctx;
+#line 12
     return vr_shl_u16(a, n);
 }
 
 #line 13 "../../testdata/cgen/shifts.vare"
 uint16_t main_shru16(vr_ctx *ctx, uint16_t a, uint64_t n) {
     (void)ctx;
+#line 13
     return vr_shr_u16(a, n);
 }
 
 #line 15 "../../testdata/cgen/shifts.vare"
 int32_t main_shl32(vr_ctx *ctx, int32_t a, uint64_t n) {
     (void)ctx;
+#line 15
     return vr_shl_s32(a, n);
 }
 
 #line 16 "../../testdata/cgen/shifts.vare"
 int32_t main_shr32(vr_ctx *ctx, int32_t a, uint64_t n) {
     (void)ctx;
+#line 16
     return vr_shr_s32(a, n);
 }
 
 #line 17 "../../testdata/cgen/shifts.vare"
 uint32_t main_shlu32(vr_ctx *ctx, uint32_t a, uint64_t n) {
     (void)ctx;
+#line 17
     return vr_shl_u32(a, n);
 }
 
 #line 18 "../../testdata/cgen/shifts.vare"
 uint32_t main_shru32(vr_ctx *ctx, uint32_t a, uint64_t n) {
     (void)ctx;
+#line 18
     return vr_shr_u32(a, n);
 }
 
 #line 20 "../../testdata/cgen/shifts.vare"
 int64_t main_shl64(vr_ctx *ctx, int64_t a, uint64_t n) {
     (void)ctx;
+#line 20
     return vr_shl_s64(a, n);
 }
 
 #line 21 "../../testdata/cgen/shifts.vare"
 int64_t main_shr64(vr_ctx *ctx, int64_t a, uint64_t n) {
     (void)ctx;
+#line 21
     return vr_shr_s64(a, n);
 }
 
 #line 22 "../../testdata/cgen/shifts.vare"
 uint64_t main_shlu64(vr_ctx *ctx, uint64_t a, uint64_t n) {
     (void)ctx;
+#line 22
     return vr_shl_u64(a, n);
 }
 
 #line 23 "../../testdata/cgen/shifts.vare"
 uint64_t main_shru64(vr_ctx *ctx, uint64_t a, uint64_t n) {
     (void)ctx;
+#line 23
     return vr_shr_u64(a, n);
 }
 
@@ -292,26 +308,37 @@ void main_constant(vr_ctx *ctx, int32_t a, uint32_t u, int32_t *result0, int32_t
     (void)ctx;
 #line 27
     *result0 = (int32_t)((uint32_t)a << UINT64_C(1));
+#line 27
     *result1 = (int32_t)((uint32_t)a << UINT64_C(31));
+#line 27
     *result2 = a >> UINT64_C(31);
+#line 27
     *result3 = u << UINT64_C(31);
+#line 27
     *result4 = u >> UINT64_C(31);
+#line 27
     *result5 = vr_shl_s32(a, UINT64_C(32));
+#line 27
     *result6 = vr_shr_s32(a, UINT64_C(32));
+#line 27
     return;
 }
 
 #line 30 "../../testdata/cgen/shifts.vare"
 int64_t main_signedCount(vr_ctx *ctx, int64_t a, int64_t n) {
+#line 30
     if (n < 0) {
+#line 30
         vr_panic(ctx, 4, n, 0, 0); /* NegativeShift */
     }
+#line 30
     return vr_shl_s64(a, (uint64_t)n);
 }
 
 #line 32 "../../testdata/cgen/shifts.vare"
 uint64_t main_smallCount(vr_ctx *ctx, uint64_t a, uint8_t n) {
     (void)ctx;
+#line 32
     return vr_shr_u64(a, (uint64_t)n);
 }
 

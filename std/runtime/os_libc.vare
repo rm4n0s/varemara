@@ -131,7 +131,12 @@ func osAlloc(size, align uintptr) unsafe.Pointer {
 		size = 1
 	}
 	if align <= maxAlign {
-		return calloc(1, size)
+		p := calloc(1, size)
+		if snap.on && p != nil {
+			// The memory starts a new lifetime (SPEC §27.4).
+			SnapReuse(p, size)
+		}
+		return p
 	}
 	// posix_memalign and not aligned_alloc, which wants a size that is a
 	// multiple of the alignment: the bytes that are added to round it up
@@ -141,6 +146,9 @@ func osAlloc(size, align uintptr) unsafe.Pointer {
 		return nil
 	}
 	cmemset(p, 0, size)
+	if snap.on {
+		SnapReuse(p, size)
+	}
 	return p
 }
 
@@ -178,6 +186,9 @@ func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer
 	q := realloc(p, newSize)
 	if q != nil && newSize > oldSize {
 		cmemset(unsafe.Add(q, oldSize), 0, newSize-oldSize)
+	}
+	if snap.on && q != nil {
+		SnapReuse(q, newSize)
 	}
 	return q
 }

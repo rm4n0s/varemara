@@ -716,18 +716,21 @@ vr_array_1 main_table = {{{(int16_t)1, (int16_t)2, (int16_t)3, (int16_t)4, (int1
 #line 17 "../../testdata/cgen/vectors.vare"
 vr_F32x4 main_arith(vr_ctx *ctx, vr_F32x4 a, vr_F32x4 b) {
     (void)ctx;
+#line 17
     return ((-a) * b) + (vr_F32x4){0x1p+00f, 0x1p+01f, 0x1.8p+01f, 0x1p+02f};
 }
 
 #line 19 "../../testdata/cgen/vectors.vare"
 vr_U8x16 main_bits(vr_ctx *ctx, vr_U8x16 a, vr_U8x16 b) {
     (void)ctx;
+#line 19
     return ((a & b) | (a & ~b)) ^ (~a);
 }
 
 #line 21 "../../testdata/cgen/vectors.vare"
 vr_I16x8 main_shifts(vr_ctx *ctx, vr_I16x8 v, uint64_t n) {
     (void)ctx;
+#line 21
     return ((vr_I16x8)((vr_U16x8)v << (uint16_t)(UINT64_C(3))) + (v >> (int16_t)((n) < 16 ? (n) : 15))) - ((n) < 16 ? (vr_I16x8)((vr_U16x8)v << (uint16_t)(n)) : (vr_I16x8){0});
 }
 
@@ -746,8 +749,11 @@ vr_pass main_wrap(vr_ctx *ctx, vr_pass vr_p1) {
     vr_I32x8 v = VR_TAKE(vr_I32x8, vr_p1);
     main_One lit = {0};
     (void)ctx;
+#line 28
     lit = (main_One){0};
+#line 28
     lit.v = v;
+#line 28
     return VR_PASS(main_One, lit);
 }
 
@@ -756,8 +762,11 @@ vr_pass main_twice(vr_ctx *ctx, vr_pass vr_p1) {
     main_One o = VR_TAKE(main_One, vr_p1);
     vr_I32x8 t = {0};
     main_One t_1 = {0};
+#line 30
     t = VR_TAKE(vr_I32x8, main_add(ctx, &o.v, VR_PASS(vr_I32x8, o.v)));
+#line 30
     t_1 = VR_TAKE(main_One, main_wrap(ctx, VR_PASS(vr_I32x8, t)));
+#line 30
     return VR_PASS(main_One, t_1);
 }
 
@@ -767,12 +776,18 @@ vr_pass main_through(vr_ctx *ctx, vr_func f, vr_pass vr_p2) {
     void *t = NULL;
     void *t_1 = NULL;
     main_One t_2 = {0};
+#line 32
     t = f.code;
+#line 32
     t_1 = f.env;
+#line 32
     if (t == NULL) {
+#line 32
         vr_panic(ctx, 7, 0, 0, 0); /* NilFunc */
     }
+#line 32
     t_2 = VR_TAKE(main_One, ((vr_fn_1)t)(ctx, t_1, VR_PASS(vr_I32x8, v)));
+#line 32
     return VR_PASS(vr_I32x8, t_2.v);
 }
 
@@ -781,9 +796,13 @@ vr_pass main_call(vr_ctx *ctx, vr_pass vr_p1) {
     vr_I32x8 v = VR_TAKE(vr_I32x8, vr_p1);
     vr_func t = {0};
     vr_I32x8 t_1 = {0};
+#line 34
     t.code = (void *)main_wrap_value;
+#line 34
     t.env = NULL;
+#line 34
     t_1 = VR_TAKE(vr_I32x8, main_through(ctx, t, VR_PASS(vr_I32x8, v)));
+#line 34
     return VR_PASS(vr_I32x8, t_1);
 }
 
@@ -791,8 +810,10 @@ vr_pass main_call(vr_ctx *ctx, vr_pass vr_p1) {
 double main_elements(vr_ctx *ctx, main_Pair p, int64_t i) {
 #line 37
     if ((uint64_t)i >= UINT64_C(2)) {
+#line 37
         vr_panic(ctx, 2, i, 2, 0); /* IndexOutOfRange */
     }
+#line 37
     p.a[i] = p.b[3];
 #line 38
     p.n = (uint8_t)(p.n + (uint8_t)1);
@@ -802,12 +823,17 @@ double main_elements(vr_ctx *ctx, main_Pair p, int64_t i) {
 
 #line 42 "../../testdata/cgen/vectors.vare"
 int16_t main_row(vr_ctx *ctx, int64_t i, int64_t j) {
+#line 42
     if ((uint64_t)i >= UINT64_C(2)) {
+#line 42
         vr_panic(ctx, 2, i, 2, 0); /* IndexOutOfRange */
     }
+#line 42
     if ((uint64_t)j >= UINT64_C(8)) {
+#line 42
         vr_panic(ctx, 2, j, 8, 0); /* IndexOutOfRange */
     }
+#line 42
     return main_table.a[i][j];
 }
 
@@ -824,35 +850,53 @@ float main_sum(vr_ctx *ctx, vr_slice s) {
     i = 0;
 #line 47
     for (;;) {
+#line 47
         if (!((i + 4) <= s.len)) {
+#line 47
             goto L1;
         }
 #line 48
         if ((uint64_t)i > (uint64_t)s.len) {
+#line 48
             vr_panic(ctx, 3, i, s.len, s.cap); /* SliceOutOfRange */
         }
+#line 48
         t.data = (void *)((float *)s.data + i);
+#line 48
         t.len = s.len - i;
+#line 48
         t.cap = s.cap - i;
+#line 48
         if (t.len < 4) {
+#line 48
             vr_panic(ctx, 2, 3, t.len, 0); /* IndexOutOfRange */
         }
+#line 48
         total = total + VR_LOAD(vr_F32x4, (float *)t.data);
 #line 47
         i = i + 4;
     }
+#line 47
 L1:;
 #line 50
     if ((uint64_t)i > (uint64_t)s.len) {
+#line 50
         vr_panic(ctx, 3, i, s.len, s.cap); /* SliceOutOfRange */
     }
+#line 50
     t_1.data = (void *)((float *)s.data + i);
+#line 50
     t_1.len = s.len - i;
+#line 50
     t_1.cap = s.cap - i;
+#line 50
     n = 4;
+#line 50
     if (t_1.len < 4) {
+#line 50
         n = t_1.len;
     }
+#line 50
     total = total + VR_LOAD_PART(vr_F32x4, (float *)t_1.data, n);
 #line 51
     return ((total[0] + total[1]) + total[2]) + total[3];
@@ -865,7 +909,9 @@ vr_pass main_clamp(vr_ctx *ctx, vr_pass vr_p1, vr_pass vr_p2, vr_pass vr_p3) {
     vr_I32x8 high = VR_TAKE(vr_I32x8, vr_p3);
     vr_I32x8 t = {0};
     (void)ctx;
+#line 54
     t = VR_SELECT(vr_I32x8, vr_U32x8, (vr_U32x8)(v > low), v, low);
+#line 54
     return VR_PASS(vr_I32x8, VR_SELECT(vr_I32x8, vr_U32x8, (vr_U32x8)(t < high), t, high));
 }
 
@@ -882,13 +928,21 @@ void main_where(vr_ctx *ctx, vr_U8x16 a, vr_U8x16 b, uint16_t *result0, int64_t 
     m = (vr_U8x16)(a == b);
 #line 58
     t = (uint64_t)(uint16_t)VR_BITS_8x16(m);
+#line 58
     t_1 = (t & UINT64_C(1431655765)) + ((t >> UINT64_C(1)) & UINT64_C(1431655765));
+#line 58
     t_2 = (t_1 & UINT64_C(858993459)) + ((t_1 >> UINT64_C(2)) & UINT64_C(858993459));
+#line 58
     t_3 = (t_2 & UINT64_C(252645135)) + ((t_2 >> UINT64_C(4)) & UINT64_C(252645135));
+#line 58
     t_4 = (t_3 & UINT64_C(16711935)) + ((t_3 >> UINT64_C(8)) & UINT64_C(16711935));
+#line 58
     *result0 = (uint16_t)VR_BITS_8x16(m);
+#line 58
     *result1 = (int64_t)t_4;
+#line 58
     *result2 = (uint16_t)VR_BITS_8x16(m | (vr_U8x16)(a > b)) == (uint16_t)65535;
+#line 58
     return;
 }
 
@@ -897,6 +951,7 @@ uint8_t main_wide(vr_ctx *ctx, vr_pass vr_p1, vr_pass vr_p2) {
     vr_I64x4 a = VR_TAKE(vr_I64x4, vr_p1);
     vr_I64x4 b = VR_TAKE(vr_I64x4, vr_p2);
     (void)ctx;
+#line 61
     return (uint8_t)VR_BITS_64x4((vr_U64x4)(a <= b));
 }
 
@@ -912,14 +967,23 @@ double main_lengths(vr_ctx *ctx, vr_pass vr_p1, vr_F32x4 b) {
     vr_F32x4 t_6 = {0};
     vr_F32x4 t_7 = {0};
     (void)ctx;
+#line 63
     t = (vr_F64x4)((vr_U64x4)VR_SQRT_F64x4(a) & (vr_U64x4){UINT64_C(9223372036854775807), UINT64_C(9223372036854775807), UINT64_C(9223372036854775807), UINT64_C(9223372036854775807)});
+#line 63
     t_1 = t + VR_SHUFFLE(vr_U64x4, t, t, 1, 2, 3, 0);
+#line 63
     t_2 = t_1 + VR_SHUFFLE(vr_U64x4, t_1, t_1, 2, 3, 0, 1);
+#line 63
     t_3 = VR_SQRT_F32x4(b);
+#line 63
     t_4 = VR_SHUFFLE(vr_U32x4, t_3, t_3, 1, 2, 3, 0);
+#line 63
     t_5 = VR_SELECT(vr_F32x4, vr_U32x4, (vr_U32x4)(t_3 > t_4), t_3, t_4);
+#line 63
     t_6 = VR_SHUFFLE(vr_U32x4, t_5, t_5, 2, 3, 0, 1);
+#line 63
     t_7 = VR_SELECT(vr_F32x4, vr_U32x4, (vr_U32x4)(t_5 > t_6), t_5, t_6);
+#line 63
     return t_2[0] + (double)t_7[0];
 }
 
@@ -928,8 +992,11 @@ void main_sat(vr_ctx *ctx, vr_I8x16 a, vr_I8x16 b, vr_pass vr_p3, vr_pass vr_p4,
     vr_U16x16 c = VR_TAKE(vr_U16x16, vr_p3);
     vr_U16x16 d = VR_TAKE(vr_U16x16, vr_p4);
     (void)ctx;
+#line 65
     *result0 = VR_ADDSAT_I8x16(a, b);
+#line 65
     *result1 = VR_SUBSAT_U16x16(c, d);
+#line 65
     return;
 }
 
@@ -939,8 +1006,11 @@ void main_halves(vr_ctx *ctx, vr_pass vr_p1, vr_U8x16 *result0, vr_U16x8 *result
     (void)ctx;
 #line 68
     *result0 = __builtin_convertvector((v), vr_U8x16);
+#line 68
     *result1 = VR_HALF(vr_U16x8, vr_U16x16, 1, v);
+#line 68
     *result2 = __builtin_convertvector((VR_HALF(vr_U16x8, vr_U16x16, 0, v)), vr_U32x8);
+#line 68
     return;
 }
 
@@ -950,6 +1020,7 @@ vr_U8x16 main_pack(vr_ctx *ctx, vr_I16x8 a, vr_I16x8 b, vr_U8x16 t) {
     (void)ctx;
 #line 72
     t_1 = VR_LOOKUP_8x16(t, (vr_U8x16)VR_PACK_I8x16(VR_JOIN(vr_I16x16, vr_I16x8, a, b)));
+#line 72
     return VR_SHUFFLE(vr_U8x16, t_1, t_1, 0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15);
 }
 
@@ -958,17 +1029,24 @@ void main_whole(vr_ctx *ctx, vr_F32x4 v, vr_I32x4 *result0, vr_U32x4 *result1, v
     vr_U32x4 t = {0};
     vr_U32x4 t_1 = {0};
     (void)ctx;
+#line 75
     t = (vr_U32x4)(v >= (vr_F32x4){0x1p+31f, 0x1p+31f, 0x1p+31f, 0x1p+31f});
+#line 75
     t_1 = (vr_U32x4)(v < (vr_F32x4){-0x1p+31f, -0x1p+31f, -0x1p+31f, -0x1p+31f});
+#line 75
     *result0 = VR_SELECT(vr_I32x4, vr_U32x4, t, ((vr_I32x4){(int32_t)2147483647, (int32_t)2147483647, (int32_t)2147483647, (int32_t)2147483647}), (VR_SELECT(vr_I32x4, vr_U32x4, t_1, ((vr_I32x4){(int32_t)-2147483648, (int32_t)-2147483648, (int32_t)-2147483648, (int32_t)-2147483648}), (__builtin_convertvector((VR_SELECT(vr_F32x4, vr_U32x4, ((vr_U32x4)(v < (vr_F32x4){0x1p+31f, 0x1p+31f, 0x1p+31f, 0x1p+31f}) & (vr_U32x4)(v >= (vr_F32x4){-0x1p+31f, -0x1p+31f, -0x1p+31f, -0x1p+31f})), v, ((vr_F32x4){0}))), vr_I32x4)))));
+#line 75
     *result1 = (vr_U32x4){vr_float_to_u32((double)v[0]), vr_float_to_u32((double)v[1]), vr_float_to_u32((double)v[2]), vr_float_to_u32((double)v[3])};
+#line 75
     *result2 = VR_WIDEN(vr_F64x2, vr_F32x4, float, 1, v);
+#line 75
     return;
 }
 
 #line 77 "../../testdata/cgen/vectors.vare"
 vr_pass main_twins(vr_ctx *ctx, vr_F64x2 a, vr_F64x2 b) {
     (void)ctx;
+#line 77
     return VR_PASS(vr_F32x8, (VR_JOIN(vr_F32x8, vr_F32x4, __builtin_convertvector((VR_JOIN(vr_F64x4, vr_F64x2, a, b)), vr_F32x4), (__builtin_convertvector((VR_JOIN(vr_F64x4, vr_F64x2, b, ((vr_F64x2){0}))), vr_F32x4)))));
 }
 
@@ -980,9 +1058,13 @@ VR_X86(__attribute__((target("ssse3,sse4.1,sse4.2,avx,avx2,aes")))) VR_ARM64(__a
     (void)ctx;
 #line 82
     *result0 = VR_ADDSAT_U8x32_AVX2(VR_LOOKUP_8x32_AVX2(a, b), b);
+#line 82
     *result1 = (uint32_t)VR_BITS_8x32_AVX2((vr_U8x32)(a == b));
+#line 82
     *result2 = VR_SQRT_F32x8_AVX(f);
+#line 82
     *result3 = VR_AESEnc(VR_HALF(vr_U8x16, vr_U8x32, 0, a), VR_LOOKUP_8x16_SSSE3(VR_HALF(vr_U8x16, vr_U8x32, 0, b), VR_HALF(vr_U8x16, vr_U8x32, 1, a)));
+#line 82
     return;
 }
 
@@ -995,20 +1077,30 @@ void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x) {
     v = (vr_U16x8){x, x, x, x, x, x, x, x};
 #line 87
     if (s.len < 8) {
+#line 87
         vr_panic(ctx, 2, 7, s.len, 0); /* IndexOutOfRange */
     }
+#line 87
     VR_STORE(vr_U16x8, (uint16_t *)s.data, v);
 #line 88
     if (UINT64_C(8) > (uint64_t)s.len) {
+#line 88
         vr_panic(ctx, 3, 8, s.len, s.cap); /* SliceOutOfRange */
     }
+#line 88
     t.data = (void *)((uint16_t *)s.data + 8);
+#line 88
     t.len = s.len - 8;
+#line 88
     t.cap = s.cap - 8;
+#line 88
     n = 8;
+#line 88
     if (t.len < 8) {
+#line 88
         n = t.len;
     }
+#line 88
     VR_STORE_PART(vr_U16x8, (uint16_t *)t.data, v, n);
 #line 89
     return;
@@ -1019,6 +1111,8 @@ vr_pass main_wrap_value(vr_ctx *ctx, void *env, vr_pass vr_p2) {
     vr_I32x8 a0 = VR_TAKE(vr_I32x8, vr_p2);
     main_One result = {0};
     (void)env;
+#line 28
     result = VR_TAKE(main_One, main_wrap(ctx, VR_PASS(vr_I32x8, a0)));
+#line 28
     return VR_PASS(main_One, result);
 }

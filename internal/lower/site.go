@@ -220,3 +220,55 @@ func (l *lowerer) writeSites() {
 	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(l.prog.Sites)))}}
 	table.Body = []Stmt{&Return{At: table.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
 }
+
+// writeStepSymbols writes the bodies of runtime.stepSymbolCount and
+// runtime.stepSymbols in a program with Options.Correlate: the number of the
+// functions that are steps, and the address of a constant array with, for each,
+// its name in C and the address of its description (the FuncDesc of its
+// frame). The callback of the address sanitizer finds the steps of the stack of
+// a report by these names (SPEC §27.4). The source of the runtime says that
+// there are none, and what is not reached is not written.
+func (l *lowerer) writeStepSymbols() {
+	count := l.bySymbol[RuntimePath+"_stepSymbolCount"]
+	table := l.bySymbol[RuntimePath+"_stepSymbols"]
+	if !l.opts.Sites || !l.opts.Correlate || count == nil || table == nil || !l.reached(count) && !l.reached(table) {
+		return
+	}
+	for _, f := range []struct {
+		fn   *Func
+		want Type
+	}{{count, IntType}, {table, RawPtr}} {
+		if !Same(f.fn.Result, f.want) || len(f.fn.Params) != 1 {
+			if l.err == nil {
+				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
+					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{ContextPtr}))
+			}
+			return
+		}
+	}
+	// In the order of the functions of the program, so that the table is the
+	// same in every build.
+	var fns []*Func
+	for _, fn := range l.prog.Funcs {
+		if _, ok := l.stepOf[fn]; ok {
+			fns = append(fns, fn)
+		}
+	}
+	st := &Struct{Name: l.unique(RuntimePath+"_stepSymbol", "the name in C of a function that is a step, and its description"), Fields: []Field{{"Symbol", StringType}, {"Desc", RawPtr}}}
+	l.prog.Types = append(l.prog.Types, st)
+	arr := &Array{Len: int64(len(fns)), Elem: st}
+	elems := make([]Static, len(fns))
+	for i, fn := range fns {
+		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(fn.Symbol), &GlobalAddr{Global: l.stepOf[fn]}}}
+	}
+	g := &Global{
+		Symbol:   l.symbol(RuntimePath+"_step_symbols", "the names in C of the functions that are steps"),
+		Type:     arr,
+		ReadOnly: true,
+		Init:     &StaticList{Typ: arr, Elems: elems},
+	}
+	l.prog.Globals = append(l.prog.Globals, g)
+	count.Locals, table.Locals = nil, nil
+	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(fns)))}}
+	table.Body = []Stmt{&Return{At: table.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
+}

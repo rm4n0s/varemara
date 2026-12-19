@@ -210,6 +210,7 @@ func TestBuildTests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	code = lineDirectives.ReplaceAll(code, nil)
 	for _, want := range []string{
 		"\nint32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"_setjmp\") __attribute__((returns_twice));\n",
 		"\nvoid runtime_Jump(runtime_JumpBuf *buf, int32_t value) __asm__(\"longjmp\");\n",
@@ -281,6 +282,11 @@ func TestTestTags(t *testing.T) {
 }
 
 // ledgerDecl is how the list of the tags of a test program starts.
+// lineDirectives matches the #line directives of C, which a test that looks for
+// lines of the C written for one line of the source takes out: there is one
+// before each line after the first (SPEC §27.4).
+var lineDirectives = regexp.MustCompile(`(?m)^#line .*\n`)
+
 var ledgerDecl = regexp.MustCompile(`\nconst vr_array_[0-9]+ runtime_test_tags = \{\{`)
 
 // TestLedgerInC builds the program of the tests of a package with tags
@@ -299,7 +305,8 @@ func TestLedgerInC(t *testing.T) {
 			[]string{
 				" runtime_test_tags = {{(runtime_Tag *)&_8_3_untested_Account_Withdraw_Closed_tag, (runtime_Tag *)&_8_3_untested_Account_Withdraw_NotEnough_tag, (runtime_Tag *)&_8_3_untested_Account_Deposit_Negative_tag}};",
 				// The variables of the packages get their values first: those
-				// of fmt and of what it imports, which write the report.
+				// of fmt and of what it imports, which write the report. (The
+				// C is compared without its #line directives.)
 				"    runtime_setTestTags(ctx, (void *)(&runtime_test_tags), 3);\n    main_main(ctx);\n    return;\n}\n",
 				"    runtime_ledgerLen = ",
 			}, nil},
@@ -319,6 +326,7 @@ func TestLedgerInC(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			code = lineDirectives.ReplaceAll(code, nil)
 			for _, want := range tt.want {
 				if !strings.Contains(string(code), want) {
 					t.Errorf("the C has no %q", want)

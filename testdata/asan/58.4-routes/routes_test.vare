@@ -1,0 +1,135 @@
+package routes
+
+import (
+	"mem"
+	"testing"
+	"thread"
+	"unsafe"
+)
+
+// TestClean is the control: everything is freed once and used before.
+func TestClean(t *testing.T) {
+	var s Server
+	s.Start()
+	n := work(&s)
+	s.Stop()
+	if n != 0 {
+		t.Errorf("read %d", n)
+	}
+}
+
+// TestStaleRead reads a connection after the server closed it.
+func TestStaleRead(t *testing.T) {
+	var s Server
+	s.Start()
+	s.Stop()
+	println("read", work(&s))
+}
+
+// TestViewWrite writes through a view of a block after the block was freed:
+// the address lies inside the block, at offset 28.
+func TestViewWrite(t *testing.T) {
+	b := make([]byte, 64)
+	view := b[8:40]
+	free(b)
+	view[20] = 1
+}
+
+// TestThreads frees the block on another thread, which the test waits for, and
+// reads it afterwards.
+func TestThreads(t *testing.T) {
+	c := NewConn()
+	th, err := thread.Start(func() cant { c.Close() })
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := th.Join(); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	println("read", c.Read())
+}
+
+// TestEvicted frees the block, then four more: the history keeps the last four,
+// so the first is gone from it, and the report has no allocation and no release
+// to show. Another tracker asks for a history of 16 first, so the snapshot has
+// room for more than the four: it must forget what the tracker of the test
+// evicts.
+func TestEvicted(t *testing.T) {
+	big := mem.NewTracking(mem.Heap(), true)
+	defer big.Destroy()
+	if !big.EnableHistory(16) {
+		t.Fatalf("no history")
+	}
+	c := NewConn()
+	c.Close()
+	for i := 0; i < 4; i++ {
+		NewConn().Close()
+	}
+	println("read", c.Read())
+}
+
+// TestFreeAll: a tracker of the test over an arena retires its blocks with
+// FreeAll, and the arena's Reset makes them inaccessible.
+func TestFreeAll(t *testing.T) {
+	ar := mem.NewArena(1024, mem.Heap())
+	defer ar.Destroy()
+	tr := mem.NewTracking(ar.Allocator(), true)
+	defer tr.Destroy()
+	if !tr.EnableHistory(4) {
+		t.Fatalf("no history")
+	}
+	p := (*int)(tr.Allocator().Alloc(8, 8))
+	tr.FreeAll()
+	ar.Reset()
+	println("read", *p)
+}
+
+// TestReuse: a block of a tracker over an arena is freed and the arena reset;
+// the arena gives the same memory out again, without the tracker, and is reset
+// again: the stale read is of the new block, which no tracker knows. The old
+// block must not be named.
+func TestReuse(t *testing.T) {
+	ar := mem.NewArena(1024, mem.Heap())
+	defer ar.Destroy()
+	tr := mem.NewTracking(ar.Allocator(), true)
+	defer tr.Destroy()
+	if !tr.EnableHistory(4) {
+		t.Fatalf("no history")
+	}
+	p := tr.Allocator().Alloc(8, 8)
+	tr.Allocator().Free(p)
+	ar.Reset()
+	// The memory of the tracker is in the arena too: the blocks are given out
+	// again from the start of the chunk until the one at p.
+	var q unsafe.Pointer
+	for i := 0; i < 128 && q != p; i++ {
+		q = ar.Allocator().Alloc(8, 8)
+	}
+	if q != p {
+		t.Fatalf("the arena gave other memory")
+	}
+	ar.Reset()
+	println("read", *(*int)(q))
+}
+
+// TestGrowth reads an element of a dynamic array through a pointer after the
+// array grew into new memory: the old block was released by the growth, which
+// is no operation of the source and has no position. Two growths, which the
+// history of four keeps.
+func TestGrowth(t *testing.T) {
+	d := make([dynamic]int, 1, 1)
+	defer free(d)
+	p := &d[0]
+	for i := 0; i < 3; i++ {
+		d = append(d, i)
+	}
+	println("read", *p)
+}
+
+// TestUntracked reads a block of the C library after C freed it: no tracker
+// knows it.
+func TestUntracked(t *testing.T) {
+	p := cBlock()
+	cRelease(p)
+	println("read", *(*int)(p))
+}

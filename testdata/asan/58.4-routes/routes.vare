@@ -1,0 +1,57 @@
+// A small package whose tests access memory after its release (SPEC §27.4,
+// step 58.4): run with -sanitize and -mem-history, the report of the address
+// sanitizer is followed by the routes and the positions of the allocation, the
+// release and the access of the block. Each test ends the program, so the
+// tests of internal/e2e run them one by one, as children.
+package routes
+
+import "unsafe"
+
+// A Conn is a connection with a buffer of its own.
+type Conn struct {
+	n   int
+	buf [8]int
+}
+
+// NewConn returns a new connection. Allocates: Close frees it.
+func NewConn() *Conn {
+	return new(Conn)
+}
+
+// Close frees the connection.
+func (c *Conn) Close() {
+	free(c)
+}
+
+// Read returns what the connection holds.
+func (c *Conn) Read() int {
+	return c.n + c.buf[3]
+}
+
+// A Server holds a connection.
+type Server struct {
+	conn *Conn
+}
+
+// Start opens the connection of the server.
+func (s *Server) Start() {
+	s.conn = NewConn()
+}
+
+// Stop closes the connection of the server.
+func (s *Server) Stop() {
+	s.conn.Close()
+}
+
+// work reads the connection of the server.
+func work(s *Server) int {
+	return s.conn.Read()
+}
+
+// A block of C that no tracker sees.
+
+//vare:extern c_block
+func cBlock() unsafe.Pointer
+
+//vare:extern c_release
+func cRelease(p unsafe.Pointer)
