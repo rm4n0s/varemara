@@ -1,0 +1,53 @@
+package service
+
+import (
+	"destiny"
+	"example.org/cov/store"
+	"testing"
+)
+
+// TestCreate asserts the route of the full disk from CreateUser, and the outcome.
+func TestCreate(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	s := UserService{used: 1}
+	if err := s.CreateUser("ann"); err != nil {
+		t.Fatal("a first user")
+	}
+	if !tree.HasRoute(UserService.CreateUser->audit.Audited) {
+		t.Error("not audited")
+	}
+	s.used = store.Capacity
+	err := s.CreateUser("bob")
+	defer free(err)
+	if !err.HasRoute(UserService.CreateUser->Save.DiskFull) {
+		t.Error("no full disk")
+	}
+}
+
+// TestUpdate runs the full disk from UpdateUser, and the outcome, and asserts neither route.
+func TestUpdate(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	s := UserService{used: 1}
+	if err := s.UpdateUser("ann"); err != nil {
+		t.Fatal("a first update")
+	}
+	s.used = store.Capacity
+	err := s.UpdateUser("bob")
+	defer free(err)
+	if err == nil {
+		t.Error("no error")
+	}
+}
+
+// TestFirst asserts the empty list of First.
+func TestFirst(t *testing.T) {
+	_, err := FirstName(nil)
+	defer free(err)
+	if !err.HasRoute(FirstName->First.Empty) {
+		t.Error("no Empty")
+	}
+}

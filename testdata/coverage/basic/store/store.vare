@@ -1,0 +1,23 @@
+// Package store keeps names on a disk that can be full.
+package store
+
+// Capacity is the number of names that fill the disk.
+const Capacity = 3
+
+// Save keeps one name.
+func Save(name string, used int) cant DiskFull {
+	if used >= Capacity {
+		fail DiskFull("no room for the name", name: name)
+	}
+}
+
+// A Repo keeps records.
+type Repo struct{ n int }
+
+// Put keeps one record.
+func (r *Repo) Put(record string) cant Full {
+	if r.n >= Capacity {
+		fail Full("the repository is full")
+	}
+	r.n++
+}

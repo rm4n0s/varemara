@@ -1,0 +1,126 @@
+# The inventory of route coverage of the module example.org/cov (SPEC §28.1, step 60.1),
+# written by hand from the source and the tests before any search exists: what the searches of
+# steps 60.2 and 60.3 must find, and what the evidence of M61 must show, for "./...".
+#
+# An item is a line "<kind> <steps> : <Tag>", the steps from the root to the declaration of the
+# tag, each the import path of its package, a dot and its name as §8.1 writes it; then, indented,
+# its sites ("call", "fail" or "grow"; the import path of the package, a slash and the name of
+# the file; line and column), the tests that executed it and the tests that asserted it, each with
+# the place of its check. The four rows:
+#
+#   error tags      4 possible, 3 executed, 3 asserted
+#   error routes   12 possible, 6 executed, 5 asserted
+#   outcome tags    1 possible, 1 executed, 1 asserted
+#   outcome routes  4 possible, 3 executed, 2 asserted
+
+error-tag example.org/cov/store.Save : DiskFull
+	fail example.org/cov/store/store.vare:10:3
+	executed example.org/cov/store.TestSave example.org/cov/service.TestCreate example.org/cov/service.TestUpdate
+	asserted example.org/cov/store.TestSave@example.org/cov/store/store_test.vare:8:6 example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:24:6
+
+error-tag example.org/cov/store.Repo.Put : Full
+	fail example.org/cov/store/store.vare:20:3
+	executed example.org/cov/store.TestPut
+	asserted example.org/cov/store.TestPut@example.org/cov/store/store_test.vare:17:6
+
+# A package without tests: its items are there, with no evidence.
+error-tag example.org/cov/cache.Save : DiskFull
+	fail example.org/cov/cache/cache.vare:7:3
+
+# A generic declaration is one, whatever its instances.
+error-tag example.org/cov/service.First : Empty
+	fail example.org/cov/service/service.vare:53:3
+	executed example.org/cov/service.TestFirst
+	asserted example.org/cov/service.TestFirst@example.org/cov/service/service_test.vare:50:6
+
+# The route of a function that fails itself, which a longer route that runs through it executes,
+# and which a longer check asserts with its suffix.
+error-route example.org/cov/store.Save : DiskFull
+	fail example.org/cov/store/store.vare:10:3
+	executed example.org/cov/store.TestSave example.org/cov/service.TestCreate example.org/cov/service.TestUpdate
+	asserted example.org/cov/store.TestSave@example.org/cov/store/store_test.vare:8:6 example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:24:6
+
+# A method.
+error-route example.org/cov/store.Repo.Put : Full
+	fail example.org/cov/store/store.vare:20:3
+	executed example.org/cov/store.TestPut
+	asserted example.org/cov/store.TestPut@example.org/cov/store/store_test.vare:17:6
+
+error-route example.org/cov/cache.Save : DiskFull
+	fail example.org/cov/cache/cache.vare:7:3
+
+# Two sites of one route are one item with both.
+error-route example.org/cov/service.UserService.CreateUser -> example.org/cov/store.Save : DiskFull
+	call example.org/cov/service/service.vare:16:6
+	call example.org/cov/service/service.vare:17:6
+	fail example.org/cov/store/store.vare:10:3
+	executed example.org/cov/service.TestCreate
+	asserted example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:24:6
+
+# The same printed route, UserService.CreateUser->Save.DiskFull, of another declaration and tag.
+error-route example.org/cov/service.UserService.CreateUser -> example.org/cov/cache.Save : DiskFull
+	call example.org/cov/service/service.vare:18:6
+	fail example.org/cov/cache/cache.vare:7:3
+
+# Executed by a test that does not assert it.
+error-route example.org/cov/service.UserService.UpdateUser -> example.org/cov/store.Save : DiskFull
+	call example.org/cov/service/service.vare:25:6
+	fail example.org/cov/store/store.vare:10:3
+	executed example.org/cov/service.TestUpdate
+
+# A third caller that no test runs.
+error-route example.org/cov/service.UserService.DeleteUser -> example.org/cov/store.Save : DiskFull
+	call example.org/cov/service/service.vare:31:6
+	fail example.org/cov/store/store.vare:10:3
+
+# A function literal, as a step and as a root.
+error-route example.org/cov/service.UserService.Batch -> example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull
+	call example.org/cov/service/service.vare:41:7
+	call example.org/cov/service/service.vare:38:7
+	fail example.org/cov/store/store.vare:10:3
+
+error-route example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull
+	call example.org/cov/service/service.vare:38:7
+	fail example.org/cov/store/store.vare:10:3
+
+# A generic function, by its declaration, and the two that use it.
+error-route example.org/cov/service.First : Empty
+	fail example.org/cov/service/service.vare:53:3
+	executed example.org/cov/service.TestFirst
+	asserted example.org/cov/service.TestFirst@example.org/cov/service/service_test.vare:50:6
+
+error-route example.org/cov/service.FirstName -> example.org/cov/service.First : Empty
+	call example.org/cov/service/service.vare:59:57
+	fail example.org/cov/service/service.vare:53:3
+	executed example.org/cov/service.TestFirst
+	asserted example.org/cov/service.TestFirst@example.org/cov/service/service_test.vare:50:6
+
+error-route example.org/cov/service.FirstCount -> example.org/cov/service.First : Empty
+	call example.org/cov/service/service.vare:61:53
+	fail example.org/cov/service/service.vare:53:3
+
+outcome-tag example.org/cov/service.audit : Audited
+	grow example.org/cov/service/service.vare:47:2
+	executed example.org/cov/service.TestCreate example.org/cov/service.TestUpdate
+	asserted example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:18:6
+
+outcome-route example.org/cov/service.audit : Audited
+	grow example.org/cov/service/service.vare:47:2
+	executed example.org/cov/service.TestCreate example.org/cov/service.TestUpdate
+	asserted example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:18:6
+
+outcome-route example.org/cov/service.UserService.CreateUser -> example.org/cov/service.audit : Audited
+	call example.org/cov/service/service.vare:19:2
+	grow example.org/cov/service/service.vare:47:2
+	executed example.org/cov/service.TestCreate
+	asserted example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:18:6
+
+outcome-route example.org/cov/service.UserService.UpdateUser -> example.org/cov/service.audit : Audited
+	call example.org/cov/service/service.vare:26:2
+	grow example.org/cov/service/service.vare:47:2
+	executed example.org/cov/service.TestUpdate
+
+# The third caller of the event, which no test runs.
+outcome-route example.org/cov/service.UserService.DeleteUser -> example.org/cov/service.audit : Audited
+	call example.org/cov/service/service.vare:32:2
+	grow example.org/cov/service/service.vare:47:2

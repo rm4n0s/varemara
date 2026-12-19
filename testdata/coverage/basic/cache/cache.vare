@@ -1,0 +1,9 @@
+// Package cache has a function and a tag with the names of those of store: they are others.
+package cache
+
+// Save keeps a name in memory, which can be full too.
+func Save(name string, used int) cant DiskFull {
+	if used > 10 {
+		fail DiskFull("the cache is full")
+	}
+}

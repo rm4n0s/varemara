@@ -1,0 +1,20 @@
+package store
+
+import "testing"
+
+func TestSave(t *testing.T) {
+	err := Save("ann", Capacity)
+	defer free(err)
+	if !err.HasRoute(Save.DiskFull) {
+		t.Fatal("no DiskFull")
+	}
+}
+
+func TestPut(t *testing.T) {
+	r := Repo{n: Capacity}
+	err := r.Put("x")
+	defer free(err)
+	if !err.HasRoute(Repo.Put.Full) {
+		t.Fatal("no Full")
+	}
+}

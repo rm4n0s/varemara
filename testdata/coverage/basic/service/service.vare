@@ -1,0 +1,61 @@
+// Package service creates and changes users, with the disk of store and the memory of cache.
+package service
+
+import (
+	"example.org/cov/cache"
+	"example.org/cov/store"
+)
+
+// A UserService keeps users.
+type UserService struct {
+	used int
+}
+
+// CreateUser keeps the name twice, on the disk and in its index: two sites of one route.
+func (s *UserService) CreateUser(name string) cant {
+	try store.Save(name, s.used)
+	try store.Save(name, s.used)
+	try cache.Save(name, s.used)
+	audit(name)
+	s.used++
+}
+
+// UpdateUser changes a name.
+func (s *UserService) UpdateUser(name string) cant {
+	try store.Save(name, s.used)
+	audit(name)
+}
+
+// DeleteUser removes a name; no test calls it.
+func (s *UserService) DeleteUser(name string) cant {
+	try store.Save(name, s.used)
+	audit(name)
+}
+
+// Batch keeps each name with a function literal.
+func (s *UserService) Batch(names []string) cant {
+	keep := func(name string) cant {
+		try store.Save(name, s.used)
+	}
+	for _, name := range names {
+		try keep(name)
+	}
+}
+
+// audit records that a name was kept.
+func audit(name string) grows Audited {
+	grow Audited(name: name)
+}
+
+// First returns the first of a list, which may be empty.
+func First[T any](list []T) T cant Empty {
+	if len(list) == 0 {
+		fail Empty("the list is empty")
+	}
+	return list[0]
+}
+
+// FirstName and FirstCount use First with two types.
+func FirstName(names []string) string cant { return try First(names) }
+
+func FirstCount(counts []int) int cant { return try First(counts) }

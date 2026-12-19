@@ -1,0 +1,418 @@
+package model
+
+import (
+	"mem"
+	"os"
+	"strings"
+	"testing"
+)
+
+// The inventory of the fixture module, written by hand (step 60.1).
+const fixture = "../../../../testdata/coverage/basic/inventory.txt"
+
+// The module of the fixture.
+const cov = "example.org/cov"
+
+// readFixture parses the inventory of the fixture into a.
+func readFixture(t *testing.T, a mem.Allocator) *Inventory {
+	data, err := os.ReadFile(fixture, context.temp)
+	if err != nil {
+		t.Fatalf("%s: %s", fixture, err.Route())
+	}
+	inv, perr := Parse(strings.FromBytes(data, context.temp), a)
+	if perr != nil {
+		line, _ := perr.Int("line")
+		t.Fatalf("%s: line %d: %s", fixture, line, perr.Message)
+	}
+	return inv
+}
+
+// decl returns the declaration name of a package of the fixture.
+func decl(pkg, name string) Decl {
+	return Decl{Path: strings.Concat(context.temp, cov, "/", pkg), Name: name}
+}
+
+// item returns an item of the kind with the steps and the tag, with nothing else, in context.temp.
+func item(k Kind, tag string, steps ...Decl) Item {
+	return Item{
+		Kind:       k,
+		Steps:      steps,
+		Tag:        tag,
+		Sites:      make([dynamic]Site, context.temp),
+		ExecutedBy: make([dynamic]string, context.temp),
+		AssertedBy: make([dynamic]Check, context.temp),
+	}
+}
+
+// TestFixtureCounts reads the inventory of the fixture and asks for the four rows that its head
+// says: each identity once, the executed among them, the asserted among those.
+func TestFixtureCounts(t *testing.T) {
+	inv := readFixture(t, context.allocator)
+	defer inv.Free()
+	tests := []struct {
+		kind Kind
+		want Count
+	}{
+		{ErrorTag, Count{Possible: 4, Executed: 3, Asserted: 3}},
+		{ErrorRoute, Count{Possible: 12, Executed: 6, Asserted: 5}},
+		{OutcomeTag, Count{Possible: 1, Executed: 1, Asserted: 1}},
+		{OutcomeRoute, Count{Possible: 4, Executed: 3, Asserted: 2}},
+	}
+	for _, tt := range tests {
+		got := inv.Count(tt.kind)
+		if got != tt.want {
+			t.Errorf("%s: %d/%d/%d %s, want %d/%d/%d", tt.kind.String(), got.Possible, got.Executed, got.Asserted, got.Status.String(), tt.want.Possible, tt.want.Executed, tt.want.Asserted)
+		}
+	}
+	if n := len(inv.Items()); n != 21 {
+		t.Errorf("%d items, want 21", n)
+	}
+}
+
+// TestKeyIsNotDisplay asks that the two routes that "cant -routes" prints alike,
+// UserService.CreateUser->Save.DiskFull through store and through cache, be two items with two
+// keys, and that the key name the packages.
+func TestKeyIsNotDisplay(t *testing.T) {
+	inv := readFixture(t, context.allocator)
+	defer inv.Free()
+	var same []*Item
+	for _, it := range inv.Items() {
+		if it.Display(context.temp) == "UserService.CreateUser->Save.DiskFull" {
+			same = appendItem(same, it)
+		}
+	}
+	if len(same) != 2 {
+		t.Fatalf("%d items print as UserService.CreateUser->Save.DiskFull, want 2", len(same))
+	}
+	keys := []string{same[0].Key(context.temp), same[1].Key(context.temp)}
+	want := []string{
+		"error-route example.org/cov/service.UserService.CreateUser -> example.org/cov/store.Save : DiskFull",
+		"error-route example.org/cov/service.UserService.CreateUser -> example.org/cov/cache.Save : DiskFull",
+	}
+	for i := range keys {
+		if keys[i] != want[i] {
+			t.Errorf("key %d is %q, want %q", i, keys[i], want[i])
+		}
+	}
+	if same[0].Executed() == same[1].Executed() {
+		t.Error("the evidence of the route through store is that of the route through cache")
+	}
+}
+
+// appendItem appends to a slice of items in context.temp.
+func appendItem(s []*Item, it *Item) []*Item {
+	out := make([]*Item, len(s)+1, context.temp)
+	copy(out, s)
+	out[len(s)] = it
+	return out
+}
+
+// TestShapes asks for the items of a method, of a function literal, as a step and as a root, and
+// of a generic function by its declaration, with the owner that a breakdown puts them under.
+func TestShapes(t *testing.T) {
+	inv := readFixture(t, context.allocator)
+	defer inv.Free()
+	tests := []struct {
+		key   string
+		owner string
+	}{
+		{"error-route example.org/cov/store.Repo.Put : Full", "example.org/cov/store.Repo.Put"},
+		{"error-route example.org/cov/service.UserService.Batch -> example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull", "example.org/cov/service.UserService.Batch"},
+		{"error-route example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull", "example.org/cov/service.UserService.Batch.func1"},
+		{"error-tag example.org/cov/service.First : Empty", "example.org/cov/service.First"},
+		{"error-route example.org/cov/service.FirstCount -> example.org/cov/service.First : Empty", "example.org/cov/service.FirstCount"},
+		{"outcome-route example.org/cov/service.UserService.UpdateUser -> example.org/cov/service.audit : Audited", "example.org/cov/service.UserService.UpdateUser"},
+	}
+	for _, tt := range tests {
+		it := inv.Find(tt.key)
+		if it == nil {
+			t.Errorf("no item %q", tt.key)
+			continue
+		}
+		if got := it.Owner().String(context.temp); got != tt.owner {
+			t.Errorf("%q: owner %s, want %s", tt.key, got, tt.owner)
+		}
+	}
+}
+
+// TestMerge adds one identity twice, with a site that is there and one that moved a line, a test
+// that is there and one that is new, and a check twice: one item, each site, test and check once,
+// and one count.
+func TestMerge(t *testing.T) {
+	inv := NewInventory()
+	defer inv.Free()
+	first := item(ErrorRoute, "DiskFull", decl("service", "UserService.CreateUser"), decl("store", "Save"))
+	first.AddSite(Site{Kind: SiteCall, Package: "example.org/cov/service", File: "service.vare", Line: 16, Col: 6})
+	first.AddSite(Site{Kind: SiteFail, Package: "example.org/cov/store", File: "store.vare", Line: 10, Col: 3})
+	first.AddExecution("example.org/cov/service.TestCreate")
+	first.AddCheck(Check{Test: "example.org/cov/service.TestCreate", At: Site{Package: "example.org/cov/service", File: "service_test.vare", Line: 24, Col: 6}})
+	a := inv.Add(first)
+
+	// The same route after a line was added above the call: the same key.
+	second := item(ErrorRoute, "DiskFull", decl("service", "UserService.CreateUser"), decl("store", "Save"))
+	second.AddSite(Site{Kind: SiteCall, Package: "example.org/cov/service", File: "service.vare", Line: 17, Col: 6})
+	second.AddSite(Site{Kind: SiteFail, Package: "example.org/cov/store", File: "store.vare", Line: 10, Col: 3, Observed: true})
+	second.AddExecution("example.org/cov/service.TestCreate")
+	second.AddExecution("example.org/cov/service.TestUpdate")
+	second.AddCheck(Check{Test: "example.org/cov/service.TestCreate", At: Site{Package: "example.org/cov/service", File: "service_test.vare", Line: 24, Col: 6}})
+	if first.Key(context.temp) != second.Key(context.temp) {
+		t.Fatalf("a line moved and the key changed: %s, %s", first.Key(context.temp), second.Key(context.temp))
+	}
+	b := inv.Add(second)
+
+	if a != b || len(inv.Items()) != 1 {
+		t.Fatalf("%d items, want one", len(inv.Items()))
+	}
+	var places []string
+	for _, s := range b.Sites {
+		places = appendString(places, strings.Concat(context.temp, s.Kind.String(), " ", s.Place(context.temp)))
+	}
+	if got, want := strings.Join(places, ", ", context.temp), "call example.org/cov/service/service.vare:16:6, fail example.org/cov/store/store.vare:10:3, call example.org/cov/service/service.vare:17:6"; got != want {
+		t.Errorf("sites %s, want %s", got, want)
+	}
+	// A search that finds the site again does not take away what a run saw.
+	third := item(ErrorRoute, "DiskFull", decl("service", "UserService.CreateUser"), decl("store", "Save"))
+	third.AddSite(Site{Kind: SiteFail, Package: "example.org/cov/store", File: "store.vare", Line: 10, Col: 3})
+	inv.Add(third)
+	if !b.Sites[1].Observed || b.Sites[0].Observed || len(b.Sites) != 3 {
+		t.Error("a site that a run saw is not observed, or one that it did not is")
+	}
+	if len(b.ExecutedBy) != 2 || len(b.AssertedBy) != 1 {
+		t.Errorf("%d tests executed it and %d checks asserted it, want 2 and 1", len(b.ExecutedBy), len(b.AssertedBy))
+	}
+	if got := inv.Count(ErrorRoute); got != (Count{Possible: 1, Executed: 1, Asserted: 1}) {
+		t.Errorf("%d/%d/%d, want 1/1/1", got.Possible, got.Executed, got.Asserted)
+	}
+
+	// The inventory keeps copies: the texts of the caller may go.
+	if b.Steps[1].Path != "example.org/cov/store" || b.Tag != "DiskFull" {
+		t.Errorf("the steps are %s and the tag %s", b.Steps[1].String(context.temp), b.Tag)
+	}
+}
+
+// TestMovedDeclaration moves every declaration of the package store down by one line: the same
+// items with the same keys and the same counts, and only the places of that file changed.
+func TestMovedDeclaration(t *testing.T) {
+	inv := readFixture(t, context.allocator)
+	defer inv.Free()
+	moved := NewInventory()
+	defer moved.Free()
+	shifted := 0
+	for _, it := range inv.Items() {
+		c := item(it.Kind, it.Tag, it.Steps...)
+		for _, s := range it.Sites {
+			if s.Package == "example.org/cov/store" {
+				s.Line++
+				shifted++
+			}
+			c.AddSite(s)
+		}
+		for _, e := range it.ExecutedBy {
+			c.AddExecution(e)
+		}
+		for _, k := range it.AssertedBy {
+			c.AddCheck(k)
+		}
+		moved.Add(c)
+	}
+	if shifted == 0 {
+		t.Fatal("no site of the package store")
+	}
+	a, b := inv.Items(), moved.Items()
+	if len(a) != len(b) {
+		t.Fatalf("%d items moved, want %d", len(b), len(a))
+	}
+	for i := range a {
+		if a[i].Key(context.temp) != b[i].Key(context.temp) {
+			t.Errorf("item %d: key %s moved to %s", i, a[i].Key(context.temp), b[i].Key(context.temp))
+		}
+		for j, s := range a[i].Sites {
+			want := s.Line
+			if s.Package == "example.org/cov/store" {
+				want++
+			}
+			if b[i].Sites[j].Line != want || b[i].Sites[j].Col != s.Col || b[i].Sites[j].File != s.File || b[i].Sites[j].Package != s.Package {
+				t.Errorf("item %d: site %s moved to %s", i, s.Place(context.temp), b[i].Sites[j].Place(context.temp))
+			}
+		}
+	}
+	for _, k := range []Kind{ErrorTag, ErrorRoute, OutcomeTag, OutcomeRoute} {
+		if inv.Count(k) != moved.Count(k) {
+			t.Errorf("%s: the counts changed", k.String())
+		}
+	}
+}
+
+// appendString appends to a slice of texts in context.temp.
+func appendString(s []string, x string) []string {
+	out := make([]string, len(s)+1, context.temp)
+	copy(out, s)
+	out[len(s)] = x
+	return out
+}
+
+// TestAssertedIsExecuted asks that a check of an item that no test executed not count: the
+// asserted are among the executed (§28.1).
+func TestAssertedIsExecuted(t *testing.T) {
+	inv := NewInventory()
+	defer inv.Free()
+	it := item(OutcomeTag, "Audited", decl("service", "audit"))
+	it.AddCheck(Check{Test: "example.org/cov/service.TestCreate", At: Site{Package: "example.org/cov/service", File: "service_test.vare", Line: 18, Col: 6}})
+	inv.Add(it)
+	if got := inv.Count(OutcomeTag); got != (Count{Possible: 1}) {
+		t.Errorf("%d/%d/%d, want 1/0/0", got.Possible, got.Executed, got.Asserted)
+	}
+}
+
+// TestRoundTrip writes the inventory of the fixture and reads it back: the same text.
+func TestRoundTrip(t *testing.T) {
+	inv := readFixture(t, context.allocator)
+	defer inv.Free()
+	text := inv.Text(context.temp)
+	again, err := Parse(text)
+	if err != nil {
+		line, _ := err.Int("line")
+		t.Fatalf("line %d: %s", line, err.Message)
+	}
+	defer again.Free()
+	if got := again.Text(context.temp); got != text {
+		t.Errorf("the text read back is\n%s\nwant\n%s", got, text)
+	}
+}
+
+// TestFree parses the fixture under the tracking allocator: Free gives back every block.
+func TestFree(t *testing.T) {
+	tr := mem.NewTracking()
+	defer tr.Destroy()
+	inv := readFixture(t, tr.Allocator())
+	if inv.Count(ErrorRoute).Possible != 12 {
+		t.Error("the inventory is not the fixture's")
+	}
+	inv.Free()
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks are left after Free", n)
+	}
+	_, err := Parse("error-tag a.F : T\n\tfail", tr.Allocator())
+	free(err)
+	if n := tr.Live(); n != 0 {
+		t.Errorf("%d blocks are left after a Syntax", n)
+	}
+}
+
+// TestKinds reads and writes the names of the kinds.
+func TestKinds(t *testing.T) {
+	tests := []struct {
+		name    string
+		kind    Kind
+		route   bool
+		outcome bool
+	}{
+		{"error-tag", ErrorTag, false, false},
+		{"error-route", ErrorRoute, true, false},
+		{"outcome-tag", OutcomeTag, false, true},
+		{"outcome-route", OutcomeRoute, true, true},
+	}
+	for _, tt := range tests {
+		k, ok := KindOf(tt.name)
+		if !ok || k != tt.kind || k.String() != tt.name || k.IsRoute() != tt.route || k.IsOutcome() != tt.outcome {
+			t.Errorf("%s: %s, %v", tt.name, k.String(), ok)
+		}
+	}
+	if _, ok := KindOf("route"); ok {
+		t.Error("route is a kind")
+	}
+	if Kind(7).String() != "unknown" || SiteKind(7).String() != "unknown" || Status(7).String() != "unknown" {
+		t.Error("a value out of range has a name")
+	}
+}
+
+// TestSyntax gives Parse lines that are not of the format: Syntax, with the number of the line.
+func TestSyntax(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		line int
+	}{
+		{"no kind", "# a comment\n\nroute a.F : T\n", 3},
+		{"no tag", "error-tag a.F\n", 1},
+		{"a tag with a blank", "error-tag a.F : T U\n", 1},
+		{"two steps of a tag", "error-tag a.F -> a.G : T\n", 1},
+		{"a step without a package", "error-route F : T\n", 1},
+		{"a step that ends at the dot", "error-route a/b. : T\n", 1},
+		{"a % that is no escape", "error-route a/b%2f.F : T\n", 1},
+		{"a site before an item", "\tfail a/a.vare:1:1\n", 1},
+		{"a site without a package", "error-tag a.F : T\n\tfail a.vare:1:1\n", 2},
+		{"a site without a file", "error-tag a.F : T\n\tfail a/:1:1\n", 2},
+		{"a site without a column", "error-tag a.F : T\n\tfail a/a.vare:1\n", 2},
+		{"a line that is no number", "error-tag a.F : T\n\tfail a/a.vare:x:1\n", 2},
+		{"a column of 0", "error-tag a.F : T\n\tfail a/a.vare:1:0\n", 2},
+		{"a check without a place", "error-tag a.F : T\n\texecuted a.TestF\n\tasserted a.TestF\n", 3},
+		{"a check without a test", "error-tag a.F : T\n\tasserted @a/a.vare:1:1\n", 2},
+		{"an unknown line", "error-tag a.F : T\n\tseen a.TestF\n", 2},
+	}
+	for _, tt := range tests {
+		inv, err := Parse(tt.text)
+		if err == nil {
+			inv.Free()
+			t.Errorf("%s: no error", tt.name)
+			continue
+		}
+		if !err.HasRoute(Parse.Syntax) {
+			t.Errorf("%s: %s", tt.name, err.Route())
+		}
+		if line, ok := err.Int("line"); !ok || int(line) != tt.line {
+			t.Errorf("%s: line %d, want %d", tt.name, line, tt.line)
+		}
+		free(err)
+	}
+}
+
+// TestParseShapes reads what the format allows beyond the fixture: a path without a slash, the
+// last line without its newline, an item that comes twice.
+func TestParseShapes(t *testing.T) {
+	inv, err := Parse("error-tag strings.Builder.Grow : Negative\n\tfail a/a.vare:1:2\n\nerror-tag strings.Builder.Grow : Negative\n\tfail a/a.vare:3:4")
+	if err != nil {
+		line, _ := err.Int("line")
+		t.Fatalf("line %d: %s", line, err.Message)
+	}
+	defer inv.Free()
+	items := inv.Items()
+	if len(items) != 1 || len(items[0].Sites) != 2 {
+		t.Fatalf("%d items, want one with two sites", len(items))
+	}
+	if d := items[0].Steps[0]; d.Path != "strings" || d.Name != "Builder.Grow" {
+		t.Errorf("the step is %s %s", d.Path, d.Name)
+	}
+	two, err := Parse("error-route a.F -> a.G : T\n\tcall a/a.vare:1:2\n\tfail a/a.vare:1:2\n")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer two.Free()
+	if n := len(two.Items()[0].Sites); n != 2 {
+		t.Errorf("a call and a fail at one place are %d sites, want 2", n)
+	}
+	// A dot in the last element of a path, and a "%".
+	dotted, err := Parse("error-route gopkg.in/yaml%2ev3.Marshal -> x%25y/z.F : Bad\n")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer dotted.Free()
+	st := dotted.Items()[0].Steps
+	if st[0].Path != "gopkg.in/yaml.v3" || st[0].Name != "Marshal" || st[1].Path != "x%y/z" || st[1].Name != "F" {
+		t.Errorf("the steps are %s %s and %s %s", st[0].Path, st[0].Name, st[1].Path, st[1].Name)
+	}
+	if got, want := dotted.Items()[0].Key(context.temp), "error-route gopkg.in/yaml%2ev3.Marshal -> x%25y/z.F : Bad"; got != want {
+		t.Errorf("the key is %s, want %s", got, want)
+	}
+	if (Decl{Path: "gopkg.in/yaml", Name: "v3.Marshal"}).String(context.temp) == (Decl{Path: "gopkg.in/yaml.v3", Name: "Marshal"}).String(context.temp) {
+		t.Error("two declarations have one text")
+	}
+	empty, err := Parse("")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer empty.Free()
+	if len(empty.Items()) != 0 || empty.Text(context.temp) != "" {
+		t.Error("an empty text has items")
+	}
+}

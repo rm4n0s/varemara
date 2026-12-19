@@ -1,0 +1,241 @@
+package model
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+)
+
+// Parse reads an inventory written in the format of Text: an item is a line
+// "<kind> <steps> : <Tag>", the steps joined by " -> ", each an import path, a dot and a name;
+// then, each on a line that starts with a tab, its sites ("call", "fail" or "grow" and
+// "path/file:line:col"), "executed" and the tests that executed it, and "asserted" and the checks
+// that asserted it ("test@path/file:line:col"). A line that is empty or that starts with "#" is
+// skipped. An item that comes twice is merged.
+//
+// It fails with Syntax and the number of the line ("line") when a line is not of the format. The
+// inventory is in an arena of a; Free gives it back.
+func Parse(text string, a mem.Allocator = context.allocator) *Inventory cant Syntax {
+	inv := NewInventory(a)
+	var cur Item
+	open := false
+	n := 0
+	for len(text) > 0 {
+		line, rest, _ := strings.Cut(text, "\n")
+		text = rest
+		n++
+		if len(line) == 0 || line[0] == '#' {
+			continue
+		}
+		if line[0] != '\t' {
+			if open {
+				inv.Add(cur)
+			}
+			it, ok := parseHead(line)
+			if !ok {
+				inv.Free()
+				fail Syntax("an item is \"<kind> <steps> : <Tag>\"", line: n)
+			}
+			cur = it
+			open = true
+			continue
+		}
+		if !open {
+			inv.Free()
+			fail Syntax("a site or a test before any item", line: n)
+		}
+		word, args, _ := strings.Cut(line[1:], " ")
+		switch word {
+		case "call", "fail", "grow":
+			s, ok := parseSite(args)
+			if !ok {
+				inv.Free()
+				fail Syntax("a site is \"path/file:line:col\"", line: n)
+			}
+			switch word {
+			case "call":
+				s.Kind = SiteCall
+			case "fail":
+				s.Kind = SiteFail
+			case "grow":
+				s.Kind = SiteGrow
+			}
+			cur.AddSite(s)
+		case "executed":
+			for _, t := range strings.Fields(args, context.temp) {
+				cur.AddExecution(t)
+			}
+		case "asserted":
+			for _, f := range strings.Fields(args, context.temp) {
+				test, at, found := strings.Cut(f, "@")
+				s, ok := parseSite(at)
+				if !found || test == "" || !ok {
+					inv.Free()
+					fail Syntax("a check is \"test@path/file:line:col\"", line: n)
+				}
+				cur.AddCheck(Check{Test: test, At: s})
+			}
+		default:
+			inv.Free()
+			fail Syntax("a line of an item is a site, \"executed\" or \"asserted\"", line: n)
+		}
+	}
+	if open {
+		inv.Add(cur)
+	}
+	return inv
+}
+
+// parseHead reads the line of an item; its steps, sites and tests are in context.temp.
+func parseHead(line string) (Item, bool) {
+	var it Item
+	kind, rest, found := strings.Cut(line, " ")
+	if !found {
+		return it, false
+	}
+	k, ok := KindOf(kind)
+	if !ok {
+		return it, false
+	}
+	steps, tag, found := strings.Cut(rest, " : ")
+	if !found || tag == "" || strings.Index(tag, " ") >= 0 {
+		return it, false
+	}
+	names := strings.Split(steps, " -> ", context.temp)
+	if !k.IsRoute() && len(names) != 1 {
+		return it, false
+	}
+	it.Kind = k
+	it.Tag = tag
+	it.Steps = make([]Decl, len(names), context.temp)
+	for i, name := range names {
+		d, ok := parseDecl(name)
+		if !ok {
+			return it, false
+		}
+		it.Steps[i] = d
+	}
+	it.Sites = make([dynamic]Site, context.temp)
+	it.ExecutedBy = make([dynamic]string, context.temp)
+	it.AssertedBy = make([dynamic]Check, context.temp)
+	return it, true
+}
+
+// parseDecl reads "path.Name" as Decl.String writes it: the path ends at the first dot after its
+// last slash, and "%2e" and "%25" in it are a dot and "%". The path is in context.temp.
+func parseDecl(s string) (Decl, bool) {
+	slash := strings.LastIndex(s, "/")
+	dot := strings.Index(s[slash+1:], ".")
+	if dot <= 0 {
+		return Decl{}, false
+	}
+	dot += slash + 1
+	path, ok := unescape(s[:dot])
+	d := Decl{Path: path, Name: s[dot+1:]}
+	if !ok || d.Name == "" || strings.Index(d.Name, " ") >= 0 || strings.Index(d.Path, " ") >= 0 {
+		return Decl{}, false
+	}
+	return d, true
+}
+
+// unescape turns "%2e" and "%25" into a dot and "%"; any other "%" is a mistake.
+func unescape(s string) (string, bool) {
+	if strings.Index(s, "%") < 0 {
+		return s, true
+	}
+	b := strings.NewBuilder(context.temp)
+	for i := 0; i < len(s); i++ {
+		if s[i] != '%' {
+			b.WriteByte(s[i])
+			continue
+		}
+		switch {
+		case strings.HasPrefix(s[i:], "%2e"):
+			b.WriteByte('.')
+		case strings.HasPrefix(s[i:], "%25"):
+			b.WriteByte('%')
+		default:
+			return "", false
+		}
+		i += 2
+	}
+	return b.String(), true
+}
+
+// parseSite reads "path/file:line:col": the import path ends at the last slash, since the file
+// is in the directory of its package; the line and the column are numbers from 1.
+func parseSite(s string) (Site, bool) {
+	var site Site
+	rest, col, found := lastCut(s)
+	if !found {
+		return site, false
+	}
+	place, line, found := lastCut(rest)
+	slash := strings.LastIndex(place, "/")
+	if !found || slash <= 0 || slash == len(place)-1 {
+		return site, false
+	}
+	l, lerr := strconv.Atoi(line)
+	c, cerr := strconv.Atoi(col)
+	bad := lerr != nil || cerr != nil
+	free(lerr)
+	free(cerr)
+	if bad || l < 1 || c < 1 {
+		return site, false
+	}
+	site.Package = place[:slash]
+	site.File = place[slash+1:]
+	site.Line = l
+	site.Col = c
+	return site, true
+}
+
+// lastCut cuts s around its last colon.
+func lastCut(s string) (before, after string, found bool) {
+	i := strings.LastIndex(s, ":")
+	if i < 0 {
+		return s, "", false
+	}
+	return s[:i], s[i+1:], true
+}
+
+// Text returns the inventory in the format that Parse reads, its items in their order.
+//
+// Allocates: the text is one block of a.
+func (inv *Inventory) Text(a mem.Allocator = context.allocator) string {
+	b := strings.NewBuilder(context.temp)
+	defer b.Free()
+	for i, it := range inv.items {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(it.Key(context.temp))
+		b.WriteString("\n")
+		for _, s := range it.Sites {
+			b.WriteString("\t")
+			b.WriteString(s.Kind.String())
+			b.WriteString(" ")
+			b.WriteString(s.Place(context.temp))
+			b.WriteString("\n")
+		}
+		if len(it.ExecutedBy) > 0 {
+			b.WriteString("\texecuted")
+			for _, t := range it.ExecutedBy {
+				b.WriteString(" ")
+				b.WriteString(t)
+			}
+			b.WriteString("\n")
+		}
+		if len(it.AssertedBy) > 0 {
+			b.WriteString("\tasserted")
+			for _, c := range it.AssertedBy {
+				b.WriteString(" ")
+				b.WriteString(c.Test)
+				b.WriteString("@")
+				b.WriteString(c.At.Place(context.temp))
+			}
+			b.WriteString("\n")
+		}
+	}
+	return strings.Clone(b.String(), a)
+}

@@ -1,0 +1,378 @@
+// Package model is what route coverage counts (SPEC §28.1, step 60.1): the four kinds of item,
+// the structural identity of each, its sites, the evidence of the tests that executed and
+// asserted it, and the counts of a row. The searches of the routes (steps 60.2 and 60.3), the
+// evidence of the tests (M61) and the reports (M62) share it.
+//
+// An identity is the kind, the declarations of the steps from the root to the declaration of
+// the tag, each with the import path of its package, and the tag: never a line, an address, a
+// directory or an order of a search. Two declarations whose route is printed alike
+// (UserService.CreateUser->Save.DiskFull of two packages) are two items; two sites of one route
+// are one item with both.
+package model
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+)
+
+// A Kind is one of the four inventories of §28.1.
+type Kind int
+
+// The four kinds, in the order of the rows of a report.
+const (
+	ErrorTag Kind = iota
+	ErrorRoute
+	OutcomeTag
+	OutcomeRoute
+)
+
+// kindNames are the names of the kinds, as the inventory file and the keys write them.
+var kindNames = [...]string{"error-tag", "error-route", "outcome-tag", "outcome-route"}
+
+// String returns the name of the kind: "error-route".
+func (k Kind) String() string {
+	if k < ErrorTag || k > OutcomeRoute {
+		return "unknown"
+	}
+	return kindNames[k]
+}
+
+// KindOf returns the kind whose name is s.
+func KindOf(s string) (Kind, bool) {
+	for i, name := range kindNames {
+		if name == s {
+			return Kind(i), true
+		}
+	}
+	return ErrorTag, false
+}
+
+// IsRoute reports whether the kind is one of routes, and not of tags.
+func (k Kind) IsRoute() bool { return k == ErrorRoute || k == OutcomeRoute }
+
+// IsOutcome reports whether the kind is one of outcomes, and not of errors.
+func (k Kind) IsOutcome() bool { return k == OutcomeTag || k == OutcomeRoute }
+
+// A Decl is a declaration of a function: the import path of its package, and its name as §8.1
+// writes it in a route ("UserService.CreateUser", "UserService.Batch.func1"). A generic function
+// is its declaration, whatever its instances.
+type Decl struct {
+	Path string
+	Name string
+}
+
+// String returns the declaration as the inventory writes it: the path, a dot and the name. As in
+// the names of Go's symbols, a dot of the last element of the path is written "%2e" and every
+// "%" of the path "%25", so that the first dot after the last slash ends the path
+// ("gopkg.in/yaml%2ev3.Marshal").
+//
+// Allocates: the text is one block of a.
+func (d Decl) String(a mem.Allocator = context.allocator) string {
+	b := strings.NewBuilder(context.temp)
+	defer b.Free()
+	d.write(&b)
+	return strings.Clone(b.String(), a)
+}
+
+// write writes the declaration as String returns it.
+func (d Decl) write(b *strings.Builder) {
+	last := strings.LastIndex(d.Path, "/") + 1
+	for i := 0; i < len(d.Path); i++ {
+		switch {
+		case d.Path[i] == '%':
+			b.WriteString("%25")
+		case d.Path[i] == '.' && i >= last:
+			b.WriteString("%2e")
+		default:
+			b.WriteByte(d.Path[i])
+		}
+	}
+	b.WriteString(".")
+	b.WriteString(d.Name)
+}
+
+// A SiteKind says what is at a site.
+type SiteKind int
+
+// The kinds of a site: a call that is a step of the route, the fail that makes the error, the
+// grow that makes the outcome.
+const (
+	SiteCall SiteKind = iota
+	SiteFail
+	SiteGrow
+)
+
+// siteNames are the names of the kinds of a site, as the inventory file writes them.
+var siteNames = [...]string{"call", "fail", "grow"}
+
+// String returns the name of the kind of site.
+func (k SiteKind) String() string {
+	if k < SiteCall || k > SiteGrow {
+		return "unknown"
+	}
+	return siteNames[k]
+}
+
+// A Site is a place in the source: the import path of the package, the name of the file in
+// the directory of the package (§28.1: a path relative to the package, which the import path
+// makes unambiguous), and the line and the column as the compiler counts them. Observed is true
+// for a site that a run saw, false for one that a search inferred.
+type Site struct {
+	Kind     SiteKind
+	Package  string
+	File     string
+	Line     int
+	Col      int
+	Observed bool
+}
+
+// Place returns "path/file:line:col": the import path, a slash, the file, the line and the
+// column.
+//
+// Allocates: the text is one block of a.
+func (s Site) Place(a mem.Allocator = context.allocator) string {
+	return strings.Concat(a, s.Package, "/", s.File, ":", strconv.Itoa(s.Line, context.temp), ":", strconv.Itoa(s.Col, context.temp))
+}
+
+// at reports whether two sites are one place.
+func (s Site) at(t Site) bool {
+	return s.Package == t.Package && s.File == t.File && s.Line == t.Line && s.Col == t.Col
+}
+
+// A Check is a check of a test that asserted an item: the test, by the import path of its
+// package and its name, and the place of the check.
+type Check struct {
+	Test string
+	At   Site
+}
+
+// An Item is one identity of one of the four rows, with what is known of it.
+type Item struct {
+	Kind Kind
+	// Steps are, for a tag, its declaration alone; for a route, the declarations from the root
+	// to the one that declares the tag.
+	Steps []Decl
+	Tag   string
+	// Sites are where it is in the source, in the order they were found: the calls of the
+	// route, then its fail or grow.
+	Sites [dynamic]Site
+	// ExecutedBy and AssertedBy are the tests that executed it and those that asserted it, each
+	// once.
+	ExecutedBy [dynamic]string
+	AssertedBy [dynamic]Check
+}
+
+// Key returns the structural identity of the item: its kind, its steps and its tag, and no
+// site. Two items with one key are one item.
+//
+// Allocates: the text is one block of a.
+func (it *Item) Key(a mem.Allocator = context.allocator) string {
+	b := strings.NewBuilder(context.temp)
+	defer b.Free()
+	b.WriteString(it.Kind.String())
+	for i, d := range it.Steps {
+		if i == 0 {
+			b.WriteString(" ")
+		} else {
+			b.WriteString(" -> ")
+		}
+		d.write(&b)
+	}
+	b.WriteString(" : ")
+	b.WriteString(it.Tag)
+	return strings.Clone(b.String(), a)
+}
+
+// Owner returns the declaration that a breakdown puts the item under: the declaration of a tag,
+// the root of a route.
+func (it *Item) Owner() Decl { return it.Steps[0] }
+
+// Display returns the item as "cant -routes" and "grows -routes" print it: the names of the
+// steps without their packages, then the tag, "UserService.CreateUser->Save.DiskFull". Two items
+// can have one display: it is no identity.
+//
+// Allocates: the text is one block of a.
+func (it *Item) Display(a mem.Allocator = context.allocator) string {
+	b := strings.NewBuilder(context.temp)
+	defer b.Free()
+	for i, d := range it.Steps {
+		if i > 0 {
+			b.WriteString("->")
+		}
+		b.WriteString(d.Name)
+	}
+	b.WriteString(".")
+	b.WriteString(it.Tag)
+	return strings.Clone(b.String(), a)
+}
+
+// Executed reports whether a test executed the item.
+func (it *Item) Executed() bool { return len(it.ExecutedBy) > 0 }
+
+// Asserted reports whether a test asserted the item.
+func (it *Item) Asserted() bool { return len(it.AssertedBy) > 0 }
+
+// AddSite adds a site to the item, unless it has it already.
+func (it *Item) AddSite(s Site) {
+	for i, t := range it.Sites {
+		if t.Kind == s.Kind && t.at(s) {
+			it.Sites[i].Observed = t.Observed || s.Observed
+			return
+		}
+	}
+	it.Sites = append(it.Sites, s)
+}
+
+// AddExecution notes that the test executed the item, once for each test.
+func (it *Item) AddExecution(test string) {
+	for _, t := range it.ExecutedBy {
+		if t == test {
+			return
+		}
+	}
+	it.ExecutedBy = append(it.ExecutedBy, test)
+}
+
+// AddCheck notes a check of a test that asserted the item, once for each test and place.
+func (it *Item) AddCheck(c Check) {
+	for _, d := range it.AssertedBy {
+		if d.Test == c.Test && d.At.at(c.At) {
+			return
+		}
+	}
+	it.AssertedBy = append(it.AssertedBy, c)
+}
+
+// An Inventory is the items of a selection, each identity once, in the order they were added.
+// Everything that it holds is in an arena of its own, which Free gives back.
+type Inventory struct {
+	items [dynamic]*Item
+	byKey map[string]*Item
+	arena *mem.Arena
+	alloc mem.Allocator
+}
+
+// The size of a chunk of the arena of an inventory.
+const inventoryChunk = 16 * mem.KB
+
+// NewInventory returns an inventory with no item, whose arena takes its chunks from a. Memory
+// that runs out, here or in Add, is the panic "out of memory", as in vare/parser.
+func NewInventory(a mem.Allocator = context.allocator) *Inventory {
+	ar := mem.NewArena(inventoryChunk, a)
+	if ar == nil {
+		panic("out of memory")
+	}
+	context.allocator = ar.Allocator()
+	inv := new(Inventory)
+	inv.items = make([dynamic]*Item)
+	inv.byKey = make(map[string]*Item)
+	inv.arena = ar
+	inv.alloc = ar.Allocator()
+	return inv
+}
+
+// Add adds the item, or merges it into the item of the same identity: its sites, the tests that
+// executed it and the checks that asserted it, each once. The steps, the tag and the texts are
+// copied into the inventory, so the caller keeps what it passed. It returns the item of the
+// inventory.
+func (inv *Inventory) Add(it Item) *Item {
+	context.allocator = inv.alloc
+	key := it.Key(context.temp)
+	p := inv.byKey[key]
+	if p == nil {
+		p = new(Item)
+		p.Kind = it.Kind
+		p.Steps = make([]Decl, len(it.Steps))
+		for i, d := range it.Steps {
+			p.Steps[i] = Decl{Path: strings.Clone(d.Path), Name: strings.Clone(d.Name)}
+		}
+		p.Tag = strings.Clone(it.Tag)
+		p.Sites = make([dynamic]Site)
+		p.ExecutedBy = make([dynamic]string)
+		p.AssertedBy = make([dynamic]Check)
+		inv.items = append(inv.items, p)
+		inv.byKey[strings.Clone(key)] = p
+	}
+	for _, s := range it.Sites {
+		s.Package = strings.Clone(s.Package)
+		s.File = strings.Clone(s.File)
+		p.AddSite(s)
+	}
+	for _, t := range it.ExecutedBy {
+		p.AddExecution(strings.Clone(t))
+	}
+	for _, c := range it.AssertedBy {
+		c.Test = strings.Clone(c.Test)
+		c.At.Package = strings.Clone(c.At.Package)
+		c.At.File = strings.Clone(c.At.File)
+		p.AddCheck(c)
+	}
+	return p
+}
+
+// Items returns the items, in the order they were added.
+func (inv *Inventory) Items() []*Item { return inv.items[:] }
+
+// Find returns the item with the key, or nil.
+func (inv *Inventory) Find(key string) *Item { return inv.byKey[key] }
+
+// Free gives back the inventory and everything in it.
+func (inv *Inventory) Free() {
+	if inv != nil {
+		inv.arena.Destroy()
+	}
+}
+
+// A Status says how much of a row the searches could see (§28.2).
+type Status int
+
+// The statuses: every item was found; some were not, for a limit or a target that is not known;
+// none could be counted.
+const (
+	Complete Status = iota
+	Partial
+	Unavailable
+)
+
+// String returns the name of the status, as a report writes it.
+func (s Status) String() string {
+	switch s {
+	case Complete:
+		return "complete"
+	case Partial:
+		return "partial"
+	case Unavailable:
+		return "unavailable"
+	}
+	return "unknown"
+}
+
+// A Count is one row of a report: how many identities are possible, how many of them were
+// executed, and how many of those were asserted, with the status of the row.
+type Count struct {
+	Possible int
+	Executed int
+	Asserted int
+	Status   Status
+}
+
+// Count returns the row of the kind: the items of that kind, each identity once. An item that
+// is asserted without an execution of its own is counted as asserted only when it was executed
+// (§28.1: the asserted are a subset of the executed).
+func (inv *Inventory) Count(k Kind) Count {
+	var c Count
+	for _, it := range inv.items {
+		if it.Kind != k {
+			continue
+		}
+		c.Possible++
+		if it.Executed() {
+			c.Executed++
+			if it.Asserted() {
+				c.Asserted++
+			}
+		}
+	}
+	return c
+}
