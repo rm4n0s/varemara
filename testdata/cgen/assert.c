@@ -389,12 +389,14 @@ const vr_array_5 type_5_itabs = {{(void *)&itab_12, (void *)&itab_13}};
 #line 17 "../../testdata/cgen/assert.vare"
 int64_t main_Rect_Area(vr_ctx *ctx, main_Rect *r) {
     (void)ctx;
+#line 17
     return (*r).w * (*r).h;
 }
 
 #line 21 "../../testdata/cgen/assert.vare"
 int64_t main_Square_Area(vr_ctx *ctx, main_Square s) {
     (void)ctx;
+#line 21
     return s.side * s.side;
 }
 
@@ -402,6 +404,7 @@ int64_t main_Square_Area(vr_ctx *ctx, main_Square s) {
 vr_string main_Square_Name(vr_ctx *ctx, main_Square s) {
     (void)ctx;
     (void)s;
+#line 22
     return str_15;
 }
 
@@ -411,16 +414,25 @@ int64_t main_toInt(vr_ctx *ctx, vr_iface a) {
     void *t_1 = NULL;
     void *t_2 = NULL;
     int64_t t_3 = 0;
+#line 57
     t = a.tab;
+#line 57
     t_1 = a.data;
+#line 57
     t_2 = NULL;
+#line 57
     if (t != NULL) {
+#line 57
         t_2 = *(void **)((uint8_t *)t + 8);
     }
+#line 57
     if (!(t_2 == (void *)(&type_2))) {
+#line 57
         runtime_panicAssert(ctx, t_2, (void *)(&type_2));
     }
+#line 57
     t_3 = *(int64_t *)t_1;
+#line 57
     return t_3;
 }
 
@@ -430,16 +442,25 @@ main_Rect *main_toRect(vr_ctx *ctx, vr_iface a) {
     void *t_1 = NULL;
     void *t_2 = NULL;
     main_Rect *t_3 = NULL;
+#line 59
     t = a.tab;
+#line 59
     t_1 = a.data;
+#line 59
     t_2 = NULL;
+#line 59
     if (t != NULL) {
+#line 59
         t_2 = *(void **)((uint8_t *)t + 8);
     }
+#line 59
     if (!(t_2 == (void *)(&type_4))) {
+#line 59
         runtime_panicAssert(ctx, t_2, (void *)(&type_4));
     }
+#line 59
     t_3 = (main_Rect *)t_1;
+#line 59
     return t_3;
 }
 
@@ -454,20 +475,31 @@ void main_maybeSquare(vr_ctx *ctx, vr_iface a, int64_t *result0, bool *result1) 
     (void)ctx;
 #line 62
     t = a.tab;
+#line 62
     t_1 = a.data;
+#line 62
     t_2 = NULL;
+#line 62
     if (t != NULL) {
+#line 62
         t_2 = *(void **)((uint8_t *)t + 8);
     }
+#line 62
     t_3 = (main_Square){0};
+#line 62
     if (t_2 == (void *)(&type_5)) {
+#line 62
         t_3 = *(main_Square *)t_1;
     }
+#line 62
     sq = t_3;
+#line 62
     ok = t_2 == (void *)(&type_5);
 #line 63
     *result0 = sq.side;
+#line 63
     *result1 = ok;
+#line 63
     return;
 }
 
@@ -477,11 +509,17 @@ vr_iface main_toNamed(vr_ctx *ctx, vr_iface a) {
     void *t_1 = NULL;
     vr_iface t_2 = {0};
     void *t_3 = NULL;
+#line 66
     t = a.tab;
+#line 66
     t_1 = a.data;
+#line 66
     t_3 = runtime_assertItab(ctx, (void *)(&type_12), t);
+#line 66
     t_2.tab = t_3;
+#line 66
     t_2.data = t_1;
+#line 66
     return t_2;
 }
 
@@ -499,32 +537,50 @@ void main_maybeShape(vr_ctx *ctx, vr_iface a, int64_t *result0, bool *result1) {
     int64_t t_7 = 0;
 #line 69
     t = a.tab;
+#line 69
     t_1 = a.data;
+#line 69
     t_3 = runtime_convItab(ctx, (void *)(&type_13), t);
+#line 69
     t_2.tab = t_3;
+#line 69
     t_2.data = NULL;
+#line 69
     if (t_3 != NULL) {
+#line 69
         t_2.data = t_1;
     }
+#line 69
     s = t_2;
+#line 69
     ok = t_3 != NULL;
 #line 70
     if (!ok) {
 #line 71
         *result0 = -1;
+#line 71
         *result1 = s.tab == NULL;
+#line 71
         return;
     }
 #line 73
     t_4 = s.tab;
+#line 73
     t_5 = s.data;
+#line 73
     if (t_4 == NULL) {
+#line 73
         vr_panic(ctx, 6, 0, 0, 0); /* NilInterface */
     }
+#line 73
     t_6 = *(void **)((uint8_t *)t_4 + 16);
+#line 73
     t_7 = ((vr_fn_1)t_6)(ctx, t_5);
+#line 73
     *result0 = t_7;
+#line 73
     *result1 = true;
+#line 73
     return;
 }
 
@@ -550,55 +606,80 @@ int64_t main_kind(vr_ctx *ctx, vr_iface a) {
     vr_array_3 v_5 = {0};
 #line 77
     t = a;
+#line 77
     t_1 = t.tab;
+#line 77
     t_2 = t.data;
+#line 77
     t_3 = NULL;
+#line 77
     if (t_1 != NULL) {
+#line 77
         t_3 = *(void **)((uint8_t *)t_1 + 8);
     }
+#line 77
     sel = 7;
     {
 #line 78
         if (t_1 == NULL) {
+#line 78
             sel = 0;
+#line 78
             goto L1;
         }
 #line 80
         if (t_3 == (void *)(&type_2)) {
+#line 80
             sel = 1;
+#line 80
             goto L1;
         }
 #line 82
         if (t_3 == (void *)(&type_3)) {
+#line 82
             sel = 2;
+#line 82
             goto L1;
         }
 #line 87
         if (t_3 == (void *)(&type_4)) {
+#line 87
             sel = 3;
+#line 87
             goto L1;
         }
 #line 89
         t_4 = runtime_convItab(ctx, (void *)(&type_12), t_1);
+#line 89
         if (t_4 != NULL) {
+#line 89
             sel = 4;
+#line 89
             goto L1;
         }
 #line 94
         if (t_3 == (void *)(&type_6)) {
+#line 94
             sel = 5;
+#line 94
             goto L1;
         }
+#line 94
         if (t_3 == (void *)(&type_7)) {
+#line 94
             sel = 5;
+#line 94
             goto L1;
         }
 #line 99
         if (t_3 == (void *)(&type_8)) {
+#line 99
             sel = 6;
+#line 99
             goto L1;
         }
     }
+#line 99
 L1:;
 #line 77
     {
@@ -609,15 +690,18 @@ L1:;
         }
 #line 80
         if (sel == 1) {
+#line 80
             v = *(int64_t *)t_2;
 #line 81
             return v;
         }
 #line 82
         if (sel == 2) {
+#line 82
             v_1 = *(vr_string *)t_2;
 #line 83
             t_5 = runtime_stringEqual(ctx, v_1, str_3);
+#line 83
             if (t_5) {
 #line 84
                 return 77;
@@ -627,23 +711,33 @@ L1:;
         }
 #line 87
         if (sel == 3) {
+#line 87
             v_2 = (main_Rect *)t_2;
 #line 88
             return (*v_2).w * 100;
         }
 #line 89
         if (sel == 4) {
+#line 89
             v_3.tab = t_4;
+#line 89
             v_3.data = t_2;
 #line 90
             t_6 = v_3.tab;
+#line 90
             t_7 = v_3.data;
+#line 90
             if (t_6 == NULL) {
+#line 90
                 vr_panic(ctx, 6, 0, 0, 0); /* NilInterface */
             }
+#line 90
             t_8 = *(void **)((uint8_t *)t_6 + 16);
+#line 90
             t_9 = ((vr_fn_2)t_8)(ctx, t_7);
+#line 90
             t_10 = runtime_stringEqual(ctx, t_9, str_15);
+#line 90
             if (t_10) {
 #line 91
                 return 400;
@@ -653,6 +747,7 @@ L1:;
         }
 #line 94
         if (sel == 5) {
+#line 94
             v_4 = t;
 #line 95
             if (v_4.tab == NULL) {
@@ -664,6 +759,7 @@ L1:;
         }
 #line 99
         if (sel == 6) {
+#line 99
             v_5 = *(vr_array_3 *)t_2;
 #line 100
             return (int64_t)v_5.a[0] + (int64_t)v_5.a[1];
@@ -681,20 +777,28 @@ L1:;
 #line 106 "../../testdata/cgen/assert.vare"
 int64_t main_intOf(vr_ctx *ctx, int64_t i) {
     int64_t t = 0;
+#line 106
     if ((uint64_t)i >= UINT64_C(17)) {
+#line 106
         vr_panic(ctx, 2, i, 17, 0); /* IndexOutOfRange */
     }
+#line 106
     t = main_toInt(ctx, main_values.a[i]);
+#line 106
     return t;
 }
 
 #line 108 "../../testdata/cgen/assert.vare"
 int64_t main_rectOf(vr_ctx *ctx, int64_t i) {
     main_Rect *t = NULL;
+#line 108
     if ((uint64_t)i >= UINT64_C(17)) {
+#line 108
         vr_panic(ctx, 2, i, 17, 0); /* IndexOutOfRange */
     }
+#line 108
     t = main_toRect(ctx, main_values.a[i]);
+#line 108
     return (*t).h;
 }
 
@@ -702,12 +806,18 @@ int64_t main_rectOf(vr_ctx *ctx, int64_t i) {
 void main_squareOf(vr_ctx *ctx, int64_t i, int64_t *result0, bool *result1) {
     int64_t t = 0;
     bool t_1 = false;
+#line 110
     if ((uint64_t)i >= UINT64_C(17)) {
+#line 110
         vr_panic(ctx, 2, i, 17, 0); /* IndexOutOfRange */
     }
+#line 110
     main_maybeSquare(ctx, main_values.a[i], &t, &t_1);
+#line 110
     *result0 = t;
+#line 110
     *result1 = t_1;
+#line 110
     return;
 }
 
@@ -719,18 +829,29 @@ bool main_nameOf(vr_ctx *ctx, int64_t i) {
     void *t_3 = NULL;
     vr_string t_4 = {0};
     bool t_5 = false;
+#line 112
     if ((uint64_t)i >= UINT64_C(17)) {
+#line 112
         vr_panic(ctx, 2, i, 17, 0); /* IndexOutOfRange */
     }
+#line 112
     t = main_toNamed(ctx, main_values.a[i]);
+#line 112
     t_1 = t.tab;
+#line 112
     t_2 = t.data;
+#line 112
     if (t_1 == NULL) {
+#line 112
         vr_panic(ctx, 6, 0, 0, 0); /* NilInterface */
     }
+#line 112
     t_3 = *(void **)((uint8_t *)t_1 + 16);
+#line 112
     t_4 = ((vr_fn_2)t_3)(ctx, t_2);
+#line 112
     t_5 = runtime_stringEqual(ctx, t_4, str_15);
+#line 112
     return t_5;
 }
 
@@ -738,48 +859,70 @@ bool main_nameOf(vr_ctx *ctx, int64_t i) {
 void main_shapeOf(vr_ctx *ctx, int64_t i, int64_t *result0, bool *result1) {
     int64_t t = 0;
     bool t_1 = false;
+#line 114
     if ((uint64_t)i >= UINT64_C(17)) {
+#line 114
         vr_panic(ctx, 2, i, 17, 0); /* IndexOutOfRange */
     }
+#line 114
     main_maybeShape(ctx, main_values.a[i], &t, &t_1);
+#line 114
     *result0 = t;
+#line 114
     *result1 = t_1;
+#line 114
     return;
 }
 
 #line 116 "../../testdata/cgen/assert.vare"
 int64_t main_kindOf(vr_ctx *ctx, int64_t i) {
     int64_t t = 0;
+#line 116
     if ((uint64_t)i >= UINT64_C(17)) {
+#line 116
         vr_panic(ctx, 2, i, 17, 0); /* IndexOutOfRange */
     }
+#line 116
     t = main_kind(ctx, main_values.a[i]);
+#line 116
     return t;
 }
 
 #line 118 "../../testdata/cgen/assert.vare"
 bool main_same(vr_ctx *ctx, int64_t i, int64_t j) {
     bool t = false;
+#line 118
     if ((uint64_t)i >= UINT64_C(17)) {
+#line 118
         vr_panic(ctx, 2, i, 17, 0); /* IndexOutOfRange */
     }
+#line 118
     if ((uint64_t)j >= UINT64_C(17)) {
+#line 118
         vr_panic(ctx, 2, j, 17, 0); /* IndexOutOfRange */
     }
+#line 118
     t = runtime_ifaceEqual(ctx, main_values.a[i].tab, main_values.a[i].data, main_values.a[j].tab, main_values.a[j].data);
+#line 118
     return t;
 }
 
 #line 120 "../../testdata/cgen/assert.vare"
 bool main_differ(vr_ctx *ctx, int64_t i, int64_t j) {
     bool t = false;
+#line 120
     if ((uint64_t)i >= UINT64_C(17)) {
+#line 120
         vr_panic(ctx, 2, i, 17, 0); /* IndexOutOfRange */
     }
+#line 120
     if ((uint64_t)j >= UINT64_C(17)) {
+#line 120
         vr_panic(ctx, 2, j, 17, 0); /* IndexOutOfRange */
     }
+#line 120
     t = runtime_ifaceEqual(ctx, main_values.a[i].tab, main_values.a[i].data, main_values.a[j].tab, main_values.a[j].data);
+#line 120
     return !t;
 }
 
@@ -788,13 +931,20 @@ bool main_isSeven(vr_ctx *ctx, int64_t i) {
     vr_iface t = {0};
     int64_t hidden = 0;
     bool t_1 = false;
+#line 122
     if ((uint64_t)i >= UINT64_C(17)) {
+#line 122
         vr_panic(ctx, 2, i, 17, 0); /* IndexOutOfRange */
     }
+#line 122
     hidden = 7;
+#line 122
     t.tab = (void *)(&itab_1);
+#line 122
     t.data = (void *)(&hidden);
+#line 122
     t_1 = runtime_ifaceEqual(ctx, main_values.a[i].tab, main_values.a[i].data, t.tab, t.data);
+#line 122
     return t_1;
 }
 
@@ -838,122 +988,239 @@ void main_init(vr_ctx *ctx) {
     (void)ctx;
 #line 37
     lit = (vr_array_2){0};
+#line 37
     lit.a[0] = (vr_iface){0};
+#line 37
     main_hidden_1 = 7;
+#line 37
     t.tab = (void *)(&itab_1);
+#line 37
     t.data = (void *)(&main_hidden_1);
+#line 37
     lit.a[1] = t;
+#line 37
     main_hidden_2 = str_3;
+#line 37
     t_1.tab = (void *)(&itab_2);
+#line 37
     t_1.data = (void *)(&main_hidden_2);
+#line 37
     lit.a[2] = t_1;
+#line 37
     t_2.tab = (void *)(&itab_3);
+#line 37
     t_2.data = (void *)(&main_rect);
+#line 37
     lit.a[3] = t_2;
+#line 37
     lit_1 = (main_Square){0};
+#line 37
     lit_1.side = 4;
+#line 37
     main_hidden_3 = lit_1;
+#line 37
     t_3.tab = (void *)(&itab_4);
+#line 37
     t_3.data = (void *)(&main_hidden_3);
+#line 37
     lit.a[4] = t_3;
+#line 37
     lit_2 = (main_Pair){0};
+#line 37
     lit_2.a = (int8_t)1;
+#line 37
     lit_2.b = str_7;
+#line 37
     main_hidden_4 = lit_2;
+#line 37
     t_4.tab = (void *)(&itab_5);
+#line 37
     t_4.data = (void *)(&main_hidden_4);
+#line 37
     lit.a[5] = t_4;
+#line 37
     lit_3 = (main_Pair){0};
+#line 37
     lit_3.a = (int8_t)1;
+#line 37
     lit_3.b = str_7;
+#line 37
     main_hidden_5 = lit_3;
+#line 37
     t_5.tab = (void *)(&itab_5);
+#line 37
     t_5.data = (void *)(&main_hidden_5);
+#line 37
     lit.a[6] = t_5;
+#line 37
     lit_4 = (main_Pair){0};
+#line 37
     lit_4.a = (int8_t)2;
+#line 37
     lit_4.b = str_7;
+#line 37
     main_hidden_6 = lit_4;
+#line 37
     t_6.tab = (void *)(&itab_5);
+#line 37
     t_6.data = (void *)(&main_hidden_6);
+#line 37
     lit.a[7] = t_6;
+#line 37
     main_hidden_7 = 0x1.8p+00;
+#line 37
     t_7.tab = (void *)(&itab_6);
+#line 37
     t_7.data = (void *)(&main_hidden_7);
+#line 37
     lit.a[8] = t_7;
+#line 37
     lit_5 = (vr_array_3){0};
+#line 37
     lit_5.a[0] = (int8_t)1;
+#line 37
     lit_5.a[1] = (int8_t)2;
+#line 37
     main_hidden_8 = lit_5;
+#line 37
     t_8.tab = (void *)(&itab_7);
+#line 37
     t_8.data = (void *)(&main_hidden_8);
+#line 37
     lit.a[9] = t_8;
+#line 37
     lit_6 = (vr_array_3){0};
+#line 37
     lit_6.a[0] = (int8_t)1;
+#line 37
     lit_6.a[1] = (int8_t)3;
+#line 37
     main_hidden_9 = lit_6;
+#line 37
     t_9.tab = (void *)(&itab_7);
+#line 37
     t_9.data = (void *)(&main_hidden_9);
+#line 37
     lit.a[10] = t_9;
+#line 37
     lit_7 = (vr_array_4){0};
+#line 37
     lit_7.a[0] = 1;
+#line 37
     main_hidden_10 = lit_7;
+#line 37
     t_10.data = (void *)(&main_hidden_10);
+#line 37
     t_10.len = 1;
+#line 37
     t_10.cap = 1;
+#line 37
     main_hidden_11 = t_10;
+#line 37
     t_11.tab = (void *)(&itab_8);
+#line 37
     t_11.data = (void *)(&main_hidden_11);
+#line 37
     lit.a[11] = t_11;
+#line 37
     lit_8 = (vr_array_4){0};
+#line 37
     lit_8.a[0] = 1;
+#line 37
     main_hidden_12 = lit_8;
+#line 37
     t_12.data = (void *)(&main_hidden_12);
+#line 37
     t_12.len = 1;
+#line 37
     t_12.cap = 1;
+#line 37
     main_hidden_13 = t_12;
+#line 37
     t_13.tab = (void *)(&itab_8);
+#line 37
     t_13.data = (void *)(&main_hidden_13);
+#line 37
     lit.a[12] = t_13;
+#line 37
     lit_9 = (main_Box){0};
+#line 37
     lit_9.label = str_12;
+#line 37
     lit_10 = (main_Square){0};
+#line 37
     lit_10.side = 4;
+#line 37
     main_hidden_14 = lit_10;
+#line 37
     t_14.tab = (void *)(&itab_4);
+#line 37
     t_14.data = (void *)(&main_hidden_14);
+#line 37
     lit_9.inside = t_14;
+#line 37
     main_hidden_15 = lit_9;
+#line 37
     t_15.tab = (void *)(&itab_9);
+#line 37
     t_15.data = (void *)(&main_hidden_15);
+#line 37
     lit.a[13] = t_15;
+#line 37
     lit_11 = (main_Box){0};
+#line 37
     lit_11.label = str_12;
+#line 37
     lit_12 = (main_Square){0};
+#line 37
     lit_12.side = 4;
+#line 37
     main_hidden_16 = lit_12;
+#line 37
     t_16.tab = (void *)(&itab_4);
+#line 37
     t_16.data = (void *)(&main_hidden_16);
+#line 37
     lit_11.inside = t_16;
+#line 37
     main_hidden_17 = lit_11;
+#line 37
     t_17.tab = (void *)(&itab_9);
+#line 37
     t_17.data = (void *)(&main_hidden_17);
+#line 37
     lit.a[14] = t_17;
+#line 37
     lit_13 = (main_Box){0};
+#line 37
     lit_13.label = str_12;
+#line 37
     main_hidden_18 = 4;
+#line 37
     t_18.tab = (void *)(&itab_1);
+#line 37
     t_18.data = (void *)(&main_hidden_18);
+#line 37
     lit_13.inside = t_18;
+#line 37
     main_hidden_19 = lit_13;
+#line 37
     t_19.tab = (void *)(&itab_9);
+#line 37
     t_19.data = (void *)(&main_hidden_19);
+#line 37
     lit.a[15] = t_19;
+#line 37
     main_hidden_20 = (int8_t)7;
+#line 37
     t_20.tab = (void *)(&itab_10);
+#line 37
     t_20.data = (void *)(&main_hidden_20);
+#line 37
     lit.a[16] = t_20;
+#line 37
     main_values = lit;
+#line 37
     return;
 }
 
@@ -976,7 +1243,9 @@ bool type_4_equal(vr_ctx *ctx, void *a, void *b) {
 #line 17 "../../testdata/cgen/assert.vare"
 int64_t main_Rect_Area_iface_1(vr_ctx *ctx, void *data) {
     int64_t result = 0;
+#line 17
     result = main_Rect_Area(ctx, (main_Rect *)data);
+#line 17
     return result;
 }
 
@@ -988,14 +1257,18 @@ bool type_5_equal(vr_ctx *ctx, void *a, void *b) {
 #line 22 "../../testdata/cgen/assert.vare"
 vr_string main_Square_Name_iface_1(vr_ctx *ctx, void *data) {
     vr_string result = {0};
+#line 22
     result = main_Square_Name(ctx, *(main_Square *)data);
+#line 22
     return result;
 }
 
 #line 21 "../../testdata/cgen/assert.vare"
 int64_t main_Square_Area_iface_1(vr_ctx *ctx, void *data) {
     int64_t result = 0;
+#line 21
     result = main_Square_Area(ctx, *(main_Square *)data);
+#line 21
     return result;
 }
 

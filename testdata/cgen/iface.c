@@ -258,20 +258,25 @@ const itab2_1 itab_3 = {(void *)&type_1, (void *)&type_4, {{(void *)main_Unit_Ar
 #line 13 "../../testdata/cgen/iface.vare"
 int64_t main_Rect_Area(vr_ctx *ctx, main_Rect r) {
     (void)ctx;
+#line 13
     return r.w * r.h;
 }
 
 #line 15 "../../testdata/cgen/iface.vare"
 void main_Rect_Scale(vr_ctx *ctx, main_Rect r, int64_t by, int64_t *result0, bool *result1) {
     (void)ctx;
+#line 15
     *result0 = (r.w * r.h) * by;
+#line 15
     *result1 = by > 1;
+#line 15
     return;
 }
 
 #line 19 "../../testdata/cgen/iface.vare"
 int64_t main_Square_Area(vr_ctx *ctx, main_Square *s) {
     (void)ctx;
+#line 19
     return (*s).side * (*s).side;
 }
 
@@ -282,21 +287,27 @@ void main_Square_Scale(vr_ctx *ctx, main_Square *s, int64_t by, int64_t *result0
     (*s).side = (*s).side * by;
 #line 23
     *result0 = (*s).side;
+#line 23
     *result1 = false;
+#line 23
     return;
 }
 
 #line 28 "../../testdata/cgen/iface.vare"
 int64_t main_Unit_Area(vr_ctx *ctx, int8_t u) {
     (void)ctx;
+#line 28
     return (int64_t)u;
 }
 
 #line 30 "../../testdata/cgen/iface.vare"
 void main_Unit_Scale(vr_ctx *ctx, int8_t u, int64_t by, int64_t *result0, bool *result1) {
     (void)ctx;
+#line 30
     *result0 = (int64_t)u * by;
+#line 30
     *result1 = true;
+#line 30
     return;
 }
 
@@ -306,13 +317,20 @@ int64_t main_area(vr_ctx *ctx, vr_iface s) {
     void *t_1 = NULL;
     void *t_2 = NULL;
     int64_t t_3 = 0;
+#line 32
     t = s.tab;
+#line 32
     t_1 = s.data;
+#line 32
     if (t == NULL) {
+#line 32
         vr_panic(ctx, 6, 0, 0, 0); /* NilInterface */
     }
+#line 32
     t_2 = *(void **)((uint8_t *)t + 16);
+#line 32
     t_3 = ((vr_fn_1)t_2)(ctx, t_1);
+#line 32
     return t_3;
 }
 
@@ -327,13 +345,20 @@ int64_t main_scaled(vr_ctx *ctx, vr_iface s, int64_t by) {
     bool t_4 = false;
 #line 35
     t = s.tab;
+#line 35
     t_1 = s.data;
+#line 35
     if (t == NULL) {
+#line 35
         vr_panic(ctx, 6, 0, 0, 0); /* NilInterface */
     }
+#line 35
     t_2 = *(void **)((uint8_t *)t + 24);
+#line 35
     ((vr_fn_2)t_2)(ctx, t_1, by, &t_3, &t_4);
+#line 35
     n = t_3;
+#line 35
     big = t_4;
 #line 36
     if (big) {
@@ -350,13 +375,21 @@ int64_t main_ofRect(vr_ctx *ctx, int64_t w, int64_t h) {
     vr_iface t = {0};
     main_Rect hidden = {0};
     int64_t t_1 = 0;
+#line 42
     lit = (main_Rect){0};
+#line 42
     lit.w = w;
+#line 42
     lit.h = h;
+#line 42
     hidden = lit;
+#line 42
     t.tab = (void *)(&itab_1);
+#line 42
     t.data = (void *)(&hidden);
+#line 42
     t_1 = main_area(ctx, t);
+#line 42
     return t_1;
 }
 
@@ -366,12 +399,19 @@ int64_t main_ofSquare(vr_ctx *ctx, main_Square *sq) {
     int64_t t_1 = 0;
     vr_iface t_2 = {0};
     int64_t t_3 = 0;
+#line 44
     t.tab = (void *)(&itab_2);
+#line 44
     t.data = (void *)sq;
+#line 44
     t_1 = main_area(ctx, t);
+#line 44
     t_2.tab = (void *)(&itab_2);
+#line 44
     t_2.data = (void *)sq;
+#line 44
     t_3 = main_scaled(ctx, t_2, 2);
+#line 44
     return t_1 + t_3;
 }
 
@@ -383,27 +423,39 @@ int64_t main_ofUnit(vr_ctx *ctx, int8_t u) {
     vr_iface t_2 = {0};
     int8_t hidden_1 = 0;
     int64_t t_3 = 0;
+#line 46
     hidden = u;
+#line 46
     t.tab = (void *)(&itab_3);
+#line 46
     t.data = (void *)(&hidden);
+#line 46
     t_1 = main_area(ctx, t);
+#line 46
     hidden_1 = u;
+#line 46
     t_2.tab = (void *)(&itab_3);
+#line 46
     t_2.data = (void *)(&hidden_1);
+#line 46
     t_3 = main_scaled(ctx, t_2, 3);
+#line 46
     return t_1 + t_3;
 }
 
 #line 48 "../../testdata/cgen/iface.vare"
 int64_t main_ofNothing(vr_ctx *ctx) {
     int64_t t = 0;
+#line 48
     t = main_area(ctx, (vr_iface){0});
+#line 48
     return t;
 }
 
 #line 50 "../../testdata/cgen/iface.vare"
 bool main_isNil(vr_ctx *ctx, vr_iface s) {
     (void)ctx;
+#line 50
     return s.tab == NULL;
 }
 
@@ -419,34 +471,48 @@ bool main_nothing(vr_ctx *ctx) {
     s = (vr_iface){0};
 #line 54
     t_1 = main_isNil(ctx, s);
+#line 54
     t = t_1;
+#line 54
     if (t) {
+#line 54
         hidden = (int8_t)0;
+#line 54
         t_2.tab = (void *)(&itab_3);
+#line 54
         t_2.data = (void *)(&hidden);
+#line 54
         t_3 = main_isNil(ctx, t_2);
+#line 54
         t = !t_3;
     }
+#line 54
     return t;
 }
 
 #line 59 "../../testdata/cgen/iface.vare"
 int64_t main_ofKept(vr_ctx *ctx) {
     int64_t t = 0;
+#line 59
     t = main_scaled(ctx, main_kept, 2);
+#line 59
     return t;
 }
 
 #line 13 "../../testdata/cgen/iface.vare"
 int64_t main_Rect_Area_iface_1(vr_ctx *ctx, void *data) {
     int64_t result = 0;
+#line 13
     result = main_Rect_Area(ctx, *(main_Rect *)data);
+#line 13
     return result;
 }
 
 #line 15 "../../testdata/cgen/iface.vare"
 void main_Rect_Scale_iface_1(vr_ctx *ctx, void *data, int64_t a0, int64_t *a1, bool *a2) {
+#line 15
     main_Rect_Scale(ctx, *(main_Rect *)data, a0, a1, a2);
+#line 15
     return;
 }
 
@@ -455,38 +521,54 @@ void main_init(vr_ctx *ctx) {
     main_Rect lit = {0};
     vr_iface t = {0};
     (void)ctx;
+#line 57
     lit = (main_Rect){0};
+#line 57
     lit.w = 3;
+#line 57
     lit.h = 4;
+#line 57
     main_hidden_1 = lit;
+#line 57
     t.tab = (void *)(&itab_1);
+#line 57
     t.data = (void *)(&main_hidden_1);
+#line 57
     main_kept = t;
+#line 57
     return;
 }
 
 #line 19 "../../testdata/cgen/iface.vare"
 int64_t main_Square_Area_iface_1(vr_ctx *ctx, void *data) {
     int64_t result = 0;
+#line 19
     result = main_Square_Area(ctx, (main_Square *)data);
+#line 19
     return result;
 }
 
 #line 21 "../../testdata/cgen/iface.vare"
 void main_Square_Scale_iface_1(vr_ctx *ctx, void *data, int64_t a0, int64_t *a1, bool *a2) {
+#line 21
     main_Square_Scale(ctx, (main_Square *)data, a0, a1, a2);
+#line 21
     return;
 }
 
 #line 28 "../../testdata/cgen/iface.vare"
 int64_t main_Unit_Area_iface_1(vr_ctx *ctx, void *data) {
     int64_t result = 0;
+#line 28
     result = main_Unit_Area(ctx, *(int8_t *)data);
+#line 28
     return result;
 }
 
 #line 30 "../../testdata/cgen/iface.vare"
 void main_Unit_Scale_iface_1(vr_ctx *ctx, void *data, int64_t a0, int64_t *a1, bool *a2) {
+#line 30
     main_Unit_Scale(ctx, *(int8_t *)data, a0, a1, a2);
+#line 30
     return;
 }

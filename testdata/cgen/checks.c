@@ -202,20 +202,28 @@ int64_t main_trace = 0;
 #line 6 "../../testdata/cgen/checks.vare"
 int64_t main_divide(vr_ctx *ctx, int64_t a, int64_t b) {
     int64_t t = 0;
+#line 6
     if (b == 0) {
+#line 6
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 6
     t = vr_div_s64(a, b);
+#line 6
     return t;
 }
 
 #line 8 "../../testdata/cgen/checks.vare"
 int8_t main_remainder(vr_ctx *ctx, int8_t a, int8_t b) {
     int8_t t = 0;
+#line 8
     if (b == (int8_t)0) {
+#line 8
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 8
     t = vr_rem_s8(a, b);
+#line 8
     return t;
 }
 
@@ -225,15 +233,22 @@ int64_t main_index(vr_ctx *ctx, int64_t i) {
     vr_array_1 lit = {0};
 #line 11
     lit = (vr_array_1){0};
+#line 11
     lit.a[0] = 1;
+#line 11
     lit.a[1] = 2;
+#line 11
     lit.a[2] = 3;
+#line 11
     lit.a[3] = 4;
+#line 11
     arr = lit;
 #line 12
     if ((uint64_t)i >= UINT64_C(4)) {
+#line 12
         vr_panic(ctx, 2, i, 4, 0); /* IndexOutOfRange */
     }
+#line 12
     return arr.a[i];
 }
 
@@ -244,16 +259,24 @@ int64_t main_unsignedIndex(vr_ctx *ctx, uint64_t i) {
     int64_t t = 0;
 #line 16
     lit = (vr_array_1){0};
+#line 16
     lit.a[0] = 1;
+#line 16
     lit.a[1] = 2;
+#line 16
     lit.a[2] = 3;
+#line 16
     lit.a[3] = 4;
+#line 16
     arr = lit;
 #line 17
     t = (int64_t)i;
+#line 17
     if ((uint64_t)t >= UINT64_C(4)) {
+#line 17
         vr_panic(ctx, 9, t, 4, 0); /* UintOutOfRange */
     }
+#line 17
     return arr.a[t];
 }
 
@@ -265,23 +288,35 @@ int64_t main_indexSlice(vr_ctx *ctx, int64_t n, int64_t i) {
     vr_slice t = {0};
 #line 21
     lit = (vr_array_1){0};
+#line 21
     lit.a[0] = 1;
+#line 21
     lit.a[1] = 2;
+#line 21
     lit.a[2] = 3;
+#line 21
     lit.a[3] = 4;
+#line 21
     arr = lit;
 #line 22
     if ((uint64_t)n > UINT64_C(4)) {
+#line 22
         vr_panic(ctx, 3, 0, n, 4); /* SliceOutOfRange */
     }
+#line 22
     t.data = (void *)(&arr);
+#line 22
     t.len = n;
+#line 22
     t.cap = 4;
+#line 22
     s = t;
 #line 23
     if ((uint64_t)i >= (uint64_t)s.len) {
+#line 23
         vr_panic(ctx, 2, i, s.len, 0); /* IndexOutOfRange */
     }
+#line 23
     return *((int64_t *)s.data + i);
 }
 
@@ -293,18 +328,28 @@ int64_t main_slice(vr_ctx *ctx, int64_t lo, int64_t hi) {
     vr_slice t = {0};
 #line 27
     lit = (vr_array_1){0};
+#line 27
     lit.a[0] = 1;
+#line 27
     lit.a[1] = 2;
+#line 27
     lit.a[2] = 3;
+#line 27
     lit.a[3] = 4;
+#line 27
     arr = lit;
 #line 28
     if (((uint64_t)hi > UINT64_C(4)) | ((uint64_t)lo > (uint64_t)hi)) {
+#line 28
         vr_panic(ctx, 3, lo, hi, 4); /* SliceOutOfRange */
     }
+#line 28
     t.data = (void *)((int64_t *)(void *)(&arr) + lo);
+#line 28
     t.len = hi - lo;
+#line 28
     t.cap = 4 - lo;
+#line 28
     s = t;
 #line 29
     return s.len;
@@ -319,11 +364,16 @@ int64_t main_slice3(vr_ctx *ctx, int64_t hi, int64_t max) {
     arr = (vr_array_1){0};
 #line 34
     if (((uint64_t)max > UINT64_C(4)) | ((uint64_t)hi > (uint64_t)max)) {
+#line 34
         vr_panic(ctx, 10, hi, max, 4); /* MaxOutOfRange */
     }
+#line 34
     t.data = (void *)(&arr);
+#line 34
     t.len = hi;
+#line 34
     t.cap = max;
+#line 34
     s = t;
 #line 35
     return s.cap;
@@ -340,19 +390,29 @@ int64_t main_reslice(vr_ctx *ctx, int64_t n, int64_t hi) {
     arr = (vr_array_2){0};
 #line 41
     if ((uint64_t)n > UINT64_C(8)) {
+#line 41
         vr_panic(ctx, 3, 0, n, 8); /* SliceOutOfRange */
     }
+#line 41
     t.data = (void *)(&arr);
+#line 41
     t.len = n;
+#line 41
     t.cap = 8;
+#line 41
     s = t;
 #line 42
     if ((uint64_t)hi > (uint64_t)s.cap) {
+#line 42
         vr_panic(ctx, 3, 0, hi, s.cap); /* SliceOutOfRange */
     }
+#line 42
     t_2.data = s.data;
+#line 42
     t_2.len = hi;
+#line 42
     t_2.cap = s.cap;
+#line 42
     t_1 = t_2;
 #line 43
     return t_1.len;
@@ -360,9 +420,12 @@ int64_t main_reslice(vr_ctx *ctx, int64_t n, int64_t hi) {
 
 #line 46 "../../testdata/cgen/checks.vare"
 int64_t main_shift(vr_ctx *ctx, int64_t a, int64_t n) {
+#line 46
     if (n < 0) {
+#line 46
         vr_panic(ctx, 4, n, 0, 0); /* NegativeShift */
     }
+#line 46
     return vr_shl_s64(a, (uint64_t)n);
 }
 
@@ -386,10 +449,14 @@ int64_t main_before(vr_ctx *ctx, int64_t i) {
     main_trace = 0;
 #line 60
     if ((uint64_t)i >= UINT64_C(4)) {
+#line 60
         vr_panic(ctx, 2, i, 4, 0); /* IndexOutOfRange */
     }
+#line 60
     t = i;
+#line 60
     t_1 = main_mark(ctx, 1);
+#line 60
     arr.a[t] = t_1;
 #line 61
     return arr.a[0];
@@ -406,18 +473,26 @@ int64_t main_after(vr_ctx *ctx, int64_t zero) {
     main_trace = 0;
 #line 66
     t = main_mark(ctx, 1);
+#line 66
     t_1 = zero;
+#line 66
     t_2 = main_mark(ctx, 2);
+#line 66
     t_3 = t_1 * t_2;
+#line 66
     if (t_3 == 0) {
+#line 66
         vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
     }
+#line 66
     t_4 = vr_div_s64(t, t_3);
+#line 66
     return t_4;
 }
 
 #line 69 "../../testdata/cgen/checks.vare"
 int64_t main_traced(vr_ctx *ctx) {
     (void)ctx;
+#line 69
     return main_trace;
 }

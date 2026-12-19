@@ -568,6 +568,7 @@ func TestBuildOptions(t *testing.T) {
 	if code, err = os.ReadFile(filepath.Join(keep, "program.c")); err != nil {
 		t.Fatal(err)
 	}
+	code = lineDirectives.ReplaceAll(code, nil)
 	start := "void runtime_runMain(vr_ctx *ctx) {\n    example_com__app__geometry_init(ctx);\n    main_init(ctx);\n    main_main(ctx);\n    return;\n}\n"
 	if !strings.Contains(string(code), start) {
 		t.Errorf("the C has no runtime_runMain that starts the packages in the order of the imports and calls main:\n%s", code[len(code)-300:])
@@ -608,6 +609,7 @@ func TestTablesAreData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	code = lineDirectives.ReplaceAll(code, nil)
 	if strings.Contains(string(code), "unicode_init") {
 		t.Errorf("the C has a function unicode_init: a variable of the package unicode is filled when the program starts")
 	}
@@ -674,6 +676,7 @@ func TestInstruction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	code = lineDirectives.ReplaceAll(code, nil)
 	if want := "\ndouble math_Sqrt(vr_ctx *ctx, double x) {\n    (void)ctx;\n    return __builtin_sqrt(x);\n}\n"; !strings.Contains(string(code), want) {
 		t.Errorf("the C has no %q", want)
 	}
@@ -707,6 +710,7 @@ func TestReached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	code = lineDirectives.ReplaceAll(code, nil)
 	const box = "example_com__shared__box_"
 	tests := []struct {
 		name string
@@ -818,7 +822,7 @@ func TestFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := string(data)
+	code := string(lineDirectives.ReplaceAll(data, nil))
 	// function returns the C of the function whose first line ends with
 	// the text given.
 	function := func(start string) string {

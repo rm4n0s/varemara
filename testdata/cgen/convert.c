@@ -185,11 +185,17 @@ void main_widen(vr_ctx *ctx, int8_t a, uint8_t b, int16_t c, uint16_t d, int32_t
     (void)ctx;
 #line 7
     *result0 = (int64_t)a;
+#line 7
     *result1 = (int64_t)b;
+#line 7
     *result2 = (int64_t)c;
+#line 7
     *result3 = (int64_t)d;
+#line 7
     *result4 = (int64_t)e;
+#line 7
     *result5 = (int64_t)f;
+#line 7
     return;
 }
 
@@ -198,11 +204,17 @@ void main_narrow(vr_ctx *ctx, int64_t x, int8_t *result0, uint8_t *result1, int1
     (void)ctx;
 #line 11
     *result0 = (int8_t)x;
+#line 11
     *result1 = (uint8_t)x;
+#line 11
     *result2 = (int16_t)x;
+#line 11
     *result3 = (uint16_t)x;
+#line 11
     *result4 = (int32_t)x;
+#line 11
     *result5 = (uint32_t)x;
+#line 11
     return;
 }
 
@@ -211,9 +223,13 @@ void main_signs(vr_ctx *ctx, int8_t a, uint8_t b, uint8_t *result0, int8_t *resu
     (void)ctx;
 #line 15
     *result0 = (uint8_t)a;
+#line 15
     *result1 = (int8_t)b;
+#line 15
     *result2 = (uint64_t)a;
+#line 15
     *result3 = (int64_t)b;
+#line 15
     return;
 }
 
@@ -222,8 +238,11 @@ void main_toFloat(vr_ctx *ctx, int64_t a, uint64_t b, int32_t c, double *result0
     (void)ctx;
 #line 19
     *result0 = (double)a;
+#line 19
     *result1 = (double)b;
+#line 19
     *result2 = (float)c;
+#line 19
     return;
 }
 
@@ -232,7 +251,9 @@ void main_floatWidth(vr_ctx *ctx, double f, float g, float *result0, double *res
     (void)ctx;
 #line 23
     *result0 = (float)f;
+#line 23
     *result1 = (double)g;
+#line 23
     return;
 }
 
@@ -241,9 +262,13 @@ void main_toInts(vr_ctx *ctx, double f, int8_t *result0, int16_t *result1, int32
     (void)ctx;
 #line 27
     *result0 = vr_float_to_s8((double)f);
+#line 27
     *result1 = vr_float_to_s16((double)f);
+#line 27
     *result2 = vr_float_to_s32((double)f);
+#line 27
     *result3 = vr_float_to_s64((double)f);
+#line 27
     return;
 }
 
@@ -252,9 +277,13 @@ void main_toUints(vr_ctx *ctx, double f, uint8_t *result0, uint16_t *result1, ui
     (void)ctx;
 #line 31
     *result0 = vr_float_to_u8((double)f);
+#line 31
     *result1 = vr_float_to_u16((double)f);
+#line 31
     *result2 = vr_float_to_u32((double)f);
+#line 31
     *result3 = vr_float_to_u64((double)f);
+#line 31
     return;
 }
 
@@ -263,7 +292,9 @@ void main_fromFloat32(vr_ctx *ctx, float f, int32_t *result0, uint8_t *result1) 
     (void)ctx;
 #line 35
     *result0 = vr_float_to_s32((double)f);
+#line 35
     *result1 = vr_float_to_u8((double)f);
+#line 35
     return;
 }
 
@@ -272,7 +303,10 @@ void main_namedTypes(vr_ctx *ctx, double c, uint16_t id, double *result0, int64_
     (void)ctx;
 #line 43
     *result0 = c * 0x1p+01;
+#line 43
     *result1 = (int64_t)id + 1;
+#line 43
     *result2 = (double)id;
+#line 43
     return;
 }

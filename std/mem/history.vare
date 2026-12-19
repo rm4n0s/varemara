@@ -236,6 +236,9 @@ func (t *Tracking) enableHistory(n int) bool {
 	view := sliceHeader{data: p, len: n, cap: n}
 	t.ring = *(*[]released)(unsafe.Pointer(&view))
 	t.histCap = n
+	// Under the address sanitizer, in a test with positions: what the ring
+	// keeps goes to the snapshot that a report reads (SPEC §27.4).
+	runtime.SnapEnable(n)
 	return true
 }
 
@@ -371,6 +374,7 @@ func (t *Tracking) retireAll() {
 // block, which takes precedence. The ranges are compared without adding
 // a size to an address, which could wrap. The oldest records stay first.
 func (t *Tracking) reuse(p unsafe.Pointer, size uintptr) {
+	runtime.SnapReuse(p, size)
 	if t.ringN == 0 {
 		return
 	}
@@ -418,6 +422,7 @@ func (t *Tracking) keep(r released) {
 	at := (t.ringFirst + t.ringN) % n
 	if t.ringN == n {
 		old := &t.ring[t.ringFirst]
+		runtime.SnapForget(old.base, old.size)
 		free(old.alloc, t.backing)
 		free(old.freed, t.backing)
 		at = t.ringFirst
@@ -427,6 +432,7 @@ func (t *Tracking) keep(r released) {
 		t.ringN++
 	}
 	t.ring[at] = r
+	runtime.SnapRetire(r.base, r.size, int(r.reason), r.alloc, r.freed)
 }
 
 // explain makes the incident of an invalid operation on the address p,

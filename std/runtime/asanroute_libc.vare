@@ -1,0 +1,595 @@
+package runtime
+
+import "unsafe"
+
+// The routes of a stale access under the address sanitizer (SPEC §27.4, step
+// 58.4). In the program of a test that keeps a history (-mem-history N) and is
+// built with -sanitize, every Tracking with a history writes what it retires
+// into a snapshot that the runtime keeps beside it: the range of the block, the
+// routes of its allocation and of its release and their sites. When the
+// sanitizer reports an access of memory that was freed or poisoned, it calls
+// asanExplain with its report, before it ends the program: the address is
+// matched to one retired range, and the lines of §27.4 are written after the
+// report, with the route and the position of the access taken from the stack of
+// the report. The report itself and the exit code are the sanitizer's.
+//
+// Nothing here may lock what the program locks, allocate, or read memory that
+// was freed while a report is written: the snapshot is memory of the system
+// that no allocator of the program gives back, its routes are the addresses of
+// the descriptions of functions (constant data) and copies of the names of
+// branches, and the report is written with osWrite. The writers of the
+// snapshot, the trackers on their threads, take a lock of their own; the
+// reader takes none, and a record has a state word that is 0 while it is
+// written, so that the reader skips it.
+
+// The innermost steps of a route that a record keeps, and the bytes of the
+// names of its branches.
+const (
+	snapSteps = 24
+	snapText  = 256
+)
+
+// A snapRoute is a route as a record keeps it: the descriptions of the
+// functions of its innermost steps, and for a step that branch made its name,
+// in the text of the record.
+type snapRoute struct {
+	n    int                  // the steps kept
+	cut  bool                 // the route had steps further out than these
+	fn   [snapSteps]*FuncDesc // from the outermost kept inwards
+	name [snapSteps][2]uint16 // where the name of a branch step stands in text, and its length; 0 and 0 for a function
+	site int                  // the number of the site of the operation, 0 when none
+}
+
+// A snapRecord is one retired block.
+type snapRecord struct {
+	state  uint32 // 0: empty, dropped or being written; otherwise the order of the record, from 1
+	reason int    // 1 a free, 2 a resize that moved the block, 3 a freeAll
+	base   uintptr
+	size   uintptr
+	alloc  snapRoute
+	freed  snapRoute
+	used   int // the bytes of text in use
+	text   [snapText]byte
+}
+
+// snap is the snapshot: on when a Tracking with a history asked for it in a
+// program that has the table of the functions and runs under the sanitizer.
+var snap struct {
+	lock    uint32 // the lock of the writers
+	on      bool
+	recs    unsafe.Pointer // cap records, memory of the system
+	cap     int
+	next    int    // where the next record goes
+	order   uint32 // the order of the last record
+	install bool   // the callback of the sanitizer is set
+}
+
+// stepSymbolCount returns how many entries the table of the functions has, and
+// stepSymbols the address of the first: the name of the function in C and the
+// address of its description. The compiler writes both bodies
+// (internal/lower, site.go) in the program of a test that keeps a history and
+// is built with the address sanitizer; the bodies here are those of every
+// other program.
+func stepSymbolCount() int { return 0 }
+
+// stepSymbols returns the address of the table of stepSymbolCount.
+func stepSymbols() unsafe.Pointer { return nil }
+
+//vare:extern vr_asan_install
+func asanInstall()
+
+// snapLock takes the lock of the writers.
+func snapLock() {
+	for !atomicCompareAndSwapUint32(&snap.lock, 0, 1) {
+		osYield()
+	}
+}
+
+// snapUnlock gives the lock of the writers back.
+func snapUnlock() {
+	atomicStoreUint32(&snap.lock, 0)
+}
+
+// SnapEnable turns the snapshot on for a Tracking that keeps the last n
+// releases: in a program that is built with the address sanitizer and has the
+// table of the functions; elsewhere it does nothing. The snapshot has room for
+// the largest n that it was asked for. Its memory is the system's and stays
+// until the program ends.
+func SnapEnable(n int) {
+	if !asanOn || stepSymbolCount() == 0 || n <= 0 {
+		return
+	}
+	// The memory is taken before the lock: osAlloc drops the records that
+	// its memory overlaps, which takes the lock.
+	snapLock()
+	larger := n > snap.cap
+	snapUnlock()
+	var p unsafe.Pointer
+	size := uintptr(n) * unsafe.Sizeof(snapRecord{})
+	if larger {
+		p = osAlloc(size, unsafe.Alignof(snapRecord{}))
+	}
+	snapLock()
+	if p != nil && n > snap.cap {
+		// The old records stay readable: a reader may hold the old
+		// address. They are not moved; the new ring starts empty, and
+		// what the old one knew is no longer matched.
+		snap.recs = p
+		snap.cap = n
+		snap.next = 0
+		p = nil
+	}
+	snap.on = snap.cap > 0
+	install := snap.on && !snap.install
+	snap.install = snap.install || install
+	snapUnlock()
+	if p != nil {
+		// Another tracker made the ring as large while this one asked.
+		osFree(p)
+	}
+	if install {
+		asanInstall()
+	}
+}
+
+// snapAt returns the record i of the ring.
+func snapAt(i int) *snapRecord {
+	return (*snapRecord)(unsafe.Add(snap.recs, uintptr(i)*unsafe.Sizeof(snapRecord{})))
+}
+
+// SnapRetire puts a retired block into the snapshot: its range, why it was
+// retired (1 a free, 2 a resize that moved it, 3 a freeAll), and the routes of
+// its allocation and of its release as CaptureSited gives them. The oldest
+// record goes when the ring is full. It does nothing when the snapshot is off.
+func SnapRetire(base, size uintptr, reason int, alloc, freed []Step) {
+	if !snap.on {
+		return
+	}
+	snapLock()
+	r := snapAt(snap.next)
+	atomicStoreUint32(&r.state, 0)
+	r.reason = reason
+	r.base = base
+	r.size = size
+	r.used = 0
+	snapCopy(r, &r.alloc, alloc)
+	snapCopy(r, &r.freed, freed)
+	snap.order++
+	if snap.order == 0 {
+		snap.order = 1
+	}
+	atomicStoreUint32(&r.state, snap.order)
+	snap.next = (snap.next + 1) % snap.cap
+	snapUnlock()
+}
+
+// snapCopy copies the route steps into the record r: the steps after the
+// innermost step of the package testing (the route of a test starts at the
+// function of the test, as its report has it), at most snapSteps of the
+// innermost of them, and the site of the operation.
+func snapCopy(r *snapRecord, out *snapRoute, steps []Step) {
+	first := 0
+	for i := range steps {
+		if steps[i].Fn != nil && steps[i].Fn.Pkg == "testing" {
+			first = i + 1
+		}
+	}
+	n := len(steps) - first
+	out.cut = n > snapSteps
+	if out.cut {
+		first = len(steps) - snapSteps
+		n = snapSteps
+	}
+	out.n = n
+	out.site = SiteOf(steps)
+	for i := 0; i < n; i++ {
+		s := &steps[first+i]
+		out.fn[i] = s.Fn
+		out.name[i] = [2]uint16{}
+		if s.Name != "" && len(s.Name) <= snapText-r.used {
+			for j := 0; j < len(s.Name); j++ {
+				r.text[r.used+j] = s.Name[j]
+			}
+			out.name[i] = [2]uint16{uint16(r.used), uint16(len(s.Name))}
+			r.used += len(s.Name)
+		}
+	}
+}
+
+// SnapForget drops the record of the block at base of size bytes: the
+// Tracking let it leave its ring to make room. It does nothing when the
+// snapshot is off.
+func SnapForget(base, size uintptr) {
+	if !snap.on {
+		return
+	}
+	snapLock()
+	for i := 0; i < snap.cap; i++ {
+		r := snapAt(i)
+		if r.state != 0 && r.base == base && r.size == size {
+			atomicStoreUint32(&r.state, 0)
+		}
+	}
+	snapUnlock()
+}
+
+// SnapReuse drops the records whose range overlaps the n bytes at p, which an
+// allocator gives out now: the memory starts a new lifetime, and what the
+// snapshot knew of the old ones there would accuse the new block. It does
+// nothing when the snapshot is off.
+func SnapReuse(p unsafe.Pointer, n uintptr) {
+	if !snap.on {
+		return
+	}
+	addr := uintptr(p)
+	if n == 0 {
+		n = 1
+	}
+	snapLock()
+	for i := 0; i < snap.cap; i++ {
+		r := snapAt(i)
+		if r.state == 0 {
+			continue
+		}
+		other := r.size
+		if other == 0 {
+			other = 1
+		}
+		over := false
+		if r.base >= addr {
+			over = r.base-addr < n
+		} else {
+			over = addr-r.base < other
+		}
+		if over {
+			atomicStoreUint32(&r.state, 0)
+		}
+	}
+	snapUnlock()
+}
+
+// asanExplain is called by the callback of the sanitizer (internal/cgen) with
+// the text of the report, the address that the report is about and the name of
+// its kind, on the thread of the access and with a zero context, before the
+// sanitizer ends the program. For a use of memory that was freed
+// (heap-use-after-free) or poisoned (use-after-poison) it writes the lines of
+// SPEC §27.4 to the standard error output: the allocation and the release of
+// the one retired block whose range holds the address, and the access, from the
+// stack of the report. A block that is not known, or not known alone, reads
+// unavailable. Any other report gets nothing.
+func asanExplain(text *byte, addr uintptr, kind *byte) {
+	if !cEquals(kind, "heap-use-after-free") && !cEquals(kind, "use-after-poison") {
+		return
+	}
+	var r snapRecord
+	found := snapMatch(addr, &r)
+	heading := "use after release"
+	if found {
+		switch r.reason {
+		case 1:
+			heading = "use after free"
+		case 2:
+			heading = "use after resize"
+		case 3:
+			heading = "use after freeAll"
+		}
+	}
+	asanWrite(heading)
+	asanWrite("\n")
+	if found {
+		snapLine("allocated", &r, &r.alloc)
+		snapLine("released", &r, &r.freed)
+	} else {
+		asanWrite("    allocated  unavailable\n")
+		asanWrite("    released   unavailable\n")
+	}
+	accessLine(text)
+}
+
+// snapMatch copies into out the one record whose range holds addr, and
+// reports whether there is exactly one. A record that changes while it is
+// copied is no match.
+func snapMatch(addr uintptr, out *snapRecord) bool {
+	if !snap.on {
+		return false
+	}
+	matches := 0
+	for i := 0; i < snap.cap; i++ {
+		r := snapAt(i)
+		state := atomicLoadUint32(&r.state)
+		if state == 0 {
+			continue
+		}
+		size := r.size
+		if size == 0 {
+			size = 1
+		}
+		if addr < r.base || addr-r.base >= size {
+			continue
+		}
+		matches++
+		if matches > 1 {
+			return false
+		}
+		*out = *r
+		if atomicLoadUint32(&r.state) != state {
+			return false
+		}
+	}
+	return matches == 1
+}
+
+// snapLine writes one line of a record: its label padded to "allocated" and
+// two blanks, the route, two blanks and the position of the site.
+func snapLine(label string, r *snapRecord, route *snapRoute) {
+	asanWrite("    ")
+	asanWrite(label)
+	for i := len(label); i < len("allocated")+2; i++ {
+		asanWrite(" ")
+	}
+	if route.n == 0 {
+		asanWrite("unavailable")
+	} else {
+		if route.cut {
+			asanWrite("...->")
+		}
+		for i := 0; i < route.n; i++ {
+			if i > 0 {
+				asanWrite("->")
+			}
+			at, n := int(route.name[i][0]), int(route.name[i][1])
+			if n > 0 {
+				asanWrite(unsafe.String(&r.text[at], n))
+			} else if route.fn[i] != nil {
+				asanWrite(route.fn[i].Name)
+			}
+		}
+	}
+	asanWrite("  ")
+	file, line, col := SiteAt(route.site)
+	if file == "" {
+		asanWrite("unavailable")
+	} else {
+		asanWrite(file)
+		asanWrite(":")
+		asanInt(line)
+		asanWrite(":")
+		asanInt(col)
+	}
+	asanWrite("\n")
+}
+
+// accessLine writes the line of the access: the route and the position of the
+// access from the stack of the report, the frames after the line "READ of size"
+// or "WRITE of size" up to the first empty line. A frame whose function is a
+// step of the program is a step of the route, from the innermost outwards to the
+// innermost step of the package testing, which is not one; the position is that
+// of the innermost step: its file as a trace names it, and the line that the
+// report gives. The column of a report is one of the C that the compiler wrote
+// (a #line directive carries no column), so it is left out. With no frame that
+// is a step, the route and the position read unavailable.
+func accessLine(text *byte) {
+	var steps [snapSteps]*FuncDesc
+	n := 0
+	cut := false
+	var where *FuncDesc
+	line := 0
+	at := cLineAfter(text, "READ of size")
+	if at == nil {
+		at = cLineAfter(text, "WRITE of size")
+	}
+	for at != nil && *at != 0 && *at != '\n' {
+		next := cNextLine(at)
+		sym, symLen, loc, locLen := frameParts(at, next)
+		if symLen > 0 {
+			fn := stepByName(sym, symLen)
+			if fn != nil {
+				if fn.Pkg == "testing" {
+					break
+				}
+				if n == snapSteps {
+					cut = true
+					break
+				}
+				if n == 0 {
+					where = fn
+					line = locLine(loc, locLen)
+				}
+				steps[n] = fn
+				n++
+			}
+		}
+		at = next
+	}
+	asanWrite("    accessed   ")
+	if n == 0 {
+		asanWrite("unavailable  unavailable\n")
+		return
+	}
+	if cut {
+		asanWrite("...->")
+	}
+	for i := n - 1; i >= 0; i-- {
+		asanWrite(steps[i].Name)
+		if i > 0 {
+			asanWrite("->")
+		}
+	}
+	asanWrite("  ")
+	if where == nil || line == 0 {
+		asanWrite("unavailable\n")
+		return
+	}
+	asanWrite(where.File)
+	asanWrite(":")
+	asanInt(line)
+	asanWrite("\n")
+}
+
+// stepByName returns the description of the function whose name in C is the
+// n bytes at sym, from the table of the functions, or nil. A name that a C
+// compiler gave a suffix of its own (".constprop.0", ".isra.0") is matched
+// without it.
+func stepByName(sym *byte, n int) *FuncDesc {
+	for i := 0; i < n; i++ {
+		if *(*byte)(unsafe.Add(unsafe.Pointer(sym), i)) == '.' {
+			n = i
+			break
+		}
+	}
+	name := unsafe.String(sym, n)
+	count := stepSymbolCount()
+	entry := unsafe.Sizeof("") + unsafe.Sizeof(uintptr(0))
+	for i := 0; i < count; i++ {
+		p := unsafe.Add(stepSymbols(), uintptr(i)*entry)
+		if *(*string)(p) == name {
+			return *(**FuncDesc)(unsafe.Add(p, unsafe.Sizeof("")))
+		}
+	}
+	return nil
+}
+
+// frameParts finds, in the line of a frame from at to end, "#N 0xADDR in NAME
+// LOCATION": the name and the location, each as an address and a length. A line
+// that is not a frame has a name of no bytes.
+func frameParts(at, end *byte) (sym *byte, symLen int, loc *byte, locLen int) {
+	limit := cDistance(at, end)
+	i := 0
+	for i < limit && cAt(at, i) == ' ' {
+		i++
+	}
+	if i >= limit || cAt(at, i) != '#' {
+		return nil, 0, nil, 0
+	}
+	// " in " after the address.
+	for i+3 < limit && !(cAt(at, i) == ' ' && cAt(at, i+1) == 'i' && cAt(at, i+2) == 'n' && cAt(at, i+3) == ' ') {
+		i++
+	}
+	if i+3 >= limit {
+		return nil, 0, nil, 0
+	}
+	i += 4
+	start := i
+	for i < limit && cAt(at, i) != ' ' && cAt(at, i) != '\n' {
+		i++
+	}
+	sym = (*byte)(unsafe.Add(unsafe.Pointer(at), start))
+	symLen = i - start
+	for i < limit && cAt(at, i) == ' ' {
+		i++
+	}
+	locStart := i
+	for i < limit && cAt(at, i) != ' ' && cAt(at, i) != '\n' {
+		i++
+	}
+	return sym, symLen, (*byte)(unsafe.Add(unsafe.Pointer(at), locStart)), i - locStart
+}
+
+// locLine reads the line of a location "file:line:col" or "file:line": the
+// number before the last colon when two numbers end it, else the last number;
+// 0 when there is none.
+func locLine(loc *byte, n int) int {
+	var nums [2]int
+	k := 0
+	i := n
+	for k < 2 {
+		end := i
+		for i > 0 && cAt(loc, i-1) >= '0' && cAt(loc, i-1) <= '9' {
+			i--
+		}
+		if i == end || i == 0 || cAt(loc, i-1) != ':' {
+			break
+		}
+		v := 0
+		for j := i; j < end; j++ {
+			v = v*10 + int(cAt(loc, j)-'0')
+		}
+		nums[k] = v
+		k++
+		i--
+	}
+	switch k {
+	case 2:
+		return nums[1]
+	case 1:
+		return nums[0]
+	}
+	return 0
+}
+
+// cAt returns the byte at offset i of the text at p.
+func cAt(p *byte, i int) byte {
+	return *(*byte)(unsafe.Add(unsafe.Pointer(p), i))
+}
+
+// cDistance returns how many bytes lie from a to b.
+func cDistance(a, b *byte) int {
+	return int(uintptr(unsafe.Pointer(b)) - uintptr(unsafe.Pointer(a)))
+}
+
+// cNextLine returns the start of the line after the one at p: after its end of
+// line, or at the end of the text.
+func cNextLine(p *byte) *byte {
+	i := 0
+	for cAt(p, i) != 0 && cAt(p, i) != '\n' {
+		i++
+	}
+	if cAt(p, i) == '\n' {
+		i++
+	}
+	return (*byte)(unsafe.Add(unsafe.Pointer(p), i))
+}
+
+// cLineAfter returns the start of the line after the first line of the text at
+// p that has s in it, or nil.
+func cLineAfter(p *byte, s string) *byte {
+	if p == nil {
+		return nil
+	}
+	for i := 0; cAt(p, i) != 0; i++ {
+		j := 0
+		for j < len(s) && cAt(p, i+j) == s[j] {
+			j++
+		}
+		if j == len(s) {
+			return cNextLine((*byte)(unsafe.Add(unsafe.Pointer(p), i)))
+		}
+	}
+	return nil
+}
+
+// cEquals reports whether the text at p, which ends with a zero byte, is s.
+func cEquals(p *byte, s string) bool {
+	if p == nil {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if cAt(p, i) != s[i] {
+			return false
+		}
+	}
+	return cAt(p, len(s)) == 0
+}
+
+// asanWrite writes s to the standard error output.
+func asanWrite(s string) {
+	if len(s) > 0 {
+		osWrite(2, unsafe.Pointer(unsafe.StringData(s)), len(s))
+	}
+}
+
+// asanInt writes the decimal digits of v, which is not negative, to the standard
+// error output.
+func asanInt(v int) {
+	var digits [20]byte
+	i := len(digits)
+	for {
+		i--
+		digits[i] = byte('0' + v%10)
+		v /= 10
+		if v == 0 || i == 0 {
+			break
+		}
+	}
+	osWrite(2, unsafe.Pointer(&digits[i]), len(digits)-i)
+}

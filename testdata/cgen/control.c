@@ -222,8 +222,11 @@ int64_t main_sum(vr_ctx *ctx, int64_t n) {
     total = 0;
 #line 15
     i = 0;
+#line 15
     for (;;) {
+#line 15
         if (!(i < n)) {
+#line 15
             goto L1;
         }
         {
@@ -240,10 +243,12 @@ int64_t main_sum(vr_ctx *ctx, int64_t n) {
 #line 22
             total = total + i;
         }
+#line 22
     L2:;
 #line 15
         i = i + 1;
     }
+#line 15
 L1:;
 #line 24
     return total;
@@ -273,12 +278,15 @@ int64_t main_while(vr_ctx *ctx, int64_t n) {
     (void)ctx;
 #line 38
     for (;;) {
+#line 38
         if (!(n > 1)) {
+#line 38
             goto L1;
         }
 #line 39
         n = vr_div_s64(n, 2);
     }
+#line 39
 L1:;
 #line 41
     return n;
@@ -293,35 +301,49 @@ int64_t main_labels(vr_ctx *ctx, vr_array_2 grid) {
     found = 0;
 #line 47
     i = 0;
+#line 47
     for (;;) {
+#line 47
         if (!(i < 3)) {
+#line 47
             goto L1;
         }
         {
 #line 48
             j = 0;
+#line 48
             for (;;) {
+#line 48
                 if (!(j < 3)) {
+#line 48
                     goto L2;
                 }
 #line 49
                 if ((uint64_t)i >= UINT64_C(3)) {
+#line 49
                     vr_panic(ctx, 2, i, 3, 0); /* IndexOutOfRange */
                 }
+#line 49
                 if ((uint64_t)j >= UINT64_C(3)) {
+#line 49
                     vr_panic(ctx, 2, j, 3, 0); /* IndexOutOfRange */
                 }
+#line 49
                 if (grid.a[i].a[j] < 0) {
 #line 50
                     goto L3;
                 }
 #line 52
                 if ((uint64_t)i >= UINT64_C(3)) {
+#line 52
                     vr_panic(ctx, 2, i, 3, 0); /* IndexOutOfRange */
                 }
+#line 52
                 if ((uint64_t)j >= UINT64_C(3)) {
+#line 52
                     vr_panic(ctx, 2, j, 3, 0); /* IndexOutOfRange */
                 }
+#line 52
                 if (grid.a[i].a[j] == 0) {
 #line 53
                     goto L1;
@@ -331,12 +353,15 @@ int64_t main_labels(vr_ctx *ctx, vr_array_2 grid) {
 #line 48
                 j = j + 1;
             }
+#line 48
         L2:;
         }
+#line 48
     L3:;
 #line 47
         i = i + 1;
     }
+#line 47
 L1:;
 #line 58
     return found;
@@ -348,28 +373,39 @@ int64_t main_kind(vr_ctx *ctx, int64_t x) {
     int64_t sel = 0;
 #line 62
     t = x;
+#line 62
     sel = 3;
     {
 #line 63
         if (t == 1) {
+#line 63
             sel = 0;
+#line 63
             goto L1;
         }
+#line 63
         if (t == 2) {
+#line 63
             sel = 0;
+#line 63
             goto L1;
         }
 #line 65
         if (t == 3) {
+#line 65
             sel = 1;
+#line 65
             goto L1;
         }
 #line 68
         if (t == 4) {
+#line 68
             sel = 2;
+#line 68
             goto L1;
         }
     }
+#line 68
 L1:;
 #line 62
     {
@@ -382,6 +418,7 @@ L1:;
         if (sel == 1) {
 #line 66
             x = x + 1;
+#line 66
             sel = 2;
         }
 #line 68
@@ -411,15 +448,20 @@ int64_t main_grade(vr_ctx *ctx, int64_t score) {
     {
 #line 78
         if (score >= 90) {
+#line 78
             sel = 0;
+#line 78
             goto L1;
         }
 #line 80
         if (score >= 50) {
+#line 80
             sel = 1;
+#line 80
             goto L1;
         }
     }
+#line 80
 L1:;
 #line 77
     {
@@ -441,6 +483,7 @@ L1:;
             result = 2;
         }
     }
+#line 84
 L2:;
 #line 86
     return result;
@@ -455,21 +498,27 @@ int64_t main_withInit(vr_ctx *ctx, int64_t a, int64_t b) {
     (void)ctx;
 #line 90
     c = a + b;
+#line 90
     if (c > 0) {
 #line 91
         return c;
     }
 #line 93
     d = a - b;
+#line 93
     t = d;
+#line 93
     sel = -1;
     {
 #line 94
         if (t == 0) {
+#line 94
             sel = 0;
+#line 94
             goto L1;
         }
     }
+#line 94
 L1:;
 #line 93
     {
@@ -509,16 +558,27 @@ int64_t main_labelsOf(vr_ctx *ctx, int64_t a, int64_t b, int64_t c, int64_t d, i
     int64_t t = 0;
 #line 114
     lit = (vr_array_2){0};
+#line 114
     lit.a[0].a[0] = a;
+#line 114
     lit.a[0].a[1] = b;
+#line 114
     lit.a[0].a[2] = c;
+#line 114
     lit.a[1].a[0] = d;
+#line 114
     lit.a[1].a[1] = e;
+#line 114
     lit.a[1].a[2] = f;
+#line 114
     lit.a[2].a[0] = g;
+#line 114
     lit.a[2].a[1] = h;
+#line 114
     lit.a[2].a[2] = i;
+#line 114
     t = main_labels(ctx, lit);
+#line 114
     return t;
 }
 
@@ -533,33 +593,44 @@ int64_t main_mixed(vr_ctx *ctx, int64_t limit) {
     total = 0;
 #line 122
     i = 0;
+#line 122
     for (;;) {
+#line 122
         if (!(i < limit)) {
+#line 122
             goto L1;
         }
         {
 #line 123
             j = 0;
+#line 123
             for (;;) {
 #line 124
                 sel = 3;
                 {
 #line 125
                     if (j > i) {
+#line 125
                         sel = 0;
+#line 125
                         goto L3;
                     }
 #line 127
                     if ((i + j) > 12) {
+#line 127
                         sel = 1;
+#line 127
                         goto L3;
                     }
 #line 129
                     if (vr_rem_s64(j, 2) == 1) {
+#line 129
                         sel = 2;
+#line 129
                         goto L3;
                     }
                 }
+#line 129
             L3:;
 #line 124
                 {
@@ -584,6 +655,7 @@ int64_t main_mixed(vr_ctx *ctx, int64_t limit) {
                         total = total + (i * j);
                     }
                 }
+#line 132
             L4:;
 #line 134
                 total = total + 1;
@@ -591,10 +663,12 @@ int64_t main_mixed(vr_ctx *ctx, int64_t limit) {
                 j = j + 1;
             }
         }
+#line 123
     L5:;
 #line 122
         i = i + 1;
     }
+#line 122
 L1:;
 #line 137
     return total;
@@ -608,7 +682,9 @@ int64_t main_collatz(vr_ctx *ctx, int64_t n) {
     steps = 0;
 #line 142
     for (;;) {
+#line 142
         if (!(n != 1)) {
+#line 142
             goto L1;
         }
 #line 143
@@ -622,6 +698,7 @@ int64_t main_collatz(vr_ctx *ctx, int64_t n) {
 #line 148
         steps = steps + 1;
     }
+#line 148
 L1:;
 #line 150
     return steps;

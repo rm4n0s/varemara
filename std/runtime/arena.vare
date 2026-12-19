@@ -100,6 +100,8 @@ func (c *arenaChunk) take(size, align uintptr) unsafe.Pointer {
 	c.used = start + size
 	if asanOn {
 		c.show(start, c.used)
+		// The memory starts a new lifetime (SPEC §27.4).
+		SnapReuse(unsafe.Pointer(base+start), size)
 	}
 	return unsafe.Pointer(base + start)
 }

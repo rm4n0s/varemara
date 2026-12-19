@@ -25,6 +25,10 @@ const (
 	PoisonExtern    = "vr_asan_poison"
 	UnpoisonExtern  = "vr_asan_unpoison"
 	SanitizedExtern = "vr_asan_active"
+	// InstallExtern sets the callback of the reports of the address
+	// sanitizer that calls Program.AsanReport (SPEC §27.4); it does nothing in a
+	// program without that function and in a build without the sanitizer.
+	InstallExtern = "vr_asan_install"
 )
 
 // callShape returns the number of the signature sig among the signatures that

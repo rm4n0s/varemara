@@ -59,9 +59,10 @@ func (g *generator) function(f *lower.Func) {
 	// The head and the locals belong to the line of the function's name.
 	g.line, g.lineFile = 0, ""
 	g.pos = f.Pos
-	g.lineDirective()
+	g.lineDirective(true)
 	g.printf("%s%s {\n", g.storage(f), g.signature(f))
 	g.depth = 1
+	g.head = true
 	for i, p := range f.Params {
 		if wide(p.Type) {
 			g.linef("%s = VR_TAKE(%s, vr_p%d);", g.decl(p.Type, g.locals[p]), g.typeName(p.Type), i)
@@ -97,6 +98,7 @@ func (g *generator) function(f *lower.Func) {
 			g.linef("(void)%s;", g.locals[l])
 		}
 	}
+	g.head = false
 	g.stmts(f.Body)
 	g.depth = 0
 	g.printf("}\n")
@@ -231,13 +233,18 @@ func (g *generator) stmts(list []lower.Stmt) {
 }
 
 // lineDirective writes "#line" when what is written next comes from
-// another line of the source than what was written before it.
-func (g *generator) lineDirective() {
+// another line of the source than what was written before it, and with
+// exact again before every line after the first that one line of the source
+// is written as: a directive numbers the lines after it one by one, so
+// without it the second line of a statement (the store after the check of an
+// index) would have the number of the next line of the source, and a report
+// of a sanitizer or a debugger would point there (SPEC §27.4).
+func (g *generator) lineDirective(exact bool) {
 	if g.set == nil || !g.pos.IsValid() {
 		return
 	}
 	p := g.set.Position(g.pos)
-	if !p.IsValid() || p.Line == g.line && p.File == g.lineFile {
+	if !p.IsValid() || p.Line == g.line && p.File == g.lineFile && (g.drift == 0 || !exact) {
 		return
 	}
 	if p.File == g.lineFile {
@@ -246,6 +253,7 @@ func (g *generator) lineDirective() {
 		g.printf("#line %d %s\n", p.Line, cString([]byte(p.File)))
 	}
 	g.line, g.lineFile = p.Line, p.File
+	g.drift = 0
 }
 
 func (g *generator) stmt(s lower.Stmt) {

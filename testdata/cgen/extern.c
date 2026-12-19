@@ -203,7 +203,9 @@ uint64_t main_sizes(vr_ctx *ctx);
 int32_t main_absolute(vr_ctx *ctx, int32_t x) {
     int32_t t = 0;
     (void)ctx;
+#line 26
     t = main_cabs(x);
+#line 26
     return t;
 }
 
@@ -211,7 +213,9 @@ int32_t main_absolute(vr_ctx *ctx, int32_t x) {
 uint64_t main_length(vr_ctx *ctx, uint8_t *s) {
     uint64_t t = 0;
     (void)ctx;
+#line 28
     t = main_strlen(s);
+#line 28
     return t;
 }
 
@@ -221,6 +225,7 @@ bool main_fill(vr_ctx *ctx, vr_array_1 *buf, uint8_t c, uint64_t n) {
     (void)ctx;
 #line 31
     t = main_memset((void *)buf, (int32_t)c, n);
+#line 31
     return t == (void *)buf;
 }
 
@@ -228,7 +233,9 @@ bool main_fill(vr_ctx *ctx, vr_array_1 *buf, uint8_t c, uint64_t n) {
 double main_sign(vr_ctx *ctx, double x, double y) {
     double t = 0;
     (void)ctx;
+#line 34
     t = main_copysign(x, y);
+#line 34
     return t;
 }
 
@@ -260,12 +267,14 @@ uint64_t main_distance(vr_ctx *ctx, int64_t *a, int64_t *b) {
 #line 51 "../../testdata/cgen/extern.vare"
 void *main_fromNumber(vr_ctx *ctx, uint64_t n) {
     (void)ctx;
+#line 51
     return (void *)n;
 }
 
 #line 53 "../../testdata/cgen/extern.vare"
 void *main_step(vr_ctx *ctx, void *p, uint8_t n) {
     (void)ctx;
+#line 53
     return (void *)((uint8_t *)p + (int64_t)n);
 }
 

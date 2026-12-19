@@ -189,6 +189,9 @@ func Build(opts Options) (*Result, error) {
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 		lowerOpts.Sites = opts.MemSites
+		// With the address sanitizer, a report of a stale access is joined to
+		// the history (SPEC §27.4).
+		lowerOpts.Correlate = opts.MemSites && opts.Sanitize
 	}
 	prog, err := lower.Lower(lowered, res.Set, res.Diags, lowerOpts)
 	if err != nil {
