@@ -344,3 +344,140 @@ func TestAsanArenaOff(t *testing.T) {
 		})
 	}
 }
+
+// scopedProgram is the program of the checked pools and fixed buffers (SPEC
+// §27.4, step 58.3).
+const scopedProgram = "../../testdata/asan/58.3-scoped"
+
+// scopedClean are the cases of scopedProgram that use only what the
+// allocators give out, and the buffers after EndCheck, with what they print:
+// they run clean in every build.
+var scopedClean = []struct{ name, want string }{
+	{"pool-links", "pool links 640 0 6\n"},
+	{"pool-resize", "pool resize 0 32 true\n"},
+	{"pool-freeall", "pool freeAll 0 1\n"},
+	{"fixed-blocks", "fixed blocks 5 48 0 0 true\n"},
+	{"fallback", "fallback 576 0\n"},
+	{"early-return", "early return 1 256\n"},
+	{"heap-after", "heap after 512 512\n"},
+	{"unchecked", "unchecked 0 0\n"},
+}
+
+// scopedMisuse are the cases that start a check where it cannot start: a
+// panic, the same in every build.
+var scopedMisuse = []struct{ name, want string }{
+	{"begin-late-pool", "panic: mem: BeginCheck of a pool that has given out blocks\nroute: main->beginLatePool->Pool.BeginCheck\n"},
+	{"begin-late-fixed", "panic: mem: BeginCheck of a Fixed that has given out blocks\nroute: main->beginLateFixed->Fixed.BeginCheck\n"},
+	{"begin-twice", "panic: mem: BeginCheck of a pool that is checked already\nroute: main->beginTwice->Pool.BeginCheck\n"},
+}
+
+// TestAsanScoped runs each case of the program of the checked pools and fixed
+// buffers as a child under the address sanitizer, with gcc and with clang. The
+// clean cases end with 0 and print what they read: the links of a pool are
+// followed through poisoned blocks, the blocks given out again are zero, the
+// live neighbours of a freed block, the alignment and a failed resize are as
+// without the check, and after EndCheck an array of the stack, after an early
+// return, and a buffer of the heap are the caller's again. A stale case prints
+// the operation that released the memory, then must end in use-after-poison
+// with the kind of the access and the function of the case: a block of a pool
+// after Free (also its link) and after FreeAll, the last block of a Fixed after
+// Free, the tail that a shrink cut off, a view of a block after Reset, and the
+// buffer of a StackFallback. A misuse is a panic with its route.
+func TestAsanScoped(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the program with the sanitizers")
+	}
+	compiler := testutil.BuildCompiler(t)
+	stale := []struct{ name, op, access, in string }{
+		{"stale-pool", "released by a.Free(p) of the pool", "READ of size 1", "main_stalePool"},
+		{"stale-pool-fresh", "released by nothing: the next block of the pool was never given out", "READ of size 1", "main_stalePoolFresh"},
+		{"stale-pool-link", "released by a.Free(p) of the pool, whose link is in the block", "WRITE of size 1", "main_stalePoolLink"},
+		{"stale-pool-all", "released by pool.FreeAll()", "READ of size 1", "main_stalePoolAll"},
+		{"stale-fixed", "released by a.Free(p), the last block of the Fixed", "READ of size 1", "main_staleFixed"},
+		{"stale-fixed-fresh", "released by nothing: the bytes after the block were never given out", "READ of size 1", "main_staleFixedFresh"},
+		{"stale-tail", "released by a.Resize(p, 64, 16, 8) of the Fixed", "READ of size 1", "main_staleTail"},
+		{"stale-view", "released by fx.Reset()", "READ of size 1", "main_staleView"},
+		{"stale-fallback", "released by Free of the last block of the buffer of the StackFallback", "READ of size 1", "main_staleFallback"},
+	}
+	for _, cc := range []string{"gcc", "clang"} {
+		t.Run(cc, func(t *testing.T) {
+			testutil.NeedCC(t, cc)
+			program := asanBuild(t, compiler, scopedProgram, "-backend", "c", "-cc", cc, "-sanitize")
+			for _, c := range scopedClean {
+				t.Run(c.name, func(t *testing.T) {
+					out, errOut, exit := asanRun(t, program, c.name)
+					if exit != 0 || errOut != c.want {
+						t.Errorf("exit %d, want 0 and %q\nstdout:\n%s\nstderr:\n%s", exit, c.want, out, errOut)
+					}
+				})
+			}
+			for _, c := range scopedMisuse {
+				t.Run(c.name, func(t *testing.T) {
+					out, errOut, exit := asanRun(t, program, c.name)
+					if exit != 2 || !strings.HasPrefix(errOut, c.want) {
+						t.Errorf("exit %d, want 2 and %q\nstdout:\n%s\nstderr:\n%s", exit, c.want, out, errOut)
+					}
+				})
+			}
+			for _, c := range stale {
+				t.Run(c.name, func(t *testing.T) {
+					out, errOut, exit := asanRun(t, program, c.name)
+					if exit == 0 {
+						t.Fatalf("a clean exit: the stale access was not reported\nstdout:\n%s\nstderr:\n%s", out, errOut)
+					}
+					op := strings.Index(errOut, c.op)
+					report := strings.Index(errOut, "AddressSanitizer: use-after-poison")
+					if op < 0 || report < op {
+						t.Errorf("want %q, then a report of use-after-poison\nstderr:\n%s", c.op, errOut)
+					}
+					for _, want := range []string{c.access, c.in, "58.3-scoped/main.vare"} {
+						if !strings.Contains(errOut, want) {
+							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+// TestAsanScopedOff runs the clean cases and the misuses of the program of the
+// checked pools and fixed buffers in the builds without the address sanitizer,
+// natively too: they print the same, so the check changes nothing that a
+// program sees.
+func TestAsanScopedOff(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the program in several ways")
+	}
+	compiler := testutil.BuildCompiler(t)
+	ways := []struct {
+		name  string
+		cc    string
+		flags []string
+	}{
+		{"gcc", "gcc", []string{"-backend", "c", "-cc", "gcc"}},
+		{"clang-release", "clang", []string{"-backend", "c", "-cc", "clang", "-release"}},
+		{"clang-threads", "clang", []string{"-backend", "c", "-cc", "clang", "-sanitize-threads"}},
+		{"native", "", []string{"-backend", "native"}},
+	}
+	for _, w := range ways {
+		t.Run(w.name, func(t *testing.T) {
+			if w.cc != "" {
+				testutil.NeedCC(t, w.cc)
+			}
+			program := asanBuild(t, compiler, scopedProgram, w.flags...)
+			for _, c := range scopedClean {
+				out, errOut, exit := asanRun(t, program, c.name)
+				if exit != 0 || errOut != c.want {
+					t.Errorf("case %s: exit %d, want 0 and %q\nstdout:\n%s\nstderr:\n%s", c.name, exit, c.want, out, errOut)
+				}
+			}
+			for _, c := range scopedMisuse {
+				out, errOut, exit := asanRun(t, program, c.name)
+				if exit != 2 || !strings.HasPrefix(errOut, c.want) {
+					t.Errorf("case %s: exit %d, want 2 and %q\nstdout:\n%s\nstderr:\n%s", c.name, exit, c.want, out, errOut)
+				}
+			}
+		})
+	}
+}

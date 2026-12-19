@@ -1534,7 +1534,7 @@ The test runs every length from 0 to a few vectors, and slices that start at eve
 ## 11. Before you say that it is done
 
 1. `varemara test dir/...` passes, without `-no-ledger`, without `-no-lock` and without `-no-leak-check`.
-2. `varemara test -sanitize dir/...` passes (it needs gcc or clang; the other builds do not): it finds memory that is used after it was freed. With threads, `-sanitize-threads` too.
+2. `varemara test -sanitize dir/...` passes (it needs gcc or clang; the other builds do not): it finds memory that is used after it was freed, also a block of an arena after its `Reset` or `FreeAll`. A test of code that uses a `mem.Pool`, a `mem.Fixed` or a `mem.StackFallback` calls `BeginCheck()` and at once `defer EndCheck()` on it, so that the same is found there. With threads, `-sanitize-threads` too.
 3. Every `new`, `make`, `clone`, `here` and every library function whose comment says "Allocates" has its `free`, its `Free`, or an arena that goes.
 4. Every function that returns new memory says so, and has an allocator as its last parameter.
 5. No `defer` stands in an `if` or a loop that ends too early.

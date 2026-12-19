@@ -835,7 +835,7 @@ A function whose last parameter is a `...` has a second one that takes the alloc
 
 **No memory** is a panic, unless the program asks: `p, ok := new(T)`, `s, ok := make([]T, n)`.
 
-**Indexes are checked**, with the route of the function in the panic. A pointer to memory that was freed is not: build with `-sanitize` while you work.
+**Indexes are checked**, with the route of the function in the panic. A pointer to memory that was freed is not: build with `-sanitize` while you work. Under `-sanitize` a block of an arena that was taken back by `Reset` or `FreeAll` (`context.temp` too) is caught as well, while the arena keeps its memory. A pool, a `Fixed` and a `StackFallback` get the same check when you ask for it: `pool.BeginCheck()` and at once `defer pool.EndCheck()`, on an allocator that has given out nothing yet; the buffer is yours again after `EndCheck`.
 
 ## 10. Threads
 

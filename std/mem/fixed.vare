@@ -1,6 +1,9 @@
 package mem
 
-import "unsafe"
+import (
+	"runtime"
+	"unsafe"
+)
 
 // A Fixed gives out blocks of any size from memory that the program
 // gives it, one after the other, and has no other allocator under it: a
@@ -15,6 +18,7 @@ type Fixed struct {
 	used    uintptr // how many bytes of buf are given out
 	last    uintptr // where the block that was given out last starts
 	hasLast bool
+	checked bool // between BeginCheck and EndCheck: what is not given out is poisoned
 }
 
 // NewFixed returns an allocator over the memory of buf.
@@ -52,16 +56,66 @@ func (f *Fixed) Alloc(size, align uintptr) unsafe.Pointer {
 	f.last, f.hasLast = start, true
 	f.used = start + size
 	p := unsafe.Pointer(base + start)
+	if f.checked {
+		runtime.Unpoison(p, size)
+	}
 	Zero(p, size)
 	return p
+}
+
+// BeginCheck starts a check of the buffer under the address sanitizer (SPEC
+// §27.4): until EndCheck, what is not given out is poisoned, so a read or a
+// write of the last block after its Free, of the part that a Resize cut off, or
+// of any block after Reset is a report at the access. A Free of a block that is
+// not the last does nothing, as without the check, so its block stays
+// accessible. The Fixed must be fresh, with nothing given out yet, and the
+// program must use the buffer only through it until EndCheck: call it as
+//
+//	fixed.BeginCheck()
+//	defer fixed.EndCheck()
+//
+// so that EndCheck runs on every way out of the function, and the buffer, an
+// array of the function or memory of the caller, is the caller's again after
+// it. It does nothing in a build without the sanitizer but mark the Fixed; a
+// Fixed that is not checked calls no hook.
+func (f *Fixed) BeginCheck() {
+	if f.checked {
+		panic("mem: BeginCheck of a Fixed that is checked already")
+	}
+	if f.used != 0 {
+		panic("mem: BeginCheck of a Fixed that has given out blocks")
+	}
+	f.checked = true
+	runtime.Poison(unsafe.Pointer(f.base()), uintptr(len(f.buf)))
+}
+
+// EndCheck ends the check of BeginCheck: the whole buffer is accessible again,
+// and the Fixed goes on without a check. It does nothing for a Fixed that is not
+// checked.
+func (f *Fixed) EndCheck() {
+	if !f.checked {
+		return
+	}
+	f.checked = false
+	runtime.Unpoison(unsafe.Pointer(f.base()), uintptr(len(f.buf)))
+}
+
+// hide poisons the bytes of the buffer from the offset from to the offset to,
+// when the Fixed is checked.
+func (f *Fixed) hide(from, to uintptr) {
+	if f.checked && to > from {
+		runtime.Poison(unsafe.Pointer(f.base()+from), to-from)
+	}
 }
 
 // Free gives the memory of the block back when the block is the one that
 // was given out last, and does nothing for any other block.
 func (f *Fixed) Free(p unsafe.Pointer) {
 	if p != nil && f.hasLast && uintptr(p) == f.base()+f.last {
+		end := f.used
 		f.used = f.last
 		f.hasLast = false
+		f.hide(f.used, end)
 	}
 }
 
@@ -77,9 +131,14 @@ func (f *Fixed) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe
 			return nil
 		}
 		if newSize > oldSize {
+			if f.checked {
+				runtime.Unpoison(unsafe.Add(p, oldSize), newSize-oldSize)
+			}
 			Zero(unsafe.Add(p, oldSize), newSize-oldSize)
 		}
+		end := f.used
 		f.used = f.last + newSize
+		f.hide(f.used, end)
 		return p
 	}
 	if newSize <= oldSize {
@@ -97,8 +156,10 @@ func (f *Fixed) FreeAll() { f.Reset() }
 
 // Reset makes the whole buffer free again.
 func (f *Fixed) Reset() {
+	end := f.used
 	f.used = 0
 	f.hasLast = false
+	f.hide(0, end)
 }
 
 // Used returns how many bytes of the buffer are given out, with the space
