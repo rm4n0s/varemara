@@ -1,0 +1,847 @@
+== testdata/asan/58.5-reports/main.vare
+// A program that allocates from an arena and resets it (SPEC §27.4, step
+// 58.5): the proof of the step shows its machine code, in which a build
+// without the address sanitizer jumps over the hooks of the arena, and the
+// whole reports of the sanitizer for one stale access of each step of M58.
+package main
+
+import "mem"
+
+func main() {
+	ar := mem.NewArena(256, mem.Heap())
+	defer ar.Destroy()
+	n := 0
+	for i := 0; i < 3; i++ {
+		p := (*int)(ar.Allocator().Alloc(8, 8))
+		*p = i
+		n += *p
+		ar.Reset()
+	}
+	println(n)
+}
+
+== testdata/asan/58.5-reports/proof.sh
+#!/bin/bash
+# The proof of step 58.5 (scripts/proof.sh 58.5-reports testdata/asan/58.5-reports -script=proof.sh):
+# (1) the machine code of the function of the arena that gives out a block
+# (runtime_arenaChunk_take), natively and through gcc without the sanitizer:
+# the hook is behind a test that is false there, so it is jumped over; (2) the
+# whole reports of the address sanitizer, as they are, for one stale access of
+# each step of M58 with gcc and with clang, and for the step of the routes with
+# and without -mem-history. $VAREMARA is the compiler built from this tree.
+set -u
+export LC_ALL=C
+dir=$(dirname "$0")
+asan=$(dirname "$dir")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+take() {
+	objdump -d --no-show-raw-insn "$1" | awk '/<runtime_arenaChunk_take>:/{on=1} on{print} on && /^$/{exit}' |
+		sed -E 's/^ *[0-9a-f]+:\t//' | grep -E 'call|^j|test|cmp|asanOn|ret' | sed -E 's/[0-9a-f]{6,} </</'
+}
+
+echo "== the code of runtime_arenaChunk_take, natively (asanOn is the constant false)"
+"$VAREMARA" build -backend native -o "$work/native" "$dir" || exit 1
+"$work/native"
+take "$work/native"
+echo
+echo "== the same through gcc, without the sanitizer (asanOn is a variable, false)"
+"$VAREMARA" build -backend c -cc gcc -o "$work/plain" "$dir" || exit 1
+"$work/plain"
+take "$work/plain"
+
+echo
+echo "== the kernel (examples/kernel), freestanding: no symbol of the sanitizer or of its hooks"
+kernel=$(dirname "$(dirname "$asan")")/examples/kernel
+"$VAREMARA" build -target freestanding/amd64 -backend native -entry start32 -base 0x100000 -o "$work/kernel.elf" "$kernel" || exit 1
+echo "native kernel.elf: $(nm "$work/kernel.elf" | grep -c -E '__asan|vr_asan') symbols"
+"$VAREMARA" build -target freestanding/amd64 -backend c -cc gcc -o "$work/kernel.o" "$kernel" || exit 1
+echo "gcc kernel.o: $(nm "$work/kernel.o" | grep -c -E '__asan|vr_asan') symbols"
+
+report() {
+	echo
+	echo "\$ $*"
+	status=0
+	"$@" > "$work/out" 2>&1 || status=$?
+	cat "$work/out"
+	echo "exit code $status"
+}
+
+for cc in gcc clang; do
+	for step in 58.1-poison:stale-read 58.2-arena:stale-temp 58.3-scoped:stale-pool; do
+		prog=${step%%:*}
+		case=${step#*:}
+		"$VAREMARA" build -backend c -cc "$cc" -sanitize -o "$work/$prog-$cc" "$asan/$prog" || exit 1
+		report "$work/$prog-$cc" "$case"
+	done
+	report "$VAREMARA" test -backend c -cc "$cc" -sanitize -mem-history 4 -run TestStaleRead "$asan/58.4-routes"
+done
+report "$VAREMARA" test -backend c -cc gcc -sanitize -run TestStaleRead "$asan/58.4-routes"
+
+$ testdata/asan/58.5-reports/proof.sh
+== the code of runtime_arenaChunk_take, natively (asanOn is the constant false)
+3
+call   <runtime_arenaChunk_base>
+cmp    %rcx,%rax
+cmpb   $0x0,-0x39(%rbp)
+jne    <runtime_arenaChunk_take+0xaa>
+cmp    %rcx,%rax
+cmpb   $0x0,-0x39(%rbp)
+je     <runtime_arenaChunk_take+0xbb>
+ret
+jmp    <runtime_arenaChunk_take+0x10e>
+call   <runtime_arenaChunk_show>
+call   <runtime_SnapReuse>
+ret
+
+== the same through gcc, without the sanitizer (asanOn is a variable, false)
+3
+call   <runtime_arenaChunk_base>
+cmp    -0x20(%rbp),%rax
+test   %al,%al
+je     <runtime_arenaChunk_take+0xb2>
+cmp    -0x38(%rbp),%rax
+cmpb   $0x0,-0x1(%rbp)
+je     <runtime_arenaChunk_take+0xbf>
+jmp    <runtime_arenaChunk_take+0x125>
+movzbl 0x4b6f(%rip),%eax        # <runtime_asanOn>
+test   %al,%al
+je     <runtime_arenaChunk_take+0x11a>
+call   <runtime_arenaChunk_show>
+call   <runtime_SnapReuse>
+ret
+
+== the kernel (examples/kernel), freestanding: no symbol of the sanitizer or of its hooks
+native kernel.elf: 0 symbols
+gcc kernel.o: 0 symbols
+
+$ /tmp/tmp.sxOw7K0l9N/58.1-poison-gcc stale-read
+sanitized true
+=================================================================
+==2071029==ERROR: AddressSanitizer: use-after-poison on address 0x7beba85e0098 at pc 0x00000040d990 bp 0x7ffd72536ff0 sp 0x7ffd72536fe8
+READ of size 1 at 0x7beba85e0098 thread T0
+    #0 0x00000040d98f in main_readByte testdata/asan/58.1-poison/main.vare:22
+    #1 0x00000040dcbc in main_staleRead testdata/asan/58.1-poison/main.vare:35
+    #2 0x00000040ecf5 in main_main testdata/asan/58.1-poison/main.vare:110
+    #3 0x00000041012c in runtime_runMain std/runtime/start_hosted.vare:39
+    #4 0x00000041038f in runtime_rt0 std/runtime/start_hosted.vare:31
+    #5 0x00000041059a in main std/runtime/memory_hosted.vare:118
+    #6 0x7f8ba987d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #7 0x7f8ba987d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #8 0x000000408304 in _start (/tmp/tmp.sxOw7K0l9N/58.1-poison-gcc+0x408304) (BuildId: a565da7ac0bda17e9cc1bfac255b33e6b533f0bc)
+
+0x7beba85e0098 is located 24 bytes inside of 64-byte region [0x7beba85e0080,0x7beba85e00c0)
+allocated by thread T0 here:
+    #0 0x7f8baa564f8f in calloc (/lib64/libasan.so.8+0x164f8f) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+    #1 0x00000040c477 in runtime_osAlloc std/runtime/os_libc.vare:134
+    #2 0x00000040c549 in runtime_heap_Alloc std/runtime/memory_hosted.vare:22
+    #3 0x00000040c549 in runtime_heap_Alloc_iface_1 std/runtime/memory_hosted.vare:21
+    #4 0x00000040d72f in main_block testdata/asan/58.1-poison/main.vare:16
+    #5 0x00000040dc8d in main_staleRead testdata/asan/58.1-poison/main.vare:33
+    #6 0x00000040ecf5 in main_main testdata/asan/58.1-poison/main.vare:110
+    #7 0x00000041012c in runtime_runMain std/runtime/start_hosted.vare:39
+    #8 0x00000041038f in runtime_rt0 std/runtime/start_hosted.vare:31
+    #9 0x00000041059a in main std/runtime/memory_hosted.vare:118
+    #10 0x7f8ba987d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #11 0x7f8ba987d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #12 0x000000408304 in _start (/tmp/tmp.sxOw7K0l9N/58.1-poison-gcc+0x408304) (BuildId: a565da7ac0bda17e9cc1bfac255b33e6b533f0bc)
+
+SUMMARY: AddressSanitizer: use-after-poison testdata/asan/58.1-poison/main.vare:22 in main_readByte
+Shadow bytes around the buggy address:
+  0x7beba85dfe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7beba85dfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7beba85dff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7beba85dff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7beba85e0000: fa fa fa fa 00 00 00 00 00 00 05 fa fa fa fa fa
+=>0x7beba85e0080: 00 00 f7[f7]f7 f7 00 00 fa fa fa fa fa fa fa fa
+  0x7beba85e0100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7beba85e0180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7beba85e0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7beba85e0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7beba85e0300: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+
+NOTE: the stack trace above identifies the code that *accessed* the poisoned memory.
+To identify the code that *poisoned* the memory, try the experimental setting ASAN_OPTIONS=poison_history_size=<size>.
+==2071029==ABORTING
+exit code 1
+
+$ /tmp/tmp.sxOw7K0l9N/58.2-arena-gcc stale-temp
+released by freeAll(context.temp)
+read =================================================================
+==2071067==ERROR: AddressSanitizer: use-after-poison on address 0x7e8e645f482a at pc 0x00000041666f bp 0x7ffc651caf40 sp 0x7ffc651caf38
+READ of size 1 at 0x7e8e645f482a thread T0
+    #0 0x00000041666e in main_staleTemp testdata/asan/58.2-arena/main.vare:256
+    #1 0x0000004172db in main_main testdata/asan/58.2-arena/main.vare:325
+    #2 0x000000418625 in runtime_runMain std/runtime/start_hosted.vare:39
+    #3 0x000000418888 in runtime_rt0 std/runtime/start_hosted.vare:31
+    #4 0x000000418a93 in main std/mem/pool.vare:228
+    #5 0x7f7e6587d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #6 0x7f7e6587d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #7 0x00000040b314 in _start (/tmp/tmp.sxOw7K0l9N/58.2-arena-gcc+0x40b314) (BuildId: 5d9512846e2cf13a203eb8a454d5d11a4ba17a78)
+
+0x7e8e645f482a is located 42 bytes inside of 65568-byte region [0x7e8e645f4800,0x7e8e64604820)
+allocated by thread T0 here:
+    #0 0x7f7e66564f8f in calloc (/lib64/libasan.so.8+0x164f8f) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+    #1 0x00000040ff35 in runtime_osAlloc std/runtime/os_libc.vare:134
+    #2 0x000000410007 in runtime_heap_Alloc std/runtime/memory_hosted.vare:22
+    #3 0x000000410007 in runtime_heap_Alloc_iface_1 std/runtime/memory_hosted.vare:21
+    #4 0x00000040f8c5 in runtime_Arena_Alloc std/runtime/arena.vare:131
+    #5 0x00000040fdc1 in runtime_Arena_Alloc_iface_1 std/runtime/arena.vare:111
+    #6 0x00000040cf7a in runtime_tryAlloc std/runtime/alloc.vare:37
+    #7 0x00000040d0a0 in runtime_alloc std/runtime/alloc.vare:21
+    #8 0x0000004164db in main_staleTemp testdata/asan/58.2-arena/main.vare:252
+    #9 0x0000004172db in main_main testdata/asan/58.2-arena/main.vare:325
+    #10 0x000000418625 in runtime_runMain std/runtime/start_hosted.vare:39
+    #11 0x000000418888 in runtime_rt0 std/runtime/start_hosted.vare:31
+    #12 0x000000418a93 in main std/mem/pool.vare:228
+    #13 0x7f7e6587d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #14 0x7f7e6587d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #15 0x00000040b314 in _start (/tmp/tmp.sxOw7K0l9N/58.2-arena-gcc+0x40b314) (BuildId: 5d9512846e2cf13a203eb8a454d5d11a4ba17a78)
+
+SUMMARY: AddressSanitizer: use-after-poison testdata/asan/58.2-arena/main.vare:256 in main_staleTemp
+Shadow bytes around the buggy address:
+  0x7e8e645f4580: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7e8e645f4600: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7e8e645f4680: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7e8e645f4700: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7e8e645f4780: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+=>0x7e8e645f4800: 00 00 00 00 f7[f7]f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7e8e645f4880: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7e8e645f4900: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7e8e645f4980: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7e8e645f4a00: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7e8e645f4a80: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+
+NOTE: the stack trace above identifies the code that *accessed* the poisoned memory.
+To identify the code that *poisoned* the memory, try the experimental setting ASAN_OPTIONS=poison_history_size=<size>.
+==2071067==ABORTING
+exit code 1
+
+$ /tmp/tmp.sxOw7K0l9N/58.3-scoped-gcc stale-pool
+released by a.Free(p) of the pool
+=================================================================
+==2071103==ERROR: AddressSanitizer: use-after-poison on address 0x7cbd86be00a0 at pc 0x00000041a94b bp 0x7ffcf38ea1a0 sp 0x7ffcf38ea198
+READ of size 1 at 0x7cbd86be00a0 thread T0
+    #0 0x00000041a94a in main_readByte testdata/asan/58.3-scoped/main.vare:16
+    #1 0x0000004203b6 in main_stalePool testdata/asan/58.3-scoped/main.vare:268
+    #2 0x000000425775 in main_main testdata/asan/58.3-scoped/main.vare:393
+    #3 0x0000004259ae in runtime_runMain std/runtime/start_hosted.vare:39
+    #4 0x000000425c11 in runtime_rt0 std/runtime/start_hosted.vare:31
+    #5 0x000000425e1c in main std/mem/fallback.vare:142
+    #6 0x7f6d87e7d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #7 0x7f6d87e7d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #8 0x00000040f324 in _start (/tmp/tmp.sxOw7K0l9N/58.3-scoped-gcc+0x40f324) (BuildId: 9d78d62ce6b54870b50f8119f659ab9a3b5dfe49)
+
+0x7cbd86be00a0 is located 32 bytes inside of 512-byte region [0x7cbd86be0080,0x7cbd86be0280)
+allocated by thread T0 here:
+    #0 0x7f6d88b64f8f in calloc (/lib64/libasan.so.8+0x164f8f) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+    #1 0x00000041367c in runtime_osAlloc std/runtime/os_libc.vare:134
+    #2 0x00000041374e in runtime_heap_Alloc std/runtime/memory_hosted.vare:22
+    #3 0x00000041374e in runtime_heap_Alloc_iface_1 std/runtime/memory_hosted.vare:21
+    #4 0x000000410cc6 in runtime_tryAlloc std/runtime/alloc.vare:37
+    #5 0x000000410dec in runtime_alloc std/runtime/alloc.vare:21
+    #6 0x000000412522 in runtime_makeSlice std/runtime/alloc.vare:44
+    #7 0x000000420217 in main_stalePool testdata/asan/58.3-scoped/main.vare:260
+    #8 0x000000425775 in main_main testdata/asan/58.3-scoped/main.vare:393
+    #9 0x0000004259ae in runtime_runMain std/runtime/start_hosted.vare:39
+    #10 0x000000425c11 in runtime_rt0 std/runtime/start_hosted.vare:31
+    #11 0x000000425e1c in main std/mem/fallback.vare:142
+    #12 0x7f6d87e7d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #13 0x7f6d87e7d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #14 0x00000040f324 in _start (/tmp/tmp.sxOw7K0l9N/58.3-scoped-gcc+0x40f324) (BuildId: 9d78d62ce6b54870b50f8119f659ab9a3b5dfe49)
+
+SUMMARY: AddressSanitizer: use-after-poison testdata/asan/58.3-scoped/main.vare:16 in main_readByte
+Shadow bytes around the buggy address:
+  0x7cbd86bdfe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cbd86bdfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cbd86bdff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cbd86bdff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cbd86be0000: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+=>0x7cbd86be0080: f7 f7 f7 f7[f7]f7 f7 f7 00 00 00 00 00 00 00 00
+  0x7cbd86be0100: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7cbd86be0180: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7cbd86be0200: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7cbd86be0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7cbd86be0300: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+
+NOTE: the stack trace above identifies the code that *accessed* the poisoned memory.
+To identify the code that *poisoned* the memory, try the experimental setting ASAN_OPTIONS=poison_history_size=<size>.
+==2071103==ABORTING
+exit code 1
+
+$ /tmp/tmp.Tk8VrR1BTD/varemara test -backend c -cc gcc -sanitize -mem-history 4 -run TestStaleRead testdata/asan/58.4-routes
+=================================================================
+==2071190==ERROR: AddressSanitizer: heap-use-after-free on address 0x7b7f793e0100 at pc 0x0000004b47b4 bp 0x7ffd2af0c740 sp 0x7ffd2af0c738
+READ of size 8 at 0x7b7f793e0100 thread T0
+    #0 0x0000004b47b3 in _58_4_routes_Conn_Read testdata/asan/58.4-routes/routes.vare:28
+    #1 0x0000004b4e36 in _58_4_routes_work testdata/asan/58.4-routes/routes.vare:48
+    #2 0x0000004b5577 in _58_4_routes_TestStaleRead testdata/asan/58.4-routes/routes_test.vare:26
+    #3 0x0000004b568c in _58_4_routes_TestStaleRead_value testdata/asan/58.4-routes/routes_test.vare:22
+    #4 0x000000491587 in testing_T_run std/testing/testing.vare:181
+    #5 0x000000491e67 in testing_T_within std/testing/leak.vare:126
+    #6 0x0000004d154d in testing_T_guarded std/testing/leak.vare:88
+    #7 0x0000004d2d1e in testing_Main std/testing/testing.vare:419
+    #8 0x0000004d3a70 in main_main testdata/asan/58.4-routes/_testmain.vare:23
+    #9 0x0000004d3c62 in runtime_runMain std/runtime/start_hosted.vare:39
+    #10 0x0000004d3ec5 in runtime_rt0 std/runtime/start_hosted.vare:31
+    #11 0x0000004f885f in main std/internal/strconv/uscale.vare:291
+    #12 0x7f0f7a67d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #13 0x7f0f7a67d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #14 0x0000004534b4 in _start (/tmp/varemara-test-1919430707/tests+0x4534b4) (BuildId: 1b2d5a2518a40967e97046567187c8459f4797cc)
+
+0x7b7f793e0100 is located 0 bytes inside of 72-byte region [0x7b7f793e0100,0x7b7f793e0148)
+freed by thread T0 here:
+    #0 0x7f0f7b36420f in free.part.0 (/lib64/libasan.so.8+0x16420f) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+    #1 0x000000453c93 in runtime_osFree std/runtime/os_libc.vare:157
+    #2 0x000000453c93 in runtime_heap_Free std/runtime/memory_hosted.vare:28
+    #3 0x000000453c93 in runtime_heap_Free_iface_1 std/runtime/memory_hosted.vare:26
+    #4 0x000000478dfa in mem_Tracking_Free std/mem/tracking.vare:287
+    #5 0x000000479044 in mem_Tracking_Free_iface_1 std/mem/tracking.vare:271
+    #6 0x00000045a976 in runtime_dealloc std/runtime/alloc.vare:76
+    #7 0x0000004b4219 in _58_4_routes_Conn_Close testdata/asan/58.4-routes/routes.vare:23
+    #8 0x0000004b4bce in _58_4_routes_Server_Stop testdata/asan/58.4-routes/routes.vare:43
+    #9 0x0000004b556c in _58_4_routes_TestStaleRead testdata/asan/58.4-routes/routes_test.vare:25
+    #10 0x0000004b568c in _58_4_routes_TestStaleRead_value testdata/asan/58.4-routes/routes_test.vare:22
+    #11 0x000000491587 in testing_T_run std/testing/testing.vare:181
+    #12 0x000000491e67 in testing_T_within std/testing/leak.vare:126
+    #13 0x0000004d154d in testing_T_guarded std/testing/leak.vare:88
+    #14 0x0000004d2d1e in testing_Main std/testing/testing.vare:419
+    #15 0x0000004d3a70 in main_main testdata/asan/58.4-routes/_testmain.vare:23
+    #16 0x0000004d3c62 in runtime_runMain std/runtime/start_hosted.vare:39
+    #17 0x0000004d3ec5 in runtime_rt0 std/runtime/start_hosted.vare:31
+    #18 0x0000004f885f in main std/internal/strconv/uscale.vare:291
+    #19 0x7f0f7a67d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #20 0x7f0f7a67d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #21 0x0000004534b4 in _start (/tmp/varemara-test-1919430707/tests+0x4534b4) (BuildId: 1b2d5a2518a40967e97046567187c8459f4797cc)
+
+previously allocated by thread T0 here:
+    #0 0x7f0f7b364f8f in calloc (/lib64/libasan.so.8+0x164f8f) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+    #1 0x0000004686b6 in runtime_osAlloc std/runtime/os_libc.vare:134
+    #2 0x000000468788 in runtime_heap_Alloc std/runtime/memory_hosted.vare:22
+    #3 0x000000468788 in runtime_heap_Alloc_iface_1 std/runtime/memory_hosted.vare:21
+    #4 0x000000478787 in mem_Tracking_Alloc std/mem/tracking.vare:258
+    #5 0x00000047899f in mem_Tracking_Alloc_iface_1 std/mem/tracking.vare:256
+    #6 0x00000045a6a3 in runtime_tryAlloc std/runtime/alloc.vare:37
+    #7 0x00000045a7c9 in runtime_alloc std/runtime/alloc.vare:21
+    #8 0x0000004b3fbc in _58_4_routes_NewConn testdata/asan/58.4-routes/routes.vare:18
+    #9 0x0000004b493c in _58_4_routes_Server_Start testdata/asan/58.4-routes/routes.vare:38
+    #10 0x0000004b5561 in _58_4_routes_TestStaleRead testdata/asan/58.4-routes/routes_test.vare:24
+    #11 0x0000004b568c in _58_4_routes_TestStaleRead_value testdata/asan/58.4-routes/routes_test.vare:22
+    #12 0x000000491587 in testing_T_run std/testing/testing.vare:181
+    #13 0x000000491e67 in testing_T_within std/testing/leak.vare:126
+    #14 0x0000004d154d in testing_T_guarded std/testing/leak.vare:88
+    #15 0x0000004d2d1e in testing_Main std/testing/testing.vare:419
+    #16 0x0000004d3a70 in main_main testdata/asan/58.4-routes/_testmain.vare:23
+    #17 0x0000004d3c62 in runtime_runMain std/runtime/start_hosted.vare:39
+    #18 0x0000004d3ec5 in runtime_rt0 std/runtime/start_hosted.vare:31
+    #19 0x0000004f885f in main std/internal/strconv/uscale.vare:291
+    #20 0x7f0f7a67d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #21 0x7f0f7a67d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #22 0x0000004534b4 in _start (/tmp/varemara-test-1919430707/tests+0x4534b4) (BuildId: 1b2d5a2518a40967e97046567187c8459f4797cc)
+
+SUMMARY: AddressSanitizer: heap-use-after-free testdata/asan/58.4-routes/routes.vare:28 in _58_4_routes_Conn_Read
+Shadow bytes around the buggy address:
+  0x7b7f793dfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7b7f793dff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7b7f793dff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7b7f793e0000: fa fa fa fa 00 00 00 00 00 00 00 00 00 00 fa fa
+  0x7b7f793e0080: fa fa 00 00 00 00 00 00 00 00 00 00 fa fa fa fa
+=>0x7b7f793e0100:[fd]fd fd fd fd fd fd fd fd fa fa fa fa fa fa fa
+  0x7b7f793e0180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7b7f793e0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7b7f793e0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7b7f793e0300: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7b7f793e0380: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+use after free
+    allocated  TestStaleRead->Server.Start->NewConn  58.4-routes/routes.vare:18:9
+    released   TestStaleRead->Server.Stop->Conn.Close  58.4-routes/routes.vare:23:2
+    accessed   TestStaleRead->work->Conn.Read  58.4-routes/routes.vare:28
+==2071190==ABORTING
+exit code 1
+
+$ /tmp/tmp.sxOw7K0l9N/58.1-poison-clang stale-read
+sanitized true
+=================================================================
+==2071223==ERROR: AddressSanitizer: use-after-poison on address 0x7b693e1e0038 at pc 0x000000566211 bp 0x7ffefd1ccad0 sp 0x7ffefd1ccac8
+READ of size 1 at 0x7b693e1e0038 thread T0
+    #0 0x000000566210 in main_readByte /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.1-poison/main.vare:22:12
+    #1 0x000000566210 in main_staleRead /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.1-poison/main.vare:35:11
+    #2 0x000000564d17 in main_main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.1-poison/main.vare:110:19
+    #3 0x00000056396f in runtime_runMain /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:39:5
+    #4 0x0000005630a5 in runtime_rt0 /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:31:5
+    #5 0x000000567cda in main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/memory_hosted.vare:118:5
+    #6 0x7f093f07d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #7 0x7f093f07d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #8 0x00000046b434 in _start (/tmp/tmp.sxOw7K0l9N/58.1-poison-clang+0x46b434) (BuildId: 0e0887afbb0b5d523a32e87ff9930524de113c35)
+
+0x7b693e1e0038 is located 24 bytes inside of 64-byte region [0x7b693e1e0020,0x7b693e1e0060)
+allocated by thread T0 here:
+    #0 0x00000051b796 in calloc (/tmp/tmp.sxOw7K0l9N/58.1-poison-clang+0x51b796) (BuildId: 0e0887afbb0b5d523a32e87ff9930524de113c35)
+    #1 0x000000565c6f in runtime_osAlloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/os_libc.vare:134:13
+    #2 0x000000565c6f in runtime_heap_Alloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/memory_hosted.vare:22:9
+    #3 0x000000565c6f in runtime_heap_Alloc_iface_1 /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/memory_hosted.vare:21:14
+    #4 0x000000565c6f in main_block /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.1-poison/main.vare:16:11
+    #5 0x0000005660ed in main_staleRead /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.1-poison/main.vare:33:9
+    #6 0x000000564d17 in main_main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.1-poison/main.vare:110:19
+    #7 0x00000056396f in runtime_runMain /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:39:5
+    #8 0x0000005630a5 in runtime_rt0 /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:31:5
+    #9 0x000000567cda in main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/memory_hosted.vare:118:5
+    #10 0x7f093f07d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #11 0x7f093f07d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #12 0x00000046b434 in _start (/tmp/tmp.sxOw7K0l9N/58.1-poison-clang+0x46b434) (BuildId: 0e0887afbb0b5d523a32e87ff9930524de113c35)
+
+SUMMARY: AddressSanitizer: use-after-poison /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.1-poison/main.vare:22:12 in main_readByte
+Shadow bytes around the buggy address:
+  0x7b693e1dfd80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7b693e1dfe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7b693e1dfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7b693e1dff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7b693e1dff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+=>0x7b693e1e0000: fa fa fa fa 00 00 f7[f7]f7 f7 00 00 fa fa fa fa
+  0x7b693e1e0080: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7b693e1e0100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7b693e1e0180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7b693e1e0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7b693e1e0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+
+NOTE: the stack trace above identifies the code that *accessed* the poisoned memory.
+HINT: To identify the code that *poisoned* the memory, try the experimental setting ASAN_OPTIONS=poison_history_size=<size>.
+==2071223==ABORTING
+exit code 1
+
+$ /tmp/tmp.sxOw7K0l9N/58.2-arena-clang stale-temp
+released by freeAll(context.temp)
+read =================================================================
+==2071253==ERROR: AddressSanitizer: use-after-poison on address 0x7e0ddf5e082a at pc 0x000000570daf bp 0x7ffce62865b0 sp 0x7ffce62865a8
+READ of size 1 at 0x7e0ddf5e082a thread T0
+    #0 0x000000570dae in main_staleTemp /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.2-arena/main.vare:256:38
+    #1 0x0000005676f8 in main_main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.2-arena/main.vare:325:13
+    #2 0x00000056610f in runtime_runMain /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:39:5
+    #3 0x000000565845 in runtime_rt0 /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:31:5
+    #4 0x00000057251a in main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/mem/pool.vare:228:5
+    #5 0x7efde047d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #6 0x7efde047d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #7 0x00000046d434 in _start (/tmp/tmp.sxOw7K0l9N/58.2-arena-clang+0x46d434) (BuildId: 8f844b93b0de9c2d199f0efce3ce05020cdce0fb)
+
+0x7e0ddf5e082a is located 42 bytes inside of 65568-byte region [0x7e0ddf5e0800,0x7e0ddf5f0820)
+allocated by thread T0 here:
+    #0 0x00000051d796 in calloc (/tmp/tmp.sxOw7K0l9N/58.2-arena-clang+0x51d796) (BuildId: 8f844b93b0de9c2d199f0efce3ce05020cdce0fb)
+    #1 0x000000562af3 in runtime_osAlloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/os_libc.vare:134:13
+    #2 0x000000561b7b in runtime_Arena_Alloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/arena.vare:131:11
+    #3 0x000000560bad in runtime_tryAlloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/alloc.vare:37:11
+    #4 0x000000560bad in runtime_alloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/alloc.vare:21:9
+    #5 0x000000570b0c in main_staleTemp /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.2-arena/main.vare:252:9
+    #6 0x0000005676f8 in main_main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.2-arena/main.vare:325:13
+    #7 0x00000056610f in runtime_runMain /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:39:5
+    #8 0x000000565845 in runtime_rt0 /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:31:5
+    #9 0x00000057251a in main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/mem/pool.vare:228:5
+    #10 0x7efde047d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #11 0x7efde047d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #12 0x00000046d434 in _start (/tmp/tmp.sxOw7K0l9N/58.2-arena-clang+0x46d434) (BuildId: 8f844b93b0de9c2d199f0efce3ce05020cdce0fb)
+
+SUMMARY: AddressSanitizer: use-after-poison /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.2-arena/main.vare:256:38 in main_staleTemp
+Shadow bytes around the buggy address:
+  0x7e0ddf5e0580: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7e0ddf5e0600: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7e0ddf5e0680: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7e0ddf5e0700: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7e0ddf5e0780: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+=>0x7e0ddf5e0800: 00 00 00 00 f7[f7]f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7e0ddf5e0880: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7e0ddf5e0900: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7e0ddf5e0980: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7e0ddf5e0a00: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7e0ddf5e0a80: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+
+NOTE: the stack trace above identifies the code that *accessed* the poisoned memory.
+HINT: To identify the code that *poisoned* the memory, try the experimental setting ASAN_OPTIONS=poison_history_size=<size>.
+==2071253==ABORTING
+exit code 1
+
+$ /tmp/tmp.sxOw7K0l9N/58.3-scoped-clang stale-pool
+released by a.Free(p) of the pool
+=================================================================
+==2071284==ERROR: AddressSanitizer: use-after-poison on address 0x7cc7fd3e00a0 at pc 0x00000057727f bp 0x7ffdc272b9d0 sp 0x7ffdc272b9c8
+READ of size 1 at 0x7cc7fd3e00a0 thread T0
+    #0 0x00000057727e in main_readByte /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.3-scoped/main.vare:16:12
+    #1 0x00000057727e in main_stalePool /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.3-scoped/main.vare:268:12
+    #2 0x00000056a247 in main_main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.3-scoped/main.vare:393:13
+    #3 0x000000568c1f in runtime_runMain /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:39:5
+    #4 0x000000568355 in runtime_rt0 /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:31:5
+    #5 0x000000579f0a in main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/mem/fallback.vare:142:5
+    #6 0x7f77fe27d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #7 0x7f77fe27d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #8 0x000000470434 in _start (/tmp/tmp.sxOw7K0l9N/58.3-scoped-clang+0x470434) (BuildId: e9e2f3261efaf34ecff0be10d4434d85517d20e9)
+
+0x7cc7fd3e00a0 is located 32 bytes inside of 512-byte region [0x7cc7fd3e0080,0x7cc7fd3e0280)
+allocated by thread T0 here:
+    #0 0x000000520796 in calloc (/tmp/tmp.sxOw7K0l9N/58.3-scoped-clang+0x520796) (BuildId: e9e2f3261efaf34ecff0be10d4434d85517d20e9)
+    #1 0x0000005655e3 in runtime_osAlloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/os_libc.vare:134:13
+    #2 0x000000563cad in runtime_tryAlloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/alloc.vare:37:11
+    #3 0x000000563cad in runtime_alloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/alloc.vare:21:9
+    #4 0x000000576ed6 in runtime_makeSlice /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/alloc.vare:44:11
+    #5 0x000000576ed6 in main_stalePool /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.3-scoped/main.vare:260:9
+    #6 0x00000056a247 in main_main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.3-scoped/main.vare:393:13
+    #7 0x000000568c1f in runtime_runMain /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:39:5
+    #8 0x000000568355 in runtime_rt0 /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:31:5
+    #9 0x000000579f0a in main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/mem/fallback.vare:142:5
+    #10 0x7f77fe27d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #11 0x7f77fe27d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #12 0x000000470434 in _start (/tmp/tmp.sxOw7K0l9N/58.3-scoped-clang+0x470434) (BuildId: e9e2f3261efaf34ecff0be10d4434d85517d20e9)
+
+SUMMARY: AddressSanitizer: use-after-poison /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.3-scoped/main.vare:16:12 in main_readByte
+Shadow bytes around the buggy address:
+  0x7cc7fd3dfe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cc7fd3dfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cc7fd3dff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cc7fd3dff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7cc7fd3e0000: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+=>0x7cc7fd3e0080: f7 f7 f7 f7[f7]f7 f7 f7 00 00 00 00 00 00 00 00
+  0x7cc7fd3e0100: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7cc7fd3e0180: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7cc7fd3e0200: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7cc7fd3e0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7cc7fd3e0300: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+
+NOTE: the stack trace above identifies the code that *accessed* the poisoned memory.
+HINT: To identify the code that *poisoned* the memory, try the experimental setting ASAN_OPTIONS=poison_history_size=<size>.
+==2071284==ABORTING
+exit code 1
+
+$ /tmp/tmp.Tk8VrR1BTD/varemara test -backend c -cc clang -sanitize -mem-history 4 -run TestStaleRead testdata/asan/58.4-routes
+=================================================================
+==2071319==ERROR: AddressSanitizer: heap-use-after-free on address 0x7bd063de0170 at pc 0x00000060312d bp 0x7ffe52226310 sp 0x7ffe52226308
+READ of size 8 at 0x7bd063de0170 thread T0
+    #0 0x00000060312c in _58_4_routes_Conn_Read /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/routes.vare:28:17
+    #1 0x00000060312c in _58_4_routes_work /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/routes.vare:48:9
+    #2 0x0000006035b5 in _58_4_routes_TestStaleRead /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/routes_test.vare:26:11
+    #3 0x0000005d1913 in testing_T_run /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/testing.vare:181:5
+    #4 0x0000005cf5d9 in testing_T_within /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/leak.vare:126:5
+    #5 0x0000005cf5d9 in testing_T_guarded /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/leak.vare:88:5
+    #6 0x0000005da555 in testing_Main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/testing.vare:419:17
+    #7 0x0000005ae428 in main_main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/_testmain.vare:23:5
+    #8 0x0000005abf74 in runtime_runMain /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:39:5
+    #9 0x0000005aaf4a in runtime_rt0 /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:31:5
+    #10 0x00000062f01a in main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/internal/strconv/uscale.vare:291:5
+    #11 0x7f6064c7d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #12 0x7f6064c7d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #13 0x0000004a24e4 in _start (/tmp/varemara-test-3806521674/tests+0x4a24e4) (BuildId: 3543e954f76599903c58536f0648af7163061f46)
+
+0x7bd063de0170 is located 0 bytes inside of 72-byte region [0x7bd063de0170,0x7bd063de01b8)
+freed by thread T0 here:
+    #0 0x00000055209a in free (/tmp/varemara-test-3806521674/tests+0x55209a) (BuildId: 3543e954f76599903c58536f0648af7163061f46)
+    #1 0x0000005be7c2 in mem_Tracking_Free /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/mem/tracking.vare:287:5
+    #2 0x000000602cfb in _58_4_routes_Conn_Close /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/routes.vare:23:5
+    #3 0x000000602cfb in _58_4_routes_Server_Stop /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/routes.vare:43:5
+    #4 0x0000006035a6 in _58_4_routes_TestStaleRead /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/routes_test.vare:25:5
+    #5 0x0000005d1913 in testing_T_run /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/testing.vare:181:5
+    #6 0x0000005cf5d9 in testing_T_within /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/leak.vare:126:5
+    #7 0x0000005cf5d9 in testing_T_guarded /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/leak.vare:88:5
+    #8 0x0000005da555 in testing_Main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/testing.vare:419:17
+    #9 0x0000005ae428 in main_main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/_testmain.vare:23:5
+    #10 0x0000005abf74 in runtime_runMain /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:39:5
+    #11 0x0000005aaf4a in runtime_rt0 /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:31:5
+    #12 0x00000062f01a in main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/internal/strconv/uscale.vare:291:5
+    #13 0x7f6064c7d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #14 0x7f6064c7d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #15 0x0000004a24e4 in _start (/tmp/varemara-test-3806521674/tests+0x4a24e4) (BuildId: 3543e954f76599903c58536f0648af7163061f46)
+
+previously allocated by thread T0 here:
+    #0 0x000000552846 in calloc (/tmp/varemara-test-3806521674/tests+0x552846) (BuildId: 3543e954f76599903c58536f0648af7163061f46)
+    #1 0x0000005990e3 in runtime_osAlloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/os_libc.vare:134:13
+    #2 0x0000005be175 in mem_Tracking_Alloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/mem/tracking.vare:258:11
+    #3 0x00000059714d in runtime_tryAlloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/alloc.vare:37:11
+    #4 0x00000059714d in runtime_alloc /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/alloc.vare:21:9
+    #5 0x0000006029b1 in _58_4_routes_NewConn /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/routes.vare:18:9
+    #6 0x0000006029b1 in _58_4_routes_Server_Start /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/routes.vare:38:11
+    #7 0x00000060359b in _58_4_routes_TestStaleRead /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/routes_test.vare:24:5
+    #8 0x0000005d1913 in testing_T_run /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/testing.vare:181:5
+    #9 0x0000005cf5d9 in testing_T_within /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/leak.vare:126:5
+    #10 0x0000005cf5d9 in testing_T_guarded /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/leak.vare:88:5
+    #11 0x0000005da555 in testing_Main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/testing/testing.vare:419:17
+    #12 0x0000005ae428 in main_main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/_testmain.vare:23:5
+    #13 0x0000005abf74 in runtime_runMain /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:39:5
+    #14 0x0000005aaf4a in runtime_rt0 /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/runtime/start_hosted.vare:31:5
+    #15 0x00000062f01a in main /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/std/internal/strconv/uscale.vare:291:5
+    #16 0x7f6064c7d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #17 0x7f6064c7d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #18 0x0000004a24e4 in _start (/tmp/varemara-test-3806521674/tests+0x4a24e4) (BuildId: 3543e954f76599903c58536f0648af7163061f46)
+
+SUMMARY: AddressSanitizer: heap-use-after-free /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-m56/testdata/asan/58.4-routes/routes.vare:28:17 in _58_4_routes_Conn_Read
+Shadow bytes around the buggy address:
+  0x7bd063ddfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7bd063ddff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7bd063ddff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7bd063de0000: fa fa fa fa 00 00 00 00 00 00 00 00 05 fa fa fa
+  0x7bd063de0080: fa fa 00 00 00 00 00 00 00 00 00 00 fa fa fa fa
+=>0x7bd063de0100: 00 00 00 00 00 00 00 00 00 00 fa fa fa fa[fd]fd
+  0x7bd063de0180: fd fd fd fd fd fd fd fa fa fa fa fa fa fa fa fa
+  0x7bd063de0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7bd063de0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7bd063de0300: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7bd063de0380: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+use after free
+    allocated  TestStaleRead->Server.Start->NewConn  58.4-routes/routes.vare:18:9
+    released   TestStaleRead->Server.Stop->Conn.Close  58.4-routes/routes.vare:23:2
+    accessed   TestStaleRead->work->Conn.Read  58.4-routes/routes.vare:28
+==2071319==ABORTING
+exit code 1
+
+$ /tmp/tmp.Tk8VrR1BTD/varemara test -backend c -cc gcc -sanitize -run TestStaleRead testdata/asan/58.4-routes
+=================================================================
+==2071404==ERROR: AddressSanitizer: heap-use-after-free on address 0x7be2ebfe0090 at pc 0x00000049eec8 bp 0x7ffdda8f3070 sp 0x7ffdda8f3068
+READ of size 8 at 0x7be2ebfe0090 thread T0
+    #0 0x00000049eec7 in _58_4_routes_Conn_Read testdata/asan/58.4-routes/routes.vare:28
+    #1 0x00000049f42e in _58_4_routes_work testdata/asan/58.4-routes/routes.vare:48
+    #2 0x00000049fa65 in _58_4_routes_TestStaleRead testdata/asan/58.4-routes/routes_test.vare:26
+    #3 0x00000049fb89 in _58_4_routes_TestStaleRead_value testdata/asan/58.4-routes/routes_test.vare:22
+    #4 0x00000047df83 in testing_T_run std/testing/testing.vare:181
+    #5 0x00000047e788 in testing_T_within std/testing/leak.vare:126
+    #6 0x0000004b9465 in testing_T_guarded std/testing/leak.vare:88
+    #7 0x0000004bab44 in testing_Main std/testing/testing.vare:419
+    #8 0x0000004bb834 in main_main testdata/asan/58.4-routes/_testmain.vare:23
+    #9 0x0000004bba12 in runtime_runMain std/runtime/start_hosted.vare:39
+    #10 0x0000004bbc75 in runtime_rt0 std/runtime/start_hosted.vare:31
+    #11 0x0000004de626 in main std/internal/strconv/uscale.vare:278
+    #12 0x7f72ed27d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #13 0x7f72ed27d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #14 0x000000447474 in _start (/tmp/varemara-test-3107496589/tests+0x447474) (BuildId: 887bd82ef3540d24819ce40f7d8196a31729eac4)
+
+0x7be2ebfe0090 is located 0 bytes inside of 72-byte region [0x7be2ebfe0090,0x7be2ebfe00d8)
+freed by thread T0 here:
+    #0 0x7f72edf6420f in free.part.0 (/lib64/libasan.so.8+0x16420f) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+    #1 0x000000447c53 in runtime_osFree std/runtime/os_libc.vare:157
+    #2 0x000000447c53 in runtime_heap_Free std/runtime/memory_hosted.vare:28
+    #3 0x000000447c53 in runtime_heap_Free_iface_1 std/runtime/memory_hosted.vare:26
+    #4 0x000000467b9a in mem_Tracking_Free std/mem/tracking.vare:287
+    #5 0x000000467db6 in mem_Tracking_Free_iface_1 std/mem/tracking.vare:271
+    #6 0x00000044dad6 in runtime_dealloc std/runtime/alloc.vare:76
+    #7 0x00000049ea14 in _58_4_routes_Conn_Close testdata/asan/58.4-routes/routes.vare:23
+    #8 0x00000049f22e in _58_4_routes_Server_Stop testdata/asan/58.4-routes/routes.vare:43
+    #9 0x00000049fa5a in _58_4_routes_TestStaleRead testdata/asan/58.4-routes/routes_test.vare:25
+    #10 0x00000049fb89 in _58_4_routes_TestStaleRead_value testdata/asan/58.4-routes/routes_test.vare:22
+    #11 0x00000047df83 in testing_T_run std/testing/testing.vare:181
+    #12 0x00000047e788 in testing_T_within std/testing/leak.vare:126
+    #13 0x0000004b9465 in testing_T_guarded std/testing/leak.vare:88
+    #14 0x0000004bab44 in testing_Main std/testing/testing.vare:419
+    #15 0x0000004bb834 in main_main testdata/asan/58.4-routes/_testmain.vare:23
+    #16 0x0000004bba12 in runtime_runMain std/runtime/start_hosted.vare:39
+    #17 0x0000004bbc75 in runtime_rt0 std/runtime/start_hosted.vare:31
+    #18 0x0000004de626 in main std/internal/strconv/uscale.vare:278
+    #19 0x7f72ed27d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #20 0x7f72ed27d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #21 0x000000447474 in _start (/tmp/varemara-test-3107496589/tests+0x447474) (BuildId: 887bd82ef3540d24819ce40f7d8196a31729eac4)
+
+previously allocated by thread T0 here:
+    #0 0x7f72edf64f8f in calloc (/lib64/libasan.so.8+0x164f8f) (BuildId: a28ebf01aa54e339edbb18cfe63e166347ac64f3)
+    #1 0x0000004595a4 in runtime_osAlloc std/runtime/os_libc.vare:134
+    #2 0x000000459676 in runtime_heap_Alloc std/runtime/memory_hosted.vare:22
+    #3 0x000000459676 in runtime_heap_Alloc_iface_1 std/runtime/memory_hosted.vare:21
+    #4 0x000000467615 in mem_Tracking_Alloc std/mem/tracking.vare:258
+    #5 0x0000004677d2 in mem_Tracking_Alloc_iface_1 std/mem/tracking.vare:256
+    #6 0x00000044d803 in runtime_tryAlloc std/runtime/alloc.vare:37
+    #7 0x00000044d929 in runtime_alloc std/runtime/alloc.vare:21
+    #8 0x00000049e849 in _58_4_routes_NewConn testdata/asan/58.4-routes/routes.vare:18
+    #9 0x00000049f004 in _58_4_routes_Server_Start testdata/asan/58.4-routes/routes.vare:38
+    #10 0x00000049fa4f in _58_4_routes_TestStaleRead testdata/asan/58.4-routes/routes_test.vare:24
+    #11 0x00000049fb89 in _58_4_routes_TestStaleRead_value testdata/asan/58.4-routes/routes_test.vare:22
+    #12 0x00000047df83 in testing_T_run std/testing/testing.vare:181
+    #13 0x00000047e788 in testing_T_within std/testing/leak.vare:126
+    #14 0x0000004b9465 in testing_T_guarded std/testing/leak.vare:88
+    #15 0x0000004bab44 in testing_Main std/testing/testing.vare:419
+    #16 0x0000004bb834 in main_main testdata/asan/58.4-routes/_testmain.vare:23
+    #17 0x0000004bba12 in runtime_runMain std/runtime/start_hosted.vare:39
+    #18 0x0000004bbc75 in runtime_rt0 std/runtime/start_hosted.vare:31
+    #19 0x0000004de626 in main std/internal/strconv/uscale.vare:278
+    #20 0x7f72ed27d340 in __libc_start_call_main (/lib64/libc.so.6+0x7d340) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #21 0x7f72ed27d457 in __libc_start_main@GLIBC_2.2.5 (/lib64/libc.so.6+0x7d457) (BuildId: 147a5b6bdf524987fda044255fd1d297390478f8)
+    #22 0x000000447474 in _start (/tmp/varemara-test-3107496589/tests+0x447474) (BuildId: 887bd82ef3540d24819ce40f7d8196a31729eac4)
+
+SUMMARY: AddressSanitizer: heap-use-after-free testdata/asan/58.4-routes/routes.vare:28 in _58_4_routes_Conn_Read
+Shadow bytes around the buggy address:
+  0x7be2ebfdfe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7be2ebfdfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7be2ebfdff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7be2ebfdff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7be2ebfe0000: fa fa fa fa 00 00 00 00 00 00 00 00 00 00 fa fa
+=>0x7be2ebfe0080: fa fa[fd]fd fd fd fd fd fd fd fd fa fa fa fa fa
+  0x7be2ebfe0100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7be2ebfe0180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7be2ebfe0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7be2ebfe0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x7be2ebfe0300: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==2071404==ABORTING
+exit code 1
+exit code 0
