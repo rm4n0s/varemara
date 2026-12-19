@@ -1,0 +1,30 @@
+package buffer
+
+// vet:borrow data
+func Inspect(data []byte) int { return len(data) }
+
+// vet:own data
+func Destroy(data []byte) { free(data) }
+
+// vet:result 1 own
+func Create() []byte { return make([]byte, 100) }
+
+// Tail is a view.
+//
+// vet:borrow data
+//   vet:result 1 borrow data
+func Tail(data []byte) []byte {
+	return data[1:]
+}
+
+type Buf struct{ b []byte }
+
+// vet:borrow dst
+// vet:result 1 borrow dst
+func (b *Buf) Read(dst []byte) []byte { return dst }
+
+// vet:borrow src
+func CopyInto(dst []byte, src []byte) []byte {
+	copy(dst, src)
+	return dst
+}

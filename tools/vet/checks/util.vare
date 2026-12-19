@@ -41,8 +41,11 @@ func (p *pass) callee(call *ast.CallExpr) *types.Func {
 	case *ast.Ident:
 		return p.funcOf(fun)
 	case *ast.IndexExpr:
-		if id, ok := unparen(fun.X).(*ast.Ident); ok {
-			return p.funcOf(id)
+		switch x := unparen(fun.X).(type) {
+		case *ast.Ident:
+			return p.funcOf(x)
+		case *ast.SelectorExpr:
+			return p.funcOf(x.Sel) // pkg.F[T]
 		}
 	case *ast.SelectorExpr:
 		if sel := p.info.Selections[fun]; sel != nil {

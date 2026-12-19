@@ -382,3 +382,38 @@ func TestOutOfMemory(t *testing.T) {
 		t.Errorf("exit code %d, %d findings, standard error output %q, want 1, 13 and none:\n%s", code, strings.Count(out.String(), "\n"), errOut.String(), out.String())
 	}
 }
+
+// The package of TestOwnershipCommand: a valid contract and one that names a number.
+const contracted = "package o\n\n// vet:borrow data\n// vet:result 1 borrow data\nfunc Tail(data []byte) []byte { return data[1:] }\n\n// vet:own n\nfunc Count(n int) int { return n }\n"
+
+// TestOwnershipCommand: the check ownership of SPEC §27.5 through the command, by default and by
+// name; a contract that is fixed is no finding.
+func TestOwnershipCommand(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	std := useLibrary(t)
+	defer restoreLibrary(std)
+	w := newWorkspace(t)
+	defer w.remove()
+	file := w.write("o/o.vare", contracted)
+	wrong := cat(file, ":7:1: vet(ownership): vet:own n: a parameter of the type int has no contract; a pointer, a slice and a string have\n")
+	w.write("f/f.vare", strings.Replace(contracted, "// vet:own n\n", "// Count says nothing of n.\n", 1, context.allocator))
+	tests := []struct {
+		name string
+		args []string
+		code int
+		out  string
+	}{
+		{"by default", []string{w.path("o")}, 1, wrong},
+		{"by name", []string{"-checks", "ownership", w.path("o")}, 1, wrong},
+		{"another check", []string{"-checks", "doublefree", w.path("o")}, 0, ""},
+		{"fixed", []string{w.path("f")}, 0, ""},
+	}
+	for _, tt := range tests {
+		code, stdout, stderr := do(tt.args...)
+		if code != tt.code || stdout != tt.out || stderr != "" {
+			t.Errorf("%s: exit code %d, standard output %q, want %d and %q (stderr %q)", tt.name, code, stdout, tt.code, tt.out, stderr)
+		}
+	}
+}

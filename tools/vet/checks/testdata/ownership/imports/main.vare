@@ -1,0 +1,25 @@
+package main
+
+import "tools/vet/checks/testdata/ownership/imports/lib"
+
+// vet:borrow s
+func local(s string) int { return len(s) }
+
+func main() {
+	data := lib.Create()               // CONTRACT "result 1 own"
+	_ = lib.Inspect(data)              // CONTRACT "borrow data"
+	_ = lib.Tail(data)                 // CONTRACT "borrow data; result 1 borrow data"
+	_ = lib.Plain(data)                // CONTRACT ""
+	_ = lib.Wrong(data)                // CONTRACT "result 1 own"
+	_ = local("x")                     // CONTRACT "borrow s"
+	var b lib.Buf
+	_ = b.Read(data)                   // CONTRACT "borrow dst; result 1 borrow dst"
+	b.Keep(nil)                        // CONTRACT "own data"
+	ints := []int{1, 2}
+	_ = lib.First(ints)                // CONTRACT "borrow s; result 1 borrow s"
+	_ = lib.First[int](ints)           // CONTRACT "borrow s; result 1 borrow s"
+	var st lib.Stack[int]
+	st.Push(&ints[0])                  // CONTRACT "own x"
+	_ = len(data)                      // CONTRACT ""
+	lib.Destroy(data)                  // CONTRACT "own data"
+}

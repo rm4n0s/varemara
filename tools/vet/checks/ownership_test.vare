@@ -1,0 +1,116 @@
+package checks
+
+import (
+	"strings"
+	"testing"
+	"vare/ast"
+	"vare/load"
+)
+
+// TestOwnership reads the contracts of testdata/ownership: the four examples of SPEC §27.5 and the
+// others that are valid give no finding, and each one that is wrong is one at its line.
+func TestOwnership(t *testing.T) {
+	checkMessages(t, "testdata/ownership", "ownership", []string{
+		"24:1: a second vet:borrow data of dup",
+		"29:1: vet:own data contradicts vet:borrow data of conflict",
+		"31:1: vet:result 1 borrow data contradicts vet:result 1 own of conflict",
+		"38:1: vet:borrow m: a parameter of the type p.M has no contract; a pointer, a slice and a string have",
+		"39:1: vet:borrow n: a parameter of the type int has no contract; a pointer, a slice and a string have",
+		"40:1: vet:own d: a parameter of the type [dynamic]int has no contract; a pointer, a slice and a string have",
+		"41:1: vet:own f: a parameter of the type func() has no contract; a pointer, a slice and a string have",
+		"44:1: vet:borrow x: a parameter of the type T has no contract; a pointer, a slice and a string have",
+		"45:1: vet:borrow rest: the variadic parameter rest has no contract",
+		"48:1: vet:result 1 own: a result of the type error has no contract; a pointer, a slice and a string have",
+		"67:1: vet:borrow x: unnamed has no parameter x",
+		"70:1: vet:borrow _: a blank parameter has no contract",
+		"73:1: vet:borrow b: b is the receiver of Buf.Read, which has no contract",
+		"78:1: vet:result 0: one has one result, number 1",
+		"79:1: vet:result 2: one has one result, number 1",
+		"80:1: vet:result x: one has one result, number 1",
+		"81:1: vet:result 99999999: one has one result, number 1",
+		"84:1: vet:result 1: none has no result",
+		"87:1: vet:result 3: two has 2 results, numbered from 1 to 2",
+		"92:1: vet:result 2: fails has one result, number 1",
+		"97:1: vet:result 1 borrow data of notBorrowed: data is no parameter that a valid vet:borrow data borrows",
+		"101:1: vet:result 1 borrow data of owned: data is no parameter that a valid vet:borrow data borrows",
+		"104:1: vet:result 1 borrow other of unknownSource: other is no parameter that a valid vet:borrow other borrows",
+		"108:1: vet:own data contradicts vet:borrow data of contradictedSource",
+		"109:1: vet:result 1 borrow data of contradictedSource: data is no parameter that a valid vet:borrow data borrows",
+		"113:1: vet:borrow is no contract: the forms are vet:borrow <parameter>, vet:own <parameter>, vet:result <n> own or vet:result <n> borrow <parameter>",
+		"114:1: vet:lend data is no contract: the forms are vet:borrow <parameter>, vet:own <parameter>, vet:result <n> own or vet:result <n> borrow <parameter>",
+		"115:1: vet:result 1 is no contract: the forms are vet:borrow <parameter>, vet:own <parameter>, vet:result <n> own or vet:result <n> borrow <parameter>",
+		"116:1: vet:borrow data more is no contract: the forms are vet:borrow <parameter>, vet:own <parameter>, vet:result <n> own or vet:result <n> borrow <parameter>",
+		"117:1: vet: borrow data is no contract: the forms are vet:borrow <parameter>, vet:own <parameter>, vet:result <n> own or vet:result <n> borrow <parameter>",
+		"118:1: vet:result 1 borrow is no contract: the forms are vet:borrow <parameter>, vet:own <parameter>, vet:result <n> own or vet:result <n> borrow <parameter>",
+		"119:1: vet: is no contract: the forms are vet:borrow <parameter>, vet:own <parameter>, vet:result <n> own or vet:result <n> borrow <parameter>",
+	})
+}
+
+// contractMark ends a line of testdata/ownership/imports with the contract of its call.
+const contractMark = "// CONTRACT \""
+
+// TestContractsAcrossPackages builds the table of the contracts of a program whose package main
+// calls the functions, the methods and the instances of generic ones of another package, and
+// compares the contract that the table has for the callee of each call with its line. A
+// clause that is wrong in the other package is no fact, and is not reported when only main is
+// checked.
+func TestContractsAcrossPackages(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	prog := loadDir(t, "testdata/ownership/imports")
+	var main *load.Package
+	for _, pkg := range prog.Packages {
+		if pkg.Result != nil && pkg.Result.Pkg != nil && pkg.Result.Pkg.Name() == "main" {
+			main = pkg
+		}
+	}
+	if main == nil {
+		t.Fatal("no package main")
+	}
+	prog.Packages = one(context.allocator, main)
+	table := contractsOf(prog)
+	p := ptr(context.temp, pass{prog: prog, pkg: main, info: main.Result.Info, out: context.allocator})
+	calls := 0
+	for _, file := range main.Files {
+		content := strings.FromBytes(prog.Set.File(file.Pos()).Content, context.temp)
+		lines := strings.Split(content, "\n", context.temp)
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			line := lines[prog.Set.Position(call.Pos()).Line-1]
+			at := strings.LastIndex(line, contractMark)
+			if at < 0 {
+				return true
+			}
+			calls++
+			want := strings.TrimSuffix(line[at+len(contractMark):], "\"")
+			if got := table.of(p.callee(call)).String(); got != want {
+				t.Errorf("%s: the contract of %s is %q, want %q", prog.Set.Position(call.Pos()).String(context.temp), text(call.Fun), got, want)
+			}
+			return false
+		})
+	}
+	if calls != 13 {
+		t.Errorf("%d calls with a contract to compare, want 13", calls)
+	}
+	if found := Run(prog, []string{Ownership}); len(found) != 0 {
+		t.Errorf("%d findings in main, want none: %s", len(found), found[0].String(context.temp))
+	}
+}
+
+// TestOwnershipGeneric reads the contracts of generic functions, whose parameters and results
+// are read from the source: a type of another package, of the package and of the universe, a
+// pointer, and a type parameter.
+func TestOwnershipGeneric(t *testing.T) {
+	checkMessages(t, "testdata/ownership/generic", "ownership", []string{
+		"15:1: vet:borrow b: a parameter of the type strings.Builder has no contract; a pointer, a slice and a string have",
+		"19:1: vet:borrow m: a parameter of the type M has no contract; a pointer, a slice and a string have",
+		"23:1: vet:own n: a parameter of the type int has no contract; a pointer, a slice and a string have",
+		"25:1: vet:result 2 own: a result of the type T has no contract; a pointer, a slice and a string have",
+		"29:1: vet:borrow x: a parameter of the type V has no contract; a pointer, a slice and a string have",
+		"33:1: vet:borrow n: a parameter of the type Name has no contract; a pointer, a slice and a string have",
+	})
+}

@@ -1,0 +1,546 @@
+package checks
+
+import (
+	"strings"
+	"vare/ast"
+	"vare/load"
+	"vare/scanner"
+	"vare/types"
+)
+
+// The contracts of ownership (SPEC §27.5, step 59.1): a function or a method promises, in
+// lines of its documentation comment, what it does with a parameter and what a result is.
+//
+//	// vet:borrow data            the function uses data during the call, and keeps nothing of it
+//	// vet:own data               the function is given the block of data, and frees or passes it on
+//	// vet:result 1 own           the first result is a block that the caller is given
+//	// vet:result 1 borrow data   the first result is a view of data, and lives as long as it does
+//
+// The compiler ignores these comments; the check ownership reads them. It reports the contracts
+// that are wrong (a line that starts with vet: and is no contract, a parameter that does not
+// exist, a type that has no contract, a duplicate, a contradiction, a bad index of a result, a
+// borrowed result whose parameter is not borrowed), and the table of the valid ones of every
+// package of the program, by declaration, is what the checks of calls and bodies read. A
+// clause that is wrong gives no fact; the valid clauses of the same comment stay.
+
+// The ownership that a contract gives a parameter or a result.
+type ownMode int
+
+const (
+	ownUnknown ownMode = iota // no valid clause: nothing is known
+	ownBorrow
+	ownOwn
+)
+
+// A contract is what the valid clauses of the comment of one declaration promise.
+type contract struct {
+	name    string             // the function as a message names it: "Inspect", "Buffer.Read"
+	order   []string           // the names of the parameters, in order ("" for one without a name)
+	params  map[string]ownMode // by the name of the parameter; a parameter with no clause is not there
+	results []resultContract   // one for each result, in order (not the error of cant)
+}
+
+// The contract of one result.
+type resultContract struct {
+	mode   ownMode
+	source string // for ownBorrow: the parameter whose block the result is a view of
+}
+
+// param returns what the contract says of the parameter name.
+func (c *contract) param(name string) ownMode {
+	if c == nil {
+		return ownUnknown
+	}
+	return c.params[name]
+}
+
+// result returns what the contract says of result i (from 0).
+func (c *contract) result(i int) resultContract {
+	if c == nil || i < 0 || i >= len(c.results) {
+		return resultContract{}
+	}
+	return c.results[i]
+}
+
+// String returns the contract as the tests compare it: the clauses in the order of the
+// parameters, then of the results, "borrow data; result 1 borrow data"; "" for none.
+func (c *contract) String() string {
+	if c == nil {
+		return ""
+	}
+	var parts []string
+	for _, name := range c.order {
+		switch c.params[name] {
+		case ownBorrow:
+			parts = appendTo(parts, context.temp, cat("borrow ", name))
+		case ownOwn:
+			parts = appendTo(parts, context.temp, cat("own ", name))
+		}
+	}
+	for i, r := range c.results {
+		switch r.mode {
+		case ownOwn:
+			parts = appendTo(parts, context.temp, cat("result ", itoa(i+1), " own"))
+		case ownBorrow:
+			parts = appendTo(parts, context.temp, cat("result ", itoa(i+1), " borrow ", r.source))
+		}
+	}
+	return strings.Join(parts, "; ", context.temp)
+}
+
+// The table of the contracts of a program: of every function and method that a package of it
+// declares, and that its packages import, by the position of the name of the declaration.
+type contracts struct {
+	byDecl map[scanner.Pos]*contract
+}
+
+// contractsOf reads the contracts of every package of the program and of every package that
+// they import. A declaration whose comment has no valid clause is not in the table.
+//
+// Allocates: the table is in context.temp.
+func contractsOf(prog *Program) *contracts {
+	t := ptr(context.temp, contracts{byDecl: make(map[scanner.Pos]*contract, context.temp)})
+	seen := make(map[*load.Package]bool, context.temp)
+	var todo []*load.Package
+	todo = appendAll(todo, context.temp, prog.Packages)
+	for len(todo) > 0 {
+		pkg := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if pkg == nil || seen[pkg] {
+			continue
+		}
+		seen[pkg] = true
+		for _, imp := range pkg.Imports {
+			todo = appendTo(todo, context.temp, imp)
+		}
+		if pkg.Result == nil || pkg.Result.Info == nil {
+			continue
+		}
+		for _, file := range pkg.Files {
+			for _, d := range file.Decls {
+				decl, ok := d.(*ast.FuncDecl)
+				if !ok || decl.Doc == nil {
+					continue
+				}
+				if c := readContract(nil, pkg, pkg.Result.Info, decl); c != nil {
+					t.byDecl[decl.Name.Pos()] = c
+				}
+			}
+		}
+	}
+	return t
+}
+
+// of returns the contract of the function or the method f, nil when it has none: an instance
+// of a generic function or of a method of a generic type has the position of its declaration,
+// and so its contract.
+func (t *contracts) of(f *types.Func) *contract {
+	if t == nil || f == nil {
+		return nil
+	}
+	return t.byDecl[f.Pos()]
+}
+
+// ownership reports the contracts of the package that are wrong (SPEC §27.5).
+func ownership(p *pass) {
+	for _, file := range p.files() {
+		for _, d := range file.Decls {
+			if decl, ok := d.(*ast.FuncDecl); ok && decl.Doc != nil {
+				readContract(p, p.pkg, p.info, decl)
+			}
+		}
+	}
+}
+
+// A slot is a parameter or a result of a declaration, which a contract may name.
+type slot struct {
+	name     string      // "" for one without a name
+	pos      scanner.Pos // of the name, or of the type of one without a name
+	typ      string      // the type as a message writes it
+	eligible bool        // a pointer, a slice or a string, also of a named type
+	variadic bool        // the last parameter, "...T"
+	expr     ast.Expr    // the expression of its type
+}
+
+// The slots of a declaration.
+type slots struct {
+	recv    string // the name of the receiver, "" for none
+	params  []slot
+	results []slot // without the error of cant
+}
+
+// slotsOf returns the parameters and the results of the declaration. Their types are those of
+// the checker; a generic function and a method of a generic type, which SPEC §5.3 checks only
+// in their copies, have their types read from the source (typeSlot).
+func slotsOf(pkg *load.Package, info *types.Info, decl *ast.FuncDecl) *slots {
+	s := ptr(context.temp, slots{})
+	if decl.Recv != nil && len(decl.Recv.List) > 0 && len(decl.Recv.List[0].Names) > 0 {
+		s.recv = decl.Recv.List[0].Names[0].Name
+	}
+	var sig *types.Signature
+	if f, _ := info.Defs[decl.Name].(*types.Func); f != nil {
+		sig = f.Signature()
+	}
+	params := fieldSlots(decl.Type.Params)
+	results := fieldSlots(decl.Type.Results)
+	typed := sig != nil && sig.Params().Len() == len(params) && sig.Results().Len() == len(results)
+	tparams := typeParamNames(decl)
+	for i := range params {
+		if typed {
+			params[i].fromType(sig.Params().At(i).Type())
+			if sig.Variadic() && i == len(params)-1 {
+				params[i].variadic = true
+			}
+		} else {
+			params[i].fromSource(pkg, tparams)
+		}
+	}
+	for i := range results {
+		if typed {
+			results[i].fromType(sig.Results().At(i).Type())
+		} else {
+			results[i].fromSource(pkg, tparams)
+		}
+	}
+	s.params = params
+	s.results = results
+	return s
+}
+
+// fieldSlots returns a slot for each name of the list, and one for each field without a name,
+// with the expression of its type in typeExpr.
+func fieldSlots(list *ast.FieldList) []slot {
+	var out []slot
+	if list == nil {
+		return out
+	}
+	for _, f := range list.List {
+		if len(f.Names) == 0 {
+			out = appendTo(out, context.temp, slot{pos: f.Type.Pos(), variadic: f.Variadic, expr: f.Type})
+			continue
+		}
+		for _, id := range f.Names {
+			out = appendTo(out, context.temp, slot{name: id.Name, pos: id.Pos(), variadic: f.Variadic, expr: f.Type})
+		}
+	}
+	return out
+}
+
+// fromType sets the type of the slot.
+func (s *slot) fromType(t types.Type) {
+	s.typ = typeText(t)
+	s.eligible = contractType(t)
+}
+
+// fromSource sets the type of the slot from the expression of its type, in a declaration that
+// the checker did not check: a pointer and a slice are eligible, a type parameter is not, and a
+// name is looked up in the package and in the universe.
+func (s *slot) fromSource(pkg *load.Package, tparams []string) {
+	s.typ = text(s.expr)
+	switch e := unparen(s.expr).(type) {
+	case *ast.StarExpr:
+		s.eligible = true
+	case *ast.SliceType:
+		s.eligible = true
+	case *ast.Ident:
+		if has(tparams, e.Name) {
+			return
+		}
+		var obj types.Object
+		if pkg != nil && pkg.Result != nil && pkg.Result.Pkg != nil {
+			obj = pkg.Result.Pkg.Scope().Lookup(e.Name)
+		}
+		if obj == nil {
+			obj = types.Universe.Lookup(e.Name)
+		}
+		if tn, ok := obj.(*types.TypeName); ok {
+			s.eligible = contractType(tn.Type())
+		}
+	case *ast.SelectorExpr:
+		x, ok := e.X.(*ast.Ident)
+		if !ok || pkg == nil {
+			return
+		}
+		for _, imp := range pkg.Imports {
+			if imp == nil || imp.Result == nil || imp.Result.Pkg == nil || imp.Result.Pkg.Name() != x.Name {
+				continue
+			}
+			if tn, ok := imp.Result.Pkg.Scope().Lookup(e.Sel.Name).(*types.TypeName); ok {
+				s.eligible = contractType(tn.Type())
+			}
+		}
+	}
+}
+
+// typeParamNames returns the names of the type parameters of the declaration: of a generic
+// function, or of the receiver of a method of a generic type ("func (s *Stack[T]) Push").
+func typeParamNames(decl *ast.FuncDecl) []string {
+	var names []string
+	if decl.TypeParams != nil {
+		for _, f := range decl.TypeParams.List {
+			for _, id := range f.Names {
+				names = appendTo(names, context.temp, id.Name)
+			}
+		}
+	}
+	if decl.Recv == nil || len(decl.Recv.List) == 0 {
+		return names
+	}
+	t := unparen(decl.Recv.List[0].Type)
+	if star, ok := t.(*ast.StarExpr); ok {
+		t = unparen(star.X)
+	}
+	if ix, ok := t.(*ast.IndexExpr); ok {
+		for _, e := range ix.Indices {
+			if id, ok := e.(*ast.Ident); ok {
+				names = appendTo(names, context.temp, id.Name)
+			}
+		}
+	}
+	return names
+}
+
+// contractType reports whether a contract can say something of a value of the type t: a pointer,
+// a slice or a string, also of a named type. The error of §9.6, a map, a dynamic array and the
+// others are not in this first version (SPEC §27.5).
+func contractType(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Pointer, *types.Slice:
+		return true
+	case *types.Basic:
+		return u.Kind() == types.String
+	}
+	return false
+}
+
+// contractPrefix starts a line of a contract, after the "//" and the blanks of the comment.
+const contractPrefix = "vet:"
+
+// The forms of a contract, as a finding lists them.
+const contractForms = "vet:borrow <parameter>, vet:own <parameter>, vet:result <n> own or vet:result <n> borrow <parameter>"
+
+// A clause of a contract that was read, with the comment that it is on.
+type clause struct {
+	at     *ast.Comment
+	result int // 0 for a parameter; the number of the result from 1
+	name   string
+	mode   ownMode
+	source string // of a borrowed result
+	bad    bool   // a contradiction dropped it
+}
+
+// readContract reads the lines of the documentation comment of decl that start with vet:, and
+// returns the contract of their valid clauses, nil when none is valid. When p is not nil each
+// clause that is wrong is a finding of p at its comment.
+func readContract(p *pass, pkg *load.Package, info *types.Info, decl *ast.FuncDecl) *contract {
+	var clauses []*clause
+	var s *slots
+	for _, c := range decl.Doc.List {
+		if !isContractLine(c) {
+			continue
+		}
+		if s == nil {
+			s = slotsOf(pkg, info, decl)
+		}
+		if cl := readClause(p, s, decl, c); cl != nil {
+			clauses = appendTo(clauses, context.temp, cl)
+		}
+	}
+	if len(clauses) == 0 {
+		return nil
+	}
+	// A second clause for one parameter or result is a duplicate when it says the same, and
+	// contradicts the first when it says something else: then neither is kept.
+	for i, cl := range clauses {
+		for _, first := range clauses[:i] {
+			if first.result != cl.result || first.name != cl.name {
+				continue
+			}
+			if first.mode == cl.mode && first.source == cl.source {
+				p.contractMistake(cl.at, "a second ", clauseText(cl), " of ", funcName(decl))
+			} else {
+				p.contractMistake(cl.at, clauseText(cl), " contradicts ", clauseText(first), " of ", funcName(decl))
+				first.bad = true
+			}
+			cl.bad = true
+			break
+		}
+	}
+	out := ptr(context.temp, contract{name: funcName(decl), params: make(map[string]ownMode, context.temp), results: make([]resultContract, len(s.results), context.temp)})
+	for _, sl := range s.params {
+		out.order = appendTo(out.order, context.temp, sl.name)
+	}
+	known := false
+	for _, cl := range clauses {
+		if !cl.bad && cl.result == 0 {
+			out.params[cl.name] = cl.mode
+			known = true
+		}
+	}
+	// A borrowed result is a view of a parameter that the contract borrows.
+	for _, cl := range clauses {
+		if cl.bad || cl.result == 0 {
+			continue
+		}
+		if cl.mode == ownBorrow && out.param(cl.source) != ownBorrow {
+			p.contractMistake(cl.at, clauseText(cl), " of ", funcName(decl), ": ", cl.source, " is no parameter that a valid vet:borrow ", cl.source, " borrows")
+			continue
+		}
+		out.results[cl.result-1] = resultContract{mode: cl.mode, source: cl.source}
+		known = true
+	}
+	if !known {
+		return nil
+	}
+	return out
+}
+
+// isContractLine reports whether the comment is a line of a contract: "//", blanks, "vet:".
+func isContractLine(c *ast.Comment) bool {
+	return strings.HasPrefix(c.Text, "//") && strings.HasPrefix(strings.TrimLeft(c.Text[2:], " \t"), contractPrefix)
+}
+
+// readClause reads the line of a contract c of the declaration as a clause: nil when it is
+// wrong, which is then a finding of p.
+func readClause(p *pass, s *slots, decl *ast.FuncDecl, c *ast.Comment) *clause {
+	line := strings.TrimRight(strings.TrimLeft(c.Text[2:], " \t"), " \t")
+	rest := line[len(contractPrefix):]
+	fields := strings.Fields(rest, context.temp)
+	cl := ptr(context.temp, clause{at: c})
+	switch {
+	case rest == "" || rest[0] == ' ' || rest[0] == '\t':
+		// "vet: borrow data" is no form: the word is part of the prefix.
+	case len(fields) == 2 && (fields[0] == "borrow" || fields[0] == "own"):
+		cl.name = fields[1]
+		cl.mode = ownBorrow
+		if fields[0] == "own" {
+			cl.mode = ownOwn
+		}
+		if !p.contractParam(cl, s, decl) {
+			return nil
+		}
+		return cl
+	case len(fields) == 3 && fields[0] == "result" && fields[2] == "own", len(fields) == 4 && fields[0] == "result" && fields[2] == "borrow":
+		cl.result = number(fields[1])
+		cl.mode = ownOwn
+		if fields[2] == "borrow" {
+			cl.mode = ownBorrow
+			cl.source = fields[3]
+		}
+		if !p.contractResult(cl, fields[1], s, decl) {
+			return nil
+		}
+		return cl
+	}
+	p.contractMistake(c, line, " is no contract: the forms are ", contractForms)
+	return nil
+}
+
+// contractParam reports whether the parameter that the clause names is one that a contract can
+// name, and makes it a finding when it is not.
+func (p *pass) contractParam(cl *clause, s *slots, decl *ast.FuncDecl) bool {
+	if cl.name == "_" {
+		p.contractMistake(cl.at, clauseText(cl), ": a blank parameter has no contract")
+		return false
+	}
+	if s.recv == cl.name {
+		p.contractMistake(cl.at, clauseText(cl), ": ", cl.name, " is the receiver of ", funcName(decl), ", which has no contract")
+		return false
+	}
+	for _, sl := range s.params {
+		if sl.name != cl.name {
+			continue
+		}
+		if sl.variadic {
+			p.contractMistake(cl.at, clauseText(cl), ": the variadic parameter ", cl.name, " has no contract")
+			return false
+		}
+		if !sl.eligible {
+			p.contractMistake(cl.at, clauseText(cl), ": a parameter of the type ", sl.typ, " has no contract; a pointer, a slice and a string have")
+			return false
+		}
+		return true
+	}
+	p.contractMistake(cl.at, clauseText(cl), ": ", funcName(decl), " has no parameter ", cl.name)
+	return false
+}
+
+// contractResult reports whether the result that the clause numbers (index, as written) is one
+// that a contract can name, and makes it a finding when it is not.
+func (p *pass) contractResult(cl *clause, index string, s *slots, decl *ast.FuncDecl) bool {
+	n := len(s.results)
+	if cl.result < 1 || cl.result > n {
+		switch n {
+		case 0:
+			p.contractMistake(cl.at, "vet:result ", index, ": ", funcName(decl), " has no result")
+		case 1:
+			p.contractMistake(cl.at, "vet:result ", index, ": ", funcName(decl), " has one result, number 1")
+		default:
+			p.contractMistake(cl.at, "vet:result ", index, ": ", funcName(decl), " has ", itoa(n), " results, numbered from 1 to ", itoa(n))
+		}
+		return false
+	}
+	if sl := s.results[cl.result-1]; !sl.eligible {
+		p.contractMistake(cl.at, clauseText(cl), ": a result of the type ", sl.typ, " has no contract; a pointer, a slice and a string have")
+		return false
+	}
+	return true
+}
+
+// contractMistake reports a clause that is wrong, at its comment, when p is not nil: the table
+// of the contracts of the program reads the comments again and reports nothing.
+func (p *pass) contractMistake(at *ast.Comment, parts ...string) {
+	if p != nil {
+		p.report(at.Pos(), parts...)
+	}
+}
+
+// clauseText returns the clause as it is written.
+func clauseText(cl *clause) string {
+	verb := "borrow"
+	if cl.mode == ownOwn {
+		verb = "own"
+	}
+	switch {
+	case cl.result == 0:
+		return cat("vet:", verb, " ", cl.name)
+	case cl.mode == ownOwn:
+		return cat("vet:result ", itoa(cl.result), " own")
+	}
+	return cat("vet:result ", itoa(cl.result), " borrow ", cl.source)
+}
+
+// funcName returns the name of the declared function as a message names it: "Inspect", and
+// "Buffer.Read" for a method.
+func funcName(decl *ast.FuncDecl) string {
+	if decl.Recv == nil || len(decl.Recv.List) == 0 {
+		return decl.Name.Name
+	}
+	t := unparen(decl.Recv.List[0].Type)
+	if star, ok := t.(*ast.StarExpr); ok {
+		t = unparen(star.X)
+	}
+	if ix, ok := t.(*ast.IndexExpr); ok {
+		t = ix.X
+	}
+	return cat(text(t), ".", decl.Name.Name)
+}
+
+// number returns the decimal number s, or 0 when s is not one (or is too long to be the number
+// of a result).
+func number(s string) int {
+	if len(s) == 0 || len(s) > 6 {
+		return 0
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0
+		}
+		n = n*10 + int(s[i]-'0')
+	}
+	return n
+}

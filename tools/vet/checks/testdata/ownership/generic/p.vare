@@ -1,0 +1,34 @@
+// Package p has contracts of generic functions, whose signatures the checker does not check and
+// the contracts read from the source.
+package p
+
+import (
+	"sort"
+	"strings"
+)
+
+type Name string
+
+type M map[string]int
+
+// vet:borrow s
+// vet:borrow b
+func imported[T any](s sort.IntSlice, b strings.Builder) {}
+
+// vet:borrow n
+// vet:borrow m
+func local[T any](n Name, m M) {}
+
+// vet:borrow s
+// vet:own n
+// vet:result 1 own
+// vet:result 2 own
+func universe[T any](s string, n int) (*T, T) { return nil, *new(T) }
+
+// vet:own p
+// vet:borrow x
+func params[K comparable, V any](p *map[K]V, x V) {}
+
+// A type parameter that has the name of a type of the package is the type parameter.
+// vet:borrow n
+func shadow[Name any](n Name) {}

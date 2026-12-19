@@ -1,0 +1,43 @@
+// Package lib declares contracts that the package main uses.
+package lib
+
+// vet:borrow data
+func Inspect(data []byte) int { return len(data) }
+
+// vet:own data
+func Destroy(data []byte) { free(data) }
+
+// vet:result 1 own
+func Create() []byte { return make([]byte, 100) }
+
+// vet:borrow data
+// vet:result 1 borrow data
+func Tail(data []byte) []byte { return data[1:] }
+
+// Plain has no contract.
+func Plain(data []byte) int { return len(data) }
+
+// Wrong has a clause that is wrong, which is no fact, and one that is valid.
+// vet:borrow nothing
+// vet:result 1 own
+func Wrong(data []byte) []byte { return data }
+
+// A Buf is a buffer.
+type Buf struct{ b []byte }
+
+// vet:borrow dst
+// vet:result 1 borrow dst
+func (b *Buf) Read(dst []byte) []byte { return dst[:copy(dst, b.b)] }
+
+// vet:own data
+func (b Buf) Keep(data []byte) {}
+
+// vet:borrow s
+// vet:result 1 borrow s
+func First[T any](s []T) *T { return &s[0] }
+
+// A Stack is generic.
+type Stack[T any] struct{ items []T }
+
+// vet:own x
+func (s *Stack[T]) Push(x *T) {}

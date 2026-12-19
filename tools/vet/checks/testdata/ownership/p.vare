@@ -1,0 +1,134 @@
+package p
+
+// The four examples of SPEC §27.5.
+
+// vet:borrow data
+func Inspect(data []byte) int { return len(data) }
+
+// vet:own data
+func Destroy(data []byte) { free(data) }
+
+// vet:result 1 own
+func Create() []byte { return make([]byte, 100) }
+
+// vet:borrow data
+// vet:result 1 borrow data
+func Tail(data []byte) []byte { return data[1:] }
+
+// plain has an ordinary comment, which says nothing of ownership; vet: in the middle of a
+// line starts no contract.
+func plain(data []byte) int { return len(data) }
+
+// dup says one thing twice.
+// vet:borrow data
+//vet:borrow data
+func dup(data []byte) int { return len(data) }
+
+// conflict says two things of data, and two of its result.
+// vet:borrow data
+// vet:own data
+// vet:result 1 own
+// vet:result 1 borrow data
+func conflict(data []byte) []byte { return data }
+
+// Types that have no contract: a map, a number, a dynamic array, a function, a type parameter,
+// a variadic tail and an error.
+type M map[string]int
+
+// vet:borrow m
+// vet:borrow n
+// vet:own d
+// vet:own f
+func unsupported(m M, n int, d [dynamic]int, f func()) {}
+
+// vet:borrow x
+// vet:borrow rest
+func generic[T any](x T, rest ...[]byte) {}
+
+// vet:result 1 own
+func failure() error { return nil }
+
+// A pointer, a slice, a string, and a named type of each, have.
+type Buf []byte
+type Name string
+type Ptr *int
+
+// vet:borrow a
+// vet:borrow b
+// vet:own c
+// vet:own d
+// vet:borrow e
+// vet:result 1 own
+// vet:result 2 borrow b
+// vet:result 3 borrow e
+func supported(a *int, b Buf, c string, d Name, e Ptr) (*int, []byte, Ptr) { return a, b, e }
+
+// Parameters that are not there: an unnamed one, a blank one, the receiver.
+// vet:borrow x
+func unnamed([]byte, string) {}
+
+// vet:borrow _
+func blank(_ []byte) {}
+
+// vet:borrow b
+// vet:borrow dst
+func (b *Buf) Read(dst []byte) int { return copy(dst, *b) }
+
+// Results that are not there.
+// vet:result 0 own
+// vet:result 2 own
+// vet:result x own
+// vet:result 99999999 own
+func one() []byte { return nil }
+
+// vet:result 1 own
+func none() {}
+
+// vet:result 3 own
+func two() (*int, *int) { return nil, nil }
+
+// The error of cant is no result: there is one.
+// vet:result 1 own
+// vet:result 2 own
+func fails() []byte cant Fail { fail Fail("no block") }
+
+// A borrowed result whose parameter is not borrowed, is owned, is not there, or has a
+// contradiction.
+// vet:result 1 borrow data
+func notBorrowed(data []byte) []byte { return data }
+
+// vet:own data
+// vet:result 1 borrow data
+func owned(data []byte) []byte { return data }
+
+// vet:result 1 borrow other
+func unknownSource(data []byte) []byte { return data }
+
+// vet:borrow data
+// vet:own data
+// vet:result 1 borrow data
+func contradictedSource(data []byte) []byte { return data }
+
+// Lines that start with vet: and are no contract.
+// vet:borrow
+// vet:lend data
+// vet:result 1
+// vet:borrow data more
+// vet: borrow data
+// vet:result 1 borrow
+// vet:
+func malformed(data []byte) {}
+
+// A contract of a generic function and of a method of a generic type.
+// vet:borrow s
+// vet:result 1 borrow s
+func First[T any](s []T) *T { return &s[0] }
+
+type Stack[T any] struct{ items []T }
+
+// vet:borrow dst
+// vet:result 1 borrow dst
+func (s *Stack[T]) CopyTo(dst []T) []T { return dst[:copy(dst, s.items)] }
+
+/* vet:borrow data is in a comment of a block, which is no line of a contract. */
+func block(data []byte) {}
