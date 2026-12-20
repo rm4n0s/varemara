@@ -1,0 +1,15 @@
+package internal
+
+import "testing"
+
+// What goes into a ScanContext comes out of it, also a nil value.
+func TestScanContext(t *testing.T) {
+	c := NewScanContext(int64(7), 3)
+	if v, ok := ScanContextValue(c).(int64); !ok || v != 7 || ScanContextColumn(c) != 3 {
+		t.Errorf("the context has %v of the column %d, want 7 of 3", ScanContextValue(c), ScanContextColumn(c))
+	}
+	none := NewScanContext(nil, 0)
+	if ScanContextValue(none) != nil || ScanContextColumn(none) != 0 {
+		t.Errorf("the context has %v of the column %d, want nil of 0", ScanContextValue(none), ScanContextColumn(none))
+	}
+}

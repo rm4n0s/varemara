@@ -1,0 +1,29 @@
+package testcert_test
+
+import (
+	"bytes"
+	"crypto/tls"
+	"net/http/internal/testcert"
+	"strings"
+	"testing"
+)
+
+// The certificate and the key belong together, and the key says what it is.
+func TestPair(t *testing.T) {
+	key := testcert.LocalhostKey()
+	defer free(key)
+	start := strings.Bytes("-----BEGIN RSA PRIVATE KEY-----\n", context.temp)
+	if !bytes.HasPrefix(key, start) {
+		t.Fatalf("the key starts with %q", key[:len(start)])
+	}
+	cert := strings.Bytes(testcert.LocalhostCert)
+	defer free(cert)
+	pair, err := tls.X509KeyPair(cert, key)
+	if err != nil {
+		t.Fatalf("the pair is refused: %v", err)
+	}
+	defer pair.Free()
+	if len(pair.Certificate) != 1 {
+		t.Errorf("the pair has %d certificates, want 1", len(pair.Certificate))
+	}
+}

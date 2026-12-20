@@ -1,0 +1,47 @@
+package hkdf
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"testing"
+)
+
+// The first test vector of RFC 5869: Extract, Expand and the two in one, and the
+// keys shorter and longer than a hash, which are the start of one another.
+func TestVector(t *testing.T) {
+	secret := bytes.Repeat([]byte{0x0b}, 22, context.temp)
+	salt := [...]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
+	const info = "\xf0\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9"
+	prk := Extract(sha256.New, secret, salt[:])
+	defer free(prk)
+	wantPRK := [...]byte{
+		0x07, 0x77, 0x09, 0x36, 0x2c, 0x2e, 0x32, 0xdf, 0x0d, 0xdc, 0x3f, 0x0d, 0xc4, 0x7b, 0xba, 0x63,
+		0x90, 0xb6, 0xc7, 0x3b, 0xb5, 0x0f, 0x9c, 0x31, 0x22, 0xec, 0x84, 0x4a, 0xd7, 0xc2, 0xb3, 0xe5,
+	}
+	if !bytes.Equal(prk, wantPRK[:]) {
+		t.Errorf("Extract: %x, want %x", prk, wantPRK[:])
+	}
+	want := [...]byte{
+		0x3c, 0xb2, 0x5f, 0x25, 0xfa, 0xac, 0xd5, 0x7a, 0x90, 0x43, 0x4f, 0x64, 0xd0, 0x36, 0x2f, 0x2a,
+		0x2d, 0x2d, 0x0a, 0x90, 0xcf, 0x1a, 0x5a, 0x4c, 0x5d, 0xb0, 0x2d, 0x56, 0xec, 0xc4, 0xc5, 0xbf,
+		0x34, 0x00, 0x72, 0x08, 0xd5, 0xb8, 0x87, 0x18, 0x58, 0x65,
+	}
+	for _, n := range [...]int{0, 1, 31, 32, 33, 42} {
+		out := Expand(sha256.New, prk, info, n)
+		if !bytes.Equal(out, want[:n]) {
+			t.Errorf("Expand to %d bytes: %x, want %x", n, out, want[:n])
+		}
+		free(out)
+	}
+	key := Key(sha256.New, secret, salt[:], info, len(want))
+	defer free(key)
+	if !bytes.Equal(key, want[:]) {
+		t.Errorf("Key: %x, want %x", key, want[:])
+	}
+	// The longest key that there is: the counter of one byte ends at 255.
+	longest := Expand(sha256.New, prk, info, 255*sha256.Size)
+	defer free(longest)
+	if !bytes.Equal(longest[:len(want)], want[:]) {
+		t.Errorf("the longest key does not start as the others")
+	}
+}

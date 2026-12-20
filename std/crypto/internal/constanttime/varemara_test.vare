@@ -1,0 +1,59 @@
+package constanttime
+
+import "testing"
+
+const (
+	biggest  = 1<<63 - 1
+	smallest = -1 << 63
+)
+
+// The functions at the ends of their types, where a subtraction goes past the
+// largest or the smallest value.
+func TestLessOrEq(t *testing.T) {
+	values := [...]int{smallest, smallest + 1, -2, -1, 0, 1, 2, biggest - 1, biggest}
+	for i, x := range values {
+		for j, y := range values {
+			want := 0
+			if i <= j {
+				want = 1
+			}
+			if got := LessOrEq(x, y); got != want {
+				t.Errorf("LessOrEq(%d, %d) = %d, want %d", x, y, got, want)
+			}
+		}
+	}
+}
+
+func TestSelect(t *testing.T) {
+	for _, tt := range [...]struct{ v, want int }{{1, biggest}, {0, smallest}, {2, biggest}, {-1, biggest}, {smallest, biggest}} {
+		if got := Select(tt.v, biggest, smallest); got != tt.want {
+			t.Errorf("Select(%d, biggest, smallest) = %d, want %d", tt.v, got, tt.want)
+		}
+	}
+}
+
+func TestEq(t *testing.T) {
+	for x := range 256 {
+		for y := range 256 {
+			want := 0
+			if x == y {
+				want = 1
+			}
+			if got := ByteEq(uint8(x), uint8(y)); got != want {
+				t.Fatalf("ByteEq(%d, %d) = %d, want %d", x, y, got, want)
+			}
+		}
+	}
+	values := [...]int32{-1 << 31, -1<<31 + 1, -1, 0, 1, 1<<31 - 1}
+	for i, x := range values {
+		for j, y := range values {
+			want := 0
+			if i == j {
+				want = 1
+			}
+			if got := Eq(x, y); got != want {
+				t.Errorf("Eq(%d, %d) = %d, want %d", x, y, got, want)
+			}
+		}
+	}
+}

@@ -1,0 +1,40 @@
+package cpu_test
+
+import (
+	"cpu"
+	"testing"
+)
+
+// Hide takes features away, one or several, for Has and for the code that asks
+// it, and Restore brings back what there was, also from inside another Hide.
+func TestHide(t *testing.T) {
+	every := [...]cpu.Feature{cpu.SSSE3, cpu.SSE41, cpu.SSE42, cpu.AVX, cpu.AVX2, cpu.BMI2, cpu.AES, cpu.PCLMUL, cpu.SHA, cpu.NEON, cpu.PMULL, cpu.SHA2}
+	if !cpu.Has(0) {
+		t.Errorf("a processor lacks what every one has")
+	}
+	for _, f := range every {
+		had := cpu.Has(f)
+		before := cpu.Hide(f)
+		if cpu.Has(f) || cpu.Has(f|cpu.AVX) || before&f == f != had {
+			t.Errorf("%#x is there when it is hidden (it was: %t)", uint32(f), had)
+		}
+		for _, g := range every {
+			if g != f && cpu.Has(g) != (before&g == g) {
+				t.Errorf("hiding %#x changed %#x", uint32(f), uint32(g))
+			}
+		}
+		inner := cpu.Hide(cpu.AVX | cpu.AVX2)
+		if cpu.Has(cpu.AVX) || cpu.Has(cpu.AVX2) || inner&f != 0 {
+			t.Errorf("two features at once are not hidden")
+		}
+		cpu.Restore(inner)
+		cpu.Restore(before)
+		if cpu.Has(f) != had {
+			t.Errorf("%#x is not as it was", uint32(f))
+		}
+	}
+	// What comes with AVX2 is there with it (SPEC §5.4).
+	if cpu.Has(cpu.AVX2) && !cpu.Has(cpu.AVX|cpu.SSE42|cpu.SSE41|cpu.SSSE3) {
+		t.Errorf("the processor has AVX2 without what comes with it")
+	}
+}
