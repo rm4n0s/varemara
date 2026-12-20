@@ -188,8 +188,8 @@ func (p *pass) checkFunc(typ *ast.FuncType, body *ast.BlockStmt, decl *ast.FuncD
 
 // lostResults reports, at a way out of the function, each block that an owned result of a call
 // gave it (SPEC §27.5) and that is neither freed, given to an owner nor given back there, unless
-// a variable that holds it is kept where the walk cannot follow or is one of the function around
-// a function literal. Each block is said once, by the
+// its allocator gives all of its blocks back at once (wantsFree), or a variable that holds it is
+// kept where the walk cannot follow or is one of the function around a function literal. Each block is said once, by the
 // variable declared first that holds it.
 func (p *pass) lostResults(f *flow, at scanner.Pos, where string, keeps func(types.Object) bool) {
 	holders := make(map[int][]types.Object, context.temp)
@@ -198,7 +198,7 @@ func (p *pass) lostResults(f *flow, at scanner.Pos, where string, keeps func(typ
 		if o.kind != originAlloc || o.given == "" || o.lent != "" {
 			continue
 		}
-		if _, gone := f.released[o.id]; gone {
+		if _, gone := f.released[o.id]; gone || !o.from.wantsFree() {
 			continue
 		}
 		if _, seen := holders[o.id]; !seen {

@@ -1,0 +1,26 @@
+// Package dropped drops owned results (step 64.3).
+package dropped
+
+import "mem"
+
+// vet:borrow s
+// vet:result 1 own
+func join(s []byte, a mem.Allocator = context.allocator) []byte {
+	b := make([]byte, 2*len(s), a)
+	copy(b, s)
+	return b
+}
+
+// vet:result 1 own
+func scratch(a mem.Allocator = context.temp) []byte { return make([]byte, 8, a) }
+
+func drops(s []byte) {
+	_ = join(s) // VET "the result of join is new memory and is dropped (vet:result 1 own)"
+	_ = join(s, context.temp)
+	_ = scratch()
+	_ = scratch(context.allocator) // VET "the result of scratch is new memory and is dropped (vet:result 1 own)"
+	ar := mem.NewArena(1000)
+	defer ar.Destroy()
+	_ = join(s, ar.Allocator())
+	_ = join(s, mem.Heap()) // VET "the result of join is new memory and is dropped (vet:result 1 own)"
+}

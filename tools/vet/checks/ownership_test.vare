@@ -124,6 +124,14 @@ func TestOwnershipCallee(t *testing.T) { checkDirOf(t, Ownership, "testdata", "o
 // testdata/ownership/caller has a finding on each line that asks for one.
 func TestOwnershipCaller(t *testing.T) { checkDirOf(t, Ownership, "testdata", "ownership", "caller") }
 
+// TestOwnershipAllocators: an owned result that is kept to the end is lost only in an allocator whose
+// blocks are freed one by one (step 64.3): testdata/ownership/allocators has each kind, with and
+// without a finding, and testdata/ownership/dropped the results that are dropped at once.
+func TestOwnershipAllocators(t *testing.T) {
+	checkDirOf(t, Ownership, "testdata", "ownership", "allocators")
+	checkDirOf(t, LostMemory, "testdata", "ownership", "dropped")
+}
+
 // TestContractsInOtherChecks: the checks of memory know what a call with a contract gives (step
 // 59.3): a borrowed result is a view of its argument (stale after its free, and no block to free),
 // and an owned result is a block (lost when dropped, freed twice when freed twice); a contract

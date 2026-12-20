@@ -1,0 +1,113 @@
+// Package allocators calls a function with an owned result with every kind of allocator: a block of one
+// that gives all of its blocks back at once is nobody's to free (step 64.3).
+package allocators
+
+import "mem"
+
+// join returns new memory of a.
+//
+// vet:borrow s
+// vet:result 1 own
+func join(s []byte, a mem.Allocator = context.allocator) []byte {
+	b := make([]byte, 2*len(s), a)
+	copy(b, s)
+	return b
+}
+
+// scratch returns memory of context.temp when it is given no allocator.
+//
+// vet:borrow s
+// vet:result 1 own
+func scratch(s []byte, a mem.Allocator = context.temp) []byte { return join(s, a) }
+
+// fixed takes no allocator.
+//
+// vet:result 1 own
+func fixed() []byte { return make([]byte, 8) }
+
+func inTemp(s []byte) int {
+	b := join(s, context.temp)
+	return len(b)
+}
+
+func inContext(s []byte) int {
+	b := join(s)
+	return len(b) // VET "b holds the block that join gave it"
+}
+
+func named(s []byte) int {
+	b := join(s, context.allocator)
+	return len(b) // VET "b holds the block that join gave it"
+}
+
+func defaultTemp(s []byte) int {
+	b := scratch(s)
+	return len(b)
+}
+
+func defaultOverruled(s []byte) int {
+	b := scratch(s, context.allocator)
+	return len(b) // VET "b holds the block that scratch gave it"
+}
+
+func inArena(s []byte) int {
+	ar := mem.NewArena(1000)
+	defer ar.Destroy()
+	b := join(s, ar.Allocator())
+	return len(b)
+}
+
+func contextIsArena(s []byte) int {
+	ar := mem.NewArena(1000)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	b, c := join(s), 0
+	d := fixed()
+	return len(b) + c + len(d)
+}
+
+func contextIsTemp(s []byte) int {
+	context.allocator = context.temp
+	b := join(s)
+	return len(b)
+}
+
+func backAgain(s []byte) int {
+	outer := context.allocator
+	context.allocator = context.temp
+	context.allocator = outer
+	b := join(s)
+	return len(b) // VET "b holds the block that join gave it"
+}
+
+// given gets its allocator from the caller, which does not know of the block.
+func given(s []byte, a mem.Allocator) int {
+	b := join(s, a)
+	return len(b) // VET "b holds the block that join gave it"
+}
+
+func tracked(s []byte) int {
+	tr := mem.NewTracking(mem.Heap(), false)
+	b := join(s, tr.Allocator())
+	return len(b) // VET "b holds the block that join gave it"
+}
+
+func trackedFreed(s []byte) int {
+	tr := mem.NewTracking(mem.Heap(), false)
+	defer tr.FreeAll()
+	b := join(s, tr.Allocator())
+	return len(b)
+}
+
+func freedBefore(s []byte) int {
+	tr := mem.NewTracking(mem.Heap(), false)
+	tr.FreeAll()
+	b := join(s, tr.Allocator())
+	return len(b) // VET "b holds the block that join gave it"
+}
+
+// unknown gets an allocator of which nothing is known.
+func unknown(s []byte, f func() mem.Allocator) int {
+	b := join(s, f())
+	return len(b)
+}

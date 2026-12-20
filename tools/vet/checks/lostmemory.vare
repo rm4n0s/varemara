@@ -23,7 +23,7 @@ func lostMemory(p *pass) {
 					if c := p.contracts.of(p.callee(call)); c != nil {
 						// A contract takes the place of the guess (SPEC §27.3): its owned results.
 						for i, r := range c.results {
-							if r.mode == ownOwn {
+							if r.mode == ownOwn && !p.inTemp(call) {
 								p.droppedOwned(call, i)
 								break
 							}
@@ -49,7 +49,7 @@ func lostMemory(p *pass) {
 				}
 				if c := p.contracts.of(p.callee(call)); c != nil {
 					for i, lhs := range n.Lhs {
-						if len(n.Lhs) == len(c.results) && isBlank(lhs) && c.result(i).mode == ownOwn {
+						if len(n.Lhs) == len(c.results) && isBlank(lhs) && c.result(i).mode == ownOwn && !p.inTemp(call) {
 							p.droppedOwned(call, i)
 							break
 						}
@@ -140,6 +140,18 @@ func (p *pass) ownsMemory(call *ast.CallExpr) *types.Signature {
 		return sig
 	}
 	return nil
+}
+
+// inTemp reports whether the call gives its function context.temp, the allocator of an arena, or nil, as
+// the allocator, or the function takes context.temp when it is given none: the block goes with all the
+// others of that allocator.
+func (p *pass) inTemp(call *ast.CallExpr) bool {
+	fn := p.callee(call)
+	if fn == nil || fn.Signature() == nil {
+		return false
+	}
+	f := &flow{p: p, tmp: allocID{known: true, arena: true, text: "context.temp"}}
+	return f.givenAllocator(call, fn.Signature()).arena || p.fromArena(call)
 }
 
 // isTempOrNil reports whether the expression is context.temp or nil.

@@ -73,6 +73,10 @@ type origin struct {
 	// of an argument, as a message says it; never a block of its own.
 	given string
 	lent  string
+	// from: the allocator that the call of given was given, which need not be the one of the block:
+	// a function can take an allocator for something else. It says only whether the block is one
+	// that somebody has to free (wantsFree).
+	from allocID
 }
 
 // inside reports whether the value is known to start strictly inside its block.
@@ -752,7 +756,13 @@ func (f *flow) takeBack(a allocID, site scanner.Pos, by string, deferred bool) [
 		return nil // an allocator that may be the heap, whose FreeAll takes nothing back
 	}
 	var added []int
-	for _, o := range f.facts {
+	for obj, o := range f.facts {
+		if o.given != "" && sameAllocator(o.from, a) {
+			// Nobody has to free it any more. That it is gone is not known: from may not be the
+			// allocator of the block.
+			o.given = ""
+			f.facts[obj] = o
+		}
 		if o.kind != originAlloc || !sameAllocator(o.aid, a) {
 			continue
 		}
@@ -2182,6 +2192,34 @@ func (f *flow) allocation(call *ast.CallExpr) origin {
 	return o
 }
 
+// givenAllocator is the allocator that the call gives to the function for its result: the argument for
+// its last parameter that is a mem.Allocator, or the default value of that parameter, and
+// context.allocator for a function that takes none.
+func (f *flow) givenAllocator(call *ast.CallExpr, sig *types.Signature) allocID {
+	for i := sig.Params().Len() - 1; i >= 0; i-- {
+		v := sig.Params().At(i)
+		if !isAllocator(v.Type()) {
+			continue
+		}
+		if i < len(call.Args) && !call.Ellipsis.IsValid() {
+			if isTempOrNil(call.Args[i]) {
+				return f.tmp
+			}
+			return f.allocOf(call.Args[i])
+		}
+		if v.Default() != nil && text(v.Default()) == "context.temp" {
+			return f.tmp
+		}
+		break
+	}
+	return f.ctx
+}
+
+// wantsFree reports whether a block of the allocator is lost when nobody frees it: not one of an
+// arena or of context.temp, which give all their blocks back at once, and nothing is said of an
+// allocator that is not known. (takeBack follows an allocator that a call takes every block of back.)
+func (a allocID) wantsFree() bool { return a.known && !a.arena }
+
 // contractResult is the origin of the result of a call of a function with one result that a
 // contract of ownership declares (SPEC §27.5): "vet:result 1 own" makes it a new block that the
 // caller frees or gives on, which may be nil; "vet:result 1 borrow p" makes it a view of the
@@ -2195,7 +2233,7 @@ func (f *flow) contractResult(call *ast.CallExpr) origin {
 	rc := c.result(0)
 	switch rc.mode {
 	case ownOwn:
-		return origin{kind: originAlloc, id: f.fresh(), site: call.Pos(), exact: true, maybeNil: true, given: text(call.Fun)}
+		return origin{kind: originAlloc, id: f.fresh(), site: call.Pos(), exact: true, maybeNil: true, given: text(call.Fun), from: f.givenAllocator(call, fn.Signature())}
 	case ownBorrow:
 		lent := strings.Concat(context.temp, "the result of ", text(call.Fun), ", a view of its argument ", rc.source, " (vet:result 1 borrow ", rc.source, ")")
 		sig := fn.Signature()
