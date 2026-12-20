@@ -121,8 +121,10 @@ func TestThreadPackages(t *testing.T) {
 			return err
 		}
 		name := "std/" + filepath.ToSlash(relative)
-		if strings.Contains(string(data), "thread.Start(") && !threadPackages[name] {
-			t.Errorf("%s starts a thread, and %s is not in threadPackages", path, name)
+		for _, start := range []string{"thread.Start(", "thread.NewPool(", "time.AfterFunc("} {
+			if strings.Contains(string(data), start) && !threadPackages[name] {
+				t.Errorf("%s starts a thread with %s...), and %s is not in threadPackages", path, start, name)
+			}
 		}
 		return nil
 	})

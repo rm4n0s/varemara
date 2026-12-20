@@ -146,12 +146,7 @@ func freeValue(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 		for i := range typ.Shape.Fields {
 			f := &typ.Shape.Fields[i]
 			if f.Flags&runtime.FieldSkip == 0 {
-				// A field of a packed struct may lie where its value cannot
-				// be read, and a method Free may write it.
-				fp := unsafe.Add(p, f.Offset)
-				at, moved := runtime.Realign(fp, f.Typ)
-				defer runtime.Restore(moved, fp, f.Typ)
-				freeValue(f.Typ, at, a)
+				freeField(f.Typ, unsafe.Add(p, f.Offset), a)
 			}
 		}
 	case runtime.KindArray:
@@ -167,14 +162,28 @@ func freeValue(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 	case runtime.KindInterface:
 		// Unmarshal decodes into what a pointer in an interface
 		// points to, and never makes the pointer.
-		inner, data := runtime.IfaceOf(p)
-		if inner != nil && inner.Kind == runtime.KindPointer && data != nil {
-			freeValue(inner.Shape.Elem, data, a)
-			mem.Zero(data, inner.Shape.Elem.Size)
+		in := heldBy(p)
+		if in.typ != nil && in.typ.Kind == runtime.KindPointer && in.word != nil {
+			freeValue(in.typ.Shape.Elem, in.word, a)
+			mem.Zero(in.word, in.typ.Shape.Elem.Size)
 		} else {
 			freeAny(*(*any)(p), a)
 		}
 	}
+}
+
+// freeField is freeValue for a field at p. One of a packed struct may lie where
+// its value cannot be read, and a method Free may write it: it is given back
+// from a copy, in a function of its own since no other field needs the room on
+// the stack.
+func freeField(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
+	if typ.Align < 2 || uintptr(p)%typ.Align == 0 {
+		freeValue(typ, p, a)
+		return
+	}
+	at, moved := runtime.Realign(p, typ)
+	defer runtime.Restore(moved, p, typ)
+	freeValue(typ, at, a)
 }
 
 // freeEmbedding is freeValue for a struct with embedded fields at p, with the
@@ -198,10 +207,7 @@ func freeEmbedding(sh *runtime.Shape, p unsafe.Pointer, a mem.Allocator) {
 		if holder == nil {
 			continue
 		}
-		fp := unsafe.Add(holder, f.Offset)
-		at, moved := runtime.Realign(fp, f.Typ)
-		defer runtime.Restore(moved, fp, f.Typ) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
-		freeValue(f.Typ, at, a)
+		freeField(f.Typ, unsafe.Add(holder, f.Offset), a)
 	}
 	// The pointers, the deepest first: a pointer lies in the block of the
 	// one before it. Several fields have the same pointer, and the first to

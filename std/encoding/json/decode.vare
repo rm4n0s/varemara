@@ -507,17 +507,22 @@ func (d *decodeState) value(typ *runtime.Type, p unsafe.Pointer) bool {
 		d.scanNext()
 
 	case scanBeginLiteral:
-		// All bytes inside literal return scanContinue op code.
-		start := d.readIndex()
-		d.rescanLiteral()
-
-		if typ != nil {
-			if !d.literalStore(d.data[start:d.readIndex()], typ, p, false) {
-				return false
-			}
+		item := d.literal()
+		if typ != nil && !d.literalStore(item, typ, p, false) {
+			return false
 		}
 	}
 	return true
+}
+
+// literal reads the literal that starts at d.data[d.off-1], and returns its
+// bytes. It is a function of its own for the stack of a deep value, which
+// has a frame of value for each level.
+func (d *decodeState) literal() []byte {
+	// All bytes inside literal return scanContinue op code.
+	start := d.readIndex()
+	d.rescanLiteral()
+	return d.data[start:d.readIndex()]
 }
 
 // valueQuoted is like value but decodes a
@@ -534,9 +539,7 @@ func (d *decodeState) valueQuoted(typ *runtime.Type, p unsafe.Pointer) bool {
 		d.scanNext()
 
 	case scanBeginLiteral:
-		start := d.readIndex()
-		d.rescanLiteral()
-		item := d.data[start:d.readIndex()]
+		item := d.literal()
 		switch item[0] {
 		case 'n':
 			return d.literalStore(item, typ, p, false)
@@ -651,35 +654,42 @@ func (d *decodeState) setRaw(p unsafe.Pointer, src []byte) {
 // decode what is in them with a call of value: two functions are on the
 // stack for each level. What they need once, at the start, at a key or at
 // the end, is in functions of its own (target, room, zeroRest, checkMap,
-// objectKey), which have returned when the next level starts, so that the
-// deepest value needs a part of the stack of a thread only. Go's stack
-// grows.
+// objectKey, literal), which have returned when the next level starts, so
+// that the deepest value needs a part of the stack of a thread only. Go's
+// stack grows.
+
+// A place is what target returns: one value for the stack of array and of
+// object, where the address sanitizer puts room around each result of a
+// function that has several.
+type place struct {
+	typ *runtime.Type  // the type that array or object decode into, or nil
+	p   unsafe.Pointer // its address
+	ok  bool           // what array and object return when typ is nil
+}
 
 // target finds what the array or the object (kind) that starts at
-// d.data[d.off-1] goes into: the type and the address that array or object
-// decode into. The type is nil when there is nothing left to do: the value
-// went to a method, into a RawMessage or into an interface without methods,
-// or a TextUnmarshaler does not take it. The last result is then that of
-// array and of object.
-func (d *decodeState) target(outer *runtime.Type, at unsafe.Pointer, kind string) (*runtime.Type, unsafe.Pointer, bool) {
+// d.data[d.off-1] goes into. The type is nil when there is nothing left to
+// do: the value went to a method, into a RawMessage or into an interface
+// without methods, or a TextUnmarshaler does not take it.
+func (d *decodeState) target(outer *runtime.Type, at unsafe.Pointer, kind string) place {
 	// Check for unmarshaler.
 	u, ut, typ, p := d.indirect(outer, at, false)
 	if u != nil {
 		start := d.readIndex()
 		d.skip()
 		d.err = u.UnmarshalJSON(d.data[start:d.off], d.a)
-		return nil, nil, d.err == nil
+		return place{ok: d.err == nil}
 	}
 	if ut != nil {
 		d.saveError(kind, nil, d.named(outer, at), d.off)
 		d.skip()
-		return nil, nil, true
+		return place{ok: true}
 	}
 	if typ == d.rawType {
 		start := d.readIndex()
 		d.skip()
 		d.setRaw(p, d.data[start:d.off])
-		return nil, nil, true
+		return place{ok: true}
 	}
 	// Decoding into nil interface? Switch to other code.
 	if isAny(typ) {
@@ -688,16 +698,17 @@ func (d *decodeState) target(outer *runtime.Type, at unsafe.Pointer, kind string
 		} else {
 			d.setAny(p, d.objectInterface())
 		}
-		return nil, nil, true
+		return place{ok: true}
 	}
-	return typ, p, true
+	return place{typ, p, true}
 }
 
 // array consumes an array from d.data[d.off-1:], decoding into the value
 // of the type outer at at.
 // The first byte of the array ('[') has been read already.
 func (d *decodeState) array(outer *runtime.Type, at unsafe.Pointer) bool {
-	typ, p, ok := d.target(outer, at, "array")
+	to := d.target(outer, at, "array")
+	typ, p, ok := to.typ, to.p, to.ok
 	if typ == nil {
 		return ok
 	}
@@ -712,7 +723,11 @@ func (d *decodeState) array(outer *runtime.Type, at unsafe.Pointer) bool {
 	}
 
 	elem := typ.Shape.Elem
-	base, n := d.room(typ, p)
+	n := d.room(typ, p)
+	base := p
+	if typ.Kind != runtime.KindArray {
+		base = (*sliceHeader)(p).data
+	}
 	i := 0
 	for {
 		// Look ahead for ] - can only happen on first iteration.
@@ -750,13 +765,13 @@ func (d *decodeState) array(outer *runtime.Type, at unsafe.Pointer) bool {
 	return true
 }
 
-// room returns where the elements of the JSON array that starts go, and how
-// many there is room for: the array at p itself, or for a slice and a
-// dynamic array a new block for as many as the JSON array has, which takes
-// the place of the one that the value held.
-func (d *decodeState) room(typ *runtime.Type, p unsafe.Pointer) (unsafe.Pointer, int) {
+// room returns how many elements of the JSON array that starts there is room
+// for: those of the array at p itself, or for a slice and a dynamic array as
+// many as the JSON array has, in a new block, which takes the place of the
+// one that the value held.
+func (d *decodeState) room(typ *runtime.Type, p unsafe.Pointer) int {
 	if typ.Kind == runtime.KindArray {
-		return p, typ.Shape.Len
+		return typ.Shape.Len
 	}
 	elem := typ.Shape.Elem
 	n := countArray(d.data, d.off)
@@ -770,7 +785,7 @@ func (d *decodeState) room(typ *runtime.Type, p unsafe.Pointer) (unsafe.Pointer,
 	if typ.Kind == runtime.KindDynamic {
 		(*dynamicHeader)(p).alloc = d.a
 	}
-	return base, n
+	return n
 }
 
 // zeroRest zeroes the elements of the array at base from the one with the
@@ -788,7 +803,8 @@ func (d *decodeState) zeroRest(elem *runtime.Type, base unsafe.Pointer, i, n int
 // value of the type outer at at.
 // The first byte ('{') of the object has been read already.
 func (d *decodeState) object(outer *runtime.Type, at unsafe.Pointer) bool {
-	typ, p, ok := d.target(outer, at, "object")
+	to := d.target(outer, at, "object")
+	typ, p, ok := to.typ, to.p, to.ok
 	if typ == nil {
 		return ok
 	}
@@ -814,21 +830,22 @@ func (d *decodeState) object(outer *runtime.Type, at unsafe.Pointer) bool {
 		}
 
 		// Figure out field corresponding to key.
-		subt, subp, destring, bad := d.objectKey(typ, p)
+		var m member
+		d.objectKey(typ, p, &m)
 		if d.err != nil {
 			return false // the UnmarshalText of the key
 		}
 		// A field of a packed struct may lie where its value cannot be
 		// written: it is decoded in a copy.
-		at, moved := runtime.Realign(subp, subt)
-		defer runtime.Restore(moved, subp, subt) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
-		if destring {
-			ok = d.valueQuoted(subt, at)
+		m.realign()
+		defer runtime.Restore(m.moved, m.p, m.typ) //vare:vet-ignore deferblock the cleanup belongs to this pass of the loop
+		if m.quoted {
+			ok = d.valueQuoted(m.typ, m.at)
 		} else {
-			ok = d.value(subt, at)
+			ok = d.value(m.typ, m.at)
 		}
-		if bad != nil {
-			d.dropEntry(bad, subt, subp)
+		if m.bad != nil {
+			d.dropEntry(m.bad, m.typ, m.p)
 		}
 		if !ok {
 			return false
@@ -873,13 +890,27 @@ func (d *decodeState) checkMap(typ *runtime.Type, p unsafe.Pointer) bool {
 	return true
 }
 
+// A member is where the value of a key of an object goes. It is one variable
+// of object and not one for each of its fields: the address sanitizer puts
+// room around each variable that another function writes, for each level of a
+// deep value.
+type member struct {
+	typ    *runtime.Type  // the type of the value; nil for one that is skipped
+	p      unsafe.Pointer // its place in the struct or the map
+	at     unsafe.Pointer // where it is decoded: p, or a copy of what is at p (realign)
+	moved  unsafe.Pointer // the copy, or nil
+	quoted bool           // the value is wrapped in a string, to be decoded first
+	bad    *badKey        // not nil for a key that the type of the map cannot hold: p is a place of its own, and dropEntry is called behind the value
+}
+
+// realign sets at and moved: the value of a field of a packed struct may lie
+// where it cannot be written, and is then decoded in a copy.
+func (m *member) realign() { m.at, m.moved = runtime.Realign(m.p, m.typ) }
+
 // objectKey reads the key of an object and the colon behind it, up to the
-// first byte of the value, and returns where the value goes in the struct or
-// the map of the type typ at p: a type that is nil for a key whose value is
-// skipped. The last result says whether the value is wrapped in a string to
-// be decoded first. For a key of a map that its type cannot hold, bad is not
-// nil: the value goes to a place of its own, and dropEntry is called behind it.
-func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer) (subt *runtime.Type, subp unsafe.Pointer, destring bool, bad *badKey) {
+// first byte of the value, and writes into m, which is zero, where the value
+// goes in the struct or the map of the type typ at p.
+func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer, m *member) {
 	if d.opcode != scanBeginLiteral {
 		panic(phasePanicMsg)
 	}
@@ -892,21 +923,21 @@ func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer) (subt *runt
 
 	switch {
 	case typ.Kind == runtime.KindMap && hasUnmarshalText(typ.Shape.Key):
-		subt = typ.Shape.Elem
-		subp = d.textEntry(typ, p, item)
+		m.typ = typ.Shape.Elem
+		m.p = d.textEntry(typ, p, item)
 	case typ.Kind == runtime.KindMap:
 		var ok bool
-		subt = typ.Shape.Elem
-		subp, ok = d.mapEntry(typ, p, key)
+		m.typ = typ.Shape.Elem
+		m.p, ok = d.mapEntry(typ, p, key)
 		if !ok {
-			bad = (*badKey)(d.alloc(unsafe.Sizeof(badKey{}), unsafe.Alignof(badKey{})))
-			*bad = badKey{typ: typ.Shape.Key, text: key, scratch: scratch, offset: start + 1}
-			subp = d.alloc(subt.Size, subt.Align)
+			m.bad = (*badKey)(d.alloc(unsafe.Sizeof(badKey{}), unsafe.Alignof(badKey{})))
+			*m.bad = badKey{typ: typ.Shape.Key, text: key, scratch: scratch, offset: start + 1}
+			m.p = d.alloc(m.typ.Size, m.typ.Align)
 			scratch = false // the text stays until dropEntry
 		}
 	default:
 		if f := findField(jsonFields(typ.Shape), key); f != nil {
-			destring = f.Flags&runtime.FieldQuoted != 0
+			m.quoted = f.Flags&runtime.FieldQuoted != 0
 			d.ctxStruct = typ.Name
 			// The embedded fields on the way to the field are in the path
 			// of the error, by the names that the source gives them.
@@ -925,10 +956,10 @@ func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer) (subt *runt
 				// A nil embedded pointer to a struct that is not exported
 				// cannot be set: the value is skipped.
 				d.saveOther(errEmbedded, nil, blocked.Typ.Shape.Elem, d.readIndex())
-				destring = false
+				m.quoted = false
 			} else {
-				subt = f.Typ
-				subp = unsafe.Add(holder, f.Offset)
+				m.typ = f.Typ
+				m.p = unsafe.Add(holder, f.Offset)
 			}
 		} else if d.disallowUnknownFields && !d.saved {
 			d.record(errUnknown, "", nil, typ, d.readIndex())
@@ -947,7 +978,6 @@ func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer) (subt *runt
 		panic(phasePanicMsg)
 	}
 	d.scanWhile(scanSkipSpace)
-	return subt, subp, destring, bad
 }
 
 // A badKey is the key of an object that the type of the keys of a map cannot
@@ -1543,24 +1573,7 @@ func (d *decodeState) objectInterface() any {
 			panic(phasePanicMsg)
 		}
 
-		// Read string key.
-		start := d.readIndex()
-		d.rescanLiteral()
-		item := d.data[start:d.readIndex()]
-		key, scratch := d.unquote(item)
-		p, _ := d.mapEntry(typ, unsafe.Pointer(&m), key) // a string key is one
-		if scratch {
-			d.a.Free(unsafe.Pointer(&key[0]))
-		}
-
-		// Read : before value.
-		if d.opcode == scanSkipSpace {
-			d.scanWhile(scanSkipSpace)
-		}
-		if d.opcode != scanObjectKey {
-			panic(phasePanicMsg)
-		}
-		d.scanWhile(scanSkipSpace)
+		p := d.anyKey(typ, unsafe.Pointer(&m))
 
 		// Read value.
 		*(*any)(p) = d.valueInterface()
@@ -1577,6 +1590,29 @@ func (d *decodeState) objectInterface() any {
 		}
 	}
 	return m
+}
+
+// anyKey reads the key of an object and the colon behind it, up to the first
+// byte of the value, and returns where the value goes in the map m of the type
+// typ, a map[string]any. It is a function of its own for the stack of a deep
+// value, as objectKey is.
+func (d *decodeState) anyKey(typ *runtime.Type, m unsafe.Pointer) unsafe.Pointer {
+	// Read string key.
+	key, scratch := d.unquote(d.literal())
+	p, _ := d.mapEntry(typ, m, key) // a string key is one
+	if scratch {
+		d.a.Free(unsafe.Pointer(&key[0]))
+	}
+
+	// Read : before value.
+	if d.opcode == scanSkipSpace {
+		d.scanWhile(scanSkipSpace)
+	}
+	if d.opcode != scanObjectKey {
+		panic(phasePanicMsg)
+	}
+	d.scanWhile(scanSkipSpace)
+	return p
 }
 
 // literalInterface consumes and returns a literal from d.data[d.off-1:] and

@@ -568,38 +568,58 @@ func methodsOf(tab *runtime.Itab, typ *runtime.Type, p unsafe.Pointer, addr bool
 	return runtime.InterfaceOf(tab, typ, p)
 }
 
+// A tried is what marshaler returns: one value for the stack of value, where
+// the address sanitizer puts room around each result of a function that has
+// several.
+type tried struct {
+	found bool // the value has one of the methods
+	ok    bool // what value returns when it has
+}
+
 // marshaler writes the value of the type typ at p with its MarshalJSON or
 // its MarshalText. With textOnly set, the value was held by an interface type
 // that has a MarshalText and no MarshalJSON: Go then calls MarshalText, also
-// for a value that has both. The first result is false when the value has
-// neither, and the second is that of value.
-func (e *encodeState) marshaler(typ *runtime.Type, p unsafe.Pointer, addr, textOnly bool) (found, ok bool) {
+// for a value that has both.
+func (e *encodeState) marshaler(typ *runtime.Type, p unsafe.Pointer, addr, textOnly bool) tried {
 	var tab runtime.Itab
 	v := methodsOf(&tab, typ, p, addr)
 	if m, is := v.(Marshaler); is && !textOnly {
 		b, err := m.MarshalJSON(e.a)
 		if err != nil {
 			e.err = err
-			return true, false
+			return tried{found: true}
 		}
 		valid := e.compact(b)
 		free(b, e.a)
 		if !valid {
-			return true, e.unsupported(errMarshaler, typ)
+			return tried{found: true, ok: e.unsupported(errMarshaler, typ)}
 		}
-		return true, true
+		return tried{found: true, ok: true}
 	}
 	if m, is := v.(encoding.TextMarshaler); is {
 		b, err := m.MarshalText(e.a)
 		if err != nil {
 			e.err = err
-			return true, false
+			return tried{found: true}
 		}
 		e.string(b)
 		free(b, e.a)
-		return true, true
+		return tried{found: true, ok: true}
 	}
-	return false, false
+	return tried{}
+}
+
+// A held is the value in an interface: its type, nil for a nil interface,
+// and its word. It is one value as tried is.
+type held struct {
+	typ  *runtime.Type
+	word unsafe.Pointer
+}
+
+// heldBy returns the value that the interface at p holds.
+func heldBy(p unsafe.Pointer) held {
+	typ, word := runtime.IfaceOf(p)
+	return held{typ, word}
 }
 
 // value writes the JSON of the value of the type typ at p. With quoted
@@ -633,7 +653,8 @@ func (e *encodeState) value(typ *runtime.Type, p unsafe.Pointer, quoted, addr bo
 			continue
 		}
 		outer := typ
-		typ, p = runtime.IfaceOf(p)
+		in := heldBy(p)
+		typ, p = in.typ, in.word
 		if typ == nil {
 			break
 		}
@@ -645,8 +666,8 @@ func (e *encodeState) value(typ *runtime.Type, p unsafe.Pointer, quoted, addr bo
 			if word == nil && typ.Kind == runtime.KindPointer && hasMarshaler(outer) {
 				// A nil pointer in an interface type that has the
 				// method itself: the method is called, as in Go.
-				if found, ok := e.marshaler(typ, p, false, textOnly); found {
-					return ok
+				if t := e.marshaler(typ, p, false, textOnly); t.found {
+					return t.ok
 				}
 			}
 		}
@@ -658,7 +679,8 @@ func (e *encodeState) value(typ *runtime.Type, p unsafe.Pointer, quoted, addr bo
 		e.buf = append(e.buf, "null"...)
 		found = true
 	} else if typ != e.rawType && typ.Methods {
-		found, ok = e.marshaler(typ, p, addr, textOnly)
+		t := e.marshaler(typ, p, addr, textOnly)
+		found, ok = t.found, t.ok
 	}
 	if !found {
 		h := (*sliceHeader)(p)
