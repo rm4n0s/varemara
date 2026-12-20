@@ -5,14 +5,16 @@ package template
 // that a thread of 8 MB brings.
 
 import (
+	"internal/testroutes"
 	"io"
 	"mem"
 	"os"
 	"reflect"
 	"strings"
 	"sync"
-	"testing"
 	"sync/atomic"
+	"testing"
+	"testing/fstest"
 	"text/template/parse"
 	"thread"
 )
@@ -993,4 +995,81 @@ func TestReplacingATemplateWhileThreadsRunIt(t *testing.T) {
 		t.Fatal(execText(err))
 	}
 	set.Free()
+}
+
+// What cannot be opened, read or parsed, through each function that reads files.
+func TestRoutesOfTheFiles(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		ParseFS->parseFS->Glob->MapFS.Glob->Glob.BadPattern,
+		ParseFS->parseFS->Glob.BadPattern,
+		ParseFS->parseFS->parseFiles->Template.Parse->ParseIn->Tree.Parse.Syntax,
+		ParseFS->parseFS->parseFiles->readFile->ReadFile->DirTree.ReadFile->ReadFile->File.Read.Failed,
+		ParseFS->parseFS->parseFiles->readFile->ReadFile->MapFS.ReadFile->ReadFile->mapDir.Read.Invalid,
+		ParseFS->parseFS->parseFiles.NoFiles,
+		ParseFS->parseFS.NoMatch,
+		ParseFiles->parseFiles->Template.Parse->ParseIn->Tree.Parse.Syntax,
+		ParseFiles->parseFiles->readFile->ReadFile->File.Read.Failed,
+		ParseFiles->parseFiles->readFile->ReadFile->Open->OpenFile.Invalid,
+		ParseFiles->parseFiles->readFile->ReadFile->Open->OpenFile.NotExist,
+		ParseFiles->parseFiles.NoFiles,
+		ParseGlob->parseGlob->Glob.BadPattern,
+		ParseGlob->parseGlob->parseFiles->Template.Parse->ParseIn->Tree.Parse.Syntax,
+		ParseGlob->parseGlob->parseFiles->readFile->ReadFile->File.Read.Failed,
+		ParseGlob->parseGlob.NoMatch,
+		Template.ParseFS->parseFS->Glob->MapFS.Glob->Glob.BadPattern,
+		Template.ParseFS->parseFS->parseFiles->Template.Parse->ParseIn->Tree.Parse.Syntax,
+		Template.ParseFS->parseFS->parseFiles->readFile->ReadFile->MapFS.ReadFile->ReadFile->mapDir.Read.Invalid,
+		Template.ParseFS->parseFS->parseFiles.NoFiles,
+		Template.ParseFS->parseFS.NoMatch,
+		Template.ParseFiles->parseFiles->Template.Parse->ParseIn->Tree.Parse.Syntax,
+		Template.ParseFiles->parseFiles->readFile->ReadFile->File.Read.Failed,
+		Template.ParseFiles->parseFiles->readFile->ReadFile->Open->OpenFile.Invalid,
+		Template.ParseFiles->parseFiles->readFile->ReadFile->Open->OpenFile.NotExist,
+		Template.ParseFiles->parseFiles.NoFiles,
+		Template.ParseGlob->parseGlob->Glob.BadPattern,
+		Template.ParseGlob->parseGlob->parseFiles->Template.Parse->ParseIn->Tree.Parse.Syntax,
+		Template.ParseGlob->parseGlob->parseFiles->readFile->ReadFile->File.Read.Failed,
+		Template.ParseGlob->parseGlob.NoMatch)
+	dir, err := os.MkdirTemp("", "varemara-template")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	join := func(name string) string { return strings.Concat(context.temp, dir, "/", name) }
+	for _, f := range [][2]string{{"bad.tmpl", "{{"}, {"good.tmpl", "{{define \"x\"}}text{{end}}"}} {
+		if err := os.WriteFile(join(f[0]), strings.Bytes(f[1]), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(join("dir.tmpl"), 0777); err != nil {
+		t.Fatal(err)
+	}
+	tree := os.DirFS(dir)
+	files := fstest.MapFS{"bad.tmpl": &fstest.MapFile{Data: strings.Bytes("{{")}, "dir.tmpl/x": &fstest.MapFile{}}
+	for _, what := range []string{"", "none.tmpl", "bad.tmpl", "dir.tmpl", "a\x00b", "["} {
+		names := make([dynamic]string)
+		paths := make([dynamic]string)
+		if what != "" {
+			names = append(names, what)
+			paths = append(paths, join(what))
+		}
+		base := New("base")
+		_, err := ParseFiles(paths[:]...)
+		list.Look(err)
+		_, err = base.ParseFiles(paths[:]...)
+		list.Look(err)
+		_, err = ParseGlob(join(what))
+		list.Look(err)
+		_, err = base.ParseGlob(join(what))
+		list.Look(err)
+		_, err = ParseFS(files, names[:]...)
+		list.Look(err)
+		_, err = base.ParseFS(files, names[:]...)
+		list.Look(err)
+		_, err = ParseFS(&tree, names[:]...)
+		list.Look(err)
+		base.Free()
+	}
+	list.Done()
 }
