@@ -4,12 +4,19 @@
 package x509
 
 import (
-	cryptobyte_asn1 "crypto/cryptobyte/asn1"
 	"bytes"
+	"crypto"
 	"crypto/cryptobyte"
+	cryptobyte_asn1 "crypto/cryptobyte/asn1"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rsa"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"encoding/hex"
+	"internal/testfaults"
+	"internal/testroutes"
 	"math/big"
 	"mem"
 	"os"
@@ -869,4 +876,379 @@ func TestPSSWrapperChain(t *testing.T) {
 	chains, err := leaf.Verify(VerifyOptions{Roots: &pool, DNSName: "leaf.example.com", CurrentTime: time.Unix(2000000000, 0)})
 	defer free(chains)
 	fails(t, "a chain over such a signature", err, Certificate.Verify->Certificate.buildChains.UnknownAuthority)
+}
+
+// toyKey returns the PKCS #1 form of a key of small numbers: n, e, d, p, q, dp, dq, qinv, and for another
+// prime r, d mod r - 1 and the coefficient of r.
+func toyKey(numbers ...int64) []byte {
+	return der(func(b *cryptobyte.Builder) {
+		b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1Int64(int64(len(numbers) / 9))
+			for _, n := range numbers[:8] {
+				b.AddASN1Int64(n)
+			}
+			if len(numbers) > 8 {
+				b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+					b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+						for _, n := range numbers[8:] {
+							b.AddASN1Int64(n)
+						}
+					})
+				})
+			}
+		})
+	})
+}
+
+// Keys of small numbers that do not belong together, as PKCS #1 and as PKCS #8.
+func TestRoutesOfAWrongKey(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		ParseECPrivateKey->parseECPrivateKey->ParseRawPrivateKey.InvalidPrivateKey,
+		ParseECPrivateKey->parseECPrivateKey.Malformed,
+		ParseECPrivateKey->parseECPrivateKey.OtherFormat,
+		ParseECPrivateKey->parseECPrivateKey.UnknownCurve,
+		ParseECPrivateKey->parseECPrivateKey.UnsupportedVersion,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenModulus,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidPrime,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrivateExponentTooSmall,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenExponent,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenModulus,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall,
+		ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime,
+		ParsePKCS1PrivateKey.Malformed,
+		ParsePKCS1PrivateKey.NotPositive,
+		ParsePKCS1PrivateKey.OtherFormat,
+		ParsePKCS1PrivateKey.TrailingData,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenModulus,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidPrime,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrivateExponentTooSmall,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenExponent,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenModulus,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey.Malformed,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey.NotPositive,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey.OtherFormat,
+		ParsePKCS8PrivateKey->ParsePKCS1PrivateKey.TrailingData,
+		ParsePKCS8PrivateKey->parseECPrivateKey->ParseRawPrivateKey.InvalidPrivateKey,
+		ParsePKCS8PrivateKey->parseECPrivateKey.InvalidLength,
+		ParsePKCS8PrivateKey->parseECPrivateKey.Malformed,
+		ParsePKCS8PrivateKey->parseECPrivateKey.OtherFormat,
+		ParsePKCS8PrivateKey->parseECPrivateKey.UnknownCurve,
+		ParsePKCS8PrivateKey->parseECPrivateKey.UnsupportedVersion,
+		ParsePKCS8PrivateKey.Malformed,
+		ParsePKCS8PrivateKey.UnknownAlgorithm,
+		ParsePKIXPublicKey->parsePublicKey->ParseUncompressedPublicKey.InvalidPublicKey,
+		ParsePKIXPublicKey->parsePublicKey.InvalidPublicKey)
+	nothing := []byte{5, 0}
+	parse := func(key []byte) {
+		_, err := ParsePKCS1PrivateKey(key)
+		list.Look(err)
+		_, err = ParsePKCS8PrivateKey(pkcs8DER(oidPublicKeyRSA, nothing, key))
+		list.Look(err)
+	}
+	for _, n := range []int64{1, 35, 36, 77} {
+		for _, e := range []int64{-3, 1, 4, 5, 1<<31 + 1} {
+			for _, d := range []int64{1, 5, 6, 35} {
+				for _, p := range [][2]int64{{5, 7}, {7, 5}, {7, 11}, {1, 7}, {5, 2}, {2, 5}, {5, 1}, {6, 7}, {49, 7}, {7, 49}} {
+					for _, crt := range [][3]int64{{1, 5, 3}, {4, 5, 3}, {1, 2, 3}, {1, 5, 4}, {1, 5, 5}} {
+						parse(toyKey(n, e, d, p[0], p[1], crt[0], crt[1], crt[2]))
+					}
+				}
+				for _, r := range [][3]int64{{5, 7, 11}, {5, 7, 5}, {5, 5, 7}, {5, 7, 1}, {1, 5, 7}} {
+					parse(toyKey(n, e, d, r[0], r[1], 1, 5, 3, r[2], 1, 1))
+				}
+			}
+		}
+	}
+	// A key with one of its bytes changed.
+	keys := []string{pkcs8RSAPrivateKeyHex, pkcs8P256PrivateKeyHex, pkcs8P521PrivateKeyHex, pkcs8Ed25519PrivateKeyHex}
+	for i, text := range keys {
+		key, err := hex.DecodeString(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		testfaults.Change(key, []int{7, 1, 1, 1}[i], func(changed []byte) {
+			_, err := ParsePKCS8PrivateKey(changed)
+			list.Look(err)
+		})
+		testfaults.Cut(key, 1, func(start []byte) {
+			_, err := ParsePKCS8PrivateKey(start)
+			list.Look(err)
+		})
+	}
+	inner := [][]byte{{}, nothing, toyKey(35, 5, 5, 5, 7, 1, 5, 3), trailing(toyKey(35, 5, 5, 5, 7, 1, 5, 3)), toyKey(-35, 5, 5, 5, 7, 1, 5, 3), sec1DER(1, make([]byte, 32), oidNamedCurveP256),
+		sec1DER(2, make([]byte, 32), oidNamedCurveP256), sec1DER(1, make([]byte, 33), oidNamedCurveP256), sec1DER(1, make([]byte, 40), nil), sec1DER(1, nothing, oidPublicKeyRSA)}
+	curve := der(func(b *cryptobyte.Builder) { b.AddASN1ObjectIdentifier(oidNamedCurveP256) })
+	for _, key := range inner {
+		parse(key)
+		parse(pkcs8DER(oidPublicKeyRSA, nothing, key))
+		_, err := ParsePKCS8PrivateKey(pkcs8DER(oidPublicKeyECDSA, curve, key))
+		list.Look(err)
+		_, err = ParseECPrivateKey(key)
+		list.Look(err)
+		_, err = ParsePKIXPublicKey(pkixDER(oidPublicKeyECDSA, curve, key))
+		list.Look(err)
+		_, err = ParsePKIXPublicKey(pkixDER(oidPublicKeyRSA, nothing, key))
+		list.Look(err)
+	}
+	list.Done()
+}
+
+// Every signature algorithm with keys of every kind, right and wrong ones.
+func TestRoutesOfCheckSignature(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.EvenExponent,
+		Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.EvenModulus,
+		Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.ExponentTooLarge,
+		Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.ExponentTooSmall,
+		Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->checkPublicKeySize->checkKeySize.InsecureKeySize,
+		Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->checkPublicKeySize.MissingModulus,
+		Certificate.CheckSignature->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.EvenExponent,
+		Certificate.CheckSignature->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.EvenModulus,
+		Certificate.CheckSignature->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.ExponentTooLarge,
+		Certificate.CheckSignature->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.ExponentTooSmall,
+		Certificate.CheckSignature->checkSignature->VerifyPSS->checkPublicKeySize->checkKeySize.InsecureKeySize,
+		Certificate.CheckSignature->checkSignature->VerifyPSS->checkPublicKeySize.MissingModulus,
+		Certificate.CheckSignature->checkSignature.InsecureAlgorithm,
+		Certificate.CheckSignature->checkSignature.UnsupportedAlgorithm,
+		Certificate.CheckSignature->checkSignature.Verification,
+		Certificate.CheckSignature->checkSignature.WrongKeyType,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.EvenExponent,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.EvenModulus,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.ExponentTooLarge,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.ExponentTooSmall,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPKCS1v15->checkPublicKeySize->checkKeySize.InsecureKeySize,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPKCS1v15->checkPublicKeySize.MissingModulus,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.EvenExponent,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.EvenModulus,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.ExponentTooLarge,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.ExponentTooSmall,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPSS->checkPublicKeySize->checkKeySize.InsecureKeySize,
+		Certificate.CheckSignatureFrom->checkSignature->VerifyPSS->checkPublicKeySize.MissingModulus,
+		Certificate.CheckSignatureFrom->checkSignature.InsecureAlgorithm,
+		Certificate.CheckSignatureFrom->checkSignature.UnsupportedAlgorithm,
+		Certificate.CheckSignatureFrom->checkSignature.Verification,
+		Certificate.CheckSignatureFrom->checkSignature.WrongKeyType,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.EvenExponent,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.EvenModulus,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.ExponentTooLarge,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.ExponentTooSmall,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->checkPublicKeySize->checkKeySize.InsecureKeySize,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPKCS1v15->checkPublicKeySize.MissingModulus,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.EvenExponent,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.EvenModulus,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.ExponentTooLarge,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.ExponentTooSmall,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPSS->checkPublicKeySize->checkKeySize.InsecureKeySize,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature->VerifyPSS->checkPublicKeySize.MissingModulus,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature.InsecureAlgorithm,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature.UnsupportedAlgorithm,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature.Verification,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature.WrongKeyType,
+		checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.EvenExponent,
+		checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.EvenModulus,
+		checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.ExponentTooLarge,
+		checkSignature->VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.ExponentTooSmall,
+		checkSignature->VerifyPKCS1v15->checkPublicKeySize->checkKeySize.InsecureKeySize,
+		checkSignature->VerifyPKCS1v15->checkPublicKeySize.MissingModulus,
+		checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.EvenExponent,
+		checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.EvenModulus,
+		checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.ExponentTooLarge,
+		checkSignature->VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.ExponentTooSmall,
+		checkSignature->VerifyPSS->checkPublicKeySize->checkKeySize.InsecureKeySize,
+		checkSignature->VerifyPSS->checkPublicKeySize.MissingModulus,
+		checkSignature.InsecureAlgorithm,
+		checkSignature.UnsupportedAlgorithm,
+		checkSignature.Verification,
+		checkSignature.WrongKeyType)
+	seed := make([]byte, ed25519.SeedSize)
+	whole := ed25519.NewKeyFromSeed(seed)
+	var edwards ed25519.PublicKey
+	copy(edwards[:], whole[32:])
+	curve, err := ecdsa.GenerateKey(elliptic.P256(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := certificateFromPEM(t, rsaPSSSelfSignedPEM).PublicKey.(*rsa.PublicKey)
+	keys := make([dynamic]crypto.PublicKey)
+	keys = append(keys, &edwards, &curve.PublicKey, good, nil)
+	for _, n := range []int64{0, 1, 35, 36} {
+		for _, e := range []int{1, 4, 5, 1<<31 + 1} {
+			k := new(rsa.PublicKey)
+			k.N, k.E = big.NewInt(n), e
+			keys = append(keys, k)
+		}
+	}
+	// Large enough for a signature, with an exponent that is none, or an even modulus.
+	for _, e := range []int{1, 4, 1<<31 + 1} {
+		k := new(rsa.PublicKey)
+		k.N.Set(&good.N)
+		k.E = e
+		keys = append(keys, k)
+	}
+	even := new(rsa.PublicKey)
+	one := big.NewInt(1)
+	even.N.Add(&good.N, &one)
+	even.E = 65537
+	keys = append(keys, even)
+
+	signature := make([]byte, 256)
+	for algo := UnknownSignatureAlgorithm; algo <= PureEd25519+1; algo++ {
+		for _, key := range keys[:] {
+			for _, size := range []int{0, 1, 128, 256} {
+				err := checkSignature(algo, signature, signature[:size], key, false)
+				list.Look(err)
+				var parent Certificate
+				parent.PublicKey, parent.PublicKeyAlgorithm = key, RSA
+				err = parent.CheckSignature(algo, signature, signature[:size])
+				list.Look(err)
+				child := Certificate{SignatureAlgorithm: algo, Signature: signature[:size]}
+				err = child.CheckSignatureFrom(&parent)
+				list.Look(err)
+				crl := RevocationList{SignatureAlgorithm: algo, Signature: signature[:size]}
+				err = crl.CheckSignatureFrom(&parent)
+				list.Look(err)
+			}
+		}
+	}
+	list.Done()
+}
+
+// Certificates and a list of revoked ones, with one of their bytes changed.
+func TestRoutesOfAChangedCertificate(t *testing.T) {
+	list := testroutes.Of(t,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseAI.MalformedAlgorithm,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseExtension.MalformedExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseName->readASN1Any->parseASN1String.InvalidString,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseName->readASN1Any->readASN1Time.MalformedTime,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseName->readASN1Any.InvalidValue,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseName.InvalidName,
+		ParseCertificate->parseCertificate->parseCertificateInto->parsePublicKey->ParseUncompressedPublicKey.InvalidPublicKey,
+		ParseCertificate->parseCertificate->parseCertificateInto->parsePublicKey.InvalidPublicKey,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseValidity->readASN1Time.MalformedTime,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseAuthorityInfoAccess.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseAuthorityKeyIdentifier.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseBasicConstraintsExtension.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseCRLDistributionPoints.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseCertificatePoliciesExtension.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseExtKeyUsageExtension.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseKeyUsageExtension.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseNameConstraintsExtension->parseSubtrees.InvalidConstraint,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseNameConstraintsExtension.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseSANExtension.InvalidSAN,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto.AlgorithmMismatch,
+		ParseCertificate->parseCertificate->parseCertificateInto.DuplicateExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto.Malformed,
+		ParseCertificate->parseCertificate->parseCertificateInto.NegativeSerialNumber,
+		ParseCertificate->parseCertificate->parseCertificateInto.UnsupportedVersion,
+		ParseCertificate->parseCertificate.Malformed,
+		ParseCertificate.TrailingData,
+		ParseCertificates->parseCertificate->parseCertificateInto->parseAI.MalformedAlgorithm,
+		ParseCertificates->parseCertificate->parseCertificateInto->parseExtension.MalformedExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto->parseName->readASN1Any->parseASN1String.InvalidString,
+		ParseCertificates->parseCertificate->parseCertificateInto->parseName->readASN1Any->readASN1Time.MalformedTime,
+		ParseCertificates->parseCertificate->parseCertificateInto->parseName->readASN1Any.InvalidValue,
+		ParseCertificates->parseCertificate->parseCertificateInto->parseName.InvalidName,
+		ParseCertificates->parseCertificate->parseCertificateInto->parsePublicKey->ParseUncompressedPublicKey.InvalidPublicKey,
+		ParseCertificates->parseCertificate->parseCertificateInto->parsePublicKey.InvalidPublicKey,
+		ParseCertificates->parseCertificate->parseCertificateInto->parseValidity->readASN1Time.MalformedTime,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseAuthorityInfoAccess.InvalidExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseAuthorityKeyIdentifier.InvalidExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseBasicConstraintsExtension.InvalidExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseCRLDistributionPoints.InvalidExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseCertificatePoliciesExtension.InvalidExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseExtKeyUsageExtension.InvalidExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseKeyUsageExtension.InvalidExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseNameConstraintsExtension->parseSubtrees.InvalidConstraint,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseNameConstraintsExtension.InvalidExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseSANExtension.InvalidSAN,
+		ParseCertificates->parseCertificate->parseCertificateInto->processExtensions.InvalidExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto.AlgorithmMismatch,
+		ParseCertificates->parseCertificate->parseCertificateInto.DuplicateExtension,
+		ParseCertificates->parseCertificate->parseCertificateInto.Malformed,
+		ParseCertificates->parseCertificate->parseCertificateInto.NegativeSerialNumber,
+		ParseCertificates->parseCertificate->parseCertificateInto.UnsupportedVersion,
+		ParseCertificates->parseCertificate.Malformed,
+		ParseRevocationList->parseRevocationListInto->parseAuthorityKeyIdentifier.InvalidExtension,
+		ParseRevocationList->parseRevocationListInto->parseExtension.MalformedExtension,
+		ParseRevocationList->parseRevocationListInto->parseName->readASN1Any->parseASN1String.InvalidString,
+		ParseRevocationList->parseRevocationListInto->parseName->readASN1Any.InvalidValue,
+		ParseRevocationList->parseRevocationListInto->parseName.InvalidName,
+		ParseRevocationList->parseRevocationListInto->parseRevocationListEntry->parseExtension.MalformedExtension,
+		ParseRevocationList->parseRevocationListInto->parseRevocationListEntry->readASN1Time.MalformedTime,
+		ParseRevocationList->parseRevocationListInto->parseRevocationListEntry.MalformedCRL,
+		ParseRevocationList->parseRevocationListInto->readASN1Time.MalformedTime,
+		ParseRevocationList->parseRevocationListInto.AlgorithmMismatch,
+		ParseRevocationList->parseRevocationListInto.MalformedCRL,
+		ParseRevocationList->parseRevocationListInto.UnsupportedCRLVersion,
+		ParseRevocationList.MalformedCRL,
+		readUniqueDirectoryEntries->ReadDir->File.ReadDir.Failed,
+		readUniqueDirectoryEntries->ReadDir->Open->OpenFile.Invalid,
+		readUniqueDirectoryEntries->ReadDir->Open->OpenFile.NotExist)
+	arena := mem.NewArena(64*mem.KB, mem.Heap())
+	defer arena.Destroy()
+	certificate := func(data []byte) {
+		_, err := ParseCertificate(data, arena)
+		list.Look(err)
+		_, err = ParseCertificates(data, arena)
+		list.Look(err)
+		arena.Reset()
+	}
+	revoked := func(data []byte) {
+		_, err := ParseRevocationList(data, arena)
+		list.Look(err)
+		arena.Reset()
+	}
+	for _, text := range []string{issuerSubjectMatchLeaf, rsaPSSSelfSignedPEM, optionalAuthKeyIDPEM, nameConstraintsIntermediate2} {
+		data := decodePEM(t, text)
+		testfaults.Change(data, 1, certificate)
+		testfaults.Cut(data, 3, certificate)
+	}
+	for _, c := range readTestParses(t) {
+		if strings.HasPrefix(c.Name, "crl ") {
+			testfaults.Change(c.DER, 1, revoked)
+			testfaults.Cut(c.DER, 1, revoked)
+		} else {
+			certificate(c.DER)
+		}
+	}
+	_, err := readUniqueDirectoryEntries("testdata/no-such-directory")
+	list.Look(err)
+	_, err = readUniqueDirectoryEntries("testdata/test-file.crt")
+	list.Look(err)
+	_, err = readUniqueDirectoryEntries("a\x00b")
+	list.Look(err)
+	list.Done()
 }
