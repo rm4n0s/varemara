@@ -1,0 +1,88 @@
+package sql
+
+import (
+	"cancel"
+	"internal/testfaults"
+	"internal/testroutes"
+	"testing"
+	"time"
+)
+
+// The system has no thread for what waits for the token of a query or of a transaction: the operation fails, and the
+// connection goes back to the pool, where the next one finds it. (The thread that closes old connections is missed by
+// nobody: connections are closed lazily then.)
+func TestNoThread(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.BeginTx->DB.beginDC.StartFailed,
+		Conn.Query->DB.queryDC->DB.newRows->Rows.initContextClose.StartFailed,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC.StartFailed,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC.StartFailed,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->DB.newRows->Rows.initContextClose.StartFailed,
+		Stmt.Query->DB.retry->Stmt.Query.func1->DB.newRows->Rows.initContextClose.StartFailed)
+	ops := [...]func(db *DB) cant{
+		func(db *DB) cant { try closeRows(try db.Query("x")) },
+		func(db *DB) cant {
+			r := try db.Query("x")
+			defer r.Free()
+			_ = r.Next()
+		},
+		func(db *DB) cant {
+			n := 0
+			err := db.QueryRow("x").Scan(&n)
+			if err != nil && err.Tag == Row.Scan.NoRows {
+				free(err)
+				return
+			}
+			fail err
+		},
+		func(db *DB) cant {
+			s := try db.Prepare("x")
+			defer s.Free()
+			try closeRows(try s.Query())
+		},
+		func(db *DB) cant {
+			c := try db.Conn()
+			defer c.Free()
+			try closeRows(try c.Query("x"))
+		},
+		func(db *DB) cant {
+			c := try db.Conn()
+			defer c.Free()
+			tx := try c.BeginTx(nil)
+			tx.Free()
+		},
+		func(db *DB) cant {
+			tx := try db.Begin()
+			tx.Free()
+		},
+		func(db *DB) cant {
+			tx := try db.BeginTx(nil)
+			tx.Free()
+		},
+	}
+	source := cancel.New()
+	defer source.Free()
+	for i, op := range ops {
+		few := testfaults.Threads{Backing: context.allocator}
+		c := scriptConnector{s: &script{fast: i%2 == 0}}
+		db := OpenDB(&c, &few)
+		db.SetMaxOpenConns(1) // a connection that is lost would let the next operation wait for ever
+		db.SetConnMaxLifetime(time.Hour)
+		context.cancel = source.Token()
+		if err := op(db); !list.Fails(err) {
+			t.Errorf("operation %d does not fail", i)
+		}
+		context.cancel = nil
+		if err := op(db); err != nil {
+			t.Errorf("operation %d without a token: %v", i, err)
+		}
+		if few.Refused == 0 {
+			t.Errorf("operation %d asked for no thread", i)
+		}
+		if n := db.Stats().InUse; n != 0 {
+			t.Errorf("operation %d: %d connections are in use", i, n)
+		}
+		db.Free()
+	}
+	list.Done()
+}

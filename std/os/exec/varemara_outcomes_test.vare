@@ -214,9 +214,9 @@ func runCommand(t *testing.T, tree *destiny.Tree, kind, how string) {
 		cmd.Cancel = func() cant {}
 		cmd.WaitDelay = time.Millisecond
 	}
+	source := cancel.WithTimeout(50 * time.Millisecond)
+	defer source.Free()
 	if killed {
-		source := cancel.WithTimeout(50 * time.Millisecond)
-		defer source.Free()
 		context.cancel = source.Token()
 	}
 	context.fate = tree

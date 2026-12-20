@@ -1,6 +1,9 @@
 package testfaults
 
-import "testing"
+import (
+	"testing"
+	"thread"
+)
 
 func TestSource(t *testing.T) {
 	for _, fails := range []bool{false, true} {
@@ -79,5 +82,27 @@ func TestCutAndChange(t *testing.T) {
 	})
 	if count != 11 { // 0 is not changed to 0; 0xfe has 0xff twice
 		t.Errorf("Change: %d calls", count)
+	}
+}
+
+// Two threads start, the third one does not, and everything else has its memory.
+func TestThreads(t *testing.T) {
+	few := Threads{Backing: context.allocator, Left: 2}
+	for i := range 4 {
+		th, err := thread.Start(func() cant {}, &few)
+		if (err == nil) != (i < 2) || err != nil && err.Tag != thread.Start.StartFailed {
+			t.Errorf("thread %d: %v", i, err)
+		}
+		if err == nil {
+			_ = th.Join()
+		}
+	}
+	if few.Refused != 2 {
+		t.Errorf("%d were refused", few.Refused)
+	}
+	for n := range 300 {
+		if uintptr(n) != threadBlock() {
+			free(make([]byte, n, &few), &few)
+		}
 	}
 }

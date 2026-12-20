@@ -1,0 +1,47 @@
+package testfaults
+
+import (
+	"mem"
+	"runtime"
+	"sync/atomic"
+	"thread"
+	"unsafe"
+)
+
+// Threads is an allocator that has memory for everything but threads: it passes the blocks of the first Left of
+// them on, as it does every other block, and refuses the later ones, so that [thread.Start] fails with StartFailed.
+// What comes with a thread and is no block of its size (its function, its route) is not refused. It is safe for
+// several threads when the allocator behind it is.
+//
+// Its allocator is the address of the variable that holds it, so the variable must stay where it is.
+type Threads struct {
+	Backing mem.Allocator
+	Left    int32
+	Refused uint32
+}
+
+// threadBlock is the size of the block that thread.Start asks for.
+func threadBlock() uintptr {
+	up := func(n uintptr) uintptr { return (n + runtime.SyncAlign - 1) &^ (runtime.SyncAlign - 1) }
+	return up(unsafe.Sizeof(thread.Thread{})) + up(runtime.MutexSize()) + runtime.CondSize()
+}
+
+// Alloc refuses a block that is as long as the one of a thread when Left of them were given.
+func (a *Threads) Alloc(size, align uintptr) unsafe.Pointer {
+	if size == threadBlock() && atomic.AddInt32(&a.Left, -1) < 0 {
+		atomic.AddUint32(&a.Refused, 1)
+		return nil
+	}
+	return a.Backing.Alloc(size, align)
+}
+
+// Free is passed on.
+func (a *Threads) Free(p unsafe.Pointer) { a.Backing.Free(p) }
+
+// Resize is passed on.
+func (a *Threads) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return a.Backing.Resize(p, oldSize, newSize, align)
+}
+
+// FreeAll is passed on.
+func (a *Threads) FreeAll() { a.Backing.FreeAll() }

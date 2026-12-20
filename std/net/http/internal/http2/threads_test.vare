@@ -1,0 +1,191 @@
+// What becomes of a connection when the system has no thread for it: the operation fails or does its work without
+// one, nothing is left behind and nothing waits for ever.
+
+package http2
+
+import (
+	"cancel"
+	"internal/testfaults"
+	"internal/testroutes"
+	"io"
+	"log"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"thread"
+)
+
+// fewThreads is a client and a server of which one gets its threads from an allocator of the test.
+type fewThreads struct {
+	few   testfaults.Threads
+	cli   *fakeEnd
+	srv   *fakeEnd
+	tr    *Transport
+	h2srv Server
+	opts  ServeConnOpts
+	cfg   testServerConfig
+	tcfg  testTransportConfig
+	hf    handlerFunc
+	th    *thread.Thread
+}
+
+const enough = 1 << 20
+
+func (f *fewThreads) allow(n int) { atomic.StoreInt32(&f.few.Left, int32(n)) }
+
+// startFew starts the server. The client is started by the test. Left is how many threads are there at first for the
+// side that has few.
+func startFew(t *testing.T, ofServer bool, left int, handler func(w *responseWriter, r *ServerRequest)) *fewThreads {
+	f := new(fewThreads)
+	f.few.Backing = context.allocator
+	f.allow(left)
+	f.cli, f.srv = newFakeNet()
+	f.hf = handler
+	f.opts.BaseConfig, f.opts.Handler = &f.cfg, &f.hf
+	f.cfg.errorLog = log.New(&testfaults.Sink{Left: 1 << 20}, "", 0)
+	th, err := thread.Start(func() cant {
+		if ofServer {
+			context.allocator = &f.few
+		}
+		f.h2srv.serveConn(f.srv, &f.opts, nil)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.th = th
+	if ofServer {
+		f.tr = NewTransport(&f.tcfg)
+	} else {
+		f.tr = NewTransport(&f.tcfg, &f.few)
+	}
+	return f
+}
+
+func (f *fewThreads) Free() {
+	f.srv.Close()
+	_ = f.th.Join()
+	f.tr.Free()
+	f.h2srv.Free()
+	f.srv.Free()
+	free(f.cfg.errorLog)
+	free(f)
+}
+
+// ask sends a request over the connection and reads the response. It gives back everything.
+func ask(t *testing.T, cc *ClientConn, method string, body io.ReadCloser) (string, error) {
+	req := newTestReq(t, method, "https://dummy.tld/", body)
+	defer req.Free()
+	res, err := cc.RoundTrip(&req.ClientRequest)
+	if err != nil {
+		return "", err
+	}
+	data, err := readAllBody(res.Body)
+	_ = res.Body.Close()
+	res.Free()
+	return str(data), err
+}
+
+func TestNoThreadForTheClient(t *testing.T) {
+	list := testroutes.Of(t,
+		ClientConn.Ping->errStartThread->errStartThreadMake.StartFailed,
+		ClientConn.RoundTrip->ClientConn.roundTrip->ClientConn.startRequest.StartFailed,
+		Transport.NewClientConn->Transport.newClientConn->ClientConn.startReader.StartFailed)
+	hello := func(w *responseWriter, r *ServerRequest) { _, _ = w.Write(bs("hello")) }
+
+	// No thread reads the connection: there is none.
+	f := startFew(t, false, 0, hello)
+	if _, err := f.tr.NewClientConn(f.cli, nil); !list.Fails(err) {
+		t.Error("a connection that nobody reads")
+	}
+	f.cli.Free() // still the caller's
+	f.Free()
+
+	// No thread for a request, and none for a ping. The next ones have one.
+	f = startFew(t, false, 1, hello)
+	h, err := f.tr.NewClientConn(f.cli, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask(t, h.cc, "GET", nil); !list.Fails(err) {
+		t.Error("a request without a thread")
+	}
+	if err := h.cc.Ping(nil); !list.Fails(err) {
+		t.Error("a ping without a thread")
+	}
+	f.allow(enough)
+	if err := h.cc.Ping(nil); err != nil {
+		t.Errorf("the next ping: %v", err)
+	}
+	if got, err := ask(t, h.cc, "GET", nil); got != "hello" || err != nil {
+		t.Errorf("the next request: %q, %v", got, err)
+	}
+	h.Free()
+	f.Free()
+
+	// No thread closes the body of a request whose response is there before the body is sent: the thread of the
+	// request does it.
+	f = startFew(t, false, 2, hello)
+	h, err = f.tr.NewClientConn(f.cli, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := newStringBody(strings.Repeat("x", 1<<20, context.temp))
+	if got, err := ask(t, h.cc, "POST", body); got != "hello" || err != nil {
+		t.Errorf("a request with a body: %q, %v", got, err)
+	}
+	free(body)
+	h.Free()
+	f.Free()
+	list.Done()
+}
+
+func TestNoThreadForTheServer(t *testing.T) {
+	hello := func(w *responseWriter, r *ServerRequest) { _, _ = w.Write(bs("hello")) }
+	for left, want := range [...]string{"the writer", "the reader", "the handler"} {
+		f := startFew(t, true, left, hello)
+		h, err := f.tr.NewClientConn(f.cli, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := ask(t, h.cc, "GET", nil)
+		if err == nil {
+			t.Errorf("without %s: the answer %q", want, got)
+		}
+		free(err)
+		if left == 2 { // the stream failed alone
+			f.allow(enough)
+			if got, err := ask(t, h.cc, "GET", nil); got != "hello" || err != nil {
+				t.Errorf("the request after the one without a handler: %q, %v", got, err)
+			}
+		}
+		h.Free()
+		f.Free()
+	}
+}
+
+func TestNoThreadForThePool(t *testing.T) {
+	list := testroutes.Of(t,
+		Transport.AddConn->clientConnPool.addConnIfNeeded.StartFailed,
+		clientConnPool.GetClientConn->clientConnPool.getClientConn->clientConnPool.getStartDialLocked.StartFailed)
+	few := testfaults.Threads{Backing: context.allocator}
+	var cfg testTransportConfig
+	tr := NewTransport(&cfg, &few)
+	d := new(testDialer)
+	tr.Dialer = d
+	req := newTestReq(t, "GET", "https://dummy.tld/", nil)
+	src := cancel.New()
+	req.Cancel = src.Token()
+	if _, err := tr.connPool.clientConnPool.GetClientConn(&req.ClientRequest, "dummy.tld:443"); !list.Fails(err) {
+		t.Error("a dial without a thread")
+	}
+	cli, srv := newFakeNet()
+	if err := tr.AddConn("https", "dummy.tld", cli); !list.Fails(err) {
+		t.Error("a connection that is added without a thread")
+	}
+	tr.Free()
+	d.free()
+	src.Free()
+	req.Free()
+	srv.Free() // AddConn has freed the other end
+	list.Done()
+}
