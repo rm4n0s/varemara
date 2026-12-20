@@ -52,6 +52,7 @@ func TestOpenCalls(t *testing.T) {
 		{"hear", false, nil},
 		{"hear", true, []string{"hear->Quiet.Tell.*"}},
 		{"pair", false, []string{"pair->applyTo->func(int) cant.*"}},
+		{"rest", false, nil},
 		{"nearby", false, []string{"nearby->nearby.func1.Near"}},
 		{"filter.Read", false, []string{"filter.Read.Odd", "filter.Read->Reader.Read.*"}},
 	} {

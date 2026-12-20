@@ -8,7 +8,8 @@ import (
 
 // Parse reads an inventory written in the format of Text: an item is a line
 // "<kind> <steps> : <Tag>", the steps joined by " -> ", each an import path, a dot and a name,
-// and " in " and the declaration of the tag behind it when no step declares it;
+// and " in " and the declaration of the tag behind it when no step declares it, or " through " and
+// what is called when the route is open and its tag is "*";
 // then, each on a line that starts with a tab, its sites ("call", "fail" or "grow" and
 // "path/file:line:col"), "uncertain" and the reasons of Item.Uncertain, "executed" and the tests that executed it, and "asserted" and the checks
 // that asserted it ("test@path/file:line:col"). A line that is empty or that starts with "#" is
@@ -87,6 +88,12 @@ func Parse(text string, a mem.Allocator = context.allocator) *Inventory cant Syn
 				s.Kind = SiteGrow
 			}
 			cur.AddSite(s)
+		case "under":
+			if _, ok := parseHead(args); !ok {
+				inv.Free()
+				fail Syntax("\"under\" names an open route by its key", line: n)
+			}
+			cur.Under = args
 		case "uncertain":
 			for _, r := range strings.Fields(args, context.temp) {
 				if !cur.AddUncertain(r) {
@@ -171,6 +178,11 @@ func parseHead(line string) (Item, bool) {
 	if !found {
 		return it, false
 	}
+	tag, called, open := strings.Cut(tag, " through ")
+	if open != (tag == OpenTag) || open && (called == "" || !k.IsRoute()) {
+		return it, false
+	}
+	it.Open = called
 	tag, declared, in := strings.Cut(tag, " in ")
 	if tag == "" || strings.Index(tag, " ") >= 0 {
 		return it, false
@@ -293,6 +305,11 @@ func (inv *Inventory) Text(a mem.Allocator = context.allocator) string {
 		}
 		b.WriteString(it.Key(context.temp))
 		b.WriteString("\n")
+		if it.Under != "" {
+			b.WriteString("\tunder ")
+			b.WriteString(it.Under)
+			b.WriteString("\n")
+		}
 		for _, s := range it.Sites {
 			b.WriteString("\t")
 			b.WriteString(s.Kind.String())

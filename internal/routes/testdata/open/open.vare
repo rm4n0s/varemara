@@ -95,6 +95,18 @@ func pair() cant {
 	try applyTo(two)
 }
 
+// Neither function of this type can fail: the call is open, and gives no route.
+func calm(s string) cant {}
+
+func still(s string) cant {}
+
+func soothe(f func(string) cant) cant { try f("") }
+
+func rest() cant {
+	try soothe(calm)
+	try soothe(still)
+}
+
 // A literal that is called through a variable is written here: it is followed.
 func nearby() cant {
 	f := func(n int) cant Near { fail Near("near") }
@@ -130,6 +142,7 @@ func all(r Reader, c Latch, l Lost, q Quiet) cant {
 	_ = try seek(l)
 	hear(q)
 	try pair()
+	try rest()
 	try nearby()
 	try background()
 	try another()

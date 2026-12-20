@@ -196,8 +196,14 @@ func TestErrorsAreCantRoutes(t *testing.T) {
 			}
 			want, _ := sel.Graph.Routes(n, DefaultLimit)
 			var got []string
+			open := false
 			for _, it := range inv.Items() {
 				if it.Kind != model.ErrorRoute || it.Owner() != decl(n) {
+					continue
+				}
+				if it.Open != "" {
+					// What stands behind the call is not followed (step 63.6).
+					open = true
 					continue
 				}
 				d := it.Display(context.temp)
@@ -210,6 +216,15 @@ func TestErrorsAreCantRoutes(t *testing.T) {
 				}
 			}
 			roots++
+			if open {
+				// The routes that the open calls leave are some of them.
+				for _, g := range got {
+					if !hasText(want, g) {
+						t.Errorf("%s: %s: %s is none of\n%s", pattern, n.Name, g, strings.Join(want, " ", context.temp))
+					}
+				}
+				continue
+			}
 			if strings.Join(got, " ", context.temp) != strings.Join(want, " ", context.temp) {
 				t.Errorf("%s: %s:\n%s\nwant\n%s", pattern, n.Name, strings.Join(got, " ", context.temp), strings.Join(want, " ", context.temp))
 			}
@@ -246,4 +261,14 @@ func TestErrorsThroughNoStep(t *testing.T) {
 	if inv.Find("error-tag thread.Start : StartFailed") != nil {
 		t.Error("a tag of the library, which is not selected, is in the inventory")
 	}
+}
+
+// hasText reports whether the list has s.
+func hasText(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

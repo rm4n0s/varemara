@@ -554,3 +554,85 @@ func TestRowsAreSubsets(t *testing.T) {
 		t.Errorf("the routes of service: %d %d %d", c.Possible, c.Executed, c.Asserted)
 	}
 }
+
+// Two tests that give a function another reader each run two routes through its open call (§28.9,
+// step 63.6): both stand below the open route with their own tests and checks, the open route has
+// the tests of both, and the number of the possible routes is what it was. A method of another name
+// is not behind the call, and a route whose tag a function with no step declares is.
+func TestOpenRoutes(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	inv, perr := model.Parse("error-route m/p.Load : * through Reader.Read\n\tcall m/p/p.vare:9:12\n\nerror-route m/p.Each : * through func(int) cant\n\tcall m/p/p.vare:19:6\n")
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	defer inv.Free()
+	sources := make(map[string]string)
+	sources["m/p"] = "0000000000000000000000000000000000000000000000000000000000000000"
+	s, serr := Parse(`varemara-evidence 1
+build b
+source 0000000000000000000000000000000000000000000000000000000000000000
+package m/p
+start 1 0 0 TestFile
+exit 1 os:File.Read:EOF std/os/file.vare:1 m/p:Load os:File.Read
+check 1 m/p/p_test.vare:5:2 Load->File.Read.EOF error os:File.Read:EOF m/p:Load os:File.Read
+end 1 pass
+start 2 0 0 TestBuffer
+exit 2 bytes:Buffer.Read:Empty std/bytes/b.vare:1 m/p:Load bytes:Buffer.Read
+exit 2 os:File.Close:Busy std/os/file.vare:2 m/p:Load os:File.Close
+exit 2 m/p:one:One m/p/p.vare:3 m/p:Each m/p:one
+end 2 pass
+done
+`)
+	if serr != nil {
+		t.Fatal(serr)
+	}
+	before := inv.Count(model.ErrorRoute)
+	m := NewMerge(inv, "b", sources)
+	defer m.Free()
+	if err := m.Add(s); err != nil {
+		t.Fatal(err)
+	}
+	m.Finish()
+	after := inv.Count(model.ErrorRoute)
+	if before.Possible != 2 || after.Possible != 2 || after.Executed != 2 || after.Asserted != 1 {
+		t.Errorf("%d possible before, then %d, %d executed, %d asserted: want 2, 2, 2 and 1", before.Possible, after.Possible, after.Executed, after.Asserted)
+	}
+	const want = `error-route m/p.Load : * through Reader.Read
+	call m/p/p.vare:9:12
+	executed m/p.TestBuffer m/p.TestFile
+	asserted m/p.TestFile@m/p/p_test.vare:5:2
+
+error-route m/p.Each : * through func(int) cant
+	call m/p/p.vare:19:6
+	executed m/p.TestBuffer
+
+error-route m/p.Load -> os.File.Read : EOF
+	under error-route m/p.Load : * through Reader.Read
+	executed m/p.TestFile
+	asserted m/p.TestFile@m/p/p_test.vare:5:2
+
+error-route m/p.Load -> bytes.Buffer.Read : Empty
+	under error-route m/p.Load : * through Reader.Read
+	executed m/p.TestBuffer
+
+error-route m/p.Each -> m/p.one : One
+	under error-route m/p.Each : * through func(int) cant
+	executed m/p.TestBuffer
+`
+	if got := inv.Text(); got != want {
+		t.Errorf("the inventory is\n%s\nwant\n%s", got, want)
+	}
+	// The text is read back as it was written.
+	again, err := model.Parse(inv.Text())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Text() != want {
+		t.Errorf("read back:\n%s", again.Text())
+	}
+	if len(m.Unmatched) != 1 || !strings.Contains(m.Unmatched[0].Key, "File.Close") {
+		t.Errorf("%d unmatched routes, want the one of File.Close", len(m.Unmatched))
+	}
+}

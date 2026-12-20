@@ -245,6 +245,7 @@ type Check struct {
 // why it is uncertain, whether it was executed and asserted, and the tests and checks that did it.
 type Item struct {
 	Key        string   `json:"key"`
+	Under      string   `json:"under,omitempty"` // the open route that it ran through: it is not counted
 	Kind       string   `json:"kind"`
 	Owner      Decl     `json:"owner"`
 	Tag        string   `json:"tag"`
@@ -330,7 +331,7 @@ func strings0(list []string, a mem.Allocator) []string {
 
 // item returns the item of the model as the document writes it, in a.
 func item(it *model.Item, a mem.Allocator) Item {
-	x := Item{Key: it.Key(a), Kind: it.Kind.String(), Owner: decl(it.Owner()), Tag: it.Tag, Display: it.Display(a), Executed: it.Executed(), Asserted: it.Asserted()}
+	x := Item{Key: it.Key(a), Under: it.Under, Kind: it.Kind.String(), Owner: decl(it.Owner()), Tag: it.Tag, Display: it.Display(a), Executed: it.Executed(), Asserted: it.Asserted()}
 	if it.Declared.Name != "" {
 		p := new(Decl, a)
 		*p = decl(it.Declared)

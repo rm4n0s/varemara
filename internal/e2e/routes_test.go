@@ -521,3 +521,60 @@ func TestRoutesOfTheLibrary(t *testing.T) {
 		})
 	}
 }
+
+// TestRoutesOpenOfTheLibrary runs "varemara routes" on bufio, whose readers and writers are
+// interfaces, saves the report and compares a second run with it: what the tests ran through the
+// open calls is in the report, below an open route, and no count has it, so the saved report is read
+// back and nothing changed (step 63.6).
+func TestRoutesOpenOfTheLibrary(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	dir := filepath.Join(stdDir, "bufio")
+	report := filepath.Join(t.TempDir(), "report.json")
+	for _, args := range [][]string{{"-json", report}, {"-baseline", report, "-fail-on-regression"}} {
+		cmd := exec.Command(compiler, append(append([]string{"routes"}, args...), ".")...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("routes %v: %v\n%s", args, err, out)
+		}
+	}
+	data, err := os.ReadFile(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Summary struct {
+			ErrorRoutes struct {
+				Possible int `json:"possible"`
+			} `json:"errorRoutes"`
+		} `json:"summary"`
+		Items []struct {
+			Key      string `json:"key"`
+			Under    string `json:"under"`
+			Kind     string `json:"kind"`
+			Executed bool   `json:"executed"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	open, under, routes := map[string]bool{}, 0, 0
+	for _, it := range doc.Items {
+		if it.Kind == "error-route" && it.Under == "" {
+			routes++
+		}
+		if strings.Contains(it.Key, " : * through ") {
+			open[it.Key] = it.Executed
+		}
+	}
+	for _, it := range doc.Items {
+		if it.Under != "" {
+			under++
+			if ran, ok := open[it.Under]; !ok || !ran || !it.Executed {
+				t.Errorf("%s stands below %q, which is no open route that ran", it.Key, it.Under)
+			}
+		}
+	}
+	if len(open) == 0 || under == 0 || doc.Summary.ErrorRoutes.Possible != routes {
+		t.Errorf("%d open routes, %d below them, %d error routes counted of %d", len(open), under, doc.Summary.ErrorRoutes.Possible, routes)
+	}
+}

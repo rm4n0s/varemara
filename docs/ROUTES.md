@@ -212,6 +212,7 @@ varemara test -evidence tests.evidence ./service            # the stream alone (
 | `items[].kind` | string | `error-tag`, `error-route`, `outcome-tag`, `outcome-route` |
 | `items[].owner` | `{package, name}` | the declaration of a tag, the root of a route |
 | `items[].tag` | string | the name of the tag |
+| `items[].under` | string, left out when empty | the key of the open route that a test ran this route through (SPEC §28.9): the route is evidence, and no count has it |
 | `items[].declaredIn` | `{package, name}` or null | the declaration of the tag when no step declares it (a function of a package with `//vare:nostep`) |
 | `items[].steps` | array of `{package, name}` | the steps from the root to the tag; a tag has its declaration alone |
 | `items[].display` | string | the route as `cant -routes` prints it; two items may print alike |

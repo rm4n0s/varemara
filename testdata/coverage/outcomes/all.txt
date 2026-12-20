@@ -2,8 +2,8 @@
 # against the source; only the sites in the module are written (the resume blocks of the library
 # that may call open, in thread, sync and time, are left out: their lines change with the library).
 #
-# open is called by its name (Direct, Same), through a function value (Value, and UseValue, which
-# gives it as a value: "uncertain value"), in the literal that Spawn starts on a thread (certain:
+# open is called by its name (Direct, Same), by UseValue, which gives it as a value ("uncertain
+# value"; Value, which calls what it is given, ends in an open call, step 63.6), in the literal that Spawn starts on a thread (certain:
 # the literal stands in Spawn), and in the resume block of Later, under every function that keeps a
 # place: Keep and KeepToo, and Spawn, which keeps one through thread.Start ("uncertain resume";
 # Later itself has no route). wood.Knock is reached through the interface Door. Named gives its
@@ -24,18 +24,8 @@ outcome-route example.org/out/game.Handled -> example.org/out/game.tried : Tried
 	call example.org/out/game/game.vare:77:12
 	grow example.org/out/game/game.vare:84:2
 
-outcome-route example.org/out/game.Keep -> example.org/out/game.Spawn.func1 -> example.org/out/game.open : Opened
-	call example.org/out/game/game.vare:52:38
-	grow example.org/out/game/game.vare:12:2
-	uncertain resume
-
 outcome-route example.org/out/game.Keep -> example.org/out/game.open : Opened
 	call example.org/out/game/game.vare:65:3
-	grow example.org/out/game/game.vare:12:2
-	uncertain resume
-
-outcome-route example.org/out/game.KeepToo -> example.org/out/game.Spawn.func1 -> example.org/out/game.open : Opened
-	call example.org/out/game/game.vare:52:38
 	grow example.org/out/game/game.vare:12:2
 	uncertain resume
 
@@ -75,10 +65,9 @@ outcome-route example.org/out/game.Spawn.func1 -> example.org/out/game.open : Op
 	call example.org/out/game/game.vare:52:38
 	grow example.org/out/game/game.vare:12:2
 
-outcome-route example.org/out/game.UseValue -> example.org/out/game.Value -> example.org/out/game.open : Opened
+outcome-route example.org/out/game.UseValue -> example.org/out/game.Value : * through func()
 	call example.org/out/game/game.vare:36:19
 	call example.org/out/game/game.vare:33:24
-	grow example.org/out/game/game.vare:12:2
 	uncertain value
 
 outcome-route example.org/out/game.UseValue -> example.org/out/game.open : Opened
@@ -86,9 +75,8 @@ outcome-route example.org/out/game.UseValue -> example.org/out/game.open : Opene
 	grow example.org/out/game/game.vare:12:2
 	uncertain value
 
-outcome-route example.org/out/game.Value -> example.org/out/game.open : Opened
+outcome-route example.org/out/game.Value : * through func()
 	call example.org/out/game/game.vare:33:24
-	grow example.org/out/game/game.vare:12:2
 	uncertain value
 
 outcome-route example.org/out/game.Via -> example.org/out/game.wood.Knock : Knocked

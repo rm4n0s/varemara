@@ -88,6 +88,7 @@ func Errors(inv *model.Inventory, sel Selection, limit int) {
 			sel.fill(&it, r, model.SiteFail)
 			inv.Add(it)
 		}
+		w.Open = func(r *routes.Route) { inv.Add(sel.openItem(model.ErrorRoute, r)) }
 		w.Recursion = func(r *routes.Route) {
 			inv.Limit(sel.limitation(model.ErrorRoute, n, model.ReasonRecursion, r, decl(r.Decl).String(context.temp)))
 		}
@@ -152,6 +153,15 @@ func (s Selection) fill(it *model.Item, r *routes.Route, end model.SiteKind) {
 	for _, at := range r.Fails {
 		it.AddSite(s.site(end, at))
 	}
+}
+
+// openItem returns the item of the kind of a route that ends at an open call (§28.9): its steps, the
+// places of its calls, the open one last, and what is called. It is in context.temp.
+func (s Selection) openItem(k model.Kind, r *routes.Route) model.Item {
+	it := newItem(k, model.OpenTag)
+	s.fill(&it, r, model.SiteCall)
+	it.Open = r.Callee
+	return it
 }
 
 // newItem returns an item of the kind with the tag and nothing else, in context.temp.

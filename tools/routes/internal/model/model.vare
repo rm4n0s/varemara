@@ -158,6 +158,14 @@ type Item struct {
 	// package with //vare:nostep, below the last step (§8.1). It is the zero Decl when the last
 	// step declares the tag, as it does for every tag of a package that is a step.
 	Declared Decl
+	// Open is what the call that ends an open route calls (§28.9), "Reader.Read" or the type of a
+	// function value: several functions may stand behind it, and Tag is OpenTag. It is empty for
+	// every other item.
+	Open string
+	// Under is, for a route that a test ran through the call of an open route, the key of that open
+	// route. It is evidence and no possibility: the counts leave it out. It is empty for every item
+	// that a search found.
+	Under string
 	// Sites are where it is in the source, in the order they were found: the calls of the
 	// route, then its fail or grow.
 	Sites [dynamic]Site
@@ -174,11 +182,15 @@ type Item struct {
 	Uncertain [dynamic]string
 }
 
+// OpenTag is the tag of an open route: any that the function behind its call has.
+const OpenTag = "*"
+
 // Reasons are the reasons that Item.Uncertain may have, in their order.
 var Reasons = [...]string{"interface", "value", "through", "resume", "branch"}
 
 // Key returns the structural identity of the item: its kind, its steps and its tag, and no
-// site; " in " and the declaration of the tag when no step declares it. Two items with one key
+// site; " in " and the declaration of the tag when no step declares it, and " through " and what
+// is called for an open route. Two items with one key
 // are one item.
 //
 // Allocates: the text is one block of a.
@@ -200,6 +212,10 @@ func (it *Item) Key(a mem.Allocator = context.allocator) string {
 		b.WriteString(" in ")
 		it.Declared.write(&b)
 	}
+	if it.Open != "" {
+		b.WriteString(" through ")
+		b.WriteString(it.Open)
+	}
 	return strings.Clone(b.String(), a)
 }
 
@@ -209,7 +225,8 @@ func (it *Item) Owner() Decl { return it.Steps[0] }
 
 // Display returns the item as "cant -routes" and "grows -routes" print it: the names of the
 // steps without their packages, then the tag, "UserService.CreateUser->Save.DiskFull". Two items
-// can have one display: it is no identity.
+// can have one display: it is no identity. An open route ends with what is called and "*",
+// "load->Reader.Read.*".
 //
 // Allocates: the text is one block of a.
 func (it *Item) Display(a mem.Allocator = context.allocator) string {
@@ -220,6 +237,10 @@ func (it *Item) Display(a mem.Allocator = context.allocator) string {
 			b.WriteString("->")
 		}
 		b.WriteString(d.Name)
+	}
+	if it.Open != "" {
+		b.WriteString("->")
+		b.WriteString(it.Open)
 	}
 	b.WriteString(".")
 	b.WriteString(it.Tag)
@@ -342,6 +363,8 @@ func (inv *Inventory) Add(it Item) *Item {
 			p.Steps[i] = Decl{Path: strings.Clone(d.Path), Name: strings.Clone(d.Name)}
 		}
 		p.Tag = strings.Clone(it.Tag)
+		p.Open = strings.Clone(it.Open)
+		p.Under = strings.Clone(it.Under)
 		if it.Declared.Name != "" {
 			p.Declared = Decl{Path: strings.Clone(it.Declared.Path), Name: strings.Clone(it.Declared.Name)}
 		}
@@ -504,7 +527,8 @@ type Count struct {
 	Status   Status
 }
 
-// Count returns the row of the kind: the items of that kind, each identity once. An item that
+// Count returns the row of the kind: the items of that kind, each identity once, without the routes
+// that ran under an open route (Item.Under). An item that
 // is asserted without an execution of its own is counted as asserted only when it was executed
 // (§28.1: the asserted are a subset of the executed). The row is Partial when a limitation of its
 // kind hides routes (Limitation.Partial), and Complete otherwise: a limitation of another kind
@@ -535,7 +559,7 @@ func (inv *Inventory) count(k Kind, in func(d Decl) bool) Count {
 		}
 	}
 	for _, it := range inv.items {
-		if it.Kind != k || !in(it.Owner()) {
+		if it.Kind != k || it.Under != "" || !in(it.Owner()) {
 			continue
 		}
 		c.Possible++

@@ -31,6 +31,7 @@ type Merge struct {
 	sources map[string]string
 	roots   map[string]bool // "kind decl" of each root of a route of the inventory
 	tags    map[string]bool // the packages that declare a tag of the inventory
+	opens   map[string][]*model.Item // the open routes, by their kind and steps (openKey)
 	// Labelled is the evidence of the runs that credit nothing, by test and status, in the order
 	// of their tests.
 	Labelled [dynamic]*Labelled
@@ -98,7 +99,19 @@ func NewMerge(inv *model.Inventory, build string, sources map[string]string, a m
 	}
 	m.roots = make(map[string]bool)
 	m.tags = make(map[string]bool)
+	m.opens = make(map[string][]*model.Item)
 	for _, it := range inv.Items() {
+		if it.Open != "" {
+			k := openKey(it.Kind, it.Steps, context.temp)
+			list := m.opens[k]
+			if list == nil {
+				k = strings.Clone(k)
+			}
+			more := make([]*model.Item, len(list)+1)
+			copy(more, list)
+			more[len(list)] = it
+			m.opens[k] = more
+		}
 		if it.Kind.IsRoute() {
 			m.roots[rootKey(it.Kind, it.Steps[0], context.allocator)] = true
 		} else {
@@ -124,6 +137,42 @@ func (m *Merge) Free() {
 func rootKey(k model.Kind, d model.Decl, a mem.Allocator) string {
 	return strings.Concat(a, k.String(), " ", d.String(context.temp))
 }
+
+// openKey returns the kind and the steps of an open route.
+func openKey(k model.Kind, steps []model.Decl, a mem.Allocator) string {
+	it := model.Item{Kind: k, Steps: steps}
+	return it.Key(a)
+}
+
+// openOf returns the open route that the route of the steps to the tag goes through (§28.9): the
+// longest one that its first steps are, whose call can be the one of the step behind them (a method
+// of the name that the interface has, or any function behind a call of a function value). It
+// returns nil when there is none.
+func (m *Merge) openOf(k model.Kind, steps []step, tag model.Decl) *model.Item {
+	decls := make([]model.Decl, len(steps), context.temp)
+	for i, s := range steps {
+		decls[i] = s.decl
+	}
+	for n := len(steps); n > 0; n-- {
+		list := m.opens[openKey(k, decls[:n], context.temp)]
+		if len(list) == 0 {
+			continue
+		}
+		next := tag
+		if n < len(steps) {
+			next = decls[n]
+		}
+		for _, it := range list {
+			if strings.HasPrefix(it.Open, "func(") || methodOf(it.Open) == methodOf(next.Name) {
+				return it
+			}
+		}
+	}
+	return nil
+}
+
+// methodOf returns what stands behind the last dot of a name, or the name.
+func methodOf(name string) string { return name[strings.LastIndex(name, ".")+1:] }
 
 // A leaf is what the stream says of a leaf of a tree: its steps and its tag, when a run grew it; a
 // leaf read back has none, and no evidence.
@@ -219,7 +268,7 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 				continue
 			}
 			key := routeKey(model.ErrorRoute, steps, tag, name)
-			m.execute(test, st, r.Run, executed, key, model.ErrorRoute, steps[0].decl)
+			m.executeRoute(test, st, r.Run, executed, key, model.ErrorRoute, steps, tag, name)
 		case "grow":
 			tag, name, ok := parseTag(r.Words, 0)
 			if !ok || len(r.Words) < 3 {
@@ -237,7 +286,7 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 			keys = append(keys, key)
 			for j := range steps {
 				key := routeKey(model.OutcomeRoute, steps[j:], tag, name)
-				if m.execute(test, st, r.Run, executed, key, model.OutcomeRoute, steps[j].decl) {
+				if m.executeRoute(test, st, r.Run, executed, key, model.OutcomeRoute, steps[j:], tag, name) {
 					keys = append(keys, key)
 				}
 			}
@@ -270,6 +319,22 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 	}
 }
 
+// executeRoute is execute for a route. One that the inventory does not have and that goes through the
+// call of an open route is added below that route, which the run executed too.
+func (m *Merge) executeRoute(test, st string, run int, executed map[string]bool, key string, k model.Kind, steps []step, tag model.Decl, name string) bool {
+	it := m.inv.Find(key)
+	if it == nil {
+		open := m.openOf(k, steps, tag)
+		if open != nil {
+			it = m.inv.Add(routeItem(k, steps, tag, name, open.Key(context.temp)))
+		}
+	}
+	if it != nil && it.Under != "" {
+		m.execute(test, st, run, executed, it.Under, k, steps[0].decl)
+	}
+	return m.execute(test, st, run, executed, key, k, steps[0].decl)
+}
+
 // execute notes that the run executed the item with the key: the test of a run that credits
 // executed it, and any other run has it as Labelled. A path that the inventory does not have is
 // Unmatched when its root is a root of the inventory of the kind, or its tag a tag of a selected
@@ -295,7 +360,7 @@ func (m *Merge) execute(test, st string, run int, executed map[string]bool, key 
 // credit adds to the item of the inventory the test that executed it, or the check that asserted
 // it, through Inventory.Add, which copies their texts into the inventory.
 func (m *Merge) credit(it *model.Item, test string, c *model.Check) {
-	x := model.Item{Kind: it.Kind, Steps: it.Steps, Tag: it.Tag, Declared: it.Declared}
+	x := model.Item{Kind: it.Kind, Steps: it.Steps, Tag: it.Tag, Declared: it.Declared, Open: it.Open, Under: it.Under}
 	if c != nil {
 		x.AssertedBy = make([dynamic]model.Check, context.temp)
 		x.AssertedBy = append(x.AssertedBy, *c)
@@ -368,6 +433,10 @@ func (m *Merge) check(r Record, test, st string, executed map[string]bool, leave
 		}
 		if it := m.inv.Find(key); it != nil {
 			m.credit(it, "", &model.Check{Test: test, At: at})
+			if it.Under != "" {
+				// A check of what ran through an open call checks the open route.
+				m.credit(m.inv.Find(it.Under), "", &model.Check{Test: test, At: at})
+			}
 		}
 	}
 	if tagRule {
@@ -641,15 +710,22 @@ func tagKey(k model.Kind, tag model.Decl, name string) string {
 // routeKey returns the key of a route of the kind: its steps from the root, and the tag, with the
 // declaration of the tag when no step declares it.
 func routeKey(k model.Kind, steps []step, tag model.Decl, name string) string {
+	it := routeItem(k, steps, tag, name, "")
+	return it.Key(context.temp)
+}
+
+// routeItem returns the item of a route of the kind, under the open route with the key when it is
+// not empty, in context.temp.
+func routeItem(k model.Kind, steps []step, tag model.Decl, name, under string) model.Item {
 	decls := make([]model.Decl, len(steps), context.temp)
 	for i, s := range steps {
 		decls[i] = s.decl
 	}
-	it := model.Item{Kind: k, Steps: decls, Tag: name}
+	it := model.Item{Kind: k, Steps: decls, Tag: name, Under: under}
 	if decls[len(decls)-1] != tag {
 		it.Declared = tag
 	}
-	return it.Key(context.temp)
+	return it
 }
 
 // itoa writes n.

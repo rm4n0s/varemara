@@ -78,7 +78,11 @@ func Compare(base, cur *report.Document, a mem.Allocator = context.allocator) *r
 	c.Summary = delta(base.Summary, cur.Summary)
 	c.Packages = packages(base, cur, a)
 	before := make(map[string]*report.Item, context.temp)
+	// What ran under an open route is evidence: the open route is what is compared.
 	for i := range base.Items {
+		if base.Items[i].Under != "" {
+			continue
+		}
 		before[base.Items[i].Key] = &base.Items[i]
 	}
 	var newlyExecuted, newlyAsserted, lostExecution, lostAssertion, added, uncovered, removed [dynamic]string
@@ -92,6 +96,9 @@ func Compare(base, cur *report.Document, a mem.Allocator = context.allocator) *r
 	now := make(map[string]bool, context.temp)
 	for i := range cur.Items {
 		it := &cur.Items[i]
+		if it.Under != "" {
+			continue
+		}
 		now[it.Key] = true
 		b, ok := before[it.Key]
 		if !ok {
@@ -115,7 +122,7 @@ func Compare(base, cur *report.Document, a mem.Allocator = context.allocator) *r
 		}
 	}
 	for i := range base.Items {
-		if !now[base.Items[i].Key] {
+		if base.Items[i].Under == "" && !now[base.Items[i].Key] {
 			removed = append(removed, base.Items[i].Key)
 		}
 	}

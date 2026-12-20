@@ -38,6 +38,7 @@ func Outcomes(inv *model.Inventory, sel Selection, limit int) {
 		}
 		w := new(routes.Walk, context.temp)
 		w.Limit = limit
+		w.Open = func(r *routes.Route) { inv.Add(sel.openItem(model.OutcomeRoute, r)) }
 		w.Recursion = func(r *routes.Route) {
 			inv.Limit(sel.limitation(model.OutcomeRoute, n, model.ReasonRecursion, r, decl(r.Decl).String(context.temp)))
 		}

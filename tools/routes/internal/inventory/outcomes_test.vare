@@ -73,8 +73,16 @@ func TestOutcomesAreGrowsRoutes(t *testing.T) {
 			}
 			want, _ := sel.Graph.GrowsRoutes(n, DefaultLimit)
 			var got []string
+			// What thread.Start resumes is an open call of its package, and no route of every
+			// other function that keeps a place (step 63.6).
+			open := n.Name == "Keep" || n.Name == "KeepToo"
 			for _, it := range inv.Items() {
 				if it.Kind != model.OutcomeRoute || it.Owner() != decl(n) {
+					continue
+				}
+				if it.Open != "" {
+					// What stands behind the call is not followed (step 63.6).
+					open = true
 					continue
 				}
 				d := growsDisplay(sel, it)
@@ -87,6 +95,15 @@ func TestOutcomesAreGrowsRoutes(t *testing.T) {
 				}
 			}
 			roots++
+			if open {
+				// The routes that the open calls leave are some of them.
+				for _, g := range got {
+					if !hasText(want, g) {
+						t.Errorf("%s: %s: %s is none of\n%s", pattern, n.Name, g, strings.Join(want, " ", context.temp))
+					}
+				}
+				continue
+			}
 			if strings.Join(got, " ", context.temp) != strings.Join(want, " ", context.temp) {
 				t.Errorf("%s: %s:\n%s\nwant\n%s", pattern, n.Name, strings.Join(got, " ", context.temp), strings.Join(want, " ", context.temp))
 			}

@@ -133,6 +133,9 @@ func checkCounts(d *Document) string {
 		if i >= len(rows) {
 			return strings.Concat(context.temp, "the kind ", it.Kind)
 		}
+		if it.Under != "" {
+			continue
+		}
 		rows[i].Possible++
 		if it.Executed {
 			rows[i].Executed++

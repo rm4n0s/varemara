@@ -193,7 +193,7 @@ func Apply(g Gate, inv *model.Inventory, m Measure, a mem.Allocator = context.al
 	}
 	gaps := make([dynamic]Gap, a)
 	for _, it := range inv.Items() {
-		if it.Kind == g.Kind && !(it.Asserted() && it.Executed()) {
+		if it.Kind == g.Kind && it.Under == "" && !(it.Asserted() && it.Executed()) {
 			gaps = append(gaps, Gap{Executed: it.Executed(), Display: it.Display(a), Key: it.Key(a)})
 		}
 	}
