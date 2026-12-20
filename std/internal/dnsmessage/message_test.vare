@@ -288,6 +288,20 @@ func readAll(msg []byte) cant {
 	}
 }
 
+// malformed reports whether a part of the message is wrong, whatever method of the Parser met it.
+func malformed(err error) bool {
+	switch err {
+	case Parser.Start->wellFormed.Malformed, Parser.Question->wellFormed.Malformed,
+		Parser.AnswerHeader->wellFormed.Malformed, Parser.AuthorityHeader->wellFormed.Malformed, Parser.AdditionalHeader->wellFormed.Malformed,
+		Parser.AResource->wellFormed.Malformed, Parser.AAAAResource->wellFormed.Malformed, Parser.CNAMEResource->wellFormed.Malformed,
+		Parser.MXResource->wellFormed.Malformed, Parser.NSResource->wellFormed.Malformed, Parser.SOAResource->wellFormed.Malformed,
+		Parser.SRVResource->wellFormed.Malformed, Parser.TXTResource->wellFormed.Malformed, Parser.OPTResource->wellFormed.Malformed,
+		Parser.UnknownResource->wellFormed.Malformed, Parser.SkipAuthority->wellFormed.Malformed:
+		return true
+	}
+	return false
+}
+
 // A message that is cut off, and one with any byte changed, are read without
 // leaving the message.
 func TestDamaged(t *testing.T) {
@@ -301,7 +315,7 @@ func TestDamaged(t *testing.T) {
 	for n := range len(msg) {
 		part := make([]byte, n) // so that the sanitizer sees a step too far
 		copy(part, msg)
-		if err := readAll(part); err == nil || err.Tag != wellFormed.Malformed {
+		if err := readAll(part); !malformed(err) {
 			t.Errorf("%d bytes: %v", n, err)
 		}
 		free(part)
@@ -312,6 +326,9 @@ func TestDamaged(t *testing.T) {
 		for _, v := range []byte{0, 1, 0x3f, 0x40, 0x80, 0xc0, 0xff, old + 1, '.'} {
 			msg[i] = v
 			if err := readAll(msg); err != nil {
+				if !malformed(err) {
+					t.Errorf("the byte %d is %#x: %v", i, v, err)
+				}
 				failed++
 			}
 		}

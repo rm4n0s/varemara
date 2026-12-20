@@ -117,8 +117,8 @@ func TestParseHelperTags(t *testing.T) {
 	}
 	// What the files cannot give is the error of os.
 	_, err = ParseFiles("testdata/no such file")
-	if err == nil {
-		t.Error("ParseFiles of no file")
+	if err == nil || !err.HasRoute(ParseFiles->parseFiles->readFileOS->ReadFile->Open->OpenFile.NotExist) {
+		t.Errorf("ParseFiles of no file: %v", err)
 	}
 }
 
@@ -686,7 +686,7 @@ func TestBuiltinMisuse(t *testing.T) {
 			if err == nil {
 				t.Fatalf("%s: no error, output %q; want an error that ends with %q", tt.src, b.String(), tt.want)
 			}
-			if !err.HasRoute(route("Template.Execute.Exec")) {
+			if err == nil || !err.HasRoute(Template.Execute->Template.Execute.Exec) {
 				t.Errorf("%s: route %s, want the tag Exec of Execute", tt.src, err.Route())
 			}
 			if got := errText(err); !strings.HasSuffix(got, tt.want) {

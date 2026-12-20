@@ -548,3 +548,19 @@ func TestVaremaraComplex(t *testing.T) {
 	free(err)
 	context.allocator = old
 }
+
+// vtOneByte hides the ReadRune of a strings.Reader, so that the scan reads byte by byte.
+type vtOneByte struct{ in strings.Reader }
+
+func (r *vtOneByte) Read(p []byte) int cant { return try r.in.Read(p) }
+
+// TestVtReadRune: the end of a reader without ReadRune is the reader's own error, from both methods.
+func TestVtReadRune(t *testing.T) {
+	r := readRune{reader: &vtOneByte{strings.NewReader("")}, peekRune: -1}
+	if _, err := r.readByte(); err == nil || !err.HasRoute(readRune.readByte->ReadFull->readAtLeast->vtOneByte.Read->Reader.Read.EOF) {
+		t.Errorf("readByte: %v", err)
+	}
+	if _, _, err := r.ReadRune(); err == nil || !err.HasRoute(readRune.ReadRune->readRune.readByte->ReadFull->readAtLeast->vtOneByte.Read->Reader.Read.EOF) {
+		t.Errorf("ReadRune: %v", err)
+	}
+}

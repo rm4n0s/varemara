@@ -2,7 +2,6 @@ package rand
 
 import (
 	"bytes"
-	"io"
 	"math/big"
 	"mem"
 	"testing"
@@ -31,10 +30,10 @@ func TestIntFails(t *testing.T) {
 	max := big.NewInt(1 << 40)
 	defer max.Free()
 	r := bytes.NewReader([]byte{1, 2, 3})
-	if _, err := Int(&r, &max); err == nil || !err.HasRoute(io.ReadFull.UnexpectedEOF) {
+	if _, err := Int(&r, &max); err == nil || !err.HasRoute(Int->ReadFull.UnexpectedEOF) {
 		t.Errorf("Int over three bytes: %v", err)
 	}
-	if _, err := Int(&r, &max); err == nil || err.Tag != io.Reader.Read.EOF {
+	if _, err := Int(&r, &max); err == nil || !err.HasRoute(Int->ReadFull->readAtLeast->Reader.Read.EOF) {
 		t.Errorf("Int over no bytes: %v", err)
 	}
 }

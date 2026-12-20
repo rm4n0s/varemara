@@ -39,6 +39,12 @@ func TestErrors(t *testing.T) {
 	if _, err := x.GCDVarTime(four, two); err == nil || !err.HasRoute(Nat.GCDVarTime->extendedGCD.BothEven) {
 		t.Errorf("the GCD of 4 and 2: %v", err)
 	}
+	if _, _, err := extendedGCD(zero, two); err == nil || !err.HasRoute(extendedGCD.Zero) {
+		t.Errorf("extendedGCD of 0 and 2: %v", err)
+	}
+	if _, _, err := extendedGCD(four, two); err == nil || !err.HasRoute(extendedGCD.BothEven) {
+		t.Errorf("extendedGCD of 4 and 2: %v", err)
+	}
 	if _, err := x.GCDVarTime(newNat(45), newNat(150)); err != nil || x.limbs[0] != 15 {
 		t.Errorf("the GCD of 45 and 150 = %v, %v", &x, err)
 	}

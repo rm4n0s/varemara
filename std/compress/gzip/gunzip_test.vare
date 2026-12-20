@@ -477,12 +477,14 @@ func TestIssue6550(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewReader(testdata/issue6550.gz): %v", err)
 	}
-	defer func() { _ = gzip.Close() }()
 	_, err = io.Copy(io.Discard, &gzip)
 	if err == nil {
 		t.Errorf("Copy succeeded")
 	} else if err.Tag != flate.Decompressor.Read.CorruptInput {
 		t.Errorf("Copy failed with another error: %s", err.Route())
+	}
+	if err := gzip.Close(); err == nil || !err.HasRoute(Reader.Close->Decompressor.Close.CorruptInput) {
+		t.Errorf("Close after it: %v", err)
 	}
 }
 
@@ -562,6 +564,7 @@ func TestTruncatedStreams(t *testing.T) {
 	}
 
 	var buf [100]byte
+	inFlate := 0 // the streams that end in the compressed data
 	// Intentionally iterate starting with at least one byte in the stream.
 	for _, tc := range cases {
 		for i := 1; i < len(tc.data); i++ {
@@ -573,7 +576,6 @@ func TestTruncatedStreams(t *testing.T) {
 				}
 				continue
 			}
-			defer func() { _ = r.Close() }()
 			_, err = r.Read(buf[:])
 			if err == nil {
 				_, err = io.Copy(io.Discard, &r)
@@ -581,7 +583,16 @@ func TestTruncatedStreams(t *testing.T) {
 			if err == nil || err.Tag != Reader.Read.UnexpectedEOF {
 				t.Errorf("reading (%s-%d) on truncated stream: got %v, want UnexpectedEOF", tc.name, i, err)
 			}
+			if err := r.Close(); err != nil {
+				if !err.HasRoute(Reader.Close->Decompressor.Close.UnexpectedEOF) {
+					t.Errorf("Close (%s-%d): %v", tc.name, i, err)
+				}
+				inFlate++
+			}
 		}
+	}
+	if inFlate == 0 {
+		t.Error("no Close gives the error of the compressed data")
 	}
 }
 

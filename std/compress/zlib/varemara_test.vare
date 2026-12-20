@@ -140,7 +140,7 @@ func TestBadLevel(t *testing.T) {
 // TestWriterPassesOn stops a writer at each of the writes that one stream
 // makes, the ones of the header, of the compressor and of the checksum.
 func TestWriterPassesOn(t *testing.T) {
-	stopped := 0
+	stopped, checksum, header := 0, 0, 0
 	for good := 0; ; good++ {
 		w, err := NewWriterLevelDict(&fullWriter{good}, 1, bytesOf("a dictionary"))
 		if err != nil {
@@ -162,6 +162,15 @@ func TestWriterPassesOn(t *testing.T) {
 		if cerr.Tag != fullWriter.Write.Full || werr != nil && werr.Tag != fullWriter.Write.Full {
 			t.Errorf("%d writes: %s", good, cerr.Route())
 		}
+		if cerr.HasRoute(Writer.Close->fullWriter.Write.Full) {
+			checksum++
+		}
+		if werr != nil && werr.HasRoute(Writer.writeHeader->fullWriter.Write.Full) {
+			header++
+		}
+	}
+	if checksum != 1 || header != 2 {
+		t.Errorf("%d streams stop at the checksum and %d in the header", checksum, header)
 	}
 	// The header is 2 writes: its 2 bytes, and the checksum of the
 	// dictionary. A Flush, the end of the compressor and the checksum follow.

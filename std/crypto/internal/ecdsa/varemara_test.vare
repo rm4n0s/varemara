@@ -225,8 +225,8 @@ func TestErrors(t *testing.T) {
 		t.Errorf("SignDeterministic without a hash: %v", err)
 	}
 	ends := bytes.NewReader(zero[:31])
-	if _, err := Sign[nistec.P256Point](&P256, &h, &k, &ends, testHash[:]); err == nil {
-		t.Error("Sign with a reader that ends")
+	if _, err := Sign[nistec.P256Point](&P256, &h, &k, &ends, testHash[:]); err == nil || !err.HasRoute(Sign->ReadWithReader->ReadFull.UnexpectedEOF) {
+		t.Errorf("Sign with a reader that ends: %v", err)
 	}
 
 	one := []byte{1}

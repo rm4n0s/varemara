@@ -631,6 +631,9 @@ func TestTokenError(t *testing.T) {
 				}
 			default:
 				wantSyntax(t, tt.in, err, tt.err)
+				if tt.in[0] != '{' && tt.in != `[0:` && !err.HasRoute(Decoder.Token->Decoder.Decode.Syntax) {
+					t.Errorf("`%s`: Token error = %s, want that of Decode", tt.in, err.Route())
+				}
 			}
 			break
 		}

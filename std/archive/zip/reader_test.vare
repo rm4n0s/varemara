@@ -1135,6 +1135,9 @@ func TestIssue10957(t *testing.T) {
 	for i, f := range z.File {
 		r, err := f.Open()
 		if err != nil {
+			if !err.HasRoute(File.Open->File.DataOffset.UnexpectedEOF) {
+				t.Errorf("File[%d].Open: %v", i, err)
+			}
 			continue
 		}
 		if f.FileHeader.UncompressedSize64 < 1e6 {

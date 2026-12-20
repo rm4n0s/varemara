@@ -420,7 +420,7 @@ func TestHuffmanDecodeExcessPadding(t *testing.T) {
 	for i, in := range tests {
 		var buf bytes.Buffer
 		defer buf.Free()
-		if _, err := HuffmanDecode(&buf, in); !IsInvalidHuffman(err) {
+		if _, err := HuffmanDecode(&buf, in); !IsInvalidHuffman(err) || !err.HasRoute(HuffmanDecode->huffmanDecode.InvalidHuffman) {
 			t.Errorf("test-%d: decode(%q) = %v; want InvalidHuffman", i, in, err)
 		}
 	}
@@ -431,7 +431,7 @@ func TestHuffmanDecodeEOS(t *testing.T) {
 	in := []byte{0xff, 0xff, 0xff, 0xff, 0xfc} // {EOS, "?"}
 	var buf bytes.Buffer
 	defer buf.Free()
-	if _, err := HuffmanDecode(&buf, in); !IsInvalidHuffman(err) {
+	if _, err := HuffmanDecode(&buf, in); !IsInvalidHuffman(err) || !err.HasRoute(HuffmanDecode->huffmanDecode.InvalidHuffman) {
 		t.Errorf("error = %v; want InvalidHuffman", err)
 	}
 }
@@ -441,7 +441,7 @@ func TestHuffmanDecodeMaxLengthOnTrailingByte(t *testing.T) {
 	in := []byte{0x00, 0x01} // {"0", "0", "0"}
 	buf := make([dynamic]byte, 0, 0, context.temp)
 	defer free(buf)
-	if err := huffmanDecode(&buf, 2, in); !IsStringLength(err) {
+	if err := huffmanDecode(&buf, 2, in); !IsStringLength(err) || !err.HasRoute(huffmanDecode.StringLength) {
 		t.Errorf("error = %v; want StringLength", err)
 	}
 }
@@ -451,7 +451,7 @@ func TestHuffmanDecodeCorruptPadding(t *testing.T) {
 	in := []byte{0x00}
 	var buf bytes.Buffer
 	defer buf.Free()
-	if _, err := HuffmanDecode(&buf, in); !IsInvalidHuffman(err) {
+	if _, err := HuffmanDecode(&buf, in); !IsInvalidHuffman(err) || !err.HasRoute(HuffmanDecode->huffmanDecode.InvalidHuffman) {
 		t.Errorf("error = %v; want InvalidHuffman", err)
 	}
 }
@@ -580,7 +580,7 @@ func TestHuffmanMaxStrLen(t *testing.T) {
 	testGood(len(msg) + 1)
 
 	var out [dynamic]byte
-	if err := huffmanDecode(&out, len(msg)-1, huff[:]); !IsStringLength(err) {
+	if err := huffmanDecode(&out, len(msg)-1, huff[:]); !IsStringLength(err) || !err.HasRoute(huffmanDecode.StringLength) {
 		t.Errorf("err = %v; want StringLength", err)
 	}
 }
@@ -640,7 +640,7 @@ func TestHuffmanDecodeFuzz(t *testing.T) {
 
 		buf = buf[:0]
 		if err := huffmanDecode(&buf, 0, zbuf.Bytes()); err != nil {
-			if IsInvalidHuffman(err) {
+			if IsInvalidHuffman(err) && err.HasRoute(huffmanDecode.InvalidHuffman) {
 				numFail++
 				continue
 			}
@@ -704,7 +704,7 @@ func TestReadVarInt(t *testing.T) {
 	for _, tt := range tests {
 		i, remain, ok, err := readVarInt(tt.n, tt.p)
 		consumed := len(tt.p) - len(remain)
-		overflow := err != nil && err.Tag == readVarInt.VarintOverflow
+		overflow := err != nil && err.HasRoute(readVarInt.VarintOverflow)
 		if overflow {
 			consumed = 0 // Go gives back p itself; here nothing is given back with an error
 		}

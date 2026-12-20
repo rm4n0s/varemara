@@ -61,8 +61,8 @@ func TestMultiExecute(t *testing.T) {
 
 func TestParseFiles(t *testing.T) {
 	_, err := ParseFiles("DOES NOT EXIST")
-	if err == nil {
-		t.Error("expected error for non-existent file; got none")
+	if err == nil || !err.HasRoute(ParseFiles->parseFiles->readFileOS->ReadFile->Open->OpenFile.NotExist) {
+		t.Errorf("expected error for non-existent file; got %v", err)
 	}
 	template := New("root")
 	defer template.Free()
@@ -81,8 +81,8 @@ func TestParseGlob(t *testing.T) {
 	bad := New("error")
 	defer bad.Free()
 	_, err = bad.ParseGlob("[x")
-	if err == nil {
-		t.Error("expected error for bad pattern; got none")
+	if err == nil || !err.HasRoute(Template.ParseGlob->parseGlob->Glob.BadPattern) {
+		t.Errorf("expected error for bad pattern; got %v", err)
 	}
 	template := New("root")
 	defer template.Free()

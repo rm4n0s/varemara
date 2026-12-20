@@ -903,10 +903,11 @@ func TestMemory(t *testing.T) {
 	if _, err := NewReader(&src, 50, track); err == nil || track.Live() != 0 {
 		t.Errorf("a Reader that fails: %v, %d blocks", err, track.Live())
 	}
-	for _, name := range []string{"testdata/readme.notzip", "testdata/no such file"} {
-		if _, err := OpenReader(name, track); err == nil || track.Live() != 0 {
-			t.Errorf("OpenReader that fails: %v, %d blocks", err, track.Live())
-		}
+	if _, err := OpenReader("testdata/readme.notzip", track); err == nil || !err.HasRoute(OpenReader->ReadCloser.open->NewReader.Format) || track.Live() != 0 {
+		t.Errorf("OpenReader of a file that is no archive: %v, %d blocks", err, track.Live())
+	}
+	if _, err := OpenReader("testdata/no such file", track); err == nil || !err.HasRoute(OpenReader->ReadCloser.open->Open->OpenFile.NotExist) || track.Live() != 0 {
+		t.Errorf("OpenReader of no file: %v, %d blocks", err, track.Live())
 	}
 }
 

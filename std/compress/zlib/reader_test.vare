@@ -172,6 +172,11 @@ func TestDecompressor(t *testing.T) {
 			if err.Tag != tt.err.open {
 				t.Errorf("%s: NewReader: %s", tt.desc, err.Route())
 			}
+			switch err {
+			case NewReaderDict->Reader.Reset.Header, NewReaderDict->Reader.Reset.Dictionary, NewReaderDict->Reader.Reset.UnexpectedEOF:
+			default:
+				t.Errorf("%s: NewReader: %s", tt.desc, err.Route())
+			}
 			continue
 		}
 		defer func() { _ = zr.Close() }()

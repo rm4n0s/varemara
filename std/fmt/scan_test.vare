@@ -1056,8 +1056,8 @@ func TestEOF(t *testing.T) {
 		ec.eofCount = 0 // reset for next test
 	}
 	n, err = Fscanln(ec, &a)
-	if err == nil {
-		t.Error("expected error scanning empty string")
+	if err == nil || !err.HasRoute(Fscanln.EOF) {
+		t.Error("expected EOF scanning empty string")
 	}
 	if n := stScanned(n, err); n != 0 {
 		t.Error("expected to scan zero items, got", n)
@@ -1276,7 +1276,7 @@ func (r *RecursiveInt) Scan(state ScanState, verb rune) cant {
 	next := new(RecursiveInt, context.temp)
 	_, err := Fscanf(state, ".%v", next)
 	if err != nil {
-		if err.Tag == Fscanf.UnexpectedEOF {
+		if err.HasRoute(Fscanf.UnexpectedEOF) {
 			return
 		}
 		fail err

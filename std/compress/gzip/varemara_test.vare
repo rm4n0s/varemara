@@ -189,7 +189,7 @@ func TestWrongHeaders(t *testing.T) {
 // TestWriterPassesOn stops a writer at each of the writes that one stream
 // makes, the ones of the header, of the compressor and of the trailer.
 func TestWriterPassesOn(t *testing.T) {
-	stopped := 0
+	stopped, trailer := 0, 0
 	for good := 0; ; good++ {
 		w := NewWriter(&fullWriter{good})
 		w.Header.Name = "name"
@@ -210,6 +210,12 @@ func TestWriterPassesOn(t *testing.T) {
 		if cerr.Tag != fullWriter.Write.Full || werr != nil && werr.Tag != fullWriter.Write.Full {
 			t.Errorf("%d writes: %s", good, cerr.Route())
 		}
+		if cerr.HasRoute(Writer.Close->fullWriter.Write.Full) {
+			trailer++
+		}
+	}
+	if trailer != 1 {
+		t.Errorf("%d streams stop at the trailer", trailer)
 	}
 	// The header is 5 writes: its 10 bytes, 2 for the length of Extra and
 	// Extra, the name and its zero. A Flush, the end of the compressor and

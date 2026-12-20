@@ -160,6 +160,9 @@ func TestWrongArguments(t *testing.T) {
 		if !err.HasRoute(Writer.Write.BadLitWidth) {
 			t.Errorf("Write with the litWidth %d: %s", litWidth, err.Route())
 		}
+		if err := w.Close(); err == nil || !err.HasRoute(Writer.Close->Writer.Write.BadLitWidth) {
+			t.Errorf("Close with the litWidth %d: %s", litWidth, err.Route())
+		}
 		if got, _ := err.Int("litWidth"); got != int64(litWidth) {
 			t.Errorf("litWidth = %d, want %d", got, litWidth)
 		}
