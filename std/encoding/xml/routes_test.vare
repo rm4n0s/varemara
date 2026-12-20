@@ -1,0 +1,543 @@
+package xml
+
+// Values that cannot be written and documents that cannot be read, through every function that writes or
+// reads one, and a writer and a reader that fail at each place.
+
+import (
+	"internal/testfaults"
+	"internal/testroutes"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+type (
+	badTag struct {
+		F int `xml:"a,nothing"`
+	}
+	badSpace struct {
+		F int `xml:"space "`
+	}
+	badEnd struct {
+		F int `xml:"a>"`
+	}
+	badChain struct {
+		F int `xml:"a>b,attr"`
+	}
+	badName struct {
+		F named `xml:"another"`
+	}
+	named struct {
+		XMLName Name `xml:"its-own"`
+		V       int
+	}
+	badPath struct {
+		F int `xml:"a"`
+		G int `xml:"a>b"`
+	}
+	faultyText struct{ V int }
+	faultyAttr struct{ V int }
+	faultyXML  struct{ V int }
+	openXML    struct{ V int }
+	holder     struct {
+		XMLName Name
+		Attr    any    `xml:"attr,attr"`
+		In      any    `xml:"in"`
+		Path    any    `xml:"a>b"`
+		Text    any    `xml:",chardata"`
+		Comment string `xml:",comment"`
+	}
+	textHolder struct {
+		Text faultyText `xml:",chardata"`
+	}
+	cdataHolder struct {
+		Before string `xml:"before"`
+		Text   string `xml:",cdata"`
+	}
+	spaceName struct {
+		F int `xml:"a b"`
+	}
+	reads struct {
+		XMLName Name       `xml:"doc"`
+		B       bool       `xml:"b"`
+		I       int8       `xml:"i"`
+		U       uint8      `xml:"u"`
+		F       float32    `xml:"f"`
+		S       string     `xml:"p>s"`
+		C       complex128 `xml:"c"`
+		AB      bool       `xml:"ab,attr"`
+		AI      int8       `xml:"ai,attr"`
+		AU      uint8      `xml:"au,attr"`
+		AF      float32    `xml:"af,attr"`
+		AC      complex128 `xml:"ac,attr"`
+		AT      faultyText `xml:"at,attr"`
+		AA      faultyAttr `xml:"aa,attr"`
+		T       faultyText `xml:"t"`
+		X       faultyXML  `xml:"x"`
+		O       openXML    `xml:"o"`
+		Ch      []*reads   `xml:"doc"`
+	}
+	readsText struct {
+		XMLName Name       `xml:"space doc"`
+		T       faultyText `xml:",chardata"`
+	}
+)
+
+func (faultyText) MarshalText(a mem.Allocator = context.allocator) []byte cant Broken {
+	fail Broken("broken")
+}
+
+func (*faultyText) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant Broken {
+	fail Broken("broken")
+}
+
+func (faultyAttr) MarshalXMLAttr(name Name) Attr cant Broken { fail Broken("broken") }
+
+func (*faultyAttr) UnmarshalXMLAttr(attr Attr, a mem.Allocator = context.allocator) cant Broken {
+	fail Broken("broken")
+}
+
+func (faultyXML) MarshalXML(e *Encoder, start StartElement) cant Broken { fail Broken("broken") }
+
+func (*faultyXML) UnmarshalXML(d *Decoder, start StartElement, a mem.Allocator = context.allocator) cant Broken {
+	fail Broken("broken")
+}
+
+func (openXML) MarshalXML(e *Encoder, start StartElement) cant { try e.EncodeToken(start) }
+
+func (*openXML) UnmarshalXML(d *Decoder, start StartElement, a mem.Allocator = context.allocator) cant {
+}
+
+func TestRoutesOfEveryValue(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Encoder.Close->printer.Close->Writer.Flush.ShortWrite,
+		Encoder.Close->printer.Close.Unclosed,
+		Encoder.Encode->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Encoder.Encode->Writer.Flush.ShortWrite,
+		Encoder.Encode->printer.marshalValue->getTypeInfo->addFieldInfo.TagPath,
+		Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.ChainFlag,
+		Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.NameConflict,
+		Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.NoName,
+		Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.TrailingGT,
+		Encoder.Encode->printer.marshalValue->printer.cachedWriteError.Closed,
+		Encoder.Encode->printer.marshalValue->printer.marshalAttr->faultyText.MarshalText.Broken,
+		Encoder.Encode->printer.marshalValue->printer.marshalAttr->printer.marshalSimple.Unsupported,
+		Encoder.Encode->printer.marshalValue->printer.marshalInterface->faultyXML.MarshalXML.Broken,
+		Encoder.Encode->printer.marshalValue->printer.marshalInterface->openXML.MarshalXML->Encoder.EncodeToken->printer.cachedWriteError.Closed,
+		Encoder.Encode->printer.marshalValue->printer.marshalInterface.NotClosed,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct->faultyText.MarshalText.Broken,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.cachedWriteError.Closed,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.cachedWriteError.Closed,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalInterface->faultyXML.MarshalXML.Broken,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalInterface->openXML.MarshalXML->Encoder.EncodeToken->printer.cachedWriteError.Closed,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalInterface.NotClosed,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalSimple.Unsupported,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct.BadComment,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct.DashDash,
+		Encoder.Encode->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		Encoder.Encode->printer.marshalValue->printer.marshalValue->printer.cachedWriteError.Closed,
+		Encoder.Encode->printer.marshalValue->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		Encoder.Encode->printer.marshalValue.Unsupported,
+		Encoder.EncodeElement->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Encoder.EncodeElement->Writer.Flush.ShortWrite,
+		Encoder.EncodeElement->printer.marshalValue->getTypeInfo->addFieldInfo.TagPath,
+		Encoder.EncodeElement->printer.marshalValue->getTypeInfo->structFieldInfo.ChainFlag,
+		Encoder.EncodeElement->printer.marshalValue->getTypeInfo->structFieldInfo.NameConflict,
+		Encoder.EncodeElement->printer.marshalValue->getTypeInfo->structFieldInfo.NoName,
+		Encoder.EncodeElement->printer.marshalValue->getTypeInfo->structFieldInfo.TrailingGT,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalAttr->faultyText.MarshalText.Broken,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalAttr->printer.marshalSimple.Unsupported,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalInterface->faultyXML.MarshalXML.Broken,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalInterface.NotClosed,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalSimple.Unsupported,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalStruct->faultyText.MarshalText.Broken,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalInterface->faultyXML.MarshalXML.Broken,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalInterface.NotClosed,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalSimple.Unsupported,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalStruct.BadComment,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalStruct.DashDash,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		Encoder.EncodeElement->printer.marshalValue->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		Encoder.Flush->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Encoder.Flush->Writer.Flush.ShortWrite,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->addFieldInfo.TagPath,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.ChainFlag,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.NameConflict,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.NoName,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.TrailingGT,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalAttr->faultyText.MarshalText.Broken,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalAttr->printer.marshalSimple.Unsupported,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalInterface->faultyXML.MarshalXML.Broken,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalInterface.NotClosed,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct->faultyText.MarshalText.Broken,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalInterface->faultyXML.MarshalXML.Broken,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalInterface.NotClosed,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalSimple.Unsupported,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct.BadComment,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct.DashDash,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		Marshal->Encoder.Encode->printer.marshalValue.Unsupported,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->getTypeInfo->addFieldInfo.TagPath,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.ChainFlag,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.NameConflict,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.NoName,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.TrailingGT,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalAttr->faultyText.MarshalText.Broken,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalAttr->printer.marshalSimple.Unsupported,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalInterface->faultyXML.MarshalXML.Broken,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalInterface.NotClosed,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalStruct->faultyText.MarshalText.Broken,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalInterface->faultyXML.MarshalXML.Broken,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalInterface.NotClosed,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalSimple.Unsupported,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalStruct.BadComment,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalStruct.DashDash,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		MarshalIndent->Encoder.Encode->printer.marshalValue->printer.marshalValue->printer.marshalTextInterface->faultyText.MarshalText.Broken,
+		MarshalIndent->Encoder.Encode->printer.marshalValue.Unsupported)
+	number := 1
+	values := []any{
+		badTag{}, badSpace{}, badEnd{}, badChain{}, badName{}, badPath{}, badComment{}, faultyText{}, faultyAttr{}, faultyXML{}, openXML{}, make(map[string]int), func() {}, []any{faultyText{}},
+		holder{Attr: func() {}}, holder{Attr: faultyText{}}, holder{Attr: faultyAttr{}}, holder{In: func() {}}, holder{In: faultyText{}}, holder{In: faultyXML{}}, holder{Path: faultyText{}}, holder{Path: func() {}},
+		holder{Text: faultyText{}}, holder{Text: 1.5}, holder{Comment: "a--b"}, holder{Comment: "a-"}, holder{In: openXML{}}, textHolder{}, cdataHolder{"b", "text]]>more"}, &number, "text", spaceName{},
+		holder{Attr: "a", In: "b", Path: 1, Text: "t", Comment: "c"}, struct{}{}, []byte{1}, 1.5, [2]int{1, 2},
+	}
+	for _, v := range values {
+		_, err := Marshal(v)
+		list.Look(err)
+		_, err = MarshalIndent(v, " ", "\t")
+		list.Look(err)
+		for left := 0; left < 60; left += 3 {
+			for _, name := range []string{"e", "", " "} {
+				start := StartElement{Name: Name{Local: name}}
+				for _, short := range []bool{false, true} {
+					full, part := testfaults.Sink{left}, testfaults.ShortSink{Left: left}
+					var out io.Writer = &full
+					if short {
+						out = &part
+					}
+					e := NewEncoder(out)
+					if name == "" {
+						err = e.Encode(v)
+					} else {
+						err = e.EncodeElement(v, start)
+					}
+					list.Look(err)
+					err = e.Flush()
+					list.Look(err)
+					err = e.Close()
+					list.Look(err)
+					err = e.Encode(v)
+					list.Look(err)
+				}
+			}
+		}
+	}
+	list.Done()
+}
+
+func TestRoutesOfEveryDocument(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.charsetError.Charset,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.versionError.Version,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->copyValue->ParseInt.Range,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->copyValue->ParseInt.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseBool.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseFloat.Range,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseFloat.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseInt.Range,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseInt.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseUint.Range,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseUint.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue.CannotUnmarshal,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->faultyAttr.UnmarshalXMLAttr.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->faultyText.UnmarshalText.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->faultyXML.UnmarshalXML.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface.NotConsumed,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.Skip->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->faultyXML.UnmarshalXML.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface.NotConsumed,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->faultyText.UnmarshalText.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseBool.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseFloat.Range,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseFloat.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseInt.Range,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseInt.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseUint.Range,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseUint.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal.UnknownType,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->faultyText.UnmarshalText.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseBool.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseFloat.Range,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseFloat.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseInt.Range,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseInt.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseUint.Range,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseUint.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->faultyText.UnmarshalText.Broken,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->addFieldInfo.TagPath,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.ChainFlag,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.NameConflict,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.NoName,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.TrailingGT,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementSpace,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementType,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.UnknownType,
+		Decoder.Decode->Decoder.DecodeElement.EOF,
+		Decoder.Decode->Decoder.DecodeElement.NilPointer,
+		Decoder.Decode->Decoder.DecodeElement.NotAPointer,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.charsetError.Charset,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.versionError.Version,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->copyValue->ParseInt.Range,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->copyValue->ParseInt.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseBool.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseFloat.Range,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseFloat.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseInt.Range,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseInt.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseUint.Range,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseUint.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue.CannotUnmarshal,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->faultyAttr.UnmarshalXMLAttr.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->faultyText.UnmarshalText.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->faultyXML.UnmarshalXML.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface.NotConsumed,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.Skip->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->faultyXML.UnmarshalXML.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface.NotConsumed,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->faultyText.UnmarshalText.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseBool.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseFloat.Range,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseFloat.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseInt.Range,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseInt.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseUint.Range,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseUint.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal.UnknownType,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.syntaxError.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->faultyText.UnmarshalText.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseBool.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseFloat.Range,
+		Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseFloat.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseInt.Range,
+		Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseInt.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseUint.Range,
+		Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseUint.Syntax,
+		Decoder.DecodeElement->Decoder.unmarshal->faultyText.UnmarshalText.Broken,
+		Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->addFieldInfo.TagPath,
+		Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.ChainFlag,
+		Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.NameConflict,
+		Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.NoName,
+		Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.TrailingGT,
+		Decoder.DecodeElement->Decoder.unmarshal.ElementSpace,
+		Decoder.DecodeElement->Decoder.unmarshal.ElementType,
+		Decoder.DecodeElement->Decoder.unmarshal.UnknownType,
+		Decoder.DecodeElement.EOF,
+		Decoder.DecodeElement.NilPointer,
+		Decoder.DecodeElement.NotAPointer,
+		Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.charsetError.Charset,
+		Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.getc->Reader.ReadByte.EOF,
+		Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.getc->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.getc->Reader.ReadByte.EOF,
+		Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.versionError.Version,
+		Decoder.Skip->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.charsetError.Charset,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.versionError.Version,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->copyValue->ParseInt.Range,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->copyValue->ParseInt.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseBool.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseFloat.Range,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseFloat.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseInt.Range,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseInt.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseUint.Range,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseUint.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue.CannotUnmarshal,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->faultyAttr.UnmarshalXMLAttr.Broken,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->faultyText.UnmarshalText.Broken,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->faultyXML.UnmarshalXML.Broken,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface.NotConsumed,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.Skip->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->faultyXML.UnmarshalXML.Broken,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface.NotConsumed,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalTextInterface->faultyText.UnmarshalText.Broken,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseBool.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseFloat.Range,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseFloat.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseInt.Range,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseInt.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseUint.Range,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseUint.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal.UnknownType,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalTextInterface->faultyText.UnmarshalText.Broken,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseBool.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseFloat.Range,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseFloat.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseInt.Range,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseInt.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseUint.Range,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue->ParseUint.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->faultyText.UnmarshalText.Broken,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->addFieldInfo.TagPath,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.ChainFlag,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.NameConflict,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.NoName,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->structFieldInfo.TrailingGT,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementSpace,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementType,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.UnknownType,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement.EOF,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement.NilPointer,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement.NotAPointer)
+	documents := make([dynamic]string)
+	documents = append(documents, "", "text", "<a/>", "<doc>", "<doc xmlns='other'/>", "<doc xmlns='space'>t</doc>", "<doc><c>1</c></doc>", "<doc><other><x>", "<doc><other><x></y>", "<doc><p><s>", "<doc><p><s>t</s><q></r>", "<doc><p><q>", "<doc><p></q>", "<doc><t>",
+		"<doc><t>x</t></doc>", "<doc><t><u></t>", "<doc><x/></doc>", "<doc><o><p/></o></doc>", "<doc><b></doc>", "<doc><!--", "<?xml version='2.0'?><doc/>", "<?xml version='1.0' encoding='none'?><doc/>")
+	for _, e := range []string{"b", "i", "u", "f", "c"} {
+		for _, v := range []string{"1", "x", "300", "1e999", " "} {
+			documents = append(documents, strings.Concat(context.temp, "<doc><", e, ">", v, "</", e, "></doc>"), strings.Concat(context.temp, "<doc a", e, "='", v, "'/>"))
+		}
+	}
+	for _, v := range []string{"x", "300", "1e999", "", "<"} {
+		documents = append(documents, strings.Concat(context.temp, "<doc>", v, "</doc>"))
+	}
+	documents = append(documents, "<doc at='x'/>", "<doc aa='x'/>")
+	for _, doc := range documents {
+		for what := range 22 {
+			var r reads
+			var tr readsText
+			var tx faultyText
+			var x faultyXML
+			var o openXML
+			var b1 badTag
+			var b2 badSpace
+			var b3 badEnd
+			var b4 badChain
+			var b5 badName
+			var b6 badPath
+			var anything any
+			var null *reads
+			var yes bool
+			var i8 int8
+			var u8 uint8
+			var f32 float32
+			var c128 complex128
+			var f func()
+			var comment badComment
+			var two []int8
+			v := []any{&r, &tr, &tx, &x, &o, &b1, &b2, &b3, &b4, &b5, &b6, &anything, null, r, &yes, &i8, &u8, &f32, &c128, &f, &comment, &two}[what]
+			err := Unmarshal(strings.Bytes(doc), v)
+			list.Look(err)
+			for _, fails := range []bool{false, true} {
+				d := NewDecoder(&testfaults.Source{strings.Bytes(doc), fails})
+				err = d.Decode(v)
+				list.Look(err)
+				d.Free()
+				d = NewDecoder(&testfaults.Source{strings.Bytes(doc), fails})
+				err = d.DecodeElement(v, nil)
+				list.Look(err)
+				d.Free()
+				d = NewDecoder(&testfaults.Source{strings.Bytes(doc), fails})
+				err = d.Skip()
+				list.Look(err)
+				d.Free()
+			}
+		}
+	}
+	list.Done()
+}
