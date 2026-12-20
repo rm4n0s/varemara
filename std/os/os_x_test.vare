@@ -10,6 +10,7 @@
 package os_test
 
 import (
+	"internal/testroutes"
 	"io/fs"
 	"os"
 	"path"
@@ -214,4 +215,299 @@ func viewOf(b []byte) string {
 		return ""
 	}
 	return unsafe.String(&b[0], len(b))
+}
+
+// Every path that cannot be used, given to each function that takes one by itself or through another: a name
+// with a zero, one that is too long, one that is missing, a file in the place of a directory, a directory that
+// nobody may enter, a loop of links, and one outside of the root.
+func TestRoutesOfEveryPath(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		CopyFS->WalkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->Mkdir.Permission,
+		CopyFS->WalkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->MkdirAll->Mkdir.Exist,
+		CopyFS->WalkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->MkdirAll->Mkdir.Failed,
+		CopyFS->WalkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->MkdirAll->Mkdir.Invalid,
+		CopyFS->WalkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->MkdirAll->Mkdir.Permission,
+		CopyFS->WalkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->MkdirAll->MkdirAll->Mkdir.Exist,
+		CopyFS->WalkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->MkdirAll->MkdirAll.Failed,
+		CopyFS->WalkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->MkdirAll.Failed,
+		CopyFS->WalkDir->walkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->Mkdir.Permission,
+		CopyFS->WalkDir->walkDir->walkDir->CopyFS.func2->copyEntry->OpenFile.Exist,
+		CopyFS->WalkDir->walkDir->walkDir->CopyFS.func2->copyEntry->OpenFile.Permission,
+		CopyFS->WalkDir->walkDir->walkDir->CopyFS.func2->copyEntry->Symlink.Invalid,
+		CopyFS->WalkDir->walkDir->walkDir->walkDir->CopyFS.func2->copyEntry->OpenFile.Exist,
+		Create->OpenFile.Failed,
+		Create->OpenFile.Invalid,
+		Create->OpenFile.NotExist,
+		Create->OpenFile.Permission,
+		CreateTemp->OpenFile.Failed,
+		CreateTemp->OpenFile.Invalid,
+		CreateTemp->OpenFile.NotExist,
+		CreateTemp->OpenFile.Permission,
+		DirTree.Lstat->Lstat.Failed,
+		DirTree.Lstat->Lstat.NotExist,
+		DirTree.Lstat->Lstat.Permission,
+		os.DirTree.Lstat.Invalid,
+		DirTree.Open->Open->OpenFile.Failed,
+		os.DirTree.Open.Invalid,
+		os.DirTree.Open.NotExist,
+		os.DirTree.Open.Permission,
+		DirTree.ReadDir->ReadDir->File.ReadDir.Failed,
+		DirTree.ReadDir->ReadDir->Open->OpenFile.Failed,
+		DirTree.ReadDir->ReadDir->Open->OpenFile.NotExist,
+		DirTree.ReadDir->ReadDir->Open->OpenFile.Permission,
+		os.DirTree.ReadDir.Invalid,
+		DirTree.ReadFile->ReadFile->File.Read.Failed,
+		DirTree.ReadFile->ReadFile->Open->OpenFile.Failed,
+		DirTree.ReadFile->ReadFile->Open->OpenFile.NotExist,
+		DirTree.ReadFile->ReadFile->Open->OpenFile.Permission,
+		os.DirTree.ReadFile.Invalid,
+		DirTree.ReadLink->Readlink.Failed,
+		DirTree.ReadLink->Readlink.NotExist,
+		DirTree.ReadLink->Readlink.Permission,
+		os.DirTree.ReadLink.Invalid,
+		DirTree.Stat->Stat.Failed,
+		DirTree.Stat->Stat.NotExist,
+		DirTree.Stat->Stat.Permission,
+		os.DirTree.Stat.Invalid,
+		MkdirAll->MkdirAll->Mkdir.Permission,
+		MkdirAll->MkdirAll->MkdirAll->Mkdir.Exist,
+		MkdirAll->MkdirAll->MkdirAll->Mkdir.Failed,
+		MkdirAll->MkdirAll->MkdirAll->Mkdir.Invalid,
+		MkdirAll->MkdirAll->MkdirAll->Mkdir.Permission,
+		MkdirAll->MkdirAll->MkdirAll->MkdirAll->Mkdir.Exist,
+		MkdirAll->MkdirAll->MkdirAll->MkdirAll.Failed,
+		MkdirAll->MkdirAll->MkdirAll.Failed,
+		MkdirTemp->Mkdir.Failed,
+		MkdirTemp->Mkdir.Invalid,
+		MkdirTemp->Mkdir.Permission,
+		MkdirTemp->Stat.NotExist,
+		Open->OpenFile.Failed,
+		Open->OpenFile.Invalid,
+		Open->OpenFile.NotExist,
+		Open->OpenFile.Permission,
+		OpenInRoot->OpenRoot.Failed,
+		OpenInRoot->OpenRoot.Invalid,
+		OpenInRoot->OpenRoot.NotExist,
+		OpenInRoot->OpenRoot.Permission,
+		OpenInRoot->Root.Open->Root.OpenFile.Failed,
+		OpenInRoot->Root.Open->Root.OpenFile.Invalid,
+		OpenInRoot->Root.Open->Root.OpenFile.NotExist,
+		OpenInRoot->Root.Open->Root.OpenFile.PathEscapes,
+		OpenInRoot->Root.Open->Root.OpenFile.Permission,
+		ReadDir->File.ReadDir.Failed,
+		ReadDir->Open->OpenFile.Failed,
+		ReadDir->Open->OpenFile.Invalid,
+		ReadDir->Open->OpenFile.NotExist,
+		ReadDir->Open->OpenFile.Permission,
+		ReadFile->File.Read.Failed,
+		ReadFile->Open->OpenFile.Failed,
+		ReadFile->Open->OpenFile.Invalid,
+		ReadFile->Open->OpenFile.NotExist,
+		ReadFile->Open->OpenFile.Permission,
+		Root.Create->Root.OpenFile.Closed,
+		Root.Create->Root.OpenFile.Failed,
+		Root.Create->Root.OpenFile.Invalid,
+		Root.Create->Root.OpenFile.PathEscapes,
+		Root.Create->Root.OpenFile.Permission,
+		Root.Open->Root.OpenFile.Closed,
+		Root.Open->Root.OpenFile.Failed,
+		Root.Open->Root.OpenFile.Invalid,
+		Root.Open->Root.OpenFile.NotExist,
+		Root.Open->Root.OpenFile.PathEscapes,
+		Root.Open->Root.OpenFile.Permission,
+		Root.ReadFile->Root.Open->Root.OpenFile.Closed,
+		Root.ReadFile->Root.Open->Root.OpenFile.Failed,
+		Root.ReadFile->Root.Open->Root.OpenFile.Invalid,
+		Root.ReadFile->Root.Open->Root.OpenFile.NotExist,
+		Root.ReadFile->Root.Open->Root.OpenFile.PathEscapes,
+		Root.ReadFile->Root.Open->Root.OpenFile.Permission,
+		Root.ReadFile->readFileOf->File.Read.Failed,
+		Root.WriteFile->Root.OpenFile.Closed,
+		Root.WriteFile->Root.OpenFile.Failed,
+		Root.WriteFile->Root.OpenFile.Invalid,
+		Root.WriteFile->Root.OpenFile.PathEscapes,
+		Root.WriteFile->Root.OpenFile.Permission,
+		RootTree.Lstat->Root.Lstat.Closed,
+		RootTree.Lstat->Root.Lstat.Failed,
+		RootTree.Lstat->Root.Lstat.Invalid,
+		RootTree.Lstat->Root.Lstat.NotExist,
+		RootTree.Lstat->Root.Lstat.Permission,
+		os.RootTree.Lstat.Invalid,
+		RootTree.Open->Root.Open->Root.OpenFile.Closed,
+		RootTree.Open->Root.Open->Root.OpenFile.Failed,
+		RootTree.Open->Root.Open->Root.OpenFile.Invalid,
+		RootTree.Open->Root.Open->Root.OpenFile.NotExist,
+		RootTree.Open->Root.Open->Root.OpenFile.Permission,
+		os.RootTree.Open.Invalid,
+		RootTree.ReadDir->File.ReadDir.Failed,
+		RootTree.ReadDir->Root.Open->Root.OpenFile.Closed,
+		RootTree.ReadDir->Root.Open->Root.OpenFile.Failed,
+		RootTree.ReadDir->Root.Open->Root.OpenFile.Invalid,
+		RootTree.ReadDir->Root.Open->Root.OpenFile.NotExist,
+		RootTree.ReadDir->Root.Open->Root.OpenFile.Permission,
+		os.RootTree.ReadDir.Invalid,
+		RootTree.ReadFile->Root.ReadFile->Root.Open->Root.OpenFile.Closed,
+		RootTree.ReadFile->Root.ReadFile->Root.Open->Root.OpenFile.Failed,
+		RootTree.ReadFile->Root.ReadFile->Root.Open->Root.OpenFile.Invalid,
+		RootTree.ReadFile->Root.ReadFile->Root.Open->Root.OpenFile.NotExist,
+		RootTree.ReadFile->Root.ReadFile->Root.Open->Root.OpenFile.Permission,
+		RootTree.ReadFile->Root.ReadFile->readFileOf->File.Read.Failed,
+		os.RootTree.ReadFile.Invalid,
+		RootTree.ReadLink->Root.Readlink.Closed,
+		RootTree.ReadLink->Root.Readlink.Failed,
+		RootTree.ReadLink->Root.Readlink.Invalid,
+		RootTree.ReadLink->Root.Readlink.NotExist,
+		RootTree.ReadLink->Root.Readlink.Permission,
+		os.RootTree.ReadLink.Invalid,
+		RootTree.Stat->Root.Stat.Closed,
+		RootTree.Stat->Root.Stat.Failed,
+		RootTree.Stat->Root.Stat.Invalid,
+		RootTree.Stat->Root.Stat.NotExist,
+		RootTree.Stat->Root.Stat.Permission,
+		os.RootTree.Stat.Invalid,
+		WriteFile->OpenFile.Failed,
+		WriteFile->OpenFile.Invalid,
+		WriteFile->OpenFile.NotExist,
+		WriteFile->OpenFile.Permission)
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	long := strings.Repeat("x", 300, context.temp)
+	check := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := os.WriteFile(under(dir, "file"), []byte{'x'}, 0600)
+	check(err)
+	err = os.WriteFile(under(dir, "secret"), []byte{'x'}, 0)
+	check(err)
+	err = os.Mkdir(under(dir, "closed"), 0700)
+	check(err)
+	err = os.WriteFile(under(dir, "closed/file"), []byte{'x'}, 0600)
+	check(err)
+	err = os.Chmod(under(dir, "closed"), 0)
+	check(err)
+	defer func() { _ = os.Chmod(under(dir, "closed"), 0700) }()
+	err = os.Mkdir(under(dir, "read-only"), 0500)
+	check(err)
+	err = os.Mkdir(under(dir, "dir"), 0700)
+	check(err)
+	err = os.Symlink("loop", under(dir, "loop"))
+	check(err)
+
+	open, err := os.OpenRoot(dir)
+	check(err)
+	defer func() { _ = open.Close() }()
+	shut, err := os.OpenRoot(dir)
+	check(err)
+	err = shut.Close()
+	check(err)
+	tree := os.DirFS(dir)
+	from := func(entries ...string) fs.FS { // a tree of a file system in memory: a link of testing/fstest needs no target
+		m := make(fstest.MapFS)
+		for _, e := range entries {
+			f := new(fstest.MapFile)
+			f.Data = []byte{'x'}
+			switch e {
+			case "link":
+				f.Mode = fs.ModeSymlink | 0777
+			case "sub":
+				f.Mode = fs.ModeDir | 0777
+			}
+			m[e] = f
+		}
+		return m
+	}
+	for _, name := range []string{"", "a\x00b", long, "none", "none/below", "file", "file/below", "secret", "closed", "closed/file", "read-only", "read-only/new", "dir", "loop", "loop/below", "../outside", "/absolute", "."} {
+		var f os.File
+		var ff fs.File
+		path := under(dir, name)
+		if name == "" || name == "../outside" {
+			path = under(dir, "none") // nothing is made outside of dir
+		}
+		f, err = os.Open(path)
+		list.Look(err)
+		_ = f.Close()
+		_, err = os.ReadFile(path)
+		list.Look(err)
+		_, err = os.ReadDir(path)
+		list.Look(err)
+		f, err = os.Create(under(path, "new"))
+		list.Look(err)
+		_ = f.Close()
+		err = os.WriteFile(under(path, "new"), nil, 0600)
+		list.Look(err)
+		f, err = os.CreateTemp(path, "t*")
+		list.Look(err)
+		_ = f.Close()
+		_, err = os.MkdirTemp(path, "t*")
+		list.Look(err)
+		err = os.MkdirAll(under(path, "a/b"), 0700)
+		list.Look(err)
+		f, err = os.OpenInRoot(path, "file")
+		list.Look(err)
+		_ = f.Close()
+		f, err = os.OpenInRoot(dir, name)
+		list.Look(err)
+		_ = f.Close()
+		f, err = os.Open(name)
+		list.Look(err)
+		_ = f.Close()
+		_, err = os.ReadFile(name)
+		list.Look(err)
+		_, err = os.ReadDir(name)
+		list.Look(err)
+		for _, entry := range []string{"f", "link", "sub", "sub/f"} {
+			err = os.CopyFS(path, from(entry))
+			list.Look(err)
+			err = os.CopyFS(path, from(entry)) // and once more, over the first
+			list.Look(err)
+		}
+
+		ff, err = tree.Open(name)
+		list.Look(err)
+		if err == nil {
+			_ = ff.Close()
+		}
+		_, err = tree.ReadFile(name)
+		list.Look(err)
+		_, err = tree.ReadDir(name)
+		list.Look(err)
+		_, err = tree.Stat(name)
+		list.Look(err)
+		_, err = tree.Lstat(name)
+		list.Look(err)
+		_, err = tree.ReadLink(name)
+		list.Look(err)
+		for _, root := range []*os.Root{&open, &shut} {
+			f, err = root.Open(name)
+			list.Look(err)
+			_ = f.Close()
+			f, err = root.Create(name)
+			list.Look(err)
+			_ = f.Close()
+			_, err = root.ReadFile(name)
+			list.Look(err)
+			err = root.WriteFile(name, nil, 0600)
+			list.Look(err)
+			rooted := root.FS()
+			ff, err = rooted.Open(name)
+			list.Look(err)
+			if err == nil {
+				_ = ff.Close()
+			}
+			_, err = rooted.ReadFile(name)
+			list.Look(err)
+			_, err = rooted.ReadDir(name)
+			list.Look(err)
+			_, err = rooted.Stat(name)
+			list.Look(err)
+			_, err = rooted.Lstat(name)
+			list.Look(err)
+			_, err = rooted.ReadLink(name)
+			list.Look(err)
+		}
+	}
+	list.Done()
 }
