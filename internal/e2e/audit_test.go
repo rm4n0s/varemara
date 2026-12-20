@@ -155,6 +155,28 @@ func TestAuditScript(t *testing.T) {
 	if text, code := script("-out", filepath.Join(tmp, "many"), "-varemara", compiler, "-memory", "1", "-jobs", "100000"); code != 2 || !strings.Contains(text, "100000 commands of 1 GB at a time are more than") {
 		t.Errorf("too many commands: exit code %d, want 2:\n%s", code, text)
 	}
+	// An -out that is relative to the directory where the script is run: the
+	// commands run in the directories of the packages, and still write their
+	// results there. That directory is a repository of its own, so that the name
+	// leads nowhere from the package.
+	here := filepath.Join(tmp, "here")
+	if err := os.MkdirAll(here, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := exec.Command("git", "-C", here, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, text)
+	}
+	rel := exec.Command("bash", filepath.Join(repo, "scripts", "audit-std.sh"), "-root", mod, "-out", "relative", "-modes", "routes-native", "-only", "^b_pass$", "-varemara", compiler, "-memory", "1", "-jobs", "1")
+	rel.Dir = here
+	if text, err := rel.CombinedOutput(); err != nil {
+		t.Errorf("a relative -out: %v\n%s", err, text)
+	}
+	if index := auditFile(t, filepath.Join(here, "relative", "index.tsv")); !strings.Contains(index, "b_pass\troutes-native\tpass\t0\t") {
+		t.Errorf("a relative -out: index.tsv:\n%s", index)
+	}
+	if _, err := os.Stat(filepath.Join(here, "relative", "routes-native", "b_pass.json")); err != nil {
+		t.Errorf("a relative -out: no report: %v", err)
+	}
 	// The baseline is never written over.
 	text, code = script("-varemara", compiler)
 	if code != 2 || !strings.Contains(text, "a baseline is never written over") {

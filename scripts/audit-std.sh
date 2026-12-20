@@ -346,6 +346,9 @@ if [ -e "$out" ]; then
 	exit 2
 fi
 mkdir -p "$out" || exit 2
+# The commands run in the directories of the packages: the results are written
+# by an absolute name.
+out=$(cd "$out" && pwd)
 
 if [ -z "$varemara" ]; then
 	varemara=$out/varemara
