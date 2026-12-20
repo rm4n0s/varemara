@@ -1,0 +1,102 @@
+Step 64.1: the baseline of the audit of the standard library.
+
+$ scripts/audit-std.sh -memory 8 -jobs 4
+revision 5e2df9811b4f
+packages 188
+with tests 172
+without tests 16
+using threads 46
+native               pass 172 fail 0 timeout 0 memory 0 untested 16 skipped 0 unsupported 0 missing 0
+gcc                  pass 172 fail 0 timeout 0 memory 0 untested 16 skipped 0 unsupported 0 missing 0
+clang                pass 172 fail 0 timeout 0 memory 0 untested 16 skipped 0 unsupported 0 missing 0
+native-history       pass 172 fail 0 timeout 0 memory 0 untested 16 skipped 0 unsupported 0 missing 0
+gcc-asan             pass 172 fail 0 timeout 0 memory 0 untested 16 skipped 0 unsupported 0 missing 0
+clang-asan           pass 172 fail 0 timeout 0 memory 0 untested 16 skipped 0 unsupported 0 missing 0
+gcc-asan-history     pass 171 fail 1 timeout 0 memory 0 untested 16 skipped 0 unsupported 0 missing 0
+clang-asan-history   pass 171 fail 1 timeout 0 memory 0 untested 16 skipped 0 unsupported 0 missing 0
+gcc-tsan             pass 0 fail 0 timeout 0 memory 0 untested 0 skipped 142 unsupported 46 missing 0
+clang-tsan           pass 46 fail 0 timeout 0 memory 0 untested 0 skipped 142 unsupported 0 missing 0
+vet                  pass 188 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+vet-ownership        pass 15 fail 173 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-native        pass 168 fail 2 timeout 1 memory 1 untested 16 skipped 0 unsupported 0 missing 0
+routes-gcc           pass 169 fail 1 timeout 1 memory 1 untested 16 skipped 0 unsupported 0 missing 0
+routes-clang         pass 169 fail 1 timeout 1 memory 1 untested 16 skipped 0 unsupported 0 missing 0
+routes-gcc-asan      pass 169 fail 1 timeout 1 memory 1 untested 16 skipped 0 unsupported 0 missing 0
+routes-clang-asan    pass 169 fail 1 timeout 1 memory 1 untested 16 skipped 0 unsupported 0 missing 0
+
+The machine (env.txt):
+revision 5e2df9811b4f
+module std
+compiler varemara 0.8.12
+host Linux 7.3.9-400.vanilla.fc45.x86_64 x86_64
+processors 16
+gcc gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+clang clang version 23.1.6 (Fedora 23.1.6-1.fc45)
+sanitizer cc gcc yes
+sanitizer asan gcc yes
+sanitizer tsan gcc no
+sanitizer cc clang yes
+sanitizer asan clang yes
+sanitizer tsan clang yes
+modes native,gcc,clang,native-history,gcc-asan,clang-asan,gcc-asan-history,clang-asan-history,gcc-tsan,clang-tsan,vet,vet-ownership,routes-native,routes-gcc,routes-clang,routes-gcc-asan,routes-clang-asan
+timeout 1800 s for each command (timeout -k 10)
+memory 8 GB for each command, of 61
+jobs 4
+only every package
+
+The commands that did not pass (issues.tsv), but the 173 of vet-ownership:
+encoding/json	gcc-asan-history	fail
+encoding/json	clang-asan-history	fail
+os/signal	routes-native	fail
+os/signal	routes-gcc	fail
+os/signal	routes-clang	fail
+os/signal	routes-gcc-asan	fail
+os/signal	routes-clang-asan	fail
+runtime	routes-native	fail
+text/template	routes-native	memory
+text/template	routes-gcc	memory
+text/template	routes-clang	memory
+text/template	routes-gcc-asan	memory
+text/template	routes-clang-asan	memory
+text/template/parse	routes-native	timeout
+text/template/parse	routes-gcc	timeout
+text/template/parse	routes-clang	timeout
+text/template/parse	routes-gcc-asan	timeout
+text/template/parse	routes-clang-asan	timeout
+
+$ scripts/audit-std.sh -memory 8 -jobs 4 -timeout 900 -modes routes-native,routes-gcc,routes-clang,routes-gcc-asan,routes-clang-asan   (with the compiler of step 63.10)
+revision 210c7033c3fe
+packages 188
+with tests 172
+without tests 16
+using threads 45
+routes-native        pass 168 fail 2 timeout 1 memory 1 untested 16 skipped 0 unsupported 0 missing 0
+routes-gcc           pass 169 fail 1 timeout 1 memory 1 untested 16 skipped 0 unsupported 0 missing 0
+routes-clang         pass 169 fail 1 timeout 1 memory 1 untested 16 skipped 0 unsupported 0 missing 0
+routes-gcc-asan      pass 169 fail 1 timeout 1 memory 1 untested 16 skipped 0 unsupported 0 missing 0
+routes-clang-asan    pass 169 fail 1 timeout 1 memory 1 untested 16 skipped 0 unsupported 0 missing 0
+
+os/signal	routes-native	fail
+os/signal	routes-gcc	fail
+os/signal	routes-clang	fail
+os/signal	routes-gcc-asan	fail
+os/signal	routes-clang-asan	fail
+runtime	routes-native	fail
+text/template	routes-native	memory
+text/template	routes-gcc	memory
+text/template	routes-clang	memory
+text/template	routes-gcc-asan	memory
+text/template	routes-clang-asan	memory
+text/template/parse	routes-native	timeout
+text/template/parse	routes-gcc	timeout
+text/template/parse	routes-clang	timeout
+text/template/parse	routes-gcc-asan	timeout
+text/template/parse	routes-clang-asan	timeout
+
+$ scripts/audit-table.sh <the first> <the second>   (docs/STD_AUDIT.md, "The packages"): 188 rows, exit code 0
+
+$ go test -count=1 -v -run "TestAuditScript|TestAuditTable" ./internal/e2e
+--- PASS: TestAuditScript (34.34s)
+--- PASS: TestAuditTable (0.23s)
+PASS
+ok  	github.com/rm4n0s/varemara/internal/e2e	34.582s

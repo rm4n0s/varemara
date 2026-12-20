@@ -171,3 +171,79 @@ func auditFile(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+// TestAuditTable runs scripts/audit-table.sh on the results of a run of three
+// packages, and checks the row of each, that the routes of a later run take the
+// place of those of the first, and that a result that is missing makes it fail.
+func TestAuditTable(t *testing.T) {
+	tmp := t.TempDir()
+	first, later := filepath.Join(tmp, "first"), filepath.Join(tmp, "later")
+	report := func(errs, outcomes string) string {
+		return "{\n  \"schemaVersion\": 1,\n  \"summary\": {\n    \"errors\": {" + errs + "},\n    \"outcomes\": {" + outcomes + "},\n    \"main\": {\n      \"errors\": {\"checked\": 90}\n    }\n  },\n  \"routes\": [\n    {\"errors\": {\"checked\": 91}}\n  ]\n}\n"
+	}
+	// The fifth field of a/x and of none is empty, and so is the fourth of none.
+	packages := "a/x\tyes\tyes\timport\t3\t\nnone\tno\tno\t\t1\t\nsad\tyes\tno\t\t2\ts_linux.vare \n"
+	files := map[string]string{
+		"first/packages.tsv": packages,
+		"later/packages.tsv": packages,
+		"first/index.tsv": "a/x\tnative\tpass\t0\t1\t1\tc\na/x\tgcc\tpass\t0\t1\t1\tc\na/x\tclang-tsan\tpass\t0\t1\t1\tc\na/x\tvet\tpass\t0\t1\t1\tc\na/x\tvet-ownership\tfail\t1\t1\t1\tc\n" +
+			"none\tnative\tuntested\t-\t0\t-\tc\nnone\tgcc\tuntested\t-\t0\t-\tc\nnone\tclang-tsan\tskipped\t-\t0\t-\tc\nnone\tvet\tpass\t0\t1\t1\tc\n" +
+			"sad\tnative\tpass\t0\t1\t1\tc\nsad\tgcc\tmemory\t137\t1\t1\tc\nsad\tclang-tsan\tskipped\t-\t0\t-\tc\nsad\tvet\tpass\t0\t1\t1\tc\n",
+		"first/missing.txt":               "",
+		"first/vet-ownership/a__x.log":    "a.vare:1:2: vet(missingownership): x\na.vare:2:2: vet(missingownership): y\n2 findings\n",
+		"first/vet-ownership/none.log":    "",
+		"first/vet-ownership/sad.log":     "",
+		"first/routes-native/a__x.status": "a/x\troutes-native\tpass\t0\t1\t1\tc\n",
+		"first/routes-native/a__x.json":   report("\"checked\": 1, \"ran\": 2, \"notRun\": 3, \"unreached\": 4", "\"checked\": 5, \"ran\": 6, \"notRun\": 7, \"unreached\": 8"),
+		"first/routes-native/none.status": "none\troutes-native\tuntested\t-\t0\t-\tc\n",
+		"first/routes-native/sad.status":  "sad\troutes-native\ttimeout\t124\t1\t1\tc\n",
+		"later/routes-native/a__x.status": "a/x\troutes-native\tpass\t0\t1\t1\tc\n",
+		"later/routes-native/a__x.json":   report("\"checked\": 11, \"ran\": 0, \"notRun\": 0, \"unreached\": 0", "\"checked\": 0, \"ran\": 0, \"notRun\": 12, \"unreached\": 0"),
+		"later/routes-native/none.status": "none\troutes-native\tuntested\t-\t0\t-\tc\n",
+		"later/routes-native/sad.status":  "sad\troutes-native\tfail\t2\t1\t1\tc\n",
+	}
+	for name, text := range files {
+		path := filepath.Join(tmp, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	table := func(dirs ...string) (string, int) {
+		cmd := exec.Command("bash", append([]string{"../../scripts/audit-table.sh"}, dirs...)...)
+		text, err := cmd.CombinedOutput()
+		if err != nil {
+			exit, ok := err.(*exec.ExitError)
+			if !ok {
+				t.Fatalf("audit-table.sh: %v\n%s", err, text)
+			}
+			return string(text), exit.ExitCode()
+		}
+		return string(text), 0
+	}
+	const head = "| Package | Files | Tests | Threads | vet | Ownership | Errors | Outcomes | Not passed |\n|---|---|---|---|---|---|---|---|---|\n"
+	const none = "| `none` | 1 | none | - | pass | 0 | - | - | - |\n"
+	for _, tt := range []struct {
+		name string
+		dirs []string
+		want string
+	}{
+		{"one run", []string{first}, head + "| `a/x` | 3 | 2/2 | pass | pass | 2 | 1/2/3/4 | 5/6/7/8 | - |\n" + none + "| `sad` | 2 | 1/2 | - | pass | 0 | ? | ? | gcc memory, routes-native timeout |\n"},
+		{"the routes of a later run", []string{first, later}, head + "| `a/x` | 3 | 2/2 | pass | pass | 2 | 11/0/0/0 | 0/0/12/0 | - |\n" + none + "| `sad` | 2 | 1/2 | - | pass | 0 | ? | ? | gcc memory, routes-native fail |\n"},
+	} {
+		if got, code := table(tt.dirs...); got != tt.want || code != 0 {
+			t.Errorf("%s: exit code %d, got:\n%s\nwant:\n%s", tt.name, code, got, tt.want)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(first, "missing.txt"), []byte("sad gcc-asan\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, code := table(first); code != 1 || !strings.Contains(got, "no result: sad gcc-asan") {
+		t.Errorf("a result that is missing: exit code %d, want 1:\n%s", code, got)
+	}
+	if got, code := table(); code != 2 || !strings.Contains(got, "audit-table.sh TESTS-DIR") {
+		t.Errorf("no directory: exit code %d, want 2:\n%s", code, got)
+	}
+}
