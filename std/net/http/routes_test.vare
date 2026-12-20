@@ -1,0 +1,474 @@
+package http
+
+// These tests are not Go's: what each function says of messages that are cut and changed, of forms, of writers
+// that are full, and of a server that answers wrongly.
+
+import (
+	"bufio"
+	"internal/testfaults"
+	"internal/testroutes"
+	"io"
+	"mem"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// Requests and responses that end, fail or stop at each place, and with each byte changed: the readers of them,
+// their bodies and their forms.
+func TestRoutesOfADamagedMessage(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		ReadAll->body.Read->body.readLocked->ChunkedReader.Read->ChunkedReader.read->ChunkedReader.beginChunk->readChunkLine->Reader.ReadSlice->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		ReadAll->body.Read->body.readLocked->ChunkedReader.Read->ChunkedReader.read->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		ReadAll->body.Read->body.readLocked->ChunkedReader.Read->ChunkedReader.read->Reader.Read->Source.Read.Broken,
+		ReadAll->body.Read->body.readLocked->ChunkedReader.Read.BareLF,
+		ReadAll->body.Read->body.readLocked->ChunkedReader.Read.InvalidByte,
+		ReadAll->body.Read->body.readLocked->ChunkedReader.Read.InvalidCR,
+		ReadAll->body.Read->body.readLocked->ChunkedReader.Read.Malformed,
+		ReadAll->body.Read->body.readLocked->ChunkedReader.Read.UnexpectedEOF,
+		ReadAll->body.Read->body.readLocked->LimitedReader.Read->Reader.Read->Source.Read.Broken,
+		ReadAll->body.Read->body.readLocked->body.hitEOF->body.readTrailer->Reader.ReadMIMEHeader.Protocol,
+		ReadAll->body.Read->body.readLocked->body.hitEOF->body.readTrailer.TooLong,
+		ReadAll->body.Read->body.readLocked->body.hitEOF->body.readTrailer.UnexpectedEOF,
+		ReadAll->body.Read->body.readLocked.UnexpectedEOF,
+		ReadRequest->readRequest->ParseRequestURI.InvalidEscape,
+		ReadRequest->readRequest->ParseRequestURI.InvalidURL,
+		ReadRequest->readRequest->Reader.ReadLine->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		ReadRequest->readRequest->Reader.ReadLine->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		ReadRequest->readRequest->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		ReadRequest->readRequest->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		ReadRequest->readRequest->Reader.ReadMIMEHeader.Protocol,
+		ReadRequest->readRequest->transferReader.readTransfer->fixLength->parseContentLength.BadContentLength,
+		ReadRequest->readRequest->transferReader.readTransfer->fixLength->parseContentLength.EmptyContentLength,
+		ReadRequest->readRequest->transferReader.readTransfer->fixLength.MultipleContentLength,
+		ReadRequest->readRequest->transferReader.readTransfer->fixTrailer.BadTrailerKey,
+		ReadRequest->readRequest->transferReader.readTransfer->transferReader.parseTransferEncoding.TooManyTransferEncodings,
+		ReadRequest->readRequest->transferReader.readTransfer->transferReader.parseTransferEncoding.UnsupportedTransferEncoding,
+		ReadRequest->readRequest.InvalidMethod,
+		ReadRequest->readRequest.MalformedRequest,
+		ReadRequest->readRequest.MalformedVersion,
+		ReadRequest.EOF,
+		ReadRequest.UnexpectedEOF,
+		ReadResponse->Reader.ReadLine->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		ReadResponse->Reader.ReadLine->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		ReadResponse->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		ReadResponse->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		ReadResponse->Reader.ReadMIMEHeader.Protocol,
+		ReadResponse->transferReader.readTransfer->fixLength->parseContentLength.BadContentLength,
+		ReadResponse->transferReader.readTransfer->fixLength->parseContentLength.EmptyContentLength,
+		ReadResponse->transferReader.readTransfer->fixLength.MultipleContentLength,
+		ReadResponse->transferReader.readTransfer->fixTrailer.BadTrailerKey,
+		ReadResponse->transferReader.readTransfer->transferReader.parseTransferEncoding.TooManyTransferEncodings,
+		ReadResponse->transferReader.readTransfer->transferReader.parseTransferEncoding.UnsupportedTransferEncoding,
+		ReadResponse.MalformedResponse,
+		ReadResponse.MalformedStatusCode,
+		ReadResponse.MalformedVersion,
+		ReadResponse.UnexpectedEOF,
+		Request.ParseForm->Request.parsePostForm->ParseMediaType.DuplicateParamName,
+		Request.ParseForm->Request.parsePostForm->ParseMediaType.InvalidMediaParameter,
+		Request.ParseForm->Request.parsePostForm->ParseMediaType.NoMediaType,
+		Request.ParseForm->Request.parsePostForm->ParseMediaType.NoSlashAfterFirstToken,
+		Request.ParseForm->Request.parsePostForm->ParseMediaType.NoTokenAfterSlash,
+		Request.ParseForm->Request.parsePostForm->ParseMediaType.UnexpectedContentAfterMediaSubtype,
+		Request.ParseForm->Request.parsePostForm->ReadAll->LimitedReader.Read->body.Read->body.readLocked->LimitedReader.Read->Reader.Read->Source.Read.Broken,
+		Request.ParseForm->Request.parsePostForm->ReadAll->LimitedReader.Read->body.Read->body.readLocked.UnexpectedEOF,
+		Request.ParseForm->Request.parsePostForm->Values.AddQuery.InvalidEscape,
+		Request.ParseForm->Request.parsePostForm->Values.AddQuery.InvalidSemicolon,
+		Request.ParseForm->Values.AddQuery.InvalidEscape,
+		Request.ParseForm->Values.AddQuery.InvalidSemicolon,
+		Response.Location->Parse.InvalidEscape,
+		Response.Location->Parse.InvalidHost,
+		Response.Location->Parse.InvalidURL,
+		Response.Location.NoLocation)
+	request := func(src io.Reader) {
+		br := bufio.NewReaderSize(src, 4096)
+		req, err := ReadRequest(&br)
+		list.Look(err)
+		if err != nil {
+			return
+		}
+		_, err = io.ReadAll(req.Body)
+		list.Look(err)
+		_ = req.Body.Close()
+	}
+	form := func(src io.Reader) {
+		for how := range 6 {
+			s := src // the first one reads it, and the others have an empty input
+			br := bufio.NewReaderSize(s, 4096)
+			req, err := ReadRequest(&br)
+			list.Look(err)
+			if err != nil {
+				return
+			}
+			switch how {
+			case 0:
+				err = req.ParseForm()
+			case 1:
+				err = req.ParseMultipartForm(1 << 20)
+			case 2:
+				_, _, err = req.FormFile("f")
+			case 3:
+				_, err = req.MultipartReader()
+			}
+			list.Look(err)
+		}
+	}
+	response := func(src io.Reader) {
+		br := bufio.NewReaderSize(src, 4096)
+		res, err := ReadResponse(&br, nil)
+		list.Look(err)
+		if err != nil {
+			return
+		}
+		_, err = io.ReadAll(res.Body)
+		list.Look(err)
+		_, err = res.Location()
+		list.Look(err)
+		_ = res.Body.Close()
+	}
+	damage := func(text string, head bool, f func(src io.Reader)) {
+		data := strings.Bytes(text)
+		testfaults.Cut(data, 1, func(start []byte) {
+			f(&testfaults.Source{start, false})
+			f(&testfaults.Source{start, true})
+			if head { // io.ReadAll goes on for ever with a reader that gives nothing, as Go's does
+				stuck := testfaults.Stuck{start}
+				br := bufio.NewReaderSize(&stuck, 4096)
+				_, err := ReadRequest(&br)
+				list.Look(err)
+				stuck = testfaults.Stuck{start}
+				br = bufio.NewReaderSize(&stuck, 4096)
+				_, err = ReadResponse(&br, nil)
+				list.Look(err)
+			}
+		})
+		testfaults.Change(data, 1, func(changed []byte) { f(&testfaults.Source{changed, false}) })
+		f(&testfaults.Source{data, false})
+	}
+	const chunked = "Transfer-Encoding: chunked\r\nTrailer: T\r\n\r\n5\r\nhello\r\n0\r\nT: v\r\n\r\n"
+	for _, rest := range []string{chunked, "Content-Length: 5\r\n\r\nhello", "Content-Length: \r\n\r\n", "Content-Length: 5\r\nContent-Length: 6\r\n\r\n", "Content-Length: x\r\n\r\n", "Content-Length: \r\nContent-Length: \r\n\r\n",
+		"Content-Length: x\r\nContent-Length: x\r\n\r\n", "Transfer-Encoding: gzip\r\n\r\n", "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n", "Transfer-Encoding: chunked\r\nTrailer: Content-Length\r\n\r\n", "k: v\r\n w\r\nl: m\r\n\r\n"} {
+		damage(strings.Concat(context.temp, "POST / HTTP/1.1\r\nHost: h\r\n", rest), true, request)
+		damage(strings.Concat(context.temp, "HTTP/1.1 200 OK\r\nLocation: /x%zz\r\n", rest), true, response)
+	}
+	for _, where := range []string{"http://[::1", ":", "/%zz", "//a b/", "http://h:x/"} {
+		damage(strings.Concat(context.temp, "HTTP/1.1 302 Found\r\nLocation: ", where, "\r\nContent-Length: 0\r\n\r\n"), false, response)
+	}
+	for _, head := range []string{"HTTP/1.1 99999999999999999999 X\r\n\r\n", "HTTP/1.1 x00 X\r\n\r\n", "HTTP/x 200 OK\r\n\r\n"} {
+		response(&testfaults.Source{strings.Bytes(head), false})
+	}
+
+	const value = "Content-Disposition: form-data; name=\"a\"\r\n\r\nvalue\r\n"
+	const file = "Content-Disposition: form-data; name=\"f\"; filename=\"x\"\r\n\r\n0123456789\r\n"
+	const parts = "--b\r\n" + value + "--b\r\n" + file + "--b--\r\n"
+	for _, typ := range []string{"multipart/form-data; boundary=b", "multipart/form-data", "a", "a/b c", "", "a/", "a/b; x", "a/b; x=1; x=2", "text/plain"} {
+		damage(strings.Concat(context.temp, "POST /?a=%zz HTTP/1.0\r\nHost: h\r\nContent-Type: ", typ, "\r\nContent-Length: 139\r\n\r\n", parts), false, form)
+	}
+	for _, body := range []string{"a=b;c=d", "a=%zz&b=1", "a=1&b=2"} {
+		for _, query := range []string{"", "?x=%zz", "?x;y", "?x=1"} {
+			damage(strings.Concat(context.temp, "POST /", query, " HTTP/1.0\r\nHost: h\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 7\r\n\r\n", body), false, form)
+		}
+	}
+	list.Done()
+}
+
+// Requests and responses written to a writer that is full after each number of bytes, with bodies that fail,
+// that are too short and that are too long.
+func TestRoutesOfAMessageWritten(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Request.Write->Request.write->Request.writeMessage->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Request.Write->Request.write->Request.writeMessage->Writer.Flush.ShortWrite,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.request->transferWriter.sanitize.InvalidTrailer,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.request.NilBody,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->nopCloser.Read->Source.Read.Broken,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->Writer.flush->Sink.Write.Broken,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom.ShortWrite,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->ChunkedWriter.Write->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->ChunkedWriter.Write->Writer.Flush.ShortWrite,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->ChunkedWriter.Write->Writer.Write->Writer.flush->Sink.Write.Broken,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->ChunkedWriter.Write->Writer.Write.ShortWrite,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->Source.Read.Broken,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody.WrongLength,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey,
+		Request.Write->Request.write->Request.writeMessage.ControlCharacter,
+		Request.WriteProxy->Request.write->Request.writeMessage->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Request.WriteProxy->Request.write->Request.writeMessage->Writer.Flush.ShortWrite,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.request->transferWriter.sanitize.InvalidTrailer,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.request.NilBody,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->nopCloser.Read->Source.Read.Broken,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->Writer.flush->Sink.Write.Broken,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom.ShortWrite,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->ChunkedWriter.Write->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->ChunkedWriter.Write->Writer.Flush.ShortWrite,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->ChunkedWriter.Write->Writer.Write->Writer.flush->Sink.Write.Broken,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->ChunkedWriter.Write->Writer.Write.ShortWrite,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->Source.Read.Broken,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.writeBody.WrongLength,
+		Request.WriteProxy->Request.write->Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey,
+		Request.WriteProxy->Request.write->Request.writeMessage.ControlCharacter,
+		Request.WriteProxy->Request.write->Request.writeMessage.InvalidHost,
+		Request.write->Request.writeMessage->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Request.write->Request.writeMessage->Writer.Flush.ShortWrite,
+		Request.write->Request.writeMessage->transferWriter.request->transferWriter.sanitize.InvalidTrailer,
+		Request.write->Request.writeMessage->transferWriter.request.NilBody,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->nopCloser.Read->Source.Read.Broken,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->Writer.flush->Sink.Write.Broken,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom.ShortWrite,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->ChunkedWriter.Write->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->ChunkedWriter.Write->Writer.Flush.ShortWrite,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->ChunkedWriter.Write->Writer.Write->Writer.flush->Sink.Write.Broken,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->ChunkedWriter.Write->Writer.Write.ShortWrite,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->Source.Read.Broken,
+		Request.write->Request.writeMessage->transferWriter.writeBody.WrongLength,
+		Request.write->Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey,
+		Request.write->Request.writeMessage.ControlCharacter,
+		Response.Write->Fprintf->Sink.Write.Broken,
+		Response.Write->WriteString->ShortSink.Write.Broken,
+		Response.Write->WriteString->Sink.Write.Broken,
+		Response.Write->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->Sink.Write.Broken,
+		Response.Write->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->Source.Read.Broken,
+		Response.Write->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy.ShortWrite,
+		Response.Write->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->probedBody.WriteTo->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->Sink.Write.Broken,
+		Response.Write->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->probedBody.WriteTo->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->Source.Read.Broken,
+		Response.Write->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->probedBody.WriteTo->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy.ShortWrite,
+		Response.Write->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->copyThrough->CopyBuffer->copyBuffer->LimitedReader.Read->nopCloser.Read->Source.Read.Broken,
+		Response.Write->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->copyThrough->CopyBuffer->copyBuffer->ShortSink.Write.Broken,
+		Response.Write->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->copyThrough->CopyBuffer->copyBuffer->Sink.Write.Broken,
+		Response.Write->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->copyThrough->CopyBuffer.ShortWrite,
+		Response.Write->transferWriter.writeBody.WrongLength,
+		Response.Write->transferWriter.writeHeader->WriteString->ShortSink.Write.Broken,
+		Response.Write->transferWriter.writeHeader->WriteString->Sink.Write.Broken)
+	long := strings.Bytes(strings.Repeat("a long body ", 600, context.temp))
+	bodies := func(which int) io.Reader {
+		switch which {
+		case 0:
+			return testfaults.NewSource(long, false)
+		case 1:
+			return testfaults.NewSource(long[:10], true)
+		case 2:
+			return testfaults.NewSource(long[:10], false)
+		}
+		return nil
+	}
+	write := func(out func() io.Writer) {
+		for body := range 4 {
+			for shape := range 8 {
+				req, err := NewRequest("POST", "http://h/", bodies(body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				res := Response{StatusCode: 200, ProtoMajor: 1, ProtoMinor: 1, Request: req}
+				if b := bodies(body); b != nil {
+					res.Body = io.NopCloser(b)
+				}
+				switch shape {
+				case 0:
+					req.ContentLength, res.ContentLength = 20, 20
+				case 1:
+					req.ContentLength, res.ContentLength = -1, -1
+				case 2:
+					req.ContentLength, res.ContentLength = -1, -1
+					req.Trailer, res.Trailer = make(Header), make(Header)
+					req.Trailer.Set("Content-Length", "x")
+					res.Trailer.Set("Content-Length", "x")
+				case 3:
+					req.Host = "a b"
+				case 4:
+					req.Host, req.URL.Host = "", ""
+				case 5:
+					req.URL.Opaque = "/a\x01b"
+				case 6:
+					req.ContentLength, res.ContentLength = int64(len(long)), int64(len(long))
+				case 7:
+					req.Trailer = make(Header)
+					req.Trailer.Set("a b", "x\n")
+				}
+				err = req.Write(out())
+				list.Look(err)
+				if b := bodies(body); b != nil {
+					req.Body = io.NopCloser(b)
+				}
+				err = req.WriteProxy(out())
+				list.Look(err)
+				if b := bodies(body); b != nil {
+					req.Body = io.NopCloser(b)
+				}
+				err = req.write(out(), false, nil, nil, nil)
+				list.Look(err)
+				err = res.Write(out())
+				list.Look(err)
+			}
+		}
+	}
+	for _, left := range []int{0, 1, 5, 16, 17, 40, 90, 120, 200, 300, 1000, 4096, 5000, 100000} {
+		write(func() io.Writer {
+			s := new(testfaults.Sink)
+			s.Left = left
+			return s
+		})
+		write(func() io.Writer {
+			s := new(testfaults.ShortSink)
+			s.Left = left
+			return s
+		})
+	}
+	list.Done()
+}
+
+// oneAnswer is a RoundTripper that always answers with one response, or fails.
+type oneAnswer struct {
+	status   int
+	location string
+	length   int64
+	https    bool
+}
+
+func (a *oneAnswer) RoundTrip(req *Request, m mem.Allocator = context.allocator) *Response cant Unreachable {
+	if req.Body != nil {
+		_ = req.Body.Close()
+	}
+	if a.status == 0 {
+		fail Unreachable("no way to the server")
+	}
+	res := new(Response, m)
+	res.StatusCode, res.Request, res.ContentLength = a.status, req, a.length
+	res.Header = make(Header, m)
+	if a.length == 0 {
+		res.Body = NoBody
+	}
+	if a.location != "" {
+		res.Header.Set("Location", a.location)
+	}
+	return res
+}
+
+// Every function of a Client and of the package, with addresses that are none and answers that are wrong.
+func TestRoutesOfEveryClient(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Client.Do.HasRequestURI,
+		Client.Do.NilURL,
+		Client.Get->Client.Do->Client.send->oneAnswer.RoundTrip.Unreachable,
+		Client.Get->Client.Do->Client.send.NilBody,
+		Client.Get->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidEscape,
+		Client.Get->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidHost,
+		Client.Get->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidURL,
+		Client.Get->Client.Do.TooManyRedirects,
+		Client.Get->NewRequest->parseURL->Parse.InvalidEscape,
+		Client.Get->NewRequest->parseURL->Parse.InvalidHost,
+		Client.Get->NewRequest->parseURL->Parse.InvalidURL,
+		Client.Head->Client.Do->Client.send->oneAnswer.RoundTrip.Unreachable,
+		Client.Head->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidEscape,
+		Client.Head->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidHost,
+		Client.Head->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidURL,
+		Client.Head->Client.Do.TooManyRedirects,
+		Client.Head->NewRequest->parseURL->Parse.InvalidEscape,
+		Client.Head->NewRequest->parseURL->Parse.InvalidHost,
+		Client.Head->NewRequest->parseURL->Parse.InvalidURL,
+		Client.Post->Client.Do->Client.send->oneAnswer.RoundTrip.Unreachable,
+		Client.Post->Client.Do->Client.send.NilBody,
+		Client.Post->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidEscape,
+		Client.Post->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidHost,
+		Client.Post->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidURL,
+		Client.Post->Client.Do.TooManyRedirects,
+		Client.Post->NewRequest->parseURL->Parse.InvalidEscape,
+		Client.Post->NewRequest->parseURL->Parse.InvalidHost,
+		Client.Post->NewRequest->parseURL->Parse.InvalidURL,
+		Client.PostForm->Client.Do->Client.send->oneAnswer.RoundTrip.Unreachable,
+		Client.PostForm->Client.Do->Client.send.NilBody,
+		Client.PostForm->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidEscape,
+		Client.PostForm->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidHost,
+		Client.PostForm->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidURL,
+		Client.PostForm->Client.Do.TooManyRedirects,
+		Client.PostForm->NewRequest->parseURL->Parse.InvalidEscape,
+		Client.PostForm->NewRequest->parseURL->Parse.InvalidHost,
+		Client.PostForm->NewRequest->parseURL->Parse.InvalidURL,
+		Get->Client.Get->Client.Do->Client.send->oneAnswer.RoundTrip.Unreachable,
+		Get->Client.Get->Client.Do->Client.send.NilBody,
+		Get->Client.Get->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidEscape,
+		Get->Client.Get->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidHost,
+		Get->Client.Get->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidURL,
+		Get->Client.Get->Client.Do.TooManyRedirects,
+		Get->Client.Get->NewRequest->parseURL->Parse.InvalidEscape,
+		Get->Client.Get->NewRequest->parseURL->Parse.InvalidHost,
+		Get->Client.Get->NewRequest->parseURL->Parse.InvalidURL,
+		Head->Client.Head->Client.Do->Client.send->oneAnswer.RoundTrip.Unreachable,
+		Head->Client.Head->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidEscape,
+		Head->Client.Head->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidHost,
+		Head->Client.Head->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidURL,
+		Head->Client.Head->Client.Do.TooManyRedirects,
+		Head->Client.Head->NewRequest->parseURL->Parse.InvalidEscape,
+		Head->Client.Head->NewRequest->parseURL->Parse.InvalidHost,
+		Head->Client.Head->NewRequest->parseURL->Parse.InvalidURL,
+		NewRequest->parseURL->Parse.InvalidEscape,
+		NewRequest->parseURL->Parse.InvalidHost,
+		NewRequest->parseURL->Parse.InvalidURL,
+		NewRequest.InvalidMethod,
+		ParseTime->Parse.BadValue,
+		ParseTime->Parse.ExtraText,
+		ParseTime->Parse.OutOfRange,
+		Post->Client.Post->Client.Do->Client.send->oneAnswer.RoundTrip.Unreachable,
+		Post->Client.Post->Client.Do->Client.send.NilBody,
+		Post->Client.Post->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidEscape,
+		Post->Client.Post->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidHost,
+		Post->Client.Post->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidURL,
+		Post->Client.Post->Client.Do.TooManyRedirects,
+		Post->Client.Post->NewRequest->parseURL->Parse.InvalidEscape,
+		Post->Client.Post->NewRequest->parseURL->Parse.InvalidHost,
+		Post->Client.Post->NewRequest->parseURL->Parse.InvalidURL,
+		PostForm->Client.PostForm->Client.Do->Client.send->oneAnswer.RoundTrip.Unreachable,
+		PostForm->Client.PostForm->Client.Do->Client.send.NilBody,
+		PostForm->Client.PostForm->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidEscape,
+		PostForm->Client.PostForm->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidHost,
+		PostForm->Client.PostForm->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidURL,
+		PostForm->Client.PostForm->Client.Do.TooManyRedirects,
+		PostForm->Client.PostForm->NewRequest->parseURL->Parse.InvalidEscape,
+		PostForm->Client.PostForm->NewRequest->parseURL->Parse.InvalidHost,
+		PostForm->Client.PostForm->NewRequest->parseURL->Parse.InvalidURL)
+	was := DefaultClient
+	defer func() { DefaultClient = was }()
+	for _, with := range []oneAnswer{{}, {status: 200}, {status: 200, length: 5}, {status: 302, location: "/next"}, {status: 302}, {status: 302, location: "/%zz"}, {status: 302, location: "http://[::1"}, {status: 302, location: ":"}, {status: 307, location: "http://h:x/"}} {
+		rt := with
+		c := Client{Transport: &rt}
+		DefaultClient = &c
+		for _, address := range []string{"http://h/", "http://[::1", ":", "http://h/%zz", "http://a b/", "/no-host", "ftp://h/", "http://h:x/"} {
+			_, err := c.Get(address)
+			list.Look(err)
+			_, err = Get(address)
+			list.Look(err)
+			_, err = c.Head(address)
+			list.Look(err)
+			_, err = Head(address)
+			list.Look(err)
+			body := strings.NewReader("body")
+			_, err = c.Post(address, "text/plain", &body)
+			list.Look(err)
+			_, err = Post(address, "text/plain", nil)
+			list.Look(err)
+			_, err = c.PostForm(address, make(url.Values))
+			list.Look(err)
+			_, err = PostForm(address, make(url.Values))
+			list.Look(err)
+			_, err = NewRequest("GET", address, nil)
+			list.Look(err)
+			_, err = NewRequest("no method", address, nil)
+			list.Look(err)
+		}
+		req, err := NewRequest("GET", "http://h/", nil)
+		list.Look(err)
+		req.RequestURI = "/"
+		_, err = c.Do(req)
+		list.Look(err)
+		req.RequestURI = ""
+		req.URL = nil
+		_, err = c.Do(req)
+		list.Look(err)
+	}
+	for _, text := range []string{"", "Mon, 02 Jan 2006 15:04:05 GMT and more", "Mon, 99 Jan 2006 15:04:05 GMT", "Mon, 02 Xxx 2006 15:04:05 GMT", "Mon Jan 99 15:04:05 2006", "Mon Jan  2 15:04:05 2006 more", "Monday, 99-Jan-06 15:04:05 GMT"} {
+		_, err := ParseTime(text)
+		list.Look(err)
+	}
+	list.Done()
+}
