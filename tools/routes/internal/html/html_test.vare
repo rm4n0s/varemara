@@ -1,0 +1,93 @@
+package html
+
+import (
+	"strings"
+	"testing"
+	"tools/routes/internal/report"
+)
+
+// nasty is a text with markup, quotes, letters of other alphabets and the end of a script.
+const nasty = "<b class=\"x\">it's</b> é→Ω 😀 </script><script>alert(1)</script> <!--"
+
+// one returns a list of the one element x, in context.temp: a literal would be in the frame of the
+// function that writes it.
+func one[E any](x E) []E {
+	list := make([]E, 1, context.temp)
+	list[0] = x
+	return list
+}
+
+// document returns a document whose names, routes and tests are nasty texts.
+func document() *report.Document {
+	d := new(report.Document, context.temp)
+	d.SchemaVersion = report.Schema
+	d.Build.Options = make([]string, 0, context.temp)
+	d.Selection.Packages = one(nasty)
+	d.Status = report.Status{Complete: true, Tests: "passed", Problems: make([]report.Problem, 0, context.temp), FailedTests: one(nasty)}
+	d.Summary.ErrorRoutes = report.Count{Possible: 1, Executed: 1, Asserted: 1, Status: "complete"}
+	d.Packages = one(report.Package{Path: nasty, Summary: d.Summary, Functions: one(report.Function{Name: nasty, Summary: d.Summary})})
+	site := report.Site{Kind: "fail", Package: nasty, File: nasty, Line: 1, Column: 1}
+	check := report.Check{Test: nasty, Site: report.Site{Kind: "check", Package: nasty, File: nasty, Line: 2, Column: 3, Observed: true}}
+	d.Items = one(report.Item{Key: nasty, Kind: "error-route", Owner: report.Decl{Package: nasty, Name: nasty}, Tag: nasty, Steps: one(report.Decl{Package: nasty, Name: nasty}), Display: nasty, Sites: one(site), Uncertain: one(nasty), Executed: true, Asserted: true, ExecutedBy: one(nasty), AssertedBy: one(check)})
+	d.Unmatched = one(report.Unmatched{Key: nasty, Reason: "not-in-inventory", Tests: one(nasty)})
+	d.Limitations = one(report.Limitation{Kind: "error-route", Root: report.Decl{Package: nasty, Name: nasty}, Reason: "limit", Partial: true, Sites: make([]report.Site, 0, context.temp)})
+	d.Labelled = make([]report.Labelled, 0, context.temp)
+	return d
+}
+
+// Every nasty text is escaped for its place: as text and in attributes no markup of it is left, and
+// in the data of the script it cannot end the script; the letters stay what they are.
+func TestEscaping(t *testing.T) {
+	page, err := Write(document(), context.temp)
+	if err != nil {
+		t.Fatalf("Write: %s", err.Route())
+	}
+	text := strings.FromBytes(page, context.temp)
+	for _, raw := range []string{"<b class", "<script>alert", "</b>", "it's</b>", "<!-- "} {
+		if strings.Index(text, raw) >= 0 {
+			t.Errorf("the page has %q", raw)
+		}
+	}
+	if n := strings.Count(text, "</script>"); n != 2 {
+		t.Errorf("%d ends of scripts, want the two of the page", n)
+	}
+	if n := strings.Count(text, "<script"); n != 2 {
+		t.Errorf("%d scripts, want the two of the page", n)
+	}
+	for _, escaped := range []string{"&lt;b class=&#34;x&#34;&gt;it&#39;s&lt;/b&gt;", "é→Ω 😀", "\\u003c/script\\u003e"} {
+		if strings.Index(text, escaped) < 0 {
+			t.Errorf("the page has no %q", escaped)
+		}
+	}
+}
+
+// The page names nothing outside itself.
+func TestSelfContained(t *testing.T) {
+	page, err := Write(document(), context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	text := strings.FromBytes(page, context.temp)
+	for _, s := range []string{"http:", "https:", "src=", "<link", "@import", "url(", "fetch(", "XMLHttpRequest"} {
+		if strings.Index(text, s) >= 0 {
+			t.Errorf("the page has %q", s)
+		}
+	}
+}
+
+// The counts and the percentages of a row are those of the text.
+func TestRows(t *testing.T) {
+	for _, tt := range []struct {
+		part, whole int
+		want        string
+	}{{0, 0, "n/a"}, {1, 3, "33.33%"}, {199999, 200000, "99.99%"}, {1, 200000, "0.01%"}, {5, 5, "100.00%"}} {
+		if got := percent(tt.part, tt.whole, context.temp); got != tt.want {
+			t.Errorf("percent(%d, %d) = %s, want %s", tt.part, tt.whole, got, tt.want)
+		}
+	}
+	s := report.Summary{ErrorRoutes: report.Count{Possible: 4, Executed: 2, Asserted: 1, Status: "partial"}}
+	rows := rowsOf(s, true, context.temp)
+	if r := rows[1]; r.Possible != 4 || r.Executed != 2 || r.Asserted != 1 || r.Executedp != "50.00%" || r.Assertedp != "25.00%" || r.Note != "known routes only, incomplete evidence" {
+		t.Errorf("the row is %v", r)
+	}
+}

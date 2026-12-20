@@ -19,7 +19,7 @@ import (
 // case of which test, how each ended and what each did into its file
 // descriptor 3, and runs it with the file open there: the output, the
 // arguments and the environment of the program are those of every other
-// run. The stream is for the tool coverage (SPEC §28.4), which reads it;
+// run. The stream is for the tool routes (SPEC §28.4), which reads it;
 // std/runtime/evidence_hosted.vare has its format. "-evidence-limit n"
 // keeps at most n records of what the tests did (0 for no limit), and counts
 // those that it leaves out. With dir/... the flag names a directory, which

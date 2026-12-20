@@ -122,13 +122,13 @@ func TestEvidenceOfATree(t *testing.T) {
 
 // coverageBasic is the module of step 60.1, whose packages with tests have the
 // streams that "varemara test -evidence dir ./..." writes for them in its
-// directory evidence: the Varemara tests of tools/coverage/internal/evidence
+// directory evidence: the Varemara tests of tools/routes/internal/evidence
 // merge them into its inventory (SPEC §28.3, step 61.5).
 const coverageBasic = "../../testdata/coverage/basic"
 
 // TestEvidenceOfBasic keeps those streams true: in every variant the module
 // writes them, with "build *", the leaves numbered, and the line "source" as it
-// is, which the merge checks against the hashes that tools/coverage works out.
+// is, which the merge checks against the hashes that tools/routes works out.
 func TestEvidenceOfBasic(t *testing.T) {
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {

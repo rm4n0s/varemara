@@ -181,9 +181,9 @@ The script itself marks a row noisy (the last column), and these are what it mar
 
 ## What route coverage costs (step 63.4)
 
-`scripts/bench-coverage.sh -runs 3` with the compiler of 0.8.12, on the packages of `testdata/coverage/matrix`, on 16 processors while two full runs of the tests of other milestones used the machine (the load is that of each row: these times are an upper bound). "test" is `varemara test` with a warm cache, where the program of the tests comes from the cache and the tests run; "-evidence" is the same with `-evidence FILE`, whose program is another one, cached in the same way; "program" is the size of the native program of the tests (`.text`, `.rodata`, `.data` from `-keep`) without and with evidence; "coverage" is `varemara coverage -json -html` with a warm cache. Each time is the median of three runs: wall, processor, peak of memory.
+`scripts/bench-routes.sh -runs 3` with the compiler of 0.8.12, on the packages of `testdata/coverage/matrix`, on 16 processors while two full runs of the tests of other milestones used the machine (the load is that of each row: these times are an upper bound). "test" is `varemara test` with a warm cache, where the program of the tests comes from the cache and the tests run; "-evidence" is the same with `-evidence FILE`, whose program is another one, cached in the same way; "program" is the size of the native program of the tests (`.text`, `.rodata`, `.data` from `-keep`) without and with evidence; "coverage" is `varemara routes -json -html` with a warm cache. Each time is the median of three runs: wall, processor, peak of memory.
 
-| package | load | test: wall, cpu, peak | -evidence: wall, cpu, peak | program | with evidence | stream | coverage: wall, cpu, peak | JSON | page |
+| package | load | test: wall, cpu, peak | -evidence: wall, cpu, peak | program | with evidence | stream | routes: wall, cpu, peak | JSON | page |
 |---|---|---|---|---|---|---|---|---|---|
 | small | 26.55 | 0.05 s, 0.02 s, 7 MB | 0.06 s, 0.02 s, 7 MB | 387300 B | 392324 B | 882 B | 0.31 s, 0.23 s, 21 MB | 7009 B | 14465 B |
 | dense | 26.21 | 0.04 s, 0.02 s, 8 MB | 0.06 s, 0.02 s, 7 MB | 391980 B | 397580 B | 3446 B | 0.39 s, 0.25 s, 22 MB | 80869 B | 98081 B |
@@ -193,6 +193,6 @@ The script itself marks a row noisy (the last column), and these are what it mar
 All four packages at once: 11.94 s on the wall, 12.33 s of processor and 330 MB with an empty cache, where the command builds the tool, the library and the programs of the tests first; 1.99 s, 1.64 s and 129 MB with the cache warm. A cold build of the program of the tests of `dense` alone is 1.65 s.
 
 - **The evidence costs little to a run.** The probes add 5 to 6 KB to a program of 390 to 460 KB (1.3%), and a run of these tests is the same on the wall within the noise of the load; the stream is 1 to 4 KB.
-- **The command costs its analysis.** Most of `varemara coverage` is the front end in Varemara loading the selected packages and the library and searching the routes (0.3 s and 21 MB for one small package). The threaded package costs more (1.8 s, 129 MB): it imports `thread`, whose package and the packages below it are loaded and searched too.
+- **The command costs its analysis.** Most of `varemara routes` is the front end in Varemara loading the selected packages and the library and searching the routes (0.3 s and 21 MB for one small package). The threaded package costs more (1.8 s, 129 MB): it imports `thread`, whose package and the packages below it are loaded and searched too.
 - **The reports are small.** The JSON is 7 to 81 KB and the page 14 to 98 KB here, about 1.6 KB of JSON for each route of the dense package.
 

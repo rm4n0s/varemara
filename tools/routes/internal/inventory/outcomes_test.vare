@@ -1,0 +1,263 @@
+package inventory
+
+import (
+	"sort"
+	"strings"
+	"testing"
+	"tools/routes/internal/model"
+	"vare/routes"
+)
+
+// TestOutcomesOfTheFixture finds the outcome tags and the outcome routes of the module of step
+// 60.1 and asks for those of its inventory written by hand: the event audit with its three callers.
+func TestOutcomesOfTheFixture(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	sel := loadSelection(t, strings.Concat(context.temp, basic, "/..."))
+	inv := model.NewInventory()
+	defer inv.Free()
+	Outcomes(inv, sel, DefaultLimit)
+	if partial := partials(inv); partial != "" {
+		t.Errorf("limitations that hide routes:\n%s", partial)
+	}
+	want := readWant(t, basicWant)
+	defer want.Free()
+	got, exp := blocks(inv, model.OutcomeTag, model.OutcomeRoute), blocks(want, model.OutcomeTag, model.OutcomeRoute)
+	if got != exp {
+		t.Errorf("the items are\n%s\nwant\n%s", got, exp)
+	}
+}
+
+// TestOutcomesOfASelection finds the outcome tags and routes of the module testdata/coverage/outcomes
+// and asks for those of its inventory written by hand, with the sites in the module: a call by
+// name, an interface, a function value, a constant and a computed branch, a thread, two kept
+// places, two outcomes spelled alike, functions with no step that declare outcomes, and an outcome
+// under an error that is handled.
+func TestOutcomesOfASelection(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	const dir = "../../../../testdata/coverage/outcomes"
+	sel := loadSelection(t, dir+"/...")
+	inv := model.NewInventory()
+	defer inv.Free()
+	Outcomes(inv, sel, DefaultLimit)
+	if partial := partials(inv); partial != "" {
+		t.Errorf("limitations that hide routes:\n%s", partial)
+	}
+	want := readWant(t, dir+"/all.txt")
+	defer want.Free()
+	got, exp := blocksIn(inv, "example.org/", model.OutcomeTag, model.OutcomeRoute), blocks(want, model.OutcomeTag, model.OutcomeRoute)
+	if got != exp {
+		t.Errorf("the items are\n%s\nwant\n%s", got, exp)
+	}
+}
+
+// TestOutcomesAreGrowsRoutes asks, for every root of the three modules, that the outcome routes of
+// the inventory that start there, printed as "grows -routes" prints them and each once, be the
+// routes that GrowsRoutes gives for it, in its order.
+func TestOutcomesAreGrowsRoutes(t *testing.T) {
+	base := context.allocator
+	for _, pattern := range []string{basic + "/...", "../../../../testdata/coverage/errors/...", "../../../../testdata/coverage/outcomes/..."} {
+		context.allocator = base
+		a := arena(t)
+		context.allocator = a.Allocator()
+		sel := loadSelection(t, pattern)
+		inv := model.NewInventory()
+		Outcomes(inv, sel, DefaultLimit)
+		roots := 0
+		for _, n := range sel.Graph.Functions() {
+			if n.NoStep != "" || !sel.selected(n.Pkg) {
+				continue
+			}
+			want, _ := sel.Graph.GrowsRoutes(n, DefaultLimit)
+			var got []string
+			for _, it := range inv.Items() {
+				if it.Kind != model.OutcomeRoute || it.Owner() != decl(n) {
+					continue
+				}
+				d := growsDisplay(sel, it)
+				seen := false
+				for _, g := range got {
+					seen = seen || g == d
+				}
+				if !seen {
+					got = appendString(got, d)
+				}
+			}
+			roots++
+			if strings.Join(got, " ", context.temp) != strings.Join(want, " ", context.temp) {
+				t.Errorf("%s: %s:\n%s\nwant\n%s", pattern, n.Name, strings.Join(got, " ", context.temp), strings.Join(want, " ", context.temp))
+			}
+		}
+		if roots < 10 {
+			t.Errorf("%s: %d roots", pattern, roots)
+		}
+		inv.Free()
+		a.Destroy()
+	}
+}
+
+// growsDisplay writes an item as "grows -routes" writes its route: a step that names itself with
+// branch in parentheses.
+func growsDisplay(sel Selection, it *model.Item) string {
+	b := strings.NewBuilder(context.temp)
+	for i, d := range it.Steps {
+		if i > 0 {
+			b.WriteString("->")
+		}
+		branched := false
+		for _, n := range sel.Graph.Nodes(d.Name) {
+			branched = branched || n.Pkg == d.Path && n.Branched()
+		}
+		if branched {
+			b.WriteString("(")
+			b.WriteString(d.Name)
+			b.WriteString(")")
+		} else {
+			b.WriteString(d.Name)
+		}
+	}
+	b.WriteString(".")
+	b.WriteString(it.Tag)
+	return b.String()
+}
+
+// TestLimitationsOfBounds finds the inventory of the program of the bounds of the searches
+// (internal/routes/testdata/bounds, step 60.4) and asks for its limitations: each recursion at the
+// call that leads back, for every root whose search meets it; each call that nothing stands behind,
+// for the routes of errors when it passes its error on and for those of outcomes; and the statuses:
+// the rows of routes partial for their unresolved calls, the rows of tags complete.
+func TestLimitationsOfBounds(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	sel := loadSelection(t, "../../../../internal/routes/testdata/bounds")
+	inv := model.NewInventory()
+	defer inv.Free()
+	Errors(inv, sel, DefaultLimit)
+	Outcomes(inv, sel, DefaultLimit)
+	var got []string
+	for _, l := range inv.Limitations() {
+		b := strings.NewBuilder(context.temp)
+		b.WriteString(l.Key(context.temp))
+		for _, s := range l.At {
+			b.WriteString(" at ")
+			b.WriteString(s.Place(context.temp))
+		}
+		got = appendString(got, b.String())
+	}
+	sort.Strings(got)
+	const m = "example.org/bounds"
+	want := []string{
+		"limitation error-route recursion " + m + ".all : " + m + ".pong at " + m + "/main.vare:23:6",
+		"limitation error-route recursion " + m + ".all : " + m + ".self at " + m + "/main.vare:15:6",
+		"limitation error-route recursion " + m + ".ping : " + m + ".ping at " + m + "/main.vare:27:29",
+		"limitation error-route recursion " + m + ".pong : " + m + ".pong at " + m + "/main.vare:23:6",
+		"limitation error-route recursion " + m + ".self : " + m + ".self at " + m + "/main.vare:15:6",
+		"limitation error-route unresolved " + m + ".all : Never.Do at " + m + "/main.vare:45:32",
+		"limitation error-route unresolved " + m + ".all : func(int, string) bool cant at " + m + "/main.vare:49:9",
+		"limitation error-route unresolved " + m + ".hook : func(int, string) bool cant at " + m + "/main.vare:49:9",
+		"limitation error-route unresolved " + m + ".never : Never.Do at " + m + "/main.vare:45:32",
+		"limitation outcome-route recursion " + m + ".all : " + m + ".spin at " + m + "/main.vare:58:3",
+		"limitation outcome-route recursion " + m + ".spin : " + m + ".spin at " + m + "/main.vare:58:3",
+		"limitation outcome-route unresolved " + m + ".all : Never.Do at " + m + "/main.vare:65:9",
+		"limitation outcome-route unresolved " + m + ".watch : Never.Do at " + m + "/main.vare:65:9",
+		// main reaches all, and with it the recursion of spin and the call of watch; hook and
+		// never make their unresolved calls themselves, which may hide outcomes too.
+		"limitation outcome-route recursion " + m + ".main : " + m + ".spin at " + m + "/main.vare:58:3",
+		"limitation outcome-route unresolved " + m + ".main : Never.Do at " + m + "/main.vare:65:9",
+		"limitation outcome-route unresolved " + m + ".hook : func(int, string) bool cant at " + m + "/main.vare:49:9",
+		"limitation outcome-route unresolved " + m + ".never : Never.Do at " + m + "/main.vare:45:32",
+	}
+	sort.Strings(want)
+	if strings.Join(got, "\n", context.temp) != strings.Join(want, "\n", context.temp) {
+		t.Errorf("the limitations are\n%s\nwant\n%s", strings.Join(got, "\n", context.temp), strings.Join(want, "\n", context.temp))
+	}
+	statuses := []struct {
+		kind model.Kind
+		want model.Status
+	}{{model.ErrorTag, model.Complete}, {model.ErrorRoute, model.Partial}, {model.OutcomeTag, model.Complete}, {model.OutcomeRoute, model.Partial}}
+	for _, tt := range statuses {
+		if got := inv.Count(tt.kind).Status; got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.kind.String(), got.String(), tt.want.String())
+		}
+	}
+	// The routes are those of the simple ways: the diamond's two, no depth of a recursion.
+	for _, key := range []string{
+		"error-route " + m + ".top -> " + m + ".left -> " + m + ".bottom : Bottom",
+		"error-route " + m + ".top -> " + m + ".right -> " + m + ".bottom : Bottom",
+		"error-route " + m + ".self : Deep",
+		"outcome-route " + m + ".spin : Spun",
+	} {
+		if inv.Find(key) == nil {
+			t.Errorf("no %s", key)
+		}
+	}
+	// self, all->self; ping, pong->ping, all->pong->ping; bottom, left and right to it, top by
+	// both, all->top by both; disk.Save, and both->disk.Save once, by its name and through Saver.
+	if inv.Find("error-route "+m+".both -> "+m+".disk.Save : Full") == nil {
+		t.Errorf("no route of both")
+	}
+	if n := inv.Count(model.ErrorRoute).Possible; n != 14 {
+		t.Errorf("%d error routes", n)
+	}
+}
+
+// TestLimitsOfAnInventory asks that a root whose search stops at the limit be a limitation of its
+// kind alone, with the routes that it found, and that the inventory of the same selection be the same
+// text each time (repeatable output).
+func TestLimitsOfAnInventory(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	sel := loadSelection(t, "../../../../internal/routes/testdata/bounds")
+	var texts []string
+	for range 2 {
+		inv := model.NewInventory()
+		Errors(inv, sel, 1)
+		Outcomes(inv, sel, 1)
+		texts = appendString(texts, inv.Text(context.temp))
+		top := inv.Find("error-route example.org/bounds.top -> example.org/bounds.left -> example.org/bounds.bottom : Bottom")
+		limited := false
+		for _, l := range inv.Limitations() {
+			limited = limited || l.Reason == model.ReasonLimit && l.Root.Name == "top" && l.Kind == model.ErrorRoute
+		}
+		if top == nil || !limited || inv.Find("error-route example.org/bounds.top -> example.org/bounds.right -> example.org/bounds.bottom : Bottom") != nil {
+			t.Error("top with the limit 1: not its first route alone and a limitation")
+		}
+		inv.Free()
+	}
+	if texts[0] != texts[1] {
+		t.Error("two inventories of one selection differ")
+	}
+	empty := model.NewInventory()
+	defer empty.Free()
+	if c := empty.Count(model.ErrorRoute); c.Possible != 0 || c.Status != model.Complete || empty.Text(context.temp) != "" {
+		t.Error("an empty inventory is not empty and complete")
+	}
+}
+
+// TestEnded asks that a search that stops at the limit or at its budget be a limitation of its root
+// and kind, with the reason, and that a complete one be none.
+func TestEnded(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	sel := loadSelection(t, "../../../../internal/routes/testdata/bounds")
+	inv := model.NewInventory()
+	defer inv.Free()
+	top := sel.Graph.Nodes("top")[0]
+	sel.ended(inv, model.ErrorRoute, top, routes.Complete)
+	sel.ended(inv, model.OutcomeRoute, top, routes.TooLong)
+	sel.ended(inv, model.ErrorRoute, top, routes.TooMany)
+	got := make([dynamic]string, context.temp)
+	for _, l := range inv.Limitations() {
+		got = append(got, l.Key(context.temp))
+	}
+	want := "limitation outcome-route budget example.org/bounds.top\nlimitation error-route limit example.org/bounds.top"
+	if strings.Join(got[:], "\n", context.temp) != want {
+		t.Errorf("the limitations are\n%s\nwant\n%s", strings.Join(got[:], "\n", context.temp), want)
+	}
+}

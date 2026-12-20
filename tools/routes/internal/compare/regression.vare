@@ -1,0 +1,175 @@
+package compare
+
+import (
+	"math/bits"
+	"mem"
+	"strconv"
+	"strings"
+	"tools/routes/internal/report"
+)
+
+// Regressions applies -fail-on-regression (SPEC §28.6, step 63.3) to the comparison, for the errors
+// and then the outcomes, each apart from the other. For each kind it fails on an item of both
+// reports that was executed, or asserted, before and is not now, whatever was gained elsewhere, and
+// on a row of the kind (its tags, its routes) that is not empty before nor now and whose exact
+// fraction of executed or of asserted items fell: after × before-possible < before × after-possible,
+// in 128 bits, so that two fractions shown alike are told apart. A comparison that is not whole for
+// the kind cannot pass: evidence of either run that is not whole, tests that failed or did not run,
+// filtered tests, or a search of the kind that stopped in either (the reasons name the side and the
+// package of a problem of a stream). The losses are listed then too.
+//
+// Allocates: the results and their lists are blocks of a; the keys are strings of the comparison.
+func Regressions(c *report.Comparison, base, cur *report.Document, a mem.Allocator = context.allocator) []report.Regression {
+	out := make([]report.Regression, 2, a)
+	for i, k := range [2]struct {
+		name, prefix string
+		rows         [2]report.Delta
+		names        [2]string
+		words        [2]string
+	}{
+		{"errors", "error-", [2]report.Delta{c.Summary.ErrorTags, c.Summary.ErrorRoutes}, [2]string{"errorTags", "errorRoutes"}, [2]string{"error tags", "error routes"}},
+		{"outcomes", "outcome-", [2]report.Delta{c.Summary.OutcomeTags, c.Summary.OutcomeRoutes}, [2]string{"outcomeTags", "outcomeRoutes"}, [2]string{"outcome tags", "outcome routes"}},
+	} {
+		r := report.Regression{Kind: k.name}
+		var reasons [dynamic]string
+		reasons = make([dynamic]string, a)
+		for _, side := range [2]struct {
+			name string
+			d    *report.Document
+		}{{"the saved report", base}, {"this report", cur}} {
+			d := side.d
+			for _, w := range wholeness(side.name, d, a) {
+				reasons = append(reasons, w)
+			}
+			if d.Status.Tests == "none" {
+				reasons = append(reasons, strings.Concat(a, "no test ran for ", side.name))
+			}
+			for j, d2 := range k.rows {
+				row := d2.After
+				if side.d == base {
+					row = d2.Before
+				}
+				if row.Status != "complete" {
+					reasons = append(reasons, strings.Concat(a, "the ", k.words[j], " of ", side.name, " are ", row.Status))
+				}
+			}
+		}
+		r.Reasons = reasons[:]
+		r.LostExecution = ofKind(c.LostExecution, k.prefix, a)
+		r.LostAssertion = ofKind(c.LostAssertion, k.prefix, a)
+		var fell [dynamic]report.Fall
+		fell = make([dynamic]report.Fall, a)
+		for j, d2 := range k.rows {
+			if Fell(d2.Before.Executed, d2.Before.Possible, d2.After.Executed, d2.After.Possible) {
+				fell = append(fell, report.Fall{Row: k.names[j], Measure: "executed", Before: d2.Before, After: d2.After})
+			}
+			if Fell(d2.Before.Asserted, d2.Before.Possible, d2.After.Asserted, d2.After.Possible) {
+				fell = append(fell, report.Fall{Row: k.names[j], Measure: "asserted", Before: d2.Before, After: d2.After})
+			}
+		}
+		r.Fell = fell[:]
+		switch {
+		case len(r.Reasons) > 0:
+			r.Status = "incomplete"
+		case len(r.LostExecution) > 0 || len(r.LostAssertion) > 0 || len(r.Fell) > 0:
+			r.Status = "failed"
+		default:
+			r.Status = "passed"
+		}
+		out[i] = r
+	}
+	return out
+}
+
+// ofKind returns the keys of the list whose kind starts with the prefix.
+func ofKind(keys []string, prefix string, a mem.Allocator) []string {
+	var out [dynamic]string
+	out = make([dynamic]string, a)
+	for _, k := range keys {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, k)
+		}
+	}
+	return out[:]
+}
+
+// Fell reports whether part1 of whole1 is less than part0 of whole0, exactly, when neither row is
+// empty: part1 × whole0 < part0 × whole1, each product in 128 bits.
+func Fell(part0, whole0, part1, whole1 int) bool {
+	if whole0 <= 0 || whole1 <= 0 {
+		return false
+	}
+	lhi, llo := bits.Mul64(uint64(part1), uint64(whole0))
+	rhi, rlo := bits.Mul64(uint64(part0), uint64(whole1))
+	return lhi < rhi || lhi == rhi && llo < rlo
+}
+
+// RegressionLines returns the lines of the results for the section of the policy of the text: a
+// line for each kind, and under one that did not pass its losses with their routes and the rows
+// that fell.
+//
+// Allocates: the lines are blocks of a.
+func RegressionLines(regs []report.Regression, cur, base *report.Document, a mem.Allocator = context.allocator) []string {
+	display := make(map[string]string, context.temp)
+	for _, d := range [2]*report.Document{base, cur} {
+		for _, it := range d.Items {
+			word := "route"
+			if strings.HasSuffix(it.Kind, "-tag") {
+				word = "tag  "
+			}
+			display[it.Key] = strings.Concat(context.temp, word, " ", it.Display)
+		}
+	}
+	var out [dynamic]string
+	out = make([dynamic]string, a)
+	for _, r := range regs {
+		line := strings.Concat(context.temp, "-fail-on-regression ", r.Kind, ": ", r.Status)
+		var parts [dynamic]string
+		parts = make([dynamic]string, context.temp)
+		if n := len(r.LostAssertion); n > 0 {
+			parts = append(parts, strings.Concat(context.temp, strconv.Itoa(n, context.temp), " asserted before, not now"))
+		}
+		if n := len(r.LostExecution); n > 0 {
+			parts = append(parts, strings.Concat(context.temp, strconv.Itoa(n, context.temp), " executed before, not now"))
+		}
+		for _, f := range r.Fell {
+			part0, part1 := f.Before.Executed, f.After.Executed
+			if f.Measure == "asserted" {
+				part0, part1 = f.Before.Asserted, f.After.Asserted
+			}
+			parts = append(parts, strings.Concat(context.temp, rowWords(f.Row), " ", f.Measure, " fell from ",
+				strconv.Itoa(part0, context.temp), " of ", strconv.Itoa(f.Before.Possible, context.temp), " to ",
+				strconv.Itoa(part1, context.temp), " of ", strconv.Itoa(f.After.Possible, context.temp)))
+		}
+		if len(parts) > 0 {
+			line = strings.Concat(context.temp, line, ", ", strings.Join(parts[:], ", ", context.temp))
+		}
+		if len(r.Reasons) > 0 {
+			line = strings.Concat(context.temp, line, "; not whole: ", strings.Join(r.Reasons, ", ", context.temp))
+		}
+		out = append(out, strings.Clone(line, a))
+		if r.Status == "passed" {
+			continue
+		}
+		for _, k := range r.LostAssertion {
+			out = append(out, strings.Concat(a, "    asserted before, not now   ", display[k]))
+		}
+		for _, k := range r.LostExecution {
+			out = append(out, strings.Concat(a, "    executed before, not now   ", display[k]))
+		}
+	}
+	return out[:]
+}
+
+// rowWords returns the name of a row in words.
+func rowWords(row string) string {
+	switch row {
+	case "errorTags":
+		return "error tags"
+	case "errorRoutes":
+		return "error routes"
+	case "outcomeTags":
+		return "outcome tags"
+	}
+	return "outcome routes"
+}

@@ -1,0 +1,249 @@
+package inventory
+
+import (
+	"mem"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+	"tools/routes/internal/model"
+	"vare/load"
+	"vare/scanner"
+)
+
+// The module of step 60.1, and the inventory written by hand for it.
+const (
+	basic     = "../../../../testdata/coverage/basic"
+	basicWant = "../../../../testdata/coverage/basic/inventory.txt"
+)
+
+// arena returns an arena for what a test loads, which it destroys at its end.
+func arena(t *testing.T) *mem.Arena {
+	a := mem.NewArena(256 * mem.KB)
+	if a == nil {
+		t.Fatal("no memory")
+	}
+	return a
+}
+
+// loadSelection loads the packages that the patterns name as one program.
+func loadSelection(t *testing.T, patterns ...string) Selection {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var conf load.Config
+	programs, err := conf.LoadPatterns(patterns, set, diags)
+	if err != nil {
+		t.Fatalf("LoadPatterns: %s", err.Route())
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		t.Fatalf("a mistake: %s", diags.List()[0].Msg)
+	}
+	if len(programs) != 1 {
+		t.Fatalf("%d programs, want one", len(programs))
+	}
+	return Select(set, programs[0])
+}
+
+// blocks returns the items of the kinds, each as its key, its sites and its reasons of
+// uncertainty on lines of their own, in the order of their keys: what a search must find, without
+// the evidence of the tests.
+func blocks(inv *model.Inventory, kinds ...model.Kind) string {
+	return blocksIn(inv, "", kinds...)
+}
+
+// blocksIn is blocks with the sites of the packages whose import paths start with prefix alone.
+func blocksIn(inv *model.Inventory, prefix string, kinds ...model.Kind) string {
+	var list []string
+	for _, it := range inv.Items() {
+		wanted := false
+		for _, k := range kinds {
+			wanted = wanted || it.Kind == k
+		}
+		if !wanted {
+			continue
+		}
+		b := strings.NewBuilder(context.temp)
+		b.WriteString(it.Key(context.temp))
+		for _, s := range it.Sites {
+			if !strings.HasPrefix(s.Package, prefix) {
+				continue
+			}
+			b.WriteString("\n\t")
+			b.WriteString(s.Kind.String())
+			b.WriteString(" ")
+			b.WriteString(s.Place(context.temp))
+		}
+		if len(it.Uncertain) > 0 {
+			b.WriteString("\n\tuncertain ")
+			b.WriteString(strings.Join(it.Uncertain[:], " ", context.temp))
+		}
+		list = appendString(list, b.String())
+	}
+	sort.Strings(list)
+	return strings.Join(list, "\n", context.temp)
+}
+
+// appendString appends to a slice of texts in context.temp.
+func appendString(s []string, x string) []string {
+	out := make([]string, len(s)+1, context.temp)
+	copy(out, s)
+	out[len(s)] = x
+	return out
+}
+
+// partials returns the keys of the limitations of inv that hide routes, one a line.
+func partials(inv *model.Inventory) string {
+	b := strings.NewBuilder(context.temp)
+	for _, l := range inv.Limitations() {
+		if l.Partial() {
+			b.WriteString(l.Key(context.temp))
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
+// readWant parses the inventory written by hand.
+func readWant(t *testing.T, path string) *model.Inventory {
+	data, err := os.ReadFile(path, context.temp)
+	if err != nil {
+		t.Fatalf("%s: %s", path, err.Route())
+	}
+	inv, perr := model.Parse(strings.FromBytes(data, context.temp))
+	if perr != nil {
+		line, _ := perr.Int("line")
+		t.Fatalf("%s: line %d: %s", path, line, perr.Message)
+	}
+	return inv
+}
+
+// TestErrorsOfTheFixture finds the error tags and the error routes of the module of step 60.1
+// and asks for those that its inventory, written by hand before any search, has: the same keys
+// and the same sites.
+func TestErrorsOfTheFixture(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	sel := loadSelection(t, strings.Concat(context.temp, basic, "/..."))
+	inv := model.NewInventory()
+	defer inv.Free()
+	Errors(inv, sel, DefaultLimit)
+	if partial := partials(inv); partial != "" {
+		t.Errorf("limitations that hide routes:\n%s", partial)
+	}
+	want := readWant(t, basicWant)
+	defer want.Free()
+	got, exp := blocks(inv, model.ErrorTag, model.ErrorRoute), blocks(want, model.ErrorTag, model.ErrorRoute)
+	if got != exp {
+		t.Errorf("the items are\n%s\nwant\n%s", got, exp)
+	}
+}
+
+// TestErrorsOfASelection finds the error tags and routes of the package flow of
+// testdata/coverage/errors alone, and of the whole module, and asks for those of the inventories
+// written by hand: a tag that a function wraps in one of its own, an error that is caught, one
+// that is returned directly and through another function, a private function, an error passed on
+// in a resume block, and a package that is imported and not selected (its tag is no tag of the
+// inventory, the routes that end there are routes of it).
+func TestErrorsOfASelection(t *testing.T) {
+	const dir = "../../../../testdata/coverage/errors"
+	tests := []struct {
+		pattern string
+		want    string
+	}{
+		{dir + "/flow", dir + "/flow.txt"},
+		{dir + "/...", dir + "/all.txt"},
+	}
+	base := context.allocator
+	for _, tt := range tests {
+		context.allocator = base
+		a := arena(t)
+		context.allocator = a.Allocator()
+		sel := loadSelection(t, tt.pattern)
+		inv := model.NewInventory()
+		Errors(inv, sel, DefaultLimit)
+		if partial := partials(inv); partial != "" {
+			t.Errorf("%s: limitations that hide routes:\n%s", tt.pattern, partial)
+		}
+		want := readWant(t, tt.want)
+		got, exp := blocks(inv, model.ErrorTag, model.ErrorRoute), blocks(want, model.ErrorTag, model.ErrorRoute)
+		if got != exp {
+			t.Errorf("%s: the items are\n%s\nwant\n%s", tt.pattern, got, exp)
+		}
+		want.Free()
+		inv.Free()
+		a.Destroy()
+	}
+}
+
+// TestErrorsAreCantRoutes asks, for every root of the two modules, that the routes of the
+// inventory that start there, printed as "cant -routes" prints them and each once, be the routes
+// that Routes gives for it (the search of "cant -routes"), in its order.
+func TestErrorsAreCantRoutes(t *testing.T) {
+	base := context.allocator
+	for _, pattern := range []string{basic + "/...", "../../../../testdata/coverage/errors/..."} {
+		context.allocator = base
+		a := arena(t)
+		context.allocator = a.Allocator()
+		sel := loadSelection(t, pattern)
+		inv := model.NewInventory()
+		Errors(inv, sel, DefaultLimit)
+		roots := 0
+		for _, n := range sel.Graph.Functions() {
+			if n.NoStep != "" || !sel.selected(n.Pkg) {
+				continue
+			}
+			want, _ := sel.Graph.Routes(n, DefaultLimit)
+			var got []string
+			for _, it := range inv.Items() {
+				if it.Kind != model.ErrorRoute || it.Owner() != decl(n) {
+					continue
+				}
+				d := it.Display(context.temp)
+				seen := false
+				for _, g := range got {
+					seen = seen || g == d
+				}
+				if !seen {
+					got = appendString(got, d)
+				}
+			}
+			roots++
+			if strings.Join(got, " ", context.temp) != strings.Join(want, " ", context.temp) {
+				t.Errorf("%s: %s:\n%s\nwant\n%s", pattern, n.Name, strings.Join(got, " ", context.temp), strings.Join(want, " ", context.temp))
+			}
+		}
+		if roots < 10 {
+			t.Errorf("%s: %d roots", pattern, roots)
+		}
+		inv.Free()
+		a.Destroy()
+	}
+}
+
+// TestErrorsThroughNoStep asks for the route whose tag a function of a package with //vare:nostep
+// declares (thread.Start): the root alone as its step, the declaration of the tag behind " in ",
+// the call that leads there and the fails of the library.
+func TestErrorsThroughNoStep(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	sel := loadSelection(t, "../../../../internal/routes/testdata/each")
+	inv := model.NewInventory()
+	defer inv.Free()
+	Errors(inv, sel, DefaultLimit)
+	it := inv.Find("error-route example.org/each.spawn : StartFailed in thread.Start")
+	if it == nil {
+		for _, x := range inv.Items() {
+			t.Log(x.Key(context.temp))
+		}
+		t.Fatal("no route of spawn")
+	}
+	if it.Display(context.temp) != "spawn.StartFailed" || len(it.Sites) < 2 || it.Sites[0].Place(context.temp) != "example.org/each/main.vare:40:11" || it.Sites[1].Kind != model.SiteFail || it.Sites[1].Package != "thread" {
+		t.Errorf("the route is %s with %d sites", it.Display(context.temp), len(it.Sites))
+	}
+	if inv.Find("error-tag thread.Start : StartFailed") != nil {
+		t.Error("a tag of the library, which is not selected, is in the inventory")
+	}
+}

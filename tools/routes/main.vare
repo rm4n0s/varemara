@@ -1,0 +1,695 @@
+// Command routes is "varemara routes" (SPEC §28.4, step 62.1): the checked routes of the errors and
+// the outcomes of a selection of packages.
+//
+//	varemara routes [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N]
+//	                  [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file]
+//	                  [-min-errors P] [-min-outcomes P] [-baseline file] [-fail-on-regression] [pattern ...]
+//
+// A pattern is a directory, which names the package in it, or a directory and "/..." (or "..." for
+// the current directory), which names every package in it and below it, as for "varemara vet";
+// without a pattern the command takes the current directory. The packages are loaded once, and the
+// searches of §28.1 find their possible items (tools/routes/internal/inventory), each root's
+// search bounded by -limit routes of each kind (10000 by default). Then the tests of each selected
+// package with test files run once, through "varemara test -evidence" of the compiler that started
+// the tool (the variable VAREMARA), with the flags -backend, -cc, -sanitize, -sanitize-threads and
+// -run; the streams are merged into the items (tools/routes/internal/evidence), and the report
+// (tools/routes/internal/text) is written to the standard output: the four rows of the
+// selection, those of each package and of each function in it, the limitations of the searches and
+// the paths that ran outside the inventory. -errors and -outcomes list the items of their kinds one
+// by one (both, or neither of them with the next two flags: every kind), -missing those without an
+// assertion and -unasserted those executed and not asserted; -func Name (a function, Type.Method)
+// shows one function's rows and items in place of the packages, and a name that several packages
+// have is refused with them. These choose what is shown, never what is counted. What the tests
+// print, their failures, the ledger's and the lock's included, goes to the standard error output,
+// and so do the diagnostics of the tool. -json FILE writes the report as JSON of schema 1
+// (tools/routes/internal/report, docs/ROUTES.md) into the file, through a file beside it
+// that takes its place when the whole report is written; -json - writes it to the standard output,
+// which then has nothing else. -html FILE writes the same report as one page that works offline
+// (tools/routes/internal/html), in the same way. The tests run once for every report that is
+// asked for, and two reports that would go to one place are refused before they run.
+//
+// -min-errors P and -min-outcomes P require that P percent of the error routes, or of the outcome
+// routes, of the selection are asserted (tools/routes/internal/policy); one that is not met, or
+// that a measurement not whole cannot meet, makes the exit code 1. -baseline FILE compares the run
+// with a JSON that an earlier run wrote (tools/routes/internal/compare), after checking that it
+// is of the same selection and build, and -fail-on-regression makes the exit code 1 when an item
+// lost its execution or its assertion or a row fell, for the errors and the outcomes apart.
+//
+// The exit code is 0 when every test passed, 1 when one failed (the report is written all the
+// same, and a test that failed credits nothing), and 2 when the command could not count: a mistake
+// of the call or of the program, tests that did not build, or evidence that cannot be read.
+//
+// The tool is recorded when the variable VAREMARA_RECORD names a file (SPEC §25,
+// tools/internal/record): each selected package is an Analysed, with the number of its items and
+// whether it has tests, and each report written to a file or to the standard output as JSON or as a
+// page is a Written, with its format; no name of the program that is measured is a value of them.
+// The tests that the tool runs are not recorded: their command has the environment of the tool
+// without that variable, so that neither they nor the compiler write the file of the tool.
+package main
+
+import (
+	"io"
+	"mem"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"tools/routes/internal/compare"
+	"tools/routes/internal/evidence"
+	"tools/routes/internal/html"
+	"tools/routes/internal/inventory"
+	"tools/routes/internal/model"
+	"tools/routes/internal/policy"
+	"tools/routes/internal/report"
+	"tools/routes/internal/text"
+	"tools/internal/record"
+	"vare/load"
+	"vare/scanner"
+)
+
+// The exit codes are those of the compiler (cmd/varemara).
+const (
+	exitOK     = 0
+	exitFailed = 1 // a test failed
+	exitError  = 2 // a mistake of the call or of the program, or nothing to count with
+)
+
+const usage = "usage: varemara routes [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [-min-errors P] [-min-outcomes P] [-baseline file] [-fail-on-regression] [pattern ...]"
+
+func main() {
+	rec := record.Start()
+	context.fate = rec.Tree
+	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	context.fate = nil
+	rec.End()
+	os.Exit(code)
+}
+
+// The chunk that the arena of a run takes from the allocator.
+var arenaChunk uintptr = 4 * mem.MB
+
+// say writes the text to w. A text that cannot be written is lost: the command has no other place
+// to say so.
+func say(w io.Writer, s string) {
+	_, _ = io.WriteString(w, s)
+}
+
+// A config is what the flags ask for.
+type config struct {
+	test   []string // the flags that go to "varemara test"
+	run    string   // the filter of the tests
+	limit  int
+	detail text.Detail
+	fn     string        // the name of -func, or ""
+	json   string        // the file of -json, "-" for the standard output, or ""
+	html   string        // the file of -html, or ""
+	gates  []policy.Gate // -min-errors, then -min-outcomes
+	// baseline is the saved report of -baseline, or "", and regression says -fail-on-regression.
+	baseline   string
+	regression bool
+}
+
+// A pkg is a selected package: its import path and its directory.
+type pkg struct {
+	path  string
+	dir   string
+	tests bool // it has a test file
+}
+
+// run does the work of the command, with the arguments after "routes", writing to stdout and
+// stderr, and returns the exit code.
+func run(args []string, stdout, stderr io.Writer) int {
+	arena := mem.NewArena(arenaChunk)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	conf, patterns, ok := parseFlags(args, stderr)
+	if !ok {
+		return exitError
+	}
+	compiler := os.Getenv("VAREMARA")
+	if compiler == "" {
+		say(stderr, "routes: the variable VAREMARA does not name the compiler: run the tool as varemara routes\n")
+		return exitError
+	}
+
+	// The selection, loaded once, and its items.
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var lc load.Config
+	programs, err := lc.LoadPatterns(patterns, set, diags)
+	if err != nil {
+		msg := strings.Concat(context.temp, "routes: ", err.Message)
+		if dir, ok := err.String("dir"); ok {
+			msg = strings.Concat(context.temp, msg, ": ", dir)
+		}
+		say(stderr, strings.Concat(context.temp, msg, " (", string(err.Route(context.temp)), ")\n"))
+		free(err)
+		return exitError
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if perr := diags.Print(stderr, set); perr != nil {
+			say(stderr, "routes: the diagnostics cannot be written\n")
+		}
+		return exitError
+	}
+	inv := model.NewInventory()
+	defer inv.Free()
+	sources := make(map[string]string)
+	var pkgs [dynamic]pkg
+	for _, program := range programs {
+		sel := inventory.Select(set, program)
+		inventory.Errors(inv, sel, conf.limit)
+		inventory.Outcomes(inv, sel, conf.limit)
+		// LoadPatterns gives each package once, also when several patterns name it.
+		for _, p := range program.Roots {
+			sources[p.Path] = evidence.SourceHash(set, p)
+			dir := dirOf(program, p)
+			tests, terr := hasTests(dir)
+			if terr != nil {
+				say(stderr, strings.Concat(context.temp, "routes: the directory of ", p.Path, " cannot be read: ", dir, ": ", terr.Message, "\n"))
+				free(terr)
+				return exitError
+			}
+			pkgs = append(pkgs, pkg{path: p.Path, dir: dir, tests: tests})
+		}
+	}
+	list := pkgs[:]
+	sort.Slice(list, func(i, j int) bool { return list[i].path < list[j].path })
+	var fn model.Decl
+	if conf.fn != "" {
+		var ok bool
+		if fn, ok = findFunc(inv, conf.fn, stderr); !ok {
+			return exitError
+		}
+	}
+	// The saved report is read and checked before the tests run: one that cannot be read, or of
+	// another selection, cannot be compared with anything that they give.
+	var base *report.Read
+	if conf.baseline != "" {
+		data, rerr := os.ReadFile(conf.baseline)
+		if rerr != nil {
+			say(stderr, strings.Concat(context.temp, "routes: the saved report cannot be read: ", conf.baseline, ": ", rerr.Message, "\n"))
+			free(rerr)
+			return exitError
+		}
+		b, derr := report.Decode(data)
+		if derr != nil {
+			what := ""
+			for _, key := range [3]string{"detail", "key", "row"} {
+				if v, ok := derr.String(key); ok && v != "" {
+					what = strings.Concat(context.temp, ": ", v)
+				}
+			}
+			say(stderr, strings.Concat(context.temp, "routes: the saved report ", conf.baseline, " is refused: ", derr.Message, what, "\n"))
+			free(derr)
+			return exitError
+		}
+		base = b
+		defer base.Free()
+		sel := report.Selection{Patterns: make([]string, len(patterns)), RouteLimit: conf.limit}
+		copy(sel.Patterns, patterns)
+		sort.Strings(sel.Patterns)
+		if conf.run != "" {
+			sel.TestFilter = &conf.run
+		}
+		if field, before, after := compare.Selection(base.Doc.Selection, sel); field != "" {
+			say(stderr, strings.Concat(context.temp, "routes: the saved report ", conf.baseline, " is of another selection: ", field, " is ", before, " there and ", after, " here\n"))
+			return exitError
+		}
+	}
+	// A threshold of a kind that the selection does not have has no denominator: it is refused
+	// before the tests run, as a mistake of the call.
+	for _, g := range conf.gates {
+		if policy.Empty(g, inv) {
+			say(stderr, strings.Concat(context.temp, "routes: ", g.Flag, " ", policy.Percent(g.Required, context.temp), ": the selection has no ", g.Noun(), " to require a percentage of\n"))
+			return exitError
+		}
+	}
+
+	// The tests of each package, once.
+	work, err := os.MkdirTemp("", "varemara-routes-")
+	if err != nil {
+		say(stderr, strings.Concat(context.temp, "routes: ", err.Message, "\n"))
+		return exitError
+	}
+	defer removeAll(work)
+	failed := false
+	var streams [dynamic]*evidence.Stream
+	defer func() {
+		for _, s := range streams {
+			s.Free()
+		}
+	}()
+	for i, p := range list {
+		if !p.tests {
+			continue
+		}
+		file := filepath.Join(work, strings.Concat(context.temp, strconv.Itoa(i, context.temp), ".evidence"))
+		code, ok := runTests(compiler, conf, p.dir, file, stderr)
+		if !ok {
+			return exitError
+		}
+		data, rerr := os.ReadFile(file)
+		if rerr != nil {
+			// No stream: the tests did not build, and nothing of the package can be counted.
+			free(rerr)
+			say(stderr, strings.Concat(context.temp, "routes: the tests of ", p.path, " did not run\n"))
+			return exitError
+		}
+		s, perr := evidence.Parse(strings.FromBytes(data))
+		if perr != nil {
+			line, _ := perr.Int("line")
+			say(stderr, strings.Concat(context.temp, "routes: the evidence of ", p.path, " cannot be read: ", perr.Message, " (line ", strconv.FormatInt(line, 10, context.temp), ")\n"))
+			free(perr)
+			return exitError
+		}
+		streams = append(streams, s)
+		failed = failed || code != exitOK
+	}
+
+	// The evidence, merged into the items.
+	build := ""
+	if len(streams) > 0 {
+		build = streams[0].Build
+	}
+	m := evidence.NewMerge(inv, build, sources)
+	defer m.Free()
+	for _, s := range streams {
+		if aerr := m.Add(s); aerr != nil {
+			say(stderr, strings.Concat(context.temp, "routes: the evidence of ", s.Package, " is not of this program: ", aerr.Message, "\n"))
+			free(aerr)
+			return exitError
+		}
+	}
+	m.Finish()
+	for _, p := range list {
+		n := 0
+		for _, it := range inv.Items() {
+			if it.Owner().Path == p.path {
+				n++
+			}
+		}
+		analysed(n, p.tests)
+	}
+
+	r := text.Report{Inv: inv, Filter: conf.run, Incomplete: !m.Complete(), Detail: conf.detail, Func: fn}
+	if fn.Name != "" {
+		r.Detail.Show = true
+	}
+	names := make([]string, len(list))
+	for i, p := range list {
+		names[i] = p.path
+	}
+	r.Packages = names
+	var problems, fails, cut [dynamic]string
+	for _, p := range m.Problems {
+		line := strings.Concat(context.temp, p.Package, " ", p.Reason)
+		if p.Detail != "" {
+			line = strings.Concat(context.temp, line, " ", p.Detail)
+		}
+		problems = append(problems, line)
+		if p.Reason != "filter" {
+			cut = append(cut, line) // the filter is said once, by Measure.Filter
+		}
+	}
+	for _, l := range m.Labelled {
+		if l.Status == "fail" {
+			fails = append(fails, l.Test)
+		}
+	}
+	var unmatched [dynamic]string
+	for _, u := range m.Unmatched {
+		unmatched = append(unmatched, strings.Concat(context.allocator, u.Key, " (", u.Reason, ") by ", strings.Join(u.Tests[:], ", ", context.temp)))
+	}
+	r.Problems, r.Failed, r.Unmatched = problems[:], fails[:], unmatched[:]
+	// The thresholds look at the rows of the whole selection, whatever the details show.
+	measure := policy.Measure{Filter: conf.run, Failed: failed, Problems: cut[:]}
+	results := make([]policy.Result, len(conf.gates))
+	unmet := false
+	for i, g := range conf.gates {
+		results[i] = policy.Apply(g, inv, measure)
+		unmet = unmet || results[i].Status != policy.Passed
+	}
+	r.Policy = results
+	var doc report.Document
+	if conf.json != "" || conf.html != "" || base != nil {
+		in := report.Input{Inv: inv, Patterns: patterns, Packages: names, Sources: sources, BuildLine: build, Filter: conf.run, Limit: conf.limit, Complete: m.Complete(), Failed: fails[:], Policy: results}
+		in.Tests = "passed"
+		switch {
+		case len(streams) == 0:
+			in.Tests = "none"
+		case failed:
+			in.Tests = "failed"
+		}
+		in.Problems = make([]report.Problem, len(m.Problems))
+		for i, p := range m.Problems {
+			in.Problems[i] = report.Problem{Package: p.Package, Reason: p.Reason, Detail: p.Detail}
+		}
+		in.Unmatched = make([]report.Unmatched, len(m.Unmatched))
+		for i, u := range m.Unmatched {
+			in.Unmatched[i] = report.Unmatched{Key: u.Key, Reason: u.Reason, Tests: u.Tests[:]}
+		}
+		in.Labelled = make([]report.Labelled, len(m.Labelled))
+		for i, l := range m.Labelled {
+			in.Labelled[i] = report.Labelled{Test: l.Test, Status: l.Status, Executed: l.Executed[:], Asserted: l.Asserted[:]}
+		}
+		doc = report.Make(in)
+		if base != nil {
+			if field, before, after := compare.Build(base.Doc.Build, doc.Build); field != "" {
+				say(stderr, strings.Concat(context.temp, "routes: the saved report ", conf.baseline, " is of another build: ", field, " is ", before, " there and ", after, " here\n"))
+				return exitError
+			}
+			doc.Comparison = compare.Compare(&base.Doc, &doc)
+			r.Comparison = compare.Text(doc.Comparison, &base.Doc, &doc)
+			if conf.regression {
+				regs := compare.Regressions(doc.Comparison, &base.Doc, &doc)
+				if doc.Policy == nil {
+					doc.Policy = new(report.Policy)
+					doc.Policy.Gates = make([]report.Gate, 0)
+				}
+				doc.Policy.Regression = regs
+				r.Regression = compare.RegressionLines(regs, &doc, &base.Doc)
+				for _, g := range regs {
+					unmet = unmet || g.Status != policy.Passed
+				}
+			}
+		}
+	}
+	if conf.json != "-" {
+		say(stdout, text.Write(r, context.temp))
+	}
+	if conf.json != "" || conf.html != "" {
+		if conf.html != "" {
+			page, herr := html.Write(&doc)
+			if herr != nil {
+				say(stderr, strings.Concat(context.temp, "routes: the page cannot be made: ", herr.Message, "\n"))
+				free(herr)
+				return exitError
+			}
+			if werr := report.WriteFile(conf.html, page); werr != nil {
+				detail, _ := werr.String("detail")
+				say(stderr, strings.Concat(context.temp, "routes: ", werr.Message, ": ", conf.html, ": ", detail, "\n"))
+				free(werr)
+				return exitError
+			}
+			written("html", false)
+		}
+		data, err := report.Encode(&doc)
+		if err != nil {
+			say(stderr, strings.Concat(context.temp, "routes: the report cannot be encoded: ", err.Message, "\n"))
+			free(err)
+			return exitError
+		}
+		if conf.json == "" {
+			// Only the page was asked for.
+		} else if conf.json == "-" {
+			if _, werr := stdout.Write(data); werr != nil {
+				free(werr)
+				return exitError
+			}
+			written("json", true)
+		} else if werr := report.WriteFile(conf.json, data); werr != nil {
+			detail, _ := werr.String("detail")
+			say(stderr, strings.Concat(context.temp, "routes: ", werr.Message, ": ", conf.json, ": ", detail, "\n"))
+			free(werr)
+			return exitError
+		} else {
+			written("json", false)
+		}
+	}
+	if failed || unmet {
+		return exitFailed
+	}
+	return exitOK
+}
+
+// parseFlags reads the flags, and returns what they ask for and the patterns; a mistake is written
+// to stderr.
+func parseFlags(args []string, stderr io.Writer) (config, []string, bool) {
+	conf := config{limit: inventory.DefaultLimit}
+	minErrors, minOutcomes := -1, -1 // the thresholds in hundredths, -1 when not asked for
+	var test [dynamic]string
+	i := 0
+	value := func(name string) (string, bool) {
+		arg := args[i]
+		if _, v, found := strings.Cut(arg, "="); found {
+			return v, true
+		}
+		if i+1 >= len(args) {
+			say(stderr, strings.Concat(context.temp, "routes: flag needs an argument: -", name, "\n", usage, "\n"))
+			return "", false
+		}
+		i++
+		return args[i], true
+	}
+flags:
+	for ; i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "-"; i++ {
+		name := strings.TrimPrefix(strings.TrimPrefix(args[i], "-"), "-")
+		name, _, _ = strings.Cut(name, "=")
+		switch name {
+		case "":
+			i++
+			break flags
+		case "backend", "cc", "run":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			if name == "backend" && v != "native" && v != "c" {
+				say(stderr, strings.Concat(context.temp, "routes: -backend is native or c, not ", v, "\n"))
+				return conf, nil, false
+			}
+			if name == "run" {
+				conf.run = v
+			}
+			test = append(test, strings.Concat(context.allocator, "-", name), v)
+		case "sanitize", "sanitize-threads":
+			test = append(test, strings.Concat(context.allocator, "-", name))
+		case "errors":
+			conf.detail.Errors = true
+		case "outcomes":
+			conf.detail.Outcomes = true
+		case "missing":
+			conf.detail.Missing = true
+		case "unasserted":
+			conf.detail.Unasserted = true
+		case "func":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			conf.fn = v
+		case "json":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			conf.json = v
+		case "html":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			if v == "-" {
+				say(stderr, "routes: -html writes a file: name it\n")
+				return conf, nil, false
+			}
+			conf.html = v
+		case "fail-on-regression":
+			conf.regression = true
+		case "baseline":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			conf.baseline = v
+		case "min-errors", "min-outcomes":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			h, ok := policy.Parse(v)
+			if !ok {
+				say(stderr, strings.Concat(context.temp, "routes: -", name, " is a percentage from 0 to 100 with at most two decimals, not ", v, "\n"))
+				return conf, nil, false
+			}
+			if name == "min-errors" {
+				minErrors = h
+			} else {
+				minOutcomes = h
+			}
+		case "limit":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				free(err)
+				say(stderr, strings.Concat(context.temp, "routes: -limit is a positive number of routes, not ", v, "\n"))
+				return conf, nil, false
+			}
+			conf.limit = n
+		default:
+			say(stderr, strings.Concat(context.temp, "routes: flag provided but not defined: ", args[i], "\n", usage, "\n"))
+			return conf, nil, false
+		}
+	}
+	conf.test = test[:]
+	var gates [dynamic]policy.Gate
+	if minErrors >= 0 {
+		gates = append(gates, policy.Errors(minErrors))
+	}
+	if minOutcomes >= 0 {
+		gates = append(gates, policy.Outcomes(minOutcomes))
+	}
+	conf.gates = gates[:]
+	if conf.json != "" && conf.html != "" && conf.json != "-" && filepath.Clean(conf.json, context.temp) == filepath.Clean(conf.html, context.temp) {
+		say(stderr, strings.Concat(context.temp, "routes: -json and -html name one file: ", conf.html, "\n"))
+		return conf, nil, false
+	}
+	if conf.regression && conf.baseline == "" {
+		say(stderr, "routes: -fail-on-regression compares with a saved report: name it with -baseline\n")
+		return conf, nil, false
+	}
+	// The saved report is read, never written: no report of this run may take its place.
+	if conf.baseline != "" {
+		for _, out := range [2]struct {
+			flag, file string
+		}{{"-json", conf.json}, {"-html", conf.html}} {
+			if out.file != "" && out.file != "-" && filepath.Clean(out.file, context.temp) == filepath.Clean(conf.baseline, context.temp) {
+				say(stderr, strings.Concat(context.temp, "routes: -baseline and ", out.flag, " name one file: ", conf.baseline, "\n"))
+				return conf, nil, false
+			}
+		}
+	}
+	patterns := args[i:]
+	if len(patterns) == 0 {
+		// The current directory. The list outlives this function: it is no literal, whose array
+		// would be in the frame of this function.
+		patterns = make([]string, 1)
+		patterns[0] = "."
+	}
+	return conf, patterns, true
+}
+
+// runTests runs "varemara test -evidence file" with the flags of the call on the package in dir,
+// what it prints going to w, and returns its exit code. It reports false when it could not start.
+func runTests(compiler string, conf config, dir, file string, w io.Writer) (int, bool) {
+	var args [dynamic]string
+	args = append(args, "test", "-evidence", file)
+	for _, f := range conf.test {
+		args = append(args, f)
+	}
+	args = append(args, dir)
+	cmd := exec.CommandIn(context.allocator, compiler, args[:]...)
+	cmd.Env = childEnv()
+	cmd.Stdout = w
+	cmd.Stderr = w
+	err := cmd.Run()
+	if err == nil {
+		return exitOK, true
+	}
+	defer free(err)
+	if code, ok := err.Int("code"); ok && code > 0 {
+		return int(code), true
+	}
+	say(w, strings.Concat(context.temp, "routes: varemara test cannot run: ", err.Message, "\n"))
+	return exitError, false
+}
+
+// childEnv returns the environment of the tool without the variable of its recording: the tests
+// that it measures, and the compiler that builds them, do not write the file of the tool, and are
+// not recorded as the tool is.
+func childEnv() []string {
+	prefix := strings.Concat(context.temp, record.Env, "=")
+	var env [dynamic]string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, prefix) {
+			env = append(env, kv)
+		}
+	}
+	return env[:]
+}
+
+// analysed records that the items of a selected package were counted: how many it has, and
+// whether it has tests.
+func analysed(items int, tests bool) grows Analysed {
+	grow Analysed(items: items, tests: tests)
+}
+
+// written records that a report was written: its format, "json" or "html", and whether it went to
+// the standard output.
+func written(format string, stdout bool) grows Written {
+	grow Written(format: format, stdout: stdout)
+}
+
+// findFunc returns the one declaration of the selection with the name (a function, Type.Method)
+// that owns an item. A name that no such declaration has, or that several have, in several packages,
+// is a mistake, written to w with the candidates.
+func findFunc(inv *model.Inventory, name string, w io.Writer) (model.Decl, bool) {
+	var found [dynamic]model.Decl
+	for _, it := range inv.Items() {
+		d := it.Owner()
+		if d.Name != name {
+			continue
+		}
+		known := false
+		for _, e := range found {
+			known = known || e == d
+		}
+		if !known {
+			found = append(found, d)
+		}
+	}
+	switch len(found) {
+	case 0:
+		say(w, strings.Concat(context.temp, "routes: no function ", name, " of the selection fails or grows\n"))
+		return model.Decl{}, false
+	case 1:
+		return found[0], true
+	}
+	say(w, strings.Concat(context.temp, "routes: ", name, " is a function of several packages; name one of them with a pattern:\n"))
+	list := found[:]
+	sort.Slice(list, func(i, j int) bool { return list[i].Path < list[j].Path })
+	for _, d := range list {
+		say(w, strings.Concat(context.temp, "    ", d.String(context.temp), "\n"))
+	}
+	return model.Decl{}, false
+}
+
+// dirOf returns the directory of the package p of the program. The loader gives a package of the
+// standard library the path inside the library as its directory (load.Package), which is no
+// directory of the machine: it is below that of the module std.
+func dirOf(program *load.Program, p *load.Package) string {
+	if p.Std {
+		return filepath.Join(program.Module.Dir, p.Path)
+	}
+	return p.Dir
+}
+
+// hasTests reports whether the directory has a test file. A directory that cannot be read is an
+// error and not a package without tests, whose report would say that nothing ran.
+func hasTests(dir string) bool cant {
+	entries := try os.ReadDir(dir, context.temp)
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), "_test.vare") {
+			return true
+		}
+	}
+	return false
+}
+
+// removeAll removes the directory of the work; what cannot be removed is left.
+func removeAll(dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		free(err)
+	}
+}

@@ -10,21 +10,21 @@ import "embed"
 // no test file, no testdata and no document.
 //
 //go:embed vare.mod
-//go:embed coverage/main.vare
-//go:embed coverage/internal/compare/compare.vare coverage/internal/compare/regression.vare
-//go:embed coverage/internal/evidence/merge.vare coverage/internal/evidence/source.vare coverage/internal/evidence/stream.vare
-//go:embed coverage/internal/html/html.vare coverage/internal/html/page.vare
-//go:embed coverage/internal/inventory/errors.vare coverage/internal/inventory/outcomes.vare
-//go:embed coverage/internal/model/model.vare coverage/internal/model/parse.vare
-//go:embed coverage/internal/policy/policy.vare
-//go:embed coverage/internal/report/io.vare coverage/internal/report/report.vare
-//go:embed coverage/internal/text/text.vare
 //go:embed doc/html.vare doc/main.vare doc/text.vare
 //go:embed fmt/diff.vare fmt/main.vare
 //go:embed fuzz/corpus.vare fuzz/main.vare fuzz/memory.vare fuzz/minimize.vare fuzz/mutate.vare fuzz/tail.vare fuzz/worker.vare
 //go:embed internal/dump/cant.vare internal/dump/load.vare internal/dump/main.vare
 //go:embed internal/record/record.vare
 //go:embed prof/main.vare prof/read.vare
+//go:embed routes/main.vare
+//go:embed routes/internal/compare/compare.vare routes/internal/compare/regression.vare
+//go:embed routes/internal/evidence/merge.vare routes/internal/evidence/source.vare routes/internal/evidence/stream.vare
+//go:embed routes/internal/html/html.vare routes/internal/html/page.vare
+//go:embed routes/internal/inventory/errors.vare routes/internal/inventory/outcomes.vare
+//go:embed routes/internal/model/model.vare routes/internal/model/parse.vare
+//go:embed routes/internal/policy/policy.vare
+//go:embed routes/internal/report/io.vare routes/internal/report/report.vare
+//go:embed routes/internal/text/text.vare
 //go:embed vet/main.vare
 //go:embed vet/checks/bymessage.vare vet/checks/checks.vare vet/checks/contractflow.vare vet/checks/copylock.vare vet/checks/deferblock.vare vet/checks/doublefree.vare vet/checks/helpers.vare vet/checks/ignore.vare vet/checks/lostmemory.vare vet/checks/memory.vare vet/checks/missingownership.vare vet/checks/ownership.vare vet/checks/printf.vare vet/checks/selfassign.vare vet/checks/shadow.vare vet/checks/stackescape.vare vet/checks/stdmethods.vare vet/checks/structtag.vare vet/checks/unreachable.vare vet/checks/useafterfree.vare vet/checks/util.vare vet/checks/viewfree.vare vet/checks/wrongallocator.vare
 var FS embed.FS

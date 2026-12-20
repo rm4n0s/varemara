@@ -13,7 +13,7 @@ import (
 // testdata/coverage/basic that have tests pass "varemara test", whose ledger asks only that each
 // tag be asserted somewhere, while the inventory written by hand has routes that no test executed
 // and routes that a test executed without asserting; "cant -routes" prints two of its routes,
-// through store and through cache, as one line; and the model of tools/coverage reads that
+// through store and through cache, as one line; and the model of tools/routes reads that
 // inventory with those counts.
 func TestCoverageExampleTheLedgerMisses(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
@@ -49,12 +49,12 @@ func TestCoverageExampleTheLedgerMisses(t *testing.T) {
 		t.Errorf("cant -routes: exit code %d, stdout %q, want %q; stderr:\n%s", out.exit, got, want, out.stderr)
 	}
 
-	out, err = run(env, repoRoot, compiler, "test", "tools/coverage/internal/model")
+	out, err = run(env, repoRoot, compiler, "test", "tools/routes/internal/model")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out.exit != 0 {
-		t.Errorf("varemara test tools/coverage/internal/model: exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
+		t.Errorf("varemara test tools/routes/internal/model: exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
 	}
 }
 
@@ -65,7 +65,7 @@ type coverageGaps struct {
 	createUser int // routes whose steps print as UserService.CreateUser->Save.DiskFull
 }
 
-// inventoryGaps reads the routes of an inventory in the format of tools/coverage/internal/model.
+// inventoryGaps reads the routes of an inventory in the format of tools/routes/internal/model.
 func inventoryGaps(text []byte) coverageGaps {
 	var g coverageGaps
 	route, executed, asserted := false, false, false

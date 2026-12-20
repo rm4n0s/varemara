@@ -1,0 +1,523 @@
+package e2e
+
+import (
+	"bytes"
+	"encoding/json"
+	"html"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
+)
+
+// routesExamples are the two examples of route coverage (step 62.5). Each has a test file
+// main_test.vare whose tests execute one route of fn and do not assert it, and the same file with
+// the assertion, main_test.vare.after, which its README shows; before and after are the counts of
+// the routes of that kind of fn: possible, executed, asserted.
+var routesExamples = []struct {
+	name       string
+	fn         string
+	kind       string // the kind of the routes that the example is about
+	row        string // that row of the text
+	before     [3]int
+	after      [3]int
+	unasserted string   // the one route of fn that is executed and not asserted before the change
+	secrets    []string // names of the example that its recording must not have
+}{
+	{"routes-errors", "Parse", "error-route", "Error routes", [3]int{3, 3, 2}, [3]int{3, 3, 3}, "Parse->parseLine->parseValue.BadNumber", []string{"BadNumber", "TestBadNumberInALine"}},
+	{"routes-events", "Process", "outcome-route", "Outcome routes", [3]int{5, 5, 4}, [3]int{5, 5, 5}, "Process->release.Released", []string{"Handled", "TestWorkersHandleEveryJob"}},
+}
+
+// routesDoc is the part of the JSON report (schema 1, docs/ROUTES.md) that the test reads.
+type routesDoc struct {
+	SchemaVersion int `json:"schemaVersion"`
+	Build         struct {
+		Backend *string `json:"backend"`
+	} `json:"build"`
+	Status struct {
+		Complete bool   `json:"complete"`
+		Tests    string `json:"tests"`
+	} `json:"status"`
+	Items []struct {
+		Kind  string `json:"kind"`
+		Owner struct {
+			Name string `json:"name"`
+		} `json:"owner"`
+		Display  string `json:"display"`
+		Executed bool   `json:"executed"`
+		Asserted bool   `json:"asserted"`
+	} `json:"items"`
+}
+
+// TestRoutesExamples runs "varemara routes" on a copy of each example of route coverage, in
+// a directory outside the checkout and with a cache of its own, which starts empty: the tool is
+// built from the copy of the module tools that the compiler carries. It runs it with the native
+// backend and with C, before and after the change of the test file that the README of the example
+// shows, and asks for the text, the JSON and the page at once, with a recording of the tool:
+// the counts of the function are those of the example in each format and with each backend, the
+// one route goes from executed to asserted, the two backends give the same report but for the
+// backend, and the recording, read back by "varemara destiny", has the outcomes of the tool, an
+// Analysed for the package and a Written for each report, and none of the names of the example.
+func TestRoutesExamples(t *testing.T) {
+	if len(testutil.Variants(t)) == 0 {
+		t.Skip("no C compiler is installed: gcc or clang is needed for -backend c")
+	}
+	compiler := testutil.BuildCompiler(t)
+	cache := t.TempDir()
+	for _, ex := range routesExamples {
+		t.Run(ex.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), ex.name)
+			copyTree(t, filepath.Join(examplesDir, ex.name), dir)
+			for _, stage := range []string{"before", "after"} {
+				want := ex.before
+				if stage == "after" {
+					want = ex.after
+					after, err := os.ReadFile(filepath.Join(dir, "main_test.vare.after"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(dir, "main_test.vare"), after, 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var texts, docs [2]string
+				for i, backend := range []string{"native", "c"} {
+					out := t.TempDir()
+					report, page, recording := filepath.Join(out, "r.json"), filepath.Join(out, "r.html"), filepath.Join(out, "r.destiny")
+					cmd := exec.Command(compiler, "routes", "-backend", backend, "-func", ex.fn, "-json", report, "-html", page, ".")
+					cmd.Dir = dir
+					cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache, "VAREMARA_RECORD="+recording)
+					var stdout, stderr bytes.Buffer
+					cmd.Stdout, cmd.Stderr = &stdout, &stderr
+					if err := cmd.Run(); err != nil {
+						t.Fatalf("%s, %s: %v\n%s%s", stage, backend, err, stdout.String(), stderr.String())
+					}
+					texts[i] = stdout.String()
+					name := stage + ", " + backend
+					checkRoutesText(t, name, texts[i], ex.row, want)
+					data, err := os.ReadFile(report)
+					if err != nil {
+						t.Fatal(err)
+					}
+					checkRoutesJSON(t, name, data, backend, ex.fn, ex.kind, ex.unasserted, want)
+					docs[i] = strings.Replace(string(data), `"backend": "`+backend+`"`, `"backend": "*"`, 1)
+					checkRoutesPage(t, name, page, ex.kind, ex.unasserted, stage == "before")
+					checkRoutesRecording(t, name, compiler, cache, recording, ex.secrets)
+				}
+				if texts[0] != texts[1] {
+					t.Errorf("%s: the text of the native backend\n%s\nand of C\n%s", stage, texts[0], texts[1])
+				}
+				if docs[0] != docs[1] {
+					t.Errorf("%s: the JSON of the two backends differs beyond the backend", stage)
+				}
+			}
+		})
+	}
+}
+
+// checkRoutesText checks the row of the function, the second with that name: the first is of
+// the selection.
+func checkRoutesText(t *testing.T, name, text, row string, want [3]int) {
+	t.Helper()
+	re := regexp.MustCompile(`(?m)^` + row + ` +(\d+) +(\d+) +\S+ +(\d+) `)
+	rows := re.FindAllStringSubmatch(text, -1)
+	if len(rows) != 2 {
+		t.Fatalf("%s: %d rows %q in the text:\n%s", name, len(rows), row, text)
+	}
+	for i := range 3 {
+		if n, _ := strconv.Atoi(rows[1][i+1]); n != want[i] {
+			t.Errorf("%s: the row %q of the function is %q, want %v", name, row, rows[1][0], want)
+			break
+		}
+	}
+}
+
+// checkRoutesJSON checks the counts of the items of fn of the kind, and the status of the one
+// route that the change asserts.
+func checkRoutesJSON(t *testing.T, name string, data []byte, backend, fn, kind, unasserted string, want [3]int) {
+	t.Helper()
+	var doc routesDoc
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if doc.SchemaVersion != 1 || doc.Build.Backend == nil || *doc.Build.Backend != backend || !doc.Status.Complete || doc.Status.Tests != "passed" {
+		t.Errorf("%s: schema %d, backend %v, complete %v, tests %q", name, doc.SchemaVersion, doc.Build.Backend, doc.Status.Complete, doc.Status.Tests)
+	}
+	var got [3]int
+	found := false
+	for _, it := range doc.Items {
+		if it.Kind != kind || it.Owner.Name != fn {
+			continue
+		}
+		got[0]++
+		if it.Executed {
+			got[1]++
+		}
+		if it.Asserted {
+			got[2]++
+		}
+		if it.Display == unasserted {
+			found = true
+			if !it.Executed || it.Asserted != (want[2] == want[0]) {
+				t.Errorf("%s: %s executed %v, asserted %v", name, unasserted, it.Executed, it.Asserted)
+			}
+		}
+	}
+	if got != want || !found {
+		t.Errorf("%s: the items of %s are %v, want %v; %s found: %v", name, fn, got, want, unasserted, found)
+	}
+}
+
+// checkRoutesPage checks that the page has the item of the route, escaped, with its status and kind.
+func checkRoutesPage(t *testing.T, name, page, kind, route string, unasserted bool) {
+	t.Helper()
+	data, err := os.ReadFile(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := "asserted"
+	if unasserted {
+		status = "executed, unasserted"
+	}
+	summary := `<span class="status">` + status + `</span> <span class="kind">` + kind + `</span> <code>` + html.EscapeString(route) + `</code>`
+	if !bytes.Contains(data, []byte(summary)) {
+		t.Errorf("%s: the page has no %s", name, summary)
+	}
+}
+
+// checkRoutesRecording reads the recording of the tool with "varemara destiny -counts" and
+// checks its outcomes.
+func checkRoutesRecording(t *testing.T, name, compiler, cache, recording string, secrets []string) {
+	t.Helper()
+	cmd := exec.Command(compiler, "destiny", "-counts", recording)
+	cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: varemara destiny: %v\n%s", name, err, out)
+	}
+	counts := map[string]int{}
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 {
+			n, _ := strconv.Atoi(f[0])
+			counts[f[1]] += n
+		}
+	}
+	if counts["main->run->analysed.Analysed"] != 1 || counts["main->run->written.Written"] != 2 {
+		t.Errorf("%s: the recording has %d Analysed and %d Written, want 1 and 2:\n%s", name, counts["main->run->analysed.Analysed"], counts["main->run->written.Written"], out)
+	}
+	dump := exec.Command(compiler, "destiny", recording)
+	dump.Env = cmd.Env
+	text, err := dump.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: varemara destiny: %v\n%s", name, err, text)
+	}
+	for _, secret := range secrets {
+		if bytes.Contains(text, []byte(secret)) {
+			t.Errorf("%s: the recording has %q", name, secret)
+		}
+	}
+}
+
+// copyTree copies the files of the directory from to the new directory to.
+func copyTree(t *testing.T, from, to string) {
+	t.Helper()
+	err := filepath.WalkDir(from, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(from, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(to, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// matrixDir is the module of the fixtures of step 63.4: small, dense (51 error routes from ten
+// functions), recursive (a function that calls itself, two that call each other) and threaded (an
+// error and an outcome on a thread that is joined).
+const matrixDir = "../../testdata/coverage/matrix"
+
+// TestRoutesMatrix runs "varemara routes -json -" on every fixture of matrixDir with the native
+// backend, gcc and clang, plain and sanitized, and under the thread sanitizer: the reports are the
+// same but for the backend and the options of the build (the identities, the evidence of every item,
+// the statuses, the rows, the limitations and the paths outside the inventory). The first native run
+// has an empty cache and the second one the same, full: the bytes are the same. With -limit 5 the
+// searches of the dense fixture overflow, the rows of the error routes are partial, and every variant
+// still says the same.
+func TestRoutesMatrix(t *testing.T) {
+	variants := routesVariants(t)
+	compiler := testutil.BuildCompiler(t)
+	cache := t.TempDir()
+	run := func(t *testing.T, args ...string) []byte {
+		t.Helper()
+		cmd := exec.Command(compiler, append(append([]string{"routes", "-json", "-"}, args...), "./...")...)
+		cmd.Dir = matrixDir
+		cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("routes %v: %v\n%s", args, err, stderr.String())
+		}
+		return stdout.Bytes()
+	}
+	cold := run(t, "-backend", "native")
+	if hot := run(t, "-backend", "native"); !bytes.Equal(cold, hot) {
+		t.Errorf("the run with a full cache wrote other bytes")
+	}
+	want := normalizeReport(t, cold)
+	checkMatrix(t, cold, false)
+	limited := normalizeReport(t, run(t, "-backend", "native", "-limit", "5"))
+	checkMatrix(t, []byte(limited), true)
+	for _, v := range variants {
+		t.Run(v.Name, func(t *testing.T) {
+			if got := normalizeReport(t, run(t, v.Flags...)); got != want {
+				t.Errorf("the report of %s differs from the native one:\n%s\n--- native:\n%s", v.Name, got, want)
+			}
+			if got := normalizeReport(t, run(t, append(slices.Clone(v.Flags), "-limit", "5")...)); got != limited {
+				t.Errorf("with -limit 5 the report of %s differs from the native one", v.Name)
+			}
+		})
+	}
+}
+
+// routesVariants returns the variants that the command takes the flags of, but the native one:
+// gcc and clang, plain and sanitized, and the first that runs the thread sanitizer.
+func routesVariants(t *testing.T) []testutil.Variant {
+	var out []testutil.Variant
+	for _, v := range testutil.Variants(t) {
+		switch {
+		case v.Name == "gcc", v.Name == "clang", v.Name == "gcc-sanitize", v.Name == "clang-sanitize", v.Threads:
+			out = append(out, v)
+		}
+	}
+	if len(out) == 0 {
+		t.Skip("no C compiler is installed: gcc or clang is needed to compare the backends")
+	}
+	return out
+}
+
+// normalizeReport returns the JSON of a report without the backend and the options of its build,
+// which differ by the variant and are all that may.
+func normalizeReport(t *testing.T, data []byte) string {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("%v\n%s", err, data)
+	}
+	build, ok := doc["build"].(map[string]any)
+	if !ok {
+		t.Fatalf("no build in\n%s", data)
+	}
+	delete(build, "backend")
+	delete(build, "options")
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// checkMatrix checks what the reports of the matrix have in every variant: every test passed, the
+// evidence is whole, and the rows of the selection; with limited, the searches that overflowed.
+func checkMatrix(t *testing.T, data []byte, limited bool) {
+	t.Helper()
+	var doc struct {
+		Status struct {
+			Complete bool   `json:"complete"`
+			Tests    string `json:"tests"`
+		} `json:"status"`
+		Summary map[string]struct {
+			Possible int    `json:"possible"`
+			Executed int    `json:"executed"`
+			Asserted int    `json:"asserted"`
+			Status   string `json:"status"`
+		} `json:"summary"`
+		Limitations []struct {
+			Reason  string `json:"reason"`
+			Partial bool   `json:"partial"`
+		} `json:"limitations"`
+		Unmatched []struct {
+			Reason string `json:"reason"`
+		} `json:"unmatched"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !doc.Status.Complete || doc.Status.Tests != "passed" {
+		t.Errorf("complete %v, tests %q", doc.Status.Complete, doc.Status.Tests)
+	}
+	routes := doc.Summary["errorRoutes"]
+	limits := 0
+	for _, l := range doc.Limitations {
+		if l.Reason == "limit" && l.Partial {
+			limits++
+		}
+	}
+	switch {
+	case !limited && (routes.Possible < 50 || routes.Status != "complete" || limits != 0 || len(doc.Unmatched) == 0):
+		t.Errorf("the error routes are %+v, %d limits, %d paths outside the inventory", routes, limits, len(doc.Unmatched))
+	case limited && (routes.Status != "partial" || limits < 3):
+		t.Errorf("with -limit 5 the error routes are %+v and %d searches stopped", routes, limits)
+	}
+}
+
+// TestEvidenceAbsent: what a program built without -evidence has of the evidence (SPEC §28.3). An
+// ordinary program has no symbol of it, natively; an ordinary program of tests has the bookkeeping of
+// the runtime that testing calls for each test, which does nothing without a channel, and none of the
+// probes (the writing of a fail, of the end of an error, of a check, the table of the places of the
+// checks), natively and in the C that is written; with -evidence it has them.
+func TestEvidenceAbsent(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	dir := filepath.Join(examplesDir, "routes-errors")
+	keep := func(args ...string) string {
+		out := filepath.Join(t.TempDir(), "kept")
+		cmd := exec.Command(compiler, append(append([]string{args[0], "-keep", out}, args[1:]...), dir)...)
+		cmd.Env = testutil.CompilerEnv(compiler)
+		if args[0] == "build" {
+			cmd.Args = append(cmd.Args[:len(cmd.Args)-1], "-o", filepath.Join(t.TempDir(), "program"), dir)
+		}
+		if msg, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v\n%s", cmd.Args, err, msg)
+		}
+		var text []byte
+		entries, err := os.ReadDir(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".c") || e.Name() == "symbols.txt" {
+				data, err := os.ReadFile(filepath.Join(out, e.Name()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				text = append(text, data...)
+			}
+		}
+		if len(text) == 0 {
+			t.Fatalf("%v kept no symbols and no C", cmd.Args)
+		}
+		return string(text)
+	}
+	probes := []string{"runtime_evidenceFail", "runtime_evidenceExit", "runtime_evidenceBelow", "runtime_evidenceCheckError", "runtime_evidence_sites", "testing_SetEvidence"}
+	if s := keep("build", "-backend", "native"); strings.Contains(strings.ToLower(s), "evidence") {
+		t.Errorf("an ordinary program has a symbol of the evidence")
+	}
+	for _, backend := range []string{"native", "c"} {
+		if backend == "c" {
+			testutil.NeedCC(t)
+		}
+		ordinary := keep("test", "-backend", backend)
+		if !strings.Contains(ordinary, "runtime_EvidenceStart") {
+			t.Errorf("%s: the program of the tests has no bookkeeping of the runtime: the check reads the wrong file", backend)
+		}
+		evidence := keep("test", "-backend", backend, "-evidence", filepath.Join(t.TempDir(), "tests.evidence"))
+		for _, p := range probes {
+			if strings.Contains(ordinary, p) {
+				t.Errorf("%s: an ordinary program of tests has %s", backend, p)
+			}
+			if !strings.Contains(evidence, p) {
+				t.Errorf("%s: the program of the tests with evidence has no %s", backend, p)
+			}
+		}
+	}
+}
+
+// TestRoutesDiagnostics: what the tests print is the same under "varemara routes" as under
+// "varemara test": the failure of the ledger, of the lock and of a test, and the report of a leak,
+// which the command passes on to its standard error output; and a profile is written with evidence as
+// without it.
+func TestRoutesDiagnostics(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	durations := regexp.MustCompile(`\([0-9.]+s\)`)
+	for _, dir := range []string{"../../tools/routes/testdata/mod/untested", "../../tools/routes/testdata/mod/locked", "../../tools/routes/testdata/mod/failing", "../../testdata/coverage/diagnostics/leak"} {
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			test := exec.Command(compiler, "test", ".")
+			test.Dir = dir
+			test.Env = testutil.CompilerEnv(compiler)
+			plain, _ := test.CombinedOutput()
+			cov := exec.Command(compiler, "routes", ".")
+			cov.Dir = dir
+			cov.Env = testutil.CompilerEnv(compiler)
+			var stdout, stderr bytes.Buffer
+			cov.Stdout, cov.Stderr = &stdout, &stderr
+			if err := cov.Run(); err == nil {
+				t.Fatalf("routes passed:\n%s", stderr.String())
+			}
+			got := durations.ReplaceAllString(stderr.String(), "(*)")
+			want := durations.ReplaceAllString(string(plain), "(*)")
+			if got != want || len(want) == 0 {
+				t.Errorf("under routes the tests print\n%s\n--- under varemara test:\n%s", got, want)
+			}
+		})
+	}
+	small := filepath.Join(matrixDir, "small")
+	for _, with := range [][]string{nil, {"-evidence", filepath.Join(t.TempDir(), "tests.evidence")}} {
+		profile := filepath.Join(t.TempDir(), "cpu.prof")
+		cmd := exec.Command(compiler, append(append([]string{"test", "-cpuprofile", profile}, with...), small)...)
+		cmd.Env = testutil.CompilerEnv(compiler)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v\n%s", cmd.Args, err, out)
+		}
+		if info, err := os.Stat(profile); err != nil || info.Size() == 0 {
+			t.Errorf("%v wrote no profile: %v", cmd.Args, err)
+		}
+	}
+}
+
+// TestRoutesOfTheLibrary runs "varemara routes" on a package of the standard library, whose
+// directory the loader gives as a path inside the library: the tool took it for a package without
+// tests, ran none and reported that no route of it ran (step 63.5).
+func TestRoutesOfTheLibrary(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	for _, c := range []struct{ name, dir, pattern string }{
+		{"in its directory", filepath.Join(stdDir, "encoding", "hex"), "."},
+		{"from the library", stdDir, "./encoding/hex"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.Command(compiler, "routes", "-json", "-", c.pattern)
+			cmd.Dir = c.dir
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("routes: %v\n%s", err, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), "ok  \tencoding/hex") {
+				t.Errorf("the tests did not run:\n%s", stderr.String())
+			}
+			var doc routesDoc
+			if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
+				t.Fatal(err)
+			}
+			ran := 0
+			for _, it := range doc.Items {
+				if it.Kind == "error-tag" && it.Executed {
+					ran++
+				}
+			}
+			// The ledger asks for a test of each tag, so all of them ran.
+			if ran == 0 {
+				t.Errorf("no error tag of encoding/hex ran, of %d items", len(doc.Items))
+			}
+		})
+	}
+}

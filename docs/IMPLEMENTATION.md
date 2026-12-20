@@ -3129,11 +3129,10 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 ### 63.5 The name, and a report that said nothing ran
 **Goal:** the command is `varemara routes`, and its counts of what ran are right for a package of the library.
 **Read:** SPEC §25.10, §28.3 and §28.9; steps 61.2, 61.5 and 62.1.
-**Files:** `tools/coverage` to `tools/routes`, `tools/{embed.go,README.md}`, `cmd/varemara`, `docs/ROUTE_COVERAGE.md` to `docs/ROUTES.md`, `examples/coverage-*` to `examples/routes-*`, `scripts/{bench-coverage.sh,coverage-html.mjs,audit-std.sh}`, guides, tests.
+**Files:** `tools/coverage` to `tools/routes`, `tools/{embed.go,README.md}`, `cmd/varemara`, `docs/ROUTE_COVERAGE.md` to `docs/ROUTES.md`, `examples/coverage-*` to `examples/routes-*`, `scripts/{bench-coverage.sh,coverage-html.mjs}`, guides, tests (`scripts/audit-std.sh` of 64.1 follows when its branch does).
 **Tasks:**
 1. `varemara coverage -limit 1000` in `std/archive/zip` said that its tests ran none of 40,610 routes, the shortest included, although they pass. Find the cause in the probes, the stream, the merge or the inventory, and fix it there. If the evidence was lost or refused, the report must say so and not show a zero (§28.2).
 2. Rename the command, the tool, the page, the scripts, the examples and the tests. `varemara coverage` is an unknown command. Leave `testdata/coverage` and the proofs of finished steps as they are.
-3. Use the words checked, ran and not run in the text, the page and the documents.
 **Tests:** a small package that shows the cause of task 1 and fails without the fix, and a package of the library whose count of what ran is not zero. `go test ./docs ./tools ./cmd/varemara` and the end-to-end tests of the tool. No `varemara coverage` is left outside the entries and proofs of finished steps.
 
 ### 63.6 Routes end at an open call
@@ -3159,7 +3158,7 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 **Read:** SPEC §28.4 to §28.6 and §28.9; steps 62.2 to 63.3.
 **Files:** `tools/routes/internal/{text,report,html,policy,compare}`, `docs/ROUTES.md`, golden files, `scripts`.
 **Tasks:**
-1. Write the text grouped by test, with places relative to the directory of the call, the open calls, the list of the functions that no test reaches and the counts. Keep the flags of §28.4.
+1. Write the text grouped by test, with places relative to the directory of the call, the open calls, the list of the functions that no test reaches and the counts. Use the words checked, ran and not run in the text, the page and the documents. Keep the flags of §28.4.
 2. Define the JSON anew: places with `file`, `line` and `column`, the statuses, the open calls with what ran through them, the functions that no test reaches. Document each field with a complete example that a test keeps true.
 3. Write the JSON and the page one route at a time, through the temporary file, and store each name once in the inventory. Read a saved report of `-baseline` the same way.
 4. Apply the thresholds and the regressions to the new counts as §28.9 says.

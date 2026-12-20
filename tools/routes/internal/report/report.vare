@@ -1,0 +1,493 @@
+// Package report is the JSON of route coverage (SPEC §28.5, step 62.3), schema 1: what
+// "varemara routes -json" writes for agents and for CI, and a checked reader of it that the
+// comparisons of M63 read a saved report with. docs/ROUTES.md documents every field, with a
+// complete example.
+//
+// The document has no absolute path, no message of the tested program, no value of its metadata,
+// no payload of a tree, no time and no address: packages are import paths, sites are files of their
+// package with a line and a column, tests are their names. Every list is an array, empty when it has
+// nothing, and every value that is not known is null. Its order is fixed: the fields in the order of
+// the types below, the items by the import paths and names of their owners, their kinds and their
+// keys, the packages by their paths, the functions by their names, the tests by their names, the
+// checks by their tests and places, and the sites by their kinds and places; so the same inputs and
+// evidence give the same bytes.
+package report
+
+import (
+	"mem"
+	"sort"
+	"strings"
+	"tools/routes/internal/model"
+	"tools/routes/internal/policy"
+)
+
+// Schema is the version of the document that this package writes and reads.
+const Schema = 1
+
+// A Document is the JSON of a report.
+type Document struct {
+	SchemaVersion int          `json:"schemaVersion"`
+	Build         Build        `json:"build"`
+	Selection     Selection    `json:"selection"`
+	Status        Status       `json:"status"`
+	Summary       Summary      `json:"summary"`
+	Packages      []Package    `json:"packages"`
+	Items         []Item       `json:"items"`
+	Unmatched     []Unmatched  `json:"unmatched"`
+	Limitations   []Limitation `json:"limitations"`
+	Labelled      []Labelled   `json:"labelled"`
+	// Policy is the thresholds that were asked for (step 63.1), null without -min-errors and
+	// -min-outcomes. Comparison is the comparison with a saved report (step 63.2), null without
+	// -baseline.
+	Policy     *Policy     `json:"policy"`
+	Comparison *Comparison `json:"comparison"`
+}
+
+// Comparison is what changed since a saved report of the same selection (tools/routes/internal/
+// compare): the identity of the saved report, why some of it cannot be compared, the four rows
+// before and after, those of each package and function, and the keys of the items that changed,
+// each list sorted.
+type Comparison struct {
+	Baseline      Side           `json:"baseline"`
+	Notes         []string       `json:"notes"`
+	Summary       SummaryDelta   `json:"summary"`
+	Packages      []PackageDelta `json:"packages"`
+	NewlyExecuted []string       `json:"newlyExecuted"`
+	NewlyAsserted []string       `json:"newlyAsserted"`
+	LostExecution []string       `json:"lostExecution"`
+	LostAssertion []string       `json:"lostAssertion"`
+	Added         []string       `json:"added"`
+	NewUncovered  []string       `json:"newUncovered"`
+	Removed       []string       `json:"removed"`
+}
+
+// A Side is the identity of a report: the compiler, the digest of the sources and the revision.
+type Side struct {
+	Compiler     *string `json:"compiler"`
+	SourceDigest string  `json:"sourceDigest"`
+	Revision     *string `json:"revision"`
+}
+
+// A Delta is a row before (in the saved report) and after (now).
+type Delta struct {
+	Before Count `json:"before"`
+	After  Count `json:"after"`
+}
+
+// SummaryDelta is the four rows, before and after.
+type SummaryDelta struct {
+	ErrorTags     Delta `json:"errorTags"`
+	ErrorRoutes   Delta `json:"errorRoutes"`
+	OutcomeTags   Delta `json:"outcomeTags"`
+	OutcomeRoutes Delta `json:"outcomeRoutes"`
+}
+
+// A PackageDelta is a package of either report: "added" (only now), "removed" (only before) or
+// "kept", its rows before and after (zero rows where it was not), and its functions so.
+type PackageDelta struct {
+	Path      string          `json:"path"`
+	Change    string          `json:"change"`
+	Summary   SummaryDelta    `json:"summary"`
+	Functions []FunctionDelta `json:"functions"`
+}
+
+// A FunctionDelta is a function of either report, as a PackageDelta is a package.
+type FunctionDelta struct {
+	Name    string       `json:"name"`
+	Change  string       `json:"change"`
+	Summary SummaryDelta `json:"summary"`
+}
+
+// Policy is the result of each threshold, -min-errors first, and of -fail-on-regression for each
+// kind, errors first (empty without the flag).
+type Policy struct {
+	Gates      []Gate       `json:"gates"`
+	Regression []Regression `json:"regression"`
+}
+
+// A Regression is the result of -fail-on-regression for one kind (compare.Regressions): "errors"
+// or "outcomes", its status ("passed", "failed", "incomplete"), why the two runs cannot be compared
+// as a whole, the keys of the items of the kind that were executed or asserted before and are not
+// now, and the rows of the kind whose exact fraction fell.
+type Regression struct {
+	Kind          string   `json:"kind"`
+	Status        string   `json:"status"`
+	Reasons       []string `json:"reasons"`
+	LostExecution []string `json:"lostExecution"`
+	LostAssertion []string `json:"lostAssertion"`
+	Fell          []Fall   `json:"fell"`
+}
+
+// A Fall is a row of the selection whose fraction of executed or asserted items fell: the row
+// ("errorRoutes" and the others), the measure ("executed" or "asserted"), and the row before and
+// after.
+type Fall struct {
+	Row     string `json:"row"`
+	Measure string `json:"measure"`
+	Before  Count  `json:"before"`
+	After   Count  `json:"after"`
+}
+
+// A Gate is the result of one threshold (policy.Result): the flag, the kind of its routes, the
+// percentage that it requires as written with two decimals, the row of the selection, how many
+// asserted routes more it needs, its status ("passed", "failed", "incomplete"), why the measurement
+// is not whole, and the keys of the routes of the kind that no test asserted, in their order.
+type Gate struct {
+	Flag     string   `json:"flag"`
+	Kind     string   `json:"kind"`
+	Required string   `json:"required"`
+	Possible int      `json:"possible"`
+	Asserted int      `json:"asserted"`
+	Needed   int      `json:"needed"`
+	Status   string   `json:"status"`
+	Reasons  []string `json:"reasons"`
+	Missing  []string `json:"missing"`
+}
+
+// Build is the identity of the build of the tests: the version of the compiler, the target, the
+// backend and the options of the instrumented program, as its streams say them (null when no test
+// ran), the digest of the sources of the selected packages, and the revision of the source when it
+// is known (null in this step).
+type Build struct {
+	Compiler     *string  `json:"compiler"`
+	Target       *string  `json:"target"`
+	Backend      *string  `json:"backend"`
+	Options      []string `json:"options"`
+	SourceDigest string   `json:"sourceDigest"`
+	Revision     *string  `json:"revision"`
+}
+
+// Selection is what was asked for: the patterns of the call as they were given, sorted, the
+// selected packages, the filter of the tests (null without -run) and the limit of the routes of a
+// search.
+type Selection struct {
+	Patterns   []string `json:"patterns"`
+	Packages   []string `json:"packages"`
+	TestFilter *string  `json:"testFilter"`
+	RouteLimit int      `json:"routeLimit"`
+}
+
+// Status says how the run went: whether the evidence is whole, how the tests went ("passed",
+// "failed", or "none" when no selected package has tests), why the evidence is not whole, and the
+// tests that failed.
+type Status struct {
+	Complete    bool      `json:"complete"`
+	Tests       string    `json:"tests"`
+	Problems    []Problem `json:"problems"`
+	FailedTests []string  `json:"failedTests"`
+}
+
+// A Problem makes the evidence of a package incomplete (evidence.Problem).
+type Problem struct {
+	Package string `json:"package"`
+	Reason  string `json:"reason"`
+	Detail  string `json:"detail"`
+}
+
+// A Count is a row: the possible items, the executed ones, the asserted ones, and the status of
+// the search of the row ("complete", "partial", "unavailable"). The counts are integers; a reader
+// works out a percentage, which has no denominator when possible is 0.
+type Count struct {
+	Possible int    `json:"possible"`
+	Executed int    `json:"executed"`
+	Asserted int    `json:"asserted"`
+	Status   string `json:"status"`
+}
+
+// Summary is the four rows.
+type Summary struct {
+	ErrorTags     Count `json:"errorTags"`
+	ErrorRoutes   Count `json:"errorRoutes"`
+	OutcomeTags   Count `json:"outcomeTags"`
+	OutcomeRoutes Count `json:"outcomeRoutes"`
+}
+
+// A Package is a selected package, its rows and those of its functions.
+type Package struct {
+	Path      string     `json:"path"`
+	Summary   Summary    `json:"summary"`
+	Functions []Function `json:"functions"`
+}
+
+// A Function is a declaration that owns an item, by its name as a route names it, and its rows.
+type Function struct {
+	Name    string  `json:"name"`
+	Summary Summary `json:"summary"`
+}
+
+// A Decl is a declaration: the import path of its package and its name.
+type Decl struct {
+	Package string `json:"package"`
+	Name    string `json:"name"`
+}
+
+// A Site is a place: its kind ("call", "fail", "grow", or "check" for a check of a test), the
+// import path of its package, the file in its directory, the line and the column, and whether a run
+// saw it (an inferred site has false).
+type Site struct {
+	Kind     string `json:"kind"`
+	Package  string `json:"package"`
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Column   int    `json:"column"`
+	Observed bool   `json:"observed"`
+}
+
+// A Check is a check of a test that asserted an item, and its place.
+type Check struct {
+	Test string `json:"test"`
+	Site Site   `json:"site"`
+}
+
+// An Item is an identity of one of the four rows (model.Item): its structural key, its kind, its
+// owner (the declaration of a tag, the root of a route), its tag, the declaration of the tag when
+// no step declares it (null otherwise), its steps, its display as cant -routes prints it, its sites,
+// why it is uncertain, whether it was executed and asserted, and the tests and checks that did it.
+type Item struct {
+	Key        string   `json:"key"`
+	Kind       string   `json:"kind"`
+	Owner      Decl     `json:"owner"`
+	Tag        string   `json:"tag"`
+	DeclaredIn *Decl    `json:"declaredIn"`
+	Steps      []Decl   `json:"steps"`
+	Display    string   `json:"display"`
+	Sites      []Site   `json:"sites"`
+	Uncertain  []string `json:"uncertain"`
+	Executed   bool     `json:"executed"`
+	Asserted   bool     `json:"asserted"`
+	ExecutedBy []string `json:"executedBy"`
+	AssertedBy []Check  `json:"assertedBy"`
+}
+
+// Unmatched is a path that ran outside the inventory (evidence.Unmatched).
+type Unmatched struct {
+	Key    string   `json:"key"`
+	Reason string   `json:"reason"`
+	Tests  []string `json:"tests"`
+}
+
+// A Limitation is what a search could not see (model.Limitation), and whether it hides routes.
+type Limitation struct {
+	Kind    string `json:"kind"`
+	Root    Decl   `json:"root"`
+	Reason  string `json:"reason"`
+	Detail  string `json:"detail"`
+	Partial bool   `json:"partial"`
+	Sites   []Site `json:"sites"`
+}
+
+// Labelled is the evidence of a run that credits nothing (evidence.Labelled).
+type Labelled struct {
+	Test     string   `json:"test"`
+	Status   string   `json:"status"`
+	Executed []string `json:"executed"`
+	Asserted []string `json:"asserted"`
+}
+
+// Kinds are the names of the kinds, as the keys write them, in the order of model.Kind.
+var kinds = [...]model.Kind{model.ErrorTag, model.ErrorRoute, model.OutcomeTag, model.OutcomeRoute}
+
+// summaryOf returns the four rows that count gives.
+func summaryOf(count func(k model.Kind) model.Count) Summary {
+	var s Summary
+	rows := [4]*Count{&s.ErrorTags, &s.ErrorRoutes, &s.OutcomeTags, &s.OutcomeRoutes}
+	for i, k := range kinds {
+		c := count(k)
+		*rows[i] = Count{Possible: c.Possible, Executed: c.Executed, Asserted: c.Asserted, Status: c.Status.String()}
+	}
+	return s
+}
+
+// decl returns the declaration of the model as the document writes it.
+func decl(d model.Decl) Decl { return Decl{Package: d.Path, Name: d.Name} }
+
+// site returns the site of the model as the document writes it.
+func site(s model.Site, kind string) Site {
+	return Site{Kind: kind, Package: s.Package, File: s.File, Line: s.Line, Column: s.Col, Observed: s.Observed}
+}
+
+// siteLess orders sites by their kinds, packages, files, lines and columns.
+func siteLess(a, b Site) bool {
+	switch {
+	case a.Kind != b.Kind:
+		return a.Kind < b.Kind
+	case a.Package != b.Package:
+		return a.Package < b.Package
+	case a.File != b.File:
+		return a.File < b.File
+	case a.Line != b.Line:
+		return a.Line < b.Line
+	}
+	return a.Column < b.Column
+}
+
+// strings0 returns a copy of the list, never nil, in a.
+func strings0(list []string, a mem.Allocator) []string {
+	out := make([]string, len(list), a)
+	copy(out, list)
+	return out
+}
+
+// item returns the item of the model as the document writes it, in a.
+func item(it *model.Item, a mem.Allocator) Item {
+	x := Item{Key: it.Key(a), Kind: it.Kind.String(), Owner: decl(it.Owner()), Tag: it.Tag, Display: it.Display(a), Executed: it.Executed(), Asserted: it.Asserted()}
+	if it.Declared.Name != "" {
+		p := new(Decl, a)
+		*p = decl(it.Declared)
+		x.DeclaredIn = p
+	}
+	x.Steps = make([]Decl, len(it.Steps), a)
+	for i, d := range it.Steps {
+		x.Steps[i] = decl(d)
+	}
+	x.Sites = make([]Site, len(it.Sites), a)
+	for i, s := range it.Sites {
+		x.Sites[i] = site(s, s.Kind.String())
+	}
+	sites := x.Sites
+	sort.Slice(sites, func(i, j int) bool { return siteLess(sites[i], sites[j]) })
+	x.Uncertain = strings0(it.Uncertain[:], a)
+	x.ExecutedBy = strings0(it.ExecutedBy[:], a)
+	x.AssertedBy = make([]Check, len(it.AssertedBy), a)
+	for i, c := range it.AssertedBy {
+		x.AssertedBy[i] = Check{Test: c.Test, Site: site(c.At, "check")}
+	}
+	return x
+}
+
+// itemLess orders items by the import paths and names of their owners, their kinds and their keys.
+func itemLess(a, b Item) bool {
+	switch {
+	case a.Owner.Package != b.Owner.Package:
+		return a.Owner.Package < b.Owner.Package
+	case a.Owner.Name != b.Owner.Name:
+		return a.Owner.Name < b.Owner.Name
+	case a.Kind != b.Kind:
+		return rankOf(a.Kind) < rankOf(b.Kind)
+	}
+	return a.Key < b.Key
+}
+
+// rankOf returns the place of the kind of the name in the order of the rows.
+func rankOf(name string) int {
+	for i, k := range kinds {
+		if k.String() == name {
+			return i
+		}
+	}
+	return len(kinds)
+}
+
+// An Input is what a document is made of.
+type Input struct {
+	Inv       *model.Inventory
+	Patterns  []string          // the patterns of the call, as they were given
+	Packages  []string          // the selected packages, by their import paths
+	Sources   map[string]string // the hash of the sources of each (evidence.SourceHash)
+	BuildLine string            // the line "build" of the streams, without its word; "" when no test ran
+	Filter    string
+	Limit     int
+	Complete  bool
+	Tests     string // "passed", "failed" or "none"
+	Problems  []Problem
+	Failed    []string
+	Unmatched []Unmatched
+	Labelled  []Labelled
+	Policy    []policy.Result // the thresholds; none for a null policy
+}
+
+// Make returns the document of the input. Everything that it holds is a block of a, or a string of
+// the input.
+func Make(in Input, a mem.Allocator = context.allocator) Document {
+	d := Document{SchemaVersion: Schema}
+	d.Build = buildOf(in.BuildLine, a)
+	d.Build.SourceDigest = Digest(in.Sources, a)
+	d.Selection = Selection{Patterns: strings0(in.Patterns, a), Packages: strings0(in.Packages, a), RouteLimit: in.Limit}
+	sort.Strings(d.Selection.Patterns)
+	sort.Strings(d.Selection.Packages)
+	if in.Filter != "" {
+		f := new(string, a)
+		*f = in.Filter
+		d.Selection.TestFilter = f
+	}
+	d.Status = Status{Complete: in.Complete, Tests: in.Tests, FailedTests: strings0(in.Failed, a)}
+	d.Status.Problems = make([]Problem, len(in.Problems), a)
+	copy(d.Status.Problems, in.Problems)
+	d.Summary = summaryOf(func(k model.Kind) model.Count { return in.Inv.Count(k) })
+	d.Packages = make([]Package, len(d.Selection.Packages), a)
+	for i, p := range d.Selection.Packages {
+		d.Packages[i] = Package{Path: p, Summary: summaryOf(func(k model.Kind) model.Count { return in.Inv.CountIn(k, p) })}
+		var fns [dynamic]Function
+		fns = make([dynamic]Function, context.temp)
+		var seen [dynamic]model.Decl
+		seen = make([dynamic]model.Decl, context.temp)
+		for _, it := range in.Inv.Items() {
+			o := it.Owner()
+			known := false
+			for _, s := range seen {
+				known = known || s == o
+			}
+			if o.Path != p || known {
+				continue
+			}
+			seen = append(seen, o)
+			fns = append(fns, Function{Name: o.Name, Summary: summaryOf(func(k model.Kind) model.Count { return in.Inv.CountOf(k, o) })})
+		}
+		list := make([]Function, len(fns), a)
+		copy(list, fns[:])
+		sort.Slice(list, func(x, y int) bool { return list[x].Name < list[y].Name })
+		d.Packages[i].Functions = list
+	}
+	d.Items = make([]Item, len(in.Inv.Items()), a)
+	for i, it := range in.Inv.Items() {
+		d.Items[i] = item(it, a)
+	}
+	items := d.Items
+	sort.Slice(items, func(i, j int) bool { return itemLess(items[i], items[j]) })
+	d.Unmatched = make([]Unmatched, len(in.Unmatched), a)
+	copy(d.Unmatched, in.Unmatched)
+	d.Labelled = make([]Labelled, len(in.Labelled), a)
+	copy(d.Labelled, in.Labelled)
+	limits := in.Inv.Limitations()
+	d.Limitations = make([]Limitation, len(limits), a)
+	for i, l := range limits {
+		x := Limitation{Kind: l.Kind.String(), Root: decl(l.Root), Reason: l.Reason, Detail: l.Detail, Partial: l.Partial()}
+		x.Sites = make([]Site, len(l.At), a)
+		for j, s := range l.At {
+			x.Sites[j] = site(s, "call")
+		}
+		d.Limitations[i] = x
+	}
+	if len(in.Policy) > 0 {
+		d.Policy = new(Policy, a)
+		d.Policy.Regression = make([]Regression, 0, a)
+		d.Policy.Gates = make([]Gate, len(in.Policy), a)
+		for i, r := range in.Policy {
+			g := Gate{Flag: r.Gate.Flag, Kind: r.Gate.Kind.String(), Required: policy.Percent(r.Gate.Required, a), Possible: r.Possible, Asserted: r.Asserted, Needed: r.Needed, Status: r.Status}
+			g.Reasons = strings0(r.Reasons, a)
+			g.Missing = make([]string, len(r.Gaps), a)
+			for j, gap := range r.Gaps {
+				g.Missing[j] = gap.Key
+			}
+			d.Policy.Gates[i] = g
+		}
+	}
+	return d
+}
+
+// buildOf reads the line "build" of a stream: the version, the target, the backend and the options.
+func buildOf(line string, a mem.Allocator) Build {
+	b := Build{Options: make([]string, 0, a)}
+	f := strings.Fields(line, a)
+	if len(f) < 3 {
+		return b
+	}
+	ptr := func(s string) *string {
+		p := new(string, a)
+		*p = s
+		return p
+	}
+	b.Compiler, b.Target, b.Backend = ptr(f[0]), ptr(f[1]), ptr(f[2])
+	b.Options = f[3:]
+	return b
+}

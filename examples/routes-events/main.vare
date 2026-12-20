@@ -1,0 +1,79 @@
+// The checked routes of events: a batch of jobs that two worker threads share, the outcomes that they
+// grow, the join of the workers and the cleanup behind them, and the tests that record them on a
+// tree of their own and ask it for each route (main_test.vare).
+//
+// Run it, its tests and the report of its routes with
+//
+//	varemara run examples/routes-events
+//	varemara test examples/routes-events
+//	varemara routes -func Process -outcomes examples/routes-events
+//
+// The report shows one outcome executed and not asserted: the cleanup ran in every test, and no
+// test asked the tree for it. The file main_test.vare.after is the same tests with the line that
+// asserts it, which the README shows.
+package main
+
+import (
+	"destiny"
+	"fmt"
+	"thread"
+)
+
+// A Batch is the work of a call of Process: the sizes of its jobs, and the sum of what was done.
+type Batch struct {
+	jobs  []int
+	sums  [2]int
+	ready bool
+}
+
+// work does the jobs of one half of the batch and grows Handled for each.
+func work(b *Batch, half int) grows Handled {
+	for i := half; i < len(b.jobs); i += 2 {
+		b.sums[half] += b.jobs[i]
+		grow Handled(size: b.jobs[i])
+	}
+}
+
+// release gives back what the batch held, and says so.
+func release(b *Batch) grows Released {
+	b.ready = false
+	grow Released(jobs: len(b.jobs))
+}
+
+// Process does the jobs on two worker threads, waits for both, and gives the batch back before it
+// returns, whatever happened. It returns the sum of the sizes.
+func Process(jobs []int) int cant {
+	batch := Batch{jobs: jobs, ready: true}
+	b := &batch
+	defer release(b)
+	// The functions of the threads keep a copy of what they name: the pointer b, to the one batch,
+	// which outlives them since both are joined before Process returns.
+	first := try thread.Start(func() cant { work(b, 0) })
+	second, err := thread.Start(func() cant { work(b, 1) })
+	if err != nil {
+		_ = first.Join()
+		fail err
+	}
+	if err := first.Join(); err != nil {
+		_ = second.Join()
+		fail err
+	}
+	fail second.Join() // passes the error of the worker on when it is not nil
+	return b.sums[0] + b.sums[1]
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	total, err := Process([]int{3, 1, 4, 1, 5})
+	context.fate = nil
+	if err != nil {
+		fmt.Println(err.Route())
+		return
+	}
+	fmt.Println("total", total)
+	fmt.Println("jobs handled", len(tree.Find(work.Handled, context.temp)))
+	fmt.Println("workers joined", tree.HasRoute(Process.Joined))
+	fmt.Println("batches released", len(tree.Find(release.Released, context.temp)))
+}

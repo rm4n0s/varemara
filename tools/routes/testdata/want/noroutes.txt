@@ -1,0 +1,13 @@
+Varemara routes
+                  Possible   Executed            Asserted
+Error tags               0     0     n/a           0     n/a
+Error routes             0     0     n/a           0     n/a
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a
+
+package example.org/covtool/noroutes
+                  Possible   Executed            Asserted
+Error tags               0     0     n/a           0     n/a
+Error routes             0     0     n/a           0     n/a
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a
