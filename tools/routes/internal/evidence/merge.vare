@@ -1134,11 +1134,11 @@ func exitSteps(longs map[string]*long, r Record) ([]step, bool) {
 	if !ok || l == nil || k < 1 || k > len(l.words) {
 		return nil, false
 	}
-	from := len(l.words) - k
-	if l.first[from] < 0 {
-		return parseSteps(l.words[from:])
+	first := l.first[len(l.words)-k]
+	if first < 0 { // a further name of branch is no function that an error leaves
+		return nil, false
 	}
-	return l.steps[l.first[from]:], true
+	return l.steps[first:], true
 }
 
 // parsePlace reads the place of a check, "file:line:col" with the file escaped: the import path,

@@ -618,14 +618,37 @@ func TestLongRoutes(t *testing.T) {
 		t.Errorf("%d routes are not in the inventory, want 5:\n%s", n, want)
 	}
 
-	// A short record without its "fail", which the limit of the stream left out, or with a number that
-	// cannot be, is no evidence, and no mistake.
+	// Two errors of one statement at once, as two threads have them: the number of the steps says
+	// which route a short record goes on from.
+	const of = " example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 "
+	one, two := strings.Join(routes[4], " "), strings.Join(routes[5], " ")
+	both := func(a, b string) string {
+		f := loadBasic(t)
+		text := strings.Concat(context.allocator, "fail 1", of, one, "\nfail 1", of, two, "\nexit 1", of, a, "\nexit 1", of, b, "\nend 1 pass\n")
+		m := merge(t, f, read(t, storeStream), strings.Replace(read(t, serviceStream), "end 1 pass\n", text, 1))
+		defer m.Free()
+		out := strings.NewBuilder()
+		for _, u := range m.Unmatched {
+			out.WriteString(strings.Concat(context.temp, u.Key, "\n"))
+		}
+		return out.String()
+	}
+	// The one has UpdateUser as its first function of the package, the other CreateUser.
+	one = strings.Replace(one, "UserService.UpdateUser example.org/cov/service:UserService.CreateUser", "UserService.CreateUser example.org/cov/service:UserService.UpdateUser", 1)
+	whole := both(strings.Join(strings.Split(one, " ")[1:], " "), strings.Join(strings.Split(two, " ")[1:], " "))
+	if got := both("+64/65", "+65/66"); got != whole || strings.Count(whole, "\n") != 2 {
+		t.Errorf("two errors at once are\n%s\nwant\n%s", got, whole)
+	}
+
+	// A short record without its "fail", which the limit of the stream left out, with a number that
+	// cannot be, or with one that is a further name of branch, is no evidence, and no mistake.
 	f := loadBasic(t)
-	lost := strings.Replace(read(t, serviceStream), "end 1 pass\n", `exit 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 +70/900
-exit 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 +0/83
-exit 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 +x
-end 1 pass
-`, 1)
+	lost := strings.Replace(read(t, serviceStream), "end 1 pass\n", strings.Concat(context.allocator,
+		"fail 1", of, strings.Join(routes[2], " "), "\n",
+		"exit 1", of, "+70/900\n", "exit 1", of, "+0/75\n", "exit 1", of, "+76/75\n", "exit 1", of, "+2/75\n", "exit 1", of, "+x\n", "end 1 pass\n"), 1)
+	if len(routes[2]) != 75 || !strings.HasSuffix(routes[2][73], "@second") {
+		t.Fatalf("the route has %d steps", len(routes[2]))
+	}
 	m := merge(t, f, read(t, storeStream), lost)
 	defer m.Free()
 	plain := loadBasic(t)
