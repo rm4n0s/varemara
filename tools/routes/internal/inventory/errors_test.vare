@@ -45,6 +45,60 @@ func loadSelection(t *testing.T, patterns ...string) Selection {
 	return Select(set, programs[0])
 }
 
+// everyErrors adds the tags and the error routes from every function of the selection: what the search
+// finds from a root, whether a test enters it or not.
+func everyErrors(inv *model.Inventory, sel Selection, limit int) {
+	Tags(inv, sel)
+	for _, n := range sel.Graph.Functions() {
+		if n.NoStep == "" && sel.selected(n.Pkg) {
+			Errors(inv, sel, n, limit)
+		}
+	}
+}
+
+// everyOutcomes is everyErrors for the outcome routes.
+func everyOutcomes(inv *model.Inventory, sel Selection, limit int) {
+	Tags(inv, sel)
+	for _, n := range sel.Graph.Functions() {
+		if n.NoStep == "" && sel.selected(n.Pkg) {
+			Outcomes(inv, sel, n, limit)
+		}
+	}
+}
+
+// loadInventory returns the inventory that "varemara routes" makes for the packages of the module in
+// dir, given by their directories below it, before any test runs.
+func loadInventory(t *testing.T, dir string, packages ...string) *model.Inventory {
+	inv := model.NewInventory()
+	patterns := make([]string, len(packages))
+	for i, p := range packages {
+		patterns[i] = strings.Concat(context.allocator, dir, "/", p)
+	}
+	sel := loadSelection(t, patterns...)
+	Tags(inv, sel)
+	Mains(inv, sel, DefaultLimit)
+	for _, p := range patterns {
+		Tests(inv, loadTests(t, p), DefaultLimit)
+	}
+	return inv
+}
+
+// loadTests loads the program of the tests of the package in dir.
+func loadTests(t *testing.T, dir string) Selection {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var conf load.Config
+	program, err := conf.LoadTest(dir, set, diags)
+	if err != nil {
+		t.Fatalf("LoadTest: %s", err.Route())
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		t.Fatalf("a mistake: %s", diags.List()[0].Msg)
+	}
+	return Select(set, program)
+}
+
 // blocks returns the items of the kinds, each as its key, its sites and its reasons of
 // uncertainty on lines of their own, in the order of their keys: what a search must find, without
 // the evidence of the tests.
@@ -125,10 +179,8 @@ func TestErrorsOfTheFixture(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()
-	sel := loadSelection(t, strings.Concat(context.temp, basic, "/..."))
-	inv := model.NewInventory()
+	inv := loadInventory(t, basic, "cache", "service", "store")
 	defer inv.Free()
-	Errors(inv, sel, DefaultLimit)
 	if partial := partials(inv); partial != "" {
 		t.Errorf("limitations that hide routes:\n%s", partial)
 	}
@@ -162,7 +214,7 @@ func TestErrorsOfASelection(t *testing.T) {
 		context.allocator = a.Allocator()
 		sel := loadSelection(t, tt.pattern)
 		inv := model.NewInventory()
-		Errors(inv, sel, DefaultLimit)
+		everyErrors(inv, sel, DefaultLimit)
 		if partial := partials(inv); partial != "" {
 			t.Errorf("%s: limitations that hide routes:\n%s", tt.pattern, partial)
 		}
@@ -188,7 +240,7 @@ func TestErrorsAreCantRoutes(t *testing.T) {
 		context.allocator = a.Allocator()
 		sel := loadSelection(t, pattern)
 		inv := model.NewInventory()
-		Errors(inv, sel, DefaultLimit)
+		everyErrors(inv, sel, DefaultLimit)
 		roots := 0
 		for _, n := range sel.Graph.Functions() {
 			if n.NoStep != "" || !sel.selected(n.Pkg) {
@@ -247,7 +299,7 @@ func TestErrorsThroughNoStep(t *testing.T) {
 	sel := loadSelection(t, "../../../../internal/routes/testdata/each")
 	inv := model.NewInventory()
 	defer inv.Free()
-	Errors(inv, sel, DefaultLimit)
+	everyErrors(inv, sel, DefaultLimit)
 	it := inv.Find("error-route example.org/each.spawn : StartFailed in thread.Start")
 	if it == nil {
 		for _, x := range inv.Items() {

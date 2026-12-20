@@ -35,3 +35,12 @@ func TestClear(t *testing.T) {
 		t.Error("no route")
 	}
 }
+
+// Save has a route of its own, which starts at it.
+func TestSave(t *testing.T) {
+	err := Save(1)
+	defer free(err)
+	if !err.HasRoute(Save.Full) {
+		t.Error("no route")
+	}
+}

@@ -1,0 +1,155 @@
+package load
+
+import (
+	"mem"
+	"path/filepath"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+	"vare/ast"
+	"vare/scanner"
+	"vare/types"
+)
+
+// A package with its test files, for the commands that read the tests of a program (step 63.7): the
+// port of LoadTest and splitTests of internal/build/test.go without the package main that the
+// compiler writes to run them.
+
+// outerSuffix is the end of the name and of the import path of an outer test package.
+const outerSuffix = "_test"
+
+// LoadTest loads and checks the program of the tests of the package in the directory dir: the
+// package with its test files, what it imports, and, when a test file has "package x_test", the
+// outer test package (SPEC §15), whose import path is the one of the package with "_test" behind
+// it. Roots of the Program has the package under test and then the outer test package. The
+// package main that runs the tests is not in it: Tests says which functions they are.
+//
+// The files go to set, and every mistake of the program to diags, as Load does. A directory of the
+// standard library is loaded as the library (LoadPatterns). LoadTest fails with the tags of Load.
+//
+// Allocates: everything that it returns and keeps is a block of a.
+func (c *Config) LoadTest(dir string, set *scanner.Set, diags *scanner.Diagnostics, a mem.Allocator = context.allocator) *Program cant {
+	context.allocator = a
+	mod := try FindModule(dir, set, diags)
+	mod = c.libraryModule(mod, dir)
+	ld := c.newLoader(mod, !filepath.IsAbs(dir), set, diags, a)
+	program := ptr(a, Program{Module: mod})
+	importPath := try ld.pathOf(dir)
+	names := try ld.sources(dir, true)
+	try needFiles(names, dir)
+	files := try ld.parseNames(names, nil)
+	ld.syntaxErrors = diags.Len() > ld.before
+	name, own, outerFiles := splitTests(files, set)
+	tested := ptr(a, Package{Path: importPath, Name: name, Dir: strings.Clone(dir, a), Std: ld.library, Files: own, Imports: make(map[string]*Package, a), loading: true})
+	if ld.library {
+		tested.Dir = importPath
+	}
+	ld.pkgs[importPath] = tested
+	ld.untested = tested
+	program.Roots = one(a, tested)
+	var outer *Package
+	if len(outerFiles) > 0 {
+		outer = ptr(a, Package{Path: strings.Concat(a, importPath, outerSuffix), Name: strings.Concat(a, name, outerSuffix), Dir: tested.Dir, Std: ld.library, Files: outerFiles, Imports: make(map[string]*Package, a), outerOf: tested})
+		ld.outerPath = outer.Path
+		program.Roots = appendTo(program.Roots, a, outer)
+	}
+
+	// The runtime first, as in every program: the package under test may be one that it imports.
+	var runtime *Package
+	if ld.hasStd(types.RuntimePath) {
+		runtime = try ld.load(types.RuntimePath, scanner.NoPos, ptr(a, Package{Path: mod.Path, Std: true}))
+	}
+	try ld.loadUntested()
+	if outer != nil {
+		ld.stack = one(a, outer.Path)
+		try ld.imports(outer)
+		ld.order = appendTo(ld.order, a, outer)
+	}
+	ld.stack = nil
+	ld.checkAll(ld.order, runtime, ld.before)
+	program.Packages = ld.order
+	return program
+}
+
+// loadUntested loads what the package under test of LoadTest imports, when that has not been done,
+// and puts the package behind it in the order of the program.
+func (ld *loader) loadUntested() cant {
+	p := ld.untested
+	if p == nil {
+		return
+	}
+	ld.untested = nil
+	ld.stack = appendTo(ld.stack, context.allocator, p.Path)
+	try ld.imports(p)
+	ld.stack = ld.stack[:len(ld.stack)-1]
+	p.loading = false
+	ld.order = appendTo(ld.order, context.allocator, p)
+}
+
+// splitTests splits the files of the directory of a package, its test files included, in the order
+// of their names. name is the name of the package: the one of its first file that is no test file,
+// and in a directory of test files alone the one of its first file, without "_test" behind it.
+// outer are the test files with "package <name>_test", and own the other files, those with a wrong
+// name too, which the checker reports. The lists are blocks of the allocator of the context.
+func splitTests(files []*ast.File, set *scanner.Set) (name string, own, outer []*ast.File) {
+	a := context.allocator
+	for _, f := range files {
+		if f.Name != nil && !IsTestFile(set, f) {
+			name = f.Name.Name
+			break
+		}
+	}
+	if name == "" {
+		name = strings.TrimSuffix(packageName(files), outerSuffix)
+	}
+	for _, f := range files {
+		base, isOuter := "", false
+		if f.Name != nil && IsTestFile(set, f) {
+			base, isOuter = strings.CutSuffix(f.Name.Name, outerSuffix)
+		}
+		if isOuter && base == name {
+			outer = appendTo(outer, a, f)
+		} else {
+			own = appendTo(own, a, f)
+		}
+	}
+	return name, own, outer
+}
+
+// IsTestFile reports whether the file of set is a test file: its name ends with TestSuffix.
+func IsTestFile(set *scanner.Set, f *ast.File) bool {
+	return strings.HasSuffix(set.Position(f.FileStart).File, TestSuffix)
+}
+
+// Tests returns the functions of the test files of the package that "varemara test" runs as tests,
+// in the order of the source: those with the name TestXxx, and the FuzzXxx, whose seeds it runs,
+// where Xxx does not start with a small letter. One with another signature than that of a test is a
+// mistake that the build of the tests reports, and not this function.
+//
+// Allocates: the list is one block of a.
+func (p *Package) Tests(set *scanner.Set, a mem.Allocator = context.allocator) []*ast.FuncDecl {
+	var list []*ast.FuncDecl
+	for _, f := range p.Files {
+		if !IsTestFile(set, f) {
+			continue
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if ok && fn.Recv == nil && fn.Name != nil && (isTestName(fn.Name.Name, "Test") || isTestName(fn.Name.Name, "Fuzz")) {
+				list = appendTo(list, a, fn)
+			}
+		}
+	}
+	return list
+}
+
+// isTestName reports whether name is prefix, or prefix and a name that does not start with a small
+// letter.
+func isTestName(name, prefix string) bool {
+	rest, ok := strings.CutPrefix(name, prefix)
+	if !ok {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	return rest == "" || !unicode.IsLower(r)
+}

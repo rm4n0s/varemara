@@ -7232,3 +7232,11 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **If you choose otherwise.** For (1), only runs through `main` could count, which shows nearly every program as untested. For (4), the functions could be a threshold of their own. For (5), the same end at an open call could be a flag of the two commands.
 
 **Not decided:** whether `varemara test -cover` (step 27.8) moves before M64. The order is unchanged until the owner says so.
+
+## 911. Where the route of an error starts that a function handles, and what a table of functions does (2026-12-20, step 63.7)
+
+**The question.** §28.9 says that a route is written from the function that a test enters. Two cases are left open. (a) `Price` calls `rate`, handles its error and returns 0: the error never leaves `Price`, so no route from `Price` has it, and the tag of `rate` would be on no route although a test reaches it. (b) A test calls its functions through a table that is declared outside the test: the source does not say which functions they are, so none of them would have a route even when the test checks it.
+
+**What I chose.** (a) The route starts at the function whose error is handled: `rate.Free`. That is the route that the handler itself sees (`err.Route()` in `Price`), and §28.3 already had it so for a caught error. An error that `main` handles is written from `main`, since `main` handles every error. (b) What the evidence shows that a test entered is an entry too, and all its routes are then in the report. A function of such a table that neither failed nor had an outcome leaves no evidence and stays in the list of the functions that no test reaches.
+
+**If you choose otherwise.** For (a), the route could be written with the function that handles the error in front (`Price->rate.Free`), which reads as if `Price` could fail. For (b), the evidence could have a record for each function that a test calls, which would make every test slower, or the tool could follow the functions of a table in a variable of the test file.

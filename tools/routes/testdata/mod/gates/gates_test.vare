@@ -2,7 +2,7 @@ package gates
 
 import "testing"
 
-// A's route is asserted, and with it Save's, which ends it.
+// A's route is asserted.
 func TestA(t *testing.T) {
 	err := A(1)
 	defer free(err)
@@ -17,5 +17,14 @@ func TestB(t *testing.T) {
 	defer free(err)
 	if err == nil {
 		t.Error("no error")
+	}
+}
+
+// Save has a route of its own, which starts at it.
+func TestSave(t *testing.T) {
+	err := Save(1)
+	defer free(err)
+	if !err.HasRoute(Save.Full) {
+		t.Error("no route")
 	}
 }

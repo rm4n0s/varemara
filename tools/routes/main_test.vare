@@ -156,6 +156,26 @@ func TestOnceAndAgain(t *testing.T) {
 	}
 }
 
+// Where the routes start (SPEC §28.9, step 63.7), in the module testdata/coverage/starts: a program
+// and two packages. Its routes start at the functions that the tests enter: through a helper of a test
+// file (Order, below main), in a nested case, through a table whose functions the source does not
+// say (Check, which failed, and not Seal, which did not), from the tests of another package
+// (Order->Take) and from an outer test package (Count). An error that Price handles ends there, what
+// ran through an open call is below it and not counted, the routes of main are apart with what
+// the tests ran of them, and the functions that no test reaches are a list. The tests fail, since
+// tags of the module are not tested.
+func TestStarts(t *testing.T) {
+	code, out, errOut := call(t, "-errors", "-outcomes", "../../testdata/coverage/starts/...")
+	if code != exitFailed || out != want(t, "starts") {
+		t.Errorf("exit code %d, report\n%s%s", code, out, errOut)
+	}
+	// One package alone: what its tests enter in another one is no route of the selection.
+	_, out, _ = call(t, "../../testdata/coverage/starts/stock")
+	if strings.Index(out, "Order") >= 0 || strings.Index(out, "Error routes             2     1") < 0 {
+		t.Errorf("stock alone:\n%s", out)
+	}
+}
+
 // The module of step 60.1, which has every status, repeated sites, a candidate route, two routes
 // that print alike and a function name of two packages.
 const basic = "../../testdata/coverage/basic/..."
@@ -535,7 +555,7 @@ func TestRecording(t *testing.T) {
 		got = append(got, strings.Concat(context.temp, "Written format=", format, " stdout=", strconv.FormatBool(stdout)))
 	}
 	sort.Strings(got[:])
-	const wantLeaves = "Analysed items=2 tests=false,Analysed items=2 tests=true,Analysed items=2 tests=true,Analysed items=2 tests=true,Written format=html stdout=false,Written format=json stdout=false,Written format=json stdout=true"
+	const wantLeaves = "Analysed items=1 tests=false,Analysed items=2 tests=true,Analysed items=2 tests=true,Analysed items=2 tests=true,Written format=html stdout=false,Written format=json stdout=false,Written format=json stdout=true"
 	if all := strings.Join(got[:], ",", context.temp); all != wantLeaves {
 		t.Errorf("the recording has\n%s\nwant\n%s", all, wantLeaves)
 	}
@@ -575,11 +595,11 @@ func TestPolicy(t *testing.T) {
 		{"hundred", []string{"-min-errors", "100", gates}, exitFailed, []string{"-min-errors 100.00: failed, 2 of 3 error routes asserted, 1 more needed"}, nil},
 		{"equality at 100", []string{"-min-errors", "100", "-min-outcomes", "100.00", ok}, exitOK, []string{"-min-errors 100.00: passed", "-min-outcomes 100.00: passed"}, nil},
 		{"combined", []string{"-min-errors", "90", "-min-outcomes", "100", gates, partial}, exitFailed, []string{
-			"    -min-errors 90.00: failed, 6 of 7 error routes asserted, 1 more needed\n        executed, unasserted B->Save.Full\n    -min-outcomes 100.00: passed, 1 of 1 outcome routes asserted\n",
+			"    -min-errors 90.00: failed, 4 of 5 error routes asserted, 1 more needed\n        executed, unasserted B->Save.Full\n    -min-outcomes 100.00: passed, 1 of 1 outcome routes asserted\n",
 		}, nil},
 		{"the details do not choose", []string{"-func", "A", "-errors", "-min-errors", "66.67", gates}, exitFailed, []string{"-min-errors 66.67: failed, 2 of 3 error routes asserted"}, nil},
-		{"filtered", []string{"-run", "TestA", "-min-errors", "0", gates}, exitFailed, []string{"-min-errors 0.00: incomplete, 2 of 3 error routes asserted; not whole: the tests were filtered by -run TestA\n"}, nil},
-		{"partial", []string{"-limit", "1", "-min-errors", "0", partial}, exitFailed, []string{"-min-errors 0.00: incomplete, 3 of 3 error routes asserted; not whole: a search stopped: known routes only\n"}, nil},
+		{"filtered", []string{"-run", "TestA", "-min-errors", "0", gates}, exitFailed, []string{"-min-errors 0.00: incomplete, 1 of 3 error routes asserted; not whole: the tests were filtered by -run TestA\n"}, nil},
+		{"partial", []string{"-limit", "1", "-min-errors", "0", partial}, exitFailed, []string{"-min-errors 0.00: incomplete, 1 of 1 error routes asserted; not whole: a search stopped: known routes only\n"}, nil},
 		{"another kind partial", []string{"-limit", "1", "-min-outcomes", "100", partial}, exitOK, []string{"-min-outcomes 100.00: passed, 1 of 1 outcome routes asserted\n"}, []string{"incomplete"}},
 		{"failed tests", []string{"-min-errors", "0", "testdata/mod/failing"}, exitFailed, []string{"-min-errors 0.00: incomplete", "not whole: tests failed"}, nil},
 		{"malformed", []string{"-min-errors", "66.671", gates}, exitError, []string{"routes: -min-errors is a percentage from 0 to 100 with at most two decimals, not 66.671\n"}, []string{"ok  \texample.org/covtool/gates"}},

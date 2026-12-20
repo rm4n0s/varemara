@@ -3,7 +3,7 @@
 // endings of their names (SPEC §4.1), the packages that they import, in the module or in the
 // standard library, and the order in which the packages start. It is the port of
 // internal/build/load.go and module.go of the compiler for what a check needs (step 42.7,
-// part C): no assembly files, no C files, no test programs and no cache; the route literals
+// part C): no assembly files, no C files and no cache; the route literals
 // are checked (step 42.8, vare/routes). The
 // standard library is read from the directory that VAREMARA_STD names (SPEC §25).
 package load
@@ -67,7 +67,18 @@ type Package struct {
 	Imports map[string]*Package // what its files import, by import path; nil for a package that was not found
 	Result  *types.Result       // what the checker made of it; nil when a syntax error kept the checker from running
 
-	loading bool // its imports are being loaded: importing it now closes a cycle
+	loading bool     // its imports are being loaded: importing it now closes a cycle
+	outerOf *Package // for the outer test package of LoadTest, the package under test (SPEC §15)
+}
+
+// importer returns the import path that the rule of the directories named internal goes by for
+// what p imports: its own, and for an outer test package the one of the package that it tests,
+// whose directory it is in.
+func (p *Package) importer() string {
+	if p.outerOf != nil {
+		return p.outerOf.Path
+	}
+	return p.Path
 }
 
 // TypeLines returns the type of every expression that the checker recorded in the files of
@@ -316,6 +327,9 @@ type loader struct {
 	before       int    // the number of diagnostics when the loader began
 	library      bool   // the loader loads the tree of the standard library itself (LoadPatterns)
 	root         string // the import path of a package that a pattern named: a package main is loaded then (LoadPatterns)
+
+	untested  *Package // the package under test until its imports are loaded, or nil (LoadTest)
+	outerPath string   // the import path of the outer test package, or "" when there is none
 }
 
 func packageName(files []*ast.File) string {
@@ -405,7 +419,7 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 		ld.diags.Add(pos, "invalid import path %q", importPath)
 		return nil
 	}
-	if msg := internalRule(importPath, from.Path, from.Std); msg != "" && importPath != ld.root {
+	if msg := internalRule(importPath, from.importer(), from.Std); msg != "" && importPath != ld.root {
 		ld.diags.Add(pos, "%s", msg)
 		return nil
 	}
@@ -419,6 +433,15 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 		}
 		return q
 	}
+	if ld.outerPath != "" && importPath == ld.outerPath {
+		ld.diags.Add(pos, "package %s is the outer test package of %s in this program", importPath, strings.TrimSuffix(importPath, outerSuffix))
+		return nil
+	}
+	if ld.untested != nil && ld.untested.Path == importPath {
+		// What the package runtime or one of its imports needs is loaded here, when it is
+		// first asked for.
+		try ld.loadUntested()
+	}
 	if q, seen := ld.pkgs[importPath]; seen {
 		switch {
 		case q == nil:
@@ -426,7 +449,8 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 		case q.loading:
 			ld.diags.Add(pos, "import cycle: %s", ld.cycle(importPath))
 			return nil
-		case q.Name == "main" && importPath != ld.root:
+		case q.Name == "main" && importPath != ld.root && (from.outerOf == nil || from.outerOf != q):
+			// The outer test package of a program imports it, as in Go.
 			ld.diags.Add(pos, "import %q is a program, not a package that can be imported", importPath)
 			return nil
 		}
@@ -558,10 +582,16 @@ func internalRule(importPath, from string, std bool) string {
 // wanted reports whether a file with the name given is a source file of a build with the
 // loader's layer to the system; a test file never is.
 func (ld *loader) wanted(name string) bool {
-	if !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) {
+	return !strings.HasSuffix(name, TestSuffix) && ld.wantedTest(name)
+}
+
+// wantedTest is wanted for a package with its test files: the layer of one of those is in its name
+// before "_test" (LoadTest).
+func (ld *loader) wantedTest(name string) bool {
+	if !strings.HasSuffix(name, SourceExt) {
 		return false
 	}
-	return ld.ofLayer(strings.TrimSuffix(name, SourceExt))
+	return ld.ofLayer(strings.TrimSuffix(strings.TrimSuffix(name, SourceExt), outerSuffix))
 }
 
 // ofLayer reports whether a file belongs to a build with the loader's layer to the system,
@@ -589,8 +619,8 @@ func hosted(files []*ast.File) bool {
 }
 
 // sources returns the source files of the package at path on the disk: the file itself, or
-// the files of a directory in the order of their names.
-func (ld *loader) sources(path string) []string cant PackageReadFailed {
+// the files of a directory in the order of their names, with its test files when tests is true.
+func (ld *loader) sources(path string, tests bool = false) []string cant PackageReadFailed {
 	a := context.allocator
 	info, err := os.Stat(path)
 	if err != nil {
@@ -605,7 +635,7 @@ func (ld *loader) sources(path string) []string cant PackageReadFailed {
 	}
 	var names []string
 	for _, entry := range entries {
-		if !entry.IsDir() && ld.wanted(entry.Name()) {
+		if !entry.IsDir() && (ld.wanted(entry.Name()) || tests && ld.wantedTest(entry.Name())) {
 			names = appendTo(names, a, filepath.JoinIn(a, path, entry.Name()))
 		}
 	}

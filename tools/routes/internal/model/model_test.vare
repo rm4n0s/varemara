@@ -55,9 +55,9 @@ func TestFixtureCounts(t *testing.T) {
 		want Count
 	}{
 		{ErrorTag, Count{Possible: 4, Executed: 3, Asserted: 3}},
-		{ErrorRoute, Count{Possible: 12, Executed: 6, Asserted: 5}},
+		{ErrorRoute, Count{Possible: 6, Executed: 5, Asserted: 4}},
 		{OutcomeTag, Count{Possible: 1, Executed: 1, Asserted: 1}},
-		{OutcomeRoute, Count{Possible: 4, Executed: 3, Asserted: 2}},
+		{OutcomeRoute, Count{Possible: 2, Executed: 2, Asserted: 1}},
 	}
 	for _, tt := range tests {
 		got := inv.Count(tt.kind)
@@ -65,8 +65,8 @@ func TestFixtureCounts(t *testing.T) {
 			t.Errorf("%s: %d/%d/%d %s, want %d/%d/%d", tt.kind.String(), got.Possible, got.Executed, got.Asserted, got.Status.String(), tt.want.Possible, tt.want.Executed, tt.want.Asserted)
 		}
 	}
-	if n := len(inv.Items()); n != 21 {
-		t.Errorf("%d items, want 21", n)
+	if n := len(inv.Items()); n != 13 {
+		t.Errorf("%d items, want 13", n)
 	}
 }
 
@@ -111,7 +111,16 @@ func appendItem(s []*Item, it *Item) []*Item {
 // TestShapes asks for the items of a method, of a function literal, as a step and as a root, and
 // of a generic function by its declaration, with the owner that a breakdown puts them under.
 func TestShapes(t *testing.T) {
-	inv := readFixture(t, context.allocator)
+	inv, err := Parse(`error-route example.org/cov/store.Repo.Put : Full
+error-route example.org/cov/service.UserService.Batch -> example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull
+error-route example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull
+error-tag example.org/cov/service.First : Empty
+error-route example.org/cov/service.FirstCount -> example.org/cov/service.First : Empty
+outcome-route example.org/cov/service.UserService.UpdateUser -> example.org/cov/service.audit : Audited
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer inv.Free()
 	tests := []struct {
 		key   string
@@ -286,7 +295,7 @@ func TestFree(t *testing.T) {
 	tr := mem.NewTracking()
 	defer tr.Destroy()
 	inv := readFixture(t, tr.Allocator())
-	if inv.Count(ErrorRoute).Possible != 12 {
+	if inv.Count(ErrorRoute).Possible != 6 {
 		t.Error("the inventory is not the fixture's")
 	}
 	inv.Free()

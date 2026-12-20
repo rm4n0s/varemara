@@ -1,0 +1,22 @@
+package stock_test
+
+import (
+	"example.org/starts/stock"
+	"testing"
+)
+
+func TestCount(t *testing.T) {
+	_, err := stock.Count("")
+	defer free(err)
+	if !err.HasRoute(stock.Count.Unknown) {
+		t.Error("no name")
+	}
+}
+
+func TestTake(t *testing.T) {
+	n, err := stock.Take("nut", 1)
+	defer free(err)
+	if n != 9 {
+		t.Error("one of ten")
+	}
+}

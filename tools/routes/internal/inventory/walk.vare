@@ -1,0 +1,244 @@
+package inventory
+
+import (
+	"mem"
+	"strings"
+	"tools/routes/internal/model"
+	"vare/load"
+	"vare/routes"
+	"vare/scanner"
+)
+
+// Tags notes the selected packages of the program in inv, and adds the tags that their functions
+// declare: an item of a row of tags for each, with the places of its fails or grows, and the
+// function in the list that Unreached reads (§28.9). The program is the one of
+// load.Config.LoadPatterns, without test files.
+func Tags(inv *model.Inventory, sel Selection) {
+	for _, p := range sel.Packages {
+		inv.Select(p.Path)
+		if p.Name == "main" {
+			inv.AddProgram(p.Path)
+		}
+	}
+	for _, n := range sel.Graph.Functions() {
+		if n.NoStep != "" || !sel.selected(n.Pkg) || len(n.Tags)+len(n.Grows) == 0 {
+			continue
+		}
+		for _, tag := range n.Tags {
+			it := newItem(model.ErrorTag, tag)
+			it.Steps = one(decl(n))
+			for _, at := range n.FailSites(tag) {
+				it.AddSite(sel.site(model.SiteFail, at))
+			}
+			inv.Add(it)
+		}
+		for _, tag := range n.Grows {
+			it := newItem(model.OutcomeTag, tag)
+			it.Steps = one(decl(n))
+			for _, at := range n.GrowSites(tag) {
+				it.AddSite(sel.site(model.SiteGrow, at))
+			}
+			inv.Add(it)
+		}
+		inv.AddFunction(model.Function{Decl: decl(n), At: sel.site(model.SiteCall, n.Pos), Errors: n.Tags, Outcomes: n.Grows})
+	}
+}
+
+// Mains adds the routes of the functions main of the selected programs (§28.9), of a program of
+// load.Config.LoadPatterns.
+func Mains(inv *model.Inventory, sel Selection, limit int) {
+	w := newWalker(inv, sel, limit)
+	for _, p := range sel.Packages {
+		if p.Name != "main" {
+			continue
+		}
+		if n := sel.function(p.Path, "main"); n != nil {
+			s := inv.AddStart(model.Start{Name: decl(n).String(context.temp), At: sel.site(model.SiteCall, n.Pos), Main: true})
+			w.from(n, s)
+		}
+	}
+}
+
+// Tests adds the routes of the tests of a package (§28.9): the program is the one of
+// load.Config.LoadTest, and its roots are the package and its outer test package. Each test function
+// is a start; the routes of the functions that it enters are walked once for the program.
+func Tests(inv *model.Inventory, sel Selection, limit int) {
+	noteTestCode(inv, sel)
+	w := newWalker(inv, sel, limit)
+	for _, p := range sel.Packages {
+		for _, fn := range p.Tests(sel.Set, context.temp) {
+			n := sel.function(p.Path, fn.Name.Name)
+			if n == nil {
+				continue
+			}
+			// The evidence names a test of the outer test package by the package under test.
+			name := model.Decl{Path: sel.Packages[0].Path, Name: n.Name}
+			s := inv.AddStart(model.Start{Name: strings.Concat(context.temp, name.Path, ".", name.Name), At: sel.site(model.SiteCall, n.Pos)})
+			w.from(n, s)
+		}
+	}
+}
+
+// Entered adds the routes of the functions that the tests of a package ran as entries and that Tests
+// did not find, with the program that Tests had.
+func Entered(inv *model.Inventory, sel Selection, limit int, found []model.Found) {
+	w := newWalker(inv, sel, limit)
+	for _, f := range found {
+		n := sel.function(f.Decl.Path, f.Decl.Name)
+		s := inv.StartOf(f.Test)
+		if n == nil || s == nil {
+			continue
+		}
+		w.enter(f.Outcomes, n, s)
+	}
+}
+
+// noteTestCode notes the functions of the program that are in test files.
+func noteTestCode(inv *model.Inventory, sel Selection) {
+	for _, n := range sel.Graph.Functions() {
+		if strings.HasSuffix(sel.Set.Position(n.Pos).File, load.TestSuffix) {
+			inv.AddTestCode(decl(n))
+		}
+	}
+}
+
+// function returns the function of the package with the import path and the name, or nil.
+func (s Selection) function(path, name string) *routes.Node {
+	for _, n := range s.Graph.Nodes(name) {
+		if n.Pkg == path {
+			return n
+		}
+	}
+	return nil
+}
+
+// An edge is a routes.Edge as a walker keeps it.
+type edge struct {
+	to      *routes.Node
+	at      []scanner.Pos
+	passes  bool
+	handled bool
+}
+
+// A visit is a function that the search of a start came to. covered says, for the routes of errors,
+// that the error of the function goes on through a function of a selected package above it, and, for
+// those of outcomes, that there is one above it: the function is then no entry.
+type visit struct {
+	n       *routes.Node
+	covered bool
+}
+
+// A walker looks for the entries of the starts of one program, and walks the routes of each entry
+// once.
+type walker struct {
+	inv   *model.Inventory
+	sel   Selection
+	limit int
+	edges map[*routes.Node][]edge
+	// errors and outcomes are the entries whose routes were walked, and mains the functions whose
+	// errors a function main handles, whose routes are written from it.
+	errors   map[*routes.Node]bool
+	outcomes map[*routes.Node]bool
+	mains    map[*routes.Node]bool
+}
+
+// newWalker returns a walker for the program of the selection, in the allocator of the context.
+func newWalker(inv *model.Inventory, sel Selection, limit int) *walker {
+	w := new(walker)
+	w.inv, w.sel, w.limit = inv, sel, limit
+	w.edges = make(map[*routes.Node][]edge)
+	w.errors = make(map[*routes.Node]bool)
+	w.outcomes = make(map[*routes.Node]bool)
+	w.mains = make(map[*routes.Node]bool)
+	return w
+}
+
+// below returns the edges of n, which the walker keeps.
+func (w *walker) below(n *routes.Node) []edge {
+	list, ok := w.edges[n]
+	if !ok {
+		found := w.sel.Graph.Edges(n)
+		list = make([]edge, len(found))
+		for i, e := range found {
+			list[i] = edge{to: e.To, at: make([]scanner.Pos, len(e.At)), passes: e.Passes, handled: e.Handled}
+			copy(list[i].at, e.At)
+		}
+		w.edges[n] = list
+	}
+	return list
+}
+
+// from finds the entries that the start s, the function n, reaches, notes the functions that it
+// reaches when it is a test, and walks the routes of the entries that are new in the program.
+func (w *walker) from(n *routes.Node, s *model.Start) {
+	// What the search of one start needs goes with it.
+	outer := context.temp
+	scratch := mem.NewArena(scratchChunk, context.allocator)
+	if scratch == nil {
+		panic("out of memory")
+	}
+	defer scratch.Destroy()
+	for _, outcomes := range [2]bool{false, true} {
+		context.temp = scratch.Allocator()
+		seen := make(map[visit]bool, context.temp)
+		queue := make([dynamic]visit, context.temp)
+		queue = append(queue, visit{n: n})
+		seen[visit{n: n}] = true
+		for i := 0; i < len(queue); i++ {
+			v := queue[i]
+			d := decl(v.n)
+			if !s.Main {
+				w.inv.Reach(d)
+			}
+			step := w.inv.IsStep(d)
+			if step && !v.covered {
+				w.enter(outcomes, v.n, s)
+			}
+			main := w.inv.IsMain(d)
+			for _, e := range w.below(v.n) {
+				if !outcomes && main && e.handled {
+					// What main handles is written from main.
+					w.main(v.n, e)
+				}
+				next := visit{n: e.to, covered: v.covered || step}
+				if !seen[next] && (outcomes || e.passes || main) {
+					seen[next] = true
+					queue = append(queue, next)
+				}
+				handled := visit{n: e.to}
+				if !outcomes && e.handled && !main && !seen[handled] {
+					seen[handled] = true
+					queue = append(queue, handled)
+				}
+			}
+		}
+		context.temp = outer
+	}
+}
+
+// enter notes that the start reaches the entry n, and walks its routes when the program has not.
+func (w *walker) enter(outcomes bool, n *routes.Node, s *model.Start) {
+	w.inv.Enter(outcomes, decl(n), s)
+	walked := w.errors
+	if outcomes {
+		walked = w.outcomes
+	}
+	if walked[n] {
+		return
+	}
+	walked[n] = true
+	if outcomes {
+		Outcomes(w.inv, w.sel, n, w.limit)
+	} else {
+		Errors(w.inv, w.sel, n, w.limit)
+	}
+}
+
+// main adds the routes of the errors that the function main handles at the edge e, from main.
+func (w *walker) main(n *routes.Node, e edge) {
+	if w.mains[e.to] {
+		return
+	}
+	w.mains[e.to] = true
+	errorsBelow(w.inv, w.sel, e.to, w.limit, n, e.at)
+}

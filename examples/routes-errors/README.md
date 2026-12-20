@@ -46,7 +46,7 @@ The test already makes the route happen; it asks for the route in place of `err 
  }
 ```
 
-and the row of `Parse` is then `3 3 100.00% 3 100.00%`. A check of a route asserts the routes that end in it too: `parseLine->parseValue.BadNumber`, which starts at `parseLine`, is asserted by the same line.
+and the row of `Parse` is then `3 3 100.00% 3 100.00%`. A check asserts the route whose every step it names: `parseValue.BadNumber` alone would say how the line fails in `parseValue`, and not that `Parse` passes it on.
 
 ```
 varemara run examples/routes-errors
@@ -55,4 +55,4 @@ varemara routes -func Parse -missing examples/routes-errors   # what is not asse
 varemara routes -html routes.html examples/routes-errors    # the same as a page
 ```
 
-The whole report has more rows than `Parse`: `main` prints, and a write to the standard output is an outcome of the library (SPEC §17.5) with many routes, which no test runs. The test of the compiler `internal/e2e.TestRoutesExamples` runs the coverage of this example before and after the change, with both backends.
+The whole report also has `parseValue`, which a test calls itself, and the routes from `main`, which are counted apart: no test runs `main`, and each of its routes says what a test ran of it. The test of the compiler `internal/e2e.TestRoutesExamples` runs the coverage of this example before and after the change, with both backends.

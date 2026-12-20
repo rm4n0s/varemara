@@ -11,9 +11,13 @@
 # four rows:
 #
 #   error tags      4 possible, 3 executed, 3 asserted
-#   error routes   12 possible, 6 executed, 5 asserted
+#   error routes    6 possible, 5 executed, 4 asserted
 #   outcome tags    1 possible, 1 executed, 1 asserted
-#   outcome routes  4 possible, 3 executed, 2 asserted
+#   outcome routes  2 possible, 2 executed, 1 asserted
+#
+# A route starts at the function that a test enters (SPEC §28.9, step 63.7): DeleteUser, Batch and
+# FirstCount, which no test calls, start none, and neither does cache.Save, which a test reaches
+# through CreateUser alone.
 
 error-tag example.org/cov/store.Save : DiskFull
 	fail example.org/cov/store/store.vare:10:3
@@ -35,21 +39,18 @@ error-tag example.org/cov/service.First : Empty
 	executed example.org/cov/service.TestFirst
 	asserted example.org/cov/service.TestFirst@example.org/cov/service/service_test.vare:50:6
 
-# The route of a function that fails itself, which a longer route that runs through it executes,
-# and which a longer check asserts with its suffix.
+# The route of a function that a test calls itself. The tests of service run Save below CreateUser and
+# UpdateUser, and those routes are others.
 error-route example.org/cov/store.Save : DiskFull
 	fail example.org/cov/store/store.vare:10:3
-	executed example.org/cov/service.TestCreate example.org/cov/service.TestUpdate example.org/cov/store.TestSave
-	asserted example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:24:6 example.org/cov/store.TestSave@example.org/cov/store/store_test.vare:8:6
+	executed example.org/cov/store.TestSave
+	asserted example.org/cov/store.TestSave@example.org/cov/store/store_test.vare:8:6
 
 # A method.
 error-route example.org/cov/store.Repo.Put : Full
 	fail example.org/cov/store/store.vare:20:3
 	executed example.org/cov/store.TestPut
 	asserted example.org/cov/store.TestPut@example.org/cov/store/store_test.vare:17:6
-
-error-route example.org/cov/cache.Save : DiskFull
-	fail example.org/cov/cache/cache.vare:7:3
 
 # Two sites of one route are one item with both.
 error-route example.org/cov/service.UserService.CreateUser -> example.org/cov/store.Save : DiskFull
@@ -70,46 +71,13 @@ error-route example.org/cov/service.UserService.UpdateUser -> example.org/cov/st
 	fail example.org/cov/store/store.vare:10:3
 	executed example.org/cov/service.TestUpdate
 
-# A third caller that no test runs.
-error-route example.org/cov/service.UserService.DeleteUser -> example.org/cov/store.Save : DiskFull
-	call example.org/cov/service/service.vare:31:6
-	fail example.org/cov/store/store.vare:10:3
-
-# A function literal, as a step and as a root. Batch calls it through the variable keep, a
-# function value: the graph has every function of its type there, so the route is a candidate
-# (step 60.3).
-error-route example.org/cov/service.UserService.Batch -> example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull
-	call example.org/cov/service/service.vare:41:7
-	call example.org/cov/service/service.vare:38:7
-	fail example.org/cov/store/store.vare:10:3
-	uncertain value
-
-error-route example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull
-	call example.org/cov/service/service.vare:38:7
-	fail example.org/cov/store/store.vare:10:3
-
-# A generic function, by its declaration, and the two that use it.
-error-route example.org/cov/service.First : Empty
-	fail example.org/cov/service/service.vare:53:3
-	executed example.org/cov/service.TestFirst
-	asserted example.org/cov/service.TestFirst@example.org/cov/service/service_test.vare:50:6
-
 error-route example.org/cov/service.FirstName -> example.org/cov/service.First : Empty
 	call example.org/cov/service/service.vare:59:57
 	fail example.org/cov/service/service.vare:53:3
 	executed example.org/cov/service.TestFirst
 	asserted example.org/cov/service.TestFirst@example.org/cov/service/service_test.vare:50:6
 
-error-route example.org/cov/service.FirstCount -> example.org/cov/service.First : Empty
-	call example.org/cov/service/service.vare:61:53
-	fail example.org/cov/service/service.vare:53:3
-
 outcome-tag example.org/cov/service.audit : Audited
-	grow example.org/cov/service/service.vare:47:2
-	executed example.org/cov/service.TestCreate example.org/cov/service.TestUpdate
-	asserted example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:18:6
-
-outcome-route example.org/cov/service.audit : Audited
 	grow example.org/cov/service/service.vare:47:2
 	executed example.org/cov/service.TestCreate example.org/cov/service.TestUpdate
 	asserted example.org/cov/service.TestCreate@example.org/cov/service/service_test.vare:18:6
@@ -124,8 +92,3 @@ outcome-route example.org/cov/service.UserService.UpdateUser -> example.org/cov/
 	call example.org/cov/service/service.vare:26:2
 	grow example.org/cov/service/service.vare:47:2
 	executed example.org/cov/service.TestUpdate
-
-# The third caller of the event, which no test runs.
-outcome-route example.org/cov/service.UserService.DeleteUser -> example.org/cov/service.audit : Audited
-	call example.org/cov/service/service.vare:32:2
-	grow example.org/cov/service/service.vare:47:2

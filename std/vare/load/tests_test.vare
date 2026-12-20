@@ -1,0 +1,157 @@
+package load
+
+import (
+	"strings"
+	"testing"
+	"vare/ast"
+	"vare/parser"
+	"vare/scanner"
+)
+
+// TestSplitTests is the test of internal/build: how the files of a directory with its test files are
+// split into those of the package and those of its outer test package (SPEC §15). A file is
+// written as its name and the name of its package clause.
+func TestSplitTests(t *testing.T) {
+	tests := []struct {
+		name, files, want string
+	}{
+		{"no file", "", "_ | | "},
+		{"no test file", "a.vare p", "p | a.vare | "},
+		{"test files of the package", "a.vare p,a_test.vare p", "p | a.vare a_test.vare | "},
+		{"both kinds", "a.vare p,a_test.vare p,b_test.vare p_test", "p | a.vare a_test.vare | b_test.vare"},
+		{"the outer test file comes first", "a_test.vare p_test,b.vare p", "p | b.vare | a_test.vare"},
+		{"test files alone", "a_test.vare p_test,b_test.vare p", "p | b_test.vare | a_test.vare"},
+		{"outer test files alone", "a_test.vare p_test", "p | | a_test.vare"},
+		{"a third name stays with the package", "a.vare p,a_test.vare q_test,b_test.vare q", "p | a.vare a_test.vare b_test.vare | "},
+		{"a file that is no test file has no outer test package", "a.vare p,b.vare p_test", "p | a.vare b.vare | "},
+		{"a package whose own name ends in _test", "a.vare p_test,a_test.vare p_test,b_test.vare p_test_test", "p_test | a.vare a_test.vare | b_test.vare"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := arena(t)
+			defer a.Destroy()
+			context.allocator = a.Allocator()
+			set := scanner.NewSet()
+			diags := scanner.NewDiagnostics()
+			var files []*ast.File
+			for _, file := range strings.Split(tt.files, ",") {
+				if file == "" {
+					continue
+				}
+				name, clause, _ := strings.Cut(file, " ")
+				src := ptr(a.Allocator(), scanner.File{Name: name, Content: strings.Bytes(cat("package ", clause, "\n"), a.Allocator())})
+				files = appendTo(files, a.Allocator(), parser.ParseFile(set.Add(src), diags))
+			}
+			name, own, outer := splitTests(files, set)
+			b := strings.NewBuilder()
+			b.WriteString(cat(name, " |"))
+			for _, f := range own {
+				b.WriteString(cat(" ", set.Position(f.FileStart).File))
+			}
+			b.WriteString(" |")
+			for _, f := range outer {
+				b.WriteString(cat(" ", set.Position(f.FileStart).File))
+			}
+			if len(outer) == 0 {
+				b.WriteString(" ")
+			}
+			if b.String() != tt.want {
+				t.Errorf("%q, want %q", b.String(), tt.want)
+			}
+		})
+	}
+}
+
+// loadTest loads the tests of the directory dir of the tree, with the library in std (or none), and
+// returns the import paths of the packages of the program, " | ", those of its roots, " | ", the
+// names of the tests of the roots, and the messages of the diagnostics, one in each line.
+func (tr *tree) loadTest(dir, std string) string {
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	conf := Config{Std: tr.in("no-library")}
+	if std != "" {
+		conf.Std = tr.in(std)
+	}
+	program, err := conf.LoadTest(tr.in(dir), set, diags)
+	if err != nil {
+		return cat("fails: ", string(err.Route(context.temp)))
+	}
+	b := strings.NewBuilder()
+	b.WriteString(cat(pathsOf(program.Packages), " | ", pathsOf(program.Roots), " |"))
+	for _, p := range program.Roots {
+		for _, fn := range p.Tests(set) {
+			b.WriteString(cat(" ", fn.Name.Name))
+		}
+	}
+	for _, d := range diags.List() {
+		b.WriteString(cat("\n", strings.ReplaceAll(d.Msg, tr.dir, "$DIR", context.temp)))
+	}
+	if diags.Len() == 0 {
+		for _, p := range program.Packages {
+			if p.Result == nil {
+				b.WriteString(cat("\nnot checked: ", p.Path))
+			}
+		}
+	}
+	return b.String()
+}
+
+// TestLoadTest checks the program of the tests of a package: its test files and those of the outer
+// test package, which may import a package that imports the one under test, the order of the
+// packages, the tests, and the mistakes that only such a program has.
+func TestLoadTest(t *testing.T) {
+	const module = "module example.org/m\n"
+	const over = "package over\n\nimport \"example.org/m/p\"\n\nfunc G() { p.F() }\n"
+	tests := []struct {
+		name  string
+		files []string
+		std   string
+		want  string
+	}{
+		{"test files of both kinds", []string{
+			"vare.mod", module,
+			"p/p.vare", "package p\n\nfunc F() {}\n",
+			"p/a_test.vare", "package p\n\nimport \"example.org/m/low\"\n\nfunc TestB(x int) { low.H() }\n\nfunc Testify() {}\n\nfunc TestA(x int) {}\n",
+			"p/b_test.vare", "package p_test\n\nimport \"example.org/m/over\"\n\nfunc FuzzC(x int) { over.G() }\n\nfunc Test() {}\n\nfunc BenchmarkD() {}\n",
+			"low/low.vare", "package low\n\nfunc H() {}\n",
+			"over/over.vare", over,
+		}, "", "example.org/m/low example.org/m/p example.org/m/over example.org/m/p_test | example.org/m/p example.org/m/p_test | TestB TestA FuzzC Test"},
+		{"no test file", []string{"vare.mod", module, "p/p.vare", "package p\n"}, "", "example.org/m/p | example.org/m/p |"},
+		{"a file of another layer", []string{"vare.mod", module, "p/p.vare", "package p\n", "p/x_linux_test.vare", "package p\n\nfunc TestX() {}\n", "p/x_libc_test.vare", "package p\n\nfunc TestY() {}\n"}, "",
+			"example.org/m/p | example.org/m/p | TestY"},
+		{"the outer test package of a program imports it", []string{
+			"vare.mod", module, "p/p.vare", "package main\n\nfunc F() {}\n\nfunc main() {}\n",
+			"p/p_test.vare", "package main_test\n\nimport main \"example.org/m/p\"\n\nfunc TestF() { main.F() }\n",
+		}, "", "example.org/m/p example.org/m/p_test | example.org/m/p example.org/m/p_test | TestF"},
+		{"a test file of the package closes a cycle", []string{
+			"vare.mod", module, "p/p.vare", "package p\n\nfunc F() {}\n", "p/p_test.vare", "package p\n\nimport _ \"example.org/m/over\"\n", "over/over.vare", over,
+		}, "", "example.org/m/over example.org/m/p | example.org/m/p |\nimport cycle: example.org/m/p imports example.org/m/over, example.org/m/over imports example.org/m/p"},
+		{"the outer test package is not imported", []string{
+			"vare.mod", module, "p/p.vare", "package p\n", "p/p_test.vare", "package p_test\n\nimport _ \"example.org/m/p_test\"\n",
+		}, "", "example.org/m/p example.org/m/p_test | example.org/m/p example.org/m/p_test |\npackage example.org/m/p_test is the outer test package of example.org/m/p in this program"},
+		{"an internal package of the directory", []string{
+			"vare.mod", module, "p/p.vare", "package p\n", "p/internal/q/q.vare", "package q\n\nfunc F() {}\n",
+			"p/p_test.vare", "package p_test\n\nimport \"example.org/m/p/internal/q\"\n\nfunc TestQ() { q.F() }\n",
+		}, "", "example.org/m/p example.org/m/p/internal/q example.org/m/p_test | example.org/m/p example.org/m/p_test | TestQ"},
+		{"a package that the runtime imports", []string{
+			"vare.mod", "module std\n", "runtime/runtime.vare", "package runtime\n\nimport _ \"p\"\n", "p/p.vare", "package p\n",
+			"p/p_test.vare", "package p\n\nimport _ \"low\"\n\nfunc TestP() {}\n", "low/low.vare", "package low\n",
+		}, "", "low p runtime | p | TestP"},
+		{"no source file", []string{"vare.mod", module, "p/readme.txt", "x"}, "", "fails: Config.LoadTest->needFiles.NoSourceFiles"},
+		{"a syntax error in a test file", []string{"vare.mod", module, "p/p.vare", "package p\n", "p/p_test.vare", "package p\n\nfunc TestP( {\n"}, "",
+			"example.org/m/p | example.org/m/p | TestP\nexpected"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := arena(t)
+			defer a.Destroy()
+			context.allocator = a.Allocator()
+			tr := newTree(t, tt.files...)
+			defer tr.remove()
+			got := tr.loadTest("p", tt.std)
+			if got != tt.want && !(strings.HasSuffix(tt.want, "expected") && strings.HasPrefix(got, tt.want)) {
+				t.Errorf("%s\nwant %s", got, tt.want)
+			}
+		})
+	}
+}

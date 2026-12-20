@@ -1,14 +1,14 @@
 Varemara routes
                   Possible   Executed            Asserted
 Error tags               1     1 100.00%           1 100.00%
-Error routes             2     2 100.00%           2 100.00%
+Error routes             1     1 100.00%           1 100.00%
 Outcome tags             1     1 100.00%           1 100.00%
 Outcome routes           1     1 100.00%           1 100.00%
 
 package example.org/covtool/ok
                   Possible   Executed            Asserted
 Error tags               1     1 100.00%           1 100.00%
-Error routes             2     2 100.00%           2 100.00%
+Error routes             1     1 100.00%           1 100.00%
 Outcome tags             1     1 100.00%           1 100.00%
 Outcome routes           1     1 100.00%           1 100.00%
 function Create
@@ -18,4 +18,3 @@ Outcome tags             1     1 100.00%           1 100.00%
 Outcome routes           1     1 100.00%           1 100.00%
 function Save
 Error tags               1     1 100.00%           1 100.00%
-Error routes             1     1 100.00%           1 100.00%

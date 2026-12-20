@@ -8,5 +8,5 @@ func Log(n int) cant Lost {
 	}
 }
 
-// Flush logs; no test calls it.
+// Flush logs; no test makes it fail.
 func Flush(n int) cant { try Log(n) }

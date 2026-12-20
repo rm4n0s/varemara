@@ -214,15 +214,7 @@ func isStdModule(mod *Module) bool {
 // only a pattern that is not recursive reports.
 func (ld *loader) loadRoot(dir string, recursive bool) *Package cant {
 	a := context.allocator
-	abs := try filepath.Abs(dir, context.temp)
-	importPath := ld.mod.Path
-	if rel, err := filepath.Rel(ld.mod.Dir, abs, context.temp); err == nil && rel != "." {
-		importPath = cat(ld.mod.Path, "/", filepath.ToSlash(rel, context.temp))
-		if ld.library {
-			importPath = filepath.ToSlash(rel, context.temp)
-		}
-	}
-	importPath = strings.Clone(importPath, a)
+	importPath := try ld.pathOf(dir)
 	probe := dir
 	if ld.library {
 		probe = filepath.Join(ld.mod.Dir, filepath.FromSlash(importPath, context.temp))
@@ -241,6 +233,21 @@ func (ld *loader) loadRoot(dir string, recursive bool) *Package cant {
 	root := try ld.load(importPath, scanner.NoPos, ptr(a, Package{Path: ld.mod.Path, Std: ld.library}))
 	ld.root = ""
 	return root
+}
+
+// pathOf returns the import path of the package in the directory dir, which belongs to the module of
+// the loader: for a package of the standard library, the one that every program knows it by. It is
+// a block of the allocator of the context.
+func (ld *loader) pathOf(dir string) string cant {
+	abs := try filepath.Abs(dir, context.temp)
+	rel, err := filepath.Rel(ld.mod.Dir, abs, context.temp)
+	if err != nil || rel == "." {
+		return strings.Clone(ld.mod.Path, context.allocator)
+	}
+	if ld.library {
+		return strings.Clone(filepath.ToSlash(rel, context.temp), context.allocator)
+	}
+	return strings.Concat(context.allocator, ld.mod.Path, "/", filepath.ToSlash(rel, context.temp))
 }
 
 // finish checks the packages of the program of ld, with the runtime on the side as Load does,

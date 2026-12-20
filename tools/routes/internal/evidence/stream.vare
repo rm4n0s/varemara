@@ -91,9 +91,18 @@ func isRecordKind(k string) bool {
 func Parse(text string, a mem.Allocator = context.allocator) *Stream cant Syntax, OtherVersion {
 	s := newStream(a)
 	sa := s.arena.Allocator() // what the stream holds; a failure is made with the allocator of the context
+	// The words of a line are in an arena that the next line empties.
+	outer := context.temp
+	words := scratch()
+	defer func() {
+		context.temp = outer
+		words.Destroy()
+	}()
+	context.temp = words.Allocator()
 	n := 0
 	header := 0 // the lines of the header that were read
 	for len(text) > 0 {
+		words.Reset()
 		line, rest, whole := strings.Cut(text, "\n")
 		text = rest
 		n++

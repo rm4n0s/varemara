@@ -11,32 +11,32 @@ import (
 // A Merge adds the evidence of streams to an inventory (§28.3). Only a run that passed, in a
 // hierarchy of runs that all passed, credits an item: the item is executed by the test, or
 // asserted by a check of it. The evidence of other runs is Labelled, with their status; a path
-// that ran from a root of the inventory and that the inventory does not have is Unmatched, with
-// the reason; what makes the evidence incomplete is a Problem. Nothing of these is counted.
+// that entered a selected package and that the inventory does not have is Unmatched, with the
+// reason; what makes the evidence incomplete is a Problem. Nothing of these is counted.
 //
-// An error route is executed by a test when an error that a run of it made left the root of the
-// route through its steps (the record "exit"), and an error tag when a fail statement made it
-// ("fail"). An outcome route is executed when a leaf that a run grew has the steps from the root,
-// which may be any step of the path of the leaf, and an outcome tag with every leaf of it ("grow").
-// A check asserts a route when what it asked for is the end of the route of what it found, from
-// the root, at the start of a step, and up to the tag, as written; and the routes of the steps
-// after that root, which it names too. It asserts the tag by the rules of the ledger (§15). A
-// check of an error asserts only what the same run executed; a check of a leaf what the leaf
-// executed, and nothing for a leaf that was read back.
+// A route that ran is written from its entry (§28.9): the first function of a selected package that is
+// in no test file. An error route is executed by a test when an error that a run of it made left
+// the functions of the route (the records "exit", of which the longest counts: an error that went on
+// through a function did not end below it), and an error tag when a fail statement made it ("fail").
+// An outcome route is executed when a leaf that a run grew has the steps from the entry, and an
+// outcome tag with every leaf of it ("grow"). A route that goes through an open call is added below
+// the open route, which is executed with it. A check asserts a route when what it asked for names
+// every step of it, from the entry up to the tag, as written. It asserts the tag by the rules of the
+// ledger (§15). A check of an error asserts only what the same run executed; a check of a leaf what
+// the leaf executed, and nothing for a leaf that was read back.
 //
 // Everything that it holds besides the inventory is in an arena of its own, which Free gives back.
 type Merge struct {
 	inv     *model.Inventory
 	build   string
 	sources map[string]string
-	roots   map[string]bool // "kind decl" of each root of a route of the inventory
 	tags    map[string]bool // the packages that declare a tag of the inventory
 	opens   map[string][]*model.Item // the open routes, by their kind and steps (openKey)
 	// Labelled is the evidence of the runs that credit nothing, by test and status, in the order
 	// of their tests.
 	Labelled [dynamic]*Labelled
-	// Unmatched is what ran from a root of the inventory and is not one of its items, by key and
-	// reason, in the order of their keys.
+	// Unmatched is what ran in a selected package and is no item of the inventory, by key and reason,
+	// in the order of their keys.
 	Unmatched [dynamic]*Unmatched
 	// Problems are what makes the evidence of a package incomplete, in the order of the packages.
 	Problems [dynamic]Problem
@@ -64,7 +64,7 @@ type Unmatched struct {
 
 // The reasons of Unmatched.
 const (
-	// NotInInventory is a path from a root of the inventory that its search did not find.
+	// NotInInventory is a path from an entry that no search found.
 	NotInInventory = "not-in-inventory"
 	// Reduced is an error that left a function without its route (§9.4): its route is not known,
 	// and the key is the one of its tag.
@@ -97,7 +97,6 @@ func NewMerge(inv *model.Inventory, build string, sources map[string]string, a m
 	for p, h := range sources {
 		m.sources[strings.Clone(p)] = strings.Clone(h)
 	}
-	m.roots = make(map[string]bool)
 	m.tags = make(map[string]bool)
 	m.opens = make(map[string][]*model.Item)
 	for _, it := range inv.Items() {
@@ -112,9 +111,7 @@ func NewMerge(inv *model.Inventory, build string, sources map[string]string, a m
 			more[len(list)] = it
 			m.opens[k] = more
 		}
-		if it.Kind.IsRoute() {
-			m.roots[rootKey(it.Kind, it.Steps[0], context.allocator)] = true
-		} else {
+		if !it.Kind.IsRoute() {
 			m.tags[strings.Clone(it.Steps[0].Path)] = true
 		}
 	}
@@ -133,11 +130,6 @@ func (m *Merge) Free() {
 	}
 }
 
-// rootKey returns "kind decl": a root of a route of the kind.
-func rootKey(k model.Kind, d model.Decl, a mem.Allocator) string {
-	return strings.Concat(a, k.String(), " ", d.String(context.temp))
-}
-
 // openKey returns the kind and the steps of an open route.
 func openKey(k model.Kind, steps []model.Decl, a mem.Allocator) string {
 	it := model.Item{Kind: k, Steps: steps}
@@ -146,29 +138,22 @@ func openKey(k model.Kind, steps []model.Decl, a mem.Allocator) string {
 
 // openOf returns the open route that the route of the steps to the tag goes through (§28.9): the
 // longest one that its first steps are, whose call can be the one of the step behind them (a method
-// of the name that the interface has, or any function behind a call of a function value). It
-// returns nil when there is none.
-func (m *Merge) openOf(k model.Kind, steps []step, tag model.Decl) *model.Item {
+// of the name that the interface has, or any function behind a call of a function value), and how
+// many of the steps it has. next has, for each step, the name of the function that stood directly
+// below it. It returns nil when there is none.
+func (m *Merge) openOf(k model.Kind, steps []step, next []string) (*model.Item, int) {
 	decls := make([]model.Decl, len(steps), context.temp)
 	for i, s := range steps {
 		decls[i] = s.decl
 	}
 	for n := len(steps); n > 0; n-- {
-		list := m.opens[openKey(k, decls[:n], context.temp)]
-		if len(list) == 0 {
-			continue
-		}
-		next := tag
-		if n < len(steps) {
-			next = decls[n]
-		}
-		for _, it := range list {
-			if strings.HasPrefix(it.Open, "func(") || methodOf(it.Open) == methodOf(next.Name) {
-				return it
+		for _, it := range m.opens[openKey(k, decls[:n], context.temp)] {
+			if strings.HasPrefix(it.Open, "func(") || methodOf(it.Open) == methodOf(next[n-1]) {
+				return it, n
 			}
 		}
 	}
-	return nil
+	return nil, 0
 }
 
 // methodOf returns what stands behind the last dot of a name, or the name.
@@ -217,6 +202,18 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 	if s.Filter != "" {
 		m.problem(s.Package, "filter", s.Filter)
 	}
+	// What the reading needs goes with it: what is kept to its end is in hold, and what one record needs
+	// is in an arena that the next one empties, since a stream has a record for each error that left
+	// a function.
+	outer := context.temp
+	work, rec := scratch(), scratch()
+	defer func() {
+		context.temp = outer
+		rec.Destroy()
+		work.Destroy()
+	}()
+	hold := work.Allocator()
+	context.temp = hold
 	names := make([]string, len(s.Runs), context.temp)
 	status := make([]string, len(s.Runs), context.temp)
 	for i, r := range s.Runs {
@@ -235,7 +232,11 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 	leaves := make(map[string]*leaf, context.temp)
 	executed := make(map[string]bool, context.temp) // "run key" of what each run executed
 	late, outside := 0, 0
+	chains := newTrail()
+	made := newTrail() // the fails, with the whole route of each, for a program with a function main
 	for _, r := range s.Records {
+		rec.Reset()
+		context.temp = rec.Allocator()
 		if r.Run == 0 {
 			outside++
 			continue
@@ -250,8 +251,18 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 			if tag, name, ok := parseTag(r.Words, 0); ok {
 				key := tagKey(model.ErrorTag, tag, name)
 				m.execute(test, st, r.Run, executed, key, model.ErrorTag, tag)
+				if steps, ok := parseSteps(r.Words[2:]); ok {
+					m.ran(steps)
+					if m.inv.HasProgram() {
+						context.temp = hold
+						tag, name, _ := parseTag(r.Words, 0)
+						steps, _ := parseSteps(r.Words[2:])
+						made.add(newChain(r, test, st, tag, name, steps))
+					}
+				}
 			}
 		case "exit":
+			context.temp = hold // a chain goes on with a later record
 			tag, name, ok := parseTag(r.Words, 0)
 			if !ok || len(r.Words) < 3 {
 				continue
@@ -267,8 +278,14 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 			if !ok || len(steps) == 0 {
 				continue
 			}
-			key := routeKey(model.ErrorRoute, steps, tag, name)
-			m.executeRoute(test, st, r.Run, executed, key, model.ErrorRoute, steps, tag, name)
+			// The error leaves one function after another: the route is the longest of them.
+			c := newChain(r, test, st, tag, name, steps)
+			c = chains.follow(c)
+			c.fromMain(m.inv, made)
+			context.temp = rec.Allocator()
+			for _, key := range m.itemsOf(model.ErrorRoute, c.steps, tag, name) {
+				note(executed, runKey(r.Run, key), hold)
+			}
 		case "grow":
 			tag, name, ok := parseTag(r.Words, 0)
 			if !ok || len(r.Words) < 3 {
@@ -278,21 +295,23 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 			if !ok {
 				continue
 			}
+			context.temp = hold // a leaf is asked for later
+			tag, name, _ = parseTag(r.Words, 0)
+			steps, _ = parseSteps(r.Words[3:])
 			l := new(leaf, context.temp)
 			l.steps, l.tag, l.name, l.grown = steps, tag, name, true
 			keys := make([dynamic]string, context.temp)
 			key := tagKey(model.OutcomeTag, tag, name)
 			m.execute(test, st, r.Run, executed, key, model.OutcomeTag, tag)
 			keys = append(keys, key)
-			for j := range steps {
-				key := routeKey(model.OutcomeRoute, steps[j:], tag, name)
-				if m.executeRoute(test, st, r.Run, executed, key, model.OutcomeRoute, steps[j:], tag, name) {
-					keys = append(keys, key)
-				}
+			m.ran(steps)
+			for _, key := range m.executeRoute(test, st, r.Run, executed, model.OutcomeRoute, steps, tag, name) {
+				keys = append(keys, key)
 			}
 			l.keys = keys[:]
 			leaves[strings.Clone(r.Words[2], context.temp)] = l
 		case "copy":
+			context.temp = hold
 			if len(r.Words) == 2 {
 				// A copy is known as the leaf that it copies, while it is known.
 				from := leaves[r.Words[1]]
@@ -302,6 +321,7 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 				leaves[strings.Clone(r.Words[0], context.temp)] = from
 			}
 		case "loaded":
+			context.temp = hold
 			if len(r.Words) == 1 {
 				l := new(leaf, context.temp)
 				l.loaded = true
@@ -311,6 +331,11 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 			m.check(r, test, st, executed, leaves)
 		}
 	}
+	for _, c := range chains.all {
+		rec.Reset()
+		context.temp = rec.Allocator()
+		m.executeRoute(c.test, c.status, c.run, executed, model.ErrorRoute, c.steps, c.tag, c.name)
+	}
 	if late > 0 {
 		m.problem(s.Package, "late", itoa(late))
 	}
@@ -319,42 +344,294 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 	}
 }
 
-// executeRoute is execute for a route. One that the inventory does not have and that goes through the
-// call of an open route is added below that route, which the run executed too.
-func (m *Merge) executeRoute(test, st string, run int, executed map[string]bool, key string, k model.Kind, steps []step, tag model.Decl, name string) bool {
-	it := m.inv.Find(key)
-	if it == nil {
-		open := m.openOf(k, steps, tag)
-		if open != nil {
-			it = m.inv.Add(routeItem(k, steps, tag, name, open.Key(context.temp)))
+// A chain is the way of an error out of the functions of a run: the steps from the last function that
+// it left, so far, to the tag. A record "fail" is one with the whole route of the thread.
+type chain struct {
+	run    int
+	test   string
+	status string
+	site   string
+	tag    model.Decl
+	name   string
+	steps  []step
+	older  *chain // the one before it of the same run and fail, in a trail
+}
+
+// A trail is the chains of a stream in their order, with the last one of each run and fail.
+type trail struct {
+	all  [dynamic]*chain
+	last map[string]*chain
+}
+
+// trailBack is how many chains of one run and fail are looked at for the one that a record goes on
+// with: the threads of a run that are in the same function at one time.
+const trailBack = 64
+
+// newTrail returns an empty trail in context.temp.
+func newTrail() *trail {
+	t := new(trail, context.temp)
+	t.all = make([dynamic]*chain, context.temp)
+	t.last = make(map[string]*chain, context.temp)
+	return t
+}
+
+// key is the run, the fail and the tag of the chain, in context.temp.
+func (c *chain) key() string {
+	return strings.Concat(context.temp, itoa(c.run), " ", c.site, " ", c.tag.Path, " ", c.tag.Name, " ", c.name)
+}
+
+// add puts the chain at the end of the trail.
+func (t *trail) add(c *chain) {
+	key := c.key()
+	c.older = t.last[key]
+	t.last[key] = c
+	t.all = append(t.all, c)
+}
+
+// follow puts the chain in the place of the one whose error left one function more, or at the end,
+// and returns the one of the trail.
+func (t *trail) follow(c *chain) *chain {
+	old := t.last[c.key()]
+	for i := 0; old != nil && i < trailBack; i++ {
+		if old.endOf(c) {
+			old.steps = c.steps
+			return old
+		}
+		old = old.older
+	}
+	t.add(c)
+	return c
+}
+
+// newChain returns the chain of a record "fail" or "exit", in context.temp.
+func newChain(r Record, test, st string, tag model.Decl, name string, steps []step) *chain {
+	c := new(chain, context.temp)
+	c.run, c.test, c.status, c.tag, c.name, c.steps = r.Run, test, st, tag, name, steps
+	if len(r.Words) > 1 {
+		c.site = r.Words[1]
+	}
+	return c
+}
+
+// Entered returns the functions that the tests of the stream ran as entries (§28.9) and that are none
+// of the inventory: what a test reached through a call that the source does not say the function of.
+// Each is there once for each test, in the order of the stream.
+//
+// Allocates: the list and its texts are blocks of a.
+func Entered(inv *model.Inventory, s *Stream, a mem.Allocator = context.allocator) []model.Found {
+	out := make([dynamic]model.Found, a)
+	add := func(outcomes bool, run int, steps []step, tag model.Decl) {
+		seen, _ := visible(inv, steps, tag)
+		if len(seen) == 0 || inv.EntryOf(outcomes, seen[0].decl) != nil {
+			return
+		}
+		r := s.RunOf(run)
+		for r.Parent != 0 {
+			r = s.RunOf(r.Parent)
+		}
+		f := model.Found{Outcomes: outcomes, Decl: seen[0].decl, Test: strings.Concat(context.temp, s.Package, ".", r.Name)}
+		for _, x := range out {
+			if x == f {
+				return
+			}
+		}
+		f.Decl = model.Decl{Path: strings.Clone(f.Decl.Path, a), Name: strings.Clone(f.Decl.Name, a)}
+		f.Test = strings.Clone(f.Test, a)
+		out = append(out, f)
+	}
+	outer := context.temp
+	work := scratch()
+	defer func() {
+		context.temp = outer
+		work.Destroy()
+	}()
+	context.temp = work.Allocator()
+	chains, made := newTrail(), newTrail()
+	for _, r := range s.Records {
+		tag, name, ok := parseTag(r.Words, 0)
+		if r.Run == 0 || !ok || len(r.Words) < 3 {
+			continue
+		}
+		switch r.Kind {
+		case "fail":
+			if steps, ok := parseSteps(r.Words[2:]); ok {
+				made.add(newChain(r, "", "", tag, name, steps))
+			}
+		case "exit":
+			if r.Words[2] == "reduced" || r.Words[2] == "imported" {
+				continue
+			}
+			if steps, ok := parseSteps(r.Words[2:]); ok {
+				c := newChain(r, "", "", tag, name, steps)
+				c = chains.follow(c)
+				c.fromMain(inv, made)
+			}
+		case "grow":
+			if steps, ok := parseSteps(r.Words[3:]); ok {
+				add(true, r.Run, steps, tag)
+			}
 		}
 	}
-	if it != nil && it.Under != "" {
-		m.execute(test, st, run, executed, it.Under, k, steps[0].decl)
+	for _, c := range chains.all {
+		add(false, c.run, c.steps, c.tag)
 	}
-	return m.execute(test, st, run, executed, key, k, steps[0].decl)
+	return out[:]
+}
+
+// endOf reports whether the chain is the way of the error of d before it left one function more:
+// the steps of c are the end of those of d. The two are of one run and one fail.
+func (c *chain) endOf(d *chain) bool {
+	if len(c.steps) >= len(d.steps) {
+		return false
+	}
+	from := len(d.steps) - len(c.steps)
+	for i, s := range c.steps {
+		if s != d.steps[from+i] {
+			return false
+		}
+	}
+	return true
+}
+
+// fromMain puts the function main of a program in front of the steps when the error left the
+// function that main called: main handles it, and its route is written from main (§28.9). made are
+// the fails so far.
+func (c *chain) fromMain(inv *model.Inventory, made *trail) {
+	m := made.last[c.key()]
+	for i := 0; m != nil && i < trailBack; i++ {
+		if c.endOf(m) {
+			above := m.steps[len(m.steps)-len(c.steps)-1]
+			if inv.IsMain(above.decl) {
+				steps := make([]step, len(c.steps)+1, context.temp)
+				steps[0] = above
+				copy(steps[1:], c.steps)
+				c.steps = steps
+			}
+			return
+		}
+		m = m.older
+	}
+}
+
+// ran notes the functions that a run went through.
+func (m *Merge) ran(steps []step) {
+	for _, s := range steps {
+		m.inv.Run(s.decl)
+	}
+}
+
+// visible returns the steps of a route that ran as the report writes them (§28.9): from the first
+// function of a selected package that is in no test file, without those of test files, each with the
+// name of the function that stood directly below it, or of the one that declares the tag. It
+// returns none when the route entered no selected package.
+func visible(inv *model.Inventory, steps []step, tag model.Decl) ([]step, []string) {
+	out := make([dynamic]step, context.temp)
+	next := make([dynamic]string, context.temp)
+	for i, s := range steps {
+		if inv.InTest(s.decl) || len(out) == 0 && !inv.IsStep(s.decl) {
+			continue
+		}
+		below := tag.Name
+		if i+1 < len(steps) {
+			below = steps[i+1].decl.Name
+		}
+		out = append(out, s)
+		next = append(next, below)
+	}
+	return out[:], next[:]
+}
+
+// itemsOf returns the keys of the items that a route that ran is: the route from its entry; for one
+// that goes through an open call, the route with what ran, which is added below the open route, and
+// the route of the inventory that starts behind the call, if there is one. When the inventory has
+// no route from the entry, it is the longest end of it that the inventory has: a worker's, whose
+// error another function took over. It returns none when the inventory has nothing of it.
+func (m *Merge) itemsOf(k model.Kind, ran []step, tag model.Decl, name string) []string {
+	keys := make([dynamic]string, context.temp)
+	steps, next := visible(m.inv, ran, tag)
+	for i := range steps {
+		key := routeKey(k, steps[i:], tag, name)
+		// One that ran through an open call before is there too, and is asked for its call again.
+		if it := m.inv.Find(key); it != nil && it.Under == "" {
+			keys = append(keys, key)
+			break
+		}
+		open, n := m.openOf(k, steps[i:], next[i:])
+		if open == nil {
+			continue
+		}
+		m.inv.Add(routeItem(k, steps[i:], tag, name, open.Key(context.temp)))
+		keys = append(keys, key)
+		for j := i + n; j < len(steps); j++ {
+			if key := routeKey(k, steps[j:], tag, name); m.inv.Find(key) != nil {
+				keys = append(keys, key)
+				break
+			}
+		}
+		break
+	}
+	return keys[:]
+}
+
+// executeRoute notes that the run executed the items of a route that ran (itemsOf), and the open
+// route that one of them is below, and returns their keys. A route that entered a selected package
+// and that the inventory does not have is Unmatched; one that entered none is outside what is
+// counted.
+func (m *Merge) executeRoute(test, st string, run int, executed map[string]bool, k model.Kind, ran []step, tag model.Decl, name string) []string {
+	keys := m.itemsOf(k, ran, tag, name)
+	if len(keys) == 0 {
+		if steps, _ := visible(m.inv, ran, tag); len(steps) > 0 {
+			m.unmatched(routeKey(k, steps, tag, name), NotInInventory, test)
+		}
+		return keys
+	}
+	for _, key := range keys {
+		if it := m.inv.Find(key); it.Under != "" {
+			m.execute(test, st, run, executed, it.Under, k, tag)
+		}
+		m.execute(test, st, run, executed, key, k, tag)
+	}
+	return keys
+}
+
+// note puts the key in the map, a copy of it that is a block of a when it is new.
+func note(executed map[string]bool, key string, a mem.Allocator) {
+	if !executed[key] {
+		executed[strings.Clone(key, a)] = true
+	}
+}
+
+// scratch returns an arena for a search.
+func scratch() *mem.Arena {
+	ar := mem.NewArena(64*mem.KB, mem.Heap())
+	if ar == nil {
+		panic("out of memory")
+	}
+	return ar
+}
+
+// runKey is the key of what a run executed, in context.temp.
+func runKey(run int, key string) string {
+	return strings.Concat(context.temp, itoa(run), " ", key)
 }
 
 // execute notes that the run executed the item with the key: the test of a run that credits
-// executed it, and any other run has it as Labelled. A path that the inventory does not have is
-// Unmatched when its root is a root of the inventory of the kind, or its tag a tag of a selected
-// package; any other is outside what is counted (a root in a test file, or a package that is not
-// selected). It reports whether the inventory has the item.
-func (m *Merge) execute(test, st string, run int, executed map[string]bool, key string, k model.Kind, root model.Decl) bool {
+// executed it, and any other run has it as Labelled. A tag of a selected package that the inventory
+// does not have is Unmatched.
+func (m *Merge) execute(test, st string, run int, executed map[string]bool, key string, k model.Kind, tag model.Decl) {
 	it := m.inv.Find(key)
 	if it == nil {
-		if k.IsRoute() && m.roots[rootKey(k, root, context.temp)] || !k.IsRoute() && m.tags[root.Path] {
+		if !k.IsRoute() && m.tags[tag.Path] && !m.inv.InTest(tag) {
 			m.unmatched(key, NotInInventory, test)
 		}
-		return false
+		return
 	}
-	executed[strings.Concat(context.temp, itoa(run), " ", key)] = true
+	note(executed, runKey(run, key), m.alloc)
 	if st != "" {
 		m.label(test, st).add(key, false)
-		return true
+		return
 	}
 	m.credit(it, test, nil)
-	return true
 }
 
 // credit adds to the item of the inventory the test that executed it, or the check that asserted
@@ -399,8 +676,7 @@ func (m *Merge) check(r Record, test, st string, executed map[string]bool, leave
 		kinds = [2]model.Kind{model.ErrorTag, model.ErrorRoute}
 		// What the same run executed (§15: a route of one step, or a query with an arrow, marks
 		// the tag).
-		run := itoa(r.Run)
-		origin = func(key string) bool { return executed[strings.Concat(context.temp, run, " ", key)] }
+		origin = func(key string) bool { return executed[runKey(r.Run, key)] }
 		tagRule = len(steps) == 1 || strings.Index(query, "->") >= 0
 	case "leaf":
 		l := leaves[r.Words[3]]
@@ -443,8 +719,13 @@ func (m *Merge) check(r Record, test, st string, executed map[string]bool, leave
 		credit(tagKey(kinds[0], tag, name))
 	}
 	if first, ok := named(steps, name, query); ok {
-		for j := first; j < len(steps); j++ {
-			credit(routeKey(kinds[1], steps[j:], tag, name))
+		// The query names the steps from first on: it checks a route that has no others.
+		all, _ := visible(m.inv, steps, tag)
+		before, _ := visible(m.inv, steps[:first], tag)
+		for _, key := range m.itemsOf(kinds[1], steps, tag, name) {
+			if len(m.inv.Find(key).Steps) <= len(all)-len(before) {
+				credit(key)
+			}
 		}
 	}
 }
@@ -621,6 +902,10 @@ func (m *Merge) Count(k model.Kind) model.Count {
 // "#" and its occurrence when an earlier run under the same parent had its name (as Go's "#01").
 func runName(s *Stream, r *Run) string {
 	name := r.Name
+	if p := s.RunOf(r.Parent); p != nil {
+		// testing names a case with its parents, "TestA/x": they are written once.
+		name = strings.TrimPrefix(name, strings.Concat(context.temp, p.Name, "/"))
+	}
 	if r.Occurrence > 0 {
 		occ := itoa(r.Occurrence)
 		if len(occ) < 2 {

@@ -18,9 +18,11 @@ varemara routes -baseline previous.json ./...
 varemara routes -baseline previous.json -fail-on-regression ./...
 ```
 
-The command loads the selected packages once, finds every route that the call graph allows from each of their functions (the inventory: `cant -routes` and `grows -routes` by declarations), runs the tests of each package with test files once, with the evidence of SPEC §28.3, and counts four rows: error tags, error routes, outcome tags and outcome routes. Each row has the **possible** items, the **executed** ones (a test ran them) and the **asserted** ones (a check in a test file found that route in the error or the leaf that the test made). An asserted item is always an executed one.
+The command loads the selected packages and the program of the tests of each, finds every route that the call graph allows from the functions that the tests enter (the inventory), runs the tests of each package with test files once, with the evidence of SPEC §28.3, and counts four rows: error tags, error routes, outcome tags and outcome routes. Each row has the **possible** items, the **executed** ones (a test ran them) and the **asserted** ones (a check in a test file found that route in the error or the leaf that the test made). An asserted item is always an executed one.
 
 The flags of the build are those of `varemara test`: `-backend native|c`, `-cc`, `-sanitize`, `-sanitize-threads`, and `-run` to filter the tests (the report then says that its evidence is incomplete). `-limit N` bounds the routes of each search (10000 by default); a row whose search stopped says `known routes only`.
+
+**Where a route starts.** A run starts at a test or at `main`. The functions of test files are no steps of a route: it starts at the first function of a selected package that the test enters, so `TestOpen`, which calls `Open` through a helper, gives `Open->readHeader.BadFormat`, and two tests that reach it give one route. An error that a function handles goes no further, and its route starts at the function that was called there. The routes from `main` are listed and counted apart, each with what a test ran of it. The report ends with the functions that declare a tag and that no test reaches. A test that calls a function through a table declared outside it, or through another value that does not say its function, enters what it ran: the function is found when it failed or had an outcome, and stays in that list otherwise.
 
 What the tests print, and their failures, go to the standard error output. The exit code is 0 when every test passed, 1 when a test, the ledger or the lock failed (the report is written all the same, and a test that failed counts for nothing), and 2 when nothing can be counted.
 
@@ -57,7 +59,7 @@ The two examples [`routes-errors`](../examples/routes-errors) and [`routes-event
 
 1. Find the route and the test: `varemara routes -unasserted -func Parse ./pkg` gives `executed, unasserted   route Parse->parseLine->parseValue.BadNumber` and `executed by TestBadNumberInALine`.
 2. In that test, ask for the whole route where it asks less. An error: `err == nil` becomes `!err.HasRoute(Parse->parseLine->parseValue.BadNumber)`. An outcome: give the call a tree in `context.fate`, take it out behind the call, and ask `tree.HasRoute(Process->release.Released)`; with threads, behind the join of every thread that grows on the tree.
-3. Run the command again: the route is `asserted by TestBadNumberInALine at main_test.vare:45:6`, and the routes that end it (`parseLine->parseValue.BadNumber`) with it.
+3. Run the command again: the route is `asserted by TestBadNumberInALine at main_test.vare:45:6`.
 
 A route that no test executes is not repaired by a check: a test has to make it happen first. When it cannot (a thread that the system does not give, a disk that is full), the route stays `never executed`, and that is the truth of the tests.
 
@@ -152,7 +154,7 @@ Run both with the same patterns, `-limit`, `-run`, `-backend`, `-cc` and sanitiz
 
 ## What it counts, and what it cannot see
 
-This is not the coverage of statements or branches (`varemara test -cover`, a later step). It counts the **tags** of errors and outcomes (the ledger of `varemara test` asks for a test of each), the **routes** to them, a route for each way through the declarations of the selected packages, and for each whether a test **executed** it (made it happen in a test that passed) and **asserted** it (asked for that route, or one that ends it, of the error or the tree that the test made). A line that ran is no route that was asserted, and a route that was asserted says nothing of the lines beside it. The coverage of statements is step 27.8; when it comes, the two are to be measured together and compared again.
+This is not the coverage of statements or branches (`varemara test -cover`, a later step). It counts the **tags** of errors and outcomes (the ledger of `varemara test` asks for a test of each), the **routes** to them, a route for each way from a function that a test enters, and for each whether a test **executed** it (made it happen in a test that passed) and **asserted** it (asked for that route, every step of it, of the error or the tree that the test made). A line that ran is no route that was asserted, and a route that was asserted says nothing of the lines beside it. The coverage of statements is step 27.8; when it comes, the two are to be measured together and compared again.
 
 The inventory is what the call graph allows, as `varemara cant -routes` and `varemara grows -routes` print it. What the graph cannot follow is said, never guessed:
 
@@ -222,7 +224,7 @@ varemara test -evidence tests.evidence ./service            # the stream alone (
 | `items[].executed`, `items[].asserted` | boolean | whether a test executed it, asserted it |
 | `items[].executedBy` | array of strings | the tests, `path.TestName`, a case as `path.TestName/case`, sorted |
 | `items[].assertedBy` | array of `{test, site}` | the checks, sorted by test and place |
-| `unmatched` | array of `{key, reason, tests}` | paths that ran from a root of the inventory and that it does not have (`not-in-inventory`), or errors without a route (`reduced`); counted nowhere |
+| `unmatched` | array of `{key, reason, tests}` | paths that ran in a selected package and that the inventory does not have (`not-in-inventory`), or errors without a route (`reduced`); counted nowhere |
 | `limitations` | array of `{kind, root, reason, detail, partial, sites}` | what a search could not see: `limit`, `budget`, `unresolved` (partial) and `recursion` (not partial) |
 | `labelled` | array of `{test, status, executed, asserted}` | the evidence of runs that credit nothing: `fail`, `parent` (a parent failed), `unended`, `late` |
 | `policy` | null, or `{gates}` | the thresholds of `-min-errors` and `-min-outcomes`; null without them |
@@ -351,9 +353,9 @@ func TestHit(t *testing.T) {
       "status": "complete"
     },
     "errorRoutes": {
-      "possible": 2,
-      "executed": 2,
-      "asserted": 2,
+      "possible": 1,
+      "executed": 1,
+      "asserted": 1,
       "status": "complete"
     },
     "outcomeTags": {
@@ -380,9 +382,9 @@ func TestHit(t *testing.T) {
           "status": "complete"
         },
         "errorRoutes": {
-          "possible": 2,
-          "executed": 2,
-          "asserted": 2,
+          "possible": 1,
+          "executed": 1,
+          "asserted": 1,
           "status": "complete"
         },
         "outcomeTags": {
@@ -467,9 +469,9 @@ func TestHit(t *testing.T) {
               "status": "complete"
             },
             "errorRoutes": {
-              "possible": 1,
-              "executed": 1,
-              "asserted": 1,
+              "possible": 0,
+              "executed": 0,
+              "asserted": 0,
               "status": "complete"
             },
             "outcomeTags": {
@@ -643,52 +645,6 @@ func TestHit(t *testing.T) {
     {
       "key": "error-tag example.org/covtool/ok.Save : Full",
       "kind": "error-tag",
-      "owner": {
-        "package": "example.org/covtool/ok",
-        "name": "Save"
-      },
-      "tag": "Full",
-      "declaredIn": null,
-      "steps": [
-        {
-          "package": "example.org/covtool/ok",
-          "name": "Save"
-        }
-      ],
-      "display": "Save.Full",
-      "sites": [
-        {
-          "kind": "fail",
-          "package": "example.org/covtool/ok",
-          "file": "ok.vare",
-          "line": 7,
-          "column": 3,
-          "observed": false
-        }
-      ],
-      "uncertain": [],
-      "executed": true,
-      "asserted": true,
-      "executedBy": [
-        "example.org/covtool/ok.TestCreate"
-      ],
-      "assertedBy": [
-        {
-          "test": "example.org/covtool/ok.TestCreate",
-          "site": {
-            "kind": "check",
-            "package": "example.org/covtool/ok",
-            "file": "ok_test.vare",
-            "line": 33,
-            "column": 6,
-            "observed": true
-          }
-        }
-      ]
-    },
-    {
-      "key": "error-route example.org/covtool/ok.Save : Full",
-      "kind": "error-route",
       "owner": {
         "package": "example.org/covtool/ok",
         "name": "Save"

@@ -1,0 +1,281 @@
+package model
+
+import (
+	"sort"
+	"strings"
+)
+
+// Where the routes start (SPEC §28.9, step 63.7): the tests and the function main of a program, the
+// functions of the selected packages that they enter, and the functions that no test reaches.
+
+// A Start is a function that a run starts at: a test, by the import path of its package, a dot and
+// its name as the evidence names it, with the place of its name; or the function main of a program,
+// with the same name form ("example.org/shop.main").
+type Start struct {
+	Name string
+	At   Site
+	Main bool
+}
+
+// An Entry is a function that the routes of a kind are written from: the first function of a
+// selected package that is not in a test file, on the way from a start; for errors also the function
+// whose error another one handles, since the route of that error ends there. Starts are the
+// tests and the functions main that reach it, each once, in the order of their packages and places,
+// the functions main last.
+type Entry struct {
+	Outcomes bool
+	Decl     Decl
+	Starts   [dynamic]*Start
+}
+
+// Main reports whether no test reaches the entry: only a function main does, or the entry is that
+// function itself, whose routes are counted apart (§28.9).
+func (e *Entry) Main() bool {
+	for _, s := range e.Starts {
+		if !s.Main {
+			return false
+		}
+	}
+	return len(e.Starts) > 0
+}
+
+// A Function is a function of a selected package that declares a tag, with the place of its name.
+// Reached says that a test can reach it by the calls that the source names, and Ran that a test ran
+// it.
+type Function struct {
+	Decl     Decl
+	At       Site
+	Errors   []string
+	Outcomes []string
+	Reached  bool
+	Ran      bool
+}
+
+// A Found is a function that a test ran as an entry and that no walk gave as one (§28.9): the test
+// reached it through a call that the source does not say the function of. Test is the name of the
+// test, without its cases.
+type Found struct {
+	Outcomes bool
+	Decl     Decl
+	Test     string
+}
+
+// startLess orders starts: the tests before the functions main, then by package, file and place.
+func startLess(a, b *Start) bool {
+	if a.Main != b.Main {
+		return b.Main
+	}
+	if a.At.Package != b.At.Package {
+		return a.At.Package < b.At.Package
+	}
+	if a.At.File != b.At.File {
+		return a.At.File < b.At.File
+	}
+	if a.At.Line != b.At.Line {
+		return a.At.Line < b.At.Line
+	}
+	return a.Name < b.Name
+}
+
+// AddStart notes a start, once for each name, and returns that of the inventory.
+func (inv *Inventory) AddStart(s Start) *Start {
+	context.allocator = inv.alloc
+	if p := inv.starts[s.Name]; p != nil {
+		return p
+	}
+	p := new(Start)
+	*p = s
+	p.Name = strings.Clone(s.Name)
+	p.At.Package = strings.Clone(s.At.Package)
+	p.At.File = strings.Clone(s.At.File)
+	inv.starts[p.Name] = p
+	return p
+}
+
+// StartOf returns the start with the name, or nil.
+func (inv *Inventory) StartOf(name string) *Start { return inv.starts[name] }
+
+// entryKey is the key of an entry, in context.temp.
+func entryKey(outcomes bool, d Decl) string {
+	kind := "e "
+	if outcomes {
+		kind = "o "
+	}
+	return strings.Concat(context.temp, kind, d.String(context.temp))
+}
+
+// Enter notes that the start, one of AddStart, reaches the entry for the routes of errors or of
+// outcomes.
+func (inv *Inventory) Enter(outcomes bool, d Decl, s *Start) {
+	context.allocator = inv.alloc
+	key := entryKey(outcomes, d)
+	e := inv.entries[key]
+	if e == nil {
+		e = new(Entry)
+		e.Outcomes = outcomes
+		e.Decl = Decl{Path: strings.Clone(d.Path), Name: strings.Clone(d.Name)}
+		e.Starts = make([dynamic]*Start)
+		inv.entries[strings.Clone(key)] = e
+	}
+	for _, t := range e.Starts {
+		if t == s {
+			return
+		}
+	}
+	e.Starts = append(e.Starts, s)
+	list := e.Starts[:]
+	for i := len(list) - 1; i > 0 && startLess(list[i], list[i-1]); i-- {
+		list[i], list[i-1] = list[i-1], list[i]
+	}
+}
+
+// EntryOf returns the entry of the declaration for the routes of errors or of outcomes, or nil.
+func (inv *Inventory) EntryOf(outcomes bool, d Decl) *Entry {
+	return inv.entries[entryKey(outcomes, d)]
+}
+
+// EntryOfItem returns the entry that the route starts at, or nil: an inventory that was read from a
+// text has none.
+func (inv *Inventory) EntryOfItem(it *Item) *Entry {
+	if !it.Kind.IsRoute() {
+		return nil
+	}
+	return inv.EntryOf(it.Kind.IsOutcome(), it.Steps[0])
+}
+
+// OfMain reports whether the item is a route of a function main, which is listed and counted apart.
+func (inv *Inventory) OfMain(it *Item) bool {
+	e := inv.EntryOfItem(it)
+	return e != nil && e.Main()
+}
+
+// AddProgram notes that the package with the import path is a program, whose function main is a
+// start.
+func (inv *Inventory) AddProgram(path string) {
+	context.allocator = inv.alloc
+	inv.programs[strings.Clone(path)] = true
+}
+
+// HasProgram reports whether a selected package is a program.
+func (inv *Inventory) HasProgram() bool { return len(inv.programs) > 0 }
+
+// IsMain reports whether the declaration is the function main of a selected program.
+func (inv *Inventory) IsMain(d Decl) bool { return d.Name == "main" && inv.programs[d.Path] }
+
+// Select notes that the package with the import path is one of the selection.
+func (inv *Inventory) Select(path string) {
+	context.allocator = inv.alloc
+	inv.selected[strings.Clone(path)] = true
+}
+
+// AddTestCode notes that the function is in a test file: it is no step of a route (§28.9).
+func (inv *Inventory) AddTestCode(d Decl) {
+	context.allocator = inv.alloc
+	key := d.String(context.temp)
+	if !inv.testCode[key] {
+		inv.testCode[strings.Clone(key)] = true
+	}
+}
+
+// InTest reports whether the function is in a test file.
+func (inv *Inventory) InTest(d Decl) bool { return inv.testCode[d.String(context.temp)] }
+
+// IsStep reports whether a route can start at the function: it is one of a selected package, and
+// not in a test file.
+func (inv *Inventory) IsStep(d Decl) bool { return inv.selected[d.Path] && !inv.InTest(d) }
+
+// AddFunction notes a function that declares a tag, once.
+func (inv *Inventory) AddFunction(f Function) {
+	context.allocator = inv.alloc
+	key := f.Decl.String(context.temp)
+	if inv.functions[key] != nil {
+		return
+	}
+	p := new(Function)
+	p.Decl = Decl{Path: strings.Clone(f.Decl.Path), Name: strings.Clone(f.Decl.Name)}
+	p.At = f.At
+	p.At.Package = strings.Clone(f.At.Package)
+	p.At.File = strings.Clone(f.At.File)
+	p.Errors = cloneList(f.Errors)
+	p.Outcomes = cloneList(f.Outcomes)
+	inv.functions[strings.Clone(key)] = p
+}
+
+// cloneList returns a copy of the list and of its texts, in the allocator of the context.
+func cloneList(list []string) []string {
+	out := make([]string, len(list))
+	for i, s := range list {
+		out[i] = strings.Clone(s)
+	}
+	return out
+}
+
+// Reach notes that a test can reach the function, and Run that a test ran it. A function that
+// declares no tag is none of the inventory, and nothing is noted.
+func (inv *Inventory) Reach(d Decl) {
+	if f := inv.functions[d.String(context.temp)]; f != nil {
+		f.Reached = true
+	}
+}
+
+// Run is Reach for a function that a test ran.
+func (inv *Inventory) Run(d Decl) {
+	if f := inv.functions[d.String(context.temp)]; f != nil {
+		f.Ran = true
+	}
+}
+
+// Unreached returns the functions that declare a tag, that no test reaches and that no test ran
+// (§28.9), by their packages, files and places.
+//
+// Allocates: the list is one block of the allocator of the context.
+func (inv *Inventory) Unreached() []*Function {
+	n := 0
+	for _, f := range inv.functions {
+		if !f.Reached && !f.Ran {
+			n++
+		}
+	}
+	list := make([]*Function, n)
+	i := 0
+	for _, f := range inv.functions {
+		if !f.Reached && !f.Ran {
+			list[i] = f
+			i++
+		}
+	}
+	sort.Slice(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if a.At.Package != b.At.Package {
+			return a.At.Package < b.At.Package
+		}
+		if a.At.File != b.At.File {
+			return a.At.File < b.At.File
+		}
+		if a.At.Line != b.At.Line {
+			return a.At.Line < b.At.Line
+		}
+		if a.At.Col != b.At.Col {
+			return a.At.Col < b.At.Col
+		}
+		return a.Decl.Name < b.Decl.Name
+	})
+	return list
+}
+
+// Rest returns the item that a route of a function main goes through with evidence of a test (§28.9):
+// the longest end of its steps that is a route of a test, "Parse->parseLine.NoEquals" for
+// "main->Parse->parseLine.NoEquals". It returns nil when the item is no route of main, and when no
+// test ran any end of it.
+func (inv *Inventory) Rest(it *Item) *Item {
+	if !inv.OfMain(it) {
+		return nil
+	}
+	for i := 1; i < len(it.Steps); i++ {
+		end := Item{Kind: it.Kind, Steps: it.Steps[i:], Tag: it.Tag, Declared: it.Declared, Open: it.Open}
+		if p := inv.Find(end.Key(context.temp)); p != nil && p.Executed() {
+			return p
+		}
+	}
+	return nil
+}

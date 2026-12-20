@@ -46,7 +46,7 @@ func TestRoundTrip(t *testing.T) {
 	if strings.FromBytes(again, context.temp) != strings.FromBytes(data, context.temp) {
 		t.Errorf("written again:\n%s", strings.FromBytes(again, context.temp))
 	}
-	if r.Doc.Summary.ErrorRoutes.Possible != 12 || r.Doc.Summary.ErrorRoutes.Executed != 6 || r.Doc.Summary.ErrorRoutes.Asserted != 5 || len(r.Doc.Items) != 21 {
+	if r.Doc.Summary.ErrorRoutes.Possible != 6 || r.Doc.Summary.ErrorRoutes.Executed != 5 || r.Doc.Summary.ErrorRoutes.Asserted != 4 || len(r.Doc.Items) != 13 {
 		t.Errorf("the error routes are %v, %d items", r.Doc.Summary.ErrorRoutes, len(r.Doc.Items))
 	}
 }
@@ -63,7 +63,7 @@ func TestIndependentDecoding(t *testing.T) {
 	doc, _ := v.(map[string]any)
 	summary, _ := doc["summary"].(map[string]any)
 	routes, _ := summary["errorRoutes"].(map[string]any)
-	if n, _ := routes["possible"].(float64); n != 12 {
+	if n, _ := routes["possible"].(float64); n != 6 {
 		t.Errorf("errorRoutes.possible is %v", routes["possible"])
 	}
 	for _, field := range []string{"packages", "items", "unmatched", "limitations", "labelled"} {
@@ -86,9 +86,9 @@ func TestDecodeRefuses(t *testing.T) {
 		{"a field that the schema does not have", "\"schemaVersion\": 1,", "\"schemaVersion\": 1, \"extra\": 0,", "Decode.Syntax"},
 		{"two values", "\"comparison\": null\n}\n", "\"comparison\": null\n}\n{}\n", "Decode.Syntax"},
 		{"another version", "\"schemaVersion\": 1,", "\"schemaVersion\": 2,", "Decode.Version"},
-		{"an item twice", "\"key\": \"error-route example.org/cov/cache.Save : DiskFull\"", "\"key\": \"error-tag example.org/cov/cache.Save : DiskFull\"", "Decode.Duplicate"},
+		{"an item twice", "\"key\": \"error-route example.org/cov/store.Save : DiskFull\"", "\"key\": \"error-tag example.org/cov/store.Save : DiskFull\"", "Decode.Duplicate"},
 		{"flags that are not the tests", "\"executedBy\": [\n        \"example.org/cov/service.TestFirst\"\n      ]", "\"executedBy\": []", "Decode.Counts"},
-		{"a summary that is not the items", "\"possible\": 12,", "\"possible\": 13,", "Decode.Counts"},
+		{"a summary that is not the items", "\"possible\": 6,", "\"possible\": 7,", "Decode.Counts"},
 		{"more asserted than executed", "\"possible\": 1,\n          \"executed\": 0,\n          \"asserted\": 0,", "\"possible\": 1,\n          \"executed\": 0,\n          \"asserted\": 1,", "Decode.Counts"},
 	} {
 		changed := strings.Replace(text, tt.old, tt.new, 1, context.temp)
@@ -150,8 +150,14 @@ func documentOf(t *testing.T, streams ...string) string {
 	sel := inventory.Select(set, programs[0])
 	inv := model.NewInventory()
 	defer inv.Free()
-	inventory.Errors(inv, sel, inventory.DefaultLimit)
-	inventory.Outcomes(inv, sel, inventory.DefaultLimit)
+	inventory.Tags(inv, sel)
+	for _, p := range sel.Packages {
+		program, terr := conf.LoadTest(p.Dir, set, diags)
+		if terr != nil {
+			t.Fatal(terr.Message)
+		}
+		inventory.Tests(inv, inventory.Select(set, program), inventory.DefaultLimit)
+	}
 	sources := make(map[string]string)
 	var paths [dynamic]string
 	for _, p := range sel.Packages {

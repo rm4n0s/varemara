@@ -9,3 +9,10 @@ func TestLog(t *testing.T) {
 		t.Error("no route")
 	}
 }
+
+// Nothing fails here: the route of Flush is there, and no test runs it.
+func TestFlush(t *testing.T) {
+	if err := Flush(0); err != nil {
+		t.Fatal(err)
+	}
+}

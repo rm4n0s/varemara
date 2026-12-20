@@ -107,6 +107,11 @@ func Write(r Report, a mem.Allocator = context.allocator) string {
 			}
 		}
 	}
+	if r.Func.Name == "" {
+		// They are no routes of the one function that was asked for.
+		mains(&b, r)
+		unreached(&b, r.Inv)
+	}
 	limitations(&b, r.Inv)
 	if len(r.Unmatched) > 0 {
 		b.WriteString("\nran outside the inventory, not counted:\n")
@@ -151,12 +156,13 @@ func Write(r Report, a mem.Allocator = context.allocator) string {
 	return strings.Clone(b.String(), a)
 }
 
-// owners returns the declarations of the package that own an item, in the order of their names.
+// owners returns the declarations of the package that own an item, in the order of their names; a
+// function main, whose routes are apart, owns none by them.
 func owners(inv *model.Inventory, path string) []model.Decl {
 	list := make([dynamic]model.Decl, context.temp)
 	for _, it := range inv.Items() {
 		d := it.Owner()
-		if d.Path != path {
+		if d.Path != path || inv.OfMain(it) {
 			continue
 		}
 		known := false
@@ -180,7 +186,7 @@ func owners(inv *model.Inventory, path string) []model.Decl {
 func details(b *strings.Builder, r Report, pkg string, in func(it *model.Item) bool) {
 	list := make([dynamic]*model.Item, context.temp)
 	for _, it := range r.Inv.Items() {
-		if in(it) && r.Detail.wants(it) {
+		if in(it) && r.Detail.wants(it) && !r.Inv.OfMain(it) {
 			list = append(list, it)
 		}
 	}
@@ -200,14 +206,7 @@ func details(b *strings.Builder, r Report, pkg string, in func(it *model.Item) b
 	}
 	b.WriteString("\n")
 	for _, it := range items {
-		status := "never executed"
-		switch {
-		case it.Asserted():
-			status = "asserted"
-		case it.Executed():
-			status = "executed, unasserted"
-		}
-		b.WriteString(pad(status, 23))
+		b.WriteString(pad(status(it), 23))
 		b.WriteString(strings.Concat(context.temp, kindWord(it.Kind), " ", it.Display(context.temp)))
 		var calls [dynamic]model.Site
 		for _, s := range it.Sites {
@@ -241,6 +240,69 @@ func details(b *strings.Builder, r Report, pkg string, in func(it *model.Item) b
 			b.WriteString(strings.Concat(context.temp, "    asserted by ", test(c.Test, pkg), " at ", place(c.At, pkg), "\n"))
 		}
 	}
+}
+
+// mains writes the routes of the functions main (§28.9), which are counted apart: the two rows of
+// routes, and each route with the one that a test ran of it, if there is one.
+func mains(b *strings.Builder, r Report) {
+	var list [dynamic]*model.Item
+	list = make([dynamic]*model.Item, context.temp)
+	for _, it := range r.Inv.Items() {
+		if r.Inv.OfMain(it) && it.Under == "" {
+			list = append(list, it)
+		}
+	}
+	items := list[:]
+	if len(items) == 0 {
+		return
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Key(context.temp) < items[j].Key(context.temp) })
+	b.WriteString("\nroutes from main, counted apart:\n")
+	for _, k := range [2]model.Kind{model.ErrorRoute, model.OutcomeRoute} {
+		if c := r.Inv.CountMain(k); c.Possible > 0 || c.Status != model.Complete {
+			b.WriteString(Row(rowNames[k], c, r.Incomplete, context.temp))
+			b.WriteString("\n")
+		}
+	}
+	for _, it := range items {
+		b.WriteString(strings.Concat(context.temp, "    ", pad(status(it), 23), it.Display(context.temp)))
+		if !it.Executed() {
+			if rest := r.Inv.Rest(it); rest != nil {
+				b.WriteString(strings.Concat(context.temp, "  (", rest.Display(context.temp), " ", status(rest), ")"))
+			}
+		}
+		b.WriteString("\n")
+	}
+}
+
+// unreached writes the functions that no test reaches (§28.9), with their tags and places.
+func unreached(b *strings.Builder, inv *model.Inventory) {
+	list := inv.Unreached()
+	if len(list) == 0 {
+		return
+	}
+	b.WriteString("\nno test reaches these functions:\n")
+	for _, f := range list {
+		tags := strings.Join(f.Errors, ", ", context.temp)
+		if len(f.Outcomes) > 0 {
+			if tags != "" {
+				tags = strings.Concat(context.temp, tags, ", ")
+			}
+			tags = strings.Concat(context.temp, tags, strings.Join(f.Outcomes, ", ", context.temp))
+		}
+		b.WriteString(strings.Concat(context.temp, "    ", f.Decl.String(context.temp), "  ", tags, "  ", f.At.Place(context.temp), "\n"))
+	}
+}
+
+// status says in words what the tests did with the item.
+func status(it *model.Item) string {
+	switch {
+	case it.Asserted():
+		return "asserted"
+	case it.Executed():
+		return "executed, unasserted"
+	}
+	return "never executed"
 }
 
 // siteLess orders sites by their packages, files, lines and columns.

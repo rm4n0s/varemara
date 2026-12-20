@@ -138,50 +138,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 
-	// The selection, loaded once, and its items.
-	set := scanner.NewSet()
-	diags := scanner.NewDiagnostics()
-	var lc load.Config
-	programs, err := lc.LoadPatterns(patterns, set, diags)
-	if err != nil {
-		msg := strings.Concat(context.temp, "routes: ", err.Message)
-		if dir, ok := err.String("dir"); ok {
-			msg = strings.Concat(context.temp, msg, ": ", dir)
-		}
-		say(stderr, strings.Concat(context.temp, msg, " (", string(err.Route(context.temp)), ")\n"))
-		free(err)
-		return exitError
-	}
-	if diags.Len() > 0 {
-		diags.Sort(set)
-		if perr := diags.Print(stderr, set); perr != nil {
-			say(stderr, "routes: the diagnostics cannot be written\n")
-		}
-		return exitError
-	}
+	// The selection, loaded as one program: its tags, and the routes of its functions main.
 	inv := model.NewInventory()
 	defer inv.Free()
 	sources := make(map[string]string)
-	var pkgs [dynamic]pkg
-	for _, program := range programs {
-		sel := inventory.Select(set, program)
-		inventory.Errors(inv, sel, conf.limit)
-		inventory.Outcomes(inv, sel, conf.limit)
-		// LoadPatterns gives each package once, also when several patterns name it.
-		for _, p := range program.Roots {
-			sources[p.Path] = evidence.SourceHash(set, p)
-			dir := dirOf(program, p)
-			tests, terr := hasTests(dir)
-			if terr != nil {
-				say(stderr, strings.Concat(context.temp, "routes: the directory of ", p.Path, " cannot be read: ", dir, ": ", terr.Message, "\n"))
-				free(terr)
-				return exitError
-			}
-			pkgs = append(pkgs, pkg{path: p.Path, dir: dir, tests: tests})
+	list, ok := loadSelection(inv, patterns, sources, conf.limit, stderr)
+	if !ok {
+		return exitError
+	}
+	// The program of the tests of each package, and the routes that start at them.
+	for _, p := range list {
+		if p.tests && !loadTests(inv, p.dir, conf.limit, nil, stderr) {
+			say(stderr, strings.Concat(context.temp, "routes: the tests of ", p.path, " did not run\n"))
+			return exitError
 		}
 	}
-	list := pkgs[:]
-	sort.Slice(list, func(i, j int) bool { return list[i].path < list[j].path })
 	var fn model.Decl
 	if conf.fn != "" {
 		var ok bool
@@ -272,6 +243,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		streams = append(streams, s)
 		failed = failed || code != exitOK
+		// What the tests entered through a call that does not say its function starts routes too.
+		if found := evidence.Entered(inv, s); len(found) > 0 && !loadTests(inv, p.dir, conf.limit, found, stderr) {
+			return exitError
+		}
 	}
 
 	// The evidence, merged into the items.
@@ -428,6 +403,122 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitFailed
 	}
 	return exitOK
+}
+
+// loadSelection loads the packages that the patterns name, without their test files, adds their tags
+// and the routes of their functions main to inv, and the hash of the source of each to sources, and
+// returns them in the order of their import paths. A mistake is written to stderr, and false
+// returned. What was loaded goes with the function.
+func loadSelection(inv *model.Inventory, patterns []string, sources map[string]string, limit int, stderr io.Writer) ([]pkg, bool) {
+	keep := context.allocator
+	arena := mem.NewArena(arenaChunk, keep)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	scratch := mem.NewArena(arenaChunk, keep)
+	if scratch == nil {
+		panic("out of memory")
+	}
+	outer := context.temp
+	defer func() {
+		context.temp = outer
+		scratch.Destroy()
+	}()
+	context.allocator, context.temp = arena.Allocator(), scratch.Allocator()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var lc load.Config
+	programs, err := lc.LoadPatterns(patterns, set, diags)
+	// What is written to stderr may stay longer than what was loaded.
+	context.allocator = keep
+	if !loadedWell(set, diags, err, stderr) {
+		free(err)
+		return nil, false
+	}
+	context.allocator = arena.Allocator()
+	pkgs := make([dynamic]pkg, keep)
+	for _, program := range programs {
+		sel := inventory.Select(set, program)
+		inventory.Tags(inv, sel)
+		inventory.Mains(inv, sel, limit)
+		// LoadPatterns gives each package once, also when several patterns name it.
+		for _, p := range program.Roots {
+			sources[strings.Clone(p.Path, keep)] = evidence.SourceHash(set, p, keep)
+			dir := dirOf(program, p)
+			tests, terr := hasTests(dir)
+			if terr != nil {
+				context.allocator = keep
+				say(stderr, strings.Concat(context.temp, "routes: the directory of ", p.Path, " cannot be read: ", dir, ": ", terr.Message, "\n"))
+				free(terr)
+				return nil, false
+			}
+			pkgs = append(pkgs, pkg{path: strings.Clone(p.Path, keep), dir: strings.Clone(dir, keep), tests: tests})
+		}
+	}
+	list := pkgs[:]
+	sort.Slice(list, func(i, j int) bool { return list[i].path < list[j].path })
+	return list, true
+}
+
+// loadTests loads the program of the tests of the package in dir and adds the routes that start at
+// them to inv, or, when found is not nil, those of the functions that the tests ran as entries. A
+// mistake is written to stderr, and false returned. What was loaded goes with the function.
+func loadTests(inv *model.Inventory, dir string, limit int, found []model.Found, stderr io.Writer) bool {
+	keep := context.allocator
+	arena := mem.NewArena(arenaChunk, keep)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	scratch := mem.NewArena(arenaChunk, keep)
+	if scratch == nil {
+		panic("out of memory")
+	}
+	outer := context.temp
+	defer func() {
+		context.temp = outer
+		scratch.Destroy()
+	}()
+	context.allocator, context.temp = arena.Allocator(), scratch.Allocator()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var lc load.Config
+	program, err := lc.LoadTest(dir, set, diags)
+	context.allocator = keep // as in loadSelection
+	if !loadedWell(set, diags, err, stderr) {
+		free(err)
+		return false
+	}
+	context.allocator = arena.Allocator()
+	sel := inventory.Select(set, program)
+	if found != nil {
+		inventory.Entered(inv, sel, limit, found)
+	} else {
+		inventory.Tests(inv, sel, limit)
+	}
+	return true
+}
+
+// loadedWell reports whether a load went well; otherwise it writes the error or the mistakes of the
+// program to stderr.
+func loadedWell(set *scanner.Set, diags *scanner.Diagnostics, err error, stderr io.Writer) bool {
+	if err != nil {
+		msg := strings.Concat(context.temp, "routes: ", err.Message)
+		if dir, ok := err.String("dir"); ok {
+			msg = strings.Concat(context.temp, msg, ": ", dir)
+		}
+		say(stderr, strings.Concat(context.temp, msg, " (", string(err.Route(context.temp)), ")\n"))
+		return false
+	}
+	if diags.Len() > 0 {
+		diags.Sort(set)
+		if perr := diags.Print(stderr, set); perr != nil {
+			say(stderr, "routes: the diagnostics cannot be written\n")
+		}
+		return false
+	}
+	return true
 }
 
 // parseFlags reads the flags, and returns what they ask for and the patterns; a mistake is written

@@ -1,0 +1,127 @@
+Varemara routes
+                  Possible   Executed            Asserted
+Error tags              12     6  50.00%           3  25.00%
+Error routes             7     6  85.71%           4  57.14%
+Outcome tags             2     0   0.00%           0   0.00%
+Outcome routes           1     0   0.00%           0   0.00%
+
+package example.org/starts/bare
+                  Possible   Executed            Asserted
+Error tags               2     0   0.00%           0   0.00%
+Error routes             0     0     n/a           0     n/a
+Outcome tags             1     0   0.00%           0   0.00%
+Outcome routes           0     0     n/a           0     n/a
+function Open
+Error tags               1     0   0.00%           0   0.00%
+function Shut
+Error tags               1     0   0.00%           0   0.00%
+Outcome tags             1     0   0.00%           0   0.00%
+
+never executed         tag   Open.Missing  bare.vare:5:28
+never executed         tag   Shut.Stuck  bare.vare:9:2
+never executed         tag   Shut.Closed  bare.vare:8:2
+
+package example.org/starts/shop
+                  Possible   Executed            Asserted
+Error tags               8     4  50.00%           1  12.50%
+Error routes             5     5 100.00%           3  60.00%
+Outcome tags             1     0   0.00%           0   0.00%
+Outcome routes           1     0   0.00%           0   0.00%
+function Break
+Error tags               1     0   0.00%           0   0.00%
+function Card.Pay
+Error tags               1     0   0.00%           0   0.00%
+function Check
+Error tags               1     1 100.00%           0   0.00%
+Error routes             1     1 100.00%           0   0.00%
+function Coins.Pay
+Error tags               1     1 100.00%           1 100.00%
+function Order
+Error tags               1     1 100.00%           0   0.00%
+Error routes             2     2 100.00%           2 100.00%
+Outcome tags             1     0   0.00%           0   0.00%
+Outcome routes           1     0   0.00%           0   0.00%
+function Seal
+Error tags               1     0   0.00%           0   0.00%
+function Sell
+Error routes             1     1 100.00%           1 100.00%
+function close
+Error tags               1     0   0.00%           0   0.00%
+function rate
+Error tags               1     1 100.00%           0   0.00%
+Error routes             1     1 100.00%           0   0.00%
+
+never executed         tag   Break.Never  main.vare:74:35
+never executed         tag   Card.Pay.Refused  main.vare:52:3
+executed, unasserted   tag   Check.Broken  main.vare:64:3
+    executed by TestTable
+executed, unasserted   route Check.Broken  main.vare:64:3
+    executed by TestTable
+asserted               tag   Coins.Pay.TooMany  main.vare:44:3
+    executed by TestSell
+    asserted by TestSell at main_test.vare:38:6
+executed, unasserted   tag   Order.NoName  main.vare:11:3
+    executed by TestOrder, TestOrderAgain
+asserted               route Order->Take.TooMuch  example.org/starts/stock/stock.vare:7:3
+    calls at main.vare:13:14
+    executed by TestOrderAgain/too_much
+    asserted by TestOrderAgain/too_much at main_test.vare:23:7
+asserted               route Order.NoName  main.vare:11:3
+    executed by TestOrder, TestOrderAgain
+    asserted by TestOrder at main_test.vare:11:6
+never executed         tag   Order.Ordered  main.vare:14:2
+never executed         route Order.Ordered  main.vare:14:2
+never executed         tag   Seal.Torn  main.vare:70:3
+asserted               route Sell->Coins.Pay.TooMany
+    executed by TestSell
+    asserted by TestSell at main_test.vare:38:6
+asserted               route Sell->Till.Pay.*
+    calls at main.vare:58:6
+    uncertain: interface
+    executed by TestSell
+    asserted by TestSell at main_test.vare:38:6
+never executed         tag   close.Locked  main.vare:87:28
+executed, unasserted   tag   rate.Free  main.vare:30:3
+    executed by TestPrice
+executed, unasserted   route rate.Free  main.vare:30:3
+    executed by TestPrice
+
+package example.org/starts/stock
+                  Possible   Executed            Asserted
+Error tags               2     2 100.00%           2 100.00%
+Error routes             2     1  50.00%           1  50.00%
+Outcome tags             0     0     n/a           0     n/a
+Outcome routes           0     0     n/a           0     n/a
+function Count
+Error tags               1     1 100.00%           1 100.00%
+Error routes             1     1 100.00%           1 100.00%
+function Take
+Error tags               1     1 100.00%           1 100.00%
+Error routes             1     0   0.00%           0   0.00%
+
+asserted               tag   Count.Unknown  stock.vare:15:3
+    executed by TestCount
+    asserted by TestCount at outer_test.vare:11:6
+asserted               route Count.Unknown  stock.vare:15:3
+    executed by TestCount
+    asserted by TestCount at outer_test.vare:11:6
+asserted               tag   Take.TooMuch  stock.vare:7:3
+    executed by example.org/starts/shop.TestOrderAgain/too_much
+    asserted by example.org/starts/shop.TestOrderAgain/too_much at example.org/starts/shop/main_test.vare:23:7
+never executed         route Take.TooMuch  stock.vare:7:3
+
+routes from main, counted apart:
+Error routes             3     0   0.00%           0   0.00%
+Outcome routes           1     0   0.00%           0   0.00%
+    never executed         main->Order->Take.TooMuch  (Order->Take.TooMuch asserted)
+    never executed         main->Order.NoName  (Order.NoName asserted)
+    never executed         main->close.Locked
+    never executed         main->Order.Ordered
+
+no test reaches these functions:
+    example.org/starts/bare.Open  Missing  example.org/starts/bare/bare.vare:5:6
+    example.org/starts/bare.Shut  Stuck, Closed  example.org/starts/bare/bare.vare:7:6
+    example.org/starts/shop.Card.Pay  Refused  example.org/starts/shop/main.vare:50:15
+    example.org/starts/shop.Seal  Torn  example.org/starts/shop/main.vare:68:6
+    example.org/starts/shop.Break  Never  example.org/starts/shop/main.vare:74:6
+    example.org/starts/shop.close  Locked  example.org/starts/shop/main.vare:87:6

@@ -1,0 +1,18 @@
+// Package stock is entered by its own tests, by those of its outer test package, and by shop.
+package stock
+
+// Take takes n things of the name.
+func Take(name string, n int) int cant TooMuch {
+	if n > 10 {
+		fail TooMuch("there are ten", name: name)
+	}
+	return 10 - n
+}
+
+// Count counts what is there.
+func Count(name string) int cant Unknown {
+	if name == "" {
+		fail Unknown("a name")
+	}
+	return 10
+}

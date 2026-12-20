@@ -325,6 +325,16 @@ type Inventory struct {
 	byKey  map[string]*Item
 	arena  *mem.Arena
 	alloc  mem.Allocator
+
+	// What starts.vare keeps: the starts by their names, the entries by their kind and declaration,
+	// the functions with tags and those in test files by their declarations, and the import paths of
+	// the selected packages and of the programs among them.
+	starts    map[string]*Start
+	entries   map[string]*Entry
+	functions map[string]*Function
+	testCode  map[string]bool
+	selected  map[string]bool
+	programs  map[string]bool
 }
 
 // The size of a chunk of the arena of an inventory.
@@ -342,6 +352,12 @@ func NewInventory(a mem.Allocator = context.allocator) *Inventory {
 	inv.items = make([dynamic]*Item)
 	inv.limits = make([dynamic]*Limitation)
 	inv.byKey = make(map[string]*Item)
+	inv.starts = make(map[string]*Start)
+	inv.entries = make(map[string]*Entry)
+	inv.functions = make(map[string]*Function)
+	inv.testCode = make(map[string]bool)
+	inv.selected = make(map[string]bool)
+	inv.programs = make(map[string]bool)
 	inv.arena = ar
 	inv.alloc = ar.Allocator()
 	return inv
@@ -528,13 +544,19 @@ type Count struct {
 }
 
 // Count returns the row of the kind: the items of that kind, each identity once, without the routes
-// that ran under an open route (Item.Under). An item that
+// that ran under an open route (Item.Under) and without those of a function main (OfMain), which
+// CountMain counts. An item that
 // is asserted without an execution of its own is counted as asserted only when it was executed
 // (§28.1: the asserted are a subset of the executed). The row is Partial when a limitation of its
 // kind hides routes (Limitation.Partial), and Complete otherwise: a limitation of another kind
 // leaves it alone.
 func (inv *Inventory) Count(k Kind) Count {
-	return inv.count(k, func(d Decl) bool { return true })
+	return inv.count(k, false, func(d Decl) bool { return true })
+}
+
+// CountMain is Count for the routes of the functions main (OfMain).
+func (inv *Inventory) CountMain(k Kind) Count {
+	return inv.count(k, true, func(d Decl) bool { return true })
 }
 
 // CountIn returns the row of the kind for the items whose owner (Item.Owner) is in the package
@@ -542,24 +564,28 @@ func (inv *Inventory) Count(k Kind) Count {
 // breakdown by package and by function, counted as Count counts. A row is Partial when a
 // limitation of its kind hides routes of one of those roots.
 func (inv *Inventory) CountIn(k Kind, path string) Count {
-	return inv.count(k, func(d Decl) bool { return d.Path == path })
+	return inv.count(k, false, func(d Decl) bool { return d.Path == path })
 }
 
 // CountOf is CountIn for one declaration.
 func (inv *Inventory) CountOf(k Kind, owner Decl) Count {
-	return inv.count(k, func(d Decl) bool { return d == owner })
+	return inv.count(k, false, func(d Decl) bool { return d == owner })
 }
 
-// count counts the items of the kind whose owner is one that in reports.
-func (inv *Inventory) count(k Kind, in func(d Decl) bool) Count {
+// count counts the items of the kind whose owner is one that in reports: the routes of a function
+// main, or those that are not.
+func (inv *Inventory) count(k Kind, main bool, in func(d Decl) bool) Count {
 	var c Count
 	for _, l := range inv.limits {
-		if l.Kind == k && l.Partial() && in(l.Root) {
+		if l.Kind != k || !l.Partial() || !in(l.Root) {
+			continue
+		}
+		if e := inv.EntryOf(k.IsOutcome(), l.Root); (e != nil && e.Main()) == main {
 			c.Status = Partial
 		}
 	}
 	for _, it := range inv.items {
-		if it.Kind != k || it.Under != "" || !in(it.Owner()) {
+		if it.Kind != k || it.Under != "" || inv.OfMain(it) != main || !in(it.Owner()) {
 			continue
 		}
 		c.Possible++

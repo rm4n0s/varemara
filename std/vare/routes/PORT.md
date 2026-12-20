@@ -18,6 +18,7 @@ The call graph of a program, the tags that each function can fail with or grow, 
 | `Graph.Calls`, `Node.Calls` | `func (g *Graph) Calls(a, b string) bool` | whether a step named `b` can stand directly below one named `a` |
 | `Graph.AddBranch`, `Graph.Nodes`, `Graph.Infos`, `Graph.Find` | | the names that `branch` gives; the functions of a name; every `Info`; the functions that a name stands for, with its package in front when it is not alone |
 | `Graph.Tree`, `Graph.Routes`, `Graph.GrowsTree`, `Graph.GrowsRoutes` | `func (g *Graph) Routes(root *Node, limit int) (out []string, end End)` | what a function can't do and what it grows, as a tree and as routes, `End` (`Complete`, `TooMany`, `TooLong`) says how the search ended |
+| `Graph.Edges` | `func (g *Graph) Edges(n *Node) []Edge` | the functions that `n` calls for certain, with the places and whether an error of each goes on through `n` or ends there (`edges.vare`, step 63.7; `internal/routes` has no such function, since only `varemara routes` needs it); the list is in `context.temp` |
 | `Graph.NoFail` | `func (g *Graph) NoFail(p Package) []NoFail` | the functions of `p` with a bare `cant` that cannot fail |
 | `Node`, `NoFail`, `End`, `RuntimePath` | | a function of the program (`Name`, `Pkg`, `Pos`, `Tags`, `Grows`, `NoStep`, `Through`); a result of `NoFail`; the end of a search; the import path of the runtime |
 

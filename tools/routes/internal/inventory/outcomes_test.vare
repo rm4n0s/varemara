@@ -14,10 +14,8 @@ func TestOutcomesOfTheFixture(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()
-	sel := loadSelection(t, strings.Concat(context.temp, basic, "/..."))
-	inv := model.NewInventory()
+	inv := loadInventory(t, basic, "cache", "service", "store")
 	defer inv.Free()
-	Outcomes(inv, sel, DefaultLimit)
 	if partial := partials(inv); partial != "" {
 		t.Errorf("limitations that hide routes:\n%s", partial)
 	}
@@ -42,7 +40,7 @@ func TestOutcomesOfASelection(t *testing.T) {
 	sel := loadSelection(t, dir+"/...")
 	inv := model.NewInventory()
 	defer inv.Free()
-	Outcomes(inv, sel, DefaultLimit)
+	everyOutcomes(inv, sel, DefaultLimit)
 	if partial := partials(inv); partial != "" {
 		t.Errorf("limitations that hide routes:\n%s", partial)
 	}
@@ -65,7 +63,7 @@ func TestOutcomesAreGrowsRoutes(t *testing.T) {
 		context.allocator = a.Allocator()
 		sel := loadSelection(t, pattern)
 		inv := model.NewInventory()
-		Outcomes(inv, sel, DefaultLimit)
+		everyOutcomes(inv, sel, DefaultLimit)
 		roots := 0
 		for _, n := range sel.Graph.Functions() {
 			if n.NoStep != "" || !sel.selected(n.Pkg) {
@@ -153,8 +151,8 @@ func TestLimitationsOfBounds(t *testing.T) {
 	sel := loadSelection(t, "../../../../internal/routes/testdata/bounds")
 	inv := model.NewInventory()
 	defer inv.Free()
-	Errors(inv, sel, DefaultLimit)
-	Outcomes(inv, sel, DefaultLimit)
+	everyErrors(inv, sel, DefaultLimit)
+	everyOutcomes(inv, sel, DefaultLimit)
 	var got []string
 	for _, l := range inv.Limitations() {
 		b := strings.NewBuilder(context.temp)
@@ -233,8 +231,8 @@ func TestLimitsOfAnInventory(t *testing.T) {
 	var texts []string
 	for range 2 {
 		inv := model.NewInventory()
-		Errors(inv, sel, 1)
-		Outcomes(inv, sel, 1)
+		everyErrors(inv, sel, 1)
+		everyOutcomes(inv, sel, 1)
 		texts = appendString(texts, inv.Text(context.temp))
 		top := inv.Find("error-route example.org/bounds.top -> example.org/bounds.left -> example.org/bounds.bottom : Bottom")
 		limited := false

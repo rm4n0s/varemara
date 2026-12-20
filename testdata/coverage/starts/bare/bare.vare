@@ -1,0 +1,16 @@
+// Package bare has no tests: all that its functions can fail with is in the list of what no test
+// reaches.
+package bare
+
+func Open() cant Missing { fail Missing("not there") }
+
+func Shut() cant Stuck grows Closed {
+	grow Closed()
+	fail Stuck("the door")
+}
+
+// Both cannot fail with a tag of its own, and is in no list.
+func Both() cant {
+	try Open()
+	try Shut()
+}

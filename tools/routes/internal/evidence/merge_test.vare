@@ -56,8 +56,14 @@ func loadBasic(t *testing.T) fixture {
 	}
 	sel := inventory.Select(set, programs[0])
 	f := fixture{inv: model.NewInventory(), sources: make(map[string]string)}
-	inventory.Errors(f.inv, sel, inventory.DefaultLimit)
-	inventory.Outcomes(f.inv, sel, inventory.DefaultLimit)
+	inventory.Tags(f.inv, sel)
+	for _, p := range sel.Packages {
+		program, terr := conf.LoadTest(p.Dir, set, diags)
+		if terr != nil {
+			t.Fatalf("LoadTest: %s", terr.Route())
+		}
+		inventory.Tests(f.inv, inventory.Select(set, program), inventory.DefaultLimit)
+	}
 	for _, p := range sel.Packages {
 		f.sources[p.Path] = SourceHash(set, p)
 	}
@@ -148,9 +154,9 @@ func rows(c func(k model.Kind) model.Count) string {
 
 // The rows of basic that inventory.txt says.
 const basicRows = `error-tag 4 3 3 complete
-error-route 12 6 5 complete
+error-route 6 5 4 complete
 outcome-tag 1 1 1 complete
-outcome-route 4 3 2 complete
+outcome-route 2 2 1 complete
 `
 
 // The streams of basic give the evidence of the inventory written by hand for it, test for test
@@ -240,24 +246,22 @@ func TestFailedAfterAssertion(t *testing.T) {
 	l := m.Labelled[0]
 	wantAsserted := []string{
 		"error-route example.org/cov/service.UserService.CreateUser -> example.org/cov/store.Save : DiskFull",
-		"error-route example.org/cov/store.Save : DiskFull",
 		"error-tag example.org/cov/store.Save : DiskFull",
 		"outcome-route example.org/cov/service.UserService.CreateUser -> example.org/cov/service.audit : Audited",
-		"outcome-route example.org/cov/service.audit : Audited",
 		"outcome-tag example.org/cov/service.audit : Audited",
 	}
 	if got, want := strings.Join(l.Asserted[:], "\n", context.temp), strings.Join(wantAsserted, "\n", context.temp); got != want {
 		t.Errorf("asserted by the failed test:\n%s\nwant\n%s", got, want)
 	}
-	if len(l.Executed) != 6 {
-		t.Errorf("%d executed by the failed test, want 6:\n%s", len(l.Executed), strings.Join(l.Executed[:], "\n", context.temp))
+	if len(l.Executed) != 4 {
+		t.Errorf("%d executed by the failed test, want 4:\n%s", len(l.Executed), strings.Join(l.Executed[:], "\n", context.temp))
 	}
 	// TestSave still asserts the error of Save; nothing asserts the route from CreateUser or the
 	// outcome, which TestUpdate still executes.
 	const want = `error-tag 4 3 3 complete
-error-route 12 5 4 complete
+error-route 6 4 3 complete
 outcome-tag 1 1 0 complete
-outcome-route 4 2 0 complete
+outcome-route 2 1 0 complete
 `
 	if got := rows(m.Count); got != want {
 		t.Errorf("the rows are\n%s\nwant\n%s", got, want)
@@ -273,16 +277,16 @@ func TestCases(t *testing.T) {
 	head := "varemara-evidence 1\nbuild *\n" + "source "
 	tail := `package example.org/cov/store
 start 1 0 0 TestSave
-start 2 1 0 full
+start 2 1 0 TestSave/full
 end 2 pass
-start 3 1 1 full
+start 3 1 1 TestSave/full
 fail 3 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 example.org/cov/store:TestSave example.org/cov/store:Save
 exit 3 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 example.org/cov/store:Save
 check 3 example.org/cov/store/store_test.vare:8:6 Save.DiskFull error example.org/cov/store:Save:DiskFull example.org/cov/store:Save
 end 3 pass
 end 1 PARENT
 start 4 0 0 TestPut
-start 5 4 0 x
+start 5 4 0 TestPut/x
 fail 5 example.org/cov/store:Repo.Put:Full example.org/cov/store/store.vare:20 example.org/cov/store:TestPut example.org/cov/store:Repo.Put
 exit 5 example.org/cov/store:Repo.Put:Full example.org/cov/store/store.vare:20 example.org/cov/store:Repo.Put
 end 5 pass
@@ -336,9 +340,9 @@ func TestTruncated(t *testing.T) {
 		t.Errorf("problems: %d", len(m.Problems))
 	}
 	const want = `error-tag 4 2 2 partial
-error-route 12 3 3 partial
+error-route 6 3 3 partial
 outcome-tag 1 1 1 partial
-outcome-route 4 2 2 partial
+outcome-route 2 1 1 partial
 `
 	if got := rows(m.Count); got != want {
 		t.Errorf("the rows are\n%s\nwant\n%s", got, want)
@@ -434,13 +438,12 @@ func TestRefused(t *testing.T) {
 		s.Free()
 		m.Free()
 	}
-	if got := rows(f.inv.Count); got != "error-tag 4 0 0 complete\nerror-route 12 0 0 complete\noutcome-tag 1 0 0 complete\noutcome-route 4 0 0 complete\n" {
+	if got := rows(f.inv.Count); got != "error-tag 4 0 0 complete\nerror-route 6 0 0 complete\noutcome-tag 1 0 0 complete\noutcome-route 2 0 0 complete\n" {
 		t.Errorf("a refused stream counted:\n%s", got)
 	}
 }
 
-// What a check credits: a query from the start of a step to the tag, with the routes of the later
-// steps; not a query that starts inside the name of a step, and the tag by the rules of the ledger;
+// What a check credits: a query that names every step of the route, from its entry to the tag; not a query that starts inside the name of a step, and the tag by the rules of the ledger;
 // for an error, only what the same run executed; for a copy of a leaf, what the leaf executed.
 func TestCredit(t *testing.T) {
 	ar := arena(t)
@@ -474,9 +477,10 @@ end 1 pass
 		return b.String()
 	}
 	for _, tt := range []struct{ key, want string }{
-		// The step Save is named whole by the checks at 40 and 42, which TestUpdate ran: its route
-		// and its tag (a query with an arrow); the bare tag at 41 asserts neither.
-		{"error-route example.org/cov/store.Save : DiskFull", "example.org/cov/service.TestCreate@24 example.org/cov/service.TestUpdate@40 example.org/cov/service.TestUpdate@42 example.org/cov/store.TestSave@8 "},
+		// The tests of service enter at CreateUser and UpdateUser: their checks are none of the route
+		// that starts at Save, which the test of store enters. The checks at 40 and 42 assert its
+		// tag (a query with an arrow); the bare tag at 41 does not.
+		{"error-route example.org/cov/store.Save : DiskFull", "example.org/cov/store.TestSave@8 "},
 		{"error-tag example.org/cov/store.Save : DiskFull", "example.org/cov/service.TestCreate@24 example.org/cov/service.TestUpdate@40 example.org/cov/service.TestUpdate@42 example.org/cov/store.TestSave@8 "},
 		// UpdateUser is not named whole; CreateUser did not run in TestUpdate.
 		{"error-route example.org/cov/service.UserService.UpdateUser -> example.org/cov/store.Save : DiskFull", ""},
@@ -490,8 +494,8 @@ end 1 pass
 	}
 }
 
-// What ran from a root of the inventory and is not one of its items is listed with its reason and
-// counts nothing; a root of a test, a leaf read back and a leaf that the stream does not know
+// What ran in a selected package and is no item of the inventory is listed with its reason and counts
+// nothing; a leaf read back and a leaf that the stream does not know
 // credit nothing either.
 func TestUnmatched(t *testing.T) {
 	ar := arena(t)
@@ -520,7 +524,8 @@ end 1 pass
 	for _, u := range m.Unmatched {
 		b.WriteString(strings.Concat(context.temp, u.Key, " (", u.Reason, ") ", strings.Join(u.Tests[:], " ", context.temp), "\n"))
 	}
-	const want = `error-route example.org/cov/service.UserService.DeleteUser -> example.org/cov/cache.Save : DiskFull (not-in-inventory) example.org/cov/service.TestCreate
+	const want = `error-route example.org/cov/cache.Save : DiskFull (not-in-inventory) example.org/cov/service.TestCreate
+error-route example.org/cov/service.UserService.DeleteUser -> example.org/cov/cache.Save : DiskFull (not-in-inventory) example.org/cov/service.TestCreate
 error-tag example.org/cov/store.Save : DiskFull (reduced) example.org/cov/service.TestCreate
 `
 	if got := b.String(); got != want {
@@ -550,7 +555,7 @@ func TestRowsAreSubsets(t *testing.T) {
 	if c := f.inv.CountOf(model.ErrorRoute, store); c.Possible != 1 || c.Executed != 1 || c.Asserted != 1 {
 		t.Errorf("the routes of store.Save: %d %d %d", c.Possible, c.Executed, c.Asserted)
 	}
-	if c := f.inv.CountIn(model.ErrorRoute, "example.org/cov/service"); c.Possible != 9 || c.Executed != 4 || c.Asserted != 3 {
+	if c := f.inv.CountIn(model.ErrorRoute, "example.org/cov/service"); c.Possible != 4 || c.Executed != 3 || c.Asserted != 2 {
 		t.Errorf("the routes of service: %d %d %d", c.Possible, c.Executed, c.Asserted)
 	}
 }
@@ -568,6 +573,7 @@ func TestOpenRoutes(t *testing.T) {
 		t.Fatal(perr)
 	}
 	defer inv.Free()
+	inv.Select("m/p")
 	sources := make(map[string]string)
 	sources["m/p"] = "0000000000000000000000000000000000000000000000000000000000000000"
 	s, serr := Parse(`varemara-evidence 1
@@ -634,5 +640,126 @@ error-route m/p.Each -> m/p.one : One
 	}
 	if len(m.Unmatched) != 1 || !strings.Contains(m.Unmatched[0].Key, "File.Close") {
 		t.Errorf("%d unmatched routes, want the one of File.Close", len(m.Unmatched))
+	}
+}
+
+// The entries that the tests ran (§28.9, step 63.7), over an inventory written here: the steps of test
+// files and of packages that are not selected are in front of the entry and not in the route; an
+// error that goes on through a function is no route of the function below it; what main handles is
+// written from main; what a function was given and ran through an open call is below that call, and the
+// route that starts at the function ran too; a worker's error that another function took over is the worker's route; and
+// what no walk found is asked for by Entered.
+func TestEntries(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	inv, perr := model.Parse(`error-route m/p.Open -> m/p.read : Short
+error-route m/p.read : Short
+error-route m/p.main -> m/p.Open -> m/p.read : Short
+error-route m/p.Serve.func1 : Lost
+error-route m/p.Walk : Stop in m/p.TestWalk.func1
+error-route m/p.Each : * through func(int) cant
+error-route m/p.low : Low
+`)
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	defer inv.Free()
+	inv.Select("m/p")
+	inv.AddProgram("m/p")
+	for _, name := range [...]string{"TestOpen", "TestRead", "TestWalk", "TestWalk.func1", "help", "TestTable"} {
+		inv.AddTestCode(model.Decl{Path: "m/p", Name: name})
+	}
+	for _, name := range [...]string{"Open", "read", "main", "Serve", "Serve.func1", "Walk", "Each", "low"} {
+		inv.Enter(false, model.Decl{Path: "m/p", Name: name}, inv.AddStart(model.Start{Name: "m/p.TestOpen"}))
+	}
+	sources := make(map[string]string)
+	sources["m/p"] = "0000000000000000000000000000000000000000000000000000000000000000"
+	s, serr := Parse(`varemara-evidence 1
+build b
+source 0000000000000000000000000000000000000000000000000000000000000000
+package m/p
+start 1 0 0 TestOpen
+fail 1 m/p:read:Short m/p/p.vare:1 main:main testing:Main m/p:TestOpen m/p:help lib:Do m/p:Open m/p:read
+exit 1 m/p:read:Short m/p/p.vare:1 m/p:read
+exit 1 m/p:read:Short m/p/p.vare:1 m/p:Open m/p:read
+exit 1 m/p:read:Short m/p/p.vare:1 lib:Do m/p:Open m/p:read
+exit 1 m/p:read:Short m/p/p.vare:1 m/p:help lib:Do m/p:Open m/p:read
+check 1 m/p/p_test.vare:5:2 read.Short error m/p:read:Short m/p:help lib:Do m/p:Open m/p:read
+check 1 m/p/p_test.vare:6:2 Open->read.Short error m/p:read:Short m/p:help lib:Do m/p:Open m/p:read
+end 1 pass
+start 2 0 0 TestRead
+fail 2 m/p:read:Short m/p/p.vare:1 main:main testing:Main m/p:TestRead m/p:read
+exit 2 m/p:read:Short m/p/p.vare:1 m/p:read
+end 2 pass
+start 3 0 0 TestMain
+fail 3 m/p:read:Short m/p/p.vare:1 main:main testing:Main m/p:TestMain m/p:main m/p:Open m/p:read
+exit 3 m/p:read:Short m/p/p.vare:1 m/p:read
+exit 3 m/p:read:Short m/p/p.vare:1 m/p:Open m/p:read
+end 3 pass
+start 4 0 0 TestServe
+fail 4 m/p:Serve.func1:Lost m/p/p.vare:2 m/p:TestServe m/p:Serve m/p:Serve.func1
+exit 4 m/p:Serve.func1:Lost m/p/p.vare:2 m/p:Serve.func1
+exit 4 m/p:Serve.func1:Lost m/p/p.vare:2 m/p:Serve m/p:Serve.func1
+end 4 pass
+start 5 0 0 TestWalk
+fail 5 m/p:TestWalk.func1:Stop m/p/p_test.vare:9 m/p:TestWalk m/p:Walk m/p:TestWalk.func1
+exit 5 m/p:TestWalk.func1:Stop m/p/p_test.vare:9 m/p:TestWalk.func1
+exit 5 m/p:TestWalk.func1:Stop m/p/p_test.vare:9 m/p:Walk m/p:TestWalk.func1
+end 5 pass
+start 6 0 0 TestTable
+start 7 6 0 TestTable/one
+fail 7 m/p:Check:Broken m/p/p.vare:3 m/p:TestTable m/p:Check
+exit 7 m/p:Check:Broken m/p/p.vare:3 m/p:Check
+grow 7 m/p:Tell:Told m/p/p.vare:4 #1 m/p:TestTable m/p:Tell
+end 7 pass
+end 6 pass
+start 8 0 0 TestEach
+fail 8 m/p:low:Low m/p/p.vare:5 m/p:TestEach m/p:Each m/p:low
+exit 8 m/p:low:Low m/p/p.vare:5 m/p:low
+exit 8 m/p:low:Low m/p/p.vare:5 m/p:Each m/p:low
+end 8 pass
+done
+`)
+	if serr != nil {
+		t.Fatal(serr)
+	}
+	b := strings.NewBuilder(context.temp)
+	for _, f := range Entered(inv, s) {
+		kind := " errors "
+		if f.Outcomes {
+			kind = " outcomes "
+		}
+		b.WriteString(strings.Concat(context.temp, f.Decl.Name, kind, f.Test, "\n"))
+	}
+	if got, want := b.String(), "Tell outcomes m/p.TestTable\nCheck errors m/p.TestTable\n"; got != want {
+		t.Errorf("entered:\n%s\nwant\n%s", got, want)
+	}
+	m := NewMerge(inv, "b", sources)
+	defer m.Free()
+	if err := m.Add(s); err != nil {
+		t.Fatal(err)
+	}
+	m.Finish()
+	const want = `error-route m/p.Each -> m/p.low : Low
+	executed m/p.TestEach
+error-route m/p.Each : * through func(int) cant
+	executed m/p.TestEach
+error-route m/p.Open -> m/p.read : Short
+	executed m/p.TestOpen
+	asserted m/p.TestOpen@m/p/p_test.vare:6:2
+error-route m/p.Serve.func1 : Lost
+	executed m/p.TestServe
+error-route m/p.Walk : Stop in m/p.TestWalk.func1
+	executed m/p.TestWalk
+error-route m/p.low : Low
+	executed m/p.TestEach
+error-route m/p.main -> m/p.Open -> m/p.read : Short
+	executed m/p.TestMain
+error-route m/p.read : Short
+	executed m/p.TestRead
+`
+	if got := evidenceOf(inv); got != want {
+		t.Errorf("the evidence is\n%s\nwant\n%s", got, want)
 	}
 }

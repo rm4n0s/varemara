@@ -1,0 +1,54 @@
+package main
+
+import "testing"
+
+// order is a helper of the tests: no step of a route.
+func order(name string, n int) int cant { return try Order(name, n) }
+
+func TestOrder(t *testing.T) {
+	_, err := order("", 1)
+	defer free(err)
+	if !err.HasRoute(Order.NoName) {
+		t.Error("an order with no name")
+	}
+}
+
+// TestOrderAgain takes the same route and checks nothing of it; its case takes another one.
+func TestOrderAgain(t *testing.T) {
+	_, err := order("", 1)
+	free(err)
+	t.Run("too much", func(t *testing.T) {
+		_, err := Order("nut", 100)
+		defer free(err)
+		if !err.HasRoute(Order->Take.TooMuch) {
+			t.Error("more than there is")
+		}
+	})
+}
+
+func TestPrice(t *testing.T) {
+	if Price(0) != 0 {
+		t.Error("a price for nothing")
+	}
+}
+
+func TestSell(t *testing.T) {
+	err := Sell(Coins{}, 10)
+	defer free(err)
+	if !err.HasRoute(Sell->Coins.Pay.TooMany) {
+		t.Error("ten coins")
+	}
+}
+
+// table is declared outside the test that calls its functions: the source does not say which they are.
+var table = [...]struct {
+	f    func(s string) cant
+	text string
+}{{Check, "x"}, {Seal, "ok"}}
+
+func TestTable(t *testing.T) {
+	for _, tt := range table {
+		err := tt.f(tt.text)
+		free(err)
+	}
+}

@@ -34,9 +34,9 @@
       "status": "complete"
     },
     "errorRoutes": {
-      "possible": 12,
-      "executed": 6,
-      "asserted": 5,
+      "possible": 6,
+      "executed": 5,
+      "asserted": 4,
       "status": "complete"
     },
     "outcomeTags": {
@@ -46,9 +46,9 @@
       "status": "complete"
     },
     "outcomeRoutes": {
-      "possible": 4,
-      "executed": 3,
-      "asserted": 2,
+      "possible": 2,
+      "executed": 2,
+      "asserted": 1,
       "status": "complete"
     }
   },
@@ -63,7 +63,7 @@
           "status": "complete"
         },
         "errorRoutes": {
-          "possible": 1,
+          "possible": 0,
           "executed": 0,
           "asserted": 0,
           "status": "complete"
@@ -92,7 +92,7 @@
               "status": "complete"
             },
             "errorRoutes": {
-              "possible": 1,
+              "possible": 0,
               "executed": 0,
               "asserted": 0,
               "status": "complete"
@@ -123,9 +123,9 @@
           "status": "complete"
         },
         "errorRoutes": {
-          "possible": 9,
-          "executed": 4,
-          "asserted": 3,
+          "possible": 4,
+          "executed": 3,
+          "asserted": 2,
           "status": "complete"
         },
         "outcomeTags": {
@@ -135,9 +135,9 @@
           "status": "complete"
         },
         "outcomeRoutes": {
-          "possible": 4,
-          "executed": 3,
-          "asserted": 2,
+          "possible": 2,
+          "executed": 2,
+          "asserted": 1,
           "status": "complete"
         }
       },
@@ -152,36 +152,7 @@
               "status": "complete"
             },
             "errorRoutes": {
-              "possible": 1,
-              "executed": 1,
-              "asserted": 1,
-              "status": "complete"
-            },
-            "outcomeTags": {
               "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "outcomeRoutes": {
-              "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            }
-          }
-        },
-        {
-          "name": "FirstCount",
-          "summary": {
-            "errorTags": {
-              "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "errorRoutes": {
-              "possible": 1,
               "executed": 0,
               "asserted": 0,
               "status": "complete"
@@ -230,64 +201,6 @@
           }
         },
         {
-          "name": "UserService.Batch",
-          "summary": {
-            "errorTags": {
-              "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "errorRoutes": {
-              "possible": 1,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "outcomeTags": {
-              "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "outcomeRoutes": {
-              "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            }
-          }
-        },
-        {
-          "name": "UserService.Batch.func1",
-          "summary": {
-            "errorTags": {
-              "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "errorRoutes": {
-              "possible": 1,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "outcomeTags": {
-              "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "outcomeRoutes": {
-              "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            }
-          }
-        },
-        {
           "name": "UserService.CreateUser",
           "summary": {
             "errorTags": {
@@ -312,35 +225,6 @@
               "possible": 1,
               "executed": 1,
               "asserted": 1,
-              "status": "complete"
-            }
-          }
-        },
-        {
-          "name": "UserService.DeleteUser",
-          "summary": {
-            "errorTags": {
-              "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "errorRoutes": {
-              "possible": 1,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "outcomeTags": {
-              "possible": 0,
-              "executed": 0,
-              "asserted": 0,
-              "status": "complete"
-            },
-            "outcomeRoutes": {
-              "possible": 1,
-              "executed": 0,
-              "asserted": 0,
               "status": "complete"
             }
           }
@@ -396,9 +280,9 @@
               "status": "complete"
             },
             "outcomeRoutes": {
-              "possible": 1,
-              "executed": 1,
-              "asserted": 1,
+              "possible": 0,
+              "executed": 0,
+              "asserted": 0,
               "status": "complete"
             }
           }
@@ -529,38 +413,6 @@
       "assertedBy": []
     },
     {
-      "key": "error-route example.org/cov/cache.Save : DiskFull",
-      "kind": "error-route",
-      "owner": {
-        "package": "example.org/cov/cache",
-        "name": "Save"
-      },
-      "tag": "DiskFull",
-      "declaredIn": null,
-      "steps": [
-        {
-          "package": "example.org/cov/cache",
-          "name": "Save"
-        }
-      ],
-      "display": "Save.DiskFull",
-      "sites": [
-        {
-          "kind": "fail",
-          "package": "example.org/cov/cache",
-          "file": "cache.vare",
-          "line": 7,
-          "column": 3,
-          "observed": false
-        }
-      ],
-      "uncertain": [],
-      "executed": false,
-      "asserted": false,
-      "executedBy": [],
-      "assertedBy": []
-    },
-    {
       "key": "error-tag example.org/cov/service.First : Empty",
       "kind": "error-tag",
       "owner": {
@@ -605,96 +457,6 @@
           }
         }
       ]
-    },
-    {
-      "key": "error-route example.org/cov/service.First : Empty",
-      "kind": "error-route",
-      "owner": {
-        "package": "example.org/cov/service",
-        "name": "First"
-      },
-      "tag": "Empty",
-      "declaredIn": null,
-      "steps": [
-        {
-          "package": "example.org/cov/service",
-          "name": "First"
-        }
-      ],
-      "display": "First.Empty",
-      "sites": [
-        {
-          "kind": "fail",
-          "package": "example.org/cov/service",
-          "file": "service.vare",
-          "line": 53,
-          "column": 3,
-          "observed": false
-        }
-      ],
-      "uncertain": [],
-      "executed": true,
-      "asserted": true,
-      "executedBy": [
-        "example.org/cov/service.TestFirst"
-      ],
-      "assertedBy": [
-        {
-          "test": "example.org/cov/service.TestFirst",
-          "site": {
-            "kind": "check",
-            "package": "example.org/cov/service",
-            "file": "service_test.vare",
-            "line": 50,
-            "column": 6,
-            "observed": true
-          }
-        }
-      ]
-    },
-    {
-      "key": "error-route example.org/cov/service.FirstCount -> example.org/cov/service.First : Empty",
-      "kind": "error-route",
-      "owner": {
-        "package": "example.org/cov/service",
-        "name": "FirstCount"
-      },
-      "tag": "Empty",
-      "declaredIn": null,
-      "steps": [
-        {
-          "package": "example.org/cov/service",
-          "name": "FirstCount"
-        },
-        {
-          "package": "example.org/cov/service",
-          "name": "First"
-        }
-      ],
-      "display": "FirstCount->First.Empty",
-      "sites": [
-        {
-          "kind": "call",
-          "package": "example.org/cov/service",
-          "file": "service.vare",
-          "line": 61,
-          "column": 53,
-          "observed": false
-        },
-        {
-          "kind": "fail",
-          "package": "example.org/cov/service",
-          "file": "service.vare",
-          "line": 53,
-          "column": 3,
-          "observed": false
-        }
-      ],
-      "uncertain": [],
-      "executed": false,
-      "asserted": false,
-      "executedBy": [],
-      "assertedBy": []
     },
     {
       "key": "error-route example.org/cov/service.FirstName -> example.org/cov/service.First : Empty",
@@ -753,108 +515,6 @@
           }
         }
       ]
-    },
-    {
-      "key": "error-route example.org/cov/service.UserService.Batch -> example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull",
-      "kind": "error-route",
-      "owner": {
-        "package": "example.org/cov/service",
-        "name": "UserService.Batch"
-      },
-      "tag": "DiskFull",
-      "declaredIn": null,
-      "steps": [
-        {
-          "package": "example.org/cov/service",
-          "name": "UserService.Batch"
-        },
-        {
-          "package": "example.org/cov/service",
-          "name": "UserService.Batch.func1"
-        },
-        {
-          "package": "example.org/cov/store",
-          "name": "Save"
-        }
-      ],
-      "display": "UserService.Batch->UserService.Batch.func1->Save.DiskFull",
-      "sites": [
-        {
-          "kind": "call",
-          "package": "example.org/cov/service",
-          "file": "service.vare",
-          "line": 38,
-          "column": 7,
-          "observed": false
-        },
-        {
-          "kind": "call",
-          "package": "example.org/cov/service",
-          "file": "service.vare",
-          "line": 41,
-          "column": 7,
-          "observed": false
-        },
-        {
-          "kind": "fail",
-          "package": "example.org/cov/store",
-          "file": "store.vare",
-          "line": 10,
-          "column": 3,
-          "observed": false
-        }
-      ],
-      "uncertain": [
-        "value"
-      ],
-      "executed": false,
-      "asserted": false,
-      "executedBy": [],
-      "assertedBy": []
-    },
-    {
-      "key": "error-route example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull",
-      "kind": "error-route",
-      "owner": {
-        "package": "example.org/cov/service",
-        "name": "UserService.Batch.func1"
-      },
-      "tag": "DiskFull",
-      "declaredIn": null,
-      "steps": [
-        {
-          "package": "example.org/cov/service",
-          "name": "UserService.Batch.func1"
-        },
-        {
-          "package": "example.org/cov/store",
-          "name": "Save"
-        }
-      ],
-      "display": "UserService.Batch.func1->Save.DiskFull",
-      "sites": [
-        {
-          "kind": "call",
-          "package": "example.org/cov/service",
-          "file": "service.vare",
-          "line": 38,
-          "column": 7,
-          "observed": false
-        },
-        {
-          "kind": "fail",
-          "package": "example.org/cov/store",
-          "file": "store.vare",
-          "line": 10,
-          "column": 3,
-          "observed": false
-        }
-      ],
-      "uncertain": [],
-      "executed": false,
-      "asserted": false,
-      "executedBy": [],
-      "assertedBy": []
     },
     {
       "key": "error-route example.org/cov/service.UserService.CreateUser -> example.org/cov/cache.Save : DiskFull",
@@ -1025,94 +685,6 @@
       ]
     },
     {
-      "key": "error-route example.org/cov/service.UserService.DeleteUser -> example.org/cov/store.Save : DiskFull",
-      "kind": "error-route",
-      "owner": {
-        "package": "example.org/cov/service",
-        "name": "UserService.DeleteUser"
-      },
-      "tag": "DiskFull",
-      "declaredIn": null,
-      "steps": [
-        {
-          "package": "example.org/cov/service",
-          "name": "UserService.DeleteUser"
-        },
-        {
-          "package": "example.org/cov/store",
-          "name": "Save"
-        }
-      ],
-      "display": "UserService.DeleteUser->Save.DiskFull",
-      "sites": [
-        {
-          "kind": "call",
-          "package": "example.org/cov/service",
-          "file": "service.vare",
-          "line": 31,
-          "column": 6,
-          "observed": false
-        },
-        {
-          "kind": "fail",
-          "package": "example.org/cov/store",
-          "file": "store.vare",
-          "line": 10,
-          "column": 3,
-          "observed": false
-        }
-      ],
-      "uncertain": [],
-      "executed": false,
-      "asserted": false,
-      "executedBy": [],
-      "assertedBy": []
-    },
-    {
-      "key": "outcome-route example.org/cov/service.UserService.DeleteUser -> example.org/cov/service.audit : Audited",
-      "kind": "outcome-route",
-      "owner": {
-        "package": "example.org/cov/service",
-        "name": "UserService.DeleteUser"
-      },
-      "tag": "Audited",
-      "declaredIn": null,
-      "steps": [
-        {
-          "package": "example.org/cov/service",
-          "name": "UserService.DeleteUser"
-        },
-        {
-          "package": "example.org/cov/service",
-          "name": "audit"
-        }
-      ],
-      "display": "UserService.DeleteUser->audit.Audited",
-      "sites": [
-        {
-          "kind": "call",
-          "package": "example.org/cov/service",
-          "file": "service.vare",
-          "line": 32,
-          "column": 2,
-          "observed": false
-        },
-        {
-          "kind": "grow",
-          "package": "example.org/cov/service",
-          "file": "service.vare",
-          "line": 47,
-          "column": 2,
-          "observed": false
-        }
-      ],
-      "uncertain": [],
-      "executed": false,
-      "asserted": false,
-      "executedBy": [],
-      "assertedBy": []
-    },
-    {
       "key": "error-route example.org/cov/service.UserService.UpdateUser -> example.org/cov/store.Save : DiskFull",
       "kind": "error-route",
       "owner": {
@@ -1207,53 +779,6 @@
     {
       "key": "outcome-tag example.org/cov/service.audit : Audited",
       "kind": "outcome-tag",
-      "owner": {
-        "package": "example.org/cov/service",
-        "name": "audit"
-      },
-      "tag": "Audited",
-      "declaredIn": null,
-      "steps": [
-        {
-          "package": "example.org/cov/service",
-          "name": "audit"
-        }
-      ],
-      "display": "audit.Audited",
-      "sites": [
-        {
-          "kind": "grow",
-          "package": "example.org/cov/service",
-          "file": "service.vare",
-          "line": 47,
-          "column": 2,
-          "observed": false
-        }
-      ],
-      "uncertain": [],
-      "executed": true,
-      "asserted": true,
-      "executedBy": [
-        "example.org/cov/service.TestCreate",
-        "example.org/cov/service.TestUpdate"
-      ],
-      "assertedBy": [
-        {
-          "test": "example.org/cov/service.TestCreate",
-          "site": {
-            "kind": "check",
-            "package": "example.org/cov/service",
-            "file": "service_test.vare",
-            "line": 18,
-            "column": 6,
-            "observed": true
-          }
-        }
-      ]
-    },
-    {
-      "key": "outcome-route example.org/cov/service.audit : Audited",
-      "kind": "outcome-route",
       "owner": {
         "package": "example.org/cov/service",
         "name": "audit"
@@ -1479,22 +1004,9 @@
       "executed": true,
       "asserted": true,
       "executedBy": [
-        "example.org/cov/service.TestCreate",
-        "example.org/cov/service.TestUpdate",
         "example.org/cov/store.TestSave"
       ],
       "assertedBy": [
-        {
-          "test": "example.org/cov/service.TestCreate",
-          "site": {
-            "kind": "check",
-            "package": "example.org/cov/service",
-            "file": "service_test.vare",
-            "line": 24,
-            "column": 6,
-            "observed": true
-          }
-        },
         {
           "test": "example.org/cov/store.TestSave",
           "site": {

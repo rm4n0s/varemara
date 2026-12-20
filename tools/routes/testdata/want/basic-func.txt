@@ -1,9 +1,9 @@
 Varemara routes
                   Possible   Executed            Asserted
 Error tags               4     3  75.00%           3  75.00%
-Error routes            12     6  50.00%           5  41.67%
+Error routes             6     5  83.33%           4  66.67%
 Outcome tags             1     1 100.00%           1 100.00%
-Outcome routes           4     3  75.00%           2  50.00%
+Outcome routes           2     2 100.00%           1  50.00%
 
 function example.org/cov/service.UserService.CreateUser
                   Possible   Executed            Asserted

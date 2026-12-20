@@ -1,0 +1,87 @@
+// Where the routes of a report start (SPEC §28.9, step 63.7): a program whose tests enter below main,
+// through helpers of the test files, through a call that does not say its function, and from the
+// tests of another package (stock).
+package main
+
+import "example.org/starts/stock"
+
+// Order takes a thing from the stock: the error of stock goes on through it.
+func Order(name string, n int) int cant NoName grows Ordered {
+	if name == "" {
+		fail NoName("an order has a name")
+	}
+	left := try stock.Take(name, n)
+	grow Ordered(left: left)
+	return left
+}
+
+// Price handles the error of rate: the route of that error ends here.
+func Price(n int) int {
+	r, err := rate(n)
+	if err != nil {
+		free(err)
+		return 0
+	}
+	return r * n
+}
+
+func rate(n int) int cant Free {
+	if n == 0 {
+		fail Free("nothing costs nothing")
+	}
+	return 2
+}
+
+// A Till takes money. Two types have its method: a call of it is open.
+type Till interface {
+	Pay(n int) cant
+}
+
+type Coins struct{}
+
+func (c Coins) Pay(n int) cant TooMany {
+	if n > 9 {
+		fail TooMany("too many coins")
+	}
+}
+
+type Card struct{}
+
+func (c Card) Pay(n int) cant Refused {
+	if n < 5 {
+		fail Refused("too little for a card")
+	}
+}
+
+// Sell pays at any till.
+func Sell(t Till, n int) cant {
+	try t.Pay(n)
+}
+
+// Check and Seal are only called through the table of the tests; Break is in the table of nothing.
+func Check(s string) cant Broken {
+	if s == "x" {
+		fail Broken("a check")
+	}
+}
+
+func Seal(s string) cant Torn {
+	if s == "y" {
+		fail Torn("a seal")
+	}
+}
+
+func Break(s string) cant Never { fail Never("no test comes here") }
+
+func main() {
+	if _, err := Order("", 1); err != nil {
+		free(err)
+	}
+	_ = Price(1)
+	if err := close(); err != nil {
+		free(err)
+	}
+}
+
+// close is called by main alone.
+func close() cant Locked { fail Locked("the door") }

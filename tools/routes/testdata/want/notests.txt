@@ -1,16 +1,18 @@
 Varemara routes
                   Possible   Executed            Asserted
 Error tags               1     0   0.00%           0   0.00%
-Error routes             1     0   0.00%           0   0.00%
+Error routes             0     0     n/a           0     n/a
 Outcome tags             0     0     n/a           0     n/a
 Outcome routes           0     0     n/a           0     n/a
 
 package example.org/covtool/notests
                   Possible   Executed            Asserted
 Error tags               1     0   0.00%           0   0.00%
-Error routes             1     0   0.00%           0   0.00%
+Error routes             0     0     n/a           0     n/a
 Outcome tags             0     0     n/a           0     n/a
 Outcome routes           0     0     n/a           0     n/a
 function Save
 Error tags               1     0   0.00%           0   0.00%
-Error routes             1     0   0.00%           0   0.00%
+
+no test reaches these functions:
+    example.org/covtool/notests.Save  Full  example.org/covtool/notests/notests.vare:5:6

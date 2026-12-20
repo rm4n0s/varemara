@@ -1,0 +1,120 @@
+package routes
+
+import (
+	"sort"
+	"vare/scanner"
+)
+
+// The calls of a function one by one, for a search that starts at the tests of a program (SPEC §28.9,
+// step 63.7). The compiler's internal/routes has no such search.
+
+// An Edge is a function that stands directly below another one in a route.
+type Edge struct {
+	To *Node
+
+	// At are the places in the body of the calls, or of the name or the literal for a function that
+	// the body only names, in the order of the source.
+	At []scanner.Pos
+
+	// Passes says that an error of To can go on through the function: a call of it stands under try,
+	// or its error reaches a fail or a return. Handled says that an error of To can also end in the
+	// function, at a call whose error it does not pass on; it is true for every edge that does not
+	// pass.
+	Passes  bool
+	Handled bool
+}
+
+// Edges returns the functions that stand directly below n, those that the source says are called
+// (SPEC §28.9): by their names, literals, the one function that a method of an interface or a
+// function value can be, and what a function with no step that n calls runs. The functions behind
+// an open call are not there, nor those with no step. The order is that of the program.
+//
+// The list is in context.temp.
+func (g *Graph) Edges(n *Node) []Edge {
+	_, index := g.growth()
+	sure := make(map[*Node]bool, context.temp)
+	var below []*Node
+	add := func(b *Node) {
+		if b.NoStep == "" && !sure[b] {
+			sure[b] = true
+			below = appendTo(below, context.temp, b)
+		}
+	}
+	for b := range n.sure {
+		add(b)
+	}
+	for _, o := range n.opens {
+		if list, known := g.candidates(n, o.iface, o.method, o.set); known {
+			for _, b := range list {
+				add(b)
+			}
+		}
+	}
+	sort.Slice(below, func(i, j int) bool { return index[below[i]] < index[below[j]] })
+	passed := make(map[*Node][]scanner.Pos, context.temp)
+	for _, p := range n.passes {
+		if !p.resumed {
+			g.passedBy(n, p, p.sites, passed, nil)
+		}
+	}
+	var out []Edge
+	for _, b := range below {
+		e := Edge{To: b, Handled: true}
+		sites, passes := passed[b]
+		if passes {
+			e.Passes, e.Handled = true, false
+			// A call that is not among those that pass the error on ends it. The place of a
+			// literal, or of a function that is named as a value, is no call.
+			for _, at := range n.at[b] {
+				if at.kind != EdgeLiteral && at.kind != EdgeValue && !hasPos(sites, at.pos) {
+					e.Handled = true
+				}
+			}
+			for _, s := range n.sets {
+				if s.has[b] {
+					for _, at := range n.setAt[s] {
+						e.Handled = e.Handled || !hasPos(sites, at.pos)
+					}
+				}
+			}
+		}
+		for _, at := range n.sitesTo(b, EdgeCall) {
+			e.At = appendTo(e.At, context.temp, at.pos)
+		}
+		out = appendTo(out, context.temp, e)
+	}
+	return out
+}
+
+// passedBy notes in out the functions whose errors the pass p, at the places at in the body of the
+// step n, passes on, with those places; a function with no step stands for what it passes on
+// itself. way are those of them that it stands below.
+func (g *Graph) passedBy(n *Node, p *pass, at []scanner.Pos, out map[*Node][]scanner.Pos, way []*Node) {
+	list := one(context.temp, p.to)
+	if p.to == nil {
+		open, behind := g.openPass(n, p, g.behind(p))
+		if open {
+			return
+		}
+		list = behind
+	}
+	for _, b := range list {
+		if hasNode(way, b) {
+			continue
+		}
+		if b.NoStep != "" {
+			below := appendTo(joined(context.temp, nil, way), context.temp, b)
+			for _, q := range b.passes {
+				if !q.resumed {
+					g.passedBy(n, q, at, out, below)
+				}
+			}
+			continue
+		}
+		for _, pos := range at {
+			if !hasPos(out[b], pos) {
+				out[b] = appendTo(out[b], context.temp, pos)
+			}
+		}
+	}
+}
