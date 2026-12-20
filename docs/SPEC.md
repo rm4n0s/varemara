@@ -78,6 +78,7 @@ On 2026-12-12 the owner answered the questions 1 to 163 of `docs/QUESTIONS.md`; 
 | O51 | Keep manual allocation. Add allocation and release history with source locations, static memory checks in `vet`, allocator-aware sanitizing and optional ownership contracts. Revisit a general borrow checker after measuring these tools (§27) | the owner, 2026-12-17 |
 | O52 | Measure coverage of error and outcome tags and routes. Show possible, executed and asserted paths, tests and sites, missing checks, HTML and JSON reports, thresholds and changes between commits. Identify incomplete analysis (§28) | the owner, 2026-12-17 |
 | O53 | Finish the coverage work by running both toolsets across the standard library, repairing defects, filling gaps in ownership contracts and tests, then repeating the checks (§28.8) | the owner, 2026-12-17 |
+| O54 | The command of O52 is `varemara routes`, not `coverage`. Routes start at test functions and at `main` only, and do not go on through every type behind an interface. Functions that no test reaches are a separate list. The output can be used by an editor (§28.9) | the owner, 2026-12-20 |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
@@ -151,6 +152,7 @@ On 2026-12-12 the owner answered the questions 1 to 163 of `docs/QUESTIONS.md`; 
 | P71 | The fix steps that the answers start are a milestone of their own, M53, which stands before M26 and is version 0.6.1. M26 is 0.6.2, and the versions behind it go up in the order of the work (§18) | M26 goes through every package of the library and writes the guides: after the fixes it does that on the signatures that stay; and a version that is published later has the higher number |
 | P72 | M54 and M55 follow M41. M56 to M59 follow M42 (§18). Test history is opt-in. Ownership contracts are comments read by `vet` (§27) | Diagnostics can start now. The checks share the source tools of O38 and keep existing programs valid |
 | P73 | M60 to M64 follow M43. Count distinct routes from each selected production function. Use asserted routes for the default policy and preserve the tag ledger (§28) | reuses the tools of M42 and source positions of M55. A test of one caller cannot cover another caller by sharing a tag |
+| P74 | It changes P73. A call with several functions behind it ends a route; what a test ran through it is shown and not counted. A test that enters below `main` counts from there down. A tag of a function that no test reaches counts in a threshold as a route that did not run (§28.9) | the combinations of wrappers are no ways of a program, and taking a test away must not raise a percentage |
 
 ## 3. A tour
 
@@ -1878,7 +1880,7 @@ func OpenFile(name string, flag int, perm FileMode) *File cant grows Opened {
 
 Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library. Version 0.6 is SIMD: in the language, and then in the library; 0.6.1 has what the owner's answers of 2026-12-12 change in what was published (§26), and 0.6.2 the outcomes of the library. Versions 0.6.3 to 0.10 are the additions to the language (§24), more of the library, and the tools (§25). Versions 0.11 to 0.13 are the evidence of §22: that the compiler does what this document says, in a form that an assessor can read. Versions 0.14 and 0.15 are the first other systems of §23, Android and arm64. Versions 0.16 and 0.17 are WebAssembly, RISC-V and Windows. Versions 0.18 and 0.19 are, last and on a Mac, macOS and iOS.
 
-**The order (O41, O53, P71, P72, P73).** The rows are in the order of the work. Until 2026-12-12 the evidence (M27 to M33) and the first other systems (M34 to M36) stood before the additions to the language and the tools (M37 to M45); the owner put the language and the tools first. A milestone kept its number, so M37 stands before M27. M53 was added on that day: its number is the next free one, and it stands before M26.
+**The order (O41, O53, O54, P71, P72, P73).** The rows are in the order of the work. Until 2026-12-12 the evidence (M27 to M33) and the first other systems (M34 to M36) stood before the additions to the language and the tools (M37 to M45); the owner put the language and the tools first. A milestone kept its number, so M37 stands before M27. M53 was added on that day: its number is the next free one, and it stands before M26.
 
 | | Milestone | Ends with |
 |---|---|---|
@@ -1926,7 +1928,7 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M60 | Possible routes | a bounded inventory of error and outcome tags, routes, source locations and uncertain paths (§28.1–2) |
 | M61 | Test evidence | test and subtest attribution for execution and explicit assertions on both backends (§28.3) |
 | M62 | Coverage reports | `varemara coverage`, package and function summaries, missing checks, versioned JSON and interactive HTML (§28.4–5) |
-| M63 | Coverage policy | thresholds, comparison between commits, integration tests, examples and costs (§28.6–7) |
+| M63 | Coverage policy, and `varemara routes` | thresholds, comparison between commits, integration tests, examples and costs (§28.6–7); then the name, the roots, the open calls and the reports that the owner changed (§28.9) |
 | M64 | Standard library audit and repairs | run tracking, sanitizers, ownership analysis and route coverage across `std/...`, fix defects, add tests and repeat the audit (§28.8) |
 | M44 | Dependencies | `vare.mod` with what a module needs, `vare.sum`, `varemara get`; release 0.9 |
 | M45 | Editors and the playground | `varemara lsp`, what an editor needs, `varemara play`; release 0.10 |
@@ -3025,6 +3027,8 @@ A page with an editor and the buttons Run, Format and Vet. The server is this ma
 
 ### 25.10 `varemara coverage`
 
+Its name becomes `varemara routes` in step 63.5 (§28.9).
+
 The tool of §28 joins the compiler's route inventory to evidence from tests. Like `vet`, the report tool is written in Varemara. Test builds and instrumentation stay in the compiler. Statement, decision and MC/DC coverage (§22.3) answer separate questions.
 
 ## 26. What the owner's answers change (O42 to O50)
@@ -3243,7 +3247,9 @@ After the library pilot, record which regressions each check catches, misses and
 
 The evidence of M59 (step 59.5) is in `docs/implemented-proofs/59.5-evidence.txt`: of the six regressions that the reviews of M23, M38, M40 and M53 fixed, two were mistakes of the compiler and one of a test, which no reader of the source can see; of the three of the library, `vet` finds the shape of two when the function that makes the block or the view has a contract, and none finds what a block holds or the release by a growth. The recommendation and the decisions that remain are QUESTIONS 889.
 
-## 28. Route coverage for errors and outcomes (O52, O53, P73)
+## 28. Route coverage for errors and outcomes (O52, O53, O54, P73, P74)
+
+**§28.9 holds where it differs from the sections before it:** the owner changed on 2026-12-20 the name, the roots, the calls that a route follows and the reports.
 
 This is planned work. An event here is a Varemara outcome emitted by `grow`. A package can pass the tag ledger (§15) even when one caller has never exercised a failure another caller checked. Coverage shows the difference. It leaves the meaning of `cant`, `grows`, matching, recording and ordinary tests unchanged.
 
@@ -3376,3 +3382,56 @@ The final milestone of this work updates the standard library itself. Inventory 
 2. **Ownership.** Run default `vet` and the explicit `missingownership,ownership` audit. Review every eligible input and result, including private helpers. Add accurate clauses and update the documentation of ownership, views, allocator choice and release responsibility. Exercise annotated calls across packages. If lifetime depends on a condition or refers to storage the contract language cannot describe, record the exact limitation and add a focused lifetime test. Never invent an owner to silence a finding.
 3. **Errors and events.** Keep the tag ledger and locks enabled. Review all four rows and both kinds of gaps per package and function. Add deterministic tests for each feasible missing error and outcome route, including alternate callers of the same tag. Assert the exact route and check the intended behaviour. Review every incomplete search, untested package, unresolved path and backend disagreement. Use targeted roots or larger bounded searches to investigate, retaining the original full-scope report. Record demonstrably infeasible or platform-specific paths separately with reasons and supporting evidence. Never remove them from raw totals to reach a percentage.
 4. **Acceptance.** Rerun after repairs. Require passing applicable tests and ledgers, no outstanding confirmed memory, ownership or race defects, no unexplained audit gaps, and assertions for every demonstrated feasible path. Record incomplete or unavailable checks as such and keep unresolved defects open. Report exact counts, residual limitations and unverified targets. Preserve the final JSON and HTML for later comparisons. The result is evidence for these builds, inputs and paths. It is no guarantee about all future executions.
+
+### 28.9 What the owner changed: `varemara routes` (O54, P74, steps 63.5 to 63.9)
+
+The first measurement of a package of the library (`archive/zip`, 2026-12-20) showed what §28.1 counts in a real package: more than 400,000 routes, with the search of most functions stopped at its limit, a report of more than a gigabyte, and more than 8 GB of memory. Most of the routes were no way that a program goes. A call of `Read` through `io.Reader` was followed into every type that has the method, and again at the next such call inside that type, so the wrappers of the library stood inside each other in every order. Every function was also a root of its own, so that one way counted once for each function on it.
+
+The owner decided on 2026-12-20 what follows. Where it differs from §28.1 to §28.8 and §25.10, this section holds. The step that builds a part moves its rule there and leaves here one line that says where it is now. `varemara coverage` was never published, so no name or format of it is kept.
+
+**The name.** The command is `varemara routes`, its tool `tools/routes`, its page `docs/ROUTES.md`. "Coverage" stays for statements, decisions and conditions: `varemara test -cover` and `varemara cover` (§22.3). The words of a report are **checked** (a test ran the route and named it in a check that succeeded: "asserted" in §28.3), **ran** (a test ran it and no test checked it: "executed, unasserted") and **not run**.
+
+**Where a route starts.** A route is what a run can do, and a run starts at a test or at `main`.
+
+- The roots are the test functions of the selected packages, and the function `main` of a selected package `main`. No other function is a root.
+- The functions of test files are walked and are no steps. A route is written from its **entry**, the first function of a selected package that is not in a test file: `TestOpen` that calls `Open` through a helper gives `Open->readHeader.BadFormat`. A test that enters no selected package gives no route.
+- The identity of a route is its kind, its steps from the entry and its terminal declaration and tag. Two tests that reach it are one route. Its status is the best that any test gave it. The report writes it below each test that ran it, and a route that no test ran once, below the first test, by file and line, that can reach it.
+- A route from `main` is listed apart, below `main`. A test that calls a function below `main` directly counts from that function down, for the route of that entry. The route from `main` is then shown as not run, with the entry from which the rest of it was checked or ran. Only a run through `main` gives the route of `main` itself a status.
+
+**What no test reaches.** A function of a selected package that declares an error tag or an outcome tag, and that no test can reach by the walk below and no test ran, would be on no route and vanish. The report has a separate list of these functions, with the tags that each declares and its place. The list is never left out because of a filter, and its length is in the summary.
+
+**Where a route ends.** A walk goes on only where the source says what is called.
+
+- A call by its name, and a function literal called or passed where it is written, are followed as before.
+- A call of a method of an interface, or of a function value, is followed when exactly one function of the program of the tests can stand behind it. With two or more it is **open**: the route ends there, with the method of the interface or the type of the function value as its last step and `*` in the place of the tag: `NewReader->readFull->Reader.Read.*`. It says that what the caller passed can fail, or can have an outcome, there. One call gives one open route of a kind, whatever the number of the functions behind it, and none of a kind that none of them can give.
+- What a test ran through an open call is known. The route that ran is written below the open route, with the functions that it went through and its own status, and the open route has the best status of these. They are evidence and not possibilities, so they are not counted: passing another reader in a test does not change the number of the routes.
+- Recursion, unresolved calls, `branch`, threads, saved places and functions without a step stay as §28.1 and §28.2 say. `-limit N` stays as a bound and not as a way to make a report small.
+- `cant -routes` and `grows -routes` are published and keep what they print (§16.1).
+
+**What is counted.** The summary has, for errors and for outcomes apart, how many routes are checked, ran and not run, and how many functions no test reaches. The routes of `main` have counts of their own. The rows of tags (§28.1) are of declarations and stay in `-json` and `-html`. `-min-errors` and `-min-outcomes` ask for a share of the checked routes of the tests. Each tag of a function that no test reaches counts there as one route that did not run, so that a test that is taken away cannot raise the share. A regression (§28.6) is also a function that a test reached before and none reaches now.
+
+**The text.** One line for each route, with its status, its route and a place `file:line:column` relative to the directory of the call, as a diagnostic of the compiler has it, so that an editor or a terminal can open it. The place is that of the `fail` or the `grow`, or of the open call.
+
+```text
+TestOpen (store/store_test.vare:12:1)
+  checked    Open->readHeader.BadFormat     store/header.vare:31:3
+  ran        Open->readHeader.TooShort      store/header.vare:24:3     not checked
+  not run    Open->os.Open.NotFound         store/store.vare:18:12
+
+TestSave (store/store_test.vare:40:1)
+  checked    Save->encode.TooLarge          store/encode.vare:55:3
+  checked    Save=>Saved                    store/store.vare:47:2      event
+  not run    Save->File.Write.*             store/store.vare:44:9      depends on what is passed in
+
+No test reaches these functions:
+  Repair     Corrupt, NotFound              store/repair.vare:9:1
+  Delete     NotFound                       store/store.vare:71:1
+
+6 routes: 3 checked, 1 ran but not checked, 2 not run. 2 functions not reached.
+```
+
+A terminal tag in another package is placed at the call that leaves the selected packages. An event is written with `=>` before its name in this text alone; a route literal of a program stays as §8.1 has it.
+
+**The JSON** is for editors and other programs. Each route has its text, its kind, its status, its tests and checks, and the `file`, `line` and `column` of its place and of each call, relative to the directory of the call with `/` between the names. A file outside that directory, such as one of the library that the compiler carries, has its import path and the field `file` is `null`. The functions that no test reaches and the open calls are lists of their own. The rest of §28.5 stays: no path of the machine, and the same bytes for the same input.
+
+**Memory.** The reports are written to their files one route at a time. No report is built whole in memory, neither as a tree of values nor as text, and a name is stored once. `-baseline` reads a saved report the same way. A measurement of a package of the library belongs to the tests of the step, with a limit on the memory of the process.

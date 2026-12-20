@@ -2,7 +2,7 @@
 
 This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each step is one unit of work for one coding agent session. Work goes strictly top to bottom. Every finished step is recorded in `docs/IMPLEMENTED.md`.
 
-**The order is the order of this file, not of the numbers.** After M25 work through M53, M26, M37 to M41, M54 and M55, M42, M56 to M59, M43, M60 to M64, M44 and M45, M27 to M36 and M46 to M52 (SPEC O41, O51, O52, O53, P72, P73). A step and a milestone kept the number that it had. The Milestone overview has the order and why.
+**The order is the order of this file, not of the numbers.** After M25 work through M53, M26, M37 to M41, M54 and M55, M42, M56 to M59, M43, M60 to M64, M44 and M45, M27 to M36 and M46 to M52 (SPEC O41, O51, O52, O53, O54, P72, P73, P74). A step and a milestone kept the number that it had. The Milestone overview has the order and why.
 
 **Who this is for**: coding agents (and humans) implementing Varemara. You don't need to read the whole file; you need the Rules below and the one step you're doing.
 
@@ -153,7 +153,7 @@ A port of one of them means: the same file names (ending in `.vare`), the same n
 
 The rows are in the order of the work. M0 to M25 are in the order of their numbers. Behind them the owner chose the order on 2026-12-12 (`docs/ANSWERS.md` D1, SPEC O41): the fixes that the answers start (M53), the outcomes of the library (M26), the language, the library and the tools (M37 to M45), the evidence (M27 to M33), the other systems (M34 to M36), three more targets (M46 to M49), and the Mac last (M50 to M52). Why the language and the tools come first: a formatter, a language server and dependencies are what somebody misses on the first day; and the evidence is built on the lowered form, so the validator and the checked mode are built once, on the language as it will be. The numbers of the milestones and of the steps did not change, so that an entry of `docs/IMPLEMENTED.md`, a tag and a note in another document still name the same thing. Three steps were added inside a milestone and stand before its last one: 36.9, 41.10 and 41.11.
 
-On 2026-12-17 the owner added six memory tasks (SPEC §27). Start diagnostics after M41. M42 builds the checker and `vet` in Varemara. Extend that tool after M42, then continue with M43. Existing step numbers and published versions stay fixed. After M43 build route coverage and use it together with the memory tools to audit the library (M60 to M64, SPEC §28). Resume at 44.1.
+On 2026-12-17 the owner added six memory tasks (SPEC §27). Start diagnostics after M41. M42 builds the checker and `vet` in Varemara. Extend that tool after M42, then continue with M43. Existing step numbers and published versions stay fixed. After M43 build route coverage and use it together with the memory tools to audit the library (M60 to M64, SPEC §28). On 2026-12-20 the owner changed the name, the roots and the reports of route coverage (O54, SPEC §28.9): steps 63.5 to 63.9 stand after 63.4, and M60 to M63 are published together after 63.9. Resume at 44.1.
 
 | | Milestone | Steps | Release |
 |---|---|---|---|
@@ -201,7 +201,7 @@ On 2026-12-17 the owner added six memory tasks (SPEC §27). Start diagnostics af
 | M60 | Possible routes | 60.1–60.4 | v0.8.9 |
 | M61 | Test evidence | 61.1–61.5 | v0.8.10 |
 | M62 | Coverage reports | 62.1–62.5 | v0.8.11 |
-| M63 | Coverage policy | 63.1–63.4 | v0.8.12 |
+| M63 | Coverage policy, and `varemara routes` | 63.1–63.9 | v0.8.12 |
 | M64 | Standard library audit and repairs | 64.1–64.5 | v0.8.13 |
 | M44 | Dependencies | 44.1–44.4 | v0.9.0 |
 | M45 | Editors and the playground | 45.1–45.6 | v0.10.0 |
@@ -3124,9 +3124,57 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 **Tasks:** compare normalized identities, evidence and statuses across native, gcc, clang and sanitizer modes. Measure ordinary and instrumented time, memory, binary and artifact size for small, dense, recursive and threaded fixtures. Verify the instrumentation is absent in ordinary output. Document unsupported and uncertain cases and all command examples, including CI. Version `0.8.12`.
 **Tests:** run the complete fixture matrix with clean controls, hot and cold caches and deliberate overflow. Check unchanged ledger, lock, profiles and memory diagnostics. Recheck coexistence with statement counters when step 27.8 adds them.
 
+**After 63.4: what the owner changed (2026-12-20, SPEC O54, P74, §28.9).** The first run on a package of the library listed more than 400,000 routes, nearly all of them combinations of wrappers that no program has, and took more than 8 GB. Steps 63.5 to 63.9 change the tool before any of M60 to M63 is published. The four milestones are published together when the whole run passes on 63.9. Each step moves the rules that it builds from §28.9 into §28.1 to §28.7 and §25.10. The version stays `0.8.12`.
+
+### 63.5 The name, and a report that said nothing ran
+**Goal:** the command is `varemara routes`, and its counts of what ran are right for a package of the library.
+**Read:** SPEC §25.10, §28.3 and §28.9; steps 61.2, 61.5 and 62.1.
+**Files:** `tools/coverage` to `tools/routes`, `tools/{embed.go,README.md}`, `cmd/varemara`, `docs/ROUTE_COVERAGE.md` to `docs/ROUTES.md`, `examples/coverage-*` to `examples/routes-*`, `scripts/{bench-coverage.sh,coverage-html.mjs,audit-std.sh}`, guides, tests.
+**Tasks:**
+1. `varemara coverage -limit 1000` in `std/archive/zip` said that its tests ran none of 40,610 routes, the shortest included, although they pass. Find the cause in the probes, the stream, the merge or the inventory, and fix it there. If the evidence was lost or refused, the report must say so and not show a zero (§28.2).
+2. Rename the command, the tool, the page, the scripts, the examples and the tests. `varemara coverage` is an unknown command. Leave `testdata/coverage` and the proofs of finished steps as they are.
+3. Use the words checked, ran and not run in the text, the page and the documents.
+**Tests:** a small package that shows the cause of task 1 and fails without the fix, and a package of the library whose count of what ran is not zero. `go test ./docs ./tools ./cmd/varemara` and the end-to-end tests of the tool. No `varemara coverage` is left outside the entries and proofs of finished steps.
+
+### 63.6 Routes end at an open call
+**Goal:** a call that can be many functions is one route and not all their combinations.
+**Read:** SPEC §8.6, §16.1 and §28.9; steps 60.2 to 60.4.
+**Files:** `internal/routes`, `std/vare/routes`, `tools/routes/internal/{inventory,model,evidence}`, `internal/frontcompat`, `testdata/coverage`.
+**Tasks:** give `Walk` a setting that ends a way at a call with two or more functions behind it, reported once for the call and the kind, and follows it when there is one. `cant -routes` and `grows -routes` do not use it. Give the model an open route. Merge what ran through an open call as observed routes below it, with their tests and checks, outside the counts.
+**Tests:** one, two and no functions behind an interface and behind a function value; a wrapper that wraps itself; three wrappers, whose orders gave many routes before and give one now; a literal passed to `t.Run` and to `thread.Start`, which is followed; a call where no function can fail and one can have an outcome. Two readers passed by two tests give two observed routes and the same count. The compiler and its port give the same routes (`internal/frontcompat`). The output of `cant -routes` and `grows -routes` is the same bytes as before.
+
+### 63.7 Routes start at the tests and at `main`
+**Goal:** a report follows what a run does, and names what no test reaches.
+**Read:** SPEC §15 and §28.9; steps 60.2, 61.1 and 61.5.
+**Files:** `tools/routes/internal/{inventory,model,evidence}`, `tools/routes/main.vare`, `std/vare/load`, fixtures.
+**Tasks:**
+1. Load the test files with the packages, the external test package included. Take the test functions and `main` as roots, leave out the steps of test files, and write a route from its entry.
+2. Merge the routes of several tests, and choose the test that a route that did not run stands below.
+3. Show a route of `main` with the entry from which tests checked or ran the rest.
+4. List the functions with tags that no test reaches.
+**Tests:** a helper between a test and the package; two tests with one route, one of which checks it; a test of an external package; nested cases; a package without tests, whose functions are all in the list; a function reached only through an open call, which leaves the list when a test ran it; a program whose test calls a function below `main`; a test that starts in another package and enters the selected one.
+
+### 63.8 The reports: for a reader, for an editor, and not in memory
+**Goal:** the text of §28.9, a JSON that an editor can use, and a small process.
+**Read:** SPEC §28.4 to §28.6 and §28.9; steps 62.2 to 63.3.
+**Files:** `tools/routes/internal/{text,report,html,policy,compare}`, `docs/ROUTES.md`, golden files, `scripts`.
+**Tasks:**
+1. Write the text grouped by test, with places relative to the directory of the call, the open calls, the list of the functions that no test reaches and the counts. Keep the flags of §28.4.
+2. Define the JSON anew: places with `file`, `line` and `column`, the statuses, the open calls with what ran through them, the functions that no test reaches. Document each field with a complete example that a test keeps true.
+3. Write the JSON and the page one route at a time, through the temporary file, and store each name once in the inventory. Read a saved report of `-baseline` the same way.
+4. Apply the thresholds and the regressions to the new counts as §28.9 says.
+**Tests:** golden files of the three formats; a place opened from another directory and from a package of the library; the same bytes twice; a failed write that leaves the old file; a test taken away, which cannot raise a share and is a regression; a generated package of 100,000 routes under a limit on the memory of the process, which fails with the writer of 62.3.
+
+### 63.9 Measured on the library, and the end of M60 to M63
+**Goal:** the counts are of use in a real package before the audit of the library starts.
+**Read:** SPEC §28.7 and §28.9; step 63.4.
+**Files:** `docs/{BENCHMARKS,ROUTES,GUIDE,AI_GUIDE,RELEASES,QUESTIONS}.md`, `internal/e2e`, `scripts/audit-std.sh`.
+**Tasks:** run `archive/zip`, `archive/tar`, `compress/flate`, `encoding/json`, `net/http` and `strings` with the default limit, one at a time and each with a limit on its memory. Record for each the routes, the open calls, the searches that stopped, the functions that no test reaches, the size of the JSON, the time and the peak, beside the figures of `archive/zip` from before 63.5. When ordinary calls still give too many routes for a reader, write the figures and a proposal to `docs/QUESTIONS.md`. Repeat the matrix of 63.4. Give every command of `scripts/audit-std.sh` a limit on its memory, record a command that goes past it as such, and keep the sum of the limits below the memory of the machine.
+**Tests:** the matrix of 63.4, the examples and the script with a command that goes past its limit. The whole `go test -race ./...` for M60 to M63 on this commit.
+
 ## M64: Standard library audit and repairs
 
-**Final application of both toolsets.** Finish steps 54.1–59.5 in their order in this file and 60.1–63.4 first. Read SPEC §27, §28 and the memory regression convention. These steps require running the commands, changing the affected library code and tests, and verifying the fixes. A plan or a list of findings alone leaves the milestone unfinished. Split a large step by package using rule 9. Keep a single checklist across sessions so packages cannot disappear between batches.
+**Final application of both toolsets.** Finish steps 54.1–59.5 in their order in this file and 60.1–63.9 first. Read SPEC §27, §28 and the memory regression convention. These steps require running the commands, changing the affected library code and tests, and verifying the fixes. A plan or a list of findings alone leaves the milestone unfinished. Split a large step by package using rule 9. Keep a single checklist across sessions so packages cannot disappear between batches.
 
 ### 64.1 Inventory and baseline
 **Goal:** account for every standard library package before repairs.
@@ -3169,7 +3217,7 @@ For each problem first preserve a failing reproducer. Inspect allocation, releas
 **Read:** SPEC §8–10, §15, §17.5, §28.1–4, §28.8. Review the 64.1 JSON and affected packages' ledger and lock files.
 **Files:** affected library implementations, ordinary and external tests, `varemara_outcomes_test.vare` where present, focused integration fixtures and audit record.
 **Tasks:**
-1. Run `varemara coverage -missing -json native.json -html native.html std/...` on the native host and repeat explicitly with `-backend c -cc gcc` and `-backend c -cc clang` using distinct destinations. Inspect `-errors`, `-outcomes`, `-unasserted` and `-func` views. Reconcile all four rows by package, including untested declarations, unmatched observations, recursion and search limits. Compare equivalent backend evidence.
+1. Run `varemara routes -missing -json native.json -html native.html std/...` on the native host and repeat explicitly with `-backend c -cc gcc` and `-backend c -cc clang` using distinct destinations. Inspect `-errors`, `-outcomes`, `-unasserted` and `-func` views. Reconcile the counts by package, including the functions that no test reaches, unmatched observations, recursion and search limits. Compare equivalent backend evidence.
 2. For each executed but unasserted route add a successful explicit full-route check and verify the behaviour behind it. For each never-executed feasible route construct a deterministic input, failing allocator, local fixture or controlled dependency to exercise it first. Use a real tree and correct fate root for events. Exercise both callers when a tag is shared. Test failure and success, exact error route, emitted and absent outcomes, relevant values and cleanup. Avoid internet dependencies. Never synthesize coverage by loading a recording.
 3. Investigate surprises in library bodies, declarations and the coverage tool. Fix the responsible layer. Recheck dense roots using `cant -routes` or `grows -routes` for one root and rerun package coverage with a recorded higher `-limit` where practical. Keep unresolved entries visible. Record why a statically possible path cannot occur when that conclusion can be demonstrated. Never weaken a tag, lock, assertion or denominator to make the report green.
 **Tests:** show each new test changes its intended item's evidence from missing to asserted. In a temporary fixture remove the assertion and confirm it returns to executed-only. Run ordinary tests, ledger and lock checks and repeat the affected coverage and sanitizer runs.
@@ -3177,7 +3225,7 @@ For each problem first preserve a failing reproducer. Inspect allocation, releas
 ### 64.5 Final full-library rerun and handoff
 **Goal:** verify the repaired standard library from one revision and preserve evidence for future releases.
 **Read:** SPEC §27.6, §28.6–8, steps 64.1–4 and the repository definition of done.
-**Files:** final fixes and tests in affected packages, `scripts/audit-std.sh`, `docs/{STD_AUDIT,ROUTE_COVERAGE,RELEASES}.md`, version and proof.
+**Files:** final fixes and tests in affected packages, `scripts/audit-std.sh`, `docs/{STD_AUDIT,ROUTES,RELEASES}.md`, version and proof.
 **Tasks:**
 1. Repeat the complete 64.1 inventory, ordinary tests, both history and sanitizer builds, separate thread runs, default vet, explicit ownership audit and all coverage reports on the repaired tree. Run coverage with sanitized C too, using the same options for the initial and final reports. Record exact commands and revision. Any further fix triggers a fresh final run. Preserve baseline, final JSON, HTML, logs and a per-package summary without machine-local paths in the published documents.
 2. Compare like-for-like artifacts with `-baseline` and, on complete comparable runs, `-fail-on-regression`. Check losses even when overall percentages rise. For incomplete runs compare observed evidence and explain why a gate could not pass. List counts of possible, executed and asserted errors and outcomes at tag and route level, all regressions, remaining unknowns, ownership exceptions and skipped configurations. Keep unsupported checks distinct from passes.
@@ -3404,7 +3452,7 @@ The owner asked for these milestones on 2026-12-12 (SPEC O30 to O31). SPEC §22 
 2. The runtime writes the profile when the program ends, also after a panic and after `os.Exit`: to the file that the variable `VAREMARA_COVER_FILE` of the environment names, and nowhere without it. `-coverprofile <file>` is a flag of `run` and `test`, which start the program with that variable. `-covermode` takes only `statement` in this step. The format is text, a line for a counter, sorted, without a time.
 3. `varemara test -cover` prints `coverage: 87.5% of statements` before the last line of a package. `varemara cover <file>...` adds profiles up and prints the shares for each file; `-func` for each function; `-uncovered` the statements that did not run.
 4. `-cover` is part of the key of the cache. The runtime's own functions for the counters are not counted.
-5. Check coexistence with M60 to M64. Run the route fixtures and standard library audit after enabling statement coverage. Preserve separate counters, cache entries, denominators and reports for `cover` and `coverage`.
+5. Check coexistence with M60 to M64. Run the route fixtures and standard library audit after enabling statement coverage. Preserve separate counters, cache entries, denominators and reports for `cover` and `routes`.
 **Tests:** a program with a branch that is not taken, with the profile as a golden file, the same byte for byte with both backends; a program that panics still writes its profile; two profiles added up; the diagnostics and the error tags of `cover` with their routes.
 
 ### 27.9 `-covermode decision`
