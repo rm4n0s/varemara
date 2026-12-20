@@ -73,3 +73,17 @@ func seen(leaves []*destiny.Leaf, name string) int {
 	}
 	return n
 }
+
+// Joined fails the test unless as many threads were joined as were started while the tree recorded, and for a tree
+// that saw none.
+//
+// vet:borrow t
+// vet:borrow tree
+func Joined(t *testing.T, tree *destiny.Tree) {
+	started, joined := tree.Tagged("Started"), tree.Tagged("Joined")
+	defer started.Free()
+	defer joined.Free()
+	if started.Len() == 0 || started.Len() != joined.Len() {
+		t.Errorf("%d threads were started and %d joined:\n%s", started.Len(), joined.Len(), tree.String(context.temp))
+	}
+}

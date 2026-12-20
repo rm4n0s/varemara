@@ -12,9 +12,11 @@ package http2
 import (
 	"bytes"
 	"crypto/tls"
+	"destiny"
 	"fmt"
 	"io"
 	"internal/hpack"
+	"internal/testoutcomes"
 	"log"
 	"net"
 	"strings"
@@ -250,6 +252,9 @@ type serverTester struct {
 	errMu sync.Mutex
 	errs  [dynamic]string
 	quiet *log.Logger
+
+	// tree records what the server does. Each thread that it starts is joined when the serving is over.
+	tree *destiny.Tree
 }
 
 // errorf notes that something is wrong, from any thread; Close reports it.
@@ -313,6 +318,7 @@ func startServerTester(t *testing.T, handler func(w *responseWriter, r *ServerRe
 func startServerTesterConn(t *testing.T, handler func(w *responseWriter, r *ServerRequest), cfg *testServerConfig, reject, tlsOn bool, version, cipher uint16) *serverTester {
 	st := new(serverTester)
 	st.t = t
+	st.tree = destiny.NewTree()
 	st.tlsOn = tlsOn
 	st.tlsVersion = version
 	st.tlsCipher = cipher
@@ -349,6 +355,7 @@ func startServerTesterConn(t *testing.T, handler func(w *responseWriter, r *Serv
 	}
 	stp := st
 	th, err := thread.Start(func() cant {
+		context.fate = stp.tree
 		var c net.Conn = stp.srv
 		if stp.tlsOn {
 			c = &stp.tlsConn
@@ -503,6 +510,10 @@ func (st *serverTester) Close() {
 	_ = st.cc.Close()
 	st.cw.stop()
 	_ = st.th.Join()
+	if !st.sawNoThread() {
+		testoutcomes.Joined(st.t, st.tree)
+	}
+	st.tree.Free()
 	for _, c := range st.done {
 		c.ch.Free()
 		free(c)
@@ -533,6 +544,9 @@ func (st *serverTester) Close() {
 	}
 	free(st)
 }
+
+// sawNoThread reports whether the server started no thread, as it does for a connection that it refuses.
+func (st *serverTester) sawNoThread() bool { return st.tree.Len() == 0 }
 
 // streamState returns the state of the stream, and whether it exists, as the serve
 // loop sees them.
