@@ -15,6 +15,7 @@ func high(n int) cant { try low(n) }
 
 func TestList(t *testing.T) {
 	l := Of(t, low.Low, high->low.Low, high->low.Lower)
+	l.Inside(low.Low, low.Lower)
 	l.Look(nil)
 	for n := range 2 {
 		err := high(n)
@@ -55,5 +56,17 @@ func TestListFails(t *testing.T) {
 	l.Done()
 	if !third.Failed() {
 		t.Error("a route without an error does not fail the test")
+	}
+	var fourth testing.T
+	l = Of(&fourth, high->low.Lower)
+	l.Inside(low.Low)
+	err = high(2)
+	l.Look(err)
+	if fourth.Failed() {
+		t.Error("the routes inside change what Look says")
+	}
+	l.Done()
+	if !fourth.Failed() {
+		t.Error("an end without an error does not fail the test")
 	}
 }

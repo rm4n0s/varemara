@@ -1,0 +1,1041 @@
+package sql
+
+import (
+	"cancel"
+	"database/sql/driver"
+	"internal/testroutes"
+	"testing"
+	"time"
+)
+
+// The driver of these tests does one thing at one of its calls: it ends the token of the caller or fails. With it
+// each operation of the package meets each failure at each place (step 64.4).
+
+// What a script does at its place.
+const (
+	endToken     int = iota // Cancel
+	passDeadline            // the deadline of the token goes by
+	badConn
+	brokenCall
+	numActs
+)
+
+type script struct {
+	at   string // a call of the driver, or "before" for the operation itself
+	skip int    // the calls of at that come first and go well
+	act  int
+	src  *cancel.Source
+	hit  bool
+	fast bool // Exec and Query of the connection work
+	slow bool // the connection has no Exec and no Query
+
+	// At "argument" the operation gets a wrong one, and fails with wants.
+	arg    any
+	inputs int // what the statement says of its placeholders, and 0 for nothing
+	wants  string
+}
+
+// call is what every function of the driver does first.
+func (s *script) call(at string) cant BadConn, Broken {
+	if s.at != at {
+		return
+	}
+	if s.skip > 0 {
+		s.skip--
+		return
+	}
+	s.hit = true
+	switch s.act {
+	case endToken:
+		s.src.Cancel()
+	case passDeadline:
+		for !s.src.Token().Done() {
+			time.Sleep(50 * time.Microsecond)
+		}
+	case badConn:
+		fail BadConn("the connection is bad")
+	case brokenCall:
+		fail Broken("the driver fails")
+	}
+}
+
+type scriptConnector struct {
+	s *script
+}
+
+func (c *scriptConnector) Connect() driver.Conn cant {
+	try c.s.call("connect")
+	conn := new(scriptConn)
+	conn.s = c.s
+	if c.s.slow {
+		slow := new(slowConn)
+		slow.c = conn
+		return slow
+	}
+	return conn
+}
+
+func (c *scriptConnector) Driver() driver.Driver { return nil }
+
+type scriptConn struct {
+	s *script
+}
+
+func (c *scriptConn) Prepare(query string) driver.Stmt cant {
+	try c.s.call("prepare")
+	stmt := new(scriptStmt)
+	stmt.s = c.s
+	return stmt
+}
+
+func (c *scriptConn) Close() cant {
+	s := c.s
+	free(c)
+	try s.call("close the connection")
+}
+
+func (c *scriptConn) Begin(opts driver.TxOptions) driver.Tx cant {
+	try c.s.call("begin")
+	tx := new(scriptTx)
+	tx.s = c.s
+	return tx
+}
+
+func (c *scriptConn) Ping() cant { try c.s.call("ping") }
+
+func (c *scriptConn) ResetSession() cant { try c.s.call("reset") }
+
+func (c *scriptConn) Exec(query string, args []driver.NamedValue) driver.Result cant Skip {
+	if !c.s.fast {
+		fail Skip("only with a statement")
+	}
+	try c.s.call("exec")
+	return driver.ResultNoRows
+}
+
+func (c *scriptConn) Query(query string, args []driver.NamedValue) driver.Rows cant Skip {
+	if !c.s.fast {
+		fail Skip("only with a statement")
+	}
+	try c.s.call("query")
+	rows := new(scriptRows)
+	rows.s = c.s
+	return rows
+}
+
+// CheckNamedValue is called for the argument of an Exec or a Query before the package looks at the token.
+func (c *scriptConn) CheckNamedValue(nv *driver.NamedValue) cant Skip {
+	if c.s.arg != nil {
+		fail Skip("the package converts it")
+	}
+	try c.s.call("check")
+}
+
+// A slowConn is a scriptConn that the package has no choices with.
+type slowConn struct {
+	c *scriptConn
+}
+
+func (c *slowConn) Prepare(query string) driver.Stmt cant { return try c.c.Prepare(query) }
+
+func (c *slowConn) Begin(opts driver.TxOptions) driver.Tx cant { return try c.c.Begin(opts) }
+
+func (c *slowConn) Close() cant {
+	conn := c.c
+	free(c)
+	try conn.Close()
+}
+
+type scriptStmt struct {
+	s *script
+}
+
+func (st *scriptStmt) Close() cant {
+	s := st.s
+	free(st)
+	try s.call("close the statement")
+}
+
+func (st *scriptStmt) NumInput() int {
+	if st.s.inputs == 0 {
+		return -1
+	}
+	return st.s.inputs
+}
+
+func (st *scriptStmt) Exec(args []driver.NamedValue) driver.Result cant {
+	try st.s.call("exec")
+	return driver.ResultNoRows
+}
+
+func (st *scriptStmt) Query(args []driver.NamedValue) driver.Rows cant {
+	try st.s.call("query")
+	rows := new(scriptRows)
+	rows.s = st.s
+	return rows
+}
+
+type scriptTx struct {
+	s *script
+}
+
+func (tx *scriptTx) Commit() cant {
+	s := tx.s
+	free(tx)
+	try s.call("commit")
+}
+
+func (tx *scriptTx) Rollback() cant {
+	s := tx.s
+	free(tx)
+	try s.call("rollback")
+}
+
+type scriptRows struct {
+	s *script
+}
+
+func (r *scriptRows) Columns() []string { return nil }
+
+func (r *scriptRows) Close() cant {
+	s := r.s
+	free(r)
+	try s.call("close the rows")
+}
+
+func (r *scriptRows) Next(dest []driver.Value) cant EOF {
+	try r.s.call("next")
+	fail EOF("no more rows")
+}
+
+// What the operations work with.
+type scriptEnv struct {
+	db    *DB
+	conn  *Conn
+	tx    *Tx
+	stmt  *Stmt // of db
+	conns *Stmt // of conn
+	txs   *Stmt // of tx
+	again *Stmt // of db, prepared on no connection
+	arg   any
+}
+
+func closeRows(rows *Rows) cant {
+	defer rows.Free()
+	try rows.Close()
+}
+
+var scriptOps = []func(e *scriptEnv) cant{
+	func(e *scriptEnv) cant { _ = try e.db.Exec("x", e.arg) },
+	func(e *scriptEnv) cant { try closeRows(try e.db.Query("x", e.arg)) },
+	func(e *scriptEnv) cant { (try e.db.Prepare("x")).Free() },
+	func(e *scriptEnv) cant { (try e.db.BeginTx(nil)).Free() },
+	func(e *scriptEnv) cant { (try e.db.Begin()).Free() },
+	func(e *scriptEnv) cant { try e.db.Ping() },
+	func(e *scriptEnv) cant { (try e.db.Conn()).Free() },
+
+	func(e *scriptEnv) cant { _ = try e.conn.Exec("x", e.arg) },
+	func(e *scriptEnv) cant { try closeRows(try e.conn.Query("x", e.arg)) },
+	func(e *scriptEnv) cant { (try e.conn.Prepare("x")).Free() },
+	func(e *scriptEnv) cant { (try e.conn.BeginTx(nil)).Free() },
+	func(e *scriptEnv) cant { try e.conn.Ping() },
+
+	func(e *scriptEnv) cant { _ = try e.tx.Exec("x", e.arg) },
+	func(e *scriptEnv) cant { try closeRows(try e.tx.Query("x", e.arg)) },
+	func(e *scriptEnv) cant { (try e.tx.Prepare("x")).Free() },
+	func(e *scriptEnv) cant {
+		st := e.tx.Stmt(e.stmt)
+		defer st.Free()
+		_ = try st.Exec(e.arg)
+	},
+	func(e *scriptEnv) cant {
+		st := e.tx.Stmt(e.stmt)
+		defer st.Free()
+		try closeRows(try st.Query(e.arg))
+	},
+
+	func(e *scriptEnv) cant { _ = try e.stmt.Exec(e.arg) },
+	func(e *scriptEnv) cant { try closeRows(try e.stmt.Query(e.arg)) },
+	func(e *scriptEnv) cant { _ = try e.again.Exec(e.arg) },
+	func(e *scriptEnv) cant { try closeRows(try e.again.Query(e.arg)) },
+	func(e *scriptEnv) cant { _ = try e.conns.Exec(e.arg) },
+	func(e *scriptEnv) cant { try closeRows(try e.conns.Query(e.arg)) },
+	func(e *scriptEnv) cant { _ = try e.txs.Exec(e.arg) },
+	func(e *scriptEnv) cant { try closeRows(try e.txs.Query(e.arg)) },
+
+	func(e *scriptEnv) cant { try e.tx.Commit() },
+	func(e *scriptEnv) cant { try e.tx.Rollback() },
+	func(e *scriptEnv) cant { try e.stmt.Close() },
+	func(e *scriptEnv) cant { try e.conns.Close() },
+	func(e *scriptEnv) cant { try e.conn.Close() },
+	func(e *scriptEnv) cant { try e.db.Close() },
+}
+
+// scripted runs the operation op with the script.
+func scripted(t *testing.T, list *testroutes.List, op int, s script) {
+	c := scriptConnector{s: &s}
+	at := s.at
+	s.at = ""
+	db := OpenDB(&c)
+	defer db.Free()
+	must := func(err error) {
+		if err != nil {
+			t.Fatalf("%s: %v", at, err)
+		}
+	}
+	e := scriptEnv{db: db, arg: 1}
+	if s.arg != nil {
+		e.arg = s.arg
+	}
+	var err error
+	e.stmt, err = db.Prepare("x")
+	must(err)
+	defer e.stmt.Free()
+	e.again, err = db.Prepare("x")
+	must(err)
+	defer e.again.Free()
+	for _, ds := range e.again.css {
+		_ = ds.close()
+		ds.dc.removeOpenStmt(ds)
+		ds.unref()
+	}
+	e.again.css = e.again.css[:0]
+	e.conn, err = db.Conn()
+	must(err)
+	defer e.conn.Free()
+	e.conns, err = e.conn.Prepare("x")
+	must(err)
+	defer e.conns.Free()
+	e.tx, err = db.Begin()
+	must(err)
+	defer e.tx.Free()
+	e.txs, err = e.tx.Prepare("x")
+	must(err)
+	defer e.txs.Free()
+	if at != "connect" {
+		err = db.Ping() // a connection that waits for the next one
+		must(err)
+	}
+
+	s.src = cancel.New()
+	if s.act == passDeadline {
+		s.src.Free()
+		s.src = cancel.WithTimeout(time.Millisecond)
+	}
+	defer s.src.Free()
+	s.at = at
+	if at == "before" {
+		_ = s.call("before")
+	}
+	if at == "closed" {
+		err = db.Close()
+		must(err)
+	}
+	context.cancel = s.src.Token()
+	err = scriptOps[op](&e)
+	context.cancel = nil
+	s.at = ""
+	if !list.Fails(err) {
+		return
+	}
+	want := [...]string{"Cancelled", "DeadlineExceeded", "BadConn", "Broken"}[s.act]
+	// A bad connection closes its Conn, which a statement of that Conn finds closed when it tries again, as in Go.
+	if s.wants != "" {
+		want = s.wants
+	}
+	if err.Tag.Name != want && !(s.act == badConn && err.Tag.Name == "ConnDone") {
+		t.Errorf("operation %d, %s: %v; want %s", op, at, err, want)
+	}
+}
+
+func TestRoutesOfTheDriver(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.BeginTx->DB.beginDC->ctxDriverBegin->Check.Cancelled,
+		Conn.BeginTx->DB.beginDC->ctxDriverBegin->Check.DeadlineExceeded,
+		Conn.BeginTx->DB.beginDC->ctxDriverBegin->scriptConn.Begin->script.call.BadConn,
+		Conn.BeginTx->DB.beginDC->ctxDriverBegin->scriptConn.Begin->script.call.Broken,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->Check.Cancelled,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->Check.DeadlineExceeded,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->scriptConn.Exec->script.call.BadConn,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->scriptConn.Exec->script.call.Broken,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked.BadName,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked.UnsupportedArgument,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->Check.Cancelled,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->Check.DeadlineExceeded,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Conn.Exec->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Conn.Exec->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->Check.Cancelled,
+		Conn.Exec->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->Check.DeadlineExceeded,
+		Conn.Exec->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.BadConn,
+		Conn.Exec->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.Broken,
+		Conn.Exec->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Conn.Exec->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Conn.Exec->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.ArgumentCount,
+		Conn.Exec->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.BadName,
+		Conn.Exec->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		Conn.Ping->DB.pingDC->driverPing->scriptConn.Ping->script.call.BadConn,
+		Conn.Ping->DB.pingDC->driverPing->scriptConn.Ping->script.call.Broken,
+		Conn.Prepare->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		Conn.Prepare->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		Conn.Prepare->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Conn.Prepare->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Conn.Query->DB.queryDC->driverConn.prepare->ctxDriverPrepare->Check.Cancelled,
+		Conn.Query->DB.queryDC->driverConn.prepare->ctxDriverPrepare->Check.DeadlineExceeded,
+		Conn.Query->DB.queryDC->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Conn.Query->DB.queryDC->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Conn.Query->DB.queryDC->driverConn.queryFast->ctxDriverQuery->Check.Cancelled,
+		Conn.Query->DB.queryDC->driverConn.queryFast->ctxDriverQuery->Check.DeadlineExceeded,
+		Conn.Query->DB.queryDC->driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.BadConn,
+		Conn.Query->DB.queryDC->driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.Broken,
+		Conn.Query->DB.queryDC->driverConn.queryFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Conn.Query->DB.queryDC->driverConn.queryFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Conn.Query->DB.queryDC->driverConn.queryFast->driverArgsConnLocked.BadName,
+		Conn.Query->DB.queryDC->driverConn.queryFast->driverArgsConnLocked.UnsupportedArgument,
+		Conn.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.Cancelled,
+		Conn.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.DeadlineExceeded,
+		Conn.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.BadConn,
+		Conn.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.Broken,
+		Conn.Query->DB.queryDC->rowsiFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Conn.Query->DB.queryDC->rowsiFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Conn.Query->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.ArgumentCount,
+		Conn.Query->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.BadName,
+		Conn.Query->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->Check.Cancelled,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->Check.DeadlineExceeded,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->scriptConn.Begin->script.call.BadConn,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->scriptConn.Begin->script.call.Broken,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn->Check.Cancelled,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn->Check.DeadlineExceeded,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn.Closed,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->Check.Cancelled,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->Check.DeadlineExceeded,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->scriptConn.Begin->script.call.BadConn,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->scriptConn.Begin->script.call.Broken,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn->Check.Cancelled,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn->Check.DeadlineExceeded,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn.Closed,
+		DB.Close->driverConn.finalClose->driverConnClose->scriptConn.Close->script.call.BadConn,
+		DB.Close->driverConn.finalClose->driverConnClose->scriptConn.Close->script.call.Broken,
+		DB.Conn->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->Check.Cancelled,
+		DB.Conn->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->Check.DeadlineExceeded,
+		DB.Conn->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.Conn->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.Conn->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn.Closed,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.conn->Check.Cancelled,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.conn->Check.DeadlineExceeded,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.conn.Closed,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->Check.Cancelled,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->Check.DeadlineExceeded,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->scriptConn.Exec->script.call.BadConn,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->scriptConn.Exec->script.call.Broken,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked.BadName,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked.UnsupportedArgument,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->Check.Cancelled,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->Check.DeadlineExceeded,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->Check.Cancelled,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->Check.DeadlineExceeded,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.BadConn,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.Broken,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.ArgumentCount,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.BadName,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		DB.Ping->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->Check.Cancelled,
+		DB.Ping->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->Check.DeadlineExceeded,
+		DB.Ping->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.Ping->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.Ping->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn.Closed,
+		DB.Ping->DB.pingDC->driverPing->scriptConn.Ping->script.call.BadConn,
+		DB.Ping->DB.pingDC->driverPing->scriptConn.Ping->script.call.Broken,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.conn->Check.Cancelled,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.conn->Check.DeadlineExceeded,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.conn.Closed,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		DB.Query->DB.retry->DB.Query.func1->DB.conn->Check.Cancelled,
+		DB.Query->DB.retry->DB.Query.func1->DB.conn->Check.DeadlineExceeded,
+		DB.Query->DB.retry->DB.Query.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.Query->DB.retry->DB.Query.func1->DB.conn.Closed,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->Check.Cancelled,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->Check.DeadlineExceeded,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.queryFast->ctxDriverQuery->Check.Cancelled,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.queryFast->ctxDriverQuery->Check.DeadlineExceeded,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.Broken,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.queryFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.queryFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.queryFast->driverArgsConnLocked.BadName,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.queryFast->driverArgsConnLocked.UnsupportedArgument,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.Cancelled,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.DeadlineExceeded,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.Broken,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.ArgumentCount,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.BadName,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		Rows.Close->Rows.close->driverRowsClose->scriptRows.Close->script.call.BadConn,
+		Rows.Close->Rows.close->driverRowsClose->scriptRows.Close->script.call.Broken,
+		Stmt.Close->Stmt.removeDep->Stmt.finalClose->driverStmt.close->driverStmtClose->scriptStmt.Close->script.call.BadConn,
+		Stmt.Close->Stmt.removeDep->Stmt.finalClose->driverStmt.close->driverStmtClose->scriptStmt.Close->script.call.Broken,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->DB.conn->Check.Cancelled,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->DB.conn->Check.DeadlineExceeded,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->DB.conn.Closed,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->Tx.grabConn->Check.Cancelled,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->Tx.grabConn->Check.DeadlineExceeded,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->Check.Cancelled,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->Check.DeadlineExceeded,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.BadConn,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.Broken,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked.ArgumentCount,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked.BadName,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		Stmt.Exec.ConnDone,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->DB.conn->Check.Cancelled,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->DB.conn->Check.DeadlineExceeded,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->DB.conn.Closed,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->Tx.grabConn->Check.Cancelled,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->Tx.grabConn->Check.DeadlineExceeded,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->Check.Cancelled,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->Check.DeadlineExceeded,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.BadConn,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.Broken,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->driverArgsConnLocked.ArgumentCount,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->driverArgsConnLocked.BadName,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		Stmt.Query.ConnDone,
+		Tx.Commit->Tx.end->driverCommit->scriptTx.Commit->script.call.BadConn,
+		Tx.Commit->Tx.end->driverCommit->scriptTx.Commit->script.call.Broken,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->Check.Cancelled,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->Check.DeadlineExceeded,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->scriptConn.Exec->script.call.BadConn,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->scriptConn.Exec->script.call.Broken,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked.BadName,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked.UnsupportedArgument,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->Check.Cancelled,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->Check.DeadlineExceeded,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Tx.Exec->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Tx.Exec->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->Check.Cancelled,
+		Tx.Exec->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->Check.DeadlineExceeded,
+		Tx.Exec->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.BadConn,
+		Tx.Exec->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.Broken,
+		Tx.Exec->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Tx.Exec->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Tx.Exec->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.ArgumentCount,
+		Tx.Exec->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.BadName,
+		Tx.Exec->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		Tx.Exec->Tx.grabConn->Check.Cancelled,
+		Tx.Exec->Tx.grabConn->Check.DeadlineExceeded,
+		Tx.Prepare->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		Tx.Prepare->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		Tx.Prepare->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Tx.Prepare->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Tx.Prepare->Tx.grabConn->Check.Cancelled,
+		Tx.Prepare->Tx.grabConn->Check.DeadlineExceeded,
+		Tx.Query->DB.queryDC->driverConn.prepare->ctxDriverPrepare->Check.Cancelled,
+		Tx.Query->DB.queryDC->driverConn.prepare->ctxDriverPrepare->Check.DeadlineExceeded,
+		Tx.Query->DB.queryDC->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Tx.Query->DB.queryDC->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Tx.Query->DB.queryDC->driverConn.queryFast->ctxDriverQuery->Check.Cancelled,
+		Tx.Query->DB.queryDC->driverConn.queryFast->ctxDriverQuery->Check.DeadlineExceeded,
+		Tx.Query->DB.queryDC->driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.BadConn,
+		Tx.Query->DB.queryDC->driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.Broken,
+		Tx.Query->DB.queryDC->driverConn.queryFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Tx.Query->DB.queryDC->driverConn.queryFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Tx.Query->DB.queryDC->driverConn.queryFast->driverArgsConnLocked.BadName,
+		Tx.Query->DB.queryDC->driverConn.queryFast->driverArgsConnLocked.UnsupportedArgument,
+		Tx.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.Cancelled,
+		Tx.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.DeadlineExceeded,
+		Tx.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.BadConn,
+		Tx.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.Broken,
+		Tx.Query->DB.queryDC->rowsiFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Tx.Query->DB.queryDC->rowsiFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Tx.Query->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.ArgumentCount,
+		Tx.Query->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.BadName,
+		Tx.Query->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		Tx.Query->Tx.grabConn->Check.Cancelled,
+		Tx.Query->Tx.grabConn->Check.DeadlineExceeded,
+		Tx.Rollback->Tx.rollback->Tx.end->driverRollback->scriptTx.Rollback->script.call.BadConn,
+		Tx.Rollback->Tx.rollback->Tx.end->driverRollback->scriptTx.Rollback->script.call.Broken,
+		Tx.Stmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		Tx.Stmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		Tx.Stmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Tx.Stmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Tx.Stmt->Tx.grabConn->Check.Cancelled,
+		Tx.Stmt->Tx.grabConn->Check.DeadlineExceeded)
+	list.Inside(
+		DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->Check.Cancelled,
+		DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->Check.DeadlineExceeded,
+		DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->scriptConn.Begin->script.call.BadConn,
+		DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->scriptConn.Begin->script.call.Broken,
+		DB.BeginTx.func1->DB.conn->Check.Cancelled,
+		DB.BeginTx.func1->DB.conn->Check.DeadlineExceeded,
+		DB.BeginTx.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.BeginTx.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.BeginTx.func1->DB.conn.Closed,
+		DB.Exec.func1->DB.conn->Check.Cancelled,
+		DB.Exec.func1->DB.conn->Check.DeadlineExceeded,
+		DB.Exec.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.Exec.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.Exec.func1->DB.conn.Closed,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->Check.Cancelled,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->Check.DeadlineExceeded,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->scriptConn.Exec->script.call.BadConn,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->ctxDriverExec->scriptConn.Exec->script.call.Broken,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked.BadName,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked.UnsupportedArgument,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->Check.Cancelled,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->Check.DeadlineExceeded,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->Check.Cancelled,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->Check.DeadlineExceeded,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.BadConn,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.Broken,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.ArgumentCount,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.BadName,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		DB.Prepare.func1->DB.conn->Check.Cancelled,
+		DB.Prepare.func1->DB.conn->Check.DeadlineExceeded,
+		DB.Prepare.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.Prepare.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.Prepare.func1->DB.conn.Closed,
+		DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		DB.Query.func1->DB.conn->Check.Cancelled,
+		DB.Query.func1->DB.conn->Check.DeadlineExceeded,
+		DB.Query.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.Query.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.Query.func1->DB.conn.Closed,
+		DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->Check.Cancelled,
+		DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->Check.DeadlineExceeded,
+		DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		DB.Query.func1->DB.queryDC->driverConn.queryFast->ctxDriverQuery->Check.Cancelled,
+		DB.Query.func1->DB.queryDC->driverConn.queryFast->ctxDriverQuery->Check.DeadlineExceeded,
+		DB.Query.func1->DB.queryDC->driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.BadConn,
+		DB.Query.func1->DB.queryDC->driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.Broken,
+		DB.Query.func1->DB.queryDC->driverConn.queryFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		DB.Query.func1->DB.queryDC->driverConn.queryFast->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		DB.Query.func1->DB.queryDC->driverConn.queryFast->driverArgsConnLocked.BadName,
+		DB.Query.func1->DB.queryDC->driverConn.queryFast->driverArgsConnLocked.UnsupportedArgument,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.Cancelled,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.DeadlineExceeded,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.BadConn,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.Broken,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.ArgumentCount,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.BadName,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		DB.conn->Check.Cancelled,
+		DB.conn->Check.DeadlineExceeded,
+		DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.connRetry.func1->DB.conn->Check.Cancelled,
+		DB.connRetry.func1->DB.conn->Check.DeadlineExceeded,
+		DB.connRetry.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		DB.connRetry.func1->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		DB.connRetry.func1->DB.conn.Closed,
+		DB.queryDC->driverConn.prepare->ctxDriverPrepare->Check.Cancelled,
+		DB.queryDC->driverConn.prepare->ctxDriverPrepare->Check.DeadlineExceeded,
+		DB.queryDC->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		DB.queryDC->driverConn.prepare->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		DB.queryDC->driverConn.queryFast->ctxDriverQuery->Check.Cancelled,
+		DB.queryDC->driverConn.queryFast->ctxDriverQuery->Check.DeadlineExceeded,
+		DB.queryDC->driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.BadConn,
+		DB.queryDC->driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.Broken,
+		DB.queryDC->driverConn.queryFast->driverArgsConnLocked.BadName,
+		DB.queryDC->driverConn.queryFast->driverArgsConnLocked.UnsupportedArgument,
+		DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.Cancelled,
+		DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.DeadlineExceeded,
+		DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.BadConn,
+		DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.Broken,
+		DB.queryDC->rowsiFromStatement->driverArgsConnLocked.ArgumentCount,
+		DB.queryDC->rowsiFromStatement->driverArgsConnLocked.BadName,
+		DB.queryDC->rowsiFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		Stmt.Exec.func1->Stmt.connStmt->DB.conn->Check.Cancelled,
+		Stmt.Exec.func1->Stmt.connStmt->DB.conn->Check.DeadlineExceeded,
+		Stmt.Exec.func1->Stmt.connStmt->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		Stmt.Exec.func1->Stmt.connStmt->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		Stmt.Exec.func1->Stmt.connStmt->DB.conn.Closed,
+		Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Stmt.Exec.func1->Stmt.connStmt->Tx.grabConn->Check.Cancelled,
+		Stmt.Exec.func1->Stmt.connStmt->Tx.grabConn->Check.DeadlineExceeded,
+		Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->Check.Cancelled,
+		Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->Check.DeadlineExceeded,
+		Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.BadConn,
+		Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->scriptStmt.Exec->script.call.Broken,
+		Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked.ArgumentCount,
+		Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked.BadName,
+		Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		Stmt.Query.func1->Stmt.connStmt->DB.conn->Check.Cancelled,
+		Stmt.Query.func1->Stmt.connStmt->DB.conn->Check.DeadlineExceeded,
+		Stmt.Query.func1->Stmt.connStmt->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		Stmt.Query.func1->Stmt.connStmt->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		Stmt.Query.func1->Stmt.connStmt->DB.conn.Closed,
+		Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Stmt.Query.func1->Stmt.connStmt->Tx.grabConn->Check.Cancelled,
+		Stmt.Query.func1->Stmt.connStmt->Tx.grabConn->Check.DeadlineExceeded,
+		Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->Check.Cancelled,
+		Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->Check.DeadlineExceeded,
+		Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.BadConn,
+		Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->scriptStmt.Query->script.call.Broken,
+		Stmt.Query.func1->rowsiFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.BadConn,
+		Stmt.Query.func1->rowsiFromStatement->driverArgsConnLocked->checker.check->scriptConn.CheckNamedValue->script.call.Broken,
+		Stmt.Query.func1->rowsiFromStatement->driverArgsConnLocked.ArgumentCount,
+		Stmt.Query.func1->rowsiFromStatement->driverArgsConnLocked.BadName,
+		Stmt.Query.func1->rowsiFromStatement->driverArgsConnLocked.UnsupportedArgument,
+		Stmt.connStmt->DB.conn->Check.Cancelled,
+		Stmt.connStmt->DB.conn->Check.DeadlineExceeded,
+		Stmt.connStmt->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.BadConn,
+		Stmt.connStmt->DB.conn->ctxDriverConnect->scriptConnector.Connect->script.call.Broken,
+		Stmt.connStmt->DB.conn.Closed,
+		Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		Stmt.connStmt->Tx.grabConn->Check.Cancelled,
+		Stmt.connStmt->Tx.grabConn->Check.DeadlineExceeded,
+		Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		Stmt.removeDep->Stmt.finalClose->driverStmt.close->driverStmtClose->scriptStmt.Close->script.call.BadConn,
+		Stmt.removeDep->Stmt.finalClose->driverStmt.close->driverStmtClose->scriptStmt.Close->script.call.Broken,
+		Tx.end->driverCommit->scriptTx.Commit->script.call.BadConn,
+		Tx.end->driverCommit->scriptTx.Commit->script.call.Broken,
+		Tx.end->driverRollback->scriptTx.Rollback->script.call.BadConn,
+		Tx.end->driverRollback->scriptTx.Rollback->script.call.Broken,
+		driverConn.execFast->ctxDriverExec->Check.Cancelled,
+		driverConn.execFast->ctxDriverExec->Check.DeadlineExceeded,
+		driverConn.execFast->ctxDriverExec->scriptConn.Exec->script.call.BadConn,
+		driverConn.execFast->ctxDriverExec->scriptConn.Exec->script.call.Broken,
+		driverConn.execFast->driverArgsConnLocked.BadName,
+		driverConn.execFast->driverArgsConnLocked.UnsupportedArgument,
+		driverConn.prepareOpen->ctxDriverPrepare->Check.Cancelled,
+		driverConn.prepareOpen->ctxDriverPrepare->Check.DeadlineExceeded,
+		driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn,
+		driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.Broken,
+		driverConn.queryFast->ctxDriverQuery->Check.Cancelled,
+		driverConn.queryFast->ctxDriverQuery->Check.DeadlineExceeded,
+		driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.BadConn,
+		driverConn.queryFast->ctxDriverQuery->scriptConn.Query->script.call.Broken,
+		driverConn.queryFast->driverArgsConnLocked.BadName,
+		driverConn.queryFast->driverArgsConnLocked.UnsupportedArgument,
+		driverRowsClose->scriptRows.Close->script.call.BadConn,
+		driverRowsClose->scriptRows.Close->script.call.Broken,
+		driverStmt.close->driverStmtClose->scriptStmt.Close->script.call.BadConn,
+		driverStmt.close->driverStmtClose->scriptStmt.Close->script.call.Broken,
+		driverStmtClose->scriptStmt.Close->script.call.BadConn,
+		driverStmtClose->scriptStmt.Close->script.call.Broken)
+	places := []script{
+		{at: "before"}, {at: "connect"}, {at: "reset"}, {at: "begin"}, {at: "prepare"}, {at: "ping"},
+		{at: "check"}, {at: "check", skip: 1}, {at: "check", fast: true},
+		{at: "exec"}, {at: "exec", fast: true}, {at: "query"}, {at: "query", fast: true},
+		{at: "commit"}, {at: "rollback"}, {at: "close the rows"}, {at: "close the statement"}, {at: "close the connection"},
+	}
+	type other struct{}
+	wrong := []script{
+		{at: "argument", arg: Named("1a", 1), wants: "BadName"}, {at: "argument", arg: Named("1a", 1), slow: true, wants: "BadName"},
+		{at: "argument", arg: other{}, wants: "UnsupportedArgument"}, {at: "argument", arg: other{}, slow: true, wants: "UnsupportedArgument"},
+		{at: "argument", inputs: 3, wants: "ArgumentCount"}, {at: "argument", inputs: 3, slow: true, wants: "ArgumentCount"},
+		{at: "closed", wants: "Closed"},
+	}
+	for op := range scriptOps {
+		for _, s := range wrong {
+			scripted(t, list, op, s)
+		}
+		for _, s := range places {
+			for act := range numActs {
+				if s.at == "before" && act > passDeadline {
+					continue
+				}
+				s.act = act
+				scripted(t, list, op, s)
+			}
+		}
+	}
+	list.Done()
+}
+
+// A value that a Null type cannot have.
+func TestRoutesOfNull(t *testing.T) {
+	list := testroutes.Of(t,
+		Null.Scan->convertAssign->ConvertAssign.Range,
+		Null.Scan->convertAssign->ConvertAssign.Syntax,
+		Null.Scan->convertAssign->ConvertAssign.UnsupportedScan,
+		Null.Value->defaultConverter.ConvertValue.HighBit,
+		Null.Value->defaultConverter.ConvertValue.Unsupported,
+		NullBool.Scan->convertAssign->ConvertAssign.Syntax,
+		NullBool.Scan->convertAssign->ConvertAssign.UnsupportedScan,
+		NullByte.Scan->convertAssign->ConvertAssign.Range,
+		NullByte.Scan->convertAssign->ConvertAssign.Syntax,
+		NullByte.Scan->convertAssign->ConvertAssign.UnsupportedScan,
+		NullFloat64.Scan->convertAssign->ConvertAssign.Range,
+		NullFloat64.Scan->convertAssign->ConvertAssign.Syntax,
+		NullFloat64.Scan->convertAssign->ConvertAssign.UnsupportedScan,
+		NullInt16.Scan->convertAssign->ConvertAssign.Range,
+		NullInt16.Scan->convertAssign->ConvertAssign.Syntax,
+		NullInt16.Scan->convertAssign->ConvertAssign.UnsupportedScan,
+		NullInt32.Scan->convertAssign->ConvertAssign.Range,
+		NullInt32.Scan->convertAssign->ConvertAssign.Syntax,
+		NullInt32.Scan->convertAssign->ConvertAssign.UnsupportedScan,
+		NullInt64.Scan->convertAssign->ConvertAssign.Range,
+		NullInt64.Scan->convertAssign->ConvertAssign.Syntax,
+		NullInt64.Scan->convertAssign->ConvertAssign.UnsupportedScan,
+		NullString.Scan->convertAssign->ConvertAssign.UnsupportedScan,
+		NullTime.Scan->convertAssign->ConvertAssign.UnsupportedScan)
+	var (
+		i32 NullInt32
+		i64 NullInt64
+		i16 NullInt16
+		b   NullByte
+		f   NullFloat64
+		y   NullBool
+		s   NullString
+		tm  NullTime
+		g   Null[int]
+		g8  Null[int8]
+	)
+	type other struct{}
+	for _, scanner := range []Scanner{&i32, &i64, &i16, &b, &f, &y, &s, &tm, &g, &g8} {
+		for _, bad := range []any{"no number", int64(1 << 40), "1e999", "99999999999999999999", other{}} {
+			err := scanner.Scan(bad)
+			list.Look(err)
+			free(s.String) // the one that has memory
+			s.String = ""
+		}
+	}
+	type value struct{ n int }
+	for _, v := range []driver.Valuer{Null[uint64]{V: 1 << 63, Valid: true}, Null[value]{Valid: true}} {
+		if _, err := v.Value(); !list.Fails(err) {
+			t.Errorf("Value of %T: no error", v)
+		}
+	}
+	list.Done()
+}
+
+// Each destination that a column cannot go to.
+func TestRoutesOfScan(t *testing.T) {
+	list := testroutes.Of(t,
+		Row.Scan->Rows.Scan->Rows.scanLocked->ConvertAssign.IsNull,
+		Row.Scan->Rows.Scan->Rows.scanLocked->ConvertAssign.NilPointer,
+		Row.Scan->Rows.Scan->Rows.scanLocked->ConvertAssign.NotAPointer,
+		Row.Scan->Rows.Scan->Rows.scanLocked->ConvertAssign.Range,
+		Row.Scan->Rows.Scan->Rows.scanLocked->ConvertAssign.Syntax,
+		Row.Scan->Rows.Scan->Rows.scanLocked->ConvertAssign.UnsupportedScan,
+		Row.Scan->Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.IsNull,
+		Row.Scan->Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.NilPointer,
+		Row.Scan->Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.NotAPointer,
+		Row.Scan->Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.Range,
+		Row.Scan->Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.Syntax,
+		Row.Scan->Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.UnsupportedScan,
+		Rows.Scan->Rows.scanLocked->ConvertAssign.IsNull,
+		Rows.Scan->Rows.scanLocked->ConvertAssign.NilPointer,
+		Rows.Scan->Rows.scanLocked->ConvertAssign.NotAPointer,
+		Rows.Scan->Rows.scanLocked->ConvertAssign.Range,
+		Rows.Scan->Rows.scanLocked->ConvertAssign.Syntax,
+		Rows.Scan->Rows.scanLocked->ConvertAssign.UnsupportedScan,
+		Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.IsNull,
+		Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.NilPointer,
+		Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.NotAPointer,
+		Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.Range,
+		Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.Syntax,
+		Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.UnsupportedScan)
+	testDatabase(t, func(t *testing.T, db *DB) {
+		populate(t, db, "people")
+		var (
+			none  *string
+			n     int
+			small int8
+			text  string
+			other struct{ a int }
+		)
+		tests := []struct {
+			query string
+			dest  any
+		}{
+			{"SELECT|people|name|", text}, {"SELECT|people|name|", none}, {"SELECT|people|name|", &n},
+			{"SELECT|people|bdate|", &text}, {"SELECT|people|name|", &other}, {"SELECT|numbers|n|", &small},
+		}
+		exec(t, db, "CREATE|numbers|n=int32")
+		exec(t, db, "INSERT|numbers|n=?", 1000)
+		for i, test := range tests {
+			row := db.QueryRow(test.query)
+			err := row.Scan(test.dest)
+			if !list.Fails(err) {
+				t.Errorf("%d: no error", i)
+			}
+			rows, err := db.Query(test.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows.Next()
+			err = rows.Scan(test.dest)
+			if !list.Fails(err) {
+				t.Errorf("%d: no error", i)
+			}
+			rows.Free()
+		}
+	})
+	list.Done()
+}
+
+// The errors that a caller inside the package keeps: the functions are called here themselves.
+func TestRoutesInside(t *testing.T) {
+	s := script{}
+	c := scriptConnector{s: &s}
+	db := OpenDB(&c)
+	defer db.Free()
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// fails runs f while the call at of the driver fails.
+	fails := func(at string, act int, f func() cant) error {
+		s.at, s.act = at, act
+		err := f()
+		s.at = ""
+		if err == nil {
+			t.Fatalf("%s: no error", at)
+		}
+		return err
+	}
+
+	conn, err := db.Conn()
+	must(err)
+	defer conn.Free()
+	dc := conn.dc
+	fast := dc.ci.(*scriptConn)
+	if _, err := dc.execFast(fast, "x", nil); err == nil || !err.HasRoute(driverConn.execFast->ctxDriverExec->scriptConn.Exec.Skip) {
+		t.Errorf("execFast: %v", err)
+	}
+	if _, err := dc.queryFast(fast, "x", nil); err == nil || !err.HasRoute(driverConn.queryFast->ctxDriverQuery->scriptConn.Query.Skip) {
+		t.Errorf("queryFast: %v", err)
+	}
+	dc.needReset = true
+	err = fails("reset", brokenCall, func() cant { try dc.resetSession() })
+	if !err.HasRoute(driverConn.resetSession->driverReset->scriptConn.ResetSession->script.call.Broken) {
+		t.Errorf("resetSession: %v", err)
+	}
+	err = fails("prepare", badConn, func() cant { _ = try dc.prepareOpen("x") })
+	if !err.HasRoute(driverConn.prepareOpen->ctxDriverPrepare->scriptConn.Prepare->script.call.BadConn) {
+		t.Errorf("prepareOpen: %v", err)
+	}
+	for _, act := range []int{badConn, brokenCall} {
+		ds, err := dc.prepare("x")
+		must(err)
+		err = fails("close the statement", act, func() cant { try ds.close() })
+		if !err.HasRoute(driverStmt.close->driverStmtClose->scriptStmt.Close->script.call.BadConn) &&
+			!err.HasRoute(driverStmt.close->driverStmtClose->scriptStmt.Close->script.call.Broken) {
+			t.Errorf("close of a statement: %v", err)
+		}
+		ds.unref()
+	}
+
+	// The end of a Tx, without what Rollback makes of it.
+	for _, act := range []int{badConn, brokenCall, endToken} {
+		tx, err := db.Begin()
+		must(err)
+		tx.done.Store(true)
+		if act == endToken {
+			if err := tx.end(driverRollback, true); err == nil || !err.HasRoute(Tx.end->discard.BadConn) {
+				t.Errorf("a connection to discard: %v", err)
+			}
+			tx.Free()
+			continue
+		}
+		err = fails("rollback", act, func() cant { try tx.end(driverRollback, false) })
+		if !err.HasRoute(Tx.end->driverRollback->scriptTx.Rollback->script.call.BadConn) &&
+			!err.HasRoute(Tx.end->driverRollback->scriptTx.Rollback->script.call.Broken) {
+			t.Errorf("end: %v", err)
+		}
+		tx.Free()
+	}
+
+	// The converter that looks at an argument last.
+	type other struct{}
+	ch := checker{want: -1, scratch: context.temp}
+	nv := driver.NamedValue{Ordinal: 1, Value: driver.AnyValue(uint64(1 << 63))}
+	if err := ch.check(checkDefault, &nv); err == nil || !err.HasRoute(checker.check->defaultConverter.ConvertValue.HighBit) {
+		t.Errorf("a large uint64: %v", err)
+	}
+	nv.Value = driver.AnyValue(other{})
+	if err := ch.check(checkDefault, &nv); err == nil || !err.HasRoute(checker.check->defaultConverter.ConvertValue.Unsupported) {
+		t.Errorf("a struct: %v", err)
+	}
+}
+
+// The end and the failure of the rows of a driver that has NextRow.
+func TestRoutesOfNextRow(t *testing.T) {
+	withDB(t, &fakeConnector{name: fakeDBName, form: scanColConn}, func(t *testing.T, db *DB) {
+		populate(t, db, "people")
+		for _, pos := range []int{0, 1} {
+			rows, err := db.Query("SELECT|people|name|")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pos > 0 {
+				getRowsCursor(rows).errPos = pos
+			}
+			var last error
+			for last == nil {
+				last = driverNextRow(rows.held.dc, rows.rowsi.(driver.RowsColumnScanner))
+			}
+			if !last.HasRoute(driverNextRow->rowsColumnScannerRows.NextRow.EOF) &&
+				!last.HasRoute(driverNextRow->rowsColumnScannerRows.NextRow->rowsCursor.Next.Broken) {
+				t.Errorf("NextRow: %s", last.Route())
+			}
+			rows.Free()
+		}
+	})
+}

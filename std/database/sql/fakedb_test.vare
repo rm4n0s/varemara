@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"cancel"
 	"database/sql/driver"
+	"internal/testroutes"
 	"mem"
 	"slices"
 	"strconv"
@@ -275,6 +276,11 @@ func (*Dummy) Open(name string) driver.Conn cant NoDatabase {
 var dummy Dummy
 
 func TestDrivers(t *testing.T) {
+	routes := testroutes.Of(t,
+		DB.Ping->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->ctxDriverConnect->dsnConnector.Connect->Dummy.Open.NoDatabase)
+	routes.Inside(
+		DB.conn->ctxDriverConnect->dsnConnector.Connect->Dummy.Open.NoDatabase,
+		DB.connRetry.func1->DB.conn->ctxDriverConnect->dsnConnector.Connect->Dummy.Open.NoDatabase)
 	unregisterAllDrivers()
 	defer unregisterAllDrivers()
 	Register("test", &fdriver)
@@ -285,13 +291,14 @@ func TestDrivers(t *testing.T) {
 		t.Fatalf("Drivers = %v, want sorted list with at least [invalid, test]", all)
 	}
 	db, err := Open("invalid", "")
-	if err != nil {
+	if routes.Fails(err) {
 		t.Fatal(err)
 	}
 	defer db.Free()
-	if err := db.Ping(); err == nil || !err.HasRoute(Dummy.Open.NoDatabase) {
+	if err := db.Ping(); !routes.Fails(err) || !err.HasRoute(Dummy.Open.NoDatabase) {
 		t.Errorf("Ping: %v", err)
 	}
+	routes.Done()
 }
 
 // A queryGate holds the sleeping queries of magicquery. Go's tests start the

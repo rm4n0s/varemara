@@ -9,6 +9,7 @@ package sql
 import (
 	"database/sql/driver"
 	"fmt"
+	"internal/testroutes"
 	"mem"
 	"runtime"
 	"strings"
@@ -94,6 +95,13 @@ func show(dest any) string {
 }
 
 func TestConversions(t *testing.T) {
+	list := testroutes.Of(t,
+		convertAssign->ConvertAssign.IsNull,
+		convertAssign->ConvertAssign.NilPointer,
+		convertAssign->ConvertAssign.NotAPointer,
+		convertAssign->ConvertAssign.Range,
+		convertAssign->ConvertAssign.Syntax,
+		convertAssign->ConvertAssign.UnsupportedScan)
 	context.allocator = context.temp
 	var (
 		str    string
@@ -271,7 +279,7 @@ func TestConversions(t *testing.T) {
 
 	for n, ct := range tests {
 		got := ""
-		if err := convertAssign(ct.d, ct.s); err != nil {
+		if err := convertAssign(ct.d, ct.s); list.Fails(err) {
 			var b [dynamic]byte
 			b = append(b, err.Tag.Name...)
 			for _, key := range []string{"value", "source", "dest"} {
@@ -295,6 +303,7 @@ func TestConversions(t *testing.T) {
 			}
 		}
 	}
+	list.Done()
 }
 
 // An error of ConvertAssign by its route, as a driver that scans itself sees it.

@@ -11,6 +11,7 @@ import (
 	"cancel"
 	"database/sql/driver"
 	"fmt"
+	"internal/testroutes"
 	"math/rand"
 	"mem"
 	"slices"
@@ -485,15 +486,24 @@ func testContextWait(t *testing.T, keepConnOnRollback bool, db *DB) {
 // TestUnsupportedOptions checks that the options of a transaction reach the
 // driver, which fails.
 func TestUnsupportedOptions(t *testing.T) {
-	testDatabase(t, testUnsupportedOptions)
+	list := testroutes.Of(t,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->basicConn.Begin->fakeConn.Begin.UnsupportedOptions,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->fakeConn.Begin.UnsupportedOptions,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->rowsColumnScannerConn.Begin->fakeConn.Begin.UnsupportedOptions)
+	list.Inside(
+		DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->basicConn.Begin->fakeConn.Begin.UnsupportedOptions,
+		DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->fakeConn.Begin.UnsupportedOptions,
+		DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->rowsColumnScannerConn.Begin->fakeConn.Begin.UnsupportedOptions)
+	testDatabase(t, func(t *testing.T, db *DB) { testUnsupportedOptions(t, db, list) })
+	list.Done()
 }
 
-func testUnsupportedOptions(t *testing.T, db *DB) {
+func testUnsupportedOptions(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 	_, err := db.BeginTx(&TxOptions{
 		Isolation: LevelSerializable, ReadOnly: true,
 	})
-	if err == nil || !err.HasRoute(fakeConn.Begin.UnsupportedOptions) {
+	if !list.Fails(err) || !err.HasRoute(fakeConn.Begin.UnsupportedOptions) {
 		t.Fatalf("expected error when using unsupported options, got %v", err)
 	}
 }
@@ -802,17 +812,22 @@ func testRowsColumnTypes(t *testing.T, db *DB) {
 }
 
 func TestQueryRow(t *testing.T) {
-	testDatabase(t, testQueryRow)
+	list := testroutes.Of(t,
+		Row.Scan->Rows.Scan.WrongCount,
+		Row.Scan.NoRows,
+		Row.Scan.RawBytesDest)
+	testDatabase(t, func(t *testing.T, db *DB) { testQueryRow(t, db, list) })
+	list.Done()
 }
 
-func testQueryRow(t *testing.T, db *DB) {
+func testQueryRow(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 	var name string
 	var age int
 	var birthday time.Time
 
 	err := db.QueryRow("SELECT|people|age,name|age=?", 3).Scan(&age)
-	if err == nil || !err.HasRoute(Rows.Scan.WrongCount) {
+	if !list.Fails(err) || !err.HasRoute(Rows.Scan.WrongCount) {
 		t.Fatalf("expected error from wrong number of arguments; actually got: %v", err)
 	}
 	if n, _ := err.Int("expected"); n != 2 {
@@ -823,12 +838,12 @@ func testQueryRow(t *testing.T, db *DB) {
 	}
 
 	err = db.QueryRow("SELECT|people|bdate|age=?", 3).Scan(&birthday)
-	if err != nil || !birthday.Equal(chrisBirthday) {
+	if list.Fails(err) || !birthday.Equal(chrisBirthday) {
 		t.Errorf("chris birthday = %v, err = %v; want %v", birthday, err, chrisBirthday)
 	}
 
 	err = db.QueryRow("SELECT|people|age,name|age=?", 2).Scan(&age, &name)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("age QueryRow+Scan: %v", err)
 	}
 	if name != "Bob" {
@@ -839,7 +854,7 @@ func testQueryRow(t *testing.T, db *DB) {
 	}
 
 	err = db.QueryRow("SELECT|people|age,name|name=?", "Alice").Scan(&age, &name)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("name QueryRow+Scan: %v", err)
 	}
 	if name != "Alice" {
@@ -851,7 +866,7 @@ func testQueryRow(t *testing.T, db *DB) {
 
 	var photo []byte
 	err = db.QueryRow("SELECT|people|photo|name=?", "Alice").Scan(&photo)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("photo QueryRow+Scan: %v", err)
 	}
 	want := strings.Bytes("APHOTO")
@@ -860,25 +875,30 @@ func testQueryRow(t *testing.T, db *DB) {
 	}
 
 	err = db.QueryRow("SELECT|people|name|age=?", 4).Scan(&name)
-	if err == nil || !err.HasRoute(Row.Scan.NoRows) {
+	if !list.Fails(err) || !err.HasRoute(Row.Scan.NoRows) {
 		t.Errorf("QueryRow of nobody: %v", err)
 	}
 	var raw RawBytes
 	err = db.QueryRow("SELECT|people|name|age=?", 1).Scan(&raw)
-	if err == nil || !err.HasRoute(Row.Scan.RawBytesDest) {
+	if !list.Fails(err) || !err.HasRoute(Row.Scan.RawBytesDest) {
 		t.Errorf("QueryRow into RawBytes: %v", err)
 	}
 }
 
 func TestRowErr(t *testing.T) {
-	testDatabase(t, testRowErr)
+	list := testroutes.Of(t,
+		DB.QueryRow->DB.Query->DB.retry->DB.Query.func1->DB.conn->Check.Cancelled)
+	list.Inside(
+		DB.Query.func1->DB.conn->Check.Cancelled)
+	testDatabase(t, func(t *testing.T, db *DB) { testRowErr(t, db, list) })
+	list.Done()
 }
 
-func testRowErr(t *testing.T, db *DB) {
+func testRowErr(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 
 	row := db.QueryRow("SELECT|people|bdate|age=?", 3)
-	if err := row.Err(); err != nil {
+	if err := row.Err(); list.Fails(err) {
 		t.Errorf("Unexpected err = %v; want nil", err)
 	}
 	_ = row.Scan()
@@ -891,7 +911,7 @@ func testRowErr(t *testing.T, db *DB) {
 	row = db.QueryRow("SELECT|people|bdate|age=?", 3)
 	defer row.Free()
 	for i := 0; i < 2; i++ {
-		if err := row.Err(); err == nil || !err.HasRoute(cancel.Check.Cancelled) {
+		if err := row.Err(); !list.Fails(err) || !err.HasRoute(cancel.Check.Cancelled) {
 			t.Errorf("Expected Cancelled; got %v", err)
 		}
 	}
@@ -943,25 +963,30 @@ func testTxRollbackCommitErr(t *testing.T, db *DB) {
 }
 
 func TestStatementErrorAfterClose(t *testing.T) {
-	testDatabase(t, testStatementErrorAfterClose)
+	list := testroutes.Of(t,
+		Stmt.QueryRow->Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt.StmtClosed)
+	list.Inside(
+		Stmt.Query.func1->Stmt.connStmt.StmtClosed)
+	testDatabase(t, func(t *testing.T, db *DB) { testStatementErrorAfterClose(t, db, list) })
+	list.Done()
 }
 
-func testStatementErrorAfterClose(t *testing.T, db *DB) {
+func testStatementErrorAfterClose(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 	stmt, err := db.Prepare("SELECT|people|age|name=?")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("Prepare: %v", err)
 	}
 	defer stmt.Free()
 	for i := 0; i < 2; i++ {
 		err = stmt.Close()
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatalf("Close: %v", err)
 		}
 	}
 	var name string
 	err = stmt.QueryRow("foo").Scan(&name)
-	if err == nil || !err.HasRoute(Stmt.connStmt.StmtClosed) {
+	if !list.Fails(err) || !err.HasRoute(Stmt.connStmt.StmtClosed) {
 		t.Errorf("expected error from QueryRow.Scan after Stmt.Close, got %v", err)
 	}
 }
@@ -1064,16 +1089,16 @@ func TestStatementClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stmt.Free()
-	if err := stmt.Close(); err == nil || !err.HasRoute(stubDriverStmt.Close.StmtError) {
+	if err := stmt.Close(); err == nil || !err.HasRoute(Stmt.Close->Stmt.removeDep->Stmt.finalClose->driverStmt.close->driverStmtClose->stubDriverStmt.Close.StmtError) {
 		t.Errorf("driverStmt.Close() error not propagated. Got stmt.Close() = %v", err)
 	}
 	if err := stmt.Close(); err != nil {
 		t.Errorf("the second Close: %v", err)
 	}
-	if _, err := conn.BeginTx(nil); err == nil || !err.HasRoute(stubConn.Begin.NoTx) {
+	if _, err := conn.BeginTx(nil); err == nil || !err.HasRoute(Conn.BeginTx->DB.beginDC->ctxDriverBegin->stubConn.Begin.NoTx) {
 		t.Errorf("BeginTx: %v", err)
 	}
-	if _, err := conn.Query(""); err == nil || !err.HasRoute(stubDriverStmt.Query.NoRows) {
+	if _, err := conn.Query(""); err == nil || !err.HasRoute(Conn.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->stubDriverStmt.Query.NoRows) {
 		t.Errorf("Query: %v", err)
 	}
 }
@@ -1112,25 +1137,52 @@ func testStatementQueryRowConcurrent(t *testing.T, db *DB) {
 
 // just a test of fakedb itself
 func TestBogusPreboundParameters(t *testing.T) {
-	testDatabase(t, testBogusPreboundParameters)
+	list := testroutes.Of(t,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare->fakeConn.prepareInsert.NotInt32,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare->fakeConn.prepareInsert.NotInt32,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare->fakeConn.prepareInsert.NotInt32)
+	list.Inside(
+		DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare->fakeConn.prepareInsert.NotInt32,
+		DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare->fakeConn.prepareInsert.NotInt32,
+		DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare->fakeConn.prepareInsert.NotInt32,
+		driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare->fakeConn.prepareInsert.NotInt32,
+		driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare->fakeConn.prepareInsert.NotInt32,
+		driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare->fakeConn.prepareInsert.NotInt32)
+	testDatabase(t, func(t *testing.T, db *DB) { testBogusPreboundParameters(t, db, list) })
+	list.Done()
 }
 
-func testBogusPreboundParameters(t *testing.T, db *DB) {
+func testBogusPreboundParameters(t *testing.T, db *DB, list *testroutes.List) {
 	exec(t, db, "CREATE|t1|name=string,age=int32,dead=bool")
 	_, err := db.Prepare("INSERT|t1|name=?,age=bogusconversion")
-	if err == nil || !err.HasRoute(fakeConn.prepareInsert.NotInt32) {
+	if !list.Fails(err) || !err.HasRoute(fakeConn.prepareInsert.NotInt32) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
 func TestExec(t *testing.T) {
-	testDatabase(t, testExec)
+	list := testroutes.Of(t,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->basicStmt.Exec->basicStmt.convertIn->basicStmt.convert->int32Type.ConvertValue.NotInt32,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->basicStmt.Exec->basicStmt.convertIn->basicStmt.convert->int32Type.ConvertValue.Overflow,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked->checker.check->checker.checkColumn->int32Type.ConvertValue.NotInt32,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked->checker.check->checker.checkColumn->int32Type.ConvertValue.Overflow,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked.ArgumentCount)
+	list.Inside(
+		Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->basicStmt.Exec->basicStmt.convertIn->basicStmt.convert->int32Type.ConvertValue.NotInt32,
+		Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->basicStmt.Exec->basicStmt.convertIn->basicStmt.convert->int32Type.ConvertValue.Overflow,
+		Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked->checker.check->checker.checkColumn->int32Type.ConvertValue.NotInt32,
+		Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked->checker.check->checker.checkColumn->int32Type.ConvertValue.Overflow,
+		Stmt.Exec.func1->resultFromStatement->driverArgsConnLocked.ArgumentCount,
+		checker.checkColumn->int32Type.ConvertValue.NotInt32,
+		checker.checkColumn->int32Type.ConvertValue.Overflow)
+	testDatabase(t, func(t *testing.T, db *DB) { testExec(t, db, list) })
+	list.Done()
 }
 
-func testExec(t *testing.T, db *DB) {
+func testExec(t *testing.T, db *DB, list *testroutes.List) {
 	exec(t, db, "CREATE|t1|name=string,age=int32,dead=bool")
 	stmt, err := db.Prepare("INSERT|t1|name=?,age=?")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("Prepare: %v", err)
 	}
 	defer stmt.Free()
@@ -1157,9 +1209,9 @@ func testExec(t *testing.T, db *DB) {
 	for n, et := range execTests {
 		res, err := stmt.Exec(et.args...)
 		got := ""
-		if err != nil {
+		if list.Fails(err) {
 			got = fmt.Tprintf("%s.%s", err.Tag.Func, err.Tag.Name)
-		} else if n, err := res.RowsAffected(); n != 1 || err != nil {
+		} else if n, err := res.RowsAffected(); n != 1 || list.Fails(err) {
 			t.Errorf("RowsAffected = %d, %v", n, err)
 		}
 		if got != et.wantErr {
@@ -1167,7 +1219,7 @@ func testExec(t *testing.T, db *DB) {
 				n, et.args, err, et.wantErr)
 		}
 	}
-	if _, err := stmt.Exec(1, 2, 3); err == nil || !err.HasRoute(driverArgsConnLocked.ArgumentCount) {
+	if _, err := stmt.Exec(1, 2, 3); !list.Fails(err) || !err.HasRoute(driverArgsConnLocked.ArgumentCount) {
 		t.Errorf("Exec with 3 arguments: %v", err)
 	} else if n, _ := err.Int("got"); n != 3 {
 		t.Errorf("got = %d; want 3", n)
@@ -1332,10 +1384,15 @@ func testTxStmtClosedRePrepares(t *testing.T, db *DB) {
 }
 
 func TestParentStmtOutlivesTxStmt(t *testing.T) {
-	testDatabase(t, testParentStmtOutlivesTxStmt)
+	list := testroutes.Of(t,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt.StmtClosed)
+	list.Inside(
+		Stmt.Exec.func1->Stmt.connStmt.StmtClosed)
+	testDatabase(t, func(t *testing.T, db *DB) { testParentStmtOutlivesTxStmt(t, db, list) })
+	list.Done()
 }
 
-func testParentStmtOutlivesTxStmt(t *testing.T, db *DB) {
+func testParentStmtOutlivesTxStmt(t *testing.T, db *DB, list *testroutes.List) {
 	exec(t, db, "CREATE|t1|name=string,age=int32")
 
 	// Make sure everything happens on the same connection.
@@ -1345,12 +1402,12 @@ func testParentStmtOutlivesTxStmt(t *testing.T, db *DB) {
 
 	// db.Prepare increments numPrepares.
 	stmt, err := db.Prepare("INSERT|t1|name=?,age=?")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("Prepare: %v", err)
 	}
 	defer stmt.Free()
 	tx, err := db.Begin()
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("Begin = %v", err)
 	}
 	defer tx.Free()
@@ -1359,21 +1416,21 @@ func testParentStmtOutlivesTxStmt(t *testing.T, db *DB) {
 		t.Fatalf("len(stmt.css) = %v; want 1", len(stmt.css))
 	}
 	err = txs.Close()
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("txs.Close() = %v", err)
 	}
 	err = tx.Rollback()
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("tx.Rollback() = %v", err)
 	}
 	// txs must not be valid.
 	_, err = txs.Exec("Suzan", 30)
-	if err == nil {
+	if !list.Fails(err) {
 		t.Fatalf("txs.Exec(), expected err")
 	}
 	// Stmt must still be valid.
 	_, err = stmt.Exec("Janina", 25)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("stmt.Exec() = %v", err)
 	}
 
@@ -1476,18 +1533,27 @@ func testTxQuery(t *testing.T, db *DB) {
 }
 
 func TestTxQueryInvalid(t *testing.T) {
-	testDatabase(t, testTxQueryInvalid)
+	list := testroutes.Of(t,
+		Tx.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->basicStmt.Query->fakeStmt.Query->fakeStmt.query.NoTable,
+		Tx.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.NoTable,
+		Tx.Query->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->rowsColumnScannerStmt.Query->fakeStmt.query.NoTable)
+	list.Inside(
+		DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->basicStmt.Query->fakeStmt.Query->fakeStmt.query.NoTable,
+		DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.NoTable,
+		DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->rowsColumnScannerStmt.Query->fakeStmt.query.NoTable)
+	testDatabase(t, func(t *testing.T, db *DB) { testTxQueryInvalid(t, db, list) })
+	list.Done()
 }
 
-func testTxQueryInvalid(t *testing.T, db *DB) {
+func testTxQueryInvalid(t *testing.T, db *DB, list *testroutes.List) {
 	tx, err := db.Begin()
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer tx.Free()
 
 	_, err = tx.Query("SELECT|t1|name|")
-	if err == nil || !err.HasRoute(fakeStmt.query.NoTable) {
+	if !list.Fails(err) || !err.HasRoute(fakeStmt.query.NoTable) {
 		t.Fatalf("Error expected, got %v", err)
 	}
 }
@@ -1584,14 +1650,17 @@ func testConnQuery(t *testing.T, db *DB) {
 }
 
 func TestConnRaw(t *testing.T) {
-	testDatabase(t, testConnRaw)
+	list := testroutes.Of(t,
+		Conn.Raw->testConnRaw.func2.BadConn)
+	testDatabase(t, func(t *testing.T, db *DB) { testConnRaw(t, db, list) })
+	list.Done()
 }
 
-func testConnRaw(t *testing.T, db *DB) {
+func testConnRaw(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 
 	conn, err := db.Conn()
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	getFakeConn(conn.dc.ci).skipDirtySession = true
@@ -1602,7 +1671,7 @@ func testConnRaw(t *testing.T, db *DB) {
 		sawFunc = true
 		_ = getFakeConn(dc)
 	})
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	if !sawFunc {
@@ -1614,7 +1683,7 @@ func testConnRaw(t *testing.T, db *DB) {
 	err = conn.Raw(func(dc any) cant BadConn {
 		fail BadConn("the function broke the connection")
 	})
-	if err == nil || err.Tag.Name != "BadConn" {
+	if !list.Fails(err) || err.Tag.Name != "BadConn" {
 		t.Fatalf("Raw = %v", err)
 	}
 	if conn.dc != nil {
@@ -1623,10 +1692,14 @@ func testConnRaw(t *testing.T, db *DB) {
 }
 
 func TestCursorFake(t *testing.T) {
-	testDatabase(t, testCursorFake)
+	routes := testroutes.Of(t,
+		Rows.Scan->Rows.scanLocked->ConvertAssign.UnsupportedScan,
+		Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.UnsupportedScan)
+	testDatabase(t, func(t *testing.T, db *DB) { testCursorFake(t, db, routes) })
+	routes.Done()
 }
 
-func testCursorFake(t *testing.T, db *DB) {
+func testCursorFake(t *testing.T, db *DB, routes *testroutes.List) {
 	populate(t, db, "people")
 
 	src := cancel.WithTimeout(time.Hour)
@@ -1637,7 +1710,7 @@ func testCursorFake(t *testing.T, db *DB) {
 
 	context.cancel = src.Token()
 	rows, err := db.Query(`SELECT|peoplecursor|list|`)
-	if err != nil {
+	if routes.Fails(err) {
 		t.Fatal(err)
 	}
 	defer rows.Free()
@@ -1647,7 +1720,7 @@ func testCursorFake(t *testing.T, db *DB) {
 	}
 	var cursor Rows
 	err = rows.Scan(&cursor)
-	if err != nil {
+	if routes.Fails(err) {
 		t.Fatal(err)
 	}
 	defer cursor.Free()
@@ -1660,7 +1733,7 @@ func testCursorFake(t *testing.T, db *DB) {
 	for cursor.Next() {
 		currentRow++
 		err = cursor.Scan(&s, &n)
-		if err != nil {
+		if routes.Fails(err) {
 			t.Fatal(err)
 		}
 		if n != currentRow {
@@ -1670,9 +1743,9 @@ func testCursorFake(t *testing.T, db *DB) {
 	if currentRow != expectedRows {
 		t.Errorf("expected %d rows, got %d rows", expectedRows, currentRow)
 	}
-	if err := rows.Scan(&cursor); err == nil || !err.HasRoute(ConvertAssign.UnsupportedScan) {
+	if err := rows.Scan(&cursor); !routes.Fails(err) || !err.HasRoute(ConvertAssign.UnsupportedScan) {
 		// The cursor of the row is in the variable already.
-		if rows.numCols != 1 || getRowsCursor(rows).conn == nil || err != nil {
+		if rows.numCols != 1 || getRowsCursor(rows).conn == nil || routes.Fails(err) {
 			t.Errorf("the second Scan of a cursor: %v", err)
 		}
 	}
@@ -1779,10 +1852,16 @@ func testCursorCancel(t *testing.T, db *DB, cancelOn string, want string) {
 }
 
 func TestInvalidNilValues(t *testing.T) {
-	testDatabase(t, testInvalidNilValues)
+	list := testroutes.Of(t,
+		Row.Scan->Rows.Scan->Rows.scanLocked->ConvertAssign.IsNull,
+		Row.Scan->Rows.Scan->Rows.scanLocked->ConvertAssign.UnsupportedScan,
+		Row.Scan->Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.IsNull,
+		Row.Scan->Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.UnsupportedScan)
+	testDatabase(t, func(t *testing.T, db *DB) { testInvalidNilValues(t, db, list) })
+	list.Done()
 }
 
-func testInvalidNilValues(t *testing.T, db *DB) {
+func testInvalidNilValues(t *testing.T, db *DB, list *testroutes.List) {
 	var date1 time.Time
 	var date2 int
 
@@ -1798,14 +1877,14 @@ func testInvalidNilValues(t *testing.T, db *DB) {
 
 	for _, tt := range tests {
 		conn, err := db.Conn()
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
 		getFakeConn(conn.dc.ci).skipDirtySession = true
 		defer conn.Free()
 
 		err = conn.QueryRow("SELECT|people|bdate|age=?", 1).Scan(tt.input)
-		if err == nil {
+		if !list.Fails(err) {
 			t.Fatal("expected error when querying nil column, but succeeded")
 		}
 		column, _ := err.Int("column")
@@ -1816,7 +1895,7 @@ func testInvalidNilValues(t *testing.T, db *DB) {
 		}
 
 		err = conn.Ping()
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
 	}
@@ -1897,15 +1976,20 @@ func testConnIsValid(t *testing.T, db *DB) {
 // Tests fix for issue 2542, that we release a lock when querying on
 // a closed connection.
 func TestIssue2542Deadlock(t *testing.T) {
-	testDatabase(t, testIssue2542Deadlock)
+	list := testroutes.Of(t,
+		DB.Query->DB.retry->DB.Query.func1->DB.conn.Closed)
+	list.Inside(
+		DB.Query.func1->DB.conn.Closed)
+	testDatabase(t, func(t *testing.T, db *DB) { testIssue2542Deadlock(t, db, list) })
+	list.Done()
 }
 
-func testIssue2542Deadlock(t *testing.T, db *DB) {
+func testIssue2542Deadlock(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 	closeDB(t, db)
 	for i := 0; i < 2; i++ {
 		_, err := db.Query("SELECT|people|age,name|")
-		if err == nil || !err.HasRoute(DB.conn.Closed) {
+		if !list.Fails(err) || !err.HasRoute(DB.conn.Closed) {
 			t.Fatalf("expected error, got %v", err)
 		}
 	}
@@ -1972,12 +2056,16 @@ func testNullByteSlice(t *testing.T, db *DB) {
 }
 
 func TestPointerParamsAndScans(t *testing.T) {
-	testDatabase(t, testPointerParamsAndScans)
+	list := testroutes.Of(t,
+		Row.Scan->Rows.Scan->Rows.scanLocked->ConvertAssign.UnsupportedScan,
+		Row.Scan->Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.UnsupportedScan)
+	testDatabase(t, func(t *testing.T, db *DB) { testPointerParamsAndScans(t, db, list) })
+	list.Done()
 }
 
 // Go's test also scans into a pointer to a pointer, which is not supported here:
 // it is a NullString.
-func testPointerParamsAndScans(t *testing.T, db *DB) {
+func testPointerParamsAndScans(t *testing.T, db *DB, list *testroutes.List) {
 	exec(t, db, "CREATE|t|id=int32,name=nullstring")
 
 	bob := "bob"
@@ -1990,7 +2078,7 @@ func testPointerParamsAndScans(t *testing.T, db *DB) {
 
 	var got NullString
 	err := db.QueryRow("SELECT|t|name|id=?", 10).Scan(&got)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("querying id 10: %v", err)
 	}
 	if !got.Valid || got.String != "bob" {
@@ -1998,7 +2086,7 @@ func testPointerParamsAndScans(t *testing.T, db *DB) {
 	}
 
 	err = db.QueryRow("SELECT|t|name|id=?", 20).Scan(&got)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("querying id 20: %v", err)
 	}
 	if got.Valid {
@@ -2006,7 +2094,7 @@ func testPointerParamsAndScans(t *testing.T, db *DB) {
 	}
 
 	err = db.QueryRow("SELECT|t|name|id=?", 10).Scan(&name)
-	if err == nil || !err.HasRoute(ConvertAssign.NilPointer) && !err.HasRoute(ConvertAssign.UnsupportedScan) {
+	if !list.Fails(err) || !err.HasRoute(ConvertAssign.NilPointer) && !err.HasRoute(ConvertAssign.UnsupportedScan) {
 		t.Fatalf("Scan into a **string: %v", err)
 	}
 }
@@ -2034,7 +2122,14 @@ func testQueryRowClosingStmt(t *testing.T, db *DB) {
 
 // Test issue 6651
 func TestIssue6651(t *testing.T) {
-	testDatabase(t, testIssue6651)
+	list := testroutes.Of(t,
+		Row.Scan->Rows.Close->Rows.close->testIssue6651.func3->broken.RowsClose,
+		Row.Scan->Rows.Next->Rows.nextLocked->driverNext->rowsCursor.Next->testIssue6651.func1->broken.RowsNext,
+		Row.Scan->Rows.Next->Rows.nextLocked->driverNextRow->rowsColumnScannerRows.NextRow->rowsCursor.Next->testIssue6651.func1->broken.RowsNext)
+	list.Inside(
+		Rows.Close->Rows.close->testIssue6651.func3->broken.RowsClose)
+	testDatabase(t, func(t *testing.T, db *DB) { testIssue6651(t, db, list) })
+	list.Done()
 }
 
 func broken() cant RowsNext, RowsClose, BadConn {
@@ -2050,7 +2145,7 @@ func broken() cant RowsNext, RowsClose, BadConn {
 // brokenWith is what broken fails with.
 var brokenWith int
 
-func testIssue6651(t *testing.T, db *DB) {
+func testIssue6651(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 
 	var v string
@@ -2062,7 +2157,7 @@ func testIssue6651(t *testing.T, db *DB) {
 	defer func() { rowsCursorNextHook = nil }()
 
 	err := db.QueryRow("SELECT|people|name|").Scan(&v)
-	if err == nil || !err.HasRoute(broken.RowsNext) {
+	if !list.Fails(err) || !err.HasRoute(broken.RowsNext) {
 		t.Errorf("error = %v; want RowsNext", err)
 	}
 	rowsCursorNextHook = nil
@@ -2074,7 +2169,7 @@ func testIssue6651(t *testing.T, db *DB) {
 	}
 	defer func() { rowsCloseHook = nil }()
 	err = db.QueryRow("SELECT|people|name|").Scan(&v)
-	if err == nil || !err.HasRoute(broken.RowsClose) {
+	if !list.Fails(err) || !err.HasRoute(broken.RowsClose) {
 		t.Errorf("error = %v; want RowsClose", err)
 	}
 }
@@ -2252,14 +2347,18 @@ func nullTestRun[T comparable](t *testing.T, spec *nullTestSpec, db *DB) {
 
 // golang.org/issue/4859
 func TestQueryRowNilScanDest(t *testing.T) {
-	testDatabase(t, testQueryRowNilScanDest)
+	list := testroutes.Of(t,
+		Row.Scan->Rows.Scan->Rows.scanLocked->ConvertAssign.NilPointer,
+		Row.Scan->Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.NilPointer)
+	testDatabase(t, func(t *testing.T, db *DB) { testQueryRowNilScanDest(t, db, list) })
+	list.Done()
 }
 
-func testQueryRowNilScanDest(t *testing.T, db *DB) {
+func testQueryRowNilScanDest(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 	var name *string // nil pointer
 	err := db.QueryRow("SELECT|people|name|").Scan(name)
-	if err == nil || !err.HasRoute(ConvertAssign.NilPointer) {
+	if !list.Fails(err) || !err.HasRoute(ConvertAssign.NilPointer) {
 		t.Fatalf("error = %v; want NilPointer", err)
 	}
 	if column, _ := err.String("name"); column != "name" {
@@ -2567,7 +2666,7 @@ func TestPendingConnsAfterErr(t *testing.T) {
 			context.allocator = context.temp
 			start.Done() // signal one connection is in flight
 			_, err := db.Exec("will never run")
-			if err != nil && err.Tag.Name == "Offline" {
+			if err != nil && err.HasRoute(DB.Exec->DB.retry->DB.Exec.func1->DB.conn->ctxDriverConnect->dsnConnector.Connect->fakeDriver.Open->fakeDriver.open->TestPendingConnsAfterErr.func1.Offline) {
 				offline.Add(1)
 			} else {
 				other.Add(1)
@@ -2902,13 +3001,22 @@ func testRowsImplicitClose(t *testing.T, db *DB) {
 }
 
 func TestRowsCloseError(t *testing.T) {
-	testDatabase(t, testRowsCloseError)
+	list := testroutes.Of(t,
+		Rows.Close->Rows.close->driverRowsClose->rowsColumnScannerRows.Close->rowsCursor.Close.CloseFailed,
+		Rows.Close->Rows.close->driverRowsClose->rowsCursor.Close.CloseFailed,
+		Rows.Next->Rows.Close->Rows.close->driverRowsClose->rowsColumnScannerRows.Close->rowsCursor.Close.CloseFailed,
+		Rows.Next->Rows.Close->Rows.close->driverRowsClose->rowsCursor.Close.CloseFailed)
+	list.Inside(
+		driverRowsClose->rowsColumnScannerRows.Close->rowsCursor.Close.CloseFailed,
+		driverRowsClose->rowsCursor.Close.CloseFailed)
+	testDatabase(t, func(t *testing.T, db *DB) { testRowsCloseError(t, db, list) })
+	list.Done()
 }
 
-func testRowsCloseError(t *testing.T, db *DB) {
+func testRowsCloseError(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 	rows, err := db.Query("SELECT|people|age,name|")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("Query: %v", err)
 	}
 	defer rows.Free()
@@ -2918,42 +3026,51 @@ func testRowsCloseError(t *testing.T, db *DB) {
 	for rows.Next() {
 		var r person
 		err = rows.Scan(&r.age, &r.name)
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatalf("Scan: %v", err)
 		}
 	}
-	if err := rows.Err(); err == nil || !err.HasRoute(rowsCursor.Close.CloseFailed) {
+	if err := rows.Err(); !list.Fails(err) || !err.HasRoute(rowsCursor.Close.CloseFailed) {
 		t.Fatalf("unexpected err: %v", err)
 	}
 
 	rows2, err := db.Query("SELECT|people|age,name|")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("Query: %v", err)
 	}
 	defer rows2.Free()
 	getRowsCursor(rows2).failClose = true
-	if err := rows2.Close(); err == nil || !err.HasRoute(rowsCursor.Close.CloseFailed) {
+	if err := rows2.Close(); !list.Fails(err) || !err.HasRoute(rowsCursor.Close.CloseFailed) {
 		t.Fatalf("Close: %v", err)
 	}
-	if err := rows2.Close(); err != nil {
+	if err := rows2.Close(); list.Fails(err) {
 		t.Fatalf("the second Close: %v", err)
 	}
-	if err := rows2.Err(); err == nil || !err.HasRoute(rowsCursor.Close.CloseFailed) {
+	if err := rows2.Err(); !list.Fails(err) || !err.HasRoute(rowsCursor.Close.CloseFailed) {
 		t.Fatalf("Err: %v", err)
 	}
 }
 
 func TestStmtCloseOrder(t *testing.T) {
-	testDatabase(t, testStmtCloseOrder)
+	list := testroutes.Of(t,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->basicStmt.Query->fakeStmt.Query->fakeStmt.query.NoTable,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.NoTable,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->rowsColumnScannerStmt.Query->fakeStmt.query.NoTable)
+	list.Inside(
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->basicStmt.Query->fakeStmt.Query->fakeStmt.query.NoTable,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.NoTable,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->rowsColumnScannerStmt.Query->fakeStmt.query.NoTable)
+	testDatabase(t, func(t *testing.T, db *DB) { testStmtCloseOrder(t, db, list) })
+	list.Done()
 }
 
-func testStmtCloseOrder(t *testing.T, db *DB) {
+func testStmtCloseOrder(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 
 	db.SetMaxIdleConns(0)
 	strictly(t, func() {
 		_, err := db.Query("SELECT|non_existent|name|")
-		if err == nil {
+		if !list.Fails(err) {
 			t.Fatal("Querying non-existent table should fail")
 		}
 	})
@@ -2962,6 +3079,10 @@ func testStmtCloseOrder(t *testing.T, db *DB) {
 // Test cases where there's more than maxBadConnRetries bad connections in the
 // pool (issue 8834)
 func TestManyErrBadConn(t *testing.T) {
+	list := testroutes.Of(t,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn)
+	list.Inside(
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn)
 	// many runs f with a pool full of bad connections.
 	many := func(name string, first func(db *DB), f func(db *DB)) {
 		t.Run(name, func(t *testing.T) {
@@ -2976,7 +3097,7 @@ func TestManyErrBadConn(t *testing.T) {
 				var rows [nconn]*Rows
 				for i := range rows {
 					r, err := db.Query("SELECT|people|age,name|")
-					if err != nil {
+					if list.Fails(err) {
 						t.Fatal(err)
 					}
 					rows[i] = r
@@ -3003,40 +3124,40 @@ func TestManyErrBadConn(t *testing.T) {
 
 	many("Query", nothing, func(db *DB) {
 		rows, err := db.Query("SELECT|people|age,name|")
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
 		defer rows.Free()
-		if err := rows.Close(); err != nil {
+		if err := rows.Close(); list.Fails(err) {
 			t.Fatal(err)
 		}
 	})
 
 	many("Exec", nothing, func(db *DB) {
 		_, err := db.Exec("INSERT|people|name=Julia,age=19")
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
 	})
 
 	many("Begin", nothing, func(db *DB) {
 		tx, err := db.Begin()
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
 		defer tx.Free()
-		if err := tx.Rollback(); err != nil {
+		if err := tx.Rollback(); list.Fails(err) {
 			t.Fatal(err)
 		}
 	})
 
 	many("Prepare", nothing, func(db *DB) {
 		stmt, err := db.Prepare("SELECT|people|age,name|")
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
 		defer stmt.Free()
-		if err := stmt.Close(); err != nil {
+		if err := stmt.Close(); list.Fails(err) {
 			t.Fatal(err)
 		}
 	})
@@ -3044,16 +3165,16 @@ func TestManyErrBadConn(t *testing.T) {
 	var stmt *Stmt
 	many("Stmt.Exec", func(db *DB) {
 		s, err := db.Prepare("INSERT|people|name=Julia,age=19")
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
 		stmt = s
 	}, func(db *DB) {
 		_, err := stmt.Exec()
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
-		if err := stmt.Close(); err != nil {
+		if err := stmt.Close(); list.Fails(err) {
 			t.Fatal(err)
 		}
 		stmt.Free()
@@ -3061,20 +3182,20 @@ func TestManyErrBadConn(t *testing.T) {
 
 	many("Stmt.Query", func(db *DB) {
 		s, err := db.Prepare("SELECT|people|age,name|")
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
 		stmt = s
 	}, func(db *DB) {
 		rows, err := stmt.Query()
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
-		if err := rows.Close(); err != nil {
+		if err := rows.Close(); list.Fails(err) {
 			t.Fatal(err)
 		}
 		rows.Free()
-		if err := stmt.Close(); err != nil {
+		if err := stmt.Close(); list.Fails(err) {
 			t.Fatal(err)
 		}
 		stmt.Free()
@@ -3082,17 +3203,17 @@ func TestManyErrBadConn(t *testing.T) {
 
 	many("Conn", nothing, func(db *DB) {
 		conn, err := db.Conn()
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
-		if err := conn.Close(); err != nil {
+		if err := conn.Close(); list.Fails(err) {
 			t.Fatal(err)
 		}
 		conn.Free()
 	})
 
 	many("Ping", nothing, func(db *DB) {
-		if err := db.Ping(); err != nil {
+		if err := db.Ping(); list.Fails(err) {
 			t.Fatal(err)
 		}
 	})
@@ -3101,10 +3222,11 @@ func TestManyErrBadConn(t *testing.T) {
 	withDB(t, &fakeConnector{name: fakeDBName}, func(t *testing.T, db *DB) {
 		hookPrepareBadConn = func() bool { return true }
 		defer func() { hookPrepareBadConn = nil }()
-		if _, err := db.Exec("WIPE"); err == nil || !err.HasRoute(fakeConn.prepare.BadConn) {
+		if _, err := db.Exec("WIPE"); !list.Fails(err) || !err.HasRoute(fakeConn.prepare.BadConn) {
 			t.Errorf("Exec: %v", err)
 		}
 	})
+	list.Done()
 }
 
 // Issue 34775: Ensure that a Tx cannot commit after a rollback.
@@ -3354,10 +3476,82 @@ func testIssue20622(t *testing.T, db *DB) {
 
 // golang.org/issue/5718
 func TestErrBadConnReconnect(t *testing.T) {
-	testDatabase(t, testErrBadConnReconnect)
+	list := testroutes.Of(t,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->basicStmt.Exec->fakeStmt.Exec.BadConn,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->fakeStmt.Exec.BadConn,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->rowsColumnScannerStmt.Exec->fakeStmt.Exec.BadConn,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->basicStmt.Query->fakeStmt.Query->fakeStmt.query.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.BadConn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->rowsColumnScannerStmt.Query->fakeStmt.query.BadConn,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->basicStmt.Exec->fakeStmt.Exec.BadConn,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->fakeStmt.Exec.BadConn,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->rowsColumnScannerStmt.Exec->fakeStmt.Exec.BadConn,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->basicStmt.Query->fakeStmt.Query->fakeStmt.query.BadConn,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.BadConn,
+		Stmt.Query->DB.retry->Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->rowsColumnScannerStmt.Query->fakeStmt.query.BadConn)
+	list.Inside(
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->basicStmt.Exec->fakeStmt.Exec.BadConn,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->fakeStmt.Exec.BadConn,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->ctxDriverStmtExec->rowsColumnScannerStmt.Exec->fakeStmt.Exec.BadConn,
+		DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Prepare.func1->DB.prepareDC->driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->basicStmt.Query->fakeStmt.Query->fakeStmt.query.BadConn,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.BadConn,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->rowsColumnScannerStmt.Query->fakeStmt.query.BadConn,
+		DB.queryDC->driverConn.prepare->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		DB.queryDC->driverConn.prepare->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		DB.queryDC->driverConn.prepare->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->basicStmt.Query->fakeStmt.Query->fakeStmt.query.BadConn,
+		DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.BadConn,
+		DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->rowsColumnScannerStmt.Query->fakeStmt.query.BadConn,
+		Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Exec.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->basicStmt.Exec->fakeStmt.Exec.BadConn,
+		Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->fakeStmt.Exec.BadConn,
+		Stmt.Exec.func1->resultFromStatement->ctxDriverStmtExec->rowsColumnScannerStmt.Exec->fakeStmt.Exec.BadConn,
+		Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Query.func1->Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->basicStmt.Query->fakeStmt.Query->fakeStmt.query.BadConn,
+		Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.BadConn,
+		Stmt.Query.func1->rowsiFromStatement->ctxDriverStmtQuery->rowsColumnScannerStmt.Query->fakeStmt.query.BadConn,
+		Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.connStmt->Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		Stmt.prepareOnConn->driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn,
+		driverConn.prepareOpen->ctxDriverPrepare->basicConn.Prepare->fakeConn.prepare.BadConn,
+		driverConn.prepareOpen->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare.BadConn,
+		driverConn.prepareOpen->ctxDriverPrepare->rowsColumnScannerConn.Prepare->fakeConn.prepare.BadConn)
+	testDatabase(t, func(t *testing.T, db *DB) { testErrBadConnReconnect(t, db, list) })
+	list.Done()
 }
 
-func testErrBadConnReconnect(t *testing.T, db *DB) {
+func testErrBadConnReconnect(t *testing.T, db *DB, list *testroutes.List) {
 	exec(t, db, "CREATE|t1|name=string,age=int32,dead=bool")
 
 	simulateBadConn := func(name string, hook *func() bool, op func() cant) {
@@ -3374,7 +3568,7 @@ func testErrBadConnReconnect(t *testing.T, db *DB) {
 			return false
 		}
 
-		if err := op(); err != nil {
+		if err := op(); list.Fails(err) {
 			t.Errorf("%s: %v", name, err)
 			return
 		}
@@ -3423,7 +3617,7 @@ func testErrBadConnReconnect(t *testing.T, db *DB) {
 
 	// stmt.Exec
 	stmt1, err := db.Prepare("INSERT|t1|name=?,age=?,dead=?")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("prepare: %v", err)
 	}
 	defer stmt1.Free()
@@ -3438,7 +3632,7 @@ func testErrBadConnReconnect(t *testing.T, db *DB) {
 
 	// stmt.Query
 	stmt2, err := db.Prepare("SELECT|t1|age,name|")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("prepare: %v", err)
 	}
 	defer stmt2.Free()
@@ -3452,14 +3646,44 @@ func testErrBadConnReconnect(t *testing.T, db *DB) {
 	}
 	simulateBadConn("stmt.Query prepare", &hookPrepareBadConn, stmtQuery)
 	simulateBadConn("stmt.Query exec", &hookQueryBadConn, stmtQuery)
+
+	// When every connection is broken the last error goes out.
+	allBad := func(name string, hook *func() bool, op func() cant) {
+		*hook = func() bool { return true }
+		if err := op(); !list.Fails(err) {
+			t.Errorf("%s: no error", name)
+		}
+		*hook = nil
+	}
+	allBad("db.Exec prepare", &hookPrepareBadConn, dbExec)
+	allBad("db.Exec exec", &hookExecBadConn, dbExec)
+	allBad("db.Query prepare", &hookPrepareBadConn, dbQuery)
+	allBad("db.Query query", &hookQueryBadConn, dbQuery)
+	allBad("db.Prepare", &hookPrepareBadConn, func() cant {
+		stmt := try db.Prepare("INSERT|t1|name=?,age=?,dead=?")
+		stmt.Free()
+	})
+	forcePrepare(stmt1)
+	allBad("stmt.Exec prepare", &hookPrepareBadConn, stmtExec)
+	allBad("stmt.Exec exec", &hookExecBadConn, stmtExec)
+	forcePrepare(stmt2)
+	allBad("stmt.Query prepare", &hookPrepareBadConn, stmtQuery)
+	allBad("stmt.Query exec", &hookQueryBadConn, stmtQuery)
 }
 
 // golang.org/issue/11264
 func TestTxEndBadConn(t *testing.T) {
-	testDatabase(t, testTxEndBadConn)
+	list := testroutes.Of(t,
+		Tx.Commit->Tx.end->driverCommit->fakeTx.Commit.BadConn,
+		Tx.Rollback->Tx.rollback->Tx.end->driverRollback->fakeTx.Rollback.BadConn)
+	list.Inside(
+		Tx.end->driverCommit->fakeTx.Commit.BadConn,
+		Tx.end->driverRollback->fakeTx.Rollback.BadConn)
+	testDatabase(t, func(t *testing.T, db *DB) { testTxEndBadConn(t, db, list) })
+	list.Done()
 }
 
-func testTxEndBadConn(t *testing.T, db *DB) {
+func testTxEndBadConn(t *testing.T, db *DB, list *testroutes.List) {
 	db.SetMaxIdleConns(0)
 	exec(t, db, "CREATE|t1|name=string,age=int32,dead=bool")
 	db.SetMaxIdleConns(1)
@@ -3475,7 +3699,7 @@ func testTxEndBadConn(t *testing.T, db *DB) {
 			return broken
 		}
 
-		if err := op(); err == nil || err.Tag.Name != "BadConn" {
+		if err := op(); !list.Fails(err) || err.Tag.Name != "BadConn" {
 			t.Errorf("%s: %v", name, err)
 			return
 		}
@@ -3770,16 +3994,18 @@ func TestConcurrency(t *testing.T) {
 }
 
 func TestIssue6081(t *testing.T) {
-	testDatabase(t, testIssue6081)
+	list := testroutes.Of(t)
+	testDatabase(t, func(t *testing.T, db *DB) { testIssue6081(t, db, list) })
+	list.Done()
 }
 
-func testIssue6081(t *testing.T, db *DB) {
+func testIssue6081(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 
 	opens0, closes0 := counts()
 
 	stmt, err := db.Prepare("SELECT|people|name|")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	brokenWith = 2
@@ -3790,8 +4016,11 @@ func testIssue6081(t *testing.T, db *DB) {
 	defer func() { rowsCloseHook = nil }()
 	for i := 0; i < 10; i++ {
 		rows, err := stmt.Query()
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
+		}
+		if err := rows.Close(); err == nil || !err.HasRoute(Rows.Close->Rows.close->testIssue6081.func1->broken.BadConn) {
+			t.Errorf("Close: %v", err)
 		}
 		rows.Free()
 	}
@@ -4257,13 +4486,19 @@ func TestNamedValueChecker(t *testing.T) {
 }
 
 func testNamedValueChecker(t *testing.T, db *DB) {
+	routes := testroutes.Of(t,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked->checker.check->nvcConn.CheckNamedValue.UnknownOutput,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.BadName)
+	routes.Inside(
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked->checker.check->nvcConn.CheckNamedValue.UnknownOutput,
+		DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked.BadName)
 	exec(t, db, "CREATE|keys|dec1=string,str1=string,out1=string,array1=string")
 
 	o1 := ""
 	exec(t, db, "INSERT|keys|dec1=?A,str1=?,out1=?O1,array1=?", Named("A", decimalInt{123}), "hello", Named("O1", Out{Dest: &o1}), []int64{42, 128, 707}, doNotInclude{})
 	var str1, dec1, arr1, out1 string
 	err := db.QueryRow("SELECT|keys|dec1,str1,array1,out1|").Scan(&dec1, &str1, &arr1, &out1)
-	if err != nil {
+	if routes.Fails(err) {
 		t.Fatal("select", err)
 	}
 
@@ -4281,14 +4516,15 @@ func testNamedValueChecker(t *testing.T, db *DB) {
 		}
 	}
 
-	if _, err := db.Exec("INSERT|keys|dec1=?", Out{}); err == nil || !err.HasRoute(nvcConn.CheckNamedValue.UnknownOutput) {
+	if _, err := db.Exec("INSERT|keys|dec1=?", Out{}); !routes.Fails(err) || !err.HasRoute(nvcConn.CheckNamedValue.UnknownOutput) {
 		t.Errorf("an error of the checker: %v", err)
 	}
-	if _, err := db.Exec("INSERT|keys|dec1=?", Named("1a", 5)); err == nil || !err.HasRoute(driverArgsConnLocked.BadName) {
+	if _, err := db.Exec("INSERT|keys|dec1=?", Named("1a", 5)); !routes.Fails(err) || !err.HasRoute(driverArgsConnLocked.BadName) {
 		t.Errorf("a bad name: %v", err)
 	} else if name, _ := err.String("name"); name != "1a" {
 		t.Errorf("the bad name is %q", name)
 	}
+	routes.Done()
 }
 
 func TestNamedValueCheckerSkip(t *testing.T) {
@@ -4299,17 +4535,21 @@ func testNamedValueCheckerSkip(t *testing.T, db *DB) {
 	exec(t, db, "CREATE|keys|dec1=any")
 
 	_, err := db.Exec("INSERT|keys|dec1=?A", Named("A", decimalInt{123}))
-	if err == nil || !err.HasRoute(checker.checkColumn.Unsupported) {
+	if err == nil || !err.HasRoute(DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked->checker.check->checker.checkColumn.Unsupported) ||
+		!err.HasRoute(DB.Exec.func1->DB.execDC->DB.execOn->resultFromStatement->driverArgsConnLocked->checker.check->checker.checkColumn.Unsupported) {
 		t.Fatalf("expected error with bad argument, got %v", err)
 	}
 }
 
 func TestOpenConnector(t *testing.T) {
+	list := testroutes.Of(t,
+		DB.Close->ctxDriverCloseConnector->fakeConnector.Close.AlreadyClosed,
+		Open.UnknownDriver)
 	d := fakeDriverCtx{}
 	Register("testctx", &d)
 	defer unregisterAllDrivers()
 	db, err := Open("testctx", "people")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer db.Free()
@@ -4318,7 +4558,7 @@ func TestOpenConnector(t *testing.T) {
 		t.Fatal("not using *fakeConnector")
 	}
 
-	if err := db.Close(); err != nil {
+	if err := db.Close(); list.Fails(err) {
 		t.Fatal(err)
 	}
 
@@ -4329,14 +4569,15 @@ func TestOpenConnector(t *testing.T) {
 	// A connector that fails to close.
 	db2 := OpenDB(&d.connector)
 	defer db2.Free()
-	if err := db2.Close(); err == nil || !err.HasRoute(fakeConnector.Close.AlreadyClosed) {
+	if err := db2.Close(); !list.Fails(err) || !err.HasRoute(fakeConnector.Close.AlreadyClosed) {
 		t.Errorf("Close: %v", err)
 	}
-	if _, err := Open("nobody", ""); err == nil || !err.HasRoute(Open.UnknownDriver) {
+	if _, err := Open("nobody", ""); !list.Fails(err) || !err.HasRoute(Open.UnknownDriver) {
 		t.Errorf("Open of an unknown driver: %v", err)
 	} else if name, _ := err.String("name"); name != "nobody" {
 		t.Errorf("the error names %q", name)
 	}
+	list.Done()
 }
 
 type alwaysErrScanner struct {
@@ -4350,14 +4591,18 @@ func (s *alwaysErrScanner) Scan(any) cant TestScanWrap {
 
 // Issue 38099: Ensure that Rows.Scan passes on underlying errors.
 func TestRowsScanProperlyWrapsErrors(t *testing.T) {
-	testDatabase(t, testRowsScanProperlyWrapsErrors)
+	list := testroutes.Of(t,
+		Rows.Scan->Rows.scanLocked->ConvertAssign->assign->scan->alwaysErrScanner.Scan.TestScanWrap,
+		Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign->assign->scan->alwaysErrScanner.Scan.TestScanWrap)
+	testDatabase(t, func(t *testing.T, db *DB) { testRowsScanProperlyWrapsErrors(t, db, list) })
+	list.Done()
 }
 
-func testRowsScanProperlyWrapsErrors(t *testing.T, db *DB) {
+func testRowsScanProperlyWrapsErrors(t *testing.T, db *DB, list *testroutes.List) {
 	populate(t, db, "people")
 
 	rows, err := db.Query("SELECT|people|age|")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("Query: %v", err)
 	}
 	defer rows.Free()
@@ -4366,7 +4611,7 @@ func testRowsScanProperlyWrapsErrors(t *testing.T, db *DB) {
 
 	for rows.Next() {
 		err = rows.Scan(&res)
-		if err == nil || !err.HasRoute(alwaysErrScanner.Scan.TestScanWrap) {
+		if !list.Fails(err) || !err.HasRoute(alwaysErrScanner.Scan.TestScanWrap) {
 			t.Fatalf("expecting the error of the Scanner, got %v", err)
 		}
 	}
@@ -4383,17 +4628,24 @@ func (v alwaysErrValuer) Value() driver.Value cant Empty {
 
 // Issue 64707: Ensure that Stmt.Exec and Stmt.Query pass on underlying errors.
 func TestDriverArgsWrapsErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked->checker.check->defaultConverter.ConvertValue->callValuerValue->alwaysErrValuer.Value.Empty,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.queryFast->driverArgsConnLocked->checker.check->defaultConverter.ConvertValue->callValuerValue->alwaysErrValuer.Value.Empty)
+	list.Inside(
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.execFast->driverArgsConnLocked->checker.check->defaultConverter.ConvertValue->callValuerValue->alwaysErrValuer.Value.Empty,
+		DB.Query.func1->DB.queryDC->driverConn.queryFast->driverArgsConnLocked->checker.check->defaultConverter.ConvertValue->callValuerValue->alwaysErrValuer.Value.Empty)
 	withDB(t, &fakeConnector{name: fakeDBName}, func(t *testing.T, db *DB) {
 		exec(t, db, "CREATE|keys|dec1=string")
 		_, err := db.Exec("INSERT|keys|dec1=?", alwaysErrValuer{})
-		if err == nil || !err.HasRoute(alwaysErrValuer.Value.Empty) {
+		if !list.Fails(err) || !err.HasRoute(alwaysErrValuer.Value.Empty) {
 			t.Fatalf("Exec: %v", err)
 		}
 		_, err = db.Query("INSERT|keys|dec1=?", alwaysErrValuer{})
-		if err == nil || !err.HasRoute(alwaysErrValuer.Value.Empty) {
+		if !list.Fails(err) || !err.HasRoute(alwaysErrValuer.Value.Empty) {
 			t.Fatalf("Query: %v", err)
 		}
 	})
+	list.Done()
 }
 
 func TestContextCancelDuringRawBytesScan(t *testing.T) {
@@ -4683,24 +4935,33 @@ func (pc *pingConn) Ping() cant PingFailed {
 }
 
 func TestPing(t *testing.T) {
+	list := testroutes.Of(t,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->pingConn.Begin.Broken,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->pingConn.Prepare.Broken,
+		DB.Ping->DB.pingDC->driverPing->pingConn.Ping.PingFailed)
+	list.Inside(
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->pingConn.Begin.Broken,
+		DB.BeginTx.func1->DB.beginDC->ctxDriverBegin->pingConn.Begin.Broken,
+		DB.Exec.func1->DB.execDC->DB.execOn->driverConn.prepare->ctxDriverPrepare->pingConn.Prepare.Broken)
 	c := pingConnector{}
 	db := OpenDB(&c)
 	defer db.Free()
 
-	if err := db.Ping(); err != nil {
+	if err := db.Ping(); list.Fails(err) {
 		t.Fatalf("err was %v, expected nil", err)
 	}
 
 	c.fails = true
-	if err := db.Ping(); err == nil || !err.HasRoute(pingConn.Ping.PingFailed) {
+	if err := db.Ping(); !list.Fails(err) || !err.HasRoute(pingConn.Ping.PingFailed) {
 		t.Errorf("err was %v, expected PingFailed", err)
 	}
-	if _, err := db.Exec(""); err == nil || !err.HasRoute(pingConn.Prepare.Broken) {
+	if _, err := db.Exec(""); !list.Fails(err) || !err.HasRoute(pingConn.Prepare.Broken) {
 		t.Errorf("Exec: %v", err)
 	}
-	if _, err := db.Begin(); err == nil || !err.HasRoute(pingConn.Begin.Broken) {
+	if _, err := db.Begin(); !list.Fails(err) || !err.HasRoute(pingConn.Begin.Broken) {
 		t.Errorf("Begin: %v", err)
 	}
+	list.Done()
 }
 
 // Issue 18101.
@@ -4954,6 +5215,16 @@ func (*unknownInputsValueConverter) ConvertValue(v any) driver.Value cant {
 }
 
 func TestNullTypeScanErrorConsistency(t *testing.T) {
+	list := testroutes.Of(t,
+		Null.Scan->convertAssign->ConvertAssign.Syntax,
+		NullBool.Scan->convertAssign->ConvertAssign.Syntax,
+		NullByte.Scan->convertAssign->ConvertAssign.Range,
+		NullFloat64.Scan->convertAssign->ConvertAssign.Syntax,
+		NullInt16.Scan->convertAssign->ConvertAssign.Range,
+		NullInt32.Scan->convertAssign->ConvertAssign.Syntax,
+		NullInt64.Scan->convertAssign->ConvertAssign.Syntax,
+		NullString.Scan->convertAssign->ConvertAssign.UnsupportedScan,
+		NullTime.Scan->convertAssign->ConvertAssign.UnsupportedScan)
 	// Issue #45662: Null* types should have Valid=false when Scan returns an error.
 	// Previously, Valid was set to true before convertAssign was called,
 	// so if conversion failed, Valid would still be true despite the error.
@@ -4990,20 +5261,21 @@ func TestNullTypeScanErrorConsistency(t *testing.T) {
 	// The key invariant: Valid should be the opposite of whether we got an error
 	// (assuming non-nil input)
 	for _, tt := range tests {
-		if err := tt.scanner.Scan(tt.good); err != nil || !*tt.valid {
+		if err := tt.scanner.Scan(tt.good); list.Fails(err) || !*tt.valid {
 			t.Errorf("%s: Scan = %v, Valid = %v", tt.name, err, *tt.valid)
 		}
-		if err := tt.scanner.Scan(tt.bad); err == nil || *tt.valid {
+		if err := tt.scanner.Scan(tt.bad); !list.Fails(err) || *tt.valid {
 			t.Errorf("%s: Scan of a bad value = %v, Valid = %v", tt.name, err, *tt.valid)
 		}
 		// Scanning nil sets Valid=false without error: Go's TestNullTypeScanNil.
-		if err := tt.scanner.Scan(tt.good); err != nil || !*tt.valid {
+		if err := tt.scanner.Scan(tt.good); list.Fails(err) || !*tt.valid {
 			t.Errorf("%s: Scan = %v, Valid = %v", tt.name, err, *tt.valid)
 		}
-		if err := tt.scanner.Scan(nil); err != nil || *tt.valid {
+		if err := tt.scanner.Scan(nil); list.Fails(err) || *tt.valid {
 			t.Errorf("%s: Scan(nil) = %v, Valid = %v", tt.name, err, *tt.valid)
 		}
 	}
+	list.Done()
 }
 
 type testStringType struct {

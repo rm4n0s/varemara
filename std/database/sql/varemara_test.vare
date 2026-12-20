@@ -3,6 +3,7 @@ package sql
 import (
 	"cancel"
 	"database/sql/driver"
+	"internal/testroutes"
 	"mem"
 	"strings"
 	"sync"
@@ -468,30 +469,38 @@ func TestDeadline(t *testing.T) {
 		past := cancel.WithTimeout(0)
 		defer past.Free()
 		context.cancel = past.Token()
-		check := func(what string, err error) {
-			if err == nil || err.Tag != cancel.Check.DeadlineExceeded {
+		check := func(what string, err error, want, inside route) {
+			if err == nil || !err.HasRoute(want) || !err.HasRoute(inside) {
 				t.Errorf("%s: %v", what, err)
 			}
 		}
 		_, err = db.Exec("WIPE")
-		check("DB.Exec", err)
+		check("DB.Exec", err, DB.Exec->DB.retry->DB.Exec.func1->DB.conn->Check.DeadlineExceeded,
+			DB.Exec.func1->DB.conn->Check.DeadlineExceeded)
 		_, err = db.Query("SELECT|people|name|")
-		check("DB.Query", err)
+		check("DB.Query", err, DB.Query->DB.retry->DB.Query.func1->DB.conn->Check.DeadlineExceeded,
+			DB.Query.func1->DB.conn->Check.DeadlineExceeded)
 		_, err = db.Prepare("SELECT|people|name|")
-		check("DB.Prepare", err)
+		check("DB.Prepare", err, DB.Prepare->DB.retry->DB.Prepare.func1->DB.conn->Check.DeadlineExceeded,
+			DB.Prepare.func1->DB.conn->Check.DeadlineExceeded)
 		_, err = db.Begin()
-		check("DB.Begin", err)
+		check("DB.Begin", err, DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.conn->Check.DeadlineExceeded,
+			DB.BeginTx.func1->DB.conn->Check.DeadlineExceeded)
 		_, err = db.Conn()
-		check("DB.Conn", err)
+		check("DB.Conn", err, DB.Conn->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->Check.DeadlineExceeded,
+			DB.connRetry.func1->DB.conn->Check.DeadlineExceeded)
 		err = db.Ping()
-		check("DB.Ping", err)
+		check("DB.Ping", err, DB.Ping->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->Check.DeadlineExceeded,
+			DB.connRetry.func1->DB.conn->Check.DeadlineExceeded)
 		_, err = stmt.Exec()
-		check("Stmt.Exec", err)
+		check("Stmt.Exec", err, Stmt.Exec->DB.retry->Stmt.Exec.func1->Stmt.connStmt->DB.conn->Check.DeadlineExceeded,
+			Stmt.Exec.func1->Stmt.connStmt->DB.conn->Check.DeadlineExceeded)
 		_, err = stmt.Query()
-		check("Stmt.Query", err)
+		check("Stmt.Query", err, Stmt.Query->DB.retry->Stmt.Query.func1->Stmt.connStmt->DB.conn->Check.DeadlineExceeded,
+			Stmt.Query.func1->Stmt.connStmt->DB.conn->Check.DeadlineExceeded)
 		var name string
 		err = db.QueryRow("SELECT|people|name|").Scan(&name)
-		check("Row.Scan", err)
+		check("Row.Scan", err, cancel.Check.DeadlineExceeded, cancel.Check.DeadlineExceeded)
 
 		// A thread that waits for the one connection.
 		context.cancel = nil
@@ -503,7 +512,8 @@ func TestDeadline(t *testing.T) {
 		defer soon.Free()
 		context.cancel = soon.Token()
 		err = db.Ping()
-		check("DB.Ping that waits", err)
+		check("DB.Ping that waits", err, DB.Ping->DB.connRetry->DB.retry->DB.connRetry.func1->DB.conn->Check.DeadlineExceeded,
+			DB.connRetry.func1->DB.conn->Check.DeadlineExceeded)
 
 		// What ends something ends it, whatever the token says.
 		if err := conn.Close(); err != nil {
@@ -640,7 +650,8 @@ func TestCursorOwner(t *testing.T) {
 		want(2)
 		rows.Next()
 		// A Rows that a query returned takes no cursor.
-		if err := rows.Scan(rows); err == nil || !err.HasRoute(Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.UnsupportedScan) {
+		if err := rows.Scan(rows); err == nil || !err.HasRoute(Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.UnsupportedScan) &&
+			!err.HasRoute(Rows.Scan->Rows.scanLocked->ConvertAssign.UnsupportedScan) {
 			t.Errorf("Scan into the Rows itself: %v", err)
 		}
 		if err := rows.Scan(&second); err != nil {
@@ -707,6 +718,13 @@ func TestScanAny(t *testing.T) {
 
 // An error holds nothing of the DB.
 func TestErrorOutlivesDB(t *testing.T) {
+	list := testroutes.Of(t,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare->fakeConn.prepareSelect.NoColumn,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.NoTable)
+	list.Inside(
+		DB.Query.func1->DB.queryDC->driverConn.prepare->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare->fakeConn.prepareSelect.NoColumn,
+		DB.Query.func1->DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->fakeStmt.Query->fakeStmt.query.NoTable,
+		DB.queryDC->driverConn.prepare->ctxDriverPrepare->fakeConn.Prepare->fakeConn.prepare->fakeConn.prepareSelect.NoColumn)
 	c := fakeConnector{name: fakeDBName}
 	db := OpenDB(&c)
 	exec(t, db, "WIPE")
@@ -716,15 +734,16 @@ func TestErrorOutlivesDB(t *testing.T) {
 		t.Error("rows and an error")
 	}
 	db.Free()
-	if err == nil || !err.HasRoute(fakeStmt.query.NoTable) {
+	if !list.Fails(err) || !err.HasRoute(fakeStmt.query.NoTable) {
 		t.Fatalf("Query: %v", err)
 	}
 	if name, _ := err.String("name"); name != "nothing" {
 		t.Errorf("the error names %q", name)
 	}
-	if err2 == nil || !err2.HasRoute(fakeConn.prepareSelect.NoColumn) {
+	if !list.Fails(err2) || !err2.HasRoute(fakeConn.prepareSelect.NoColumn) {
 		t.Errorf("Query: %v", err2)
 	}
+	list.Done()
 }
 
 func TestIsolationLevel(t *testing.T) {

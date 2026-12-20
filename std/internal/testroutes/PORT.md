@@ -22,4 +22,4 @@ Nothing: the package is for tests.
 
 ## Tests
 
-`testroutes_test.vare`: which route of the list an error took when one is the end of another, an error that the list does not have, said once, and a route without an error.
+`testroutes_test.vare`: which route of the list an error took when one is the end of another, an error that the list does not have, said once, and a route without an error.  The ends that `Inside` names: seen in a longer route, and missed when no error has them.

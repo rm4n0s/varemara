@@ -15,6 +15,8 @@ type List struct {
 	t    *testing.T
 	want []route
 	seen []bool
+	ends [dynamic]route // see Inside
+	met  [dynamic]bool
 	odd  [dynamic]string // the routes that were not expected, each one once
 }
 
@@ -29,7 +31,21 @@ func Of(t *testing.T, want ...route) *List {
 	own := make([]route, len(want), heap)
 	copy(own, want)
 	*l = List{t: t, want: own, seen: make([]bool, len(want), heap), odd: make([dynamic]string, heap)}
+	l.ends = make([dynamic]route, heap)
+	l.met = make([dynamic]bool, heap)
 	return l
+}
+
+// Inside names routes that start in a function below the one that the test calls, as the function does that a
+// retry loop is given. The loop looks at the error, so such a route is one of its own. Each of them must be the
+// end of the route of an error that the list sees. They allow no error: that one needs its whole route in the list.
+//
+// vet:borrow ends
+func (l *List) Inside(ends ...route) {
+	for _, r := range ends {
+		l.ends = append(l.ends, r)
+		l.met = append(l.met, false)
+	}
 }
 
 // Look fails the test when err is an error that came on none of the routes. A nil error is none.
@@ -38,6 +54,11 @@ func Of(t *testing.T, want ...route) *List {
 func (l *List) Look(err error) {
 	if err == nil {
 		return
+	}
+	for i, r := range l.ends {
+		if err.HasRoute(r) {
+			l.met[i] = true
+		}
 	}
 	// A route may be the end of another one. The longest is the one that the error took.
 	found := -1
@@ -77,11 +98,18 @@ func (l *List) Done() {
 			l.t.Errorf("no error came on the route %s", string(r))
 		}
 	}
+	for i, r := range l.ends {
+		if !l.met[i] {
+			l.t.Errorf("no error came with the end %s", string(r))
+		}
+	}
 	heap := mem.Heap()
 	for _, s := range l.odd {
 		free(s, heap)
 	}
 	free(l.odd)
+	free(l.ends)
+	free(l.met)
 	free(l.seen, heap)
 	free(l.want, heap)
 	free(l, heap)
