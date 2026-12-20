@@ -86,9 +86,12 @@ func TestEvidenceOfATree(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
+	without := 0
 	for _, dir := range dirs {
 		name := "example.org%2fevidence%2f" + filepath.Base(dir) + ".evidence"
-		if filepath.Base(dir) == "notests" {
+		// notests has no test files, and asserts is the helper of the tests of checks.
+		if base := filepath.Base(dir); base == "notests" || base == "asserts" {
+			without++
 			if slices.Contains(names, name) {
 				t.Errorf("a stream of the package without tests: %s", name)
 			}
@@ -116,8 +119,8 @@ func TestEvidenceOfATree(t *testing.T) {
 		}
 		checkStream(t, string(stream), string(want), v.Flags)
 	}
-	if len(names) != len(dirs)-1 {
-		t.Errorf("the files %v, want one for each of the %d packages with tests", names, len(dirs)-1)
+	if len(names) != len(dirs)-without {
+		t.Errorf("the files %v, want one for each of the %d packages with tests", names, len(dirs)-without)
 	}
 }
 
