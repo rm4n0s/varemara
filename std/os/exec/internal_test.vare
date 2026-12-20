@@ -8,9 +8,13 @@
 package exec
 
 import (
+	"cancel"
+	"internal/testroutes"
 	"io"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPrefixSuffixSaver(t *testing.T) {
@@ -85,4 +89,150 @@ func TestDedupEnv(t *testing.T) {
 			t.Errorf("Dedup(%q) = %q, %v; want %q, %v", tt.in, got, ok, tt.want, !tt.wantErr)
 		}
 	}
+}
+
+// Each thing that keeps a command from starting, or makes it end badly, through each function that starts one.
+func TestRoutesOfEveryCommand(t *testing.T) {
+	if noShell() {
+		return
+	}
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Check.Cancelled,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Check.DeadlineExceeded,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->StartProcess.Failed,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->StartProcess.Invalid,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->StartProcess.Permission,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start.AlreadyStarted,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start.InvalidEnv,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start.NoCommand,
+		Cmd.CombinedOutput.Exit,
+		Cmd.Output->Cmd.Run->Cmd.Start->Check.Cancelled,
+		Cmd.Output->Cmd.Run->Cmd.Start->Check.DeadlineExceeded,
+		Cmd.Output->Cmd.Run->Cmd.Start->StartProcess.Failed,
+		Cmd.Output->Cmd.Run->Cmd.Start->StartProcess.Invalid,
+		Cmd.Output->Cmd.Run->Cmd.Start->StartProcess.Permission,
+		Cmd.Output->Cmd.Run->Cmd.Start.AlreadyStarted,
+		Cmd.Output->Cmd.Run->Cmd.Start.InvalidEnv,
+		Cmd.Output->Cmd.Run->Cmd.Start.NoCommand,
+		Cmd.Output.Exit,
+		Cmd.Run->Cmd.Start->Check.Cancelled,
+		Cmd.Run->Cmd.Start->Check.DeadlineExceeded,
+		Cmd.Run->Cmd.Start->StartProcess.Failed,
+		Cmd.Run->Cmd.Start->StartProcess.Invalid,
+		Cmd.Run->Cmd.Start->StartProcess.Permission,
+		Cmd.Run->Cmd.Start.AlreadyStarted,
+		Cmd.Run->Cmd.Start.InvalidEnv,
+		Cmd.Run->Cmd.Start.NoCommand,
+		Cmd.Run->Cmd.Wait.Exit,
+		Cmd.Start->Check.Cancelled,
+		Cmd.Start->Check.DeadlineExceeded,
+		Cmd.Start->StartProcess.Failed,
+		Cmd.Start->StartProcess.Invalid,
+		Cmd.Start->StartProcess.Permission,
+		Cmd.Start.AlreadyStarted,
+		Cmd.Start.InvalidEnv,
+		Cmd.Start.NoCommand,
+		Cmd.StderrPipe.Started,
+		Cmd.StdinPipe.Started,
+		Cmd.StdoutPipe.Started,
+		Cmd.Wait.AlreadyWaited,
+		Cmd.Wait.Exit,
+		Cmd.Wait.NotStarted,
+		Command->CommandIn->LookPath.NotFound,
+		LookPath->findExecutable->Stat.Failed,
+		LookPath->findExecutable->Stat.NotExist,
+		LookPath.Directory,
+		LookPath.NotFound,
+		LookPath.Permission)
+	dir, err := os.MkdirTemp("", "varemara-exec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	path := strings.Concat(context.temp, dir, "/no-program")
+	if err := os.WriteFile(path, []byte{0, 1, 2, 3}, 0700); err != nil {
+		t.Fatal(err)
+	}
+	plain := strings.Concat(context.temp, dir, "/plain")
+	if err := os.WriteFile(plain, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	token := context.cancel
+	src := cancel.New()
+	defer src.Free()
+	src.Cancel()
+	late := cancel.WithDeadline(time.Now().Add(-time.Second))
+	defer late.Free()
+	for what := range 12 {
+		for how := range 4 {
+			c := helper("exit 0")
+			context.cancel = token
+			switch what {
+			case 0:
+				c = helper("exit 3")
+			case 1:
+				c = Command("varemara-no-such-command")
+			case 2:
+				c = Cmd{}
+			case 3:
+				c = Command(path) // no format that the system knows
+			case 4:
+				c = Command(plain) // nobody may run it
+			case 5:
+				c = Command("/a\x00b")
+			case 6:
+				c.Dir = path
+			case 7:
+				c.Dir = "/a\x00b"
+			case 8:
+				c.Env = []string{"A=\x00"}
+			case 9:
+				context.cancel = src.Token()
+			case 10:
+				context.cancel = late.Token()
+			case 11:
+				c.started = true
+			}
+			switch how {
+			case 0:
+				err = c.Run()
+				list.Look(err)
+				err = c.Run()
+				list.Look(err)
+			case 1:
+				err = c.Start()
+				list.Look(err)
+				if err == nil {
+					err = c.Wait()
+					list.Look(err)
+				}
+				err = c.Wait()
+				list.Look(err)
+				_, err = c.StdinPipe()
+				list.Look(err)
+				_, err = c.StdoutPipe()
+				list.Look(err)
+				_, err = c.StderrPipe()
+				list.Look(err)
+			case 2:
+				_, err = c.Output()
+				list.Look(err)
+				_, err = c.Output()
+				list.Look(err)
+			case 3:
+				_, err = c.CombinedOutput()
+				list.Look(err)
+				_, err = c.CombinedOutput()
+				list.Look(err)
+			}
+			c.started = what != 11 && c.started
+			c.Free()
+		}
+	}
+	for _, name := range []string{"a\x00b", strings.Repeat("x", 300, context.temp), strings.Concat(context.temp, path, "/below"), strings.Concat(context.temp, "/", strings.Repeat("x", 300, context.temp)), plain, dir, "/none"} {
+		_, err = LookPath(name)
+		list.Look(err)
+	}
+	list.Done()
 }
