@@ -199,7 +199,6 @@ var tVal = &T{
 	NonEmptyInterfacePtS:      &siVal,
 	NonEmptyInterfaceTypedNil: (*T)(nil),
 	Str:                       newBuffer("foozle"),
-	Err:                       newError(),
 	PI:                        newInt(23),
 	PS:                        newString("a string"),
 	PSI:                       newIntSlice(21, 22, 23),
@@ -862,6 +861,12 @@ func execText(err error) string {
 }
 
 func testExecute(execTests []execTest, template *Template, t *testing.T) {
+	// An error that a variable of the package is made with belongs to no test.
+	tVal.Err = newError()
+	defer func() {
+		free(tVal.Err)
+		tVal.Err = nil
+	}()
 	b := new(strings.Builder)
 	defer free(b)
 	defer b.Free()
