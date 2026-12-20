@@ -267,7 +267,7 @@ func TestFactBudget(t *testing.T) {
 	old := FactBudget
 	defer func() { FactBudget = old }()
 	all, left := 0, 0
-	for _, dir := range []string{"doublefree", "useafterfree", "stackescape", "wrongallocator", "viewfree", "lostmemory", "released", "ownership/callee", "ownership/caller", "ownership/allocators", "regressions"} {
+	for _, dir := range []string{"doublefree", "useafterfree", "stackescape", "wrongallocator", "viewfree", "lostmemory", "released", "ownership/callee", "ownership/caller", "ownership/allocators", "ownership/nils", "regressions"} {
 		prog := loadDir(t, filepath.Join("testdata", dir))
 		FactBudget = old
 		full := make(map[string]bool, context.allocator)
@@ -306,7 +306,7 @@ func TestRepeatable(t *testing.T) {
 	context.allocator = a.Allocator()
 	names := []string{DoubleFree, UseAfterFree, WrongAllocator, StackEscape, ViewFree, LostMemory, Ownership, MissingOwnership}
 	var first []string
-	for _, dir := range []string{"doublefree", "useafterfree", "stackescape", "wrongallocator", "viewfree", "lostmemory", "ownership", "ownership/callee", "ownership/caller", "ownership/allocators", "ownership/dropped", "missingownership", "regressions"} {
+	for _, dir := range []string{"doublefree", "useafterfree", "stackescape", "wrongallocator", "viewfree", "lostmemory", "ownership", "ownership/callee", "ownership/caller", "ownership/allocators", "ownership/nils", "ownership/dropped", "missingownership", "regressions"} {
 		prog := loadDir(t, filepath.Join("testdata", dir))
 		var runs [3]string
 		for i := range runs {

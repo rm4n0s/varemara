@@ -132,6 +132,10 @@ func TestOwnershipAllocators(t *testing.T) {
 	checkDirOf(t, LostMemory, "testdata", "ownership", "dropped")
 }
 
+// TestOwnershipNils: a block that is freed behind "if p != nil" is gone on both ways, and one that is only
+// looked at there is not (step 64.3); a key that goes into a map is kept.
+func TestOwnershipNils(t *testing.T) { checkDirOf(t, Ownership, "testdata", "ownership", "nils") }
+
 // TestContractsInOtherChecks: the checks of memory know what a call with a contract gives (step
 // 59.3): a borrowed result is a view of its argument (stale after its free, and no block to free),
 // and an owned result is a block (lost when dropped, freed twice when freed twice); a contract

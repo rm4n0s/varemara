@@ -198,7 +198,7 @@ func (p *pass) lostResults(f *flow, at scanner.Pos, where string, keeps func(typ
 		if o.kind != originAlloc || o.given == "" || o.lent != "" {
 			continue
 		}
-		if _, gone := f.released[o.id]; gone || !o.from.wantsFree() {
+		if _, gone := f.released[o.id]; gone || !o.wanted {
 			continue
 		}
 		if _, seen := holders[o.id]; !seen {
@@ -463,11 +463,20 @@ func (p *pass) retained(body *ast.BlockStmt, obj types.Object, params map[types.
 		case *ast.CompositeLit:
 			for _, e := range n.Elts {
 				if kv, ok := e.(*ast.KeyValueExpr); ok {
+					// The name of a field is no value, and a key of a map is one.
+					kept = kept || p.isMap(n) && p.carries(kv.Key, held)
 					e = kv.Value
 				}
 				kept = kept || p.carries(e, held)
 			}
 		case *ast.AssignStmt:
+			for _, l := range n.Lhs {
+				// "m[key] = x": the map has the key.
+				ix, ok := unparen(l).(*ast.IndexExpr)
+				for i := 0; ok && p.isMap(ix.X) && i < len(ix.Indices); i++ {
+					kept = kept || p.carries(ix.Indices[i], held)
+				}
+			}
 			for i, r := range n.Rhs {
 				if len(n.Lhs) != len(n.Rhs) || !p.carries(r, held) {
 					continue
@@ -487,6 +496,16 @@ func (p *pass) retained(body *ast.BlockStmt, obj types.Object, params map[types.
 		return !kept
 	})
 	return kept
+}
+
+// isMap reports whether the expression is a map, or a literal of one.
+func (p *pass) isMap(e ast.Expr) bool {
+	t := p.info.TypeOf(e)
+	if t == nil {
+		return false
+	}
+	_, ok := t.Underlying().(*types.Map)
+	return ok
 }
 
 // keptByCall reports whether the call may keep a value that carries one of held: an argument

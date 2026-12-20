@@ -170,14 +170,14 @@ func joinStates(a mem.Allocator, n int, ok bool) {
 	} else {
 		probe(w) // STATE "nothing"
 	}
-	probe(w) // STATE "unknown"
+	probe(w) // STATE "block maybe nil live with a"
 	switch n {
 	case 0:
 		free(w, a)
 	case 1:
 		free(w, a)
 	}
-	probe(w) // STATE "unknown"
+	probe(w) // STATE "block maybe nil live with a"
 }
 
 // What the arms of a statement agree on is known after it.

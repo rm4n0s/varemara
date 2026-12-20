@@ -1,0 +1,148 @@
+// Package nils frees what it owns behind a comparison with nil or with the empty string: on the other way
+// there is no block (step 64.3).
+package nils
+
+// vet:own p
+func freesBlock(p []byte) {
+	if p != nil {
+		free(p)
+	}
+}
+
+// vet:own p
+func freesAndReturns(p *int) int {
+	if p != nil {
+		free(p)
+	}
+	return 1
+}
+
+// vet:own p
+func freesInElse(p *int) {
+	if p == nil {
+	} else {
+		free(p)
+	}
+}
+
+// vet:own s
+func freesText(s string) {
+	if s != "" {
+		free(s)
+	}
+}
+
+// vet:own s
+func freesByLength(s string) {
+	if len(s) > 0 {
+		free(s)
+	}
+}
+
+// vet:result 1 own
+func mk(n int) []byte {
+	if n == 0 {
+		return nil
+	}
+	return make([]byte, n)
+}
+
+func freesResult() {
+	x := mk(1)
+	if x != nil {
+		free(x)
+	}
+}
+
+// vet:own p
+func freesSometimes(p *int, really bool) {
+	if really {
+		free(p)
+	}
+} // VET "freesSometimes owns p (vet:own p) and neither frees it nor gives it to an owner before its end"
+
+// vet:own m
+// vet:own key
+func keepsKey(m *map[string]int, key string) {
+	(*m)[key] = 1
+	free(m)
+}
+
+func stillLost() int {
+	x := mk(1)
+	n := 0
+	if x != nil {
+		n = len(x)
+	}
+	return n // VET "x holds the block that mk gave it"
+}
+
+func stillLost2() int {
+	x := mk(1)
+	n := 0
+	if x == nil {
+		n = 1
+	} else {
+		n = len(x)
+	}
+	return n // VET "x holds the block that mk gave it"
+}
+
+func onlyIf(really bool) {
+	x := mk(1)
+	if x != nil && really {
+		free(x)
+	}
+} // VET "x holds the block that mk gave it"
+
+func later() {
+	x := mk(1)
+	n := 0
+	if x != nil {
+		n++
+	}
+	if x != nil {
+		free(x)
+	}
+}
+
+// inLiteral gives the key to a map that it returns.
+//
+// vet:own key
+func inLiteral(key string) map[string]int { return map[string]int{key: 1} }
+
+type box struct{ key int }
+
+// vet:own key
+func fieldName(key string) box {
+	return box{key: len(key)} // VET "fieldName owns key (vet:own key) and neither frees it nor gives it to an owner before this return"
+}
+
+// vet:own key
+func reads(m map[string]int, key string) int {
+	return m[key] // VET "reads owns key (vet:own key) and neither frees it nor gives it to an owner before this return"
+}
+
+// chain frees in one of several ways.
+//
+// vet:own p
+func chain(p []byte, n int) {
+	if p == nil {
+		return
+	} else if n == 0 {
+		free(p)
+	} else if n == 1 {
+		free(p)
+	}
+} // VET "chain owns p (vet:own p) and neither frees it nor gives it to an owner before its end"
+
+// vet:own p
+func wholeChain(p []byte, n int) {
+	if p == nil {
+		n++
+	} else if n == 0 {
+		free(p)
+	} else {
+		free(p)
+	}
+}

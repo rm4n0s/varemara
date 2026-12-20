@@ -73,10 +73,14 @@ type origin struct {
 	// of an argument, as a message says it; never a block of its own.
 	given string
 	lent  string
-	// from: the allocator that the call of given was given, which need not be the one of the block:
-	// a function can take an allocator for something else. It says only whether the block is one
-	// that somebody has to free (wantsFree).
-	from allocID
+	// wanted: somebody has to free the block of given, as far as the allocator says that the call was
+	// given (wantsFree), and from is the number of that allocator and 1 when this function made it.
+	// It need not be the allocator of the block: a function can take one for something else.
+	wanted bool
+	from   int
+	// nilOf: nothing, since a condition said that the allocation with this number less 1 is nil on
+	// this way; 0 for any other origin.
+	nilOf int
 }
 
 // inside reports whether the value is known to start strictly inside its block.
@@ -758,10 +762,10 @@ func (f *flow) takeBack(a allocID, site scanner.Pos, by string, deferred bool) [
 	}
 	var added []int
 	for obj, o := range f.facts {
-		if o.given != "" && sameAllocator(o.from, a) {
+		if o.wanted && a.fresh && o.from == a.number() {
 			// Nobody has to free it any more. That it is gone is not known: from may not be the
 			// allocator of the block.
-			o.given = ""
+			o.wanted = false
 			f.facts[obj] = o
 		}
 		if o.kind != originAlloc || !sameAllocator(o.aid, a) {
@@ -1112,6 +1116,10 @@ func (f *flow) runArm(a arm, agreed **flow, whole mem.Allocator, direct bool) {
 		return
 	}
 	if direct {
+		// The other way is the one where the condition does not hold.
+		if a.cond != nil && a.truth {
+			f.refine(a.cond, false, true)
+		}
 		f.meet(g)
 		*agreed = f // the state is f
 		return
@@ -1149,6 +1157,15 @@ func (f *flow) detach(a mem.Allocator) {
 	f.home = a
 }
 
+// blockOrNil returns the block that one of the two is, and whether the other is the same block where
+// it is known to be nil.
+func blockOrNil(v, w origin) (origin, bool) {
+	if v.kind != originAlloc {
+		v, w = w, v
+	}
+	return v, v.kind == originAlloc && w.kind == originNothing && w.nilOf == v.id+1
+}
+
 // meet keeps in f what g, the state at the end of another way to the same point, has too.
 func (f *flow) meet(g *flow) {
 	var drop []types.Object
@@ -1166,6 +1183,18 @@ func (f *flow) meet(g *flow) {
 				if sameOrigin(v2, w2) {
 					v.maybeNil = v.maybeNil || w.maybeNil
 					f.facts[k] = v
+					continue
+				}
+			}
+			// A block on one way, which the other knows to be nil: it may be nil, when the way
+			// that has it still has it. One that was freed there is gone on both.
+			if b, isNil := blockOrNil(v, w); isNil {
+				_, gone := f.released[b.id]
+				_, goneToo := g.released[b.id]
+				if !gone && !goneToo {
+					b = cloneOrigin(b, f.home)
+					b.maybeNil = true
+					f.facts[k] = b
 					continue
 				}
 			}
@@ -1298,7 +1327,7 @@ func sameOrigin(a, b origin) bool {
 	return a.kind == b.kind && a.id == b.id && a.site == b.site && a.alloc == b.alloc && a.explicit == b.explicit &&
 		a.what == b.what && a.dies == b.dies && a.maybeNil == b.maybeNil && a.maybeEmpty == b.maybeEmpty &&
 		a.container == b.container && sameAlloc(a.aid, b.aid) && a.low == b.low && a.exact == b.exact &&
-		a.given == b.given && a.lent == b.lent
+		a.given == b.given && a.lent == b.lent && a.nilOf == b.nilOf
 }
 
 // cloneAlloc copies the text of an allocator into the allocator a.
@@ -1448,7 +1477,7 @@ func (f *flow) setNilness(id int, block bool) {
 			o.maybeNil = false
 			f.facts[k] = o
 		} else {
-			f.facts[k] = origin{kind: originNothing, site: o.site}
+			f.facts[k] = origin{kind: originNothing, site: o.site, nilOf: o.id + 1}
 		}
 	}
 }
@@ -2262,6 +2291,14 @@ func (f *flow) givenAllocator(call *ast.CallExpr, sig *types.Signature) allocID 
 // allocator that is not known or that came as a parameter, which can be an arena of the caller. (takeBack follows an allocator that a call takes every block of back.)
 func (a allocID) wantsFree() bool { return a.known && !a.arena && !a.param }
 
+// number is the number of an allocator object that this function made, and 1, or 0 for any other.
+func (a allocID) number() int {
+	if !a.known || !a.fresh {
+		return 0
+	}
+	return a.id + 1
+}
+
 // contractResult is the origin of the result of a call of a function with one result that a
 // contract of ownership declares (SPEC §27.5): "vet:result 1 own" makes it a new block that the
 // caller frees or gives on, which may be nil; "vet:result 1 borrow p" makes it a view of the
@@ -2275,7 +2312,8 @@ func (f *flow) contractResult(call *ast.CallExpr) origin {
 	rc := c.result(0)
 	switch rc.mode {
 	case ownOwn:
-		return origin{kind: originAlloc, id: f.fresh(), site: call.Pos(), exact: true, maybeNil: true, given: text(call.Fun), from: f.givenAllocator(call, fn.Signature())}
+		used := f.givenAllocator(call, fn.Signature())
+		return origin{kind: originAlloc, id: f.fresh(), site: call.Pos(), exact: true, maybeNil: true, given: text(call.Fun), wanted: used.wantsFree(), from: used.number()}
 	case ownBorrow:
 		lent := strings.Concat(context.temp, "the result of ", text(call.Fun), ", a view of its argument ", rc.source, " (vet:result 1 borrow ", rc.source, ")")
 		sig := fn.Signature()
