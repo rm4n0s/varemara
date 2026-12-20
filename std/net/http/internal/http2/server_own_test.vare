@@ -1378,7 +1378,10 @@ func TestOwnRoutesOfProcessFrame(t *testing.T) {
 			if rerr != nil {
 				t.Fatalf("%s: %s", tt.name, rerr.Route())
 			}
+			// A handler that a frame starts is a thread, which must not share the arena of this one.
+			context.allocator = heap
 			err = sc.processFrame(f)
+			context.allocator = context.temp
 		}
 		if !list.Fails(err) {
 			t.Errorf("%s: no error", tt.name)
