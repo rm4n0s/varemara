@@ -42,7 +42,7 @@ func startFew(t *testing.T, ofServer bool, left int, handler func(w *responseWri
 	f.cli, f.srv = newFakeNet()
 	f.hf = handler
 	f.opts.BaseConfig, f.opts.Handler = &f.cfg, &f.hf
-	f.cfg.errorLog = log.New(&testfaults.Sink{Left: 1 << 20}, "", 0)
+	f.cfg.errorLog = log.New(io.Discard, "", 0)
 	th, err := thread.Start(func() cant {
 		if ofServer {
 			context.allocator = &f.few
