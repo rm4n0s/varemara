@@ -5613,5 +5613,5 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Branch:** fix/m63-gentables, above the fix before.
 - **Summary:** in the whole run on the commit before, `TestWriteDeadlineExtendedOnNewRequest/http2` failed once, with clang and without vectors: its first request ended with `EOF`. The `WriteTimeout` of the server, 250 ms in this test, is the limit of the handshake of TLS too, as in Go, and the run was one of many on the machine. With nine busy loops on the one processor of the test it fails 40 times of 40. The test now begins again with twice the time, up to 8 s, as Go's `tryTimeouts` and the other tests of the timeouts of the file do. The library is unchanged.
 - **Tests:** the test itself: it passes with nine and with fourteen busy loops beside it on one processor. With a server that does not renew the deadline, the third request fails in every round, and so does the test.
-- **Checks:** @CHECKS-M63@
+- **Checks:** gofmt nothing, `go vet ./...` clean, `golangci-lint run` 0 issues, `varemara fmt -l` of `std` and `tools` nothing. The whole `go test -race ./...` on this commit, with `reference/` in place, in four parts: every package but `internal/e2e` (2,176 s), `TestRun` (3,177 s), `TestVaremaraTests` (8,405 s) and the other tests of `internal/e2e` (6,561 s): all pass.
 - **Deviations and follow-ups:** none.
