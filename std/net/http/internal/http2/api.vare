@@ -58,7 +58,8 @@ type ClientRequest struct {
 	Header  Header
 	Trailer Header
 
-	// Body is read until it ends or fails; the transport closes it.
+	// Body is read until it ends or fails; the transport closes it. A Read has to end when
+	// the body is closed: who gives the request back waits for that.
 	Body io.ReadCloser
 	Host string
 

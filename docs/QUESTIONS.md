@@ -7271,3 +7271,13 @@ They also make the report of `net/http` 1.6 GB and its process 5.7 GB.
 **If you choose otherwise.** The open routes of outcomes could be one line for each function that a test enters ("and 319 ways to a `Write` that could have an outcome"), or stay as they are with a flag that leaves them out.
 
 **The owner's answer (2026-12-20).** "Function that don't know what events will throw then don't cover them, just inform user user that can have possible many events and he is responsible for the coverage he wants with tests." Built in step 63.10 (SPEC O55, §28.9): an open call has no route for outcomes, the report names the functions that make one, and what a test ran there is shown and not counted. Two things of the proposal changed with it. `-min-outcomes` does not ask for the outcomes that a test saw behind such a call, since they are the user's choice. And they are no regression when they are gone. The errors stay as they were: the answer is about events.
+
+## 914 (M63 fix): does closing a response wait for a request body that does not stop?
+
+**The situation.** Over HTTP/2 a request is sent by a thread that reads `Request.Body`. When you cancel the request, the body is closed, and the thread may still be in a `Read` of it. In Go that does no harm: the collector keeps the body as long as the thread has it. Here the caller frees the request, and the thread would read memory that is gone. The whole run of M63 found such a program: it hung.
+
+**What I did.** `resp.Body.Close()`, and a `Do` that fails, return only when no thread is in the request any more. A body that stops reading when it is closed (a file, a pipe, a connection, a string, the body of another request) costs nothing.
+
+**The price.** A body of your own whose `Read` goes on after its `Close` holds up the caller for as long as it takes, even when the request was cancelled. Go's documentation of `Request.Body` asks for such a body already ("calling Close should unblock a Read waiting for input"), and ours has the sentence.
+
+**If you choose otherwise.** The transport could return at once, and the program would have to keep the request until `Transport.Free()`. That is easy to forget, and the mistake is a use after free.

@@ -9,8 +9,10 @@ import (
 	"cancel"
 	"crypto/tls"
 	"net"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -826,4 +828,69 @@ func TestTransportHostileFirstFrameNotSettings(t *testing.T) {
 	tc.writePing(false, [8]byte{})
 	tc.wantGoAway(0, ErrCodeProtocol)
 	tc.wantClosed()
+}
+
+// A lateBody is a request body whose Read is in the body for a while after Close, as a thread
+// is that the system does not let run.
+type lateBody struct {
+	entered uint32 // a Read has begun
+	closed  uint32
+	left    uint32 // ... and has ended
+}
+
+func (b *lateBody) Read(p []byte) (n int) cant EOF {
+	atomic.StoreUint32(&b.entered, 1)
+	for atomic.LoadUint32(&b.closed) == 0 {
+		runtime.Wait(&b.closed, 0)
+	}
+	time.Sleep(50 * time.Millisecond)
+	atomic.StoreUint32(&b.left, 1)
+	fail EOF("EOF")
+}
+
+func (b *lateBody) Close() cant {
+	atomic.StoreUint32(&b.closed, 1)
+	runtime.Wake(&b.closed)
+}
+
+// The caller has its request back when the round trip of a cancelled token has failed, or when the
+// body of the response is closed: no thread is in a Read of the body any more. (It was: the server
+// freed the body of a request that its handler had passed on, and the client's thread then waited
+// for a lock in memory that was given back: TestTransportAndServerSharedBodyRace of net/http.)
+func TestTransportLeavesRequestBody(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		response bool // the server answers before the token is cancelled
+		ended    bool // ... with a response that has no body
+	}{
+		{"no response", false, false},
+		{"response with a body", true, false},
+		{"response without a body", true, true},
+	} {
+		body := new(lateBody)
+		tc := newTestClientConn(t, nil)
+		tc.greet()
+		rt := tc.request("POST", "https://dummy.tld/", body)
+		tc.wantFrameType(FrameHeaders)
+		for atomic.LoadUint32(&body.entered) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		if test.response {
+			tc.writeResponse(rt.streamID(), test.ended, ":status", "200")
+			rt.wantStatus(200)
+		}
+		rt.cancel()
+		if test.response {
+			if err := rt.response().Body.Close(); err != nil {
+				t.Errorf("%s: Close: %v", test.name, routeOf(err))
+			}
+		} else if err := rt.err(); err == nil || err.Tag.Name != "Cancelled" {
+			t.Errorf("%s: RoundTrip error: %v; want the token to be cancelled", test.name, routeOf(err))
+		}
+		if atomic.LoadUint32(&body.left) == 0 {
+			t.Errorf("%s: a thread still reads the body of the request", test.name)
+		}
+		tc.Close()
+		free(body)
+	}
 }

@@ -419,9 +419,10 @@ type clientStream struct {
 	reqBodyContentLength int64  // -1 means unknown
 	reqBodyClosing       bool   // Go's reqBodyClosed is non-nil: guarded by cc.mu; set on Close
 	reqBodyClosedDone    bool   // ... and closed when done
-	reqTrailer           Header // req.Trailer: the caller's, read by the thread only before abortErr is set (inTrailers)
+	reqTrailer           Header // req.Trailer: the caller's, read between enterRequest and leaveRequest
 	hasReqTrailer        bool
-	inTrailers           bool // the thread reads reqTrailer: guarded by cc.mu
+	inRequest            int  // how many threads are in the request of the caller (enterRequest): guarded by cc.mu
+	requestLeft          bool // the request is the caller's again (cancelRequest): guarded by cc.mu
 
 	// owned by writeRequest:
 	sentEndStream bool // sent an END_STREAM flag to the peer
@@ -447,10 +448,16 @@ type clientStream struct {
 	holds int // guarded by cc.mu
 }
 
-// get1xxTraceFunc returns the value of request's httptrace.ClientTrace.Got1xxResponse func,
-// if any. It returns nil if not set.
-func (cs *clientStream) get1xxTraceFunc() func(int, textproto.MIMEHeader) error {
-	return traceGot1xxResponseFunc(cs.trace)
+// got1xx calls the request's httptrace.ClientTrace.Got1xxResponse func (Go: get1xxTraceFunc),
+// and returns what it says. called is false when there is none.
+func (cs *clientStream) got1xx(code int, header textproto.MIMEHeader) (called bool, err error) {
+	cs.hook(func(trace *httptrace.ClientTrace) {
+		if fn := traceGot1xxResponseFunc(trace); fn != nil {
+			called = true
+			err = fn(code, header)
+		}
+	})
+	return called, err
 }
 
 func (cs *clientStream) abortStream(err error) {
@@ -1552,6 +1559,7 @@ func (cc *ClientConn) roundTrip(req *ClientRequest) *ClientResponse cant {
 			if stray != nil {
 				stray.Free()
 			}
+			cs.cancelRequest()
 			cs.unhold()
 			fail e
 		}
@@ -1593,7 +1601,45 @@ func (cs *clientStream) waitDoneLocked(tok *cancel.Token) bool {
 	return true
 }
 
-// cancelRequest waits for the request body to be closed.
+// enterRequest says that this thread goes on with something that is the caller's: the
+// body, the trailers or the hooks of the request. It returns false when the caller has them
+// back (cancelRequest). The thread calls leaveRequest behind it, and does not wait for the
+// peer in between. No lock is held.
+func (cs *clientStream) enterRequest() bool {
+	cc := cs.cc
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	if cs.requestLeft {
+		return false
+	}
+	cs.inRequest++
+	return true
+}
+
+// leaveRequest ends what enterRequest began.
+func (cs *clientStream) leaveRequest() {
+	cc := cs.cc
+	cc.mu.Lock()
+	cs.inRequest--
+	if cs.requestLeft && cs.inRequest == 0 {
+		cc.broadcast()
+	}
+	cc.mu.Unlock()
+}
+
+// hook calls call with the hooks of the request, unless there are none or the caller has the
+// request back.
+func (cs *clientStream) hook(call func(trace *httptrace.ClientTrace)) {
+	if cs.trace != nil && cs.enterRequest() {
+		call(cs.trace)
+		cs.leaveRequest()
+	}
+}
+
+// cancelRequest waits for the request body to be closed, and for the threads that are in
+// the request of the caller to leave it: the caller frees the request when this returns, and
+// the body may be one whose memory goes with it. A Read of the body has to end when the body
+// is closed.
 //
 // If nothing closed the body before now, abortStreamLocked will have started a
 // thread to close it.
@@ -1609,7 +1655,8 @@ func (cs *clientStream) waitDoneLocked(tok *cancel.Token) bool {
 func (cs *clientStream) cancelRequest() {
 	cc := cs.cc
 	cc.mu.Lock()
-	for cs.reqBodyClosing && !cs.reqBodyClosedDone {
+	cs.requestLeft = true
+	for cs.reqBodyClosing && !cs.reqBodyClosedDone || cs.inRequest > 0 {
 		cc.waitLocked(nil, time.Time{})
 	}
 	cc.mu.Unlock()
@@ -1648,6 +1695,7 @@ func (cs *clientStream) handleResponseHeaders(req *ClientRequest) *ClientRespons
 			if !done {
 				e := tokenError(tok)
 				cs.abortStream(e)
+				cs.cancelRequest()
 				res.Free()
 				cs.unhold()
 				fail e
@@ -1815,7 +1863,7 @@ func (cs *clientStream) writeRequestRest(req *ClientRequest) cant Timeout {
 		cs.sentEndStream = true
 	} else {
 		if cs.continueTimeout != 0 {
-			traceWait100Continue(cs.trace)
+			cs.hook(traceWait100Continue)
 			deadline := time.Now().Add(cs.continueTimeout)
 			cc.mu.Lock()
 			for {
@@ -1837,7 +1885,7 @@ func (cs *clientStream) writeRequestRest(req *ClientRequest) cant Timeout {
 			}
 			cc.mu.Unlock()
 			if err != nil {
-				traceWroteRequest(cs.trace, err)
+				cs.hook(func(trace *httptrace.ClientTrace) { traceWroteRequest(trace, err) })
 				fail err
 			}
 		}
@@ -1845,7 +1893,7 @@ func (cs *clientStream) writeRequestRest(req *ClientRequest) cant Timeout {
 		err = cs.writeRequestBody(req)
 		if err != nil {
 			if err.Tag.Name != "StopReqBodyWrite" {
-				traceWroteRequest(cs.trace, err)
+				cs.hook(func(trace *httptrace.ClientTrace) { traceWroteRequest(trace, err) })
 				fail err
 			}
 		} else {
@@ -1853,7 +1901,7 @@ func (cs *clientStream) writeRequestRest(req *ClientRequest) cant Timeout {
 		}
 	}
 
-	traceWroteRequest(cs.trace, err)
+	cs.hook(func(trace *httptrace.ClientTrace) { traceWroteRequest(trace, err) })
 	free(err)
 
 	var deadline time.Time
@@ -2183,6 +2231,9 @@ func (cs *clientStream) writeRequestBody(req *ClientRequest) cant ReqBodyTooLong
 
 	var sawEOF bool
 	for !sawEOF {
+		if !cs.enterRequest() {
+			try errStopReqBodyWrite()
+		}
 		n, err := body.Read(buf)
 		if hasContentLen {
 			remainLen -= int64(n)
@@ -2199,9 +2250,10 @@ func (cs *clientStream) writeRequestBody(req *ClientRequest) cant ReqBodyTooLong
 				remainLen -= int64(n1)
 				err = err1
 			}
-			if remainLen < 0 {
-				fail ReqBodyTooLong("http2: request body larger than specified content length")
-			}
+		}
+		cs.leaveRequest()
+		if hasContentLen && remainLen < 0 {
+			fail ReqBodyTooLong("http2: request body larger than specified content length")
 		}
 		if err != nil {
 			cc.mu.Lock()
@@ -2250,31 +2302,26 @@ func (cs *clientStream) writeRequestBody(req *ClientRequest) cant ReqBodyTooLong
 	// Since the RoundTrip contract permits the caller to "mutate or reuse"
 	// a request after the Response's Body is closed, verify that this hasn't
 	// happened before accessing the trailers.
+	cc.wmu.Lock()
+	defer cc.wmu.Unlock()
 	cc.mu.Lock()
 	if cs.abort {
 		e := cs.abortErr.Clone()
 		cc.mu.Unlock()
 		fail e
 	}
-	cs.inTrailers = true
 	cc.mu.Unlock()
-
-	cc.wmu.Lock()
-	defer cc.wmu.Unlock()
 	var trls []byte
-	if len(cs.reqTrailer) > 0 {
-		t, terr := cc.encodeTrailers(cs.reqTrailer)
-		cc.mu.Lock()
-		cs.inTrailers = false
-		cc.broadcast()
-		cc.mu.Unlock()
+	if hasTrailers {
+		if !cs.enterRequest() {
+			try errStopReqBodyWrite()
+		}
+		var terr error
+		if len(cs.reqTrailer) > 0 {
+			trls, terr = cc.encodeTrailers(cs.reqTrailer)
+		}
+		cs.leaveRequest()
 		fail terr
-		trls = t
-	} else {
-		cc.mu.Lock()
-		cs.inTrailers = false
-		cc.broadcast()
-		cc.mu.Unlock()
 	}
 
 	// Two ways to send END_STREAM: either with trailers, or
@@ -2817,7 +2864,7 @@ func (rl *clientConnReadLoop) processHeaders(f *MetaHeadersFrame) cant {
 			// when we first read the 9 byte header, not waiting
 			// until all the HEADERS+CONTINUATION frames have been
 			// merged. This works for now.
-			traceFirstResponseByte(cs.trace)
+			cs.hook(traceFirstResponseByte)
 		}
 		cs.firstByte = true
 	}
@@ -2912,11 +2959,11 @@ func (rl *clientConnReadLoop) handleResponse(cs *clientStream, f *MetaHeadersFra
 			res.Free()
 			return nil, "1xx informational response with END_STREAM flag"
 		}
-		if fn := cs.get1xxTraceFunc(); fn != nil {
+		if called, herr := cs.got1xx(statusCode, textproto.MIMEHeader(header)); called {
 			// If the 1xx response is being delivered to the user,
 			// then they're responsible for limiting the number
 			// of responses.
-			if herr := fn(statusCode, textproto.MIMEHeader(header)); herr != nil {
+			if herr != nil {
 				msg := strings.Clone(herr.Message, context.temp)
 				res.Free()
 				return nil, msg
@@ -2945,7 +2992,7 @@ func (rl *clientConnReadLoop) handleResponse(cs *clientStream, f *MetaHeadersFra
 			}
 		}
 		if statusCode == 100 {
-			traceGot100Continue(cs.trace)
+			cs.hook(traceGot100Continue)
 			cc.mu.Lock()
 			if cs.expect100 {
 				cs.on100 = true
@@ -3205,9 +3252,10 @@ func (b *transportResponseBody) Close() cant {
 	cc.mu.Lock()
 	_ = cs.waitDoneLocked(cs.cancelTok)
 	cc.mu.Unlock()
-	// The request body is closed by a thread that an abort started: the caller frees
-	// the request when this returns (the ownership rule), and the body may be one
-	// whose memory goes with it (the body of a server's request, passed on).
+	// The request body is closed by a thread that an abort started, and the thread of the
+	// request may still be in a Read of it: the caller frees the request when this returns
+	// (the ownership rule), and the body may be one whose memory goes with it (the body of a
+	// server's request, passed on).
 	cs.cancelRequest()
 	cs.unhold()
 }
@@ -3239,8 +3287,13 @@ func (b *endedBody) Close() cant {
 	}
 	cc := cs.cc
 	cc.mu.Lock()
-	_ = cs.waitDoneLocked(cs.cancelTok)
+	done := cs.waitDoneLocked(cs.cancelTok)
 	cc.mu.Unlock()
+	if !done {
+		e := tokenError(cs.cancelTok)
+		cs.abortStream(e)
+	}
+	cs.cancelRequest()
 	cs.unhold()
 }
 
