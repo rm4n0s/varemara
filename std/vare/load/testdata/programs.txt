@@ -1,10 +1,10 @@
-../../../testdata/run/10.6-never 399 4edd4d633798ecc33edeb12fe58fe05b06451057e7ef056a36c2b7eb2ed1c26f
+../../../testdata/run/10.6-never 399 2ad04167a2d593eafe1f9ae388b87c637fa4a815a3b0224b5983eae98160a2ed
 ../../../testdata/run/12.1-clib 756 e9d848daccf153bd9aee103b1130b10b9c8e261ff430bf7224acc154eb116540
 ../../../testdata/run/16.3-asm 424 bd75f113c305d4553ed04878fcb4e84e9b465dcd4f737c2ed6a471083d8835f5
 ../../../testdata/run/17.2-callback 528 df16ba64e59c514155ee1917598bbb7d72f83440df14cbb0be3020c3c6711b7d
 ../../../testdata/run/21.7-table-address 349 4dccfa382e5c38ac936492088f21577299b4f78aa686cfde7a4816e238111ea3
 ../../../testdata/run/26.7-error-json 1909 2edf811ca51a3daf6e87434659209c36edaf740161eca5c744bfde3ef3e11110
-../../../testdata/run/37.2-init 938 92e43b681ead4db33ce000e7310b1227338918b68c76cc75d1a52a65c202df75
+../../../testdata/run/37.2-init 938 997e653b6ff6d4dabb8555769191f050f3557eb1c224865fc3bb221409ed4fd4
 ../../../testdata/run/37.2-init-one-step 358 a2c868f0e8be5e6d0d7bc735aaf19f38d3e2c6bcbc41d16be66ffce9e9753d64
 ../../../testdata/run/37.2-init-order 357 26a8388b84ff5ed4772ee420965fd8678e3c11a8e553ade205d102c99ced9c87
 ../../../testdata/run/38.1-embedded 4401 c805766eb7f93b10a5c0afa2f08981dfd8e7aa96a70654b4571030bc0b71c0e8
@@ -47,4 +47,3 @@ testdata/programs/methods 4 32f944dbf9d3d9805a71b619fa73f8bf67110f85a04f9947b906
 ../../../testdata/run/38.2-anon-routes 466 b13de4f2ad19d06c7e53232e9aa184dd049531ae7f4892ae29e93a9d149358e7
 ../../../testdata/run/38.2-promoted-routes 791 3a7dc01b94de63f5c00b07db5f58498ff6b4ca3bdd6cbceba7bf4421bdab3b53
 ../../../testdata/run/14.6-interface-value 126 8428ae9002fba6147ad11cab4ffbc45cf5e73f60c6a279ff0b7a34ac2fcfc34a
-
