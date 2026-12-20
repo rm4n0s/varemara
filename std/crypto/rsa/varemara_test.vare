@@ -13,6 +13,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
+	"internal/testroutes"
 	"io"
 	"math/big"
 	"mem"
@@ -472,4 +473,501 @@ func TestEmbeddedPublicKey(t *testing.T) {
 	if made.E != 3 {
 		t.Errorf("E of a key whose PublicKey was set: %d", made.E)
 	}
+}
+
+// Keys of small numbers, right and wrong in every combination, and large ones with a number that is not
+// theirs: what each function says of each key.
+func TestRoutesOfAWrongKey(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		DecryptOAEP->decryptOAEP->checkPublicKeySize.MissingModulus,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenExponent,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenModulus,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidPrime,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->minusOne->NewModulus->newModulus.TooSmall,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute.EvenPrime,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenModulus,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidPrime,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrivateExponentTooSmall,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenExponent,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenModulus,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime,
+		DecryptOAEP->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent,
+		DecryptOAEP.Decryption,
+		DecryptPKCS1v15->openPKCS1v15->checkPublicKeySize.MissingModulus,
+		DecryptPKCS1v15->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		DecryptPKCS1v15->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		DecryptPKCS1v15->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		DecryptPKCS1v15->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		DecryptPKCS1v15->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		DecryptPKCS1v15->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		DecryptPKCS1v15->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		DecryptPKCS1v15->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		DecryptPKCS1v15.Decryption,
+		DecryptPKCS1v15SessionKey->checkPublicKeySize.MissingModulus,
+		DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		DecryptPKCS1v15SessionKey.Decryption,
+		EncryptOAEP->encryptOAEP->EncryptOAEP->checkPublicKey.EvenExponent,
+		EncryptOAEP->encryptOAEP->EncryptOAEP->checkPublicKey.EvenModulus,
+		EncryptOAEP->encryptOAEP->EncryptOAEP->checkPublicKey.ExponentTooLarge,
+		EncryptOAEP->encryptOAEP->EncryptOAEP->checkPublicKey.ExponentTooSmall,
+		EncryptOAEP->encryptOAEP->checkPublicKeySize.MissingModulus,
+		EncryptOAEP->encryptOAEP->fipsPublicKey->NewModulus->newModulus.TooSmall,
+		EncryptOAEP.MessageTooLong,
+		EncryptOAEPWithOptions->encryptOAEP->EncryptOAEP->checkPublicKey.EvenExponent,
+		EncryptOAEPWithOptions->encryptOAEP->EncryptOAEP->checkPublicKey.EvenModulus,
+		EncryptOAEPWithOptions->encryptOAEP->EncryptOAEP->checkPublicKey.ExponentTooLarge,
+		EncryptOAEPWithOptions->encryptOAEP->EncryptOAEP->checkPublicKey.ExponentTooSmall,
+		EncryptOAEPWithOptions->encryptOAEP->checkPublicKeySize.MissingModulus,
+		EncryptOAEPWithOptions->encryptOAEP->fipsPublicKey->NewModulus->newModulus.TooSmall,
+		EncryptOAEPWithOptions.MessageTooLong,
+		EncryptPKCS1v15->Encrypt->checkPublicKey.EvenExponent,
+		EncryptPKCS1v15->Encrypt->checkPublicKey.ExponentTooSmall,
+		EncryptPKCS1v15->checkPublicKeySize.MissingModulus,
+		EncryptPKCS1v15.MessageTooLong,
+		PrivateKey.Decrypt->DecryptPKCS1v15SessionKey->checkPublicKeySize.MissingModulus,
+		PrivateKey.Decrypt->DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Decrypt->DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Decrypt->DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		PrivateKey.Decrypt->DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		PrivateKey.Decrypt->DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		PrivateKey.Decrypt->DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Decrypt->DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Decrypt->DecryptPKCS1v15SessionKey->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		PrivateKey.Decrypt->decryptOAEP->checkPublicKeySize.MissingModulus,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidPrime,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->minusOne->NewModulus->newModulus.TooSmall,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute.EvenPrime,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidPrime,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrivateExponentTooSmall,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime,
+		PrivateKey.Decrypt->decryptOAEP->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent,
+		PrivateKey.Decrypt->openPKCS1v15->checkPublicKeySize.MissingModulus,
+		PrivateKey.Decrypt->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Decrypt->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Decrypt->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		PrivateKey.Decrypt->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		PrivateKey.Decrypt->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		PrivateKey.Decrypt->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Decrypt->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Decrypt->openPKCS1v15->decryptPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		PrivateKey.Decrypt.Decryption,
+		PrivateKey.Sign->SignPKCS1v15->checkPublicKeySize.MissingModulus,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidPrime,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->minusOne->NewModulus->newModulus.TooSmall,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute.EvenPrime,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidPrime,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrivateExponentTooSmall,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime,
+		PrivateKey.Sign->SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent,
+		PrivateKey.Sign->SignPKCS1v15.MessageTooLong,
+		PrivateKey.Sign->SignPSS->checkPublicKeySize.MissingModulus,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidPrime,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->minusOne->NewModulus->newModulus.TooSmall,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute.EvenPrime,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidPrime,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrivateExponentTooSmall,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime,
+		PrivateKey.Sign->SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent,
+		PrivateKey.Sign->SignPSS.MessageTooLong,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidPrime,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->minusOne->NewModulus->newModulus.TooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute.EvenPrime,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidPrime,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrivateExponentTooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo.MissingModulus,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent,
+		PrivateKey.Validate.MissingPrimes,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidPrime,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->minusOne->NewModulus->newModulus.TooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute.EvenPrime,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidPrime,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrivateExponentTooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenExponent,
+		PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenModulus,
+		PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime,
+		PrivateKey.precompute->PrivateKey.precomputeTo.MissingModulus,
+		PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent,
+		SignPKCS1v15->checkPublicKeySize.MissingModulus,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenExponent,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenModulus,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidPrime,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->minusOne->NewModulus->newModulus.TooSmall,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute.EvenPrime,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenModulus,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidPrime,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrivateExponentTooSmall,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenExponent,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenModulus,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime,
+		SignPKCS1v15->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent,
+		SignPKCS1v15.MessageTooLong,
+		SignPSS->checkPublicKeySize.MissingModulus,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenExponent,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenModulus,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidPrime,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->minusOne->NewModulus->newModulus.TooSmall,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute.EvenPrime,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenModulus,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidPrime,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrimesTooClose,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.PrivateExponentTooSmall,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenExponent,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.EvenModulus,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooLarge,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy->NewPrivateKeyWithoutCRT->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime,
+		SignPSS->fipsPrivateKey->PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent,
+		SignPSS.MessageTooLong,
+		VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.EvenExponent,
+		VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.EvenModulus,
+		VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.ExponentTooLarge,
+		VerifyPKCS1v15->VerifyPKCS1v15->checkPublicKey.ExponentTooSmall,
+		VerifyPKCS1v15->checkPublicKeySize.MissingModulus,
+		VerifyPKCS1v15->fipsPublicKey->NewModulus->newModulus.TooSmall,
+		VerifyPKCS1v15.Verification,
+		VerifyPSS->VerifyPSS->checkPublicKey.EvenExponent,
+		VerifyPSS->VerifyPSS->checkPublicKey.EvenModulus,
+		VerifyPSS->VerifyPSS->checkPublicKey.ExponentTooLarge,
+		VerifyPSS->VerifyPSS->checkPublicKey.ExponentTooSmall,
+		VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.EvenExponent,
+		VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.EvenModulus,
+		VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.ExponentTooLarge,
+		VerifyPSS->VerifyPSSWithSaltLength->checkPublicKey.ExponentTooSmall,
+		VerifyPSS->checkPublicKeySize.MissingModulus,
+		VerifyPSS->fipsPublicKey->NewModulus->newModulus.TooSmall,
+		VerifyPSS.Verification)
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	digest := sha256.Sum256(nil)
+	message := make([]byte, 128)
+	private := func(k *PrivateKey) {
+		err := k.Validate()
+		list.Look(err)
+		_, err = k.precompute(context.temp)
+		list.Look(err)
+		_, err = SignPKCS1v15(nil, k, crypto.SHA256, digest[:])
+		list.Look(err)
+		_, err = SignPSS(rand.Reader, k, crypto.SHA256, digest[:], nil)
+		list.Look(err)
+		_, err = k.Sign(rand.Reader, digest[:], crypto.SHA256)
+		list.Look(err)
+		_, err = k.Sign(rand.Reader, digest[:], &PSSOptions{Hash: crypto.SHA256})
+		list.Look(err)
+		cipher := message[:min(k.PublicKey.Size(), len(message))]
+		_, err = DecryptPKCS1v15(nil, k, cipher)
+		list.Look(err)
+		var session [4]byte
+		err = DecryptPKCS1v15SessionKey(nil, k, cipher, session[:])
+		list.Look(err)
+		hash := sha256.New()
+		_, err = DecryptOAEP(&hash, nil, k, cipher, nil)
+		list.Look(err)
+		_, err = k.Decrypt(rand.Reader, cipher, nil)
+		list.Look(err)
+		_, err = k.Decrypt(rand.Reader, cipher, &PKCS1v15DecryptOptions{})
+		list.Look(err)
+		_, err = k.Decrypt(rand.Reader, cipher, &PKCS1v15DecryptOptions{SessionKeyLen: 4})
+		list.Look(err)
+		_, err = k.Decrypt(rand.Reader, cipher, &OAEPOptions{Hash: crypto.SHA256})
+		list.Look(err)
+	}
+	public := func(k *PublicKey) {
+		_, err := EncryptPKCS1v15(nil, k, nil)
+		list.Look(err)
+		hash := sha256.New()
+		_, err = EncryptOAEP(&hash, rand.Reader, k, nil, nil)
+		list.Look(err)
+		_, err = EncryptOAEPWithOptions(rand.Reader, k, nil, &OAEPOptions{Hash: crypto.SHA256})
+		list.Look(err)
+		sig := message[:min(k.Size(), len(message))]
+		err = VerifyPKCS1v15(k, crypto.SHA256, digest[:], sig)
+		list.Look(err)
+		err = VerifyPSS(k, crypto.SHA256, digest[:], sig, nil)
+		list.Look(err)
+		err = VerifyPSS(k, crypto.SHA256, digest[:], sig, &PSSOptions{SaltLength: 4})
+		list.Look(err)
+	}
+	num := func(n int64) big.Int { return big.NewInt(n, context.temp) }
+	for _, n := range []int64{0, 1, 35, 36, 77} {
+		for _, e := range []int{-3, 1, 4, 5, 1<<31 + 1} {
+			small := PublicKey{N: num(n), E: e}
+			public(&small)
+			if e == 5 {
+				large := test1024.withPrimes()
+				large.PublicKey.E = []int{-3, 1, 4, 5, 1<<31 + 1}[n%5]
+				public(&large.PublicKey)
+			}
+			for _, d := range []int64{0, 5, 6, 35} {
+				for _, p := range [][]int64{{}, {5}, {5, 7}, {7, 5}, {7, 11}, {1, 7}, {5, 2}, {2, 5}, {5, 1}, {6, 7}, {49, 7}, {7, 49}, {5, 7, 1}, {5, 7, 5}, {5, 5, 7}} {
+					for _, crt := range [][3]int64{{0, 0, 0}, {1, 5, 3}, {4, 5, 3}, {1, 2, 3}, {1, 5, 4}, {1, 5, 5}} {
+						if crt[0] != 0 && len(p) != 2 {
+							continue
+						}
+						k := PrivateKey{PublicKey: PublicKey{N: num(n), E: e}, D: num(d), Primes: make([dynamic]big.Int, 0, 3)}
+						for _, f := range p {
+							k.Primes = append(k.Primes, num(f))
+						}
+						k.Precomputed.Dp, k.Precomputed.Dq, k.Precomputed.Qinv = num(crt[0]), num(crt[1]), num(crt[2])
+						private(&k)
+					}
+				}
+			}
+		}
+	}
+
+	two := num(2)
+	for _, values := range []bool{false, true} {
+		for wrong := range 9 {
+			k := test512.withPrimes()
+			if values {
+				k = test512.withValues()
+			}
+			v := &k.Precomputed
+			x := []*big.Int{&k.D, &k.PublicKey.N, &k.Primes[0], &k.Primes[1], &v.Dp, &v.Dq, &v.Qinv, &two, &two}[wrong]
+			if x != &two {
+				x.Add(x, &two)
+			} else if wrong == 7 {
+				k.PublicKey.E += 2
+			} else {
+				k.Primes[0], k.Primes[1] = k.Primes[1], k.Primes[0]
+			}
+			private(&k)
+		}
+	}
+	// |p - q| is too small, and d.
+	for _, numbers := range []testKey{
+		{"b8ac007015e56d4bfae0cc9efda62c4df243aa2b546e9c1fe02c961417ef75961c2399b21ddf30130be4d47f99f5f3b0082e09eaccca439d907d2f09d8433faf", 65537,
+			"18858bc0011852ed63908025f32bcd4c43097b1f7fcef98a3e068d9dce192cf56fb955e816a6f26cac708dd04be03f308529d95bf6a339dcd5da7e786490ab59",
+			"d96e3223f4e5664ec9da88c09abcbe13741b1eccb4b9d3c3322830cf5f5577fd", "d96e3223f4e5664ec9da88c09abcbe13741b1eccb4b9d3c3322830cf5f55781b",
+			"74a7f4eae9c7f29e2f1abae86b9cfc763f8315814b2db07a37fcec4336a90a99", "783b875e7abd9fa551d996656b2b93b00e343103e1ac207d7feed98ed298e0a1",
+			"a6b259a4199ece6f9ac12493a9d4f81ffb25dbe135392259eab869b00d5b2042"},
+		{"d4f7525259", 1572109177, "8d589", "ec599", "e6ac1", "8d589", "8d589", "2e5a7"},
+	} {
+		k := numbers.withPrimes()
+		private(&k)
+		k = numbers.withValues()
+		private(&k)
+	}
+	list.Done()
 }
