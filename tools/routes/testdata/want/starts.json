@@ -1,0 +1,974 @@
+{
+  "schemaVersion": 1,
+  "build": {
+    "compiler": "*",
+    "target": "linux/amd64",
+    "backend": "native",
+    "options": [],
+    "sourceDigest": "eeb60c3398baf4cb61b9a21694575a4ad3b310324074b0cefe2fabc590767b4a",
+    "revision": null
+  },
+  "selection": {
+    "patterns": [
+      "../..."
+    ],
+    "packages": [
+      "example.org/starts/bare",
+      "example.org/starts/shop",
+      "example.org/starts/stock"
+    ],
+    "testFilter": null,
+    "routeLimit": 10000
+  },
+  "status": {
+    "complete": true,
+    "tests": "failed",
+    "problems": [],
+    "failedTests": []
+  },
+  "summary": {
+    "errors": {
+      "checked": 4,
+      "ran": 2,
+      "notRun": 1,
+      "unreached": 6,
+      "status": "complete"
+    },
+    "outcomes": {
+      "checked": 0,
+      "ran": 0,
+      "notRun": 1,
+      "unreached": 1,
+      "status": "complete"
+    },
+    "main": {
+      "errors": {
+        "checked": 0,
+        "ran": 0,
+        "notRun": 3,
+        "unreached": 0,
+        "status": "complete"
+      },
+      "outcomes": {
+        "checked": 0,
+        "ran": 0,
+        "notRun": 1,
+        "unreached": 0,
+        "status": "complete"
+      }
+    },
+    "unreachedFunctions": 6
+  },
+  "routes": [
+    {
+      "key": "error-route example.org/starts/shop.Check : Broken",
+      "route": "Check.Broken",
+      "kind": "error",
+      "status": "ran",
+      "main": false,
+      "package": "example.org/starts/shop",
+      "function": "Check",
+      "tag": "Broken",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/shop",
+          "function": "Check"
+        }
+      ],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 64,
+        "column": 3
+      },
+      "calls": [],
+      "uncertain": [],
+      "below": "example.org/starts/shop.TestTable",
+      "tests": [
+        "example.org/starts/shop.TestTable"
+      ],
+      "checks": []
+    },
+    {
+      "key": "error-route example.org/starts/shop.Order -> example.org/starts/stock.Take : TooMuch",
+      "route": "Order->Take.TooMuch",
+      "kind": "error",
+      "status": "checked",
+      "main": false,
+      "package": "example.org/starts/shop",
+      "function": "Order",
+      "tag": "TooMuch",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/shop",
+          "function": "Order"
+        },
+        {
+          "package": "example.org/starts/stock",
+          "function": "Take"
+        }
+      ],
+      "place": {
+        "file": "../stock/stock.vare",
+        "package": "example.org/starts/stock",
+        "name": "stock.vare",
+        "line": 7,
+        "column": 3
+      },
+      "calls": [
+        {
+          "file": "main.vare",
+          "package": "example.org/starts/shop",
+          "name": "main.vare",
+          "line": 13,
+          "column": 14
+        }
+      ],
+      "uncertain": [],
+      "below": "example.org/starts/shop.TestOrder",
+      "tests": [
+        "example.org/starts/shop.TestOrderAgain/too_much"
+      ],
+      "checks": [
+        {
+          "test": "example.org/starts/shop.TestOrderAgain/too_much",
+          "place": {
+            "file": "main_test.vare",
+            "package": "example.org/starts/shop",
+            "name": "main_test.vare",
+            "line": 23,
+            "column": 7
+          }
+        }
+      ]
+    },
+    {
+      "key": "error-route example.org/starts/shop.Order : NoName",
+      "route": "Order.NoName",
+      "kind": "error",
+      "status": "checked",
+      "main": false,
+      "package": "example.org/starts/shop",
+      "function": "Order",
+      "tag": "NoName",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/shop",
+          "function": "Order"
+        }
+      ],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 11,
+        "column": 3
+      },
+      "calls": [],
+      "uncertain": [],
+      "below": "example.org/starts/shop.TestOrder",
+      "tests": [
+        "example.org/starts/shop.TestOrder",
+        "example.org/starts/shop.TestOrderAgain"
+      ],
+      "checks": [
+        {
+          "test": "example.org/starts/shop.TestOrder",
+          "place": {
+            "file": "main_test.vare",
+            "package": "example.org/starts/shop",
+            "name": "main_test.vare",
+            "line": 11,
+            "column": 6
+          }
+        }
+      ]
+    },
+    {
+      "key": "outcome-route example.org/starts/shop.Order : Ordered",
+      "route": "Order.Ordered",
+      "kind": "outcome",
+      "status": "not run",
+      "main": false,
+      "package": "example.org/starts/shop",
+      "function": "Order",
+      "tag": "Ordered",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/shop",
+          "function": "Order"
+        }
+      ],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 14,
+        "column": 2
+      },
+      "calls": [],
+      "uncertain": [],
+      "below": "example.org/starts/shop.TestOrder",
+      "tests": [],
+      "checks": []
+    },
+    {
+      "key": "error-route example.org/starts/shop.main -> example.org/starts/shop.Order -> example.org/starts/stock.Take : TooMuch",
+      "route": "main->Order->Take.TooMuch",
+      "kind": "error",
+      "status": "not run",
+      "main": true,
+      "package": "example.org/starts/shop",
+      "function": "main",
+      "tag": "TooMuch",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/shop",
+          "function": "main"
+        },
+        {
+          "package": "example.org/starts/shop",
+          "function": "Order"
+        },
+        {
+          "package": "example.org/starts/stock",
+          "function": "Take"
+        }
+      ],
+      "place": {
+        "file": "../stock/stock.vare",
+        "package": "example.org/starts/stock",
+        "name": "stock.vare",
+        "line": 7,
+        "column": 3
+      },
+      "calls": [
+        {
+          "file": "main.vare",
+          "package": "example.org/starts/shop",
+          "name": "main.vare",
+          "line": 13,
+          "column": 14
+        },
+        {
+          "file": "main.vare",
+          "package": "example.org/starts/shop",
+          "name": "main.vare",
+          "line": 77,
+          "column": 15
+        }
+      ],
+      "uncertain": [],
+      "below": "example.org/starts/shop.main",
+      "tests": [],
+      "checks": []
+    },
+    {
+      "key": "error-route example.org/starts/shop.main -> example.org/starts/shop.Order : NoName",
+      "route": "main->Order.NoName",
+      "kind": "error",
+      "status": "not run",
+      "main": true,
+      "package": "example.org/starts/shop",
+      "function": "main",
+      "tag": "NoName",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/shop",
+          "function": "main"
+        },
+        {
+          "package": "example.org/starts/shop",
+          "function": "Order"
+        }
+      ],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 11,
+        "column": 3
+      },
+      "calls": [
+        {
+          "file": "main.vare",
+          "package": "example.org/starts/shop",
+          "name": "main.vare",
+          "line": 77,
+          "column": 15
+        }
+      ],
+      "uncertain": [],
+      "below": "example.org/starts/shop.main",
+      "tests": [],
+      "checks": []
+    },
+    {
+      "key": "error-route example.org/starts/shop.main -> example.org/starts/shop.close : Locked",
+      "route": "main->close.Locked",
+      "kind": "error",
+      "status": "not run",
+      "main": true,
+      "package": "example.org/starts/shop",
+      "function": "main",
+      "tag": "Locked",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/shop",
+          "function": "main"
+        },
+        {
+          "package": "example.org/starts/shop",
+          "function": "close"
+        }
+      ],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 87,
+        "column": 28
+      },
+      "calls": [
+        {
+          "file": "main.vare",
+          "package": "example.org/starts/shop",
+          "name": "main.vare",
+          "line": 81,
+          "column": 12
+        }
+      ],
+      "uncertain": [],
+      "below": "example.org/starts/shop.main",
+      "tests": [],
+      "checks": []
+    },
+    {
+      "key": "outcome-route example.org/starts/shop.main -> example.org/starts/shop.Order : Ordered",
+      "route": "main->Order.Ordered",
+      "kind": "outcome",
+      "status": "not run",
+      "main": true,
+      "package": "example.org/starts/shop",
+      "function": "main",
+      "tag": "Ordered",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/shop",
+          "function": "main"
+        },
+        {
+          "package": "example.org/starts/shop",
+          "function": "Order"
+        }
+      ],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 14,
+        "column": 2
+      },
+      "calls": [
+        {
+          "file": "main.vare",
+          "package": "example.org/starts/shop",
+          "name": "main.vare",
+          "line": 77,
+          "column": 15
+        }
+      ],
+      "uncertain": [],
+      "below": "example.org/starts/shop.main",
+      "tests": [],
+      "checks": []
+    },
+    {
+      "key": "error-route example.org/starts/shop.rate : Free",
+      "route": "rate.Free",
+      "kind": "error",
+      "status": "ran",
+      "main": false,
+      "package": "example.org/starts/shop",
+      "function": "rate",
+      "tag": "Free",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/shop",
+          "function": "rate"
+        }
+      ],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 30,
+        "column": 3
+      },
+      "calls": [],
+      "uncertain": [],
+      "below": "example.org/starts/shop.TestPrice",
+      "tests": [
+        "example.org/starts/shop.TestPrice"
+      ],
+      "checks": []
+    },
+    {
+      "key": "error-route example.org/starts/stock.Count : Unknown",
+      "route": "Count.Unknown",
+      "kind": "error",
+      "status": "checked",
+      "main": false,
+      "package": "example.org/starts/stock",
+      "function": "Count",
+      "tag": "Unknown",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/stock",
+          "function": "Count"
+        }
+      ],
+      "place": {
+        "file": "../stock/stock.vare",
+        "package": "example.org/starts/stock",
+        "name": "stock.vare",
+        "line": 15,
+        "column": 3
+      },
+      "calls": [],
+      "uncertain": [],
+      "below": "example.org/starts/stock.TestCount",
+      "tests": [
+        "example.org/starts/stock.TestCount"
+      ],
+      "checks": [
+        {
+          "test": "example.org/starts/stock.TestCount",
+          "place": {
+            "file": "../stock/outer_test.vare",
+            "package": "example.org/starts/stock",
+            "name": "outer_test.vare",
+            "line": 11,
+            "column": 6
+          }
+        }
+      ]
+    },
+    {
+      "key": "error-route example.org/starts/stock.Take : TooMuch",
+      "route": "Take.TooMuch",
+      "kind": "error",
+      "status": "not run",
+      "main": false,
+      "package": "example.org/starts/stock",
+      "function": "Take",
+      "tag": "TooMuch",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/starts/stock",
+          "function": "Take"
+        }
+      ],
+      "place": {
+        "file": "../stock/stock.vare",
+        "package": "example.org/starts/stock",
+        "name": "stock.vare",
+        "line": 7,
+        "column": 3
+      },
+      "calls": [],
+      "uncertain": [],
+      "below": "example.org/starts/stock.TestTake",
+      "tests": [],
+      "checks": []
+    }
+  ],
+  "openCalls": [
+    {
+      "calls": "Till.Pay",
+      "route": {
+        "key": "error-route example.org/starts/shop.Sell : * through Till.Pay",
+        "route": "Sell->Till.Pay.*",
+        "kind": "error",
+        "status": "checked",
+        "main": false,
+        "package": "example.org/starts/shop",
+        "function": "Sell",
+        "tag": "*",
+        "declaredIn": null,
+        "steps": [
+          {
+            "package": "example.org/starts/shop",
+            "function": "Sell"
+          }
+        ],
+        "place": {
+          "file": "main.vare",
+          "package": "example.org/starts/shop",
+          "name": "main.vare",
+          "line": 58,
+          "column": 6
+        },
+        "calls": [
+          {
+            "file": "main.vare",
+            "package": "example.org/starts/shop",
+            "name": "main.vare",
+            "line": 58,
+            "column": 6
+          }
+        ],
+        "uncertain": [
+          "interface"
+        ],
+        "below": "example.org/starts/shop.TestSell",
+        "tests": [
+          "example.org/starts/shop.TestSell"
+        ],
+        "checks": [
+          {
+            "test": "example.org/starts/shop.TestSell",
+            "place": {
+              "file": "main_test.vare",
+              "package": "example.org/starts/shop",
+              "name": "main_test.vare",
+              "line": 38,
+              "column": 6
+            }
+          }
+        ]
+      },
+      "through": [
+        {
+          "key": "error-route example.org/starts/shop.Sell -> example.org/starts/shop.Coins.Pay : TooMany",
+          "route": "Sell->Coins.Pay.TooMany",
+          "kind": "error",
+          "status": "checked",
+          "main": false,
+          "package": "example.org/starts/shop",
+          "function": "Sell",
+          "tag": "TooMany",
+          "declaredIn": null,
+          "steps": [
+            {
+              "package": "example.org/starts/shop",
+              "function": "Sell"
+            },
+            {
+              "package": "example.org/starts/shop",
+              "function": "Coins.Pay"
+            }
+          ],
+          "place": {
+            "file": "main.vare",
+            "package": "example.org/starts/shop",
+            "name": "main.vare",
+            "line": 44,
+            "column": 3
+          },
+          "calls": [],
+          "uncertain": [],
+          "below": "example.org/starts/shop.TestSell",
+          "tests": [
+            "example.org/starts/shop.TestSell"
+          ],
+          "checks": [
+            {
+              "test": "example.org/starts/shop.TestSell",
+              "place": {
+                "file": "main_test.vare",
+                "package": "example.org/starts/shop",
+                "name": "main_test.vare",
+                "line": 38,
+                "column": 6
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unreached": [
+    {
+      "package": "example.org/starts/bare",
+      "function": "Open",
+      "errors": [
+        "Missing"
+      ],
+      "outcomes": [],
+      "place": {
+        "file": "../bare/bare.vare",
+        "package": "example.org/starts/bare",
+        "name": "bare.vare",
+        "line": 5,
+        "column": 6
+      }
+    },
+    {
+      "package": "example.org/starts/bare",
+      "function": "Shut",
+      "errors": [
+        "Stuck"
+      ],
+      "outcomes": [
+        "Closed"
+      ],
+      "place": {
+        "file": "../bare/bare.vare",
+        "package": "example.org/starts/bare",
+        "name": "bare.vare",
+        "line": 7,
+        "column": 6
+      }
+    },
+    {
+      "package": "example.org/starts/shop",
+      "function": "Card.Pay",
+      "errors": [
+        "Refused"
+      ],
+      "outcomes": [],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 50,
+        "column": 15
+      }
+    },
+    {
+      "package": "example.org/starts/shop",
+      "function": "Seal",
+      "errors": [
+        "Torn"
+      ],
+      "outcomes": [],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 68,
+        "column": 6
+      }
+    },
+    {
+      "package": "example.org/starts/shop",
+      "function": "Break",
+      "errors": [
+        "Never"
+      ],
+      "outcomes": [],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 74,
+        "column": 6
+      }
+    },
+    {
+      "package": "example.org/starts/shop",
+      "function": "close",
+      "errors": [
+        "Locked"
+      ],
+      "outcomes": [],
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 87,
+        "column": 6
+      }
+    }
+  ],
+  "tags": [
+    {
+      "kind": "error",
+      "package": "example.org/starts/bare",
+      "function": "Open",
+      "tag": "Missing",
+      "status": "not run",
+      "place": {
+        "file": "../bare/bare.vare",
+        "package": "example.org/starts/bare",
+        "name": "bare.vare",
+        "line": 5,
+        "column": 28
+      },
+      "tests": [],
+      "checks": []
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/bare",
+      "function": "Shut",
+      "tag": "Stuck",
+      "status": "not run",
+      "place": {
+        "file": "../bare/bare.vare",
+        "package": "example.org/starts/bare",
+        "name": "bare.vare",
+        "line": 9,
+        "column": 2
+      },
+      "tests": [],
+      "checks": []
+    },
+    {
+      "kind": "outcome",
+      "package": "example.org/starts/bare",
+      "function": "Shut",
+      "tag": "Closed",
+      "status": "not run",
+      "place": {
+        "file": "../bare/bare.vare",
+        "package": "example.org/starts/bare",
+        "name": "bare.vare",
+        "line": 8,
+        "column": 2
+      },
+      "tests": [],
+      "checks": []
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/shop",
+      "function": "Break",
+      "tag": "Never",
+      "status": "not run",
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 74,
+        "column": 35
+      },
+      "tests": [],
+      "checks": []
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/shop",
+      "function": "Card.Pay",
+      "tag": "Refused",
+      "status": "not run",
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 52,
+        "column": 3
+      },
+      "tests": [],
+      "checks": []
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/shop",
+      "function": "Check",
+      "tag": "Broken",
+      "status": "ran",
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 64,
+        "column": 3
+      },
+      "tests": [
+        "example.org/starts/shop.TestTable"
+      ],
+      "checks": []
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/shop",
+      "function": "Coins.Pay",
+      "tag": "TooMany",
+      "status": "checked",
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 44,
+        "column": 3
+      },
+      "tests": [
+        "example.org/starts/shop.TestSell"
+      ],
+      "checks": [
+        {
+          "test": "example.org/starts/shop.TestSell",
+          "place": {
+            "file": "main_test.vare",
+            "package": "example.org/starts/shop",
+            "name": "main_test.vare",
+            "line": 38,
+            "column": 6
+          }
+        }
+      ]
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/shop",
+      "function": "Order",
+      "tag": "NoName",
+      "status": "ran",
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 11,
+        "column": 3
+      },
+      "tests": [
+        "example.org/starts/shop.TestOrder",
+        "example.org/starts/shop.TestOrderAgain"
+      ],
+      "checks": []
+    },
+    {
+      "kind": "outcome",
+      "package": "example.org/starts/shop",
+      "function": "Order",
+      "tag": "Ordered",
+      "status": "not run",
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 14,
+        "column": 2
+      },
+      "tests": [],
+      "checks": []
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/shop",
+      "function": "Seal",
+      "tag": "Torn",
+      "status": "not run",
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 70,
+        "column": 3
+      },
+      "tests": [],
+      "checks": []
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/shop",
+      "function": "close",
+      "tag": "Locked",
+      "status": "not run",
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 87,
+        "column": 28
+      },
+      "tests": [],
+      "checks": []
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/shop",
+      "function": "rate",
+      "tag": "Free",
+      "status": "ran",
+      "place": {
+        "file": "main.vare",
+        "package": "example.org/starts/shop",
+        "name": "main.vare",
+        "line": 30,
+        "column": 3
+      },
+      "tests": [
+        "example.org/starts/shop.TestPrice"
+      ],
+      "checks": []
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/stock",
+      "function": "Count",
+      "tag": "Unknown",
+      "status": "checked",
+      "place": {
+        "file": "../stock/stock.vare",
+        "package": "example.org/starts/stock",
+        "name": "stock.vare",
+        "line": 15,
+        "column": 3
+      },
+      "tests": [
+        "example.org/starts/stock.TestCount"
+      ],
+      "checks": [
+        {
+          "test": "example.org/starts/stock.TestCount",
+          "place": {
+            "file": "../stock/outer_test.vare",
+            "package": "example.org/starts/stock",
+            "name": "outer_test.vare",
+            "line": 11,
+            "column": 6
+          }
+        }
+      ]
+    },
+    {
+      "kind": "error",
+      "package": "example.org/starts/stock",
+      "function": "Take",
+      "tag": "TooMuch",
+      "status": "checked",
+      "place": {
+        "file": "../stock/stock.vare",
+        "package": "example.org/starts/stock",
+        "name": "stock.vare",
+        "line": 7,
+        "column": 3
+      },
+      "tests": [
+        "example.org/starts/shop.TestOrderAgain/too_much"
+      ],
+      "checks": [
+        {
+          "test": "example.org/starts/shop.TestOrderAgain/too_much",
+          "place": {
+            "file": "main_test.vare",
+            "package": "example.org/starts/shop",
+            "name": "main_test.vare",
+            "line": 23,
+            "column": 7
+          }
+        }
+      ]
+    }
+  ],
+  "unmatched": [],
+  "limitations": [],
+  "labelled": [],
+  "policy": null,
+  "comparison": null
+}

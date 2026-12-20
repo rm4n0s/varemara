@@ -1,48 +1,83 @@
 package html
 
 import (
+	"bytes"
+	"mem"
+	"strconv"
 	"strings"
 	"testing"
+	"tools/routes/internal/model"
 	"tools/routes/internal/report"
 )
 
 // nasty is a text with markup, quotes, letters of other alphabets and the end of a script.
 const nasty = "<b class=\"x\">it's</b> é→Ω 😀 </script><script>alert(1)</script> <!--"
 
-// one returns a list of the one element x, in context.temp: a literal would be in the frame of the
-// function that writes it.
+// one returns a list of the one element x, in the allocator of the context.
 func one[E any](x E) []E {
-	list := make([]E, 1, context.temp)
+	list := make([]E, 1)
 	list[0] = x
 	return list
 }
 
-// document returns a document whose names, routes and tests are nasty texts.
-func document() *report.Document {
-	d := new(report.Document, context.temp)
-	d.SchemaVersion = report.Schema
-	d.Build.Options = make([]string, 0, context.temp)
-	d.Selection.Packages = one(nasty)
-	d.Status = report.Status{Complete: true, Tests: "passed", Problems: make([]report.Problem, 0, context.temp), FailedTests: one(nasty)}
-	d.Summary.ErrorRoutes = report.Count{Possible: 1, Executed: 1, Asserted: 1, Status: "complete"}
-	d.Packages = one(report.Package{Path: nasty, Summary: d.Summary, Functions: one(report.Function{Name: nasty, Summary: d.Summary})})
-	site := report.Site{Kind: "fail", Package: nasty, File: nasty, Line: 1, Column: 1}
-	check := report.Check{Test: nasty, Site: report.Site{Kind: "check", Package: nasty, File: nasty, Line: 2, Column: 3, Observed: true}}
-	d.Items = one(report.Item{Key: nasty, Kind: "error-route", Owner: report.Decl{Package: nasty, Name: nasty}, Tag: nasty, Steps: one(report.Decl{Package: nasty, Name: nasty}), Display: nasty, Sites: one(site), Uncertain: one(nasty), Executed: true, Asserted: true, ExecutedBy: one(nasty), AssertedBy: one(check)})
-	d.Unmatched = one(report.Unmatched{Key: nasty, Reason: "not-in-inventory", Tests: one(nasty)})
-	d.Limitations = one(report.Limitation{Kind: "error-route", Root: report.Decl{Package: nasty, Name: nasty}, Reason: "limit", Partial: true, Sites: make([]report.Site, 0, context.temp)})
-	d.Labelled = make([]report.Labelled, 0, context.temp)
-	return d
+// nastyReport returns a report whose names, files and tests are nasty texts, in the allocator of the
+// context: an open route with one that ran through it, a route of main, and one of everything else that
+// the page shows.
+func nastyReport() *report.Report {
+	inv := model.NewInventory()
+	fn, entry := model.Decl{Path: nasty, Name: nasty}, model.Decl{Path: nasty, Name: "main"}
+	site := model.Site{Kind: model.SiteCall, Package: nasty, File: nasty, Line: 1, Col: 2}
+	test := inv.AddStart(model.Start{Name: nasty, At: site})
+	main := inv.AddStart(model.Start{Name: "main", At: site, Main: true})
+	inv.Enter(false, fn, test)
+	inv.Enter(true, entry, main)
+	open := inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(fn), Tag: model.OpenTag, Open: nasty, Place: site})
+	open.AddSite(site)
+	open.AddExecution(nasty)
+	open.AddCheck(model.Check{Test: nasty, At: site})
+	below := inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(fn), Tag: nasty, Under: open.ID()})
+	below.AddExecution(nasty)
+	inv.Add(model.Item{Kind: model.OutcomeRoute, Steps: one(entry), Tag: nasty, Place: site})
+	inv.AddFunction(model.Function{Decl: model.Decl{Path: nasty, Name: "Far"}, Errors: one(nasty), At: site})
+	var at [dynamic]model.Site
+	at = append(at, site)
+	inv.Limit(model.Limitation{Kind: model.ErrorRoute, Root: fn, Reason: model.ReasonUnresolved, Detail: nasty, At: at})
+	r := new(report.Report)
+	r.Inv = inv
+	filter := new(string)
+	*filter = nasty
+	r.Build.Options = one(nasty)
+	r.Selection = report.Selection{Patterns: one(nasty), Packages: one(nasty), TestFilter: filter}
+	r.Status = report.Status{Tests: "failed", Problems: one(report.Problem{Package: nasty, Reason: "truncated", Detail: nasty}), FailedTests: one(nasty)}
+	r.Unmatched = one(report.Unmatched{Key: nasty, Reason: "not-in-inventory", Tests: one(nasty)})
+	r.Labelled = one(report.Labelled{Test: nasty, Status: "fail", Ran: one(nasty), Checked: one(nasty)})
+	r.Arrange()
+	c := new(report.Comparison)
+	c.Notes, c.Removed, c.LostCheck, c.NewlyUnreached = one(nasty), one(nasty), one(nasty), one(nasty)
+	c.Texts = make(map[string]string)
+	r.Comparison = c
+	r.Policy = new(report.Policy)
+	r.Policy.Gates = one(report.Gate{Flag: "-min-errors", Kind: "errors", Required: "100.00", Status: "incomplete", Reasons: one(nasty), Missing: one(nasty)})
+	r.Policy.Regression = one(report.Regression{Kind: "errors", Status: "failed", LostCheck: one(nasty), Unreached: one(nasty)})
+	return r
+}
+
+// pageOf returns the page of the report.
+func pageOf(t *testing.T, r *report.Report) string {
+	var buf bytes.Buffer
+	if err := Write(&buf, r); err != nil {
+		t.Fatalf("Write: %s", err.Route())
+	}
+	return buf.String()
 }
 
 // Every nasty text is escaped for its place: as text and in attributes no markup of it is left, and
 // in the data of the script it cannot end the script; the letters stay what they are.
 func TestEscaping(t *testing.T) {
-	page, err := Write(document(), context.temp)
-	if err != nil {
-		t.Fatalf("Write: %s", err.Route())
-	}
-	text := strings.FromBytes(page, context.temp)
+	ar := mem.NewArena(64 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	text := pageOf(t, nastyReport())
 	for _, raw := range []string{"<b class", "<script>alert", "</b>", "it's</b>", "<!-- "} {
 		if strings.Index(text, raw) >= 0 {
 			t.Errorf("the page has %q", raw)
@@ -59,15 +94,7 @@ func TestEscaping(t *testing.T) {
 			t.Errorf("the page has no %q", escaped)
 		}
 	}
-}
-
-// The page names nothing outside itself.
-func TestSelfContained(t *testing.T) {
-	page, err := Write(document(), context.temp)
-	if err != nil {
-		t.Fatal(err.Message)
-	}
-	text := strings.FromBytes(page, context.temp)
+	// The page names nothing outside itself.
 	for _, s := range []string{"http:", "https:", "src=", "<link", "@import", "url(", "fetch(", "XMLHttpRequest"} {
 		if strings.Index(text, s) >= 0 {
 			t.Errorf("the page has %q", s)
@@ -75,19 +102,56 @@ func TestSelfContained(t *testing.T) {
 	}
 }
 
-// The counts and the percentages of a row are those of the text.
-func TestRows(t *testing.T) {
-	for _, tt := range []struct {
-		part, whole int
-		want        string
-	}{{0, 0, "n/a"}, {1, 3, "33.33%"}, {199999, 200000, "99.99%"}, {1, 200000, "0.01%"}, {5, 5, "100.00%"}} {
-		if got := percent(tt.part, tt.whole, context.temp); got != tt.want {
-			t.Errorf("percent(%d, %d) = %s, want %s", tt.part, tt.whole, got, tt.want)
+// Each part of the page: the classes that the filters work with, what ran through an open call below
+// it, the route of main, the rows, and the links from a threshold to a route.
+func TestParts(t *testing.T) {
+	ar := mem.NewArena(64 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	inv := model.NewInventory()
+	inv.AddDir("m/p", "p")
+	a, b := model.Decl{Path: "m/p", Name: "A"}, model.Decl{Path: "m/p", Name: "main"}
+	place := func(line int) model.Site {
+		return model.Site{Kind: model.SiteCall, Package: "m/p", File: "p.vare", Line: line, Col: 2}
+	}
+	inv.Enter(false, a, inv.AddStart(model.Start{Name: "m/p.TestA", At: place(1)}))
+	inv.Enter(true, b, inv.AddStart(model.Start{Name: "m/p.main", At: place(2), Main: true}))
+	open := inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(a), Tag: model.OpenTag, Open: "Reader.Read", Place: place(3)})
+	open.AddSite(place(3))
+	open.AddExecution("m/p.TestA")
+	open.AddCheck(model.Check{Test: "m/p.TestA", At: place(4)})
+	below := inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(a), Tag: "Short", Under: open.ID(), Place: place(5)})
+	below.AddExecution("m/p.TestA")
+	missed := inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(a), Tag: "Zero", Place: place(6)})
+	inv.Add(model.Item{Kind: model.OutcomeRoute, Steps: one(b), Tag: "Saved", Place: place(7)})
+	r := report.Report{Inv: inv}
+	r.Arrange()
+	r.Policy = new(report.Policy)
+	r.Policy.Gates = one(report.Gate{Flag: "-min-errors", Kind: "errors", Required: "100.00", Checked: 1, Total: 2, Needed: 1, Status: "failed", Missing: one(missed.ID())})
+	n := -1
+	for i, it := range r.Routes {
+		if it == missed {
+			n = i
 		}
 	}
-	s := report.Summary{ErrorRoutes: report.Count{Possible: 4, Executed: 2, Asserted: 1, Status: "partial"}}
-	rows := rowsOf(s, true, context.temp)
-	if r := rows[1]; r.Possible != 4 || r.Executed != 2 || r.Asserted != 1 || r.Executedp != "50.00%" || r.Assertedp != "25.00%" || r.Note != "known routes only, incomplete evidence" {
-		t.Errorf("the row is %v", r)
+	text := pageOf(t, &r)
+	for _, s := range []string{
+		"class=\"item checked\" data-kind=\"error\" data-status=\"checked\"",
+		"class=\"item ran under\" data-kind=\"error\" data-status=\"ran\"",
+		"class=\"item not-run\" data-kind=\"outcome\" data-status=\"not-run\"",
+		"<code>main=&gt;Saved</code> <span class=\"site\">p/p.vare:7:2</span>",
+		"<span class=\"note\">depends on what is passed in</span>",
+		"<dt>Checked by</dt><dd>m/p.TestA at p/p.vare:4:2</dd>",
+		"<tr id=\"count-errors\"><th scope=\"row\">Error routes</th><td class=\"routes\">2</td><td class=\"checked\">1</td><td class=\"ran\">0</td><td class=\"not-run\">1</td>",
+		"<tr id=\"count-main-outcomes\"><th scope=\"row\">Outcome routes from main</th><td class=\"routes\">1</td>",
+		strings.Concat(context.temp, "<li>not run: <a href=\"#route-", strconv.Itoa(n, context.temp), "\">A.Zero</a></li>"),
+		strings.Concat(context.temp, "<li id=\"route-", strconv.Itoa(n, context.temp), "\" class=\"item not-run\""),
+	} {
+		if strings.Index(text, s) < 0 {
+			t.Errorf("the page has no %q", s)
+		}
+	}
+	if strings.Index(text, "count-main-errors") >= 0 {
+		t.Error("the page has a row of the errors of main, which has none")
 	}
 }

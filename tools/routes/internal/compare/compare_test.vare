@@ -1,32 +1,13 @@
 package compare
 
 import (
+	"bytes"
+	"mem"
 	"strings"
 	"testing"
+	"tools/routes/internal/model"
 	"tools/routes/internal/report"
 )
-
-// The change of a percentage, in points with two decimals and a sign, and n/a for an empty row.
-func TestPoints(t *testing.T) {
-	for _, tt := range []struct {
-		p0, w0, p1, w1 int
-		want           string
-	}{
-		{1, 2, 1, 2, "+0.00 pp"},
-		{5, 6, 6, 7, "+2.38 pp"},
-		{6, 6, 6, 7, "-14.29 pp"},
-		{4, 6, 5, 7, "+4.76 pp"},
-		{0, 1, 1, 1, "+100.00 pp"},
-		{1, 1, 0, 1, "-100.00 pp"},
-		{1, 3, 1, 3, "+0.00 pp"},
-		{0, 0, 1, 1, "n/a"},
-		{1, 1, 0, 0, "n/a"},
-	} {
-		if got := Points(tt.p0, tt.w0, tt.p1, tt.w1); got != tt.want {
-			t.Errorf("Points(%d/%d, %d/%d) = %s, want %s", tt.p0, tt.w0, tt.p1, tt.w1, got, tt.want)
-		}
-	}
-}
 
 // text returns a pointer to the string.
 func text(s string) *string {
@@ -71,15 +52,130 @@ func TestFields(t *testing.T) {
 	}
 }
 
+// decl returns the function name of the package m/p.
+func decl(name string) model.Decl { return model.Decl{Path: "m/p", Name: name} }
+
+// one returns a list of the one element x, in context.temp.
+func one[E any](x E) []E {
+	list := make([]E, 1, context.temp)
+	list[0] = x
+	return list
+}
+
+// A was is a route of the saved report of TestCompare: the function that it starts at, and what the
+// tests did with it.
+type was struct {
+	name  string
+	state string // "checked", "ran", "not run"
+	main  bool
+}
+
+// savedOf returns a saved report with the routes "error-route m/p.name : Full".
+func savedOf(routes []was, functions, unreached []string) *report.Saved {
+	s := new(report.Saved)
+	s.Routes = make(map[string]report.Was)
+	s.Functions = make(map[string]bool)
+	s.Unreached = make(map[string]bool)
+	for _, r := range routes {
+		s.Routes[strings.Concat(context.allocator, "error-route m/p.", r.name, " : Full")] = report.Was{Route: strings.Concat(context.allocator, r.name, ".Full"), Main: r.main, Ran: r.state != "not run", Checked: r.state == "checked", Function: strings.Concat(context.allocator, "m/p.", r.name)}
+	}
+	for _, f := range functions {
+		s.Functions[strings.Concat(context.allocator, "m/p.", f)] = true
+	}
+	for _, f := range unreached {
+		s.Unreached[strings.Concat(context.allocator, "m/p.", f)] = true
+	}
+	return s
+}
+
+// The lists of a comparison. A route that is gone is removed; when its function is still there and no
+// test enters it any more, its run and its check are lost too, since a test was taken away: but not for
+// a route of main, and not when a test still enters the function, whose code then lost the route. A
+// function that no test reaches now is in its list only when a test reached it before.
+func TestCompare(t *testing.T) {
+	ar := mem.NewArena(16 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	base := savedOf([]was{
+		{"Same", "checked", false}, {"Gained", "ran", false}, {"Ran", "not run", false}, {"Unchecked", "checked", false}, {"Stopped", "ran", false},
+		{"Deleted", "checked", false}, {"Alone", "checked", false}, {"Idle", "not run", false}, {"Changed", "checked", false}, {"main", "ran", true},
+	}, []string{"Alone", "Never"}, []string{"Never"})
+	inv := model.NewInventory()
+	test := inv.AddStart(model.Start{Name: "m/p.TestA"})
+	for _, r := range []was{{"Same", "checked", false}, {"Gained", "checked", false}, {"Ran", "ran", false}, {"Unchecked", "ran", false}, {"Stopped", "not run", false}, {"New", "checked", false}, {"NewRan", "ran", false}} {
+		inv.Enter(false, decl(r.name), test)
+		it := inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(decl(r.name)), Tag: "Full"})
+		if r.state != "not run" {
+			it.AddExecution("m/p.TestA")
+		}
+		if r.state == "checked" {
+			it.AddCheck(model.Check{Test: "m/p.TestA"})
+		}
+	}
+	for _, name := range []string{"Alone", "Idle", "Changed", "main"} {
+		inv.AddKnown(decl(name))
+	}
+	inv.Enter(false, decl("Changed"), test)
+	for _, name := range []string{"Alone", "Never", "Young"} {
+		inv.AddFunction(model.Function{Decl: decl(name), Errors: one("Full")})
+	}
+	cur := report.Report{Inv: inv}
+	cur.Arrange()
+	c := Compare(base, &cur)
+	for _, l := range []struct {
+		name string
+		got  []string
+		want string
+	}{
+		{"newly checked", c.NewlyChecked, "Gained"},
+		{"newly run", c.NewlyRan, "Ran"},
+		{"lost checks", c.LostCheck, "Alone Unchecked"},
+		{"lost runs", c.LostRun, "Alone Stopped"},
+		{"added", c.Added, "New NewRan"},
+		{"added and not checked", c.AddedUnchecked, "NewRan"},
+		{"removed", c.Removed, "Alone Changed Deleted Idle main"},
+	} {
+		names := make([dynamic]string)
+		for _, key := range l.got {
+			names = append(names, strings.TrimSuffix(strings.TrimPrefix(key, "error-route m/p."), " : Full"))
+		}
+		if got := strings.Join(names[:], " "); got != l.want {
+			t.Errorf("%s: %s, want %s", l.name, got, l.want)
+		}
+	}
+	if len(c.NewlyUnreached) != 1 || c.NewlyUnreached[0] != "m/p.Alone" {
+		t.Errorf("newly unreached: %v", c.NewlyUnreached)
+	}
+	if got := TextOf(c, inv, "error-route m/p.Deleted : Full", context.temp); got != "Deleted.Full" {
+		t.Errorf("the text of a route that is gone is %s", got)
+	}
+	// The same in the text.
+	var buf bytes.Buffer
+	if err := Write(&buf, c, &cur); err != nil {
+		t.Fatal(err.Message)
+	}
+	for _, s := range []string{
+		"\nchecked before, not now:\n  Alone.Full\n  Unchecked.Full\n", "\nran before, not now:\n  Alone.Full\n  Stopped.Full\n",
+		"\nnew, not checked:\n  NewRan.Full\n", "\nfunctions that no test reaches any more:\n  m/p.Alone\n", "\nnew and checked: 1\n", "  functions not reached: 3 (+3)\n",
+	} {
+		if strings.Index(buf.String(), s) < 0 {
+			t.Errorf("no %q in\n%s", s, buf.String())
+		}
+	}
+}
+
 // What makes either side not whole is noted, and named for its side.
 func TestNotes(t *testing.T) {
+	ar := mem.NewArena(16 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
 	complete := report.Count{Status: "complete"}
-	whole := report.Summary{ErrorTags: complete, ErrorRoutes: complete, OutcomeTags: complete, OutcomeRoutes: complete}
-	base := &report.Document{Status: report.Status{Complete: false, Tests: "failed", Problems: []report.Problem{{Package: "p", Reason: "filter"}, {Package: "p", Reason: "truncated", Detail: "at 9"}}}, Summary: whole}
+	base := savedOf(nil, nil, nil)
+	base.Status = report.Status{Complete: false, Tests: "failed", Problems: []report.Problem{{Package: "p", Reason: "filter"}, {Package: "p", Reason: "truncated", Detail: "at 9"}}}
+	base.Summary = report.Summary{Errors: complete, Outcomes: complete}
 	base.Selection.TestFilter = text("TestX")
-	cur := &report.Document{Status: report.Status{Complete: true, Tests: "none"}, Summary: whole}
-	cur.Summary.OutcomeRoutes.Status = "partial"
-	c := Compare(base, cur, context.temp)
+	cur := report.Report{Inv: model.NewInventory(), Status: report.Status{Complete: true, Tests: "none"}, Summary: report.Summary{Errors: complete, Outcomes: report.Count{Status: "partial"}}}
+	c := Compare(base, &cur)
 	got := strings.Join(c.Notes, "; ", context.temp)
 	want := "the evidence of the saved report is not whole: p truncated at 9; the tests of the saved report were filtered by -run TestX; tests failed in the saved report; no test ran for this report: its build is not known; the outcome routes of this report are partial"
 	if got != want {
@@ -87,20 +183,14 @@ func TestNotes(t *testing.T) {
 	}
 }
 
-// A function is paired by its name: one only before is removed, one only after is added, one in
-// both is kept with its rows before and after.
-func TestFunctions(t *testing.T) {
-	row := func(n int) report.Summary { return report.Summary{ErrorRoutes: report.Count{Possible: n}} }
-	base := &report.Document{Packages: []report.Package{{Path: "p", Functions: []report.Function{{Name: "B", Summary: row(2)}, {Name: "C", Summary: row(1)}}}}}
-	cur := &report.Document{Packages: []report.Package{{Path: "p", Functions: []report.Function{{Name: "A", Summary: row(1)}, {Name: "B", Summary: row(3)}}}, {Path: "q"}}}
-	c := Compare(base, cur, context.temp)
-	if len(c.Packages) != 2 || c.Packages[0].Change != "kept" || c.Packages[1].Change != "added" {
-		t.Fatalf("the packages are %v", c.Packages)
+// The counts with their changes, each with its sign.
+func TestChanges(t *testing.T) {
+	b, n := report.Count{Checked: 4, Ran: 2}, report.Count{Checked: 5, Ran: 1, NotRun: 1}
+	if got := Changes(b, n, context.temp); got != "7 (+1), 5 checked (+1), 1 ran (-1), 1 not run (+1)" {
+		t.Errorf("the changes are %s", got)
 	}
-	fs := c.Packages[0].Functions
-	if len(fs) != 3 || fs[0].Name != "A" || fs[0].Change != "added" || fs[1].Name != "B" || fs[1].Change != "kept" ||
-		fs[1].Summary.ErrorRoutes.Before.Possible != 2 || fs[1].Summary.ErrorRoutes.After.Possible != 3 || fs[2].Name != "C" || fs[2].Change != "removed" {
-		t.Errorf("the functions are %v", fs)
+	if got := Changes(n, n, context.temp); got != "7 (+0), 5 checked (+0), 1 ran (+0), 1 not run (+0)" {
+		t.Errorf("no change is %s", got)
 	}
 }
 
@@ -125,34 +215,46 @@ func TestFell(t *testing.T) {
 	}
 }
 
-// Each kind is decided apart: a lost outcome does not fail the errors, a partial search of the
-// errors makes them incomplete and leaves the outcomes, and failed tests make both incomplete.
+// Each kind is decided apart: a lost outcome does not fail the errors, a partial search of the errors
+// makes them incomplete and leaves the outcomes, and failed tests make both incomplete. A function that
+// no test reaches any more fails the kinds of its tags.
 func TestRegressions(t *testing.T) {
-	complete := report.Count{Possible: 2, Executed: 2, Asserted: 2, Status: "complete"}
-	whole := report.Summary{ErrorTags: complete, ErrorRoutes: complete, OutcomeTags: complete, OutcomeRoutes: complete}
-	base := &report.Document{Status: report.Status{Complete: true, Tests: "passed"}, Summary: whole}
-	cur := &report.Document{Status: report.Status{Complete: true, Tests: "passed"}, Summary: whole}
-	c := &report.Comparison{Summary: delta(whole, whole), LostAssertion: []string{"outcome-route x"}}
-	regs := Regressions(c, base, cur, context.temp)
-	if regs[0].Status != "passed" || regs[1].Status != "failed" || len(regs[1].LostAssertion) != 1 {
-		t.Errorf("a lost outcome: %v", regs)
+	ar := mem.NewArena(16 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	complete := report.Count{Checked: 2, Status: "complete"}
+	whole := report.Summary{Errors: complete, Outcomes: complete}
+	base := savedOf(nil, nil, nil)
+	base.Status = report.Status{Complete: true, Tests: "passed"}
+	base.Summary = whole
+	cur := report.Report{Status: base.Status, Summary: whole}
+	status := func(c *report.Comparison) string {
+		regs := Regressions(c, base, &cur)
+		return strings.Concat(context.temp, Line(regs[0]), "\n", Line(regs[1]))
 	}
-	c.LostAssertion = nil
-	c.LostExecution = []string{"error-tag y"}
-	if regs := Regressions(c, base, cur, context.temp); regs[0].Status != "failed" || len(regs[0].LostExecution) != 1 || regs[1].Status != "passed" {
-		t.Errorf("a lost execution of an error: %v", regs)
+	c := &report.Comparison{Before: whole, LostCheck: one("outcome-route x")}
+	want := func(name, got, want string) {
+		if got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", name, got, want)
+		}
 	}
-	c.LostExecution = nil
-	c.LostAssertion = []string{"outcome-route x"}
-	cur.Summary.ErrorRoutes.Status = "partial"
-	c.Summary = delta(whole, cur.Summary)
-	regs = Regressions(c, base, cur, context.temp)
-	if regs[0].Status != "incomplete" || strings.Join(regs[0].Reasons, "; ", context.temp) != "the error routes of this report are partial" || regs[1].Status != "failed" {
-		t.Errorf("a partial search of the errors: %v", regs)
-	}
+	want("a lost check of an outcome", status(c), "-fail-on-regression errors: passed\n-fail-on-regression outcomes: failed, 1 checked before, not now")
+	c.LostCheck = nil
+	c.LostRun = one("error-route y")
+	want("a lost run of an error", status(c), "-fail-on-regression errors: failed, 1 ran before, not now\n-fail-on-regression outcomes: passed")
+	c.LostRun = nil
+	far := new(model.Function)
+	*far = model.Function{Decl: decl("Far"), Outcomes: one("Left")}
+	cur.Unreached = one(far)
+	want("a function that was never reached", status(c), "-fail-on-regression errors: passed\n-fail-on-regression outcomes: passed")
+	c.NewlyUnreached = one("m/p.Far")
+	want("a function that no test reaches any more", status(c), "-fail-on-regression errors: passed\n-fail-on-regression outcomes: failed, 1 reached before, not now")
+	c.NewlyUnreached = nil
+	cur.Summary.Errors = report.Count{Checked: 2, Unreached: 1, Status: "complete"}
+	want("a tag that no test reaches", status(c), "-fail-on-regression errors: failed, the share that is checked fell from 2 of 2 to 2 of 3, the share that ran fell from 2 of 2 to 2 of 3\n-fail-on-regression outcomes: passed")
+	cur.Summary.Errors = report.Count{Checked: 1, Ran: 1, Status: "partial"}
+	want("a partial search", status(c), "-fail-on-regression errors: incomplete, the share that is checked fell from 2 of 2 to 1 of 2; not whole: the error routes of this report are partial\n-fail-on-regression outcomes: passed")
+	cur.Summary = whole
 	base.Status.Tests = "failed"
-	regs = Regressions(c, base, cur, context.temp)
-	if regs[0].Status != "incomplete" || regs[1].Status != "incomplete" || len(regs[1].LostAssertion) != 1 {
-		t.Errorf("failed tests: %v", regs)
-	}
+	want("failed tests", status(c), "-fail-on-regression errors: incomplete; not whole: tests failed in the saved report\n-fail-on-regression outcomes: incomplete; not whole: tests failed in the saved report")
 }

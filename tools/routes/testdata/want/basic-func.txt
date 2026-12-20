@@ -1,24 +1,17 @@
-Varemara routes
-                  Possible   Executed            Asserted
-Error tags               4     3  75.00%           3  75.00%
-Error routes             6     5  83.33%           4  66.67%
-Outcome tags             1     1 100.00%           1 100.00%
-Outcome routes           2     2 100.00%           1  50.00%
+routes through example.org/cov/service.UserService.CreateUser
 
-function example.org/cov/service.UserService.CreateUser
-                  Possible   Executed            Asserted
-Error tags               0     0     n/a           0     n/a
-Error routes             2     1  50.00%           1  50.00%
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           1     1 100.00%           1 100.00%
+TestCreate (example.org/cov/service/service_test.vare:10:6)
+  checked   UserService.CreateUser->Save.DiskFull   example.org/cov/store/store.vare:10:3
+              calls at example.org/cov/service/service.vare:16:6, example.org/cov/service/service.vare:17:6
+              ran in example.org/cov/service.TestCreate
+              checked by example.org/cov/service.TestCreate at example.org/cov/service/service_test.vare:24:6
+  checked   UserService.CreateUser->audit=>Audited  example.org/cov/service/service.vare:47:2  event
+              calls at example.org/cov/service/service.vare:19:2
+              ran in example.org/cov/service.TestCreate
+              checked by example.org/cov/service.TestCreate at example.org/cov/service/service_test.vare:18:6
+  not run   UserService.CreateUser->Save.DiskFull   example.org/cov/cache/cache.vare:7:3
+              calls at example.org/cov/service/service.vare:18:6
 
-never executed         route UserService.CreateUser->Save.DiskFull  example.org/cov/cache/cache.vare:7:3
-    calls at service.vare:18:6
-asserted               route UserService.CreateUser->Save.DiskFull  example.org/cov/store/store.vare:10:3
-    calls at service.vare:16:6, service.vare:17:6
-    executed by TestCreate
-    asserted by TestCreate at service_test.vare:24:6
-asserted               route UserService.CreateUser->audit.Audited  service.vare:47:2
-    calls at service.vare:19:2
-    executed by TestCreate
-    asserted by TestCreate at service_test.vare:18:6
+8 routes: 5 checked, 2 ran but not checked, 1 not run.
+  errors:    6 routes: 4 checked, 1 ran but not checked, 1 not run
+  outcomes:  2 routes: 1 checked, 1 ran but not checked, 0 not run

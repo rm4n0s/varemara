@@ -283,7 +283,7 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 			c = chains.follow(c)
 			c.fromMain(m.inv, made)
 			context.temp = rec.Allocator()
-			for _, key := range m.itemsOf(model.ErrorRoute, c.steps, tag, name) {
+			for _, key := range m.itemsOf(model.ErrorRoute, c.steps, tag, name, c.site) {
 				note(executed, runKey(r.Run, key), hold)
 			}
 		case "grow":
@@ -305,7 +305,7 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 			m.execute(test, st, r.Run, executed, key, model.OutcomeTag, tag)
 			keys = append(keys, key)
 			m.ran(steps)
-			for _, key := range m.executeRoute(test, st, r.Run, executed, model.OutcomeRoute, steps, tag, name) {
+			for _, key := range m.executeRoute(test, st, r.Run, executed, model.OutcomeRoute, steps, tag, name, r.Words[1]) {
 				keys = append(keys, key)
 			}
 			l.keys = keys[:]
@@ -334,7 +334,7 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 	for _, c := range chains.all {
 		rec.Reset()
 		context.temp = rec.Allocator()
-		m.executeRoute(c.test, c.status, c.run, executed, model.ErrorRoute, c.steps, c.tag, c.name)
+		m.executeRoute(c.test, c.status, c.run, executed, model.ErrorRoute, c.steps, c.tag, c.name, c.site)
 	}
 	if late > 0 {
 		m.problem(s.Package, "late", itoa(late))
@@ -545,11 +545,16 @@ func visible(inv *model.Inventory, steps []step, tag model.Decl) ([]step, []stri
 // that goes through an open call, the route with what ran, which is added below the open route, and
 // the route of the inventory that starts behind the call, if there is one. When the inventory has
 // no route from the entry, it is the longest end of it that the inventory has: a worker's, whose
-// error another function took over. It returns none when the inventory has nothing of it.
-func (m *Merge) itemsOf(k model.Kind, ran []step, tag model.Decl, name string) []string {
+// error another function took over (onlyWhole says when it cannot be one). It returns none when the
+// inventory has nothing of it.
+func (m *Merge) itemsOf(k model.Kind, ran []step, tag model.Decl, name, site string) []string {
 	keys := make([dynamic]string, context.temp)
 	steps, next := visible(m.inv, ran, tag)
+	whole := m.onlyWhole(k, steps)
 	for i := range steps {
+		if i > 0 && whole {
+			break
+		}
 		key := routeKey(k, steps[i:], tag, name)
 		// One that ran through an open call before is there too, and is asked for its call again.
 		if it := m.inv.Find(key); it != nil && it.Under == "" {
@@ -560,7 +565,9 @@ func (m *Merge) itemsOf(k model.Kind, ran []step, tag model.Decl, name string) [
 		if open == nil {
 			continue
 		}
-		m.inv.Add(routeItem(k, steps[i:], tag, name, open.Key(context.temp)))
+		under := routeItem(k, steps[i:], tag, name, open.Key(context.temp))
+		under.Place = m.placeOf(k, tag, name, site, open)
+		m.inv.Add(under)
 		keys = append(keys, key)
 		for j := i + n; j < len(steps); j++ {
 			if key := routeKey(k, steps[j:], tag, name); m.inv.Find(key) != nil {
@@ -573,12 +580,54 @@ func (m *Merge) itemsOf(k model.Kind, ran []step, tag model.Decl, name string) [
 	return keys[:]
 }
 
+// onlyWhole reports whether a route that ran is the one from its entry or none: the inventory lacks it
+// because it goes through a function twice, which a search does not follow, or because the search from
+// the entry stopped. The end of it is then the way of another run, which this one did not take.
+func (m *Merge) onlyWhole(k model.Kind, steps []step) bool {
+	for i, s := range steps {
+		for _, t := range steps[:i] {
+			if t.decl == s.decl {
+				return true
+			}
+		}
+	}
+	for _, l := range m.inv.Limitations() {
+		if len(steps) > 0 && l.Partial() && l.Kind == k && l.Root == steps[0].decl {
+			return true
+		}
+	}
+	return false
+}
+
+// placeOf returns the place of a route that ran through the open route: the fail or grow that the
+// stream names at site ("path/file:line", without a column, which the item of the tag has), and for
+// one in a package that is not selected the open call.
+func (m *Merge) placeOf(k model.Kind, tag model.Decl, name, site string, open *model.Item) model.Site {
+	if !m.inv.IsSelected(tag.Path) {
+		return open.Place
+	}
+	kind := model.ErrorTag
+	if k.IsOutcome() {
+		kind = model.OutcomeTag
+	}
+	declared := m.inv.Find(tagKey(kind, tag, name))
+	if declared == nil || len(declared.Sites) == 0 {
+		return open.Place
+	}
+	for _, s := range declared.Sites {
+		if strings.HasSuffix(site, strings.Concat(context.temp, "/", s.File, ":", itoa(s.Line))) {
+			return s
+		}
+	}
+	return declared.Sites[0]
+}
+
 // executeRoute notes that the run executed the items of a route that ran (itemsOf), and the open
 // route that one of them is below, and returns their keys. A route that entered a selected package
 // and that the inventory does not have is Unmatched; one that entered none is outside what is
 // counted.
-func (m *Merge) executeRoute(test, st string, run int, executed map[string]bool, k model.Kind, ran []step, tag model.Decl, name string) []string {
-	keys := m.itemsOf(k, ran, tag, name)
+func (m *Merge) executeRoute(test, st string, run int, executed map[string]bool, k model.Kind, ran []step, tag model.Decl, name, site string) []string {
+	keys := m.itemsOf(k, ran, tag, name, site)
 	if len(keys) == 0 {
 		if steps, _ := visible(m.inv, ran, tag); len(steps) > 0 {
 			m.unmatched(routeKey(k, steps, tag, name), NotInInventory, test)
@@ -722,7 +771,7 @@ func (m *Merge) check(r Record, test, st string, executed map[string]bool, leave
 		// The query names the steps from first on: it checks a route that has no others.
 		all, _ := visible(m.inv, steps, tag)
 		before, _ := visible(m.inv, steps[:first], tag)
-		for _, key := range m.itemsOf(kinds[1], steps, tag, name) {
+		for _, key := range m.itemsOf(kinds[1], steps, tag, name, "") {
 			if len(m.inv.Find(key).Steps) <= len(all)-len(before) {
 				credit(key)
 			}

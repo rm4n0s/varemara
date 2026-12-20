@@ -180,6 +180,12 @@ type Item struct {
 	// them), "resume" (a call in a resume block, under each place that was kept), "branch" (a
 	// step that names itself with a name that it works out).
 	Uncertain [dynamic]string
+	// Place is where a reader is sent for the route (§28.9): its fail or grow, the open call, or, when
+	// that is in no selected package, the last call that a selected package makes. It is the zero Site
+	// for an item that has no place.
+	Place Site
+
+	key string // the text of Key, for an item of an Inventory
 }
 
 // OpenTag is the tag of an open route: any that the function behind its call has.
@@ -195,6 +201,9 @@ var Reasons = [...]string{"interface", "value", "through", "resume", "branch"}
 //
 // Allocates: the text is one block of a.
 func (it *Item) Key(a mem.Allocator = context.allocator) string {
+	if it.key != "" {
+		return strings.Clone(it.key, a)
+	}
 	b := strings.NewBuilder(context.temp)
 	defer b.Free()
 	b.WriteString(it.Kind.String())
@@ -219,6 +228,9 @@ func (it *Item) Key(a mem.Allocator = context.allocator) string {
 	return strings.Clone(b.String(), a)
 }
 
+// ID returns the key of an item of an Inventory, which the inventory holds: nothing is allocated.
+func (it *Item) ID() string { return it.key }
+
 // Owner returns the declaration that a breakdown puts the item under: the declaration of a tag,
 // the root of a route.
 func (it *Item) Owner() Decl { return it.Steps[0] }
@@ -229,7 +241,21 @@ func (it *Item) Owner() Decl { return it.Steps[0] }
 // "load->Reader.Read.*".
 //
 // Allocates: the text is one block of a.
-func (it *Item) Display(a mem.Allocator = context.allocator) string {
+func (it *Item) Display(a mem.Allocator = context.allocator) string { return it.display(".", a) }
+
+// Text returns the route as a report for a reader has it (§28.9): as Display, with "=>" in front of the
+// name of an outcome, "Save=>Saved".
+//
+// Allocates: the text is one block of a.
+func (it *Item) Text(a mem.Allocator = context.allocator) string {
+	if it.Kind.IsOutcome() {
+		return it.display("=>", a)
+	}
+	return it.display(".", a)
+}
+
+// display is Display with what stands in front of the tag.
+func (it *Item) display(end string, a mem.Allocator) string {
 	b := strings.NewBuilder(context.temp)
 	defer b.Free()
 	for i, d := range it.Steps {
@@ -242,9 +268,42 @@ func (it *Item) Display(a mem.Allocator = context.allocator) string {
 		b.WriteString("->")
 		b.WriteString(it.Open)
 	}
-	b.WriteString(".")
+	b.WriteString(end)
 	b.WriteString(it.Tag)
 	return strings.Clone(b.String(), a)
+}
+
+// A State is what the tests did with a route (§28.9), in the order in which a report prefers them.
+type State int
+
+// The states: a test ran the item and named it in a check that succeeded; a test ran it and no test
+// checked it; no test ran it.
+const (
+	Checked State = iota
+	Ran
+	NotRun
+)
+
+// String returns the words of a report for the state.
+func (s State) String() string {
+	switch s {
+	case Checked:
+		return "checked"
+	case Ran:
+		return "ran"
+	}
+	return "not run"
+}
+
+// State returns what the tests did with the item.
+func (it *Item) State() State {
+	switch {
+	case !it.Executed():
+		return NotRun
+	case it.Asserted():
+		return Checked
+	}
+	return Ran
 }
 
 // Executed reports whether a test executed the item.
@@ -323,6 +382,7 @@ type Inventory struct {
 	items  [dynamic]*Item
 	limits [dynamic]*Limitation
 	byKey  map[string]*Item
+	texts  map[string]string // each name of the items, once (text)
 	arena  *mem.Arena
 	alloc  mem.Allocator
 
@@ -335,6 +395,8 @@ type Inventory struct {
 	testCode  map[string]bool
 	selected  map[string]bool
 	programs  map[string]bool
+	known     map[string]bool   // the functions of the selected packages
+	dirs      map[string]string // the directory of each package, from that of the call, "" when it has none to name
 }
 
 // The size of a chunk of the arena of an inventory.
@@ -358,9 +420,23 @@ func NewInventory(a mem.Allocator = context.allocator) *Inventory {
 	inv.testCode = make(map[string]bool)
 	inv.selected = make(map[string]bool)
 	inv.programs = make(map[string]bool)
+	inv.known = make(map[string]bool)
+	inv.dirs = make(map[string]string)
+	inv.texts = make(map[string]string)
 	inv.arena = ar
 	inv.alloc = ar.Allocator()
 	return inv
+}
+
+// text returns the copy of s that the inventory has, made when s is asked for first: the routes name
+// the same packages, functions and files again and again.
+func (inv *Inventory) text(s string) string {
+	if t, ok := inv.texts[s]; ok {
+		return t
+	}
+	t := strings.Clone(s, inv.alloc)
+	inv.texts[t] = t
+	return t
 }
 
 // Add adds the item, or merges it into the item of the same identity: its sites, the tests that
@@ -376,36 +452,42 @@ func (inv *Inventory) Add(it Item) *Item {
 		p.Kind = it.Kind
 		p.Steps = make([]Decl, len(it.Steps))
 		for i, d := range it.Steps {
-			p.Steps[i] = Decl{Path: strings.Clone(d.Path), Name: strings.Clone(d.Name)}
+			p.Steps[i] = Decl{Path: inv.text(d.Path), Name: inv.text(d.Name)}
 		}
-		p.Tag = strings.Clone(it.Tag)
-		p.Open = strings.Clone(it.Open)
-		p.Under = strings.Clone(it.Under)
+		p.Tag = inv.text(it.Tag)
+		p.Open = inv.text(it.Open)
+		p.Under = inv.text(it.Under)
 		if it.Declared.Name != "" {
-			p.Declared = Decl{Path: strings.Clone(it.Declared.Path), Name: strings.Clone(it.Declared.Name)}
+			p.Declared = Decl{Path: inv.text(it.Declared.Path), Name: inv.text(it.Declared.Name)}
 		}
 		p.Sites = make([dynamic]Site)
 		p.ExecutedBy = make([dynamic]string)
 		p.AssertedBy = make([dynamic]Check)
 		p.Uncertain = make([dynamic]string)
 		inv.items = append(inv.items, p)
-		inv.byKey[strings.Clone(key)] = p
+		p.key = strings.Clone(key)
+		inv.byKey[p.key] = p
+	}
+	if p.Place.File == "" && it.Place.File != "" {
+		p.Place = it.Place
+		p.Place.Package = inv.text(it.Place.Package)
+		p.Place.File = inv.text(it.Place.File)
 	}
 	for _, s := range it.Sites {
-		s.Package = strings.Clone(s.Package)
-		s.File = strings.Clone(s.File)
+		s.Package = inv.text(s.Package)
+		s.File = inv.text(s.File)
 		p.AddSite(s)
 	}
 	for _, t := range it.ExecutedBy {
-		p.AddExecution(strings.Clone(t))
+		p.AddExecution(inv.text(t))
 	}
 	for _, r := range it.Uncertain {
-		p.AddUncertain(strings.Clone(r))
+		p.AddUncertain(inv.text(r))
 	}
 	for _, c := range it.AssertedBy {
-		c.Test = strings.Clone(c.Test)
-		c.At.Package = strings.Clone(c.At.Package)
-		c.At.File = strings.Clone(c.At.File)
+		c.Test = inv.text(c.Test)
+		c.At.Package = inv.text(c.At.Package)
+		c.At.File = inv.text(c.At.File)
 		p.AddCheck(c)
 	}
 	return p
@@ -488,9 +570,9 @@ func (inv *Inventory) Limit(l Limitation) {
 	if p == nil {
 		p = new(Limitation)
 		p.Kind = l.Kind
-		p.Root = Decl{Path: strings.Clone(l.Root.Path), Name: strings.Clone(l.Root.Name)}
-		p.Reason = strings.Clone(l.Reason)
-		p.Detail = strings.Clone(l.Detail)
+		p.Root = Decl{Path: inv.text(l.Root.Path), Name: inv.text(l.Root.Name)}
+		p.Reason = inv.text(l.Reason)
+		p.Detail = inv.text(l.Detail)
 		p.At = make([dynamic]Site)
 		inv.limits = append(inv.limits, p)
 	}
@@ -500,8 +582,8 @@ func (inv *Inventory) Limit(l Limitation) {
 			known = known || t.Kind == s.Kind && t.at(s)
 		}
 		if !known {
-			s.Package = strings.Clone(s.Package)
-			s.File = strings.Clone(s.File)
+			s.Package = inv.text(s.Package)
+			s.File = inv.text(s.File)
 			p.At = append(p.At, s)
 		}
 	}

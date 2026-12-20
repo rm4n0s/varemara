@@ -1,80 +1,19 @@
-Varemara routes
-                  Possible   Executed            Asserted
-Error tags               4     3  75.00%           3  75.00%
-Error routes             6     5  83.33%           4  66.67%
-Outcome tags             1     1 100.00%           1 100.00%
-Outcome routes           2     2 100.00%           1  50.00%
+TestCreate (example.org/cov/service/service_test.vare:10:6)
+  checked   UserService.CreateUser->Save.DiskFull  example.org/cov/store/store.vare:10:3
+  not run   UserService.CreateUser->Save.DiskFull  example.org/cov/cache/cache.vare:7:3
 
-package example.org/cov/cache
-                  Possible   Executed            Asserted
-Error tags               1     0   0.00%           0   0.00%
-Error routes             0     0     n/a           0     n/a
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           0     0     n/a           0     n/a
-function Save
-Error tags               1     0   0.00%           0   0.00%
+TestUpdate (example.org/cov/service/service_test.vare:30:6)
+  ran       UserService.UpdateUser->Save.DiskFull  example.org/cov/store/store.vare:10:3  not checked
 
-never executed         tag   Save.DiskFull  cache.vare:7:3
+TestFirst (example.org/cov/service/service_test.vare:47:6)
+  checked   FirstName->First.Empty  example.org/cov/service/service.vare:53:3
 
-package example.org/cov/service
-                  Possible   Executed            Asserted
-Error tags               1     1 100.00%           1 100.00%
-Error routes             4     3  75.00%           2  50.00%
-Outcome tags             1     1 100.00%           1 100.00%
-Outcome routes           2     2 100.00%           1  50.00%
-function First
-Error tags               1     1 100.00%           1 100.00%
-function FirstName
-Error routes             1     1 100.00%           1 100.00%
-function UserService.CreateUser
-Error routes             2     1  50.00%           1  50.00%
-Outcome routes           1     1 100.00%           1 100.00%
-function UserService.UpdateUser
-Error routes             1     1 100.00%           0   0.00%
-Outcome routes           1     1 100.00%           0   0.00%
-function audit
-Outcome tags             1     1 100.00%           1 100.00%
+TestSave (example.org/cov/store/store_test.vare:5:6)
+  checked   Save.DiskFull  example.org/cov/store/store.vare:10:3
 
-asserted               tag   First.Empty  service.vare:53:3
-    executed by TestFirst
-    asserted by TestFirst at service_test.vare:50:6
-asserted               route FirstName->First.Empty  service.vare:53:3
-    calls at service.vare:59:57
-    executed by TestFirst
-    asserted by TestFirst at service_test.vare:50:6
-never executed         route UserService.CreateUser->Save.DiskFull  example.org/cov/cache/cache.vare:7:3
-    calls at service.vare:18:6
-asserted               route UserService.CreateUser->Save.DiskFull  example.org/cov/store/store.vare:10:3
-    calls at service.vare:16:6, service.vare:17:6
-    executed by TestCreate
-    asserted by TestCreate at service_test.vare:24:6
-executed, unasserted   route UserService.UpdateUser->Save.DiskFull  example.org/cov/store/store.vare:10:3
-    calls at service.vare:25:6
-    executed by TestUpdate
+TestPut (example.org/cov/store/store_test.vare:13:6)
+  checked   Repo.Put.Full  example.org/cov/store/store.vare:20:3
 
-package example.org/cov/store
-                  Possible   Executed            Asserted
-Error tags               2     2 100.00%           2 100.00%
-Error routes             2     2 100.00%           2 100.00%
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           0     0     n/a           0     n/a
-function Repo.Put
-Error tags               1     1 100.00%           1 100.00%
-Error routes             1     1 100.00%           1 100.00%
-function Save
-Error tags               1     1 100.00%           1 100.00%
-Error routes             1     1 100.00%           1 100.00%
-
-asserted               tag   Repo.Put.Full  store.vare:20:3
-    executed by TestPut
-    asserted by TestPut at store_test.vare:17:6
-asserted               route Repo.Put.Full  store.vare:20:3
-    executed by TestPut
-    asserted by TestPut at store_test.vare:17:6
-asserted               tag   Save.DiskFull  store.vare:10:3
-    executed by example.org/cov/service.TestCreate, example.org/cov/service.TestUpdate, TestSave
-    asserted by example.org/cov/service.TestCreate at example.org/cov/service/service_test.vare:24:6
-    asserted by TestSave at store_test.vare:8:6
-asserted               route Save.DiskFull  store.vare:10:3
-    executed by TestSave
-    asserted by TestSave at store_test.vare:8:6
+8 routes: 5 checked, 2 ran but not checked, 1 not run.
+  errors:    6 routes: 4 checked, 1 ran but not checked, 1 not run
+  outcomes:  2 routes: 1 checked, 1 ran but not checked, 0 not run

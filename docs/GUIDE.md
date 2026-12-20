@@ -2192,21 +2192,18 @@ func Scale(xs []int32, k int32, a mem.Allocator = context.allocator) []int32
     Scale returns the samples times k, in memory of a.
 ```
 
-**`varemara routes`** runs the tests of each package once and counts, for the errors and the outcomes of the package, which of them a test made happen and which a test then asked for (SPEC §28). It counts four things: the tags, and the routes to them, of errors and of outcomes. A route starts at the function that a test enters, the routes from `main` are counted apart, and the functions that no test reaches are a list at the end. A route is *executed* when a test that passed made it happen, and *asserted* when such a test also checked it: `err.HasRoute` with that route, every step of it, a case of a `switch` with the route, or a question to a tree (`HasRoute`, `Find`, `Only`, `Ends`). That is more than the ledger of `varemara test` asks, which is a test for every tag: a tag that is reached in three ways has three routes, and a test of one of them leaves two that a change could break unnoticed. It is not the coverage of statements (§22.3): a line that ran with no question asked of its error counts as executed and not asserted.
+**`varemara routes`** runs the tests of each package once and says, for every way in which an error or an outcome can come, what the tests did with it (SPEC §28). A route starts at the function that a test enters. It is *checked* when a test that passed made it happen and asked for it: `err.HasRoute` with that route, every step of it, a case of a `switch` with the route, or a question to a tree (`HasRoute`, `Find`, `Only`, `Ends`). It *ran* when a test made it happen and none asked, and it is *not run* otherwise. That is more than the ledger of `varemara test` asks, which is a test for every tag: a tag that is reached in three ways has three routes, and a test of one of them leaves two that a change could break unnoticed. The routes from `main` are counted apart, and the functions with a tag that no test reaches are a list of their own. It is not the coverage of statements (§22.3): a line that ran with no question asked of its error is a route that ran and is not checked.
 
 ```text
-$ varemara routes -func Parse examples/routes-errors
-...
-function routes-errors.Parse
-                  Possible   Executed            Asserted
-Error routes             3     3 100.00%           2  66.67%
-...
-executed, unasserted   route Parse->parseLine->parseValue.BadNumber  main.vare:65:3  main.vare:71:4
-    calls at main.vare:38:13, main.vare:58:15
-    executed by TestBadNumberInALine
+$ varemara routes -unasserted examples/routes-errors
+TestBadNumberInALine (examples/routes-errors/main_test.vare:43:6)
+  ran       Parse->parseLine->parseValue.BadNumber  examples/routes-errors/main.vare:65:3  not checked
+
+4 routes: 3 checked, 1 ran but not checked, 0 not run.
+  from main, counted apart: 5 routes: 0 checked, 0 ran but not checked, 5 not run
 ```
 
-A route that is executed and not asserted is a test that already does the work and does not look: `TestBadNumberInALine` makes the number of a line fail and asks only `err == nil`. Asking for the route in its place, `if !err.HasRoute(Parse->parseLine->parseValue.BadNumber)`, makes it asserted. `-missing` lists what is not asserted, `-unasserted` only what ran, `-errors` and `-outcomes` one kind; `-json FILE` and `-html FILE` write the same report for a program and for a browser (`docs/ROUTES.md`). The examples `routes-errors` and `routes-events` show it for an error and for the outcomes of two worker threads. `-min-errors` and `-min-outcomes` require a percentage of asserted routes, and `-baseline main.json -fail-on-regression` fails when a route that a test asserted before is not asserted now. The routes are those that the call graph allows: an error that a thread passes back through `Join`, and a run that repeats a recursive function, are outside them and listed as such (`docs/ROUTES.md`, "What it counts, and what it cannot see").
+A route that ran and is not checked is a test that already does the work and does not look: `TestBadNumberInALine` makes the number of a line fail and asks only `err == nil`. Asking for the route in its place, `if !err.HasRoute(Parse->parseLine->parseValue.BadNumber)`, checks it. The place behind a route is that of the `fail`, from the directory of the call, so an editor opens it. Where a call could run any of several functions, through an interface or a function that was passed in, the route ends there with `*`, and what the tests ran through it is written below. `-missing` shows what is not checked, `-unasserted` only what ran of it, `-errors` and `-outcomes` one kind, `-func Name` the routes through one function; `-json FILE` and `-html FILE` write the same report for an editor or another program and for a browser (`docs/ROUTES.md`). The examples `routes-errors` and `routes-events` show it for an error and for the outcomes of two worker threads. `-min-errors` and `-min-outcomes` require a percentage of checked routes, and `-baseline main.json -fail-on-regression` fails when a route that a test checked before is not checked now. The routes are those that the source allows: an error that a thread passes back through `Join`, and a run that repeats a recursive function, are outside them and listed as such (`docs/ROUTES.md`, "What it counts, and what it cannot see").
 
 **Fuzzing** is `varemara test -fuzz`. A fuzz function is Go's: `f.Add` gives inputs to start from, and `f.Fuzz` takes the function that tests one, with the types `[]byte`, `string`, `bool`, the integers and the floats after the `*testing.T`. Without `-fuzz` an ordinary `varemara test` runs it once for each `f.Add` and for each file of `testdata/fuzz/<Name>/`.
 

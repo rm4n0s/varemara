@@ -1,20 +1,9 @@
-Varemara routes
-                  Possible   Executed            Asserted
-Error tags               1     1 100.00%           1 100.00%
-Error routes             1     1 100.00%           1 100.00%
-Outcome tags             1     1 100.00%           1 100.00%
-Outcome routes           1     1 100.00%           1 100.00%
+TestCreate (testdata/mod/ok/ok_test.vare:29:6)
+  checked   Create->Save.Full  testdata/mod/ok/ok.vare:7:3
 
-package example.org/covtool/ok
-                  Possible   Executed            Asserted
-Error tags               1     1 100.00%           1 100.00%
-Error routes             1     1 100.00%           1 100.00%
-Outcome tags             1     1 100.00%           1 100.00%
-Outcome routes           1     1 100.00%           1 100.00%
-function Create
-Error routes             1     1 100.00%           1 100.00%
-function Hit
-Outcome tags             1     1 100.00%           1 100.00%
-Outcome routes           1     1 100.00%           1 100.00%
-function Save
-Error tags               1     1 100.00%           1 100.00%
+TestHit (testdata/mod/ok/ok_test.vare:38:6)
+  checked   Hit=>Hit  testdata/mod/ok/ok.vare:16:2  event
+
+2 routes: 2 checked, 0 ran but not checked, 0 not run.
+  errors:    1 route: 1 checked, 0 ran but not checked, 0 not run
+  outcomes:  1 route: 1 checked, 0 ran but not checked, 0 not run

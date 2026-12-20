@@ -1,16 +1,4 @@
-Varemara routes
-                  Possible   Executed            Asserted
-Error tags               1     1 100.00%           1 100.00%
-Error routes             1     1 100.00%           1 100.00%
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           0     0     n/a           0     n/a
+TestSave (testdata/mod/locked/locked_test.vare:5:6)
+  checked   Save.Full  testdata/mod/locked/locked.vare:7:3
 
-package example.org/covtool/locked
-                  Possible   Executed            Asserted
-Error tags               1     1 100.00%           1 100.00%
-Error routes             1     1 100.00%           1 100.00%
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           0     0     n/a           0     n/a
-function Save
-Error tags               1     1 100.00%           1 100.00%
-Error routes             1     1 100.00%           1 100.00%
+1 route: 1 checked, 0 ran but not checked, 0 not run.

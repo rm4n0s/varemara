@@ -2,7 +2,11 @@ package policy
 
 import (
 	"math"
+	"mem"
+	"strings"
 	"testing"
+	"tools/routes/internal/model"
+	"tools/routes/internal/report"
 )
 
 // The value of a threshold: 0 to 100 with at most two decimals, and nothing else.
@@ -68,5 +72,64 @@ func TestPercent(t *testing.T) {
 		if got := Percent(tt.h, context.temp); got != tt.want {
 			t.Errorf("Percent(%d) = %s, want %s", tt.h, got, tt.want)
 		}
+	}
+}
+
+// decl returns the function name of the package m/p.
+func decl(name string) model.Decl { return model.Decl{Path: "m/p", Name: name} }
+
+// one returns a list of the one element x, in context.temp.
+func one[E any](x E) []E {
+	list := make([]E, 1, context.temp)
+	list[0] = x
+	return list
+}
+
+// The gate counts the routes of its kind that start at tests, checked or not, and each tag of its kind
+// that no test reaches as a route that did not run; a route of main is neither counted nor missing, and
+// an open route is missing like another. What makes the measurement less than whole makes the gate
+// incomplete, even when the share is met.
+func TestApply(t *testing.T) {
+	ar := mem.NewArena(16 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	inv := model.NewInventory()
+	test := inv.AddStart(model.Start{Name: "m/p.TestA"})
+	main := inv.AddStart(model.Start{Name: "m/p.main", Main: true})
+	inv.Enter(false, decl("A"), test)
+	inv.Enter(true, decl("A"), test)
+	inv.Enter(false, decl("main"), main)
+	checked := inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(decl("A")), Tag: "Full"})
+	checked.AddExecution("m/p.TestA")
+	checked.AddCheck(model.Check{Test: "m/p.TestA"})
+	ran := inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(decl("A")), Tag: "Lost"})
+	ran.AddExecution("m/p.TestA")
+	inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(decl("main")), Tag: "Bad"})
+	inv.Add(model.Item{Kind: model.OutcomeRoute, Steps: one(decl("A")), Tag: "Saved"})
+	inv.AddFunction(model.Function{Decl: decl("Far"), Errors: one("Gone"), Outcomes: one("Left")})
+	rep := report.Report{Inv: inv}
+	rep.Arrange()
+	for _, tt := range []struct {
+		name    string
+		gate    Gate
+		measure Measure
+		line    string
+		missing string
+	}{
+		{"a third of the errors", Errors(3333), Measure{}, "-min-errors 33.33: passed, 1 of 3 error routes checked", "error-route m/p.A : Lost, unreached m/p.Far : Gone"},
+		{"more than a third", Errors(3334), Measure{}, "-min-errors 33.34: failed, 1 of 3 error routes checked, 1 more needed", "error-route m/p.A : Lost, unreached m/p.Far : Gone"},
+		{"outcomes", Outcomes(100), Measure{}, "-min-outcomes 1.00: failed, 0 of 2 outcome routes checked, 1 more needed", "outcome-route m/p.A : Saved, unreached m/p.Far : Left"},
+		{"not whole", Errors(0), Measure{Filter: "X", Failed: true, Problems: one("m/p truncated")}, "-min-errors 0.00: incomplete, 1 of 3 error routes checked; not whole: the tests were filtered by -run X, tests failed, the evidence of m/p truncated", "error-route m/p.A : Lost, unreached m/p.Far : Gone"},
+	} {
+		g := Apply(tt.gate, &rep, tt.measure)
+		if got := Line(g); got != tt.line {
+			t.Errorf("%s: the line is\n%s\nwant\n%s", tt.name, got, tt.line)
+		}
+		if got := strings.Join(g.Missing, ", "); got != tt.missing {
+			t.Errorf("%s: missing is\n%s\nwant\n%s", tt.name, got, tt.missing)
+		}
+	}
+	if Empty(Errors(0), rep.Summary) || !Empty(Errors(0), report.Summary{Errors: report.Count{Status: "complete"}}) || Empty(Errors(0), report.Summary{Errors: report.Count{Unreached: 1, Status: "complete"}}) || Empty(Errors(0), report.Summary{Errors: report.Count{Status: "partial"}}) {
+		t.Error("Empty is of a kind whose search saw everything and that has nothing to count")
 	}
 }

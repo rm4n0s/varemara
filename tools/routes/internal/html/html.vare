@@ -1,442 +1,343 @@
-// Package html writes the report of route coverage as one page that works offline (SPEC §28.5, step
-// 62.4): the rows of the selection, of each package and of each function, and every item with its
-// status, its places, its tests and its checks, in elements that open without a script; then a
-// small script, in the page itself, adds a search of the routes, filters by kind and by evidence,
-// and keys. Its style and its script are in the page, which names nothing outside itself. It is made
-// from the same document as the JSON (tools/routes/internal/report), with html/template, which
-// escapes each value for the place where it stands: the text of an element, an attribute, the data
-// of the script.
+// Package html writes the report of "varemara routes" as one page that works offline (SPEC §28.5 and
+// §28.9, steps 62.4 and 63.8): the counts, the routes below the tests, the functions that no test
+// reaches, in elements that open without a script; then a small script, in the page itself, adds a
+// search of the routes, filters by kind and by what the tests did, and keys. Its style and its script
+// are in the page, which names nothing outside itself. html/template escapes each value for the place
+// where it stands. The page is written one route at a time, and the document of the JSON, which is in
+// it as data, too.
 package html
 
 import (
-	"bytes"
 	"html/template"
+	"io"
 	"mem"
+	"sort"
 	"strconv"
 	"strings"
 	"tools/routes/internal/compare"
+	"tools/routes/internal/model"
+	"tools/routes/internal/policy"
 	"tools/routes/internal/report"
 )
 
-// A row is one row of a table of counts, with its percentages for the display.
+// A row is one row of the table of the counts.
 type row struct {
-	Name      string
-	Possible  int
-	Executed  int
-	Asserted  int
-	Executedp string
-	Assertedp string
-	Note      string // "known routes only", "unavailable" or ""
+	ID, Name                        string
+	Routes, Checked, Ran, NotRun    int
+	Unreached                       string
+	Note                            string // "known routes only", or ""
 }
 
-// A function is a declaration with its rows.
-type function struct {
-	Name string
-	Rows []row
-}
-
-// An item is an item of the document as the page shows it.
-type item struct {
-	Status     string // "asserted", "executed, unasserted", "never executed"
-	Class      string // "asserted", "unasserted", "never": the class of the status, and its filter
-	Kind       string // the kind of the item: "error-tag" and the others
-	Display    string
-	Key        string
-	Site       string // the place of its fail or grow
-	Calls      []string
-	Uncertain  string
-	ExecutedBy []string
-	Checks     []string
-	Search     string // what the search looks in: the display and the key, in lower case
-	Anchor     string // the place of the item in the document, which a link of the page names
-}
-
-// A pkg is a selected package, its rows, its functions and its items.
-type pkg struct {
-	Path      string
-	Rows      []row
-	Functions []function
-	Items     []item
-}
-
-// A gate is the result of a threshold as the page shows it: its status, its line, and the routes
-// of its kind that no test asserted, with their statuses.
-type gate struct {
-	Status string
-	Text   string
-	Gaps   []string
-}
-
-// A comparison is the comparison with a saved report as the page shows it: the digests, the
-// notes, the four rows with their counts now and their changes, and the lists that are not empty.
-type comparison struct {
-	Before, After string
-	Notes         []string
-	Rows          []deltaRow
-	Lists         []list
-}
-
-// A deltaRow is a row of a comparison: each cell is the count now, its change, and for the
-// executed and the asserted the change of the percentage.
-type deltaRow struct {
-	ID, Name                     string
-	Possible, Executed, Asserted string
-}
-
-// A list is a list of a comparison: its title and its routes.
-type list struct {
-	Title string
-	Items []string
-}
-
-// A regression is the result of -fail-on-regression for a kind as the page shows it: its status,
-// its line, and links to the items that it lost and to the rows of the comparison that fell.
-type regression struct {
+// A result is a threshold, or the regression of a kind: its status, its line, and what it lacks.
+type result struct {
 	Status string
 	Text   string
 	Links  []link
 }
 
-// A link is a line of a result that names a part of the page.
+// A link is a line of a result: what is said, and a route or a function with the part of the page that
+// has it, if there is one.
 type link struct {
 	What, Href, Text string
 }
 
-// The ids of the rows, as the JSON names them.
-var rowIDs = [...]string{"errorTags", "errorRoutes", "outcomeTags", "outcomeRoutes"}
+// A comparison is the comparison with a saved report as the page shows it.
+type comparison struct {
+	Before, After string
+	Notes         []string
+	Changes       []string
+	Lists         []compare.List // the texts of the routes in the place of the keys
+}
 
-// A page is what the template is given.
-type page struct {
-	Rows        []row
-	Packages    []pkg
-	Notices     []string
+// A head is what the first part of the page is made from.
+type head struct {
+	Build      string
+	Notices    []string
+	Rows       []row
+	Comparison *comparison
+	Results    []result
+	Routes     int
+}
+
+// A block is a start with its routes: the name, and the place.
+type block struct {
+	Name, Place string
+}
+
+// A route is a route as the page shows it.
+type route struct {
+	Anchor string
+	Class  string // "checked", "ran", "not-run": the class of the status, and its filter
+	Status string
+	Kind   string // "error" or "outcome", and its filter
+	Text   string
+	Key    string
+	Place  string
+	Note   string
+	Calls  string
+	Tests  string
+	Checks []string
+	Search string
+	Under  bool // it ran through the open call of the route above it
+}
+
+// A function is a function that no test reaches.
+type function struct {
+	Name, Tags, Place string
+}
+
+// A tail is what the last part of the page is made from.
+type tail struct {
+	Functions   []function
 	Limitations []string
 	Unmatched   []string
 	Failed      []string
-	Policy      []gate
-	Regression  []regression
-	Comparison  *comparison
-	Build       string
-	Items       int
-	Data        *report.Document
 }
 
-// The names of the rows, in the order of the summary.
-var rowNames = [...]string{"Error tags", "Error routes", "Outcome tags", "Outcome routes"}
-
-// rowsOf returns the four rows of a summary.
-func rowsOf(s report.Summary, incomplete bool, a mem.Allocator) []row {
-	counts := [4]report.Count{s.ErrorTags, s.ErrorRoutes, s.OutcomeTags, s.OutcomeRoutes}
-	out := make([]row, 4, a)
-	for i, c := range counts {
-		r := row{Name: rowNames[i], Possible: c.Possible, Executed: c.Executed, Asserted: c.Asserted, Executedp: percent(c.Executed, c.Possible, a), Assertedp: percent(c.Asserted, c.Possible, a)}
-		switch c.Status {
-		case "partial":
-			r.Note = "known routes only"
-		case "unavailable":
-			r.Note = "unavailable"
-		}
-		if incomplete {
-			if r.Note != "" {
-				r.Note = strings.Concat(a, r.Note, ", incomplete evidence")
-			} else {
-				r.Note = "incomplete evidence"
-			}
-		}
-		out[i] = r
-	}
-	return out
-}
-
-// percent returns part of whole with two decimals, as the text writes it (text.Percent): rounded
-// half up, never 100.00% for a part nor 0.00% for something, and "n/a" for no whole.
-func percent(part, whole int, a mem.Allocator) string {
-	if whole <= 0 {
-		return "n/a"
-	}
-	h := (int64(part)*20000 + int64(whole)) / (2 * int64(whole))
-	if h >= 10000 && part < whole {
-		h = 9999
-	}
-	if h == 0 && part > 0 {
-		h = 1
-	}
-	cents := strconv.FormatInt(h%100, 10, a)
-	if len(cents) < 2 {
-		cents = strings.Concat(a, "0", cents)
-	}
-	return strings.Concat(a, strconv.FormatInt(h/100, 10, a), ".", cents, "%")
-}
-
-// place writes a site as "file:line:col", with the path of its package in front when it is not pkg.
-func place(s report.Site, pkgPath string, a mem.Allocator) string {
-	where := strings.Concat(a, s.File, ":", strconv.Itoa(s.Line, a), ":", strconv.Itoa(s.Column, a))
-	if s.Package == pkgPath {
-		return where
-	}
-	return strings.Concat(a, s.Package, "/", where)
-}
-
-// test writes the name of a test without the path of its package when that is pkgPath.
-func test(name, pkgPath string) string {
-	if strings.HasPrefix(name, pkgPath) && len(name) > len(pkgPath) && name[len(pkgPath)] == '.' {
-		return name[len(pkgPath)+1:]
-	}
-	return name
-}
-
-// itemOf returns the item of the document as the page shows it.
-func itemOf(it report.Item, a mem.Allocator) item {
-	x := item{Kind: it.Kind, Display: it.Display, Key: it.Key, Status: "never executed", Class: "never"}
-	switch {
-	case it.Asserted:
-		x.Status, x.Class = "asserted", "asserted"
-	case it.Executed:
-		x.Status, x.Class = "executed, unasserted", "unasserted"
-	}
-	p := it.Owner.Package
-	var calls [dynamic]string
-	calls = make([dynamic]string, a)
-	for _, s := range it.Sites {
-		if s.Kind == "call" {
-			calls = append(calls, place(s, p, a))
-		} else {
-			x.Site = place(s, p, a)
-		}
-	}
-	x.Calls = calls[:]
-	x.Uncertain = strings.Join(it.Uncertain, ", ", a)
-	x.ExecutedBy = make([]string, len(it.ExecutedBy), a)
-	for i, t := range it.ExecutedBy {
-		x.ExecutedBy[i] = test(t, p)
-	}
-	x.Checks = make([]string, len(it.AssertedBy), a)
-	for i, c := range it.AssertedBy {
-		x.Checks[i] = strings.Concat(a, test(c.Test, p), " at ", place(c.Site, p, a))
-	}
-	x.Search = strings.ToLower(strings.Concat(a, it.Display, " ", it.Key), a)
-	return x
-}
-
-// Write returns the page of the document.
-//
-// Allocates: the page is one block of a.
-func Write(d *report.Document, a mem.Allocator = context.allocator) []byte cant {
-	ar := mem.NewArena(64*mem.KB, a)
-	if ar == nil {
+// Write writes the page of the report to w.
+func Write(w io.Writer, r *report.Report) cant {
+	lent := report.OutsideOf(w)
+	w = &lent
+	lists := mem.NewArena(64*mem.KB, mem.Heap())
+	scratch := mem.NewArena(64*mem.KB, mem.Heap())
+	if lists == nil || scratch == nil {
 		panic("out of memory")
 	}
-	defer ar.Destroy()
-	pa := ar.Allocator()
-	incomplete := !d.Status.Complete
-	p := page{Rows: rowsOf(d.Summary, incomplete, pa), Data: d, Items: len(d.Items)}
-	p.Packages = make([]pkg, len(d.Packages), pa)
-	for i, dp := range d.Packages {
-		x := pkg{Path: dp.Path, Rows: rowsOf(dp.Summary, incomplete, pa)}
-		x.Functions = make([]function, len(dp.Functions), pa)
-		for j, f := range dp.Functions {
-			rows := rowsOf(f.Summary, incomplete, pa)
-			kept := make([dynamic]row, pa)
-			for _, r := range rows {
-				if r.Possible > 0 || r.Note != "" && r.Note != "incomplete evidence" {
-					kept = append(kept, r)
-				}
-			}
-			x.Functions[j] = function{Name: f.Name, Rows: kept[:]}
-		}
-		items := make([dynamic]item, pa)
-		for n, it := range d.Items {
-			if it.Owner.Package == dp.Path {
-				x := itemOf(it, pa)
-				x.Anchor = strconv.Itoa(n, pa)
-				items = append(items, x)
-			}
-		}
-		x.Items = items[:]
-		p.Packages[i] = x
-	}
-	notices := make([dynamic]string, pa)
-	if d.Selection.TestFilter != nil {
-		notices = append(notices, strings.Concat(pa, "The tests were filtered by -run ", *d.Selection.TestFilter, ": the evidence is incomplete."))
-	}
-	for _, pr := range d.Status.Problems {
-		if pr.Reason == "filter" {
-			continue
-		}
-		line := strings.Concat(pa, "The evidence of ", pr.Package, " is incomplete: ", pr.Reason)
-		if pr.Detail != "" {
-			line = strings.Concat(pa, line, " ", pr.Detail)
-		}
-		notices = append(notices, strings.Concat(pa, line, "."))
-	}
-	for _, r := range p.Rows {
-		if strings.HasPrefix(r.Note, "known routes only") {
-			notices = append(notices, "Some searches stopped before they saw every route: the rows marked \"known routes only\" count the routes that they found.")
-			break
-		}
-	}
-	if d.Status.Tests == "failed" {
-		notices = append(notices, "Some tests failed: what they did is not counted.")
-	}
-	p.Notices = notices[:]
-	lims := make([dynamic]string, pa)
-	for _, l := range d.Limitations {
-		line := strings.Concat(pa, l.Kind, " ", l.Reason, " from ", l.Root.Package, ".", l.Root.Name)
-		if l.Detail != "" {
-			line = strings.Concat(pa, line, ": ", l.Detail)
-		}
-		if l.Partial {
-			line = strings.Concat(pa, line, " (partial)")
-		}
-		for _, s := range l.Sites {
-			line = strings.Concat(pa, line, ", at ", place(s, "", pa))
-		}
-		lims = append(lims, line)
-	}
-	p.Limitations = lims[:]
-	unmatched := make([dynamic]string, pa)
-	for _, u := range d.Unmatched {
-		unmatched = append(unmatched, strings.Concat(pa, u.Key, " (", u.Reason, ") by ", strings.Join(u.Tests, ", ", pa)))
-	}
-	p.Unmatched = unmatched[:]
-	p.Failed = d.Status.FailedTests
-	if c := d.Comparison; c != nil {
-		x := &comparison{Before: short(c.Baseline.SourceDigest), After: short(d.Build.SourceDigest), Notes: c.Notes}
-		x.Rows = make([]deltaRow, 4, pa)
-		for i, dl := range [4]report.Delta{c.Summary.ErrorTags, c.Summary.ErrorRoutes, c.Summary.OutcomeTags, c.Summary.OutcomeRoutes} {
-			x.Rows[i] = deltaRow{
-				ID:       rowIDs[i],
-				Name:     rowNames[i],
-				Possible: strings.Concat(pa, strconv.Itoa(dl.After.Possible, pa), " (", signed(dl.After.Possible-dl.Before.Possible, pa), ")"),
-				Executed: strings.Concat(pa, strconv.Itoa(dl.After.Executed, pa), " (", signed(dl.After.Executed-dl.Before.Executed, pa), ", ", compare.Points(dl.Before.Executed, dl.Before.Possible, dl.After.Executed, dl.After.Possible), ")"),
-				Asserted: strings.Concat(pa, strconv.Itoa(dl.After.Asserted, pa), " (", signed(dl.After.Asserted-dl.Before.Asserted, pa), ", ", compare.Points(dl.Before.Asserted, dl.Before.Possible, dl.After.Asserted, dl.After.Possible), ")"),
-			}
-		}
-		shown := make(map[string]string, pa)
-		for _, it := range d.Items {
-			shown[it.Key] = it.Display
-		}
-		lists := make([dynamic]list, pa)
-		for _, l := range [...]struct {
-			title string
-			keys  []string
-		}{
-			{"Newly asserted", c.NewlyAsserted}, {"Newly executed", c.NewlyExecuted},
-			{"Asserted before, not now", c.LostAssertion}, {"Executed before, not now", c.LostExecution},
-			{"Added, not asserted", c.NewUncovered}, {"Removed", c.Removed},
-		} {
-			if len(l.keys) == 0 {
-				continue
-			}
-			items := make([]string, len(l.keys), pa)
-			for i, k := range l.keys {
-				if s, ok := shown[k]; ok {
-					items[i] = s
-				} else {
-					items[i] = k // a removed item: the key says it
-				}
-			}
-			lists = append(lists, list{Title: l.title, Items: items})
-		}
-		x.Lists = lists[:]
-		p.Comparison = x
-	}
-	if d.Policy != nil && len(d.Policy.Regression) > 0 {
-		anchor := make(map[string]int, pa)
-		for n, it := range d.Items {
-			anchor[it.Key] = n
-		}
-		p.Regression = make([]regression, len(d.Policy.Regression), pa)
-		for i, r := range d.Policy.Regression {
-			x := regression{Status: r.Status, Text: strings.Concat(pa, "-fail-on-regression ", r.Kind)}
-			if len(r.Reasons) > 0 {
-				x.Text = strings.Concat(pa, x.Text, "; not whole: ", strings.Join(r.Reasons, ", ", pa))
-			}
-			links := make([dynamic]link, pa)
-			for _, l := range [2]struct {
-				what string
-				keys []string
-			}{{"asserted before, not now", r.LostAssertion}, {"executed before, not now", r.LostExecution}} {
-				for _, k := range l.keys {
-					n := anchor[k]
-					links = append(links, link{What: l.what, Href: strings.Concat(pa, "item-", strconv.Itoa(n, pa)), Text: d.Items[n].Display})
-				}
-			}
-			for _, f := range r.Fell {
-				part0, part1 := f.Before.Executed, f.After.Executed
-				if f.Measure == "asserted" {
-					part0, part1 = f.Before.Asserted, f.After.Asserted
-				}
-				text := strings.Concat(pa, strconv.Itoa(part0, pa), " of ", strconv.Itoa(f.Before.Possible, pa), " then, ", strconv.Itoa(part1, pa), " of ", strconv.Itoa(f.After.Possible, pa), " now")
-				links = append(links, link{What: strings.Concat(pa, "the ", f.Measure, " of a row fell"), Href: strings.Concat(pa, "delta-", f.Row), Text: text})
-			}
-			x.Links = links[:]
-			p.Regression[i] = x
-		}
-	}
-	if d.Policy != nil {
-		byKey := make(map[string]report.Item, pa)
-		for _, it := range d.Items {
-			byKey[it.Key] = it
-		}
-		p.Policy = make([]gate, len(d.Policy.Gates), pa)
-		for i, g := range d.Policy.Gates {
-			noun := "error routes"
-			if g.Kind == "outcome-route" {
-				noun = "outcome routes"
-			}
-			text := strings.Concat(pa, g.Flag, " ", g.Required, "%: ", strconv.Itoa(g.Asserted, pa), " of ", strconv.Itoa(g.Possible, pa), " ", noun, " asserted")
-			if g.Needed > 0 {
-				text = strings.Concat(pa, text, ", ", strconv.Itoa(g.Needed, pa), " more needed")
-			}
-			if len(g.Reasons) > 0 {
-				text = strings.Concat(pa, text, "; not whole: ", strings.Join(g.Reasons, ", ", pa))
-			}
-			gaps := make([]string, len(g.Missing), pa)
-			for j, k := range g.Missing {
-				it := byKey[k]
-				status := "never executed"
-				if it.Executed {
-					status = "executed, unasserted"
-				}
-				gaps[j] = strings.Concat(pa, status, ": ", it.Display)
-			}
-			p.Policy[i] = gate{Status: g.Status, Text: text, Gaps: gaps}
-		}
-	}
-	if d.Build.Compiler != nil && d.Build.Target != nil && d.Build.Backend != nil {
-		p.Build = strings.Concat(pa, "varemara ", *d.Build.Compiler, ", ", *d.Build.Target, ", ", *d.Build.Backend)
-		if len(d.Build.Options) > 0 {
-			p.Build = strings.Concat(pa, p.Build, " (", strings.Join(d.Build.Options, ", ", pa), ")")
-		}
-	} else {
-		p.Build = "no test ran"
-	}
-
-	context.allocator = pa
+	outer := context.temp
+	defer func() {
+		context.temp = outer
+		scratch.Destroy()
+		lists.Destroy()
+	}()
+	context.allocator, context.temp = lists.Allocator(), scratch.Allocator()
 	tmpl := template.New("routes")
 	defer tmpl.Free()
 	try tmpl.Parse(pageTemplate)
-	var buf bytes.Buffer
-	defer buf.Free()
-	try tmpl.Execute(&buf, &p)
-	out := make([]byte, buf.Len(), a)
-	copy(out, buf.Bytes())
-	return out
+	h := headOf(r)
+	try tmpl.ExecuteTemplate(w, "head", &h)
+
+	// Each route once: below the first test that ran it, or that can reach it.
+	inv := r.Inv
+	below := make(map[*model.Start]*[dynamic]int)
+	for n, it := range r.Routes {
+		s := inv.Below(it)
+		if !inv.OfMain(it) && len(it.ExecutedBy) > 0 {
+			if t := inv.TestOf(it.ExecutedBy[0]); t != nil {
+				s = t
+			}
+		}
+		if s == nil {
+			continue
+		}
+		l := below[s]
+		if l == nil {
+			l = new([dynamic]int)
+			*l = make([dynamic]int)
+			below[s] = l
+		}
+		*l = append(*l, n)
+	}
+	for _, s := range inv.Starts() {
+		l := below[s]
+		if l == nil {
+			continue
+		}
+		// What is made for a route goes with it.
+		context.allocator = scratch.Allocator()
+		b := block{Name: s.Name, Place: inv.PlaceOf(s.At)}
+		try tmpl.ExecuteTemplate(w, "start", &b)
+		for _, n := range *l {
+			it := r.Routes[n]
+			x := routeOf(r, it, strconv.Itoa(n))
+			try tmpl.ExecuteTemplate(w, "route", &x)
+			for _, t := range r.Through[it.ID()] {
+				x := routeOf(r, t, "")
+				x.Under = true
+				try tmpl.ExecuteTemplate(w, "route", &x)
+			}
+			scratch.Reset()
+		}
+		context.allocator = lists.Allocator()
+		try tmpl.ExecuteTemplate(w, "end", nil)
+	}
+	t := tailOf(r)
+	try tmpl.ExecuteTemplate(w, "tail", &t)
+	// The document, with the escapes that keep a text from ending the script.
+	_ = try io.WriteString(w, "<script type=\"application/json\" id=\"routes-data\">")
+	try r.Write(w, true)
+	_ = try io.WriteString(w, "</script>\n")
+	_ = try io.WriteString(w, pageScript)
 }
 
-// short returns the first twelve characters of a digest.
-func short(digest string) string {
-	if len(digest) > 12 {
-		return digest[:12]
+// headOf returns the first part of the page.
+func headOf(r *report.Report) head {
+	a := context.allocator
+	h := head{Routes: len(r.Routes), Build: "no test ran"}
+	if b := r.Build; b.Compiler != nil && b.Target != nil && b.Backend != nil {
+		h.Build = strings.Concat(a, "varemara ", *b.Compiler, ", ", *b.Target, ", ", *b.Backend)
+		if len(b.Options) > 0 {
+			h.Build = strings.Concat(a, h.Build, " (", strings.Join(b.Options, ", "), ")")
+		}
 	}
-	return digest
+	rows := make([dynamic]row)
+	for _, x := range [4]struct {
+		id, name string
+		c        report.Count
+		main     bool
+	}{{"errors", "Error routes", r.Summary.Errors, false}, {"outcomes", "Outcome routes", r.Summary.Outcomes, false}, {"main-errors", "Error routes from main", r.Summary.Main.Errors, true}, {"main-outcomes", "Outcome routes from main", r.Summary.Main.Outcomes, true}} {
+		if x.main && x.c.Routes() == 0 {
+			continue
+		}
+		y := row{ID: x.id, Name: x.name, Routes: x.c.Routes(), Checked: x.c.Checked, Ran: x.c.Ran, NotRun: x.c.NotRun}
+		if !x.main {
+			y.Unreached = strconv.Itoa(x.c.Unreached)
+		}
+		if x.c.Status != "complete" {
+			y.Note = "known routes only"
+		}
+		rows = append(rows, y)
+	}
+	h.Rows = rows[:]
+	notices := make([dynamic]string)
+	if r.Selection.TestFilter != nil {
+		notices = append(notices, strings.Concat(a, "The tests were filtered by -run ", *r.Selection.TestFilter, "."))
+	}
+	for _, p := range r.Status.Problems {
+		if p.Reason != "filter" {
+			notices = append(notices, strings.TrimRight(strings.Concat(a, "The evidence of ", p.Package, " is not whole: ", p.Reason, " ", p.Detail), " "))
+		}
+	}
+	if r.Summary.Errors.Status != "complete" || r.Summary.Outcomes.Status != "complete" {
+		notices = append(notices, "A search did not see every route: its row counts the routes that are known.")
+	}
+	if r.Status.Tests == "failed" {
+		notices = append(notices, "Some tests failed: what they ran does not count.")
+	}
+	h.Notices = notices[:]
+	anchors := make(map[string]string)
+	for n, it := range r.Routes {
+		anchors[it.ID()] = strings.Concat(a, "route-", strconv.Itoa(n, context.temp))
+	}
+	linkOf := func(what, key string) link {
+		text := key
+		if it := r.Inv.Find(key); it != nil {
+			text = it.Text()
+			if what == "" {
+				what = it.State().String()
+			}
+		} else if r.Comparison != nil {
+			text = compare.TextOf(r.Comparison, r.Inv, key, a)
+		}
+		return link{What: what, Href: anchors[key], Text: text}
+	}
+	if c := r.Comparison; c != nil {
+		x := new(comparison)
+		x.Before, x.After, x.Notes = compare.Short(c.Baseline.SourceDigest), compare.Short(r.Build.SourceDigest), c.Notes
+		x.Changes = make([]string, 2)
+		x.Changes[0] = strings.Concat(a, "Error routes: ", compare.Changes(c.Before.Errors, r.Summary.Errors, context.temp))
+		x.Changes[1] = strings.Concat(a, "Outcome routes: ", compare.Changes(c.Before.Outcomes, r.Summary.Outcomes, context.temp))
+		x.Lists = compare.Lists(c, a)
+		for i, l := range x.Lists {
+			texts := make([]string, len(l.Keys))
+			for j, k := range l.Keys {
+				texts[j] = compare.TextOf(c, r.Inv, k, a)
+			}
+			x.Lists[i].Keys = texts
+		}
+		h.Comparison = x
+	}
+	if p := r.Policy; p != nil {
+		results := make([dynamic]result)
+		for _, g := range p.Gates {
+			x := result{Status: g.Status, Text: policy.Line(g), Links: make([]link, len(g.Missing))}
+			for i, key := range g.Missing {
+				x.Links[i] = linkOf("", key)
+			}
+			results = append(results, x)
+		}
+		for _, g := range p.Regression {
+			links := make([dynamic]link)
+			for _, k := range g.LostCheck {
+				links = append(links, linkOf("checked before, not now", k))
+			}
+			for _, k := range g.LostRun {
+				links = append(links, linkOf("ran before, not now", k))
+			}
+			for _, k := range g.Unreached {
+				links = append(links, link{What: "reached before, not now", Href: "unreached", Text: k})
+			}
+			results = append(results, result{Status: g.Status, Text: compare.Line(g), Links: links[:]})
+		}
+		h.Results = results[:]
+	}
+	return h
 }
 
-// signed writes n with its sign.
-func signed(n int, a mem.Allocator) string {
-	if n < 0 {
-		return strconv.Itoa(n, a)
+// routeOf returns the route as the page shows it, in the allocator of the context.
+func routeOf(r *report.Report, it *model.Item, anchor string) route {
+	a := context.allocator
+	inv := r.Inv
+	x := route{Anchor: anchor, Status: it.State().String(), Kind: "error", Text: it.Text(), Key: it.ID()}
+	x.Class = strings.ReplaceAll(x.Status, " ", "-")
+	if it.Kind.IsOutcome() {
+		x.Kind = "outcome"
 	}
-	return strings.Concat(a, "+", strconv.Itoa(n, a))
+	if it.Place.File != "" {
+		x.Place = inv.PlaceOf(it.Place)
+	}
+	if it.Open != "" {
+		x.Note = "depends on what is passed in"
+	}
+	if rest := inv.Rest(it); rest != nil && it.State() == model.NotRun {
+		x.Note = strings.Concat(a, "a test has it as ", rest.Text(), ": ", rest.State().String())
+	}
+	calls := make([dynamic]string)
+	for _, s := range it.Sites {
+		if s.Kind == model.SiteCall {
+			calls = append(calls, inv.PlaceOf(s))
+		}
+	}
+	sort.Strings(calls[:])
+	x.Calls = strings.Join(calls[:], ", ")
+	x.Tests = strings.Join(it.ExecutedBy[:], ", ")
+	x.Checks = make([]string, len(it.AssertedBy))
+	for i, c := range it.AssertedBy {
+		x.Checks[i] = strings.Concat(a, c.Test, " at ", inv.PlaceOf(c.At))
+	}
+	x.Search = strings.ToLower(strings.Concat(a, x.Text, " ", x.Key))
+	return x
+}
+
+// tailOf returns the last part of the page.
+func tailOf(r *report.Report) tail {
+	a := context.allocator
+	var t tail
+	t.Functions = make([]function, len(r.Unreached))
+	for i, f := range r.Unreached {
+		tags := make([dynamic]string)
+		for _, list := range [2][]string{f.Errors, f.Outcomes} {
+			for _, tag := range list {
+				tags = append(tags, tag)
+			}
+		}
+		t.Functions[i] = function{Name: f.Decl.String(), Tags: strings.Join(tags[:], ", "), Place: r.Inv.PlaceOf(f.At)}
+	}
+	lims := make([dynamic]string)
+	for _, l := range r.Inv.Limitations() {
+		line := strings.Concat(a, l.Kind.String(), " ", l.Reason, " from ", l.Root.String())
+		if l.Detail != "" {
+			line = strings.Concat(a, line, ": ", l.Detail)
+		}
+		for _, s := range l.At {
+			line = strings.Concat(a, line, ", at ", r.Inv.PlaceOf(s))
+		}
+		lims = append(lims, line)
+	}
+	t.Limitations = lims[:]
+	t.Unmatched = make([]string, len(r.Unmatched))
+	for i, u := range r.Unmatched {
+		t.Unmatched[i] = strings.Concat(a, u.Key, " (", u.Reason, ") in ", strings.Join(u.Tests, ", "))
+	}
+	t.Failed = r.Status.FailedTests
+	return t
 }

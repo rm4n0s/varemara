@@ -1,19 +1,7 @@
-Varemara routes
-                  Possible   Executed            Asserted
-Error tags               1     0   0.00%           0   0.00%
-Error routes             1     0   0.00%           0   0.00%
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           0     0     n/a           0     n/a
+TestSave (testdata/mod/failing/failing_test.vare:5:6)
+  not run   Save.Full  testdata/mod/failing/failing.vare:7:3
 
-package example.org/covtool/failing
-                  Possible   Executed            Asserted
-Error tags               1     0   0.00%           0   0.00%
-Error routes             1     0   0.00%           0   0.00%
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           0     0     n/a           0     n/a
-function Save
-Error tags               1     0   0.00%           0   0.00%
-Error routes             1     0   0.00%           0   0.00%
+These tests failed, and what they ran does not count:
+  example.org/covtool/failing.TestSave
 
-tests that failed, whose evidence is not counted:
-    example.org/covtool/failing.TestSave
+1 route: 0 checked, 0 ran but not checked, 1 not run.

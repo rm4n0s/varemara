@@ -1,7 +1,9 @@
 package model
 
 import (
+	"mem"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -92,6 +94,21 @@ func (inv *Inventory) AddStart(s Start) *Start {
 	return p
 }
 
+// Starts returns the starts in their order: the tests by package, file and line, then the functions
+// main.
+//
+// Allocates: the list is one block of the allocator of the context.
+func (inv *Inventory) Starts() []*Start {
+	list := make([]*Start, len(inv.starts))
+	i := 0
+	for _, s := range inv.starts {
+		list[i] = s
+		i++
+	}
+	sort.Slice(list, func(i, j int) bool { return startLess(list[i], list[j]) })
+	return list
+}
+
 // StartOf returns the start with the name, or nil.
 func (inv *Inventory) StartOf(name string) *Start { return inv.starts[name] }
 
@@ -132,6 +149,15 @@ func (inv *Inventory) Enter(outcomes bool, d Decl, s *Start) {
 // EntryOf returns the entry of the declaration for the routes of errors or of outcomes, or nil.
 func (inv *Inventory) EntryOf(outcomes bool, d Decl) *Entry {
 	return inv.entries[entryKey(outcomes, d)]
+}
+
+// EntryOfText is EntryOf for a declaration as Decl.String writes it.
+func (inv *Inventory) EntryOfText(outcomes bool, decl string) *Entry {
+	kind := "e "
+	if outcomes {
+		kind = "o "
+	}
+	return inv.entries[strings.Concat(context.temp, kind, decl)]
 }
 
 // EntryOfItem returns the entry that the route starts at, or nil: an inventory that was read from a
@@ -183,6 +209,81 @@ func (inv *Inventory) InTest(d Decl) bool { return inv.testCode[d.String(context
 // IsStep reports whether a route can start at the function: it is one of a selected package, and
 // not in a test file.
 func (inv *Inventory) IsStep(d Decl) bool { return inv.selected[d.Path] && !inv.InTest(d) }
+
+// IsSelected reports whether the package with the import path is one of the selection.
+func (inv *Inventory) IsSelected(path string) bool { return inv.selected[path] }
+
+// AddDir notes the directory of a package, from the directory of the call; it is "" for a package
+// whose files a reader of the report cannot open, as those of the library that the compiler carries.
+func (inv *Inventory) AddDir(path, dir string) {
+	context.allocator = inv.alloc
+	if _, ok := inv.dirs[path]; !ok {
+		inv.dirs[inv.text(path)] = strings.Clone(dir)
+	}
+}
+
+// FileOf returns the file of the site from the directory of the call, with "/" between the names, or
+// "" when its package has no directory to name. It is in a.
+func (inv *Inventory) FileOf(s Site, a mem.Allocator = context.allocator) string {
+	dir := inv.dirs[s.Package]
+	switch dir {
+	case "":
+		return ""
+	case ".":
+		return strings.Clone(s.File, a)
+	}
+	return strings.Concat(a, dir, "/", s.File)
+}
+
+// PlaceOf returns the site as a line of a report has it, "file:line:column": the file as FileOf has it,
+// or with the import path of its package in front when that is "". It is in a.
+func (inv *Inventory) PlaceOf(s Site, a mem.Allocator = context.allocator) string {
+	file := inv.FileOf(s, context.temp)
+	if file == "" {
+		return s.Place(a)
+	}
+	return strings.Concat(a, file, ":", strconv.Itoa(s.Line, context.temp), ":", strconv.Itoa(s.Col, context.temp))
+}
+
+// AddKnown notes a function of a selected package, and Known reports whether there is one: whether a
+// route that is gone lost its function or its test.
+func (inv *Inventory) AddKnown(d Decl) {
+	context.allocator = inv.alloc
+	key := d.String(context.temp)
+	if !inv.known[key] {
+		inv.known[strings.Clone(key)] = true
+	}
+}
+
+// Known is of the functions of AddKnown, by the text of Decl.String.
+func (inv *Inventory) Known(decl string) bool { return inv.known[decl] }
+
+// Below returns the start that the item is listed below when no test ran it: the first that reaches
+// its entry. It is nil for an item without an entry.
+func (inv *Inventory) Below(it *Item) *Start {
+	e := inv.EntryOfItem(it)
+	if e == nil || len(e.Starts) == 0 {
+		return nil
+	}
+	return e.Starts[0]
+}
+
+// TestOf returns the start of the test that a run is named after: "m/p.TestA/case" is m/p.TestA. It
+// returns nil for a run of a test that is no start.
+func (inv *Inventory) TestOf(run string) *Start {
+	if s := inv.starts[run]; s != nil {
+		return s
+	}
+	// The name of a test has no slash: what stands before one of the slashes is the test.
+	for i := range len(run) {
+		if run[i] == '/' {
+			if s := inv.starts[run[:i]]; s != nil {
+				return s
+			}
+		}
+	}
+	return nil
+}
 
 // AddFunction notes a function that declares a tag, once.
 func (inv *Inventory) AddFunction(f Function) {
@@ -261,6 +362,20 @@ func (inv *Inventory) Unreached() []*Function {
 		return a.Decl.Name < b.Decl.Name
 	})
 	return list
+}
+
+// UnreachedTags returns how many tags the functions of the list declare, for errors or for outcomes:
+// each counts in a threshold as a route that did not run (§28.9).
+func UnreachedTags(list []*Function, outcomes bool) int {
+	n := 0
+	for _, f := range list {
+		if outcomes {
+			n += len(f.Outcomes)
+		} else {
+			n += len(f.Errors)
+		}
+	}
+	return n
 }
 
 // Rest returns the item that a route of a function main goes through with evidence of a test (§28.9):

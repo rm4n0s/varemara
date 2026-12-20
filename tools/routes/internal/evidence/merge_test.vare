@@ -647,8 +647,9 @@ error-route m/p.Each -> m/p.one : One
 // files and of packages that are not selected are in front of the entry and not in the route; an
 // error that goes on through a function is no route of the function below it; what main handles is
 // written from main; what a function was given and ran through an open call is below that call, and the
-// route that starts at the function ran too; a worker's error that another function took over is the worker's route; and
-// what no walk found is asked for by Entered.
+// route that starts at the function ran too; a worker's error that another function took over is the worker's route; a
+// run that goes through a function twice (Loop), and one from an entry whose search stopped (Big), are no
+// shorter route, though the end of each is one; and what no walk found is asked for by Entered.
 func TestEntries(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -660,17 +661,19 @@ error-route m/p.Serve.func1 : Lost
 error-route m/p.Walk : Stop in m/p.TestWalk.func1
 error-route m/p.Each : * through func(int) cant
 error-route m/p.low : Low
+error-route m/p.Loop : End
 `)
 	if perr != nil {
 		t.Fatal(perr)
 	}
 	defer inv.Free()
+	inv.Limit(model.Limitation{Kind: model.ErrorRoute, Root: model.Decl{Path: "m/p", Name: "Big"}, Reason: model.ReasonLimit})
 	inv.Select("m/p")
 	inv.AddProgram("m/p")
 	for _, name := range [...]string{"TestOpen", "TestRead", "TestWalk", "TestWalk.func1", "help", "TestTable"} {
 		inv.AddTestCode(model.Decl{Path: "m/p", Name: name})
 	}
-	for _, name := range [...]string{"Open", "read", "main", "Serve", "Serve.func1", "Walk", "Each", "low"} {
+	for _, name := range [...]string{"Open", "read", "main", "Serve", "Serve.func1", "Walk", "Each", "low", "Loop", "Big"} {
 		inv.Enter(false, model.Decl{Path: "m/p", Name: name}, inv.AddStart(model.Start{Name: "m/p.TestOpen"}))
 	}
 	sources := make(map[string]string)
@@ -719,6 +722,16 @@ fail 8 m/p:low:Low m/p/p.vare:5 m/p:TestEach m/p:Each m/p:low
 exit 8 m/p:low:Low m/p/p.vare:5 m/p:low
 exit 8 m/p:low:Low m/p/p.vare:5 m/p:Each m/p:low
 end 8 pass
+start 9 0 0 TestLoop
+fail 9 m/p:Loop:End m/p/p.vare:6 m/p:TestLoop m/p:Loop m/p:Loop
+exit 9 m/p:Loop:End m/p/p.vare:6 m/p:Loop
+exit 9 m/p:Loop:End m/p/p.vare:6 m/p:Loop m/p:Loop
+end 9 pass
+start 10 0 0 TestBig
+fail 10 m/p:read:Short m/p/p.vare:1 m/p:TestBig m/p:Big m/p:read
+exit 10 m/p:read:Short m/p/p.vare:1 m/p:read
+exit 10 m/p:read:Short m/p/p.vare:1 m/p:Big m/p:read
+end 10 pass
 done
 `)
 	if serr != nil {
@@ -761,5 +774,12 @@ error-route m/p.read : Short
 `
 	if got := evidenceOf(inv); got != want {
 		t.Errorf("the evidence is\n%s\nwant\n%s", got, want)
+	}
+	b.Reset()
+	for _, u := range m.Unmatched {
+		b.WriteString(strings.Concat(context.temp, u.Key, " by ", u.Tests[0], "\n"))
+	}
+	if got, want := b.String(), "error-route m/p.Big -> m/p.read : Short by m/p.TestBig\nerror-route m/p.Check : Broken by m/p.TestTable/one\nerror-route m/p.Loop -> m/p.Loop : End by m/p.TestLoop\noutcome-route m/p.Tell : Told by m/p.TestTable/one\n"; got != want {
+		t.Errorf("the routes that no search found are\n%s\nwant\n%s", got, want)
 	}
 }

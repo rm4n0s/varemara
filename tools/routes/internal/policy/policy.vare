@@ -1,7 +1,7 @@
-// Package policy is the thresholds of route coverage (SPEC §28.6, step 63.1): -min-errors P and
-// -min-outcomes P require that at least P percent of the error routes, or of the outcome routes,
-// of the whole selection are asserted. P is 0 to 100 with at most two decimals, read exactly as
-// hundredths of a percent, and a row meets it when asserted × 10000 ≥ P × possible, worked out in
+// Package policy is the thresholds of "varemara routes" (SPEC §28.6 and §28.9, steps 63.1 and 63.8):
+// -min-errors P and -min-outcomes P require that at least P percent of the error routes, or of the
+// outcome routes, of the whole selection are checked. P is 0 to 100 with at most two decimals, read exactly as
+// hundredths of a percent, and a row meets it when checked × 10000 ≥ P × total, worked out in
 // 128 bits: no rounding of a percentage and no overflow decides a gate. A gate looks at the rows of
 // the selection, never at what a flag of the details shows. A measurement that is not whole for
 // the kind of a gate (filtered tests, tests that failed, evidence that is cut, a search that
@@ -12,10 +12,10 @@ package policy
 import (
 	"math/bits"
 	"mem"
-	"sort"
 	"strconv"
 	"strings"
 	"tools/routes/internal/model"
+	"tools/routes/internal/report"
 )
 
 // The statuses of a result.
@@ -116,7 +116,7 @@ func Meets(asserted, possible, required int) bool {
 	return ahi > rhi || ahi == rhi && alo >= rlo
 }
 
-// Needed returns how many asserted items more the row needs to meet required: the least n with
+// Needed returns how many checked routes more the row needs to meet required: the least n with
 // (asserted + n) × 10000 ≥ required × possible, which is the ceiling of required × possible / 10000
 // less asserted, and 0 when the row meets it.
 func Needed(asserted, possible, required int) int {
@@ -140,32 +140,28 @@ type Measure struct {
 	Problems []string
 }
 
-// A Gap is an item of the kind of a gate that no test asserted.
-type Gap struct {
-	Executed bool
-	Display  string
-	Key      string
+// Count returns the counts of the kind of the gate.
+func (g Gate) Count(s report.Summary) report.Count {
+	if g.Kind == model.OutcomeRoute {
+		return s.Outcomes
+	}
+	return s.Errors
 }
 
-// A Result is a gate applied to the selection: the row, how many asserted items more it needs, its
-// status, why its measurement is not whole, and its gaps, in the order of their keys.
-type Result struct {
-	Gate     Gate
-	Possible int
-	Asserted int
-	Needed   int
-	Status   string
-	Reasons  []string
-	Gaps     []Gap
-}
-
-// Apply applies the gate to the items of the inventory, with what the measure says of the evidence.
+// Apply applies the gate to the report, with what the measure says of the evidence: a share of the
+// checked routes of the tests. Each tag of a function that no test reaches counts as a route that did
+// not run, so that taking a test away cannot raise the share (SPEC §28.9).
 //
-// Allocates: the reasons, the gaps and their texts are blocks of a.
-func Apply(g Gate, inv *model.Inventory, m Measure, a mem.Allocator = context.allocator) Result {
-	c := inv.Count(g.Kind)
-	r := Result{Gate: g, Possible: c.Possible, Asserted: c.Asserted}
-	r.Needed = Needed(c.Asserted, c.Possible, g.Required)
+// Allocates: the reasons, the list of what is missing and its texts are blocks of a; the keys of routes
+// are those of the inventory.
+func Apply(g Gate, rep *report.Report, m Measure, a mem.Allocator = context.allocator) report.Gate {
+	c := g.Count(rep.Summary)
+	outcomes := g.Kind == model.OutcomeRoute
+	r := report.Gate{Flag: g.Flag, Kind: "errors", Required: Percent(g.Required, a), Checked: c.Checked, Total: c.Total()}
+	if outcomes {
+		r.Kind = "outcomes"
+	}
+	r.Needed = Needed(r.Checked, r.Total, g.Required)
 	reasons := make([dynamic]string, a)
 	if m.Filter != "" {
 		reasons = append(reasons, strings.Concat(a, "the tests were filtered by -run ", m.Filter))
@@ -177,44 +173,55 @@ func Apply(g Gate, inv *model.Inventory, m Measure, a mem.Allocator = context.al
 		reasons = append(reasons, strings.Concat(a, "the evidence of ", p))
 	}
 	switch c.Status {
-	case model.Partial:
+	case "partial":
 		reasons = append(reasons, "a search stopped: known routes only")
-	case model.Unavailable:
+	case "unavailable":
 		reasons = append(reasons, "the routes could not be counted")
 	}
 	r.Reasons = reasons[:]
 	switch {
 	case len(r.Reasons) > 0:
 		r.Status = Incomplete
-	case Meets(c.Asserted, c.Possible, g.Required):
+	case Meets(r.Checked, r.Total, g.Required):
 		r.Status = Passed
 	default:
 		r.Status = Failed
 	}
-	gaps := make([dynamic]Gap, a)
-	for _, it := range inv.Items() {
-		if it.Kind == g.Kind && it.Under == "" && !(it.Asserted() && it.Executed()) {
-			gaps = append(gaps, Gap{Executed: it.Executed(), Display: it.Display(a), Key: it.Key(a)})
+	missing := make([dynamic]string, a)
+	for _, it := range rep.Routes {
+		if it.Kind == g.Kind && it.State() != model.Checked && !rep.Inv.OfMain(it) {
+			missing = append(missing, it.ID())
 		}
 	}
-	list := gaps[:]
-	sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key })
-	r.Gaps = list
+	for _, f := range rep.Unreached {
+		tags := f.Errors
+		if outcomes {
+			tags = f.Outcomes
+		}
+		for _, tag := range tags {
+			missing = append(missing, report.KeyOfTag(f.Decl, tag, a))
+		}
+	}
+	r.Missing = missing[:]
 	return r
 }
 
 // Empty reports whether the gate has nothing to count: the search of its kind saw everything, and
-// there are no routes of it. A percentage of nothing cannot be required.
-func Empty(g Gate, inv *model.Inventory) bool {
-	c := inv.Count(g.Kind)
-	return c.Possible == 0 && c.Status == model.Complete
+// there is no route of it and no tag that no test reaches. A percentage of nothing cannot be required.
+func Empty(g Gate, s report.Summary) bool {
+	c := g.Count(s)
+	return c.Total() == 0 && c.Status == "complete"
 }
 
-// Line returns the line of a result for the text: the flag and its percentage, the status, the
-// count, and how many more are needed or why the measurement is not whole.
-func Line(r Result, a mem.Allocator = context.allocator) string {
-	line := strings.Concat(context.temp, r.Gate.Flag, " ", Percent(r.Gate.Required, context.temp), ": ", r.Status, ", ",
-		strconv.Itoa(r.Asserted, context.temp), " of ", strconv.Itoa(r.Possible, context.temp), " ", r.Gate.Noun(), " asserted")
+// Line returns the line of a result for the text and the page: the flag and its percentage, the
+// status, the count, and how many more are needed or why the measurement is not whole.
+func Line(r report.Gate, a mem.Allocator = context.allocator) string {
+	noun := "error routes"
+	if r.Kind == "outcomes" {
+		noun = "outcome routes"
+	}
+	line := strings.Concat(context.temp, r.Flag, " ", r.Required, ": ", r.Status, ", ",
+		strconv.Itoa(r.Checked, context.temp), " of ", strconv.Itoa(r.Total, context.temp), " ", noun, " checked")
 	if r.Needed > 0 {
 		line = strings.Concat(context.temp, line, ", ", strconv.Itoa(r.Needed, context.temp), " more needed")
 	}

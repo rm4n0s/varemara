@@ -88,6 +88,9 @@ func errorsBelow(inv *model.Inventory, sel Selection, n *routes.Node, limit int,
 			for _, pos := range at {
 				it.AddSite(sel.site(model.SiteCall, pos))
 			}
+			if !inv.IsSelected(it.Place.Package) && len(at) > 0 {
+				it.Place = sel.site(model.SiteCall, at[0])
+			}
 		}
 		inv.Add(*it)
 	}
@@ -95,11 +98,11 @@ func errorsBelow(inv *model.Inventory, sel Selection, n *routes.Node, limit int,
 	w.Limit = limit
 	w.Route = func(r *routes.Route) {
 		it := newItem(model.ErrorRoute, r.Tag)
-		sel.fill(&it, r, model.SiteFail)
+		sel.fill(inv, &it, r, model.SiteFail)
 		add(&it)
 	}
 	w.Open = func(r *routes.Route) {
-		it := sel.openItem(model.ErrorRoute, r)
+		it := sel.openItem(inv, model.ErrorRoute, r)
 		add(&it)
 	}
 	w.Recursion = func(r *routes.Route) {
@@ -141,7 +144,7 @@ func (s Selection) ended(inv *model.Inventory, k model.Kind, n *routes.Node, end
 // it, the places of its calls and of its ends (fails or grows), and the reasons why it is
 // uncertain: the kinds of the places of an edge that has no call by name and no literal (an edge
 // with one of those is certain, whatever other ways reach it too).
-func (s Selection) fill(it *model.Item, r *routes.Route, end model.SiteKind) {
+func (s Selection) fill(inv *model.Inventory, it *model.Item, r *routes.Route, end model.SiteKind) {
 	// A function of a test file that the code of a package calls is no step (§28.9).
 	steps := make([dynamic]model.Decl, context.temp)
 	for i, step := range r.Steps {
@@ -169,6 +172,21 @@ func (s Selection) fill(it *model.Item, r *routes.Route, end model.SiteKind) {
 	for _, at := range r.Fails {
 		it.AddSite(s.site(end, at))
 	}
+	// The place for a reader: where it ends, or where it leaves the selected packages (§28.9).
+	if len(r.Fails) > 0 {
+		it.Place = s.site(end, r.Fails[0])
+		if inv.IsSelected(it.Place.Package) {
+			return
+		}
+	}
+	for i := len(r.Calls) - 1; i >= 0; i-- {
+		for _, at := range r.Calls[i] {
+			if p := s.site(model.SiteCall, at); inv.IsSelected(p.Package) {
+				it.Place = p
+				return
+			}
+		}
+	}
 }
 
 // inTest reports whether the function is in a test file.
@@ -178,9 +196,9 @@ func (s Selection) inTest(n *routes.Node) bool {
 
 // openItem returns the item of the kind of a route that ends at an open call (§28.9): its steps, the
 // places of its calls, the open one last, and what is called. It is in context.temp.
-func (s Selection) openItem(k model.Kind, r *routes.Route) model.Item {
+func (s Selection) openItem(inv *model.Inventory, k model.Kind, r *routes.Route) model.Item {
 	it := newItem(k, model.OpenTag)
-	s.fill(&it, r, model.SiteCall)
+	s.fill(inv, &it, r, model.SiteCall)
 	it.Open = r.Callee
 	return it
 }

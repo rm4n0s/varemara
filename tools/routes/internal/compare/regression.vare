@@ -8,70 +8,68 @@ import (
 	"tools/routes/internal/report"
 )
 
-// Regressions applies -fail-on-regression (SPEC §28.6, step 63.3) to the comparison, for the errors
-// and then the outcomes, each apart from the other. For each kind it fails on an item of both
-// reports that was executed, or asserted, before and is not now, whatever was gained elsewhere, and
-// on a row of the kind (its tags, its routes) that is not empty before nor now and whose exact
-// fraction of executed or of asserted items fell: after × before-possible < before × after-possible,
-// in 128 bits, so that two fractions shown alike are told apart. A comparison that is not whole for
-// the kind cannot pass: evidence of either run that is not whole, tests that failed or did not run,
-// filtered tests, or a search of the kind that stopped in either (the reasons name the side and the
-// package of a problem of a stream). The losses are listed then too.
+// Regressions applies -fail-on-regression (SPEC §28.6 and §28.9, steps 63.3 and 63.8) to the
+// comparison, for the errors and then the outcomes, each apart from the other. For each kind it fails
+// on a route that was checked, or that ran, before and is not now, whatever was gained elsewhere; on a
+// function with a tag of the kind that a test reached before and none reaches now; and on a share that
+// fell, of the routes that are checked or of those that ran, where each tag that no test reaches counts
+// as a route that did not run. The shares are compared exactly, in 128 bits, when neither total is 0. A
+// comparison that is not whole for the kind cannot pass: evidence of either run that is not whole,
+// tests that failed or did not run, filtered tests, or a search of the kind that stopped in either.
+// The losses are listed then too.
 //
 // Allocates: the results and their lists are blocks of a; the keys are strings of the comparison.
-func Regressions(c *report.Comparison, base, cur *report.Document, a mem.Allocator = context.allocator) []report.Regression {
+func Regressions(c *report.Comparison, base *report.Saved, cur *report.Report, a mem.Allocator = context.allocator) []report.Regression {
 	out := make([]report.Regression, 2, a)
-	for i, k := range [2]struct {
-		name, prefix string
-		rows         [2]report.Delta
-		names        [2]string
-		words        [2]string
-	}{
-		{"errors", "error-", [2]report.Delta{c.Summary.ErrorTags, c.Summary.ErrorRoutes}, [2]string{"errorTags", "errorRoutes"}, [2]string{"error tags", "error routes"}},
-		{"outcomes", "outcome-", [2]report.Delta{c.Summary.OutcomeTags, c.Summary.OutcomeRoutes}, [2]string{"outcomeTags", "outcomeRoutes"}, [2]string{"outcome tags", "outcome routes"}},
-	} {
+	for i, k := range kinds {
 		r := report.Regression{Kind: k.name}
-		var reasons [dynamic]string
-		reasons = make([dynamic]string, a)
-		for _, side := range [2]struct {
-			name string
-			d    *report.Document
-		}{{"the saved report", base}, {"this report", cur}} {
-			d := side.d
-			for _, w := range wholeness(side.name, d, a) {
+		reasons := make([dynamic]string, a)
+		for _, s := range sidesOf(base, cur) {
+			for _, w := range wholeness(s, a) {
 				reasons = append(reasons, w)
 			}
-			if d.Status.Tests == "none" {
-				reasons = append(reasons, strings.Concat(a, "no test ran for ", side.name))
+			if s.status.Tests == "none" {
+				reasons = append(reasons, strings.Concat(a, "no test ran for ", s.name))
 			}
-			for j, d2 := range k.rows {
-				row := d2.After
-				if side.d == base {
-					row = d2.Before
-				}
-				if row.Status != "complete" {
-					reasons = append(reasons, strings.Concat(a, "the ", k.words[j], " of ", side.name, " are ", row.Status))
-				}
+			if n := k.of(s.summary); n.Status != "complete" {
+				reasons = append(reasons, strings.Concat(a, "the ", k.routes, " of ", s.name, " are ", n.Status))
 			}
 		}
 		r.Reasons = reasons[:]
-		r.LostExecution = ofKind(c.LostExecution, k.prefix, a)
-		r.LostAssertion = ofKind(c.LostAssertion, k.prefix, a)
-		var fell [dynamic]report.Fall
-		fell = make([dynamic]report.Fall, a)
-		for j, d2 := range k.rows {
-			if Fell(d2.Before.Executed, d2.Before.Possible, d2.After.Executed, d2.After.Possible) {
-				fell = append(fell, report.Fall{Row: k.names[j], Measure: "executed", Before: d2.Before, After: d2.After})
+		r.LostCheck = ofKind(c.LostCheck, k, a)
+		r.LostRun = ofKind(c.LostRun, k, a)
+		lost := make([dynamic]string, a)
+		for _, f := range cur.Unreached {
+			tags := f.Errors
+			if k.outcome {
+				tags = f.Outcomes
 			}
-			if Fell(d2.Before.Asserted, d2.Before.Possible, d2.After.Asserted, d2.After.Possible) {
-				fell = append(fell, report.Fall{Row: k.names[j], Measure: "asserted", Before: d2.Before, After: d2.After})
+			d := f.Decl.String(context.temp)
+			if len(tags) == 0 {
+				continue
+			}
+			for _, u := range c.NewlyUnreached {
+				if u == d {
+					lost = append(lost, u)
+				}
+			}
+		}
+		r.Unreached = lost[:]
+		fell := make([dynamic]report.Fall, a)
+		b, n := k.of(c.Before), k.of(cur.Summary)
+		for _, m := range [2]report.Fall{
+			{Measure: "checked", Before: report.Share{Part: b.Checked, Total: b.Total()}, After: report.Share{Part: n.Checked, Total: n.Total()}},
+			{Measure: "ran", Before: report.Share{Part: b.Checked + b.Ran, Total: b.Total()}, After: report.Share{Part: n.Checked + n.Ran, Total: n.Total()}},
+		} {
+			if Fell(m.Before.Part, m.Before.Total, m.After.Part, m.After.Total) {
+				fell = append(fell, m)
 			}
 		}
 		r.Fell = fell[:]
 		switch {
 		case len(r.Reasons) > 0:
 			r.Status = "incomplete"
-		case len(r.LostExecution) > 0 || len(r.LostAssertion) > 0 || len(r.Fell) > 0:
+		case len(r.LostCheck)+len(r.LostRun)+len(r.Unreached)+len(r.Fell) > 0:
 			r.Status = "failed"
 		default:
 			r.Status = "passed"
@@ -81,13 +79,12 @@ func Regressions(c *report.Comparison, base, cur *report.Document, a mem.Allocat
 	return out
 }
 
-// ofKind returns the keys of the list whose kind starts with the prefix.
-func ofKind(keys []string, prefix string, a mem.Allocator) []string {
-	var out [dynamic]string
-	out = make([dynamic]string, a)
-	for _, k := range keys {
-		if strings.HasPrefix(k, prefix) {
-			out = append(out, k)
+// ofKind returns the keys of the list that are routes of the kind.
+func ofKind(keys []string, k kind, a mem.Allocator) []string {
+	out := make([dynamic]string, a)
+	for _, key := range keys {
+		if strings.HasPrefix(key, "outcome-") == k.outcome {
+			out = append(out, key)
 		}
 	}
 	return out[:]
@@ -104,72 +101,41 @@ func Fell(part0, whole0, part1, whole1 int) bool {
 	return lhi < rhi || lhi == rhi && llo < rlo
 }
 
-// RegressionLines returns the lines of the results for the section of the policy of the text: a
-// line for each kind, and under one that did not pass its losses with their routes and the rows
-// that fell.
+// Line returns the line of the result of a kind, for the text and the page.
 //
-// Allocates: the lines are blocks of a.
-func RegressionLines(regs []report.Regression, cur, base *report.Document, a mem.Allocator = context.allocator) []string {
-	display := make(map[string]string, context.temp)
-	for _, d := range [2]*report.Document{base, cur} {
-		for _, it := range d.Items {
-			word := "route"
-			if strings.HasSuffix(it.Kind, "-tag") {
-				word = "tag  "
-			}
-			display[it.Key] = strings.Concat(context.temp, word, " ", it.Display)
+// Allocates: the line is one block of a.
+func Line(r report.Regression, a mem.Allocator = context.allocator) string {
+	parts := make([dynamic]string, context.temp)
+	for _, l := range [3]struct {
+		n    int
+		what string
+	}{{len(r.LostCheck), " checked before, not now"}, {len(r.LostRun), " ran before, not now"}, {len(r.Unreached), " reached before, not now"}} {
+		if l.n > 0 {
+			parts = append(parts, strings.Concat(context.temp, strconv.Itoa(l.n, context.temp), l.what))
 		}
 	}
-	var out [dynamic]string
-	out = make([dynamic]string, a)
-	for _, r := range regs {
-		line := strings.Concat(context.temp, "-fail-on-regression ", r.Kind, ": ", r.Status)
-		var parts [dynamic]string
-		parts = make([dynamic]string, context.temp)
-		if n := len(r.LostAssertion); n > 0 {
-			parts = append(parts, strings.Concat(context.temp, strconv.Itoa(n, context.temp), " asserted before, not now"))
-		}
-		if n := len(r.LostExecution); n > 0 {
-			parts = append(parts, strings.Concat(context.temp, strconv.Itoa(n, context.temp), " executed before, not now"))
-		}
-		for _, f := range r.Fell {
-			part0, part1 := f.Before.Executed, f.After.Executed
-			if f.Measure == "asserted" {
-				part0, part1 = f.Before.Asserted, f.After.Asserted
-			}
-			parts = append(parts, strings.Concat(context.temp, rowWords(f.Row), " ", f.Measure, " fell from ",
-				strconv.Itoa(part0, context.temp), " of ", strconv.Itoa(f.Before.Possible, context.temp), " to ",
-				strconv.Itoa(part1, context.temp), " of ", strconv.Itoa(f.After.Possible, context.temp)))
-		}
-		if len(parts) > 0 {
-			line = strings.Concat(context.temp, line, ", ", strings.Join(parts[:], ", ", context.temp))
-		}
-		if len(r.Reasons) > 0 {
-			line = strings.Concat(context.temp, line, "; not whole: ", strings.Join(r.Reasons, ", ", context.temp))
-		}
-		out = append(out, strings.Clone(line, a))
-		if r.Status == "passed" {
-			continue
-		}
-		for _, k := range r.LostAssertion {
-			out = append(out, strings.Concat(a, "    asserted before, not now   ", display[k]))
-		}
-		for _, k := range r.LostExecution {
-			out = append(out, strings.Concat(a, "    executed before, not now   ", display[k]))
-		}
+	for _, f := range r.Fell {
+		parts = append(parts, strings.Concat(context.temp, "the share that ", verb(f.Measure), " fell from ", share(f.Before), " to ", share(f.After)))
 	}
-	return out[:]
+	line := strings.Concat(context.temp, "-fail-on-regression ", r.Kind, ": ", r.Status)
+	if len(parts) > 0 {
+		line = strings.Concat(context.temp, line, ", ", strings.Join(parts[:], ", ", context.temp))
+	}
+	if len(r.Reasons) > 0 {
+		line = strings.Concat(context.temp, line, "; not whole: ", strings.Join(r.Reasons, ", ", context.temp))
+	}
+	return strings.Clone(line, a)
 }
 
-// rowWords returns the name of a row in words.
-func rowWords(row string) string {
-	switch row {
-	case "errorTags":
-		return "error tags"
-	case "errorRoutes":
-		return "error routes"
-	case "outcomeTags":
-		return "outcome tags"
+// verb returns the measure in a sentence.
+func verb(measure string) string {
+	if measure == "checked" {
+		return "is checked"
 	}
-	return "outcome routes"
+	return "ran"
+}
+
+// share writes "5 of 7", in context.temp.
+func share(s report.Share) string {
+	return strings.Concat(context.temp, strconv.Itoa(s.Part, context.temp), " of ", strconv.Itoa(s.Total, context.temp))
 }

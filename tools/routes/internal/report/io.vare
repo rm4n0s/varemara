@@ -1,16 +1,14 @@
 package report
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"mem"
-	"os"
-	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
+	"tools/routes/internal/model"
 )
 
 // Digest returns the digest of the sources of the selection: the SHA-256, in hexadecimal, of a line
@@ -33,181 +31,285 @@ func Digest(sources map[string]string, a mem.Allocator = context.allocator) stri
 	return hex.EncodeToString(sum[:], a)
 }
 
-// Encode returns the document as JSON: indented by two spaces, with a newline at the end, and
-// without the escapes of <, > and & that HTML needs, so that a route keeps its arrows.
-//
-// Allocates: the bytes are one block of a.
-func Encode(d *Document, a mem.Allocator = context.allocator) []byte cant {
-	var buf bytes.Buffer
-	defer buf.Free()
-	enc := json.NewEncoder(&buf, context.temp)
-	defer enc.Free()
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	try enc.Encode(d)
-	out := make([]byte, buf.Len(), a)
-	copy(out, buf.Bytes())
-	return out
+// A Was is what a saved report says of a route: its text, its kind, its state, and whether it starts at
+// a function main. Its text is there for the reports of what is gone.
+type Was struct {
+	Route    string
+	Outcome  bool
+	Main     bool
+	Ran      bool
+	Checked  bool
+	Function string // the function that it starts at, as model.Decl.String writes it
 }
 
-// A Read is a document that Decode read, with the memory that holds it, which Free gives back.
-type Read struct {
-	Doc   Document
-	arena *mem.Arena
+// A Saved is what a saved report holds for a comparison: its head, its routes by their keys, the
+// functions that no test reached, and those that declare a tag.
+type Saved struct {
+	Build     Build
+	Selection Selection
+	Status    Status
+	Summary   Summary
+	Routes    map[string]Was
+	Unreached map[string]bool
+	Functions map[string]bool
+	arena     *mem.Arena
 }
 
-// Free gives back everything that the document holds.
-func (r *Read) Free() {
-	if r != nil {
-		r.arena.Destroy()
+// Free gives back everything that the saved report holds.
+func (s *Saved) Free() {
+	if s != nil {
+		s.arena.Destroy()
 	}
 }
 
-// Decode reads a document and checks it: it fails with Syntax for what is no JSON of this schema (a
-// field that the schema does not have included), with Version for another schemaVersion, with
-// Duplicate and the key ("key") for two items of one identity, and with Counts and the row ("row")
-// for counts that cannot be: more asserted than executed or more executed than possible, a summary
-// that is not the count of the items, or an item whose flags do not say what its lists hold. What
-// it read is in an arena of its own, whose chunks come from a.
-func Decode(data []byte, a mem.Allocator = context.allocator) *Read cant Syntax, Version, Duplicate, Counts {
-	r := newRead(a)
-	ra := r.arena.Allocator()
-	br := bytes.NewReader(data)
-	dec := json.NewDecoder(&br, ra)
-	dec.DisallowUnknownFields()
-	// A failure is made before the deferred Free gives back what it names: the error copies its
-	// metadata.
-	if err := dec.Decode(&r.Doc, ra); err != nil {
-		defer r.Free()
+// Read reads a saved report from r, one element of its lists at a time, and checks it: it fails with
+// Syntax for what is no JSON of this schema (a field that the schema does not have included, or one
+// that is missing), with Version for another schemaVersion, with Duplicate and the key ("key") for
+// two routes of one identity, and with Counts and the row ("row") for counts that are not those of
+// its routes, or for a route whose status is not what its tests say. What it keeps is in an arena of
+// its own, whose chunks come from a.
+func Read(r io.Reader, a mem.Allocator = context.allocator) *Saved cant Syntax, Version, Duplicate, Counts {
+	ar := mem.NewArena(16*mem.KB, a)
+	scratch := mem.NewArena(64*mem.KB, a)
+	if ar == nil || scratch == nil {
+		panic("out of memory")
+	}
+	made := context.allocator // a failure is made with the allocator of the caller
+	outer := context.temp
+	defer func() {
+		context.temp = outer
+		scratch.Destroy()
+	}()
+	keep := ar.Allocator()
+	s := new(Saved, keep)
+	s.arena = ar
+	s.Routes = make(map[string]Was, keep)
+	s.Unreached = make(map[string]bool, keep)
+	s.Functions = make(map[string]bool, keep)
+	rd := reading{s: s, dec: json.NewDecoder(r, a), scratch: scratch, keep: keep}
+	defer rd.dec.Free()
+	rd.dec.DisallowUnknownFields()
+	context.temp = scratch.Allocator()
+	err := rd.document()
+	context.allocator = made
+	if err == nil && rd.bad == "" {
+		if seen := rd.seen; seen != allFields {
+			rd.bad, rd.detail = "syntax", "a field of the report is missing"
+		}
+	}
+	if err != nil {
+		defer s.Free()
 		defer free(err)
 		fail Syntax("the report is no JSON of schema 1", detail: err.Message)
 	}
-	if dec.More() {
-		defer r.Free()
-		fail Syntax("the report has more than one value", detail: "")
+	switch rd.bad {
+	case "":
+		return s
+	case "version":
+		defer s.Free()
+		fail Version("the report is of another schema", version: rd.version)
+	case "duplicate":
+		defer s.Free()
+		fail Duplicate("two routes of the report have one identity", key: rd.detail)
+	case "counts":
+		defer s.Free()
+		fail Counts("the counts of the report cannot be", row: rd.detail)
 	}
-	d := &r.Doc
-	if d.SchemaVersion != Schema {
-		defer r.Free()
-		fail Version("the report is of another schema", version: d.SchemaVersion)
-	}
-	keys := make(map[string]bool, context.temp)
-	for _, it := range d.Items {
-		if keys[it.Key] {
-			defer r.Free()
-			fail Duplicate("two items of the report have one identity", key: it.Key)
-		}
-		keys[it.Key] = true
-		if it.Executed != (len(it.ExecutedBy) > 0) || it.Asserted != (len(it.AssertedBy) > 0) {
-			defer r.Free()
-			fail Counts("the flags of an item are not its tests", row: it.Key)
-		}
-	}
-	if bad := checkCounts(d); bad != "" {
-		defer r.Free()
-		fail Counts("the counts of the report cannot be", row: bad)
-	}
-	return r
+	defer s.Free()
+	fail Syntax("the report is no JSON of schema 1", detail: rd.detail)
 }
 
-// newRead returns a document to read into, in an arena of its own whose chunks come from a.
-func newRead(a mem.Allocator) *Read {
-	ar := mem.NewArena(16*mem.KB, a)
-	if ar == nil {
-		panic("out of memory")
-	}
-	context.allocator = ar.Allocator()
-	r := new(Read)
-	r.arena = ar
-	return r
+// The fields of the document, in their order.
+var fieldNames = [...]string{"schemaVersion", "build", "selection", "status", "summary", "routes", "openCalls", "unreached", "tags", "unmatched", "limitations", "labelled", "policy", "comparison"}
+
+// allFields is a bit for each of them.
+const allFields = 1<<14 - 1
+
+// A reading is the state of Read: bad is what is wrong, or "", with its detail.
+type reading struct {
+	s       *Saved
+	dec     *json.Decoder
+	scratch *mem.Arena
+	keep    mem.Allocator
+	seen    int
+	counts  Summary // of the routes that were read
+	bad     string
+	detail  string
+	version int
 }
 
-// checkCounts returns the name of a row whose counts cannot be, or "": each row of the summary and
-// of the packages and functions has asserted <= executed <= possible, and the summary is the count
-// of the items (an asserted item counts when it is executed).
-func checkCounts(d *Document) string {
-	var want Summary
-	rows := [4]*Count{&want.ErrorTags, &want.ErrorRoutes, &want.OutcomeTags, &want.OutcomeRoutes}
-	for _, it := range d.Items {
-		i := rankOf(it.Kind)
-		if i >= len(rows) {
-			return strings.Concat(context.temp, "the kind ", it.Kind)
-		}
-		if it.Under != "" {
-			continue
-		}
-		rows[i].Possible++
-		if it.Executed {
-			rows[i].Executed++
-			if it.Asserted {
-				rows[i].Asserted++
-			}
-		}
+// refuse notes what is wrong, with a copy of the detail.
+func (r *reading) refuse(what, detail string) {
+	if r.bad == "" {
+		r.bad, r.detail = what, strings.Clone(detail, r.keep)
 	}
-	have := [4]Count{d.Summary.ErrorTags, d.Summary.ErrorRoutes, d.Summary.OutcomeTags, d.Summary.OutcomeRoutes}
-	names := [4]string{"errorTags", "errorRoutes", "outcomeTags", "outcomeRoutes"}
-	for i := range have {
-		if have[i].Possible != rows[i].Possible || have[i].Executed != rows[i].Executed || have[i].Asserted != rows[i].Asserted {
-			return strings.Concat(context.temp, "summary.", names[i])
-		}
-	}
-	check := func(where string, s Summary) string {
-		for i, c := range [4]Count{s.ErrorTags, s.ErrorRoutes, s.OutcomeTags, s.OutcomeRoutes} {
-			if c.Asserted < 0 || c.Asserted > c.Executed || c.Executed > c.Possible {
-				return strings.Concat(context.temp, where, ".", names[i])
-			}
-		}
-		return ""
-	}
-	if bad := check("summary", d.Summary); bad != "" {
-		return bad
-	}
-	for _, p := range d.Packages {
-		if bad := check(p.Path, p.Summary); bad != "" {
-			return bad
-		}
-		for _, f := range p.Functions {
-			if bad := check(strings.Concat(context.temp, p.Path, ".", f.Name), f.Summary); bad != "" {
-				return bad
-			}
-		}
-	}
-	return ""
 }
 
-// WriteFile writes the data to the file name through a file beside it, which takes the place of the
-// file only when all of it is written: a write that fails leaves the file as it was, and no other.
-func WriteFile(name string, data []byte) cant Write {
-	dir, base := filepath.Split(name)
-	if dir == "" {
-		dir = "."
+// document reads the whole document.
+func (r *reading) document() cant {
+	t := try r.dec.Token(context.temp)
+	if d, ok := t.(json.Delim); !ok || d != '{' {
+		r.refuse("syntax", "the report is no object")
+		return
 	}
-	f, err := os.CreateTemp(dir, strings.Concat(context.temp, ".", base, "-*"), context.temp)
-	if err != nil {
-		defer free(err)
-		fail Write("the report cannot be written", file: name, detail: err.Message)
-	}
-	tmp := strings.Clone(f.Name(), context.temp)
-	_, werr := f.Write(data)
-	cerr := f.Close()
-	if werr == nil && cerr == nil {
-		rerr := os.Rename(tmp, name)
-		if rerr == nil {
+	for r.bad == "" && r.dec.More() {
+		t := try r.dec.Token(context.temp)
+		name, _ := t.(string)
+		bit := -1
+		for i, f := range fieldNames {
+			if f == name {
+				bit = i
+			}
+		}
+		if bit < 0 || r.seen&(1<<bit) != 0 {
+			r.refuse("syntax", strings.Concat(context.temp, "the field ", name))
 			return
 		}
-		werr = rerr
+		r.seen |= 1 << bit
+		try r.field(fieldNames[bit]) // the name is in context.temp, which each element of a list empties
 	}
-	if rmerr := os.Remove(tmp); rmerr != nil {
-		free(rmerr)
+	if r.bad != "" {
+		return
 	}
-	msg := "the file cannot be closed"
-	if werr != nil {
-		msg = werr.Message
+	_ = try r.dec.Token(context.temp) // the end of the object
+	if r.dec.More() {
+		r.refuse("syntax", "the report has more than one value")
+		return
 	}
-	defer free(werr)
-	defer free(cerr)
-	fail Write("the report cannot be written", file: name, detail: msg)
+	s := r.s
+	for _, c := range [4]struct {
+		name      string
+		have, want Count
+	}{
+		{"summary.errors", s.Summary.Errors, r.counts.Errors}, {"summary.outcomes", s.Summary.Outcomes, r.counts.Outcomes},
+		{"summary.main.errors", s.Summary.Main.Errors, r.counts.Main.Errors}, {"summary.main.outcomes", s.Summary.Main.Outcomes, r.counts.Main.Outcomes},
+	} {
+		if c.have.Checked != c.want.Checked || c.have.Ran != c.want.Ran || c.have.NotRun != c.want.NotRun || c.have.Unreached != c.want.Unreached {
+			r.refuse("counts", c.name)
+		}
+	}
+	if s.Summary.Functions != len(s.Unreached) {
+		r.refuse("counts", "summary.unreachedFunctions")
+	}
 }
 
-// itoa writes n.
-func itoa(n int) string { return strconv.Itoa(n, context.temp) }
+// field reads the value of the field with the name.
+func (r *reading) field(name string) cant {
+	switch name {
+	case "schemaVersion":
+		try r.dec.Decode(&r.version, r.keep)
+		if r.version != Schema {
+			r.refuse("version", "")
+		}
+	case "build":
+		try r.dec.Decode(&r.s.Build, r.keep)
+	case "selection":
+		try r.dec.Decode(&r.s.Selection, r.keep)
+	case "status":
+		try r.dec.Decode(&r.s.Status, r.keep)
+	case "summary":
+		try r.dec.Decode(&r.s.Summary, r.keep)
+	case "policy":
+		var p *Policy
+		try r.dec.Decode(&p, context.temp)
+	case "comparison":
+		var c *Comparison
+		try r.dec.Decode(&c, context.temp)
+	default:
+		try r.list(name)
+	}
+}
+
+// list reads a list, each element in memory that the next one takes again.
+func (r *reading) list(name string) cant {
+	t := try r.dec.Token(context.temp)
+	if d, ok := t.(json.Delim); !ok || d != '[' {
+		r.refuse("syntax", strings.Concat(context.temp, name, " is no list"))
+		return
+	}
+	for r.bad == "" && r.dec.More() {
+		r.scratch.Reset()
+		a := context.temp
+		switch name {
+		case "routes":
+			var x Route
+			try r.dec.Decode(&x, a)
+			r.route(&x)
+		case "openCalls":
+			var x OpenCall
+			try r.dec.Decode(&x, a)
+			r.route(&x.Route)
+		case "unreached":
+			var x Unreached
+			try r.dec.Decode(&x, a)
+			key := declText(x.Package, x.Function)
+			if r.s.Unreached[key] {
+				r.refuse("duplicate", key)
+				continue
+			}
+			r.s.Unreached[strings.Clone(key, r.keep)] = true
+			r.counts.Errors.Unreached += len(x.Errors)
+			r.counts.Outcomes.Unreached += len(x.Outcomes)
+		case "tags":
+			var x Tag
+			try r.dec.Decode(&x, a)
+			key := declText(x.Package, x.Function)
+			if !r.s.Functions[key] {
+				r.s.Functions[strings.Clone(key, r.keep)] = true
+			}
+		case "unmatched":
+			var x Unmatched
+			try r.dec.Decode(&x, a)
+		case "limitations":
+			var x Limitation
+			try r.dec.Decode(&x, a)
+		case "labelled":
+			var x Labelled
+			try r.dec.Decode(&x, a)
+		}
+	}
+	if r.bad == "" {
+		_ = try r.dec.Token(context.temp) // the end of the list
+	}
+}
+
+// route keeps what a comparison needs of a route, and counts it.
+func (r *reading) route(x *Route) {
+	if _, ok := r.s.Routes[x.Key]; ok {
+		r.refuse("duplicate", x.Key)
+		return
+	}
+	outcome := x.Kind == "outcome"
+	c := &r.counts.Errors
+	switch {
+	case x.Main && outcome:
+		c = &r.counts.Main.Outcomes
+	case x.Main:
+		c = &r.counts.Main.Errors
+	case outcome:
+		c = &r.counts.Outcomes
+	}
+	status := "not run"
+	switch {
+	case len(x.Tests) > 0 && len(x.Checks) > 0:
+		status = "checked"
+		c.Checked++
+	case len(x.Tests) > 0:
+		status = "ran"
+		c.Ran++
+	default:
+		c.NotRun++
+	}
+	if x.Status != status || !outcome && x.Kind != "error" {
+		r.refuse("counts", x.Key)
+		return
+	}
+	w := Was{Route: strings.Clone(x.Route, r.keep), Outcome: outcome, Main: x.Main, Ran: status != "not run", Checked: status == "checked", Function: strings.Clone(declText(x.Package, x.Function), r.keep)}
+	r.s.Routes[strings.Clone(x.Key, r.keep)] = w
+}
+
+// declText writes a function as model.Decl.String does, in context.temp.
+func declText(path, name string) string {
+	d := model.Decl{Path: path, Name: name}
+	return d.String(context.temp)
+}

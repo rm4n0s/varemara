@@ -8,28 +8,21 @@ Parse->parseLine.EmptyKey
 Parse->parseLine->parseValue.BadNumber
 ```
 
-`varemara routes` (SPEC §28) runs the tests once and says, for each of those routes, whether a test made it happen (executed) and whether a test then asked for it, by `HasRoute` or a case of a switch with the route (asserted). The tests of `main_test.vare` assert two of the three. `TestBadNumberInALine` makes the third happen and asks only whether an error came, which any of the three would pass:
+`varemara routes` (SPEC §28) runs the tests once and says, for each of those routes, whether a test made it happen and asked for it, by `HasRoute` or a case of a switch with the route (`checked`), made it happen without asking (`ran`), or never did (`not run`). The tests of `main_test.vare` check two of the three. `TestBadNumberInALine` makes the third happen and asks only whether an error came, which any of the three would pass:
 
 ```
-$ varemara routes -func Parse examples/routes-errors
+$ varemara routes examples/routes-errors
 ...
-function routes-errors.Parse
-                  Possible   Executed            Asserted
-Error tags               0     0     n/a           0     n/a
-Error routes             3     3 100.00%           2  66.67%
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           0     0     n/a           0     n/a
-
-executed, unasserted   route Parse->parseLine->parseValue.BadNumber  main.vare:65:3  main.vare:71:4
-    calls at main.vare:38:13, main.vare:58:15
-    executed by TestBadNumberInALine
-asserted               route Parse->parseLine.EmptyKey  main.vare:56:3
+TestBadNumberInALine (examples/routes-errors/main_test.vare:43:6)
+  ran       Parse->parseLine->parseValue.BadNumber  examples/routes-errors/main.vare:65:3  not checked
 ...
+4 routes: 3 checked, 1 ran but not checked, 0 not run.
+  from main, counted apart: 5 routes: 0 checked, 0 ran but not checked, 5 not run
 ```
 
-`varemara test` passes all the same: the tag `BadNumber` has a test that asks for it (`TestBadValue` calls `parseValue` itself), which is what the ledger asks (SPEC §15). The coverage of routes asks more: that each way to the tag is checked, here the way through a line, which a change of `parseLine` could break without a test noticing.
+`varemara test` passes all the same: the tag `BadNumber` has a test that asks for it (`TestBadValue` calls `parseValue` itself), which is what the ledger asks (SPEC §15). `varemara routes` asks more: that each way to the tag is checked, here the way through a line, which a change of `parseLine` could break without a test noticing.
 
-## From executed to asserted
+## From ran to checked
 
 The test already makes the route happen; it asks for the route in place of `err == nil`. `main_test.vare.after` is the file with that change:
 
@@ -46,13 +39,13 @@ The test already makes the route happen; it asks for the route in place of `err 
  }
 ```
 
-and the row of `Parse` is then `3 3 100.00% 3 100.00%`. A check asserts the route whose every step it names: `parseValue.BadNumber` alone would say how the line fails in `parseValue`, and not that `Parse` passes it on.
+and the counts are then `4 routes: 4 checked, 0 ran but not checked, 0 not run.` A check is of the route whose every step it names: `parseValue.BadNumber` alone would say how the line fails in `parseValue`, and not that `Parse` passes it on.
 
 ```
 varemara run examples/routes-errors
 varemara test examples/routes-errors
-varemara routes -func Parse -missing examples/routes-errors   # what is not asserted
+varemara routes -func Parse -missing examples/routes-errors   # what is not checked
 varemara routes -html routes.html examples/routes-errors    # the same as a page
 ```
 
-The whole report also has `parseValue`, which a test calls itself, and the routes from `main`, which are counted apart: no test runs `main`, and each of its routes says what a test ran of it. The test of the compiler `internal/e2e.TestRoutesExamples` runs the coverage of this example before and after the change, with both backends.
+The fourth route is that of `parseValue`, which a test calls itself. The routes from `main` are counted apart: no test runs `main`, and each of its routes says what a test ran of it. The test of the compiler `internal/e2e.TestRoutesExamples` measures this example before and after the change, with both backends.

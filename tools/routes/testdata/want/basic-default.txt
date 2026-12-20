@@ -1,47 +1,21 @@
-Varemara routes
-                  Possible   Executed            Asserted
-Error tags               4     3  75.00%           3  75.00%
-Error routes             6     5  83.33%           4  66.67%
-Outcome tags             1     1 100.00%           1 100.00%
-Outcome routes           2     2 100.00%           1  50.00%
+TestCreate (example.org/cov/service/service_test.vare:10:6)
+  checked   UserService.CreateUser->Save.DiskFull   example.org/cov/store/store.vare:10:3
+  checked   UserService.CreateUser->audit=>Audited  example.org/cov/service/service.vare:47:2  event
+  not run   UserService.CreateUser->Save.DiskFull   example.org/cov/cache/cache.vare:7:3
 
-package example.org/cov/cache
-                  Possible   Executed            Asserted
-Error tags               1     0   0.00%           0   0.00%
-Error routes             0     0     n/a           0     n/a
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           0     0     n/a           0     n/a
-function Save
-Error tags               1     0   0.00%           0   0.00%
+TestUpdate (example.org/cov/service/service_test.vare:30:6)
+  ran       UserService.UpdateUser->Save.DiskFull   example.org/cov/store/store.vare:10:3      not checked
+  ran       UserService.UpdateUser->audit=>Audited  example.org/cov/service/service.vare:47:2  not checked, event
 
-package example.org/cov/service
-                  Possible   Executed            Asserted
-Error tags               1     1 100.00%           1 100.00%
-Error routes             4     3  75.00%           2  50.00%
-Outcome tags             1     1 100.00%           1 100.00%
-Outcome routes           2     2 100.00%           1  50.00%
-function First
-Error tags               1     1 100.00%           1 100.00%
-function FirstName
-Error routes             1     1 100.00%           1 100.00%
-function UserService.CreateUser
-Error routes             2     1  50.00%           1  50.00%
-Outcome routes           1     1 100.00%           1 100.00%
-function UserService.UpdateUser
-Error routes             1     1 100.00%           0   0.00%
-Outcome routes           1     1 100.00%           0   0.00%
-function audit
-Outcome tags             1     1 100.00%           1 100.00%
+TestFirst (example.org/cov/service/service_test.vare:47:6)
+  checked   FirstName->First.Empty  example.org/cov/service/service.vare:53:3
 
-package example.org/cov/store
-                  Possible   Executed            Asserted
-Error tags               2     2 100.00%           2 100.00%
-Error routes             2     2 100.00%           2 100.00%
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           0     0     n/a           0     n/a
-function Repo.Put
-Error tags               1     1 100.00%           1 100.00%
-Error routes             1     1 100.00%           1 100.00%
-function Save
-Error tags               1     1 100.00%           1 100.00%
-Error routes             1     1 100.00%           1 100.00%
+TestSave (example.org/cov/store/store_test.vare:5:6)
+  checked   Save.DiskFull  example.org/cov/store/store.vare:10:3
+
+TestPut (example.org/cov/store/store_test.vare:13:6)
+  checked   Repo.Put.Full  example.org/cov/store/store.vare:20:3
+
+8 routes: 5 checked, 2 ran but not checked, 1 not run.
+  errors:    6 routes: 4 checked, 1 ran but not checked, 1 not run
+  outcomes:  2 routes: 1 checked, 1 ran but not checked, 0 not run

@@ -1,0 +1,225 @@
+package report
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"io"
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"tools/routes/internal/model"
+)
+
+// An Outside is a writer of the caller, with the allocators of the caller: the writers of the reports work
+// in arenas of their own, and what a writer such as a bytes.Buffer keeps when it grows must not be in
+// them.
+type Outside struct {
+	w           io.Writer
+	alloc, temp mem.Allocator
+}
+
+// OutsideOf returns w as an Outside, with the allocators of the context of the call.
+func OutsideOf(w io.Writer) Outside {
+	return Outside{w: w, alloc: context.allocator, temp: context.temp}
+}
+
+// Write writes p with the allocators of the caller.
+func (o *Outside) Write(p []byte) int cant {
+	context.allocator, context.temp = o.alloc, o.temp
+	return try o.w.Write(p)
+}
+
+// A jsonWriter writes the document field by field and, in a list, element by element: what it holds at
+// one time is one element.
+type jsonWriter struct {
+	w       io.Writer
+	buf     *bytes.Buffer
+	escape  bool // <, > and & are written as \u003c and so on, for a page
+	fields  int  // of the document, so far
+	items   int  // of the list that is open, so far
+	scratch *mem.Arena
+}
+
+// value writes v, with the prefix in front of each of its lines but the first.
+func (j *jsonWriter) value(v any, prefix string) cant {
+	j.buf.Reset()
+	enc := json.NewEncoder(j.buf, mem.Heap())
+	defer enc.Free()
+	enc.SetEscapeHTML(j.escape)
+	enc.SetIndent(prefix, "  ")
+	try enc.Encode(v)
+	data := j.buf.Bytes()
+	_ = try j.w.Write(data[:len(data)-1]) // without the end of line of Encode
+}
+
+// name starts the field with the name.
+func (j *jsonWriter) name(name string) cant {
+	if j.fields > 0 {
+		_ = try io.WriteString(j.w, ",")
+	}
+	j.fields++
+	_ = try io.WriteString(j.w, "\n  \"")
+	_ = try io.WriteString(j.w, name)
+	_ = try io.WriteString(j.w, "\": ")
+}
+
+// field writes a field and its value.
+func (j *jsonWriter) field(name string, v any) cant {
+	try j.name(name)
+	try j.value(v, "  ")
+}
+
+// list starts a field that is a list, element writes one of its elements, and end ends it. What was
+// made in context.temp for an element goes with it.
+func (j *jsonWriter) list(name string) cant {
+	try j.name(name)
+	_ = try io.WriteString(j.w, "[")
+	j.items = 0
+}
+
+func (j *jsonWriter) element(v any) cant {
+	if j.items > 0 {
+		_ = try io.WriteString(j.w, ",")
+	}
+	j.items++
+	_ = try io.WriteString(j.w, "\n    ")
+	try j.value(v, "    ")
+	j.scratch.Reset()
+}
+
+func (j *jsonWriter) end() cant {
+	if j.items > 0 {
+		_ = try io.WriteString(j.w, "\n  ")
+	}
+	_ = try io.WriteString(j.w, "]")
+}
+
+// Write writes the report as JSON to w: indented by two spaces, with an end of line behind it. A route
+// keeps its arrows, unless escape asks for the escapes of <, > and & that a page needs.
+func (r *Report) Write(w io.Writer, escape bool = false) cant {
+	lent := OutsideOf(w)
+	w = &lent
+	scratch := mem.NewArena(64*mem.KB, mem.Heap())
+	if scratch == nil {
+		panic("out of memory")
+	}
+	outer := context.temp
+	var buf bytes.Buffer
+	context.allocator = mem.Heap()
+	defer func() {
+		context.temp = outer
+		scratch.Destroy()
+		buf.Free()
+	}()
+	context.temp = scratch.Allocator()
+	a := context.temp
+	out := jsonWriter{w: w, buf: &buf, escape: escape, scratch: scratch}
+	j := &out
+	_ = try io.WriteString(w, "{")
+	try j.field("schemaVersion", Schema)
+	try j.field("build", r.Build)
+	try j.field("selection", r.Selection)
+	try j.field("status", r.Status)
+	try j.field("summary", r.Summary)
+	try j.list("routes")
+	for _, it := range r.Routes {
+		if it.Open == "" {
+			try j.element(RouteOf(r.Inv, it, a))
+		}
+	}
+	try j.end()
+	try j.list("openCalls")
+	for _, it := range r.Routes {
+		if it.Open == "" {
+			continue
+		}
+		o := OpenCall{Calls: it.Open, Route: RouteOf(r.Inv, it, a)}
+		through := r.Through[it.ID()]
+		o.Through = make([]Route, len(through), a)
+		for i, t := range through {
+			o.Through[i] = RouteOf(r.Inv, t, a)
+		}
+		try j.element(o)
+	}
+	try j.end()
+	try j.list("unreached")
+	for _, f := range r.Unreached {
+		try j.element(Unreached{Package: f.Decl.Path, Function: f.Decl.Name, Errors: f.Errors, Outcomes: f.Outcomes, Place: PlaceOf(r.Inv, f.At, a)})
+	}
+	try j.end()
+	try j.list("tags")
+	for _, it := range r.Tags {
+		owner := it.Owner()
+		try j.element(Tag{Kind: kindOf(it.Kind), Package: owner.Path, Function: owner.Name, Tag: it.Tag, Status: it.State().String(), Place: placeOrNull(r.Inv, it.Place, a), Tests: listOf(it.ExecutedBy[:], a), Checks: checksOf(r.Inv, it, a)})
+	}
+	try j.end()
+	try j.list("unmatched")
+	for _, u := range r.Unmatched {
+		try j.element(u)
+	}
+	try j.end()
+	try j.list("limitations")
+	for _, l := range r.Inv.Limitations() {
+		x := Limitation{Kind: kindOf(l.Kind), Package: l.Root.Path, Function: l.Root.Name, Reason: l.Reason, Detail: l.Detail, Partial: l.Partial()}
+		x.Places = make([]Place, len(l.At), a)
+		for i, s := range l.At {
+			x.Places[i] = PlaceOf(r.Inv, s, a)
+		}
+		try j.element(x)
+	}
+	try j.end()
+	try j.list("labelled")
+	for _, l := range r.Labelled {
+		try j.element(l)
+	}
+	try j.end()
+	try j.field("policy", r.Policy)
+	try j.field("comparison", r.Comparison)
+	_ = try io.WriteString(w, "\n}\n")
+}
+
+// WriteFile writes the file name with write, through a file beside it that takes its place only when all
+// of it is written: a write that fails leaves the file as it was, and no other.
+func WriteFile(name string, write func(w io.Writer) cant) cant Write {
+	dir, base := filepath.Split(name)
+	if dir == "" {
+		dir = "."
+	}
+	f, err := os.CreateTemp(dir, strings.Concat(context.temp, ".", base, "-*"), context.temp)
+	if err != nil {
+		defer free(err)
+		fail Write("the report cannot be written", file: name, detail: err.Message)
+	}
+	tmp := strings.Clone(f.Name(), context.temp)
+	out := bufio.NewWriterSize(&f, 64<<10, mem.Heap())
+	werr := write(&out)
+	if werr == nil {
+		werr = out.Flush()
+	}
+	out.Free()
+	cerr := f.Close()
+	if werr == nil && cerr == nil {
+		rerr := os.Rename(tmp, name)
+		if rerr == nil {
+			return
+		}
+		werr = rerr
+	}
+	if rmerr := os.Remove(tmp); rmerr != nil {
+		free(rmerr)
+	}
+	msg := "the file cannot be closed"
+	if werr != nil {
+		msg = werr.Message
+	}
+	defer free(werr)
+	defer free(cerr)
+	fail Write("the report cannot be written", file: name, detail: msg)
+}
+
+// KeyOfTag returns how a gate names a tag that no test reaches: "unreached path.Function : Tag".
+func KeyOfTag(d model.Decl, tag string, a mem.Allocator) string {
+	return strings.Concat(a, "unreached ", d.String(context.temp), " : ", tag)
+}

@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Varemara routes</title>
+<style>
+:root { color-scheme: light dark; --checked: #1a7f37; --ran: #9a6700; --notrun: #cf222e; --line: #8c959f; }
+body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0 auto; max-width: 72em; padding: 1em; }
+h1 { font-size: 1.5em; margin: 0 0 .25em; }
+h2 { font-size: 1.15em; margin: 0; display: inline; }
+.build { margin: 0 0 1em; opacity: .8; }
+.table { overflow-x: auto; }
+table.rows { border-collapse: collapse; margin: .5em 0 1em; min-width: 32em; }
+table.rows th, table.rows td { border-bottom: 1px solid var(--line); padding: .2em .6em; text-align: right; }
+table.rows th[scope="row"], table.rows th:first-child, table.rows td.note { text-align: left; }
+section, details.start { margin: 1em 0; }
+details.start > summary { cursor: pointer; padding: .3em 0; }
+li.item.under { margin-left: 2em; }
+.notices { border: 2px solid var(--ran); padding: .5em 1em; }
+.notices h2 { display: block; }
+.controls { display: flex; flex-wrap: wrap; gap: 1em; align-items: flex-end; border: 1px solid var(--line); padding: .5em 1em; }
+.controls[hidden] { display: none; }
+.controls fieldset { border: 0; padding: 0; margin: 0; }
+.controls input[type="search"] { font: inherit; padding: .2em .4em; min-width: 16em; }
+ul.items { list-style: none; padding: 0; margin: .5em 0; }
+li.item { border-left: 4px solid var(--line); margin: .3em 0; padding-left: .5em; }
+li.item.checked { border-color: var(--checked); }
+li.item.ran { border-color: var(--ran); }
+li.item.not-run { border-color: var(--notrun); }
+li.item summary { cursor: pointer; overflow-wrap: anywhere; }
+.status { font-weight: 600; }
+li.checked .status { color: var(--checked); }
+li.ran .status { color: var(--ran); }
+li.not-run .status { color: var(--notrun); }
+li.gate.passed .status { color: var(--checked); }
+li.gate.failed .status, li.gate.incomplete .status { color: var(--notrun); }
+.kind, .site { opacity: .8; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .1em 1em; margin: .3em 0 .6em 1em; }
+dt { font-weight: 600; }
+dd { margin: 0; overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid #0969da; outline-offset: 2px; }
+@media (max-width: 40em) {
+  body { padding: .5em; font-size: 14px; }
+  dl { grid-template-columns: 1fr; }
+  .controls input[type="search"] { min-width: 0; width: 100%; }
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Varemara routes</h1>
+<p class="build">varemara *, linux/amd64, native</p>
+</header>
+<main>
+<section aria-labelledby="summary-title">
+<h2 id="summary-title">Routes</h2>
+<div class="table"><table class="rows">
+<thead><tr><th scope="col">Kind</th><th scope="col">Routes</th><th scope="col">Checked</th><th scope="col">Ran, not checked</th><th scope="col">Not run</th><th scope="col">Tags not reached</th><th scope="col">Note</th></tr></thead>
+<tbody><tr id="count-errors"><th scope="row">Error routes</th><td class="routes">1</td><td class="checked">1</td><td class="ran">0</td><td class="not-run">0</td><td class="unreached">0</td><td class="note"></td></tr>
+<tr id="count-outcomes"><th scope="row">Outcome routes</th><td class="routes">1</td><td class="checked">1</td><td class="ran">0</td><td class="not-run">0</td><td class="unreached">0</td><td class="note"></td></tr>
+</tbody></table></div>
+</section>
+<section id="controls" class="controls" aria-label="Search and filters" hidden>
+<label>Search routes <input id="search" type="search" autocomplete="off" aria-describedby="shown"></label>
+<fieldset><legend>Kind</legend>
+<label><input type="checkbox" name="kind" value="error" checked> errors</label>
+<label><input type="checkbox" name="kind" value="outcome" checked> outcomes</label>
+</fieldset>
+<fieldset><legend>Tests</legend>
+<label><input type="checkbox" name="status" value="checked" checked> checked</label>
+<label><input type="checkbox" name="status" value="ran" checked> ran, not checked</label>
+<label><input type="checkbox" name="status" value="not-run" checked> not run</label>
+</fieldset>
+<p id="shown" role="status" aria-live="polite">2 routes</p>
+</section>
+<details class="start" open>
+<summary><h2>example.org/covtool/ok.TestCreate</h2> <span class="site">testdata/mod/ok/ok_test.vare:29:6</span></summary>
+<ul class="items">
+<li id="route-0" class="item checked" data-kind="error" data-status="checked" data-search="create-&gt;save.full error-route example.org/covtool/ok.create -&gt; example.org/covtool/ok.save : full"><details>
+<summary><span class="status">checked</span> <span class="kind">error</span> <code>Create-&gt;Save.Full</code> <span class="site">testdata/mod/ok/ok.vare:7:3</span></summary>
+<dl>
+<dt>Key</dt><dd><code>error-route example.org/covtool/ok.Create -&gt; example.org/covtool/ok.Save : Full</code></dd>
+<dt>Calls</dt><dd>testdata/mod/ok/ok.vare:12:31</dd>
+<dt>Ran in</dt><dd>example.org/covtool/ok.TestCreate</dd>
+<dt>Checked by</dt><dd>example.org/covtool/ok.TestCreate at testdata/mod/ok/ok_test.vare:33:6</dd>
+</dl>
+</details></li>
+</ul>
+</details>
+<details class="start" open>
+<summary><h2>example.org/covtool/ok.TestHit</h2> <span class="site">testdata/mod/ok/ok_test.vare:38:6</span></summary>
+<ul class="items">
+<li id="route-1" class="item checked" data-kind="outcome" data-status="checked" data-search="hit=&gt;hit outcome-route example.org/covtool/ok.hit : hit"><details>
+<summary><span class="status">checked</span> <span class="kind">outcome</span> <code>Hit=&gt;Hit</code> <span class="site">testdata/mod/ok/ok.vare:16:2</span></summary>
+<dl>
+<dt>Key</dt><dd><code>outcome-route example.org/covtool/ok.Hit : Hit</code></dd>
+<dt>Ran in</dt><dd>example.org/covtool/ok.TestHit</dd>
+<dt>Checked by</dt><dd>example.org/covtool/ok.TestHit at testdata/mod/ok/ok_test.vare:43:6</dd>
+</dl>
+</details></li>
+</ul>
+</details>
+</main>
+<script type="application/json" id="routes-data">{
+  "schemaVersion": 1,
+  "build": {
+    "compiler": "*",
+    "target": "linux/amd64",
+    "backend": "native",
+    "options": [],
+    "sourceDigest": "d370332f40e6029674828ae2e0e8d84d268c56f2277e0a12f10ebc8204eb0062",
+    "revision": null
+  },
+  "selection": {
+    "patterns": [
+      "testdata/mod/ok"
+    ],
+    "packages": [
+      "example.org/covtool/ok"
+    ],
+    "testFilter": null,
+    "routeLimit": 10000
+  },
+  "status": {
+    "complete": true,
+    "tests": "passed",
+    "problems": [],
+    "failedTests": []
+  },
+  "summary": {
+    "errors": {
+      "checked": 1,
+      "ran": 0,
+      "notRun": 0,
+      "unreached": 0,
+      "status": "complete"
+    },
+    "outcomes": {
+      "checked": 1,
+      "ran": 0,
+      "notRun": 0,
+      "unreached": 0,
+      "status": "complete"
+    },
+    "main": {
+      "errors": {
+        "checked": 0,
+        "ran": 0,
+        "notRun": 0,
+        "unreached": 0,
+        "status": "complete"
+      },
+      "outcomes": {
+        "checked": 0,
+        "ran": 0,
+        "notRun": 0,
+        "unreached": 0,
+        "status": "complete"
+      }
+    },
+    "unreachedFunctions": 0
+  },
+  "routes": [
+    {
+      "key": "error-route example.org/covtool/ok.Create -\u003e example.org/covtool/ok.Save : Full",
+      "route": "Create-\u003eSave.Full",
+      "kind": "error",
+      "status": "checked",
+      "main": false,
+      "package": "example.org/covtool/ok",
+      "function": "Create",
+      "tag": "Full",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/covtool/ok",
+          "function": "Create"
+        },
+        {
+          "package": "example.org/covtool/ok",
+          "function": "Save"
+        }
+      ],
+      "place": {
+        "file": "testdata/mod/ok/ok.vare",
+        "package": "example.org/covtool/ok",
+        "name": "ok.vare",
+        "line": 7,
+        "column": 3
+      },
+      "calls": [
+        {
+          "file": "testdata/mod/ok/ok.vare",
+          "package": "example.org/covtool/ok",
+          "name": "ok.vare",
+          "line": 12,
+          "column": 31
+        }
+      ],
+      "uncertain": [],
+      "below": "example.org/covtool/ok.TestCreate",
+      "tests": [
+        "example.org/covtool/ok.TestCreate"
+      ],
+      "checks": [
+        {
+          "test": "example.org/covtool/ok.TestCreate",
+          "place": {
+            "file": "testdata/mod/ok/ok_test.vare",
+            "package": "example.org/covtool/ok",
+            "name": "ok_test.vare",
+            "line": 33,
+            "column": 6
+          }
+        }
+      ]
+    },
+    {
+      "key": "outcome-route example.org/covtool/ok.Hit : Hit",
+      "route": "Hit.Hit",
+      "kind": "outcome",
+      "status": "checked",
+      "main": false,
+      "package": "example.org/covtool/ok",
+      "function": "Hit",
+      "tag": "Hit",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/covtool/ok",
+          "function": "Hit"
+        }
+      ],
+      "place": {
+        "file": "testdata/mod/ok/ok.vare",
+        "package": "example.org/covtool/ok",
+        "name": "ok.vare",
+        "line": 16,
+        "column": 2
+      },
+      "calls": [],
+      "uncertain": [],
+      "below": "example.org/covtool/ok.TestHit",
+      "tests": [
+        "example.org/covtool/ok.TestHit"
+      ],
+      "checks": [
+        {
+          "test": "example.org/covtool/ok.TestHit",
+          "place": {
+            "file": "testdata/mod/ok/ok_test.vare",
+            "package": "example.org/covtool/ok",
+            "name": "ok_test.vare",
+            "line": 43,
+            "column": 6
+          }
+        }
+      ]
+    }
+  ],
+  "openCalls": [],
+  "unreached": [],
+  "tags": [
+    {
+      "kind": "outcome",
+      "package": "example.org/covtool/ok",
+      "function": "Hit",
+      "tag": "Hit",
+      "status": "checked",
+      "place": {
+        "file": "testdata/mod/ok/ok.vare",
+        "package": "example.org/covtool/ok",
+        "name": "ok.vare",
+        "line": 16,
+        "column": 2
+      },
+      "tests": [
+        "example.org/covtool/ok.TestHit"
+      ],
+      "checks": [
+        {
+          "test": "example.org/covtool/ok.TestHit",
+          "place": {
+            "file": "testdata/mod/ok/ok_test.vare",
+            "package": "example.org/covtool/ok",
+            "name": "ok_test.vare",
+            "line": 43,
+            "column": 6
+          }
+        }
+      ]
+    },
+    {
+      "kind": "error",
+      "package": "example.org/covtool/ok",
+      "function": "Save",
+      "tag": "Full",
+      "status": "checked",
+      "place": {
+        "file": "testdata/mod/ok/ok.vare",
+        "package": "example.org/covtool/ok",
+        "name": "ok.vare",
+        "line": 7,
+        "column": 3
+      },
+      "tests": [
+        "example.org/covtool/ok.TestCreate"
+      ],
+      "checks": [
+        {
+          "test": "example.org/covtool/ok.TestCreate",
+          "place": {
+            "file": "testdata/mod/ok/ok_test.vare",
+            "package": "example.org/covtool/ok",
+            "name": "ok_test.vare",
+            "line": 33,
+            "column": 6
+          }
+        }
+      ]
+    }
+  ],
+  "unmatched": [],
+  "limitations": [],
+  "labelled": [],
+  "policy": null,
+  "comparison": null
+}
+</script>
+<script>
+(function () {
+  "use strict";
+  var controls = document.getElementById("controls");
+  var search = document.getElementById("search");
+  var shown = document.getElementById("shown");
+  var items = Array.prototype.slice.call(document.querySelectorAll("li.item"));
+  controls.hidden = false;
+  function chosen(name) {
+    var out = {};
+    Array.prototype.forEach.call(document.querySelectorAll("input[name=" + name + "]"), function (box) {
+      out[box.value] = box.checked;
+    });
+    return out;
+  }
+  function apply() {
+    var q = search.value.trim().toLowerCase();
+    var kinds = chosen("kind");
+    var statuses = chosen("status");
+    var n = 0;
+    items.forEach(function (li) {
+      var show = kinds[li.dataset.kind] && statuses[li.dataset.status] && (q === "" || li.dataset.search.indexOf(q) >= 0);
+      li.hidden = !show;
+      if (show) {
+        n++;
+      }
+    });
+    shown.textContent = n + " of " + items.length + " routes shown; the counts are of every route.";
+  }
+  controls.addEventListener("input", apply);
+  controls.addEventListener("change", apply);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "/" && document.activeElement !== search) {
+      e.preventDefault();
+      search.focus();
+    } else if (e.key === "Escape" && document.activeElement === search) {
+      search.value = "";
+      apply();
+    }
+  });
+  apply();
+})();
+</script>
+</body>
+</html>

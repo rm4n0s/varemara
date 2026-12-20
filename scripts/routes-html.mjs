@@ -1,8 +1,8 @@
 // routes-html.mjs <page.html> [browser]
 //
 // Checks a page that "varemara routes -html" wrote in a real browser, offline (SPEC §28.5, step
-// 62.4): it starts the browser headless (google-chrome, or the one named), with the network off,
-// opens the page from its file, and checks the search, the filters by kind and by evidence, the
+// 62.4, and the page of step 63.8): it starts the browser headless (google-chrome, or the one named), with the network off,
+// opens the page from its file, and checks the search, the filters by kind and by status, the
 // keys, the focus, a narrow and a wide layout, and the page with scripts off. It prints a line for
 // each check, PASS or FAIL, and the requests that the page made (none but its file), and ends with
 // the exit code 1 when a check failed, 2 when no browser could be started.
@@ -52,6 +52,14 @@ async function target() {
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error("the browser did not start");
+}
+
+// A check that throws ends the browser too.
+for (const event of ["uncaughtException", "unhandledRejection"]) {
+  process.on(event, (e) => {
+    console.log(`FAIL ${e.message || e}`);
+    done(1);
+  });
 }
 
 const t = await target().catch((e) => {
@@ -114,34 +122,39 @@ const visible = () => evaluate("document.querySelectorAll('li.item:not([hidden])
 check("the controls are shown with scripts on", await evaluate("!document.getElementById('controls').hidden"));
 check("every item is shown at first", (await visible()) === total, `${total} items`);
 const rows = await evaluate("Array.from(document.querySelectorAll('table.rows')[0].querySelectorAll('tbody tr')).map(r => Array.from(r.cells).map(c => c.textContent.trim()).filter(Boolean).join(' '))");
-check("the summary has four rows", rows.length === 4, rows.join(" | "));
+check("the summary has a row of errors and one of outcomes, and those of main", rows.length >= 2 && rows.length <= 4 && rows[0].startsWith("Error routes") && rows[1].startsWith("Outcome routes"), rows.join(" | "));
 
-await evaluate("document.getElementById('search').value = 'updateuser'; document.getElementById('search').dispatchEvent(new Event('input', {bubbles: true}))");
+// The text to search: the tag of the last route, which no page of one route alone can narrow.
+const word = await evaluate("(function(){ var all = Array.from(document.querySelectorAll('li.item')).map(li => li.dataset.search); var last = all[all.length - 1].split(' ')[0]; return last.slice(last.lastIndexOf('.') + 1); })()");
+const type = (text) => evaluate(`(function(){ var s = document.getElementById('search'); s.value = ${JSON.stringify(text)}; s.dispatchEvent(new Event('input', {bubbles: true})); })()`);
+await type(word.toUpperCase());
 const found = await evaluate("Array.from(document.querySelectorAll('li.item:not([hidden])')).map(li => li.dataset.search)");
-check("the search keeps the routes that have its text", found.length > 0 && found.length < total && found.every((s) => s.includes("updateuser")), `${found.length} of ${total}`);
-check("the status line says what is shown", (await evaluate("document.getElementById('shown').textContent")).startsWith(`${found.length} of ${total}`));
+check("the search keeps the routes that have its text", found.length > 0 && found.length < total && found.every((s) => s.includes(word)), `${word}: ${found.length} of ${total}`);
+check("the status line says what is shown", (await evaluate("document.getElementById('shown').textContent")).startsWith(`${found.length} of ${total} routes shown`));
+await type("");
 
-await evaluate("var s = document.getElementById('search'); s.value = ''; s.dispatchEvent(new Event('input', {bubbles: true}))");
-await evaluate("var b = document.querySelector('input[name=status][value=asserted]'); b.click()");
-const statuses = await evaluate("Array.from(document.querySelectorAll('li.item:not([hidden])')).map(li => li.dataset.status)");
-check("the filter of evidence hides the asserted items", statuses.length > 0 && !statuses.includes("asserted"), `${statuses.length} shown`);
-await evaluate("document.querySelector('input[name=status][value=asserted]').click()");
-await evaluate("document.querySelector('input[name=kind][value=error-route]').click(); document.querySelector('input[name=kind][value=error-tag]').click()");
-const kinds = await evaluate("Array.from(document.querySelectorAll('li.item:not([hidden])')).map(li => li.dataset.kind)");
-check("the filter of kinds keeps the outcomes", kinds.length > 0 && kinds.every((k) => k.startsWith("outcome")), `${kinds.length} shown`);
-const counts = await evaluate("Array.from(document.querySelectorAll('table.rows')[0].querySelectorAll('tbody tr')).map(r => Array.from(r.cells).map(c => c.textContent.trim()).filter(Boolean).join(' '))");
-check("a filter does not change a count", JSON.stringify(counts) === JSON.stringify(rows));
-await evaluate("document.querySelector('input[name=kind][value=error-route]').click(); document.querySelector('input[name=kind][value=error-tag]').click()");
+for (const [name, values] of [["status", ["checked", "ran", "not-run"]], ["kind", ["error", "outcome"]]]) {
+  for (const value of values) {
+    const all = await evaluate(`document.querySelectorAll('li.item[data-${name}="${value}"]').length`);
+    const box = `document.querySelector('input[name=${name}][value=${value}]').click()`;
+    await evaluate(box);
+    const left = await evaluate(`Array.from(document.querySelectorAll('li.item:not([hidden])')).map(li => li.dataset.${name})`);
+    check(`the filter ${name} hides the routes ${value} and no other`, left.length === total - all && !left.includes(value), `${all} hidden, ${left.length} shown`);
+    const counts = await evaluate("Array.from(document.querySelectorAll('table.rows')[0].querySelectorAll('tbody tr')).map(r => Array.from(r.cells).map(c => c.textContent.trim()).filter(Boolean).join(' '))");
+    check(`the filter ${name} ${value} does not change a count`, JSON.stringify(counts) === JSON.stringify(rows));
+    await evaluate(box);
+  }
+}
 
 await evaluate("document.body.focus()");
 await key("/", "Slash", 191);
 check("/ moves the focus to the search", await evaluate("document.activeElement === document.getElementById('search')"));
-await evaluate("document.getElementById('search').value = 'audit'");
+await evaluate("document.getElementById('search').value = 'zzz'");
 await key("Escape", "Escape", 27);
 check("Escape clears the search", (await evaluate("document.getElementById('search').value")) === "" && (await visible()) === total);
 // Chrome clears a field of type search on Escape by itself, and other browsers do not: an event
 // that the page makes has no action of the browser, so only the script of the page can clear it.
-await evaluate("(function(){ var s = document.getElementById('search'); s.focus(); s.value = 'audit'; s.dispatchEvent(new Event('input', {bubbles: true})); })()");
+await evaluate("(function(){ var s = document.getElementById('search'); s.focus(); s.value = 'zzz'; s.dispatchEvent(new Event('input', {bubbles: true})); })()");
 const narrowed = await visible();
 await evaluate("document.getElementById('search').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))");
 check("Escape clears the search by the script of the page", narrowed < total && (await evaluate("document.getElementById('search').value")) === "" && (await visible()) === total, `${narrowed} then ${await visible()} of ${total}`);
@@ -165,7 +178,7 @@ for (const [name, width] of [["narrow", 360], ["wide", 1600]]) {
 await send("Emulation.setScriptExecutionDisabled", { value: true });
 await load();
 check("with scripts off the controls stay hidden", await evaluate("document.getElementById('controls').hidden"));
-check("with scripts off the summary and every item are there", (await evaluate("document.querySelectorAll('table.rows')[0].querySelectorAll('tbody tr').length")) === 4 && (await evaluate("document.querySelectorAll('li.item').length")) === total);
+check("with scripts off the summary and every item are there", (await evaluate("document.querySelectorAll('table.rows')[0].querySelectorAll('tbody tr').length")) === rows.length && (await evaluate("document.querySelectorAll('li.item').length")) === total);
 await send("Emulation.setScriptExecutionDisabled", { value: false });
 
 const outside = requests.filter((u) => u !== page);

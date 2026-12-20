@@ -1,0 +1,42 @@
+TestOrder (main_test.vare:8:6)
+  checked   Order.NoName    main.vare:11:3
+  not run   Order=>Ordered  main.vare:14:2  event
+
+TestOrderAgain (main_test.vare:17:6)
+  checked   Order->Take.TooMuch  ../stock/stock.vare:7:3
+  checked   Order.NoName         main.vare:11:3
+
+TestPrice (main_test.vare:29:6)
+  ran       rate.Free  main.vare:30:3  not checked
+
+TestSell (main_test.vare:35:6)
+  checked   Sell->Till.Pay.*           main.vare:58:6  depends on what is passed in
+    checked   Sell->Coins.Pay.TooMany  main.vare:44:3
+
+TestTable (main_test.vare:49:6)
+  ran       Check.Broken  main.vare:64:3  not checked
+
+TestCount (../stock/outer_test.vare:8:6)
+  checked   Count.Unknown  ../stock/stock.vare:15:3
+
+TestTake (../stock/outer_test.vare:16:6)
+  not run   Take.TooMuch  ../stock/stock.vare:7:3
+
+main (main.vare:76:6)
+  not run   main->Order->Take.TooMuch  ../stock/stock.vare:7:3  Order->Take.TooMuch is checked by a test
+  not run   main->Order.NoName         main.vare:11:3           Order.NoName is checked by a test
+  not run   main->close.Locked         main.vare:87:28
+  not run   main->Order=>Ordered       main.vare:14:2           event
+
+No test reaches these functions:
+  Open      Missing        ../bare/bare.vare:5:6
+  Shut      Stuck, Closed  ../bare/bare.vare:7:6
+  Card.Pay  Refused        main.vare:50:15
+  Seal      Torn           main.vare:68:6
+  Break     Never          main.vare:74:6
+  close     Locked         main.vare:87:6
+
+8 routes: 4 checked, 2 ran but not checked, 2 not run. 6 functions not reached.
+  errors:    7 routes: 4 checked, 2 ran but not checked, 1 not run
+  outcomes:  1 route: 0 checked, 0 ran but not checked, 1 not run
+  from main, counted apart: 4 routes: 0 checked, 0 ran but not checked, 4 not run

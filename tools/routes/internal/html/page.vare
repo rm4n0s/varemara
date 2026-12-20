@@ -1,20 +1,16 @@
 package html
 
-// pageTemplate is the page: its markup, its style and its script, with nothing that it loads from
-// elsewhere. Without the script the rows, the notices and every item are there, and the items open
-// as the elements details do; the script shows the controls of the search and the filters, which
-// hide items and never change a count, and the keys: / to search, Escape to clear it.
-const pageTemplate = `{{define "rows"}}<div class="table"><table class="rows">
-<thead><tr><th scope="col">Row</th><th scope="col">Possible</th><th scope="col">Executed</th><th scope="col">Executed %</th><th scope="col">Asserted</th><th scope="col">Asserted %</th><th scope="col">Note</th></tr></thead>
-<tbody>{{range .}}<tr><th scope="row">{{.Name}}</th><td class="possible">{{.Possible}}</td><td class="executed">{{.Executed}}</td><td>{{.Executedp}}</td><td class="asserted">{{.Asserted}}</td><td>{{.Assertedp}}</td><td class="note">{{.Note}}</td></tr>
-{{end}}</tbody></table></div>{{end}}<!DOCTYPE html>
+// pageTemplate is the parts of the page: its markup and its style, with nothing that it loads from
+// elsewhere. Without the script (pageScript) the counts, the notices and every route are there, and
+// the routes open as the elements details do.
+const pageTemplate = `{{define "head"}}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Varemara routes</title>
 <style>
-:root { color-scheme: light dark; --asserted: #1a7f37; --unasserted: #9a6700; --never: #cf222e; --line: #8c959f; }
+:root { color-scheme: light dark; --checked: #1a7f37; --ran: #9a6700; --notrun: #cf222e; --line: #8c959f; }
 body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0 auto; max-width: 72em; padding: 1em; }
 h1 { font-size: 1.5em; margin: 0 0 .25em; }
 h2 { font-size: 1.15em; margin: 0; display: inline; }
@@ -23,11 +19,10 @@ h2 { font-size: 1.15em; margin: 0; display: inline; }
 table.rows { border-collapse: collapse; margin: .5em 0 1em; min-width: 32em; }
 table.rows th, table.rows td { border-bottom: 1px solid var(--line); padding: .2em .6em; text-align: right; }
 table.rows th[scope="row"], table.rows th:first-child, table.rows td.note { text-align: left; }
-section, details.package { margin: 1em 0; }
-details.package > summary { cursor: pointer; padding: .3em 0; }
-details.function { margin-left: 1em; }
-details.function > summary { cursor: pointer; }
-.notices { border: 2px solid var(--unasserted); padding: .5em 1em; }
+section, details.start { margin: 1em 0; }
+details.start > summary { cursor: pointer; padding: .3em 0; }
+li.item.under { margin-left: 2em; }
+.notices { border: 2px solid var(--ran); padding: .5em 1em; }
 .notices h2 { display: block; }
 .controls { display: flex; flex-wrap: wrap; gap: 1em; align-items: flex-end; border: 1px solid var(--line); padding: .5em 1em; }
 .controls[hidden] { display: none; }
@@ -35,16 +30,16 @@ details.function > summary { cursor: pointer; }
 .controls input[type="search"] { font: inherit; padding: .2em .4em; min-width: 16em; }
 ul.items { list-style: none; padding: 0; margin: .5em 0; }
 li.item { border-left: 4px solid var(--line); margin: .3em 0; padding-left: .5em; }
-li.item.asserted { border-color: var(--asserted); }
-li.item.unasserted { border-color: var(--unasserted); }
-li.item.never { border-color: var(--never); }
+li.item.checked { border-color: var(--checked); }
+li.item.ran { border-color: var(--ran); }
+li.item.not-run { border-color: var(--notrun); }
 li.item summary { cursor: pointer; overflow-wrap: anywhere; }
 .status { font-weight: 600; }
-li.asserted .status { color: var(--asserted); }
-li.unasserted .status { color: var(--unasserted); }
-li.never .status { color: var(--never); }
-li.gate.passed .status { color: var(--asserted); }
-li.gate.failed .status, li.gate.incomplete .status { color: var(--never); }
+li.checked .status { color: var(--checked); }
+li.ran .status { color: var(--ran); }
+li.not-run .status { color: var(--notrun); }
+li.gate.passed .status { color: var(--checked); }
+li.gate.failed .status, li.gate.incomplete .status { color: var(--notrun); }
 .kind, .site { opacity: .8; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: .1em 1em; margin: .3em 0 .6em 1em; }
 dt { font-weight: 600; }
@@ -68,79 +63,78 @@ dd { margin: 0; overflow-wrap: anywhere; }
 <ul>{{range .Notices}}<li>{{.}}</li>{{end}}</ul>
 </section>
 {{end}}<section aria-labelledby="summary-title">
-<h2 id="summary-title">Summary of the selection</h2>
-{{template "rows" .Rows}}
+<h2 id="summary-title">Routes</h2>
+<div class="table"><table class="rows">
+<thead><tr><th scope="col">Kind</th><th scope="col">Routes</th><th scope="col">Checked</th><th scope="col">Ran, not checked</th><th scope="col">Not run</th><th scope="col">Tags not reached</th><th scope="col">Note</th></tr></thead>
+<tbody>{{range .Rows}}<tr id="count-{{.ID}}"><th scope="row">{{.Name}}</th><td class="routes">{{.Routes}}</td><td class="checked">{{.Checked}}</td><td class="ran">{{.Ran}}</td><td class="not-run">{{.NotRun}}</td><td class="unreached">{{.Unreached}}</td><td class="note">{{.Note}}</td></tr>
+{{end}}</tbody></table></div>
 </section>
 {{with .Comparison}}<section class="comparison" aria-labelledby="comparison-title">
 <h2 id="comparison-title">Compared with the saved report</h2>
 <p>Sources {{.Before}} then, {{.After}} now.</p>
 {{if .Notes}}<ul class="notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
-<table>
-<thead><tr><th scope="col">Row</th><th scope="col">Possible</th><th scope="col">Executed</th><th scope="col">Asserted</th></tr></thead>
-<tbody>{{range .Rows}}<tr id="delta-{{.ID}}"><th scope="row">{{.Name}}</th><td>{{.Possible}}</td><td>{{.Executed}}</td><td>{{.Asserted}}</td></tr>
-{{end}}</tbody>
-</table>
-{{range .Lists}}<details open><summary>{{.Title}} ({{len .Items}})</summary><ul>{{range .Items}}<li><code>{{.}}</code></li>{{end}}</ul></details>
+<ul class="changes">{{range .Changes}}<li>{{.}}</li>{{end}}</ul>
+{{range .Lists}}<details open><summary>{{.Title}} ({{len .Keys}})</summary><ul>{{range .Keys}}<li><code>{{.}}</code></li>{{end}}</ul></details>
 {{end}}</section>
-{{end}}{{if or .Policy .Regression}}<section class="policy" aria-labelledby="policy-title">
+{{end}}{{if .Results}}<section class="policy" aria-labelledby="policy-title">
 <h2 id="policy-title">Thresholds</h2>
-<ul>{{range .Policy}}<li class="gate {{.Status}}"><details{{if ne .Status "passed"}} open{{end}}>
+<ul>{{range .Results}}<li class="gate {{.Status}}"><details{{if ne .Status "passed"}} open{{end}}>
 <summary><span class="status">{{.Status}}</span> {{.Text}}</summary>
-{{if .Gaps}}<ul>{{range .Gaps}}<li>{{.}}</li>{{end}}</ul>{{else}}<p>Every route of the kind is asserted.</p>{{end}}
-</details></li>{{end}}{{range .Regression}}<li class="gate {{.Status}}"><details{{if ne .Status "passed"}} open{{end}}>
-<summary><span class="status">{{.Status}}</span> {{.Text}}</summary>
-{{if .Links}}<ul>{{range .Links}}<li>{{.What}}: <a href="#{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{else}}<p>Nothing was lost and no row fell.</p>{{end}}
+{{if .Links}}<ul>{{range .Links}}<li>{{if .What}}{{.What}}: {{end}}{{if .Href}}<a href="#{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</li>{{end}}</ul>{{end}}
 </details></li>{{end}}</ul>
 </section>
 {{end}}<section id="controls" class="controls" aria-label="Search and filters" hidden>
 <label>Search routes <input id="search" type="search" autocomplete="off" aria-describedby="shown"></label>
 <fieldset><legend>Kind</legend>
-<label><input type="checkbox" name="kind" value="error-tag" checked> error tags</label>
-<label><input type="checkbox" name="kind" value="error-route" checked> error routes</label>
-<label><input type="checkbox" name="kind" value="outcome-tag" checked> outcome tags</label>
-<label><input type="checkbox" name="kind" value="outcome-route" checked> outcome routes</label>
+<label><input type="checkbox" name="kind" value="error" checked> errors</label>
+<label><input type="checkbox" name="kind" value="outcome" checked> outcomes</label>
 </fieldset>
-<fieldset><legend>Evidence</legend>
-<label><input type="checkbox" name="status" value="asserted" checked> asserted</label>
-<label><input type="checkbox" name="status" value="unasserted" checked> executed, unasserted</label>
-<label><input type="checkbox" name="status" value="never" checked> never executed</label>
+<fieldset><legend>Tests</legend>
+<label><input type="checkbox" name="status" value="checked" checked> checked</label>
+<label><input type="checkbox" name="status" value="ran" checked> ran, not checked</label>
+<label><input type="checkbox" name="status" value="not-run" checked> not run</label>
 </fieldset>
-<p id="shown" role="status" aria-live="polite">{{.Items}} items</p>
+<p id="shown" role="status" aria-live="polite">{{.Routes}} routes</p>
 </section>
-{{range .Packages}}<details class="package" open>
-<summary><h2>package {{.Path}}</h2></summary>
-{{template "rows" .Rows}}
-{{range .Functions}}<details class="function"><summary>function {{.Name}}</summary>
-{{template "rows" .Rows}}
-</details>
-{{end}}<ul class="items">
-{{range .Items}}<li id="item-{{.Anchor}}" class="item {{.Class}}" data-kind="{{.Kind}}" data-status="{{.Class}}" data-search="{{.Search}}"><details>
-<summary><span class="status">{{.Status}}</span> <span class="kind">{{.Kind}}</span> <code>{{.Display}}</code> <span class="site">{{.Site}}</span></summary>
+{{end}}{{define "start"}}<details class="start" open>
+<summary><h2>{{.Name}}</h2> <span class="site">{{.Place}}</span></summary>
+<ul class="items">
+{{end}}{{define "route"}}<li{{if .Anchor}} id="route-{{.Anchor}}"{{end}} class="item {{.Class}}{{if .Under}} under{{end}}" data-kind="{{.Kind}}" data-status="{{.Class}}" data-search="{{.Search}}"><details>
+<summary><span class="status">{{.Status}}</span> <span class="kind">{{.Kind}}</span> <code>{{.Text}}</code> <span class="site">{{.Place}}</span>{{if .Note}} <span class="note">{{.Note}}</span>{{end}}</summary>
 <dl>
 <dt>Key</dt><dd><code>{{.Key}}</code></dd>
-{{if .Calls}}<dt>Calls</dt><dd>{{range $i, $c := .Calls}}{{if $i}}, {{end}}{{$c}}{{end}}</dd>
-{{end}}{{if .Uncertain}}<dt>Uncertain</dt><dd>{{.Uncertain}}</dd>
-{{end}}<dt>Executed by</dt><dd>{{if .ExecutedBy}}{{range $i, $t := .ExecutedBy}}{{if $i}}, {{end}}{{$t}}{{end}}{{else}}no test{{end}}</dd>
-<dt>Asserted by</dt><dd>{{if .Checks}}{{range $i, $c := .Checks}}{{if $i}}; {{end}}{{$c}}{{end}}{{else}}no check{{end}}</dd>
+{{if .Calls}}<dt>Calls</dt><dd>{{.Calls}}</dd>
+{{end}}<dt>Ran in</dt><dd>{{if .Tests}}{{.Tests}}{{else}}no test{{end}}</dd>
+<dt>Checked by</dt><dd>{{if .Checks}}{{range $i, $c := .Checks}}{{if $i}}; {{end}}{{$c}}{{end}}{{else}}no test{{end}}</dd>
 </dl>
 </details></li>
-{{end}}</ul>
+{{end}}{{define "end"}}</ul>
 </details>
+{{end}}{{define "tail"}}{{if .Functions}}<section id="unreached" aria-labelledby="unreached-title">
+<h2 id="unreached-title">No test reaches these functions</h2>
+<div class="table"><table class="rows functions">
+<thead><tr><th scope="col">Function</th><th scope="col">Tags</th><th scope="col">Place</th></tr></thead>
+<tbody>{{range .Functions}}<tr><th scope="row"><code>{{.Name}}</code></th><td>{{.Tags}}</td><td>{{.Place}}</td></tr>
+{{end}}</tbody></table></div>
+</section>
 {{end}}{{if .Limitations}}<section aria-labelledby="limits-title">
-<h2 id="limits-title">Limitations of the searches</h2>
+<h2 id="limits-title">What the searches did not follow</h2>
 <ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul>
 </section>
 {{end}}{{if .Unmatched}}<section aria-labelledby="unmatched-title">
-<h2 id="unmatched-title">Ran outside the inventory, not counted</h2>
+<h2 id="unmatched-title">Ran and not counted, since no search found it</h2>
 <ul>{{range .Unmatched}}<li>{{.}}</li>{{end}}</ul>
 </section>
 {{end}}{{if .Failed}}<section aria-labelledby="failed-title">
-<h2 id="failed-title">Tests that failed, whose evidence is not counted</h2>
+<h2 id="failed-title">Tests that failed</h2>
 <ul>{{range .Failed}}<li>{{.}}</li>{{end}}</ul>
 </section>
 {{end}}</main>
-<script type="application/json" id="routes-data">{{.Data}}</script>
-<script>
+{{end}}`
+
+// pageScript is the end of the page: the script that shows the controls of the search and the filters,
+// which hide routes and never change a count, and the keys: / to search, Escape to clear it.
+const pageScript = `<script>
 (function () {
   "use strict";
   var controls = document.getElementById("controls");
@@ -167,7 +161,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
         n++;
       }
     });
-    shown.textContent = n + " of " + items.length + " items shown; the counts are of every item.";
+    shown.textContent = n + " of " + items.length + " routes shown; the counts are of every route.";
   }
   controls.addEventListener("input", apply);
   controls.addEventListener("change", apply);

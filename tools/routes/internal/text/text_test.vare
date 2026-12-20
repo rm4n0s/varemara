@@ -1,67 +1,56 @@
 package text
 
 import (
+	"bytes"
+	"mem"
 	"strings"
 	"testing"
 	"tools/routes/internal/model"
+	"tools/routes/internal/report"
 )
 
-func TestPercent(t *testing.T) {
+// The counts of routes, in a sentence.
+func TestCounts(t *testing.T) {
 	for _, tt := range []struct {
-		part, whole int
-		want        string
+		c    report.Count
+		want string
 	}{
-		{0, 0, "n/a"},
-		{0, 5, "0.00%"},
-		{5, 5, "100.00%"},
-		{1, 3, "33.33%"},
-		{2, 3, "66.67%"},
-		{1, 8, "12.50%"},
-		{151, 180, "83.89%"},
-		{1, 20000, "0.01%"},
-		{1, 200000, "0.01%"},
-		{199999, 200000, "99.99%"},
-		{2000000000, 3000000000, "66.67%"},
+		{report.Count{Checked: 3, Ran: 1, NotRun: 2, Status: "complete"}, "6 routes: 3 checked, 1 ran but not checked, 2 not run"},
+		{report.Count{NotRun: 1, Status: "complete"}, "1 route: 0 checked, 0 ran but not checked, 1 not run"},
+		{report.Count{Status: "complete"}, "0 routes: 0 checked, 0 ran but not checked, 0 not run"},
+		{report.Count{Checked: 2, Status: "partial"}, "2 routes: 2 checked, 0 ran but not checked, 0 not run (known routes only)"},
 	} {
-		if got := Percent(tt.part, tt.whole, context.temp); got != tt.want {
-			t.Errorf("Percent(%d, %d) = %s, want %s", tt.part, tt.whole, got, tt.want)
+		if got := Counts(tt.c, context.temp); got != tt.want {
+			t.Errorf("the counts are %q, want %q", got, tt.want)
 		}
 	}
 }
 
-// A row keeps its counts exact, also when they are wider than their columns, and says what it lacks.
-func TestRow(t *testing.T) {
-	for _, tt := range []struct {
-		c          model.Count
-		incomplete bool
-		want       string
-	}{
-		{model.Count{Possible: 180, Executed: 151, Asserted: 132}, false, "Error routes           180   151  83.89%         132  73.33%"},
-		{model.Count{}, false, "Error routes             0     0     n/a           0     n/a"},
-		{model.Count{Possible: 123456789012, Executed: 98765432109, Asserted: 12345678901}, false, "Error routes     123456789012 98765432109  80.00% 12345678901  10.00%"},
-		{model.Count{Possible: 4, Executed: 2, Asserted: 1, Status: model.Partial}, true, "Error routes             4     2  50.00%           1  25.00%  known routes only  incomplete evidence"},
-		{model.Count{Status: model.Unavailable}, false, "Error routes           n/a           n/a                 n/a  unavailable"},
-	} {
-		if got := Row("Error routes", tt.c, tt.incomplete, context.temp); got != tt.want {
-			t.Errorf("the row is\n%q\nwant\n%q", got, tt.want)
-		}
-	}
+// decl returns the function name of the package m/p.
+func decl(name string) model.Decl { return model.Decl{Path: "m/p", Name: name} }
+
+// one returns a list of the one element x, in context.temp.
+func one[E any](x E) []E {
+	list := make([]E, 1, context.temp)
+	list[0] = x
+	return list
 }
 
-// The detail chooses by kind and by status, and the flags together take the narrower choice.
+// The detail chooses by kind and by status, and the flags together take the narrower choice; a
+// function chooses the routes that go through it, at any step or as the declaration of the tag.
 func TestDetailWants(t *testing.T) {
-	never := &model.Item{Kind: model.ErrorRoute}
-	executed := &model.Item{Kind: model.OutcomeRoute, ExecutedBy: make([dynamic]string, context.temp)}
-	executed.ExecutedBy = append(executed.ExecutedBy, "p.TestA")
-	asserted := &model.Item{Kind: model.ErrorTag, ExecutedBy: make([dynamic]string, context.temp), AssertedBy: make([dynamic]model.Check, context.temp)}
-	asserted.ExecutedBy = append(asserted.ExecutedBy, "p.TestA")
-	asserted.AssertedBy = append(asserted.AssertedBy, model.Check{Test: "p.TestA"})
-	items := []*model.Item{never, executed, asserted}
+	never := &model.Item{Kind: model.ErrorRoute, Steps: []model.Decl{{Path: "m/p", Name: "A"}, {Path: "m/p", Name: "B"}}}
+	ran := &model.Item{Kind: model.OutcomeRoute, Steps: one(decl("B")), ExecutedBy: make([dynamic]string, context.temp)}
+	ran.ExecutedBy = append(ran.ExecutedBy, "p.TestA")
+	checked := &model.Item{Kind: model.ErrorRoute, Steps: one(decl("C")), Declared: decl("D"), ExecutedBy: make([dynamic]string, context.temp), AssertedBy: make([dynamic]model.Check, context.temp)}
+	checked.ExecutedBy = append(checked.ExecutedBy, "p.TestA")
+	checked.AssertedBy = append(checked.AssertedBy, model.Check{Test: "p.TestA"})
+	items := []*model.Item{never, ran, checked}
 	for _, tt := range []struct {
 		d    Detail
 		want string
 	}{
-		{Detail{Show: true}, "yyy"},
+		{Detail{}, "yyy"},
 		{Detail{Errors: true}, "y.y"},
 		{Detail{Outcomes: true}, ".y."},
 		{Detail{Errors: true, Outcomes: true}, "yyy"},
@@ -70,6 +59,9 @@ func TestDetailWants(t *testing.T) {
 		{Detail{Missing: true, Unasserted: true}, ".y."},
 		{Detail{Errors: true, Missing: true}, "y.."},
 		{Detail{Outcomes: true, Unasserted: true}, ".y."},
+		{Detail{Func: decl("B")}, "yy."},
+		{Detail{Func: decl("D")}, "..y"},
+		{Detail{Func: decl("B"), Missing: true, Errors: true}, "y.."},
 	} {
 		got := ""
 		for _, it := range items {
@@ -85,38 +77,95 @@ func TestDetailWants(t *testing.T) {
 	}
 }
 
-// The limitations of the searches and the paths that ran outside the inventory have sections of
-// their own, which say what they are and count nothing.
-func TestSections(t *testing.T) {
+// written returns the text of the report.
+func written(t *testing.T, r *report.Report, d Detail) string {
+	var buf bytes.Buffer
+	if err := Write(&buf, r, d); err != nil {
+		t.Fatal(err.Message)
+	}
+	return buf.String()
+}
+
+// What makes the counts less than whole, and what ran outside them, have sections of their own. A
+// recursion hides no route and is not said.
+func TestNotes(t *testing.T) {
+	ar := mem.NewArena(16 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
 	inv := model.NewInventory()
-	defer inv.Free()
-	inv.Limit(model.Limitation{Kind: model.ErrorRoute, Root: model.Decl{Path: "m/p", Name: "Run"}, Reason: model.ReasonRecursion, Detail: "Run", At: oneSite(model.Site{Kind: model.SiteCall, Package: "m/p", File: "p.vare", Line: 3, Col: 2})})
-	inv.Limit(model.Limitation{Kind: model.OutcomeRoute, Root: model.Decl{Path: "m/p", Name: "Run"}, Reason: model.ReasonLimit})
-	r := Report{Inv: inv, Unmatched: []string{"error-route m/p.Run -> m/q.Save : Full (not-in-inventory) by m/p.TestRun"}}
-	got := Write(r, context.temp)
-	const want = `Varemara routes
-                  Possible   Executed            Asserted
-Error tags               0     0     n/a           0     n/a
-Error routes             0     0     n/a           0     n/a
-Outcome tags             0     0     n/a           0     n/a
-Outcome routes           0     0     n/a           0     n/a  known routes only
+	inv.AddDir("m/p", "p")
+	site := model.Site{Kind: model.SiteCall, Package: "m/p", File: "p.vare", Line: 3, Col: 2}
+	var at [dynamic]model.Site
+	at = append(at, site)
+	inv.Limit(model.Limitation{Kind: model.ErrorRoute, Root: decl("Run"), Reason: model.ReasonRecursion, Detail: "Run", At: at})
+	inv.Limit(model.Limitation{Kind: model.OutcomeRoute, Root: decl("Run"), Reason: model.ReasonLimit})
+	inv.Limit(model.Limitation{Kind: model.ErrorRoute, Root: decl("Run"), Reason: model.ReasonUnresolved, Detail: "Store.Put", At: at})
+	filter := "TestRun"
+	r := report.Report{Inv: inv, Selection: report.Selection{RouteLimit: 7, TestFilter: &filter}}
+	r.Status.Problems = []report.Problem{{Package: "m/p", Reason: "filter", Detail: "TestRun"}, {Package: "m/p", Reason: "truncated", Detail: "after TestRun"}}
+	r.Status.FailedTests = one("m/p.TestRun")
+	r.Unmatched = one(report.Unmatched{Key: "error-route m/p.Run -> m/q.Save : Full", Reason: "not-in-inventory", Tests: one("m/p.TestRun")})
+	r.Arrange()
+	const want = `tests filtered by -run TestRun
 
-limitations of the searches:
-    error-route recursion from m/p.Run: Run
-        at m/p/p.vare:3:2
-    outcome-route limit from m/p.Run (partial)
+The search did not see every route:
+  outcomes from Run: more routes than -limit 7
+  errors from Run: nothing is known to stand behind Store.Put at p/p.vare:3:2
 
-ran outside the inventory, not counted:
-    error-route m/p.Run -> m/q.Save : Full (not-in-inventory) by m/p.TestRun
+Ran and not counted, since no search found it:
+  error-route m/p.Run -> m/q.Save : Full (not-in-inventory) in m/p.TestRun
+
+The evidence is not whole:
+  m/p truncated after TestRun
+
+These tests failed, and what they ran does not count:
+  m/p.TestRun
+
+0 routes: 0 checked, 0 ran but not checked, 0 not run (known routes only).
 `
-	if got != want {
+	if got := written(t, &r, Detail{}); got != want {
 		t.Errorf("the report is\n%s\nwant\n%s", got, want)
 	}
 }
 
-// oneSite returns a list of one site.
-func oneSite(s model.Site) [dynamic]model.Site {
-	list := make([dynamic]model.Site, context.temp)
-	list = append(list, s)
-	return list
+// The columns of a block are as wide as its routes; one longer than the widest column moves its own
+// line and no other, and a route that two tests ran stands below both and is counted once. The cases of
+// a test are the test.
+func TestColumns(t *testing.T) {
+	ar := mem.NewArena(16 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	inv := model.NewInventory()
+	inv.AddDir("m/p", ".")
+	at := func(line int) model.Site {
+		return model.Site{Kind: model.SiteFail, Package: "m/p", File: "p.vare", Line: line, Col: 1}
+	}
+	a := inv.AddStart(model.Start{Name: "m/p.TestA", At: model.Site{Package: "m/p", File: "p_test.vare", Line: 1, Col: 6}})
+	b := inv.AddStart(model.Start{Name: "m/p.TestB", At: model.Site{Package: "m/p", File: "p_test.vare", Line: 9, Col: 6}})
+	long := strings.Repeat("Long", 20)
+	for i, name := range []string{"Open", "Close", long} {
+		inv.Enter(false, decl(name), b)
+		inv.Enter(false, decl(name), a)
+		it := inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(decl(name)), Tag: "Bad", Place: at(10 * (i + 1))})
+		if name == "Open" {
+			it.AddExecution("m/p.TestA/one")
+			it.AddExecution("m/p.TestA/two")
+			it.AddExecution("m/p.TestB")
+		}
+	}
+	r := report.Report{Inv: inv}
+	r.Arrange()
+	want := strings.Concat(context.allocator, `TestA (p_test.vare:1:6)
+  ran       Open.Bad   p.vare:10:1  not checked
+  not run   Close.Bad  p.vare:20:1
+  not run   `, long, `.Bad  p.vare:30:1
+
+TestB (p_test.vare:9:6)
+  ran       Open.Bad  p.vare:10:1  not checked
+
+3 routes: 0 checked, 1 ran but not checked, 2 not run.
+`)
+	if got := written(t, &r, Detail{}); got != want {
+		t.Errorf("the report is\n%s\nwant\n%s", got, want)
+	}
 }

@@ -23,7 +23,7 @@ func Outcomes(inv *model.Inventory, sel Selection, n *routes.Node, limit int) {
 	context.temp = scratch.Allocator()
 	w := new(routes.Walk, context.temp)
 	w.Limit = limit
-	w.Open = func(r *routes.Route) { inv.Add(sel.openItem(model.OutcomeRoute, r)) }
+	w.Open = func(r *routes.Route) { inv.Add(sel.openItem(inv, model.OutcomeRoute, r)) }
 	w.Recursion = func(r *routes.Route) {
 		inv.Limit(sel.limitation(model.OutcomeRoute, n, model.ReasonRecursion, r, decl(r.Decl).String(context.temp)))
 	}
@@ -32,7 +32,7 @@ func Outcomes(inv *model.Inventory, sel Selection, n *routes.Node, limit int) {
 	}
 	w.Route = func(r *routes.Route) {
 		it := newItem(model.OutcomeRoute, r.Tag)
-		sel.fill(&it, r, model.SiteGrow)
+		sel.fill(inv, &it, r, model.SiteGrow)
 		for _, step := range r.Steps {
 			if _, any := step.BranchNames(); any {
 				it.AddUncertain("branch")

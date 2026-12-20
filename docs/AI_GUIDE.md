@@ -989,20 +989,20 @@ When the tree changed on purpose, write the file again with `varemara cant -lock
 
 ### R6. Ask `varemara routes` which routes your tests run without checking, and check them.
 
-The ledger asks for a test of every tag; a tag that three routes reach needs three checks, and the ledger does not count them. `varemara routes -unasserted ./...` lists every route of an error or an outcome that a passing test made happen and no test asked for, with the test that ran it and the places of the calls; `-missing` adds those that no test runs. The repair of an executed route is in the test that ran it: it already makes the failure or the event, and asks too little.
+The ledger asks for a test of every tag; a tag that three routes reach needs three checks, and the ledger does not count them. `varemara routes -unasserted ./...` lists, below each test, every route of an error or an outcome that it made happen and no test asked for (`ran ... not checked`), with the `file:line:column` of its `fail` or `grow`; `-missing` adds those that no test runs. For a program, `-json -` has the same with `status` and `place` for each route. The repair of a route that ran is in the test that ran it: it already makes the failure or the event, and asks too little.
 
 ```
-// Before: executed, unasserted. Any error passes.
+// Before: ran, not checked. Any error passes.
 if err == nil {
 	t.Fatal("no error")
 }
-// After: asserted, with every route that ends it.
+// After: checked, with every step of the route.
 if !err.HasRoute(Parse->parseLine->parseValue.BadNumber) {
 	t.Errorf("unexpected path: %s", err.Route())
 }
 ```
 
-For an outcome, ask the tree that the test recorded: `tree.HasRoute(Process->release.Released)`. Never add a test that only calls a function to raise the executed count, and never assert a route the test does not mean: a check is a statement of what the code must do (O5, O6). A route of the library that no test can provoke here (a thread that the system does not give) stays not executed, and the report says why it is uncertain when it is. Coverage is no other kind of coverage: a route that is asserted says nothing of the lines beside it, and 100% of routes is not the specification (rule 9 of section 11). The tag ledger asks for a test of each tag; route coverage counts each way to it, and a check of a shorter end does not assert the longer route. Read "ran outside the inventory" too: an error passed back through `Thread.Join` and a run that repeats a recursive function are there, not in the rows, and a test of them is still worth writing. In CI, keep the JSON of the main branch and run `varemara routes -baseline main.json -fail-on-regression ./...` on a change (`docs/ROUTES.md`, "In CI").
+For an outcome, ask the tree that the test recorded: `tree.HasRoute(Process->release.Released)`. Never add a test that only calls a function to make a route run, and never ask for a route the test does not mean: a check is a statement of what the code must do (O5, O6). A route of the library that no test can provoke here (a thread that the system does not give) stays `not run`. A route that ends in `*` depends on what the caller passes in: check the routes below it that a test ran. Look at the list "No test reaches these functions" first: those functions have no route at all until a test calls them. This is no coverage of statements: a route that is checked says nothing of the lines beside it, and 100% of routes is not the specification (rule 9 of section 11). The tag ledger asks for a test of each tag; `varemara routes` counts each way to it, and a check of a shorter end does not check the longer route. Read "Ran and not counted" too: an error passed back through `Thread.Join` and a run that repeats a recursive function are there, not in the counts, and a test of them is still worth writing. In CI, keep the JSON of the main branch and run `varemara routes -baseline main.json -fail-on-regression ./...` on a change (`docs/ROUTES.md`, "In CI").
 
 ## 6. Outcomes
 

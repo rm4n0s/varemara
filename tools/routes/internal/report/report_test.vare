@@ -1,7 +1,9 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"mem"
 	"os"
 	"strings"
@@ -13,10 +15,12 @@ import (
 	"vare/scanner"
 )
 
-// The report of the module of step 60.1 that the command writes (with "compiler": "*", which the
-// tests of the command put in place of the version), and its streams.
+// The reports of the module of step 60.1 and of that of step 63.7 that the command writes (with
+// "compiler": "*", which the tests of the command put in place of the version), and the streams of the
+// first.
 const (
 	golden        = "../../testdata/want/basic.json"
+	starts        = "../../testdata/want/starts.json"
 	basic         = "../../../../testdata/coverage/basic"
 	storeStream   = "../../../../testdata/coverage/basic/evidence/example.org%2fcov%2fstore.evidence"
 	serviceStream = "../../../../testdata/coverage/basic/evidence/example.org%2fcov%2fservice.evidence"
@@ -31,23 +35,40 @@ func read(t *testing.T, name string) []byte {
 	return data
 }
 
-// A document read back and written again is the same bytes.
-func TestRoundTrip(t *testing.T) {
-	data := read(t, golden)
-	r, err := Decode(data)
+// saved reads the report in the text.
+func saved(text string) *Saved cant {
+	r := strings.NewReader(text)
+	return try Read(&r)
+}
+
+// What a comparison needs of a saved report is read from it: its head, its routes, the open ones among
+// them, the functions that no test reached and those that declare a tag.
+func TestRead(t *testing.T) {
+	s, err := saved(strings.FromBytes(read(t, starts), context.temp))
 	if err != nil {
-		t.Fatalf("Decode: %s", err.Route())
+		t.Fatalf("Read: %s", err.Route())
 	}
-	defer r.Free()
-	again, eerr := Encode(&r.Doc, context.temp)
-	if eerr != nil {
-		t.Fatal(eerr.Message)
+	defer s.Free()
+	if s.Build.Target == nil || *s.Build.Target != "linux/amd64" || len(s.Selection.Packages) != 3 || s.Status.Tests != "failed" || s.Summary.Errors.Total() != 13 || s.Summary.Main.Errors.Routes() != 3 || s.Summary.Functions != 6 {
+		t.Errorf("the head is %v %v %v %v", s.Build, s.Selection, s.Status, s.Summary)
 	}
-	if strings.FromBytes(again, context.temp) != strings.FromBytes(data, context.temp) {
-		t.Errorf("written again:\n%s", strings.FromBytes(again, context.temp))
+	if len(s.Routes) != 12 || len(s.Unreached) != 6 || len(s.Functions) != 12 {
+		t.Errorf("%d routes, %d functions that no test reached, %d with a tag", len(s.Routes), len(s.Unreached), len(s.Functions))
 	}
-	if r.Doc.Summary.ErrorRoutes.Possible != 6 || r.Doc.Summary.ErrorRoutes.Executed != 5 || r.Doc.Summary.ErrorRoutes.Asserted != 4 || len(r.Doc.Items) != 13 {
-		t.Errorf("the error routes are %v, %d items", r.Doc.Summary.ErrorRoutes, len(r.Doc.Items))
+	for _, tt := range []struct {
+		key  string
+		want Was
+	}{
+		{"error-route example.org/starts/shop.Sell : * through Till.Pay", Was{Route: "Sell->Till.Pay.*", Ran: true, Checked: true, Function: "example.org/starts/shop.Sell"}},
+		{"error-route example.org/starts/shop.rate : Free", Was{Route: "rate.Free", Ran: true, Function: "example.org/starts/shop.rate"}},
+		{"outcome-route example.org/starts/shop.main -> example.org/starts/shop.Order : Ordered", Was{Route: "main->Order.Ordered", Outcome: true, Main: true, Function: "example.org/starts/shop.main"}},
+	} {
+		if got := s.Routes[tt.key]; got != tt.want {
+			t.Errorf("%s is %v, want %v", tt.key, got, tt.want)
+		}
+	}
+	if !s.Unreached["example.org/starts/shop.Seal"] || s.Unreached["example.org/starts/shop.Order"] || !s.Functions["example.org/starts/shop.Order"] {
+		t.Error("Seal is not reached, and Order is")
 	}
 }
 
@@ -56,48 +77,58 @@ func TestRoundTrip(t *testing.T) {
 func TestIndependentDecoding(t *testing.T) {
 	ar := mem.NewArena(64 * mem.KB)
 	defer ar.Destroy()
-	var v any
-	if err := json.Unmarshal(read(t, golden), &v, ar.Allocator()); err != nil {
-		t.Fatal(err.Message)
-	}
-	doc, _ := v.(map[string]any)
-	summary, _ := doc["summary"].(map[string]any)
-	routes, _ := summary["errorRoutes"].(map[string]any)
-	if n, _ := routes["possible"].(float64); n != 6 {
-		t.Errorf("errorRoutes.possible is %v", routes["possible"])
-	}
-	for _, field := range []string{"packages", "items", "unmatched", "limitations", "labelled"} {
-		if _, ok := doc[field].([]any); !ok {
-			t.Errorf("%s is no array: %v", field, doc[field])
+	for _, name := range []string{golden, starts} {
+		var v any
+		if err := json.Unmarshal(read(t, name), &v, ar.Allocator()); err != nil {
+			t.Fatal(err.Message)
 		}
-	}
-	if doc["policy"] != nil || doc["comparison"] != nil {
-		t.Errorf("the reserved fields are not null")
+		doc, _ := v.(map[string]any)
+		summary, _ := doc["summary"].(map[string]any)
+		errs, _ := summary["errors"].(map[string]any)
+		if n, _ := errs["checked"].(float64); n != 4 {
+			t.Errorf("%s: errors.checked is %v", name, errs["checked"])
+		}
+		for _, field := range []string{"routes", "openCalls", "unreached", "tags", "unmatched", "limitations", "labelled"} {
+			if _, ok := doc[field].([]any); !ok {
+				t.Errorf("%s: %s is no array: %v", name, field, doc[field])
+			}
+		}
+		if doc["policy"] != nil || doc["comparison"] != nil {
+			t.Errorf("%s: policy and comparison are not null", name)
+		}
 	}
 }
 
-// What a document is refused for, by the checked reader.
-func TestDecodeRefuses(t *testing.T) {
-	text := strings.FromBytes(read(t, golden), context.temp)
+// What a saved report is refused for, with the name of what is wrong.
+func TestReadRefuses(t *testing.T) {
+	text := strings.FromBytes(read(t, starts), context.temp)
 	for _, tt := range []struct {
 		name, old, new, route string
 	}{
-		{"no JSON", "{", "[", "Decode.Syntax"},
-		{"a field that the schema does not have", "\"schemaVersion\": 1,", "\"schemaVersion\": 1, \"extra\": 0,", "Decode.Syntax"},
-		{"two values", "\"comparison\": null\n}\n", "\"comparison\": null\n}\n{}\n", "Decode.Syntax"},
-		{"another version", "\"schemaVersion\": 1,", "\"schemaVersion\": 2,", "Decode.Version"},
-		{"an item twice", "\"key\": \"error-route example.org/cov/store.Save : DiskFull\"", "\"key\": \"error-tag example.org/cov/store.Save : DiskFull\"", "Decode.Duplicate"},
-		{"flags that are not the tests", "\"executedBy\": [\n        \"example.org/cov/service.TestFirst\"\n      ]", "\"executedBy\": []", "Decode.Counts"},
-		{"a summary that is not the items", "\"possible\": 6,", "\"possible\": 7,", "Decode.Counts"},
-		{"more asserted than executed", "\"possible\": 1,\n          \"executed\": 0,\n          \"asserted\": 0,", "\"possible\": 1,\n          \"executed\": 0,\n          \"asserted\": 1,", "Decode.Counts"},
+		{"no JSON", "{", "[", "saved->Read.Syntax"},
+		{"nothing", text, "", "saved->Read.Syntax"},
+		{"the end is missing", "\"policy\": null,\n  \"comparison\": null\n}\n", "", "saved->Read.Syntax"},
+		{"a field that the schema does not have", "\"schemaVersion\": 1,", "\"schemaVersion\": 1, \"extra\": 0,", "saved->Read.Syntax"},
+		{"a field of a route that the schema does not have", "\"main\": false,", "\"main\": false, \"extra\": 0,", "saved->Read.Syntax"},
+		{"a field twice", "\"schemaVersion\": 1,", "\"schemaVersion\": 1, \"schemaVersion\": 1,", "saved->Read.Syntax"},
+		{"a field that is missing", "\"labelled\": [],", "", "saved->Read.Syntax"},
+		{"a list that is none", "\"labelled\": [],", "\"labelled\": {},", "saved->Read.Syntax"},
+		{"two values", "\"comparison\": null\n}\n", "\"comparison\": null\n}\n{}\n", "saved->Read.Syntax"},
+		{"another version", "\"schemaVersion\": 1,", "\"schemaVersion\": 2,", "saved->Read.Version"},
+		{"a route twice", "\"key\": \"error-route example.org/starts/shop.rate : Free\"", "\"key\": \"error-route example.org/starts/shop.Check : Broken\"", "saved->Read.Duplicate"},
+		{"a function twice", "\"function\": \"Shut\",\n      \"errors\"", "\"function\": \"Open\",\n      \"errors\"", "saved->Read.Duplicate"},
+		{"a status that is not what the tests say", "\"status\": \"ran\"", "\"status\": \"checked\"", "saved->Read.Counts"},
+		{"a summary that is not the routes", "\"checked\": 4,", "\"checked\": 5,", "saved->Read.Counts"},
+		{"a tag that nobody reaches and the summary does not have", "\"unreached\": 6,", "\"unreached\": 5,", "saved->Read.Counts"},
+		{"functions that the list does not have", "\"unreachedFunctions\": 6", "\"unreachedFunctions\": 7", "saved->Read.Counts"},
 	} {
 		changed := strings.Replace(text, tt.old, tt.new, 1, context.temp)
 		if changed == text {
 			t.Fatalf("%s: nothing to change", tt.name)
 		}
-		r, err := Decode(strings.Bytes(changed, context.temp))
+		s, err := saved(changed)
 		if err == nil {
-			r.Free()
+			s.Free()
 			t.Errorf("%s: read", tt.name)
 			continue
 		}
@@ -110,12 +141,12 @@ func TestDecodeRefuses(t *testing.T) {
 
 // The document has no path of this machine and nothing of what the tested program says.
 func TestNoHostValues(t *testing.T) {
-	text := strings.FromBytes(read(t, golden), context.temp)
+	text := strings.Concat(context.temp, strings.FromBytes(read(t, golden), context.temp), strings.FromBytes(read(t, starts), context.temp))
 	here, err := os.Getwd(context.temp)
 	if err != nil {
 		t.Fatal(err.Message)
 	}
-	for _, s := range []string{here, "/home/", "/tmp/", "the disk is full", "the list is empty"} {
+	for _, s := range []string{here, "/home/", "/tmp/", "the disk is full", "the list is empty", "an order has a name"} {
 		if strings.Index(text, s) >= 0 {
 			t.Errorf("the report has %q", s)
 		}
@@ -177,30 +208,52 @@ func documentOf(t *testing.T, streams ...string) string {
 		s.Free()
 	}
 	m.Finish()
-	doc := Make(Input{Inv: inv, Packages: paths[:], Sources: sources, BuildLine: "* linux/amd64 native", Limit: inventory.DefaultLimit, Complete: m.Complete(), Tests: "passed"})
-	data, eerr := Encode(&doc, context.temp)
-	if eerr != nil {
-		t.Fatal(eerr.Message)
+	r := Report{Build: BuildOf("* linux/amd64 native"), Selection: Selection{Packages: paths[:], RouteLimit: inventory.DefaultLimit}, Inv: inv}
+	r.Build.SourceDigest = Digest(sources)
+	r.Status = Status{Complete: m.Complete(), Tests: "passed"}
+	r.Arrange()
+	var buf bytes.Buffer
+	if werr := r.Write(&buf); werr != nil {
+		t.Fatal(werr.Message)
 	}
-	return strings.FromBytes(data, context.temp)
+	return strings.Clone(buf.String(), context.temp)
 }
 
-// A report is written whole or not at all, and leaves nothing beside it.
+// put writes the text and then, when broken, fails.
+func put(w io.Writer, text string, broken bool) cant Broken {
+	_ = try io.WriteString(w, text)
+	if broken {
+		fail Broken("the report broke off")
+	}
+}
+
+// A report is written whole or not at all, and leaves nothing beside it: a writer that breaks off, in
+// the buffer or behind it, leaves the report that was there.
 func TestWriteFile(t *testing.T) {
 	dir, err := os.MkdirTemp("", "routes-report-", context.temp)
 	if err != nil {
 		t.Fatal(err.Message)
 	}
 	name := strings.Concat(context.temp, dir, "/report.json")
-	if werr := WriteFile(name, strings.Bytes("{}\n", context.temp)); werr != nil {
+	if werr := WriteFile(name, func(w io.Writer) cant { try put(w, "{}\n", false) }); werr != nil {
 		t.Fatalf("WriteFile: %s", werr.Route())
 	}
-	if got := strings.FromBytes(read(t, name), context.temp); got != "{}\n" {
-		t.Errorf("the file has %q", got)
+	for _, text := range []string{"half", strings.Repeat("half", 1<<16, context.temp)} {
+		werr := WriteFile(name, func(w io.Writer) cant { try put(w, text, true) })
+		if werr == nil {
+			t.Fatal("a writer that broke off: no error")
+		}
+		if detail, _ := werr.String("detail"); !werr.HasRoute(WriteFile.Write) || detail != "the report broke off" {
+			t.Errorf("a writer that broke off: %v", werr)
+		}
+		free(werr)
+		if got := strings.FromBytes(read(t, name), context.temp); got != "{}\n" {
+			t.Errorf("the file has %d bytes", len(got))
+		}
 	}
 	missing := strings.Concat(context.temp, dir, "/no/such/dir/report.json")
-	werr := WriteFile(missing, strings.Bytes("{}\n", context.temp))
-	if werr == nil || !werr.HasRoute(WriteFile.Write) {
+	werr := WriteFile(missing, func(w io.Writer) cant { try put(w, "{}\n", false) })
+	if !werr.HasRoute(WriteFile.Write) {
 		t.Errorf("a file in a directory that is not there: %v", werr)
 	}
 	free(werr)
@@ -210,8 +263,8 @@ func TestWriteFile(t *testing.T) {
 	if merr := os.MkdirAll(strings.Concat(context.temp, full, "/inside"), 0o755); merr != nil {
 		t.Fatal(merr.Message)
 	}
-	rerr := WriteFile(full, strings.Bytes("{}\n", context.temp))
-	if rerr == nil || !rerr.HasRoute(WriteFile.Write) {
+	rerr := WriteFile(full, func(w io.Writer) cant { try put(w, "{}\n", false) })
+	if !rerr.HasRoute(WriteFile.Write) {
 		t.Errorf("a file in place of a directory: %v", rerr)
 	}
 	free(rerr)

@@ -70,13 +70,13 @@ func TestReports(t *testing.T) {
 		if w := want(t, tt.name); out != w {
 			t.Errorf("%s: the report is\n%s\nwant\n%s", tt.name, out, w)
 		}
-		if strings.Index(errOut, tt.stderr) < 0 || strings.Index(errOut, "Varemara routes") >= 0 {
+		if strings.Index(errOut, tt.stderr) < 0 || strings.Index(errOut, "ran but not checked") >= 0 {
 			t.Errorf("%s: the standard error output is\n%s\nwant it to have %q", tt.name, errOut, tt.stderr)
 		}
 	}
 }
 
-// Without a pattern the command takes the current directory.
+// Without a pattern the command takes the current directory, and the places are from there.
 func TestCurrentDirectory(t *testing.T) {
 	here, err := os.Getwd(context.temp)
 	if err != nil {
@@ -89,7 +89,7 @@ func TestCurrentDirectory(t *testing.T) {
 	if err := os.Chdir(here); err != nil {
 		t.Fatal(err.Message)
 	}
-	if code != exitOK || out != want(t, "ok") {
+	if code != exitOK || out != strings.ReplaceAll(want(t, "ok"), "testdata/mod/ok/", "", context.temp) {
 		t.Errorf("exit code %d, report\n%s%s", code, out, errOut)
 	}
 }
@@ -165,13 +165,13 @@ func TestOnceAndAgain(t *testing.T) {
 // the tests ran of them, and the functions that no test reaches are a list. The tests fail, since
 // tags of the module are not tested.
 func TestStarts(t *testing.T) {
-	code, out, errOut := call(t, "-errors", "-outcomes", "../../testdata/coverage/starts/...")
+	code, out, errOut := call(t, "../../testdata/coverage/starts/...")
 	if code != exitFailed || out != want(t, "starts") {
 		t.Errorf("exit code %d, report\n%s%s", code, out, errOut)
 	}
 	// One package alone: what its tests enter in another one is no route of the selection.
 	_, out, _ = call(t, "../../testdata/coverage/starts/stock")
-	if strings.Index(out, "Order") >= 0 || strings.Index(out, "Error routes             2     1") < 0 {
+	if strings.Index(out, "Order") >= 0 || strings.Index(out, "2 routes: 1 checked, 0 ran but not checked, 1 not run.\n") < 0 {
 		t.Errorf("stock alone:\n%s", out)
 	}
 }
@@ -180,15 +180,15 @@ func TestStarts(t *testing.T) {
 // that print alike and a function name of two packages.
 const basic = "../../testdata/coverage/basic/..."
 
-// The details of each flag and of the combinations that narrow them: the rows of the selection are
-// the same with each, since what is shown is chosen apart from what is counted; -limit changes the
-// inventory, and its rows are partial.
+// The details of each flag and of the combinations that narrow them: the counts are the same with each,
+// since what is shown is chosen apart from what is counted; -limit changes the inventory, and its
+// counts are of the known routes.
 func TestDetails(t *testing.T) {
 	_, plain, _ := call(t, basic)
 	if plain != want(t, "basic-default") {
 		t.Errorf("the report is\n%s", plain)
 	}
-	head := rowsOf(plain)
+	counts := countsOf(plain)
 	for _, tt := range []struct {
 		name string
 		args []string
@@ -212,35 +212,88 @@ func TestDetails(t *testing.T) {
 		if w := want(t, strings.Concat(context.temp, "basic-", tt.name)); out != w {
 			t.Errorf("%s: the report is\n%s\nwant\n%s", tt.name, out, w)
 		}
-		if same := rowsOf(out) == head; same == (tt.name == "limit") {
-			t.Errorf("%s: the rows of the selection are\n%s\nwithout the flags\n%s", tt.name, rowsOf(out), head)
+		if same := countsOf(out) == counts; same == (tt.name == "limit") {
+			t.Errorf("%s: the counts are\n%s\nwithout the flags\n%s", tt.name, countsOf(out), counts)
 		}
+	}
+	// The functions that no test reaches are there whatever the flags show.
+	if _, out, _ := call(t, "-outcomes", "-unasserted", "testdata/mod/notests"); out != want(t, "notests") {
+		t.Errorf("a function that no test reaches, with a filter:\n%s", out)
 	}
 }
 
-// rowsOf returns the first six lines of a report: its title, the header and the four rows of the
-// selection.
-func rowsOf(report string) string {
-	end := 0
-	for n := 0; n < 6 && end < len(report); n++ {
-		i := strings.Index(report[end:], "\n")
-		if i < 0 {
-			return report
-		}
-		end += i + 1
+// countsOf returns the counts of a report: its lines from the one that has those of all its routes.
+func countsOf(out string) string {
+	i := strings.Index(out, " ran but not checked, ")
+	if i < 0 {
+		return ""
 	}
-	return report[:end]
+	return out[strings.LastIndex(out[:i], "\n")+1:]
+}
+
+// The places of a report are from the directory of the call (SPEC §28.9): the same module, measured from
+// one of its directories, names its files so that they open there, those of another package too. Every
+// place "file:line:column" of the text is opened, and that of a fail has the fail with its tag. Measured
+// from outside the module a place has the import path, and the JSON says null for its file.
+func TestPlaces(t *testing.T) {
+	here, err := os.Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := os.Chdir("../../testdata/coverage/starts/shop"); err != nil {
+		t.Fatal(err.Message)
+	}
+	code, out, errOut := call(t, "../...")
+	_, data, _ := call(t, "-json", "-", "../...")
+	// Alone, shop has the route into stock at the call that leaves it.
+	if _, alone, _ := call(t, "."); strings.Index(alone, "  checked   Order->Take.TooMuch  main.vare:13:14\n") < 0 {
+		t.Errorf("shop alone:\n%s", alone)
+	}
+	opened := 0
+	for _, line := range strings.Split(out, "\n", context.temp) {
+		for _, f := range strings.Fields(line, context.temp) {
+			place := strings.Split(strings.Trim(f, "()"), ":", context.temp)
+			if len(place) != 3 {
+				continue
+			}
+			n, nerr := strconv.Atoi(place[1])
+			if nerr != nil {
+				t.Fatalf("no line in %s", f)
+			}
+			lines := strings.Split(slurp(place[0]), "\n", context.temp)
+			if n < 1 || n > len(lines) {
+				t.Errorf("%s does not open", f)
+				continue
+			}
+			opened++
+			if strings.HasSuffix(strings.Fields(line, context.temp)[1], "Take.TooMuch") && strings.Index(lines[n-1], "fail TooMuch(") < 0 {
+				t.Errorf("%s is %q", f, lines[n-1])
+			}
+		}
+	}
+	if err := os.Chdir(here); err != nil {
+		t.Fatal(err.Message)
+	}
+	if code != exitFailed || out != want(t, "places") || opened < 20 {
+		t.Errorf("exit code %d, %d places opened, report\n%s%s", code, opened, out, errOut)
+	}
+	if normalized(data) != wantJSON(t, "starts") {
+		t.Errorf("the JSON is\n%s", data)
+	}
+	if _, out, _ := call(t, "-json", "-", "../../testdata/coverage/starts/..."); strings.Index(out, "\"file\": \"") >= 0 || strings.Index(out, "\"file\": null") < 0 {
+		t.Errorf("a file outside the directory of the call has a name:\n%s", out)
+	}
 }
 
 // -func takes the name of a function as a route names it; a name of two packages is refused with
-// both, and a name that no function of the selection that fails or grows has is refused, before
+// both, and a name that no route and no declared tag of the selection has is refused, before
 // any test runs.
 func TestFuncRefused(t *testing.T) {
 	for _, tt := range []struct {
 		name, stderr string
 	}{
 		{"Save", "routes: Save is a function of several packages; name one of them with a pattern:\n    example.org/cov/cache.Save\n    example.org/cov/store.Save\n"},
-		{"Nope", "routes: no function Nope of the selection fails or grows\n"},
+		{"Nope", "routes: no function Nope of the selection is on a route or declares a tag\n"},
 	} {
 		code, out, errOut := call(t, "-func", tt.name, basic)
 		if code != exitError || out != "" || errOut != tt.stderr {
@@ -249,38 +302,47 @@ func TestFuncRefused(t *testing.T) {
 	}
 }
 
-// wantJSON returns the report of basic as JSON, testdata/want/basic.json.
-func wantJSON(t *testing.T) string {
-	data, err := os.ReadFile("testdata/want/basic.json", context.temp)
+// wantJSON returns the report testdata/want/name.json.
+func wantJSON(t *testing.T, name string) string {
+	data, err := os.ReadFile(strings.Concat(context.temp, "testdata/want/", name, ".json"), context.temp)
 	if err != nil {
 		t.Fatal(err.Message)
 	}
 	return strings.FromBytes(data, context.temp)
 }
 
-// normalized returns the JSON with "*" in place of the version of the compiler, which each version
-// of the compiler changes.
+// normalized returns the JSON or the page with "*" in place of the version of the compiler, which each
+// version of the compiler changes.
 func normalized(data string) string {
-	i := strings.Index(data, "\"compiler\": \"")
-	if i < 0 {
-		return data
+	for _, mark := range [2][2]string{{"\"compiler\": \"", "\""}, {"<p class=\"build\">varemara ", ","}} {
+		i := strings.Index(data, mark[0])
+		if i < 0 {
+			continue
+		}
+		i += len(mark[0])
+		data = strings.Concat(context.temp, data[:i], "*", data[i+strings.Index(data[i:], mark[1]):])
 	}
-	j := strings.Index(data[i+13:], "\"")
-	return strings.Concat(context.temp, data[:i+13], "*", data[i+13+j:])
+	return data
+}
+
+// saved reads a report that the command wrote.
+func saved(text string) *report.Saved cant {
+	r := strings.NewReader(text)
+	return try report.Read(&r)
 }
 
 // -json - writes the report of schema 1 alone on the standard output, the same bytes every time, also
 // when the tests print there; -json FILE writes the same into the file, beside the text.
 func TestJSON(t *testing.T) {
 	code, out, errOut := call(t, "-json", "-", basic)
-	if code != exitOK || normalized(out) != wantJSON(t) {
+	if code != exitOK || normalized(out) != wantJSON(t, "basic") {
 		t.Errorf("exit code %d, report\n%s%s", code, out, errOut)
 	}
 	if _, again, _ := call(t, "-json", "-", basic); again != out {
 		t.Errorf("a second call wrote other bytes")
 	}
 	code, out, errOut = call(t, "-json", "-", "testdata/mod/noisy")
-	r, err := report.Decode(strings.Bytes(out, context.temp))
+	r, err := saved(out)
 	if code != exitOK || err != nil || strings.Index(errOut, "{\"noise\": true}") < 0 {
 		t.Errorf("exit code %d, %v; the standard output\n%s", code, err, out)
 	}
@@ -293,7 +355,7 @@ func TestJSON(t *testing.T) {
 	file := strings.Concat(context.temp, dir, "/report.json")
 	code, out, errOut = call(t, "-json", file, basic)
 	data, rerr := os.ReadFile(file, context.temp)
-	if code != exitOK || rerr != nil || normalized(strings.FromBytes(data, context.temp)) != wantJSON(t) || out != want(t, "basic-default") {
+	if code != exitOK || rerr != nil || normalized(strings.FromBytes(data, context.temp)) != wantJSON(t, "basic") || out != want(t, "basic-default") {
 		t.Errorf("-json FILE: exit code %d, %v\n%s", code, rerr, errOut)
 	}
 	free(rerr)
@@ -302,43 +364,50 @@ func TestJSON(t *testing.T) {
 	}
 }
 
-// An empty run, a partial one and a filtered one, as the document says them.
+// An empty run, a partial one, a filtered one and one whose tests fail, as the document says them: what
+// the reader of a saved report gives, and parts of the text.
 func TestJSONStatus(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		args  []string
-		check func(d *report.Document) bool
+		has   []string
+		check func(s *report.Saved) bool
 	}{
-		{"no routes", []string{"testdata/mod/noroutes"}, func(d *report.Document) bool {
-			return len(d.Items) == 0 && d.Summary.ErrorRoutes.Possible == 0 && d.Status.Tests == "passed" && d.Status.Complete
+		{"no routes", []string{"testdata/mod/noroutes"}, []string{"\"routes\": []", "\"unreached\": []"}, func(s *report.Saved) bool {
+			return len(s.Routes) == 0 && s.Summary.Errors.Total() == 0 && s.Status.Tests == "passed" && s.Status.Complete
 		}},
-		{"no tests", []string{"testdata/mod/notests"}, func(d *report.Document) bool {
-			return d.Status.Tests == "none" && d.Build.Compiler == nil && d.Summary.ErrorTags.Executed == 0
+		{"no tests", []string{"testdata/mod/notests"}, []string{"\"function\": \"Save\",\n      \"errors\": [\n        \"Full\"\n      ]"}, func(s *report.Saved) bool {
+			return s.Status.Tests == "none" && s.Build.Compiler == nil && s.Summary.Errors.Unreached == 1 && s.Summary.Functions == 1
 		}},
-		{"a partial search", []string{"-limit", "1", basic}, func(d *report.Document) bool {
-			return d.Summary.ErrorRoutes.Status == "partial" && len(d.Limitations) == 1 && d.Selection.RouteLimit == 1
+		{"a partial search", []string{"-limit", "1", basic}, []string{"\"reason\": \"limit\"", "\"partial\": true"}, func(s *report.Saved) bool {
+			return s.Summary.Errors.Status == "partial" && s.Selection.RouteLimit == 1
 		}},
-		{"a filter", []string{"-run", "TestCreate", "testdata/mod/ok"}, func(d *report.Document) bool {
-			return !d.Status.Complete && d.Selection.TestFilter != nil && *d.Selection.TestFilter == "TestCreate" && len(d.Status.Problems) == 1
+		{"a filter", []string{"-run", "TestCreate", "testdata/mod/ok"}, nil, func(s *report.Saved) bool {
+			return !s.Status.Complete && s.Selection.TestFilter != nil && *s.Selection.TestFilter == "TestCreate" && len(s.Status.Problems) == 1
 		}},
-		{"a failed test", []string{"testdata/mod/failing"}, func(d *report.Document) bool {
-			return d.Status.Tests == "failed" && len(d.Status.FailedTests) == 1 && len(d.Labelled) == 1
+		{"a failed test", []string{"testdata/mod/failing"}, []string{"\"labelled\": [\n    {\n      \"test\": \"example.org/covtool/failing.TestSave\""}, func(s *report.Saved) bool {
+			return s.Status.Tests == "failed" && len(s.Status.FailedTests) == 1
 		}},
 	} {
 		args := make([]string, len(tt.args)+2, context.temp)
 		args[0], args[1] = "-json", "-"
 		copy(args[2:], tt.args)
 		_, out, errOut := call(t, args...)
-		r, err := report.Decode(strings.Bytes(out, context.temp))
+		s, err := saved(out)
 		if err != nil {
 			t.Errorf("%s: %s\n%s%s", tt.name, err.Route(), out, errOut)
 			free(err)
 			continue
 		}
-		if !tt.check(&r.Doc) {
+		if !tt.check(s) {
 			t.Errorf("%s: the document is\n%s", tt.name, out)
 		}
-		r.Free()
+		for _, part := range tt.has {
+			if strings.Index(out, part) < 0 {
+				t.Errorf("%s: no %q in\n%s", tt.name, part, out)
+			}
+		}
+		s.Free()
 	}
 }
 
@@ -387,43 +456,22 @@ func TestDocumentedExample(t *testing.T) {
 	}
 }
 
-// htmlRows returns the counts of the first table of a page, the rows of the selection: for each row
-// its name and its possible, executed and asserted items, a line each.
-func htmlRows(page string) string {
-	b := strings.NewBuilder(context.temp)
-	rest := page
-	for n := 0; n < 4; n++ {
-		i := strings.Index(rest, "<th scope=\"row\">")
-		if i < 0 {
-			break
-		}
-		rest = rest[i+len("<th scope=\"row\">"):]
-		name := rest[:strings.Index(rest, "<")]
-		b.WriteString(name)
-		for _, class := range []string{"possible", "executed", "asserted"} {
-			open := strings.Concat(context.temp, "<td class=\"", class, "\">")
-			j := strings.Index(rest, open) + len(open)
-			b.WriteString(strings.Concat(context.temp, " ", rest[j:j+strings.Index(rest[j:], "<")]))
-		}
-		b.WriteString("\n")
+// cell returns what stands between a and b in the text, from the first mark on.
+func cell(text, mark, a, b string) string {
+	i := strings.Index(text, mark)
+	if i < 0 {
+		return ""
 	}
-	return b.String()
+	j := strings.Index(text[i:], a)
+	if j < 0 {
+		return ""
+	}
+	rest := text[i+j+len(a):]
+	return rest[:strings.Index(rest, b)]
 }
 
-// textRows returns the same of a text report: its four rows of the selection.
-func textRows(report string) string {
-	b := strings.NewBuilder(context.temp)
-	lines := strings.Split(report, "\n", context.temp)
-	for _, line := range lines[2:6] {
-		f := strings.Fields(line, context.temp)
-		// The name has two words, then the possible, the executed, a percentage, the asserted.
-		b.WriteString(strings.Concat(context.temp, f[0], " ", f[1], " ", f[2], " ", f[3], " ", f[5], "\n"))
-	}
-	return b.String()
-}
-
-// -html and -json together: the tests of each package run once, and the page, the JSON and the text
-// have the same counts.
+// -html and -json together: the tests of each package run once, and the page, the JSON and the text have
+// the same counts. The page of the package ok is testdata/want/ok.html, and its data is the JSON.
 func TestHTML(t *testing.T) {
 	dir, err := os.MkdirTemp("", "routes-html-", context.temp)
 	if err != nil {
@@ -440,29 +488,41 @@ func TestHTML(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit code %d\n%s", code, errOut)
 	}
-	runs, rerr := os.ReadFile(counter, context.temp)
-	if rerr != nil || strings.FromBytes(runs, context.temp) != "a\nb\n" {
+	if runs := slurp(counter); runs != "a\nb\n" {
 		t.Errorf("the tests ran %q", runs)
 	}
-	free(rerr)
-	html, herr := os.ReadFile(page, context.temp)
-	data, jerr := os.ReadFile(file, context.temp)
-	if herr != nil || jerr != nil {
-		t.Fatal("a report is missing")
+	code, _, errOut = call(t, "-html", page, "-json", file, basic)
+	if code != exitOK {
+		t.Fatalf("exit code %d\n%s", code, errOut)
 	}
-	r, derr := report.Decode(data)
+	html := slurp(page)
+	r, derr := saved(slurp(file))
 	if derr != nil {
 		t.Fatal(derr.Message)
 	}
 	defer r.Free()
-	s := r.Doc.Summary
-	fromJSON := strings.Concat(context.temp,
-		"Error tags ", itoa(s.ErrorTags.Possible), " ", itoa(s.ErrorTags.Executed), " ", itoa(s.ErrorTags.Asserted), "\n",
-		"Error routes ", itoa(s.ErrorRoutes.Possible), " ", itoa(s.ErrorRoutes.Executed), " ", itoa(s.ErrorRoutes.Asserted), "\n",
-		"Outcome tags ", itoa(s.OutcomeTags.Possible), " ", itoa(s.OutcomeTags.Executed), " ", itoa(s.OutcomeTags.Asserted), "\n",
-		"Outcome routes ", itoa(s.OutcomeRoutes.Possible), " ", itoa(s.OutcomeRoutes.Executed), " ", itoa(s.OutcomeRoutes.Asserted), "\n")
-	if got := htmlRows(strings.FromBytes(html, context.temp)); got != fromJSON || textRows(out) != fromJSON {
-		t.Errorf("the page has\n%s\nthe text\n%s\nthe JSON\n%s", got, textRows(out), fromJSON)
+	_, out, _ = call(t, basic)
+	for _, k := range []struct {
+		id, text string
+		c        report.Count
+	}{{"count-errors", "errors:    ", r.Summary.Errors}, {"count-outcomes", "outcomes:  ", r.Summary.Outcomes}} {
+		row := strings.Concat(context.temp, "<tr id=\"", k.id, "\">")
+		line := strings.Concat(context.temp, itoa(k.c.Routes()), " routes: ", itoa(k.c.Checked), " checked, ", itoa(k.c.Ran), " ran but not checked, ", itoa(k.c.NotRun), " not run")
+		if got := cell(out, k.text, k.text, "\n"); got != line {
+			t.Errorf("the text has %q, and the JSON %q", got, line)
+		}
+		got := strings.Concat(context.temp, cell(html, row, "<td class=\"routes\">", "<"), " routes: ", cell(html, row, "<td class=\"checked\">", "<"), " checked, ", cell(html, row, "<td class=\"ran\">", "<"), " ran but not checked, ", cell(html, row, "<td class=\"not-run\">", "<"), " not run")
+		if got != line {
+			t.Errorf("the page has %q, and the JSON %q", got, line)
+		}
+	}
+	code, _, errOut = call(t, "-html", page, "testdata/mod/ok")
+	wantPage, rerr := os.ReadFile("testdata/want/ok.html", context.temp)
+	if rerr != nil {
+		t.Fatal(rerr.Message)
+	}
+	if got := normalized(slurp(page)); code != exitOK || got != strings.FromBytes(wantPage, context.temp) {
+		t.Errorf("exit code %d, the page is\n%s%s", code, got, errOut)
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err.Message)
@@ -575,8 +635,8 @@ func TestRecording(t *testing.T) {
 
 // The thresholds (SPEC §28.6, step 63.1): each case, its exit code, lines that the report or the
 // standard error output must have, and lines that they must not. The package gates has 2 of 3
-// error routes asserted (66.67% shown), partial has a function with two error routes that -limit 1
-// cuts and an outcome that it does not, ok has every route of both kinds asserted.
+// error routes checked (66.67%), partial has a function with two error routes that -limit 1
+// cuts and an outcome that it does not, ok has every route of both kinds checked.
 func TestPolicy(t *testing.T) {
 	const gates, partial, ok = "testdata/mod/gates", "testdata/mod/partial", "testdata/mod/ok"
 	for _, tt := range []struct {
@@ -586,27 +646,28 @@ func TestPolicy(t *testing.T) {
 		has  []string
 		not  []string
 	}{
-		{"zero", []string{"-min-errors", "0", gates}, exitOK, []string{"\npolicy:\n    -min-errors 0.00: passed, 2 of 3 error routes asserted\n"}, []string{"executed, unasserted"}},
+		{"zero", []string{"-min-errors", "0", gates}, exitOK, []string{"\n\n-min-errors 0.00: passed, 2 of 3 error routes checked\n"}, []string{"checked\n  ran "}},
 		{"below 2/3", []string{"-min-errors", "66.66", gates}, exitOK, []string{"-min-errors 66.66: passed, 2 of 3"}, nil},
 		{"2/3 against 66.67", []string{"-min-errors", "66.67", gates}, exitFailed, []string{
-			"    -min-errors 66.67: failed, 2 of 3 error routes asserted, 1 more needed\n        executed, unasserted B->Save.Full\n",
-			"Error routes             3     3 100.00%           2  66.67%",
+			"\n-min-errors 66.67: failed, 2 of 3 error routes checked, 1 more needed\n  ran       B->Save.Full\n",
+			"\n3 routes: 2 checked, 1 ran but not checked, 0 not run.\n",
 		}, nil},
-		{"hundred", []string{"-min-errors", "100", gates}, exitFailed, []string{"-min-errors 100.00: failed, 2 of 3 error routes asserted, 1 more needed"}, nil},
+		{"hundred", []string{"-min-errors", "100", gates}, exitFailed, []string{"-min-errors 100.00: failed, 2 of 3 error routes checked, 1 more needed"}, nil},
 		{"equality at 100", []string{"-min-errors", "100", "-min-outcomes", "100.00", ok}, exitOK, []string{"-min-errors 100.00: passed", "-min-outcomes 100.00: passed"}, nil},
 		{"combined", []string{"-min-errors", "90", "-min-outcomes", "100", gates, partial}, exitFailed, []string{
-			"    -min-errors 90.00: failed, 4 of 5 error routes asserted, 1 more needed\n        executed, unasserted B->Save.Full\n    -min-outcomes 100.00: passed, 1 of 1 outcome routes asserted\n",
+			"\n-min-errors 90.00: failed, 4 of 5 error routes checked, 1 more needed\n  ran       B->Save.Full\n-min-outcomes 100.00: passed, 1 of 1 outcome routes checked\n",
 		}, nil},
-		{"the details do not choose", []string{"-func", "A", "-errors", "-min-errors", "66.67", gates}, exitFailed, []string{"-min-errors 66.67: failed, 2 of 3 error routes asserted"}, nil},
-		{"filtered", []string{"-run", "TestA", "-min-errors", "0", gates}, exitFailed, []string{"-min-errors 0.00: incomplete, 1 of 3 error routes asserted; not whole: the tests were filtered by -run TestA\n"}, nil},
-		{"partial", []string{"-limit", "1", "-min-errors", "0", partial}, exitFailed, []string{"-min-errors 0.00: incomplete, 1 of 1 error routes asserted; not whole: a search stopped: known routes only\n"}, nil},
-		{"another kind partial", []string{"-limit", "1", "-min-outcomes", "100", partial}, exitOK, []string{"-min-outcomes 100.00: passed, 1 of 1 outcome routes asserted\n"}, []string{"incomplete"}},
+		{"the details do not choose", []string{"-func", "A", "-errors", "-min-errors", "66.67", gates}, exitFailed, []string{"-min-errors 66.67: failed, 2 of 3 error routes checked"}, nil},
+		{"filtered", []string{"-run", "TestA", "-min-errors", "0", gates}, exitFailed, []string{"-min-errors 0.00: incomplete, 1 of 3 error routes checked; not whole: the tests were filtered by -run TestA\n"}, nil},
+		{"partial", []string{"-limit", "1", "-min-errors", "0", partial}, exitFailed, []string{"-min-errors 0.00: incomplete, 1 of 1 error routes checked; not whole: a search stopped: known routes only\n"}, nil},
+		{"another kind partial", []string{"-limit", "1", "-min-outcomes", "100", partial}, exitOK, []string{"-min-outcomes 100.00: passed, 1 of 1 outcome routes checked\n"}, []string{"incomplete"}},
+		{"a tag that no test reaches", []string{"-min-errors", "0.01", "testdata/mod/notests"}, exitFailed, []string{"-min-errors 0.01: failed, 0 of 1 error routes checked, 1 more needed\n  unreached example.org/covtool/notests.Save : Full\n"}, nil},
 		{"failed tests", []string{"-min-errors", "0", "testdata/mod/failing"}, exitFailed, []string{"-min-errors 0.00: incomplete", "not whole: tests failed"}, nil},
 		{"malformed", []string{"-min-errors", "66.671", gates}, exitError, []string{"routes: -min-errors is a percentage from 0 to 100 with at most two decimals, not 66.671\n"}, []string{"ok  \texample.org/covtool/gates"}},
-		{"overflow", []string{"-min-outcomes=99999999999999999999", gates}, exitError, []string{"routes: -min-outcomes is a percentage from 0 to 100 with at most two decimals, not 99999999999999999999\n"}, []string{"Varemara routes"}},
+		{"overflow", []string{"-min-outcomes=99999999999999999999", gates}, exitError, []string{"routes: -min-outcomes is a percentage from 0 to 100 with at most two decimals, not 99999999999999999999\n"}, []string{"ran but not checked"}},
 		{"above 100", []string{"-min-errors", "100.01", gates}, exitError, []string{"not 100.01\n"}, nil},
-		{"empty kind", []string{"-min-outcomes", "90", gates}, exitError, []string{"routes: -min-outcomes 90.00: the selection has no outcome routes to require a percentage of\n"}, []string{"ok  \texample.org/covtool/gates", "Varemara routes"}},
-		{"a build that fails first", []string{"-min-errors", "100", "testdata/mod/broken"}, exitError, nil, []string{"policy:"}},
+		{"empty kind", []string{"-min-outcomes", "90", gates}, exitError, []string{"routes: -min-outcomes 90.00: the selection has no outcome routes to require a percentage of\n"}, []string{"ok  \texample.org/covtool/gates", "ran but not checked"}},
+		{"a build that fails first", []string{"-min-errors", "100", "testdata/mod/broken"}, exitError, nil, []string{"-min-errors 100.00"}},
 		{"a report that cannot be written first", []string{"-min-errors", "100", "-json", "testdata/no/such/dir/r.json", gates}, exitError, []string{"-min-errors 100.00: failed"}, nil},
 	} {
 		code, out, errOut := call(t, tt.args...)
@@ -633,18 +694,13 @@ func TestPolicyJSON(t *testing.T) {
 	if code != exitFailed {
 		t.Fatalf("exit code %d\n%s", code, errOut)
 	}
-	r, err := report.Decode(strings.Bytes(out, context.temp))
-	if err != nil {
-		t.Fatal(err.Message)
-	}
-	defer r.Free()
-	p := r.Doc.Policy
-	if p == nil || len(p.Gates) != 1 {
-		t.Fatalf("the policy is %v", p)
-	}
-	g := p.Gates[0]
-	if g.Flag != "-min-errors" || g.Kind != "error-route" || g.Required != "66.67" || g.Possible != 3 || g.Asserted != 2 || g.Needed != 1 || g.Status != "failed" || len(g.Reasons) != 0 || len(g.Missing) != 1 || strings.Index(g.Missing[0], "gates.B") < 0 {
-		t.Errorf("the gate is %v", g)
+	for _, part := range []string{
+		"\"flag\": \"-min-errors\",\n        \"kind\": \"errors\",\n        \"required\": \"66.67\",\n        \"checked\": 2,\n        \"total\": 3,\n        \"needed\": 1,\n        \"status\": \"failed\",\n        \"reasons\": [],\n        \"missing\": [\n          \"error-route example.org/covtool/gates.B -> example.org/covtool/gates.Save : Full\"\n        ]\n",
+		"\"regression\": []",
+	} {
+		if strings.Index(out, part) < 0 {
+			t.Errorf("the JSON has no %s in\n%s", part, out)
+		}
 	}
 	code, out, _ = call(t, "-json", "-", "testdata/mod/gates")
 	if code != exitOK || strings.Index(out, "\"policy\": null") < 0 {
@@ -664,8 +720,8 @@ func TestPolicyJSON(t *testing.T) {
 	}
 	html := strings.FromBytes(data, context.temp)
 	for _, s := range []string{
-		"<li class=\"gate failed\"><details open>\n<summary><span class=\"status\">failed</span> -min-errors 66.67%: 2 of 3 error routes asserted, 1 more needed</summary>",
-		"<li>executed, unasserted: B-&gt;Save.Full</li>",
+		"<li class=\"gate failed\"><details open>\n<summary><span class=\"status\">failed</span> -min-errors 66.67: failed, 2 of 3 error routes checked, 1 more needed</summary>",
+		"<li>ran: <a href=\"#route-1\">B-&gt;Save.Full</a></li>",
 	} {
 		if strings.Index(html, s) < 0 {
 			t.Errorf("the page has no %q", s)
@@ -714,7 +770,7 @@ func slurp(name string) string {
 
 // -baseline (SPEC §28.6, step 63.2): a module at its first revision (testdata/revisions/one) is
 // measured and saved as JSON; then its package changes in place (testdata/revisions/two: every line
-// moved, Delete renamed Remove, Pay removed, the assertion of Update lost and that of Clear gained,
+// moved, Delete renamed Remove, Pay removed, the check of Update lost and that of Clear gained,
 // a package audit added under the same pattern) and is measured against the saved report. Then the
 // saved reports that are refused, each with the exit code 2 and the field: another selection, another
 // build, edited counts, no JSON, no file, and a report of this run that would take its place.
@@ -744,11 +800,10 @@ func TestBaseline(t *testing.T) {
 	if code, _, errOut := call(t, "-json", "saved.json", "./..."); code != exitOK {
 		t.Fatalf("the first revision: exit code %d\n%s", code, errOut)
 	}
-	saved := slurp("saved.json")
-	// The same revision again: the rows are the same, and no package and no list is shown.
+	first := slurp("saved.json")
+	// The same revision again: the counts are the same, and no list is shown.
 	code, out, errOut := call(t, "-baseline", "saved.json", "./...")
-	if i := strings.Index(out, "\ncompared with the saved report"); code != exitOK || i < 0 || strings.Index(out[i:], "package ") >= 0 || strings.Index(out[i:], "newly") >= 0 || strings.Index(out[i:], "before, not now") >= 0 || strings.Index(out[i:], "added") >= 0 || strings.Index(out[i:], "removed") >= 0 ||
-		strings.Index(out[i:], "Error routes           6    +0       6    +0   +0.00 pp       4    +0   +0.00 pp\n") < 0 {
+	if i := strings.Index(out, "\ncompared with the saved report"); code != exitOK || i < 0 || !strings.HasSuffix(out[i:], " now):\n  error routes: 6 (+0), 4 checked (+0), 2 ran (+0), 0 not run (+0)\n") {
 		t.Errorf("the same revision: exit code %d\n%s%s", code, out, errOut)
 	}
 	if err := os.RemoveAll("shop"); err != nil {
@@ -763,13 +818,8 @@ func TestBaseline(t *testing.T) {
 	section := out[strings.Index(out, "\ncompared with the saved report"):]
 	for _, s := range []string{
 		"\ncompared with the saved report (sources ",
-		" now; the revisions are not known):\n                Possible      Executed                 Asserted\n",
-		"Error tags             2    +0       2    +0   +0.00 pp       2    +0   +0.00 pp\nError routes           7    +1       6    +0  -14.29 pp       5    +1   +4.76 pp\nOutcome tags           0    +0       0    +0        n/a       0    +0        n/a\n",
-		"\npackage example.org/rev/shop\nError tags ",
-		"function Clear\nError routes           1    +0       1    +0   +0.00 pp       1    +1 +100.00 pp\nfunction Delete (removed)\n",
-		"function Remove (added)\n",
-		"package example.org/rev/shop/audit (added)\n",
-		"\nnewly asserted:\n    route Clear->Save.Full\n\nasserted before, not now:\n    route Update->Save.Full\n\nadded, not asserted:\n    route Flush->Log.Lost\n\nremoved:\n    route Delete->Save.Full\n    route Pay.Declined\n    tag   Pay.Declined\n\nadded and asserted: 3\n",
+		" now):\n  error routes: 7 (+1), 5 checked (+1), 1 ran (-1), 1 not run (+1)\n",
+		"\nnewly checked:\n  Clear->Save.Full\n\nchecked before, not now:\n  Update->Save.Full\n\nnew, not checked:\n  Flush->Log.Lost\n\nremoved:\n  Delete->Save.Full\n  Pay.Declined\n\nnew and checked: 2\n",
 	} {
 		if strings.Index(section, s) < 0 {
 			t.Errorf("no %q in\n%s", s, section)
@@ -782,38 +832,41 @@ func TestBaseline(t *testing.T) {
 	page := slurp("now.html")
 	for _, s := range []string{
 		"<h2 id=\"comparison-title\">Compared with the saved report</h2>",
-		"<tr id=\"delta-errorRoutes\"><th scope=\"row\">Error routes</th><td>7 (&#43;1)</td><td>6 (&#43;0, -14.29 pp)</td><td>5 (&#43;1, &#43;4.76 pp)</td></tr>",
-		"<summary>Newly asserted (1)</summary><ul><li><code>Clear-&gt;Save.Full</code></li></ul>",
-		"<summary>Removed (3)</summary><ul><li><code>error-route example.org/rev/shop.Delete -&gt; example.org/rev/shop.Save : Full</code></li>",
+		"<li>Error routes: 7 (&#43;1), 5 checked (&#43;1), 1 ran (-1), 1 not run (&#43;1)</li>",
+		"<summary>newly checked (1)</summary><ul><li><code>Clear-&gt;Save.Full</code></li></ul>",
+		"<summary>removed (2)</summary><ul><li><code>Delete-&gt;Save.Full</code></li><li><code>Pay.Declined</code></li></ul>",
 	} {
 		if strings.Index(page, s) < 0 {
 			t.Errorf("the page has no %q", s)
 		}
 	}
-	if slurp("saved.json") != saved {
+	if slurp("saved.json") != first {
 		t.Errorf("the saved report was changed")
 	}
-	r, rerr := report.Decode(strings.Bytes(slurp("now.json"), context.temp))
+	r, rerr := saved(slurp("now.json"))
 	if rerr != nil {
 		t.Fatal(rerr.Message)
 	}
 	defer r.Free()
-	c := r.Doc.Comparison
-	if c == nil {
-		t.Fatal("no comparison in the JSON")
-	}
-	s := c.Summary.ErrorRoutes
-	if len(c.NewlyAsserted) != 1 || len(c.LostAssertion) != 1 || len(c.NewlyExecuted) != 0 || len(c.LostExecution) != 0 || len(c.Added) != 4 || len(c.NewUncovered) != 1 || len(c.Removed) != 3 ||
-		s.Before.Possible != 6 || s.After.Possible != 7 || s.Before.Asserted != 4 || s.After.Asserted != 5 || len(c.Packages) != 2 || c.Packages[0].Change != "kept" || c.Packages[1].Change != "added" ||
-		strings.Index(c.NewlyAsserted[0], "shop.Clear -> ") < 0 || strings.Index(slurp("saved.json"), c.Baseline.SourceDigest) < 0 || len(c.Notes) != 0 {
-		t.Errorf("the comparison is %v", *c)
+	now := slurp("now.json")
+	now = now[strings.Index(now, "\"comparison\": {"):]
+	for _, s := range []string{
+		"\"notes\": [],\n    \"before\": {\n      \"errors\": {\n        \"checked\": 4,\n        \"ran\": 2,",
+		"\"newlyChecked\": [\n      \"error-route example.org/rev/shop.Clear -> example.org/rev/shop.Save : Full\"\n    ],\n    \"newlyRan\": [],",
+		"\"lostCheck\": [\n      \"error-route example.org/rev/shop.Update -> example.org/rev/shop.Save : Full\"\n    ],\n    \"lostRun\": [],",
+		"\"addedUnchecked\": [\n      \"error-route example.org/rev/shop/audit.Flush -> example.org/rev/shop/audit.Log : Lost\"\n    ],",
+		"\"newlyUnreached\": []",
+	} {
+		if strings.Index(now, s) < 0 {
+			t.Errorf("no %s in\n%s", s, now)
+		}
 	}
 
 	edited := func(name, old, new string) string {
-		if strings.Index(saved, old) < 0 {
+		if strings.Index(first, old) < 0 {
 			t.Fatalf("%s: the saved report has no %q", name, old)
 		}
-		if err := os.WriteFile(name, strings.Bytes(strings.Replace(saved, old, new, 1, context.temp), context.temp), 0o644); err != nil {
+		if err := os.WriteFile(name, strings.Bytes(strings.Replace(first, old, new, 1, context.temp), context.temp), 0o644); err != nil {
 			t.Fatal(err.Message)
 		}
 		return name
@@ -828,7 +881,7 @@ func TestBaseline(t *testing.T) {
 		{"filter", []string{"-baseline", "saved.json", "-run", "TestCreate", "./..."}, "selection.testFilter is null there and \"TestCreate\" here\n"},
 		{"build", []string{"-baseline", edited("backend.json", "\"backend\": \"native\"", "\"backend\": \"c\""), "./..."}, "routes: the saved report backend.json is of another build: build.backend is \"c\" there and \"native\" here\n"},
 		{"options", []string{"-baseline", edited("options.json", "\"options\": []", "\"options\": [\"-sanitize\"]"), "./..."}, "build.options is -sanitize there and  here\n"},
-		{"counts", []string{"-baseline", edited("counts.json", "\"errorRoutes\": {\n      \"possible\": 6,\n      \"executed\": 6,\n      \"asserted\": 4", "\"errorRoutes\": {\n      \"possible\": 6,\n      \"executed\": 6,\n      \"asserted\": 5"), "./..."}, "routes: the saved report counts.json is refused: the counts of the report cannot be: summary.errorRoutes\n"},
+		{"counts", []string{"-baseline", edited("counts.json", "\"errors\": {\n      \"checked\": 4", "\"errors\": {\n      \"checked\": 5"), "./..."}, "routes: the saved report counts.json is refused: the counts of the report cannot be: summary.errors\n"},
 		{"schema", []string{"-baseline", edited("schema.json", "\"schemaVersion\": 1", "\"schemaVersion\": 2"), "./..."}, "is refused: the report is of another schema\n"},
 		{"no JSON", []string{"-baseline", edited("broken.json", "{", ""), "./..."}, "is refused: the report is no JSON of schema 1: "},
 		{"no file", []string{"-baseline", "nothing.json", "./..."}, "routes: the saved report cannot be read: nothing.json: "},
@@ -840,15 +893,15 @@ func TestBaseline(t *testing.T) {
 			t.Errorf("%s: exit code %d, want 2 and %q\n%s%s", tt.name, code, tt.want, out, errOut)
 		}
 	}
-	if slurp("saved.json") != saved {
+	if slurp("saved.json") != first {
 		t.Errorf("the saved report was changed")
 	}
 }
 
 // -fail-on-regression (SPEC §28.6, step 63.3) over the two revisions of TestBaseline: the second
-// loses the assertion of Update and gains that of Clear, and a route that no test runs makes the
-// executed error routes fall from 6 of 6 to 6 of 7, while the asserted ones rise; the outcomes are
-// empty in both. Each case checks the exit code, the text, and for the main one the JSON and the
+// loses the check of Update and gains that of Clear, and a route that no test runs makes the share of
+// the error routes that ran fall from 6 of 6 to 6 of 7, while more are checked; the outcomes are empty
+// in both. Each case checks the exit code, the text, and for the main one the JSON and the
 // page together.
 func TestRegression(t *testing.T) {
 	here, err := os.Getwd(context.temp)
@@ -893,9 +946,9 @@ func TestRegression(t *testing.T) {
 	}
 	check("save the first", []string{"-json", "one.json", "./..."}, exitOK, nil, nil)
 	check("save it filtered", []string{"-json", "filtered.json", "-run", "TestCreate", "./..."}, exitOK, nil, nil)
-	check("no baseline", []string{"-fail-on-regression", "./..."}, exitError, []string{"routes: -fail-on-regression compares with a saved report: name it with -baseline\n"}, []string{"Varemara routes"})
+	check("no baseline", []string{"-fail-on-regression", "./..."}, exitError, []string{"routes: -fail-on-regression compares with a saved report: name it with -baseline\n"}, []string{"ran but not checked"})
 	check("unchanged", []string{"-baseline", "one.json", "-fail-on-regression", "./..."}, exitOK,
-		[]string{"\npolicy:\n    -fail-on-regression errors: passed\n    -fail-on-regression outcomes: passed\n"}, nil)
+		[]string{"\n\n-fail-on-regression errors: passed\n-fail-on-regression outcomes: passed\n"}, nil)
 	check("filtered", []string{"-baseline", "filtered.json", "-run", "TestCreate", "-fail-on-regression", "./..."}, exitFailed,
 		[]string{"-fail-on-regression errors: incomplete; not whole: the tests of the saved report were filtered by -run TestCreate, the tests of this report were filtered by -run TestCreate\n"}, nil)
 
@@ -903,56 +956,44 @@ func TestRegression(t *testing.T) {
 		t.Fatal(err.Message)
 	}
 	copyTree(t, strings.Concat(context.temp, revs, "/two/shop"), "shop")
-	// A gain elsewhere does not hide the lost assertion, and the fall of the executed routes is told.
+	// A gain elsewhere does not hide the lost check, and the fall of the routes that ran is told.
 	check("decreased", []string{"-baseline", "one.json", "-fail-on-regression", "-json", "two.json", "-html", "two.html", "./..."}, exitFailed, []string{
-		"\npolicy:\n    -fail-on-regression errors: failed, 1 asserted before, not now, error routes executed fell from 6 of 6 to 6 of 7\n        asserted before, not now   route Update->Save.Full\n    -fail-on-regression outcomes: passed\n",
-		"\nnewly asserted:\n    route Clear->Save.Full\n",
+		"\n\n-fail-on-regression errors: failed, 1 checked before, not now, the share that ran fell from 6 of 6 to 6 of 7\n  checked before, not now  Update->Save.Full\n-fail-on-regression outcomes: passed\n",
+		"\nnewly checked:\n  Clear->Save.Full\n",
 	}, nil)
-	r, rerr := report.Decode(strings.Bytes(slurp("two.json"), context.temp))
-	if rerr != nil {
-		t.Fatal(rerr.Message)
-	}
-	defer r.Free()
-	p := r.Doc.Policy
-	if p == nil || len(p.Gates) != 0 || len(p.Regression) != 2 {
-		t.Fatalf("the policy is %v", p)
-	}
-	e, o := p.Regression[0], p.Regression[1]
-	if e.Kind != "errors" || e.Status != "failed" || len(e.Reasons) != 0 || len(e.LostAssertion) != 1 || strings.Index(e.LostAssertion[0], "shop.Update -> ") < 0 || len(e.LostExecution) != 0 ||
-		len(e.Fell) != 1 || e.Fell[0].Row != "errorRoutes" || e.Fell[0].Measure != "executed" || e.Fell[0].Before.Executed != 6 || e.Fell[0].After.Possible != 7 ||
-		o.Kind != "outcomes" || o.Status != "passed" || len(o.Fell) != 0 {
-		t.Errorf("the regressions are %v", p.Regression)
+	two := slurp("two.json")
+	for _, s := range []string{
+		"\"policy\": {\n    \"gates\": [],\n    \"regression\": [\n      {\n        \"kind\": \"errors\",\n        \"status\": \"failed\",\n        \"reasons\": [],\n        \"lostCheck\": [\n          \"error-route example.org/rev/shop.Update -> example.org/rev/shop.Save : Full\"\n        ],\n        \"lostRun\": [],\n        \"unreached\": [],\n        \"fell\": [\n          {\n            \"measure\": \"ran\",\n            \"before\": {\n              \"part\": 6,\n              \"total\": 6\n            },\n            \"after\": {\n              \"part\": 6,\n              \"total\": 7\n",
+		"\"kind\": \"outcomes\",\n        \"status\": \"passed\",",
+	} {
+		if strings.Index(two, s) < 0 {
+			t.Errorf("no %s in\n%s", s, two)
+		}
 	}
 	page := slurp("two.html")
 	for _, s := range []string{
-		"<tr id=\"delta-errorRoutes\"><th scope=\"row\">Error routes</th>",
-		"<li class=\"gate failed\"><details open>\n<summary><span class=\"status\">failed</span> -fail-on-regression errors</summary>",
-		"<li>the executed of a row fell: <a href=\"#delta-errorRoutes\">6 of 6 then, 6 of 7 now</a></li>",
-		"<li class=\"gate passed\"><details>\n<summary><span class=\"status\">passed</span> -fail-on-regression outcomes</summary>\n<p>Nothing was lost and no row fell.</p>",
+		"<li class=\"gate failed\"><details open>\n<summary><span class=\"status\">failed</span> -fail-on-regression errors: failed, 1 checked before, not now, the share that ran fell from 6 of 6 to 6 of 7</summary>",
+		"<li class=\"gate passed\"><details>\n<summary><span class=\"status\">passed</span> -fail-on-regression outcomes: passed</summary>",
 	} {
 		if strings.Index(page, s) < 0 {
 			t.Errorf("the page has no %q", s)
 		}
 	}
-	// The link of the lost assertion names the item of the page that is Update's route.
-	i := strings.Index(page, "<li>asserted before, not now: <a href=\"#item-")
-	if i < 0 {
-		t.Fatalf("the page has no link to the lost assertion")
-	}
-	id := page[i+len("<li>asserted before, not now: <a href=\"#") : i+strings.Index(page[i:], "\">")]
-	if j := strings.Index(page, strings.Concat(context.temp, "<li id=\"", id, "\"")); j < 0 || strings.Index(page[j:j+400], "Update-&gt;Save.Full") < 0 {
+	// The link of the lost check names the route of Update in the page.
+	id := cell(page, "<li>checked before, not now: ", "<a href=\"#", "\">")
+	if j := strings.Index(page, strings.Concat(context.temp, "<li id=\"", id, "\"")); id == "" || j < 0 || strings.Index(page[j:j+500], "Update-&gt;Save.Full") < 0 {
 		t.Errorf("the link #%s does not name the route of Update", id)
 	}
 
 	check("combined", []string{"-baseline", "one.json", "-fail-on-regression", "-min-errors", "50", "./..."}, exitFailed,
-		[]string{"\npolicy:\n    -min-errors 50.00: passed, 5 of 7 error routes asserted\n    -fail-on-regression errors: failed"}, nil)
+		[]string{"\n\n-min-errors 50.00: passed, 5 of 7 error routes checked\n-fail-on-regression errors: failed"}, nil)
 	check("a report that cannot be written", []string{"-baseline", "one.json", "-fail-on-regression", "-json", "no/such/dir/r.json", "./..."}, exitError,
 		[]string{"-fail-on-regression errors: failed"}, nil)
 	if err := os.WriteFile("two.json", strings.Bytes(slurp("two.json"), context.temp), 0o644); err != nil {
 		t.Fatal(err.Message)
 	}
 
-	// Improved: the second revision with the assertion of Update back, against itself without it.
+	// Improved: the second revision with the check of Update back, against itself without it.
 	test := slurp("shop/shop_test.vare")
 	back := strings.Replace(test, "\tif err == nil {\n\t\tt.Error(\"no error\")\n\t}", "\tif !err.HasRoute(Update->Save.Full) {\n\t\tt.Error(\"no route\")\n\t}", 1, context.temp)
 	if back == test {
@@ -962,15 +1003,65 @@ func TestRegression(t *testing.T) {
 		t.Fatal(err.Message)
 	}
 	check("improved", []string{"-baseline", "two.json", "-fail-on-regression", "./..."}, exitOK,
-		[]string{"-fail-on-regression errors: passed\n", "\nnewly asserted:\n    route Update->Save.Full\n"}, []string{"before, not now"})
+		[]string{"-fail-on-regression errors: passed\n", "\nnewly checked:\n  Update->Save.Full\n"}, []string{"before, not now"})
 
-	// A ledger that fails: the tag of audit loses its only test of its route.
+	// A ledger that fails: the route of audit is not checked any more.
 	audit := slurp("shop/audit/audit_test.vare")
 	if err := os.WriteFile("shop/audit/audit_test.vare", strings.Bytes(strings.Replace(audit, "!err.HasRoute(Log.Lost)", "err == nil", 1, context.temp), context.temp), 0o644); err != nil {
 		t.Fatal(err.Message)
 	}
 	check("a ledger that fails", []string{"-baseline", "two.json", "-fail-on-regression", "./..."}, exitFailed,
-		[]string{"untested tags:", "-fail-on-regression errors: incomplete, 2 asserted before, not now, error tags asserted fell from 2 of 2 to 1 of 2; not whole: tests failed in this report\n        asserted before, not now   route Log.Lost\n        asserted before, not now   tag   Log.Lost\n"}, nil)
+		[]string{"untested tags:", "-fail-on-regression errors: incomplete, 1 checked before, not now; not whole: tests failed in this report\n  checked before, not now  Log.Lost\n"}, nil)
+}
+
+// A test that is taken away (SPEC §28.9): its routes are gone with it, and neither hides that. The tag
+// of Pay, which no test reaches any more, counts as a route that did not run, so the share is not more
+// than it was, and Pay is a regression (the ledger fails too, which asks for a test of every tag). Delete has no tag of its own and is in no list of functions: the
+// route that its test ran is a lost run, since Delete is still there.
+func TestTakenAway(t *testing.T) {
+	here, err := os.Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	dir, derr := os.MkdirTemp("", "routes-taken-", context.temp)
+	if derr != nil {
+		t.Fatal(derr.Message)
+	}
+	copyTree(t, strings.Concat(context.temp, here, "/testdata/revisions/one"), strings.Concat(context.temp, dir, "/m"))
+	if err := os.Chdir(strings.Concat(context.temp, dir, "/m")); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() {
+		if err := os.Chdir(here); err != nil {
+			t.Fatal(err.Message)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err.Message)
+		}
+	}()
+	if code, _, errOut := call(t, "-json", "one.json", "./..."); code != exitOK {
+		t.Fatalf("exit code %d\n%s", code, errOut)
+	}
+	whole := slurp("shop/shop_test.vare")
+	for _, tt := range []struct {
+		test string
+		want string
+	}{
+		{"TestPay", "-min-errors 66.67: incomplete, 3 of 6 error routes checked, 2 more needed; not whole: tests failed\n  ran       Clear->Save.Full\n  ran       Delete->Save.Full\n  unreached example.org/rev/shop.Pay : Declined\n" +
+			"-fail-on-regression errors: incomplete, 1 checked before, not now, 1 ran before, not now, 1 reached before, not now, the share that is checked fell from 4 of 6 to 3 of 6, the share that ran fell from 6 of 6 to 5 of 6; not whole: tests failed in this report\n" +
+			"  checked before, not now  Pay.Declined\n  ran before, not now      Pay.Declined\n  reached before, not now  example.org/rev/shop.Pay\n"},
+		{"TestDelete", "-fail-on-regression errors: failed, 1 ran before, not now\n  ran before, not now      Delete->Save.Full\n"},
+	} {
+		i := strings.Index(whole, strings.Concat(context.temp, "func ", tt.test, "("))
+		less := strings.Concat(context.temp, whole[:i], whole[i+strings.Index(whole[i:], "\n}\n")+3:])
+		if err := os.WriteFile("shop/shop_test.vare", strings.Bytes(less, context.temp), 0o644); err != nil {
+			t.Fatal(err.Message)
+		}
+		code, out, errOut := call(t, "-baseline", "one.json", "-fail-on-regression", "-min-errors", "66.67", "./...")
+		if code != exitFailed || strings.Index(out, tt.want) < 0 {
+			t.Errorf("without %s: exit code %d, want\n%s\nin\n%s%s", tt.test, code, tt.want, out, errOut)
+		}
+	}
 }
 
 // A directory that cannot be read is an error: taken for a package without tests, it gave a report
