@@ -5,6 +5,7 @@ import (
 	"compress/bzip2"
 	"fmt"
 	"hash/crc32"
+	"internal/testfaults"
 	"internal/testroutes"
 	"io"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 	"unsafe"
 )
@@ -514,4 +516,123 @@ func TestMemoryOfRecords(t *testing.T) {
 	if n := track.Live(); n != 0 {
 		t.Errorf("%d blocks are in use after Free", n)
 	}
+}
+
+// faultyTree is a MapFS that cannot open one of its files, or opens it and cannot read it.
+type faultyTree struct {
+	fstest.MapFS
+	bad   string
+	opens bool
+}
+
+func (f faultyTree) Open(name string, a mem.Allocator = context.allocator) fs.File cant Broken {
+	if name != f.bad {
+		return try f.MapFS.Open(name, a)
+	}
+	if !f.opens {
+		fail Broken("broken")
+	}
+	b := new(faultyFile, a)
+	b.file = try f.MapFS.Open(name, a)
+	return b
+}
+
+type faultyFile struct{ file fs.File }
+
+func (f *faultyFile) Stat() fs.FileInfo cant { return try f.file.Stat() }
+
+func (f *faultyFile) Read(p []byte) int cant Broken { fail Broken("broken") }
+
+func (f *faultyFile) Close() cant { try f.file.Close() }
+
+// AddFS passes on what the file system fails with, what cannot be written of a file, and the errors of the
+// writer, which is full after each number of blocks.
+func TestRoutesOfAddFS(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->CopyBuffer->copyBuffer->Writer.Write->regFileWriter.Write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->CopyBuffer->copyBuffer->Writer.Write->regFileWriter.Write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->CopyBuffer->copyBuffer->faultyFile.Read.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->CopyBuffer.ShortWrite,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush.WriteAfterClose,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->faultyTree.Open.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->CopyBuffer->copyBuffer->Writer.Write->regFileWriter.Write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->CopyBuffer->copyBuffer->Writer.Write->regFileWriter.Write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->CopyBuffer->copyBuffer->faultyFile.Read.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->CopyBuffer.ShortWrite,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->faultyTree.Open.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.WriteHeader->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.AddFS.NotRegular,
+		Writer.Close->Writer.Flush->Writer.write->ShortSink.Write.Broken,
+		Writer.Close->Writer.Flush->Writer.write->Sink.Write.Broken,
+		Writer.Close->Writer.Flush.MissedWriting,
+		Writer.Close->Writer.write->ShortSink.Write.Broken,
+		Writer.Close->Writer.write->Sink.Write.Broken)
+	long := cat(strings.Repeat("long/", 60, context.temp), "\u4e16")
+	trees := []fstest.MapFS{
+		{"dir/file": &fstest.MapFile{Data: bytesOf("hello")}},
+		{long: &fstest.MapFile{Data: bytesOf("hello")}, "z": &fstest.MapFile{Data: bytesOf("z")}},
+		{"a": &fstest.MapFile{Data: bytesOf("a")}, "link": &fstest.MapFile{Data: bytesOf("a"), Mode: fs.ModeSymlink | 0777}},
+		{"pipe": &fstest.MapFile{Mode: fs.ModeNamedPipe}},
+	}
+	for _, tree := range trees {
+		for left := 0; left < 8192; left += 256 {
+			tw := NewWriter(&testfaults.Sink{left})
+			err := tw.AddFS(tree)
+			list.Look(err)
+			err = tw.Close()
+			list.Look(err)
+			tw = NewWriter(&testfaults.ShortSink{Left: left})
+			err = tw.AddFS(tree)
+			list.Look(err)
+			err = tw.Close()
+			list.Look(err)
+		}
+		tw := NewWriter(io.Discard)
+		_ = tw.Close()
+		err := tw.AddFS(tree)
+		list.Look(err)
+		for _, opens := range []bool{false, true} {
+			for _, bad := range []string{".", "dir", "dir/file", "a"} {
+				tw = NewWriter(io.Discard)
+				err = tw.AddFS(faultyTree{tree, bad, opens})
+				list.Look(err)
+				_ = tw.Close()
+			}
+		}
+	}
+	list.Done()
 }

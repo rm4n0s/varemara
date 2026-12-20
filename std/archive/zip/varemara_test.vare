@@ -2,9 +2,11 @@ package zip
 
 import (
 	"bytes"
-	"encoding/binary"
 	"compress/flate"
+	"encoding/binary"
 	"hash/crc32"
+	"internal/testfaults"
+	"internal/testroutes"
 	"io"
 	"io/fs"
 	"math/rand"
@@ -1032,4 +1034,323 @@ func TestEmbeddedFields(t *testing.T) {
 	if hand.Name != "x" || hand.Method != Store || hand.FileInfo().Name() != "x" {
 		t.Errorf("a File made by hand: %q, %d", hand.Name, hand.Method)
 	}
+}
+
+// faultyTree is a MapFS that cannot open one of its files, or opens it and cannot read it.
+type faultyTree struct {
+	fstest.MapFS
+	bad   string
+	opens bool
+}
+
+func (f faultyTree) Open(name string, a mem.Allocator = context.allocator) fs.File cant Broken {
+	if name != f.bad {
+		return try f.MapFS.Open(name, a)
+	}
+	if !f.opens {
+		fail Broken("broken")
+	}
+	b := new(faultyFile, a)
+	b.file = try f.MapFS.Open(name, a)
+	return b
+}
+
+type faultyFile struct{ file fs.File }
+
+func (f *faultyFile) Stat() fs.FileInfo cant { return try f.file.Stat() }
+
+func (f *faultyFile) Read(p []byte) int cant Broken { fail Broken("broken") }
+
+func (f *faultyFile) Close() cant { try f.file.Close() }
+
+// smallArchive returns an archive of a directory and three files: stored, deflated, and with a comment.
+func smallArchive(t *testing.T) []byte {
+	var out bytes.Buffer
+	w := NewWriter(&out)
+	for i, name := range []string{"dir/", "stored", "deflated", "dir/commented"} {
+		h := FileHeader{Name: name, Method: Deflate}
+		if i == 1 {
+			h.Method = Store
+		}
+		if i == 3 {
+			h.Comment = "a comment"
+		}
+		f, err := w.CreateHeader(&h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i > 0 {
+			if _, err := f.Write(bytesOf("the text of the file")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// faultyAt gives the bytes of an archive, and fails at one of them.
+type faultyAt struct {
+	data []byte
+	at   int
+}
+
+func (f *faultyAt) ReadAt(p []byte, off int64) int cant EOF, Broken {
+	if off >= int64(len(f.data)) {
+		fail EOF("EOF")
+	}
+	n := copy(p, f.data[off:])
+	if off <= int64(f.at) && int64(f.at) < off+int64(n) {
+		fail Broken("broken")
+	}
+	return n
+}
+
+// An archive that is cut, that has another byte, and that cannot be read, at each place: every function that
+// reads it.
+func TestRoutesOfADamagedArchive(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		File.DataOffset->File.findBodyOffset->readAt->Reader.ReadAt.Offset,
+		File.DataOffset.Format,
+		File.DataOffset.UnexpectedEOF,
+		File.Open->File.DataOffset->File.findBodyOffset->readAt->Reader.ReadAt.Offset,
+		File.Open->File.DataOffset.Format,
+		File.Open->File.DataOffset.UnexpectedEOF,
+		File.Open.Algorithm,
+		File.OpenRaw->File.DataOffset->File.findBodyOffset->readAt->Reader.ReadAt.Offset,
+		File.OpenRaw->File.DataOffset.Format,
+		File.OpenRaw->File.DataOffset.UnexpectedEOF,
+		NewReader->Reader.init->Reader.readDirectoryEnd->readAt->faultyAt.ReadAt.Broken,
+		NewReader.Format,
+		NewReader.UnexpectedEOF,
+		ReadAll->FileReader.Read->FileReader.read->Decompressor.Read.CorruptInput,
+		ReadAll->FileReader.Read.Checksum,
+		ReadAll->FileReader.Read.Format,
+		ReadAll->FileReader.Read.UnexpectedEOF,
+		Reader.Open->File.Open->File.DataOffset->File.findBodyOffset->readAt->Reader.ReadAt.Offset,
+		Reader.Open->File.Open->File.DataOffset.Format,
+		Reader.Open->File.Open->File.DataOffset.UnexpectedEOF,
+		Reader.Open->File.Open.Algorithm,
+		Reader.Open.Invalid,
+		Writer.Copy->CopyBuffer->copyBuffer->FileWriter.Write.Directory,
+		Writer.Copy->File.OpenRaw->File.DataOffset->File.findBodyOffset->readAt->Reader.ReadAt.Offset,
+		Writer.Copy->File.OpenRaw->File.DataOffset.Format,
+		Writer.Copy->File.OpenRaw->File.DataOffset.UnexpectedEOF)
+	read := func(r io.ReaderAt, size int) {
+		zr, err := NewReader(r, int64(size))
+		list.Look(err)
+		if err != nil {
+			return
+		}
+		out := NewWriter(io.Discard)
+		for _, f := range zr.File {
+			_, err = f.DataOffset()
+			list.Look(err)
+			_, err = f.OpenRaw()
+			list.Look(err)
+			fr, err := f.Open()
+			list.Look(err)
+			if err == nil {
+				_, err = io.ReadAll(fr)
+				list.Look(err)
+				_ = fr.Close()
+			}
+			err = out.Copy(f)
+			list.Look(err)
+			opened, err := zr.Open(f.Name)
+			list.Look(err)
+			if err == nil {
+				_, err = io.ReadAll(opened)
+				list.Look(err)
+				_, err = opened.Stat()
+				list.Look(err)
+				_ = opened.Close()
+			}
+		}
+		_ = out.Close()
+		zr.Free()
+	}
+	data := smallArchive(t)
+	testfaults.Cut(data, 1, func(start []byte) {
+		r := bytes.NewReader(start)
+		read(&r, len(start))
+		r = bytes.NewReader(start)
+		read(&r, len(data))
+		read(&faultyAt{data, len(start)}, len(data))
+	})
+	testfaults.Change(data, 1, func(changed []byte) {
+		r := bytes.NewReader(changed)
+		read(&r, len(changed))
+	})
+	list.Done()
+}
+
+// Every way to a writer that is full after each number of bytes, and what the file system fails with.
+func TestRoutesOfAFullArchive(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		FileWriter.Write->countWriter.Write->output.Write->Writer.Write->ShortSink.Write.Broken,
+		FileWriter.Write->countWriter.Write->output.Write->Writer.Write->Sink.Write.Broken,
+		FileWriter.Write->countWriter.Write->output.Write->Writer.Write->Writer.flush->ShortSink.Write.Broken,
+		FileWriter.Write->countWriter.Write->output.Write->Writer.Write->Writer.flush->Sink.Write.Broken,
+		FileWriter.Write->countWriter.Write->output.Write->Writer.Write.ShortWrite,
+		FileWriter.Write->output.Write->Writer.Write->ShortSink.Write.Broken,
+		FileWriter.Write->output.Write->Writer.Write->Sink.Write.Broken,
+		FileWriter.Write->output.Write->Writer.Write->Writer.flush->ShortSink.Write.Broken,
+		FileWriter.Write->output.Write->Writer.Write->Writer.flush->Sink.Write.Broken,
+		FileWriter.Write->output.Write->Writer.Write.ShortWrite,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.CreateHeader->Writer.prepare->FileWriter.close->FileWriter.writeDataDescriptor->output.write->output.Write->Writer.Write->Writer.flush->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.CreateHeader->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.CreateHeader->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.CreateHeader->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->Writer.flush->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.CreateHeader->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->Writer.flush->Sink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.CreateHeader->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write.ShortWrite,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.CreateHeader.Closed,
+		Writer.AddFS->WalkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.CreateHeader.NameTooLong,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->CopyBuffer->copyBuffer->faultyFile.Read.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->Writer.CreateHeader->Writer.create->writeHeader->output.writeString->Writer.WriteString->Writer.flush->ShortSink.Write.Broken,
+		Writer.AddFS->WalkDir->walkDir->walkDir->walkDir->Writer.AddFS.func2->Writer.addEntry->faultyTree.Open.Broken,
+		Writer.Close->FileWriter.close->FileWriter.writeDataDescriptor->output.write->output.Write->Writer.Write.ShortWrite,
+		Writer.Close->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->ShortSink.Write.Broken,
+		Writer.Close->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->Sink.Write.Broken,
+		Writer.Close->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->Writer.flush->ShortSink.Write.Broken,
+		Writer.Close->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->Writer.flush->Sink.Write.Broken,
+		Writer.Close->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write.ShortWrite,
+		Writer.Close->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeStoredHeader->huffmanBitWriter.flush->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write.ShortWrite,
+		Writer.Close->Writer.Flush->Writer.flush->ShortSink.Write.Broken,
+		Writer.Close->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Writer.Close->Writer.Flush.ShortWrite,
+		Writer.Close->output.write->output.Write->Writer.Write->Writer.flush->ShortSink.Write.Broken,
+		Writer.Close->output.write->output.Write->Writer.Write.ShortWrite,
+		Writer.Copy->Writer.CreateRaw.Closed,
+		Writer.Copy->Writer.CreateRaw.CommentTooLong,
+		Writer.Copy->Writer.CreateRaw.ExtraTooLong,
+		Writer.Copy->Writer.CreateRaw.NameTooLong,
+		Writer.Create->Writer.CreateHeader->Writer.create->writeHeader->output.writeString->Writer.WriteString->Writer.flush->ShortSink.Write.Broken,
+		Writer.Create->Writer.CreateHeader->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->ShortSink.Write.Broken,
+		Writer.Create->Writer.CreateHeader->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->Sink.Write.Broken,
+		Writer.Create->Writer.CreateHeader->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->Writer.flush->Sink.Write.Broken,
+		Writer.Create->Writer.CreateHeader->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write.ShortWrite,
+		Writer.Create->Writer.CreateHeader.Closed,
+		Writer.Create->Writer.CreateHeader.NameTooLong,
+		Writer.CreateHeader.Algorithm,
+		Writer.CreateHeader.Closed,
+		Writer.CreateHeader.CommentTooLong,
+		Writer.CreateHeader.ExtraTooLong,
+		Writer.CreateHeader.NameTooLong,
+		Writer.CreateRaw.Closed,
+		Writer.CreateRaw.CommentTooLong,
+		Writer.CreateRaw.ExtraTooLong,
+		Writer.CreateRaw.NameTooLong,
+		Writer.Flush->Writer.Flush->Writer.flush->ShortSink.Write.Broken,
+		Writer.Flush->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Writer.Flush->Writer.Flush.ShortWrite)
+	data := smallArchive(t)
+	src := bytes.NewReader(data)
+	zr, err := NewReader(&src, int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("x", 1<<16, context.temp)
+	noise := make([]byte, 10000)
+	rnd := rand.New(rand.NewSource(1))
+	for i := range noise {
+		noise[i] = byte(rnd.Intn(256))
+	}
+	tree := fstest.MapFS{"dir/file": &fstest.MapFile{Data: noise}, "z": &fstest.MapFile{Data: bytesOf("z")}}
+	write := func(open func() io.Writer) {
+		for what := range 5 {
+			w := NewWriter(open())
+			for i := 0; i < 3 && err == nil; i++ {
+				switch what {
+				case 0:
+					f, ferr := w.Create(cat("name", long[:i]))
+					err = ferr
+					if err == nil {
+						_, err = f.Write(noise)
+					}
+				case 1:
+					f, ferr := w.CreateHeader(&FileHeader{Name: "name", Method: Store, Extra: noise[:i]})
+					err = ferr
+					if err == nil {
+						_, err = f.Write(noise)
+					}
+				case 2:
+					f, ferr := w.CreateRaw(&FileHeader{Name: "name", Flags: 8, Extra: noise[:i]})
+					err = ferr
+					if err == nil {
+						_, err = f.Write(noise)
+					}
+				case 3:
+					err = w.Copy(zr.File[i+1])
+				case 4:
+					err = w.AddFS(tree)
+				}
+				list.Look(err)
+				if err == nil && i == 1 {
+					err = w.Flush()
+					list.Look(err)
+				}
+			}
+			err = w.Close()
+			list.Look(err)
+			err = nil
+		}
+	}
+	for left := 0; left < 35000; {
+		write(func() io.Writer {
+			s := new(testfaults.Sink)
+			s.Left = left
+			return s
+		})
+		write(func() io.Writer {
+			s := new(testfaults.ShortSink)
+			s.Left = left
+			return s
+		})
+		if left < 1000 {
+			left += 7
+		} else {
+			left += 301
+		}
+	}
+
+	w := NewWriter(io.Discard)
+	for _, h := range []FileHeader{{Name: long}, {Name: "n", Comment: long}, {Name: "n", Extra: bytesOf(long)}, {Name: "n", Method: 99}} {
+		_, err = w.CreateHeader(&h)
+		list.Look(err)
+		_, err = w.CreateRaw(&h)
+		list.Look(err)
+		f := *zr.File[1]
+		f.FileHeader = h
+		err = w.Copy(&f)
+		list.Look(err)
+	}
+	_, err = w.Create(long)
+	list.Look(err)
+	err = w.AddFS(fstest.MapFS{long: &fstest.MapFile{}})
+	list.Look(err)
+	_ = w.Close()
+	_, err = w.Create("n")
+	list.Look(err)
+	_, err = w.CreateHeader(&FileHeader{Name: "n"})
+	list.Look(err)
+	_, err = w.CreateRaw(&FileHeader{Name: "n"})
+	list.Look(err)
+	err = w.Copy(zr.File[1])
+	list.Look(err)
+	err = w.AddFS(tree)
+	list.Look(err)
+	for _, opens := range []bool{false, true} {
+		for _, bad := range []string{".", "dir", "dir/file"} {
+			w = NewWriter(io.Discard)
+			err = w.AddFS(faultyTree{tree, bad, opens})
+			list.Look(err)
+			_ = w.Close()
+		}
+	}
+	list.Done()
 }
