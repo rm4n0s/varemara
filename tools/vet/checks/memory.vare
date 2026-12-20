@@ -92,6 +92,7 @@ type allocID struct {
 	arena bool   // an arena: free gives nothing back
 	fixed bool   // a fixed buffer: free gives back only the block that was given out last
 	text  string // how the code names it
+	param bool   // it came as a parameter: who gave it knows whether its blocks are freed one by one
 }
 
 // differs reports whether the two allocators are provably not one: one is an object that this
@@ -325,7 +326,7 @@ func (f *flow) param(obj types.Object) {
 	}
 	switch {
 	case isAllocator(obj.Type()):
-		f.allocs[obj] = allocID{known: true, text: obj.Name()}
+		f.allocs[obj] = allocID{known: true, text: obj.Name(), param: true}
 	case isAllocatorObject(obj.Type()):
 		f.pre[obj] = true
 	}
@@ -1318,7 +1319,8 @@ func cloneOrigin(o origin, a mem.Allocator) origin {
 
 // refine puts into the state what the value of the condition tells and reports whether the
 // condition can have that value: "ok" of "p, ok := new(T)" says whether p is a block or nil, and
-// "p == nil" and "p != nil" say it for a p that new gave (never nil: it fails with a panic).
+// "p == nil" and "p != nil" say it for a p that new gave (never nil: it fails with a panic), and
+// "s == \"\"" and "len(s) == 0" say it for a string, which has no block when it is empty.
 // With apply false nothing changes and the answer is all that is asked for.
 func (f *flow) refine(cond ast.Expr, truth, apply bool) bool {
 	switch c := unparen(cond).(type) {
@@ -1343,7 +1345,15 @@ func (f *flow) refine(cond ast.Expr, truth, apply bool) bool {
 				return f.refine(c.X, false, apply) && f.refine(c.Y, false, apply)
 			}
 		case token.Eql, token.Neq:
+			if s, empty := f.emptyTest(c, truth); s != nil {
+				f.refineEmpty(s, empty, apply)
+				return true
+			}
 			return f.refineNil(c, truth, apply)
+		case token.Gtr:
+			if s, empty := f.emptyTest(c, truth); s != nil {
+				f.refineEmpty(s, empty, apply)
+			}
 		}
 	}
 	return true
@@ -1379,6 +1389,38 @@ func (f *flow) refineNil(c *ast.BinaryExpr, truth, apply bool) bool {
 		f.setNilness(o.id, !isNil)
 	}
 	return true
+}
+
+// emptyTest returns the string variable of a comparison with the empty string ("s == \"\"",
+// "s != \"\"", "len(s) == 0", "len(s) != 0", "len(s) > 0"), and whether it is empty when the
+// comparison has the value truth; nil for any other comparison. A slice of no elements can have a
+// block, and a string cannot (SPEC §11.2).
+func (f *flow) emptyTest(c *ast.BinaryExpr, truth bool) (*ast.Ident, bool) {
+	x := unparen(c.X)
+	if call, ok := x.(*ast.CallExpr); ok && f.p.builtin(call) == "len" && len(call.Args) == 1 {
+		if n, isLit := intLit(c.Y); !isLit || n != 0 {
+			return nil, false
+		}
+		x = unparen(call.Args[0])
+	} else if lit, ok := unparen(c.Y).(*ast.BasicLit); !ok || c.Op == token.Gtr || lit.Value != "\"\"" && lit.Value != "``" {
+		return nil, false
+	}
+	id, ok := x.(*ast.Ident)
+	if !ok {
+		return nil, false
+	}
+	t := f.p.info.TypeOf(id)
+	if t == nil || !isString(t) {
+		return nil, false
+	}
+	return id, (c.Op == token.Eql) == truth
+}
+
+// refineEmpty says of the block of an owned string that there is none, or that there is one.
+func (f *flow) refineEmpty(s *ast.Ident, empty, apply bool) {
+	if o, ok := f.facts[f.p.info.ObjectOf(s)]; ok && apply && o.kind == originAlloc && !o.container && o.maybeNil {
+		f.setNilness(o.id, !empty)
+	}
 }
 
 // isNilIdent reports whether the expression is nil.
@@ -2217,8 +2259,8 @@ func (f *flow) givenAllocator(call *ast.CallExpr, sig *types.Signature) allocID 
 
 // wantsFree reports whether a block of the allocator is lost when nobody frees it: not one of an
 // arena or of context.temp, which give all their blocks back at once, and nothing is said of an
-// allocator that is not known. (takeBack follows an allocator that a call takes every block of back.)
-func (a allocID) wantsFree() bool { return a.known && !a.arena }
+// allocator that is not known or that came as a parameter, which can be an arena of the caller. (takeBack follows an allocator that a call takes every block of back.)
+func (a allocID) wantsFree() bool { return a.known && !a.arena && !a.param }
 
 // contractResult is the origin of the result of a call of a function with one result that a
 // contract of ownership declares (SPEC §27.5): "vet:result 1 own" makes it a new block that the
