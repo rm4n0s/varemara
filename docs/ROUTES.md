@@ -276,7 +276,7 @@ varemara test -evidence tests.evidence ./service            # the stream alone (
 | `passedIn` | array of `{package, function, calls, place}` | the functions that call something that is passed in, which can have outcomes of its own: what is called, and where. No count has them |
 | `unreached` | array of `{package, function, errors, outcomes, place}` | the functions that declare a tag and that no test reaches: their tags of each kind, and their place |
 | `tags` | array of `{kind, package, function, tag, status, place, tests, checks}` | every declared tag of the selection, by the rules of the ledger (SPEC §15); no count has them |
-| `unmatched` | array of `{key, reason, tests}` | paths that ran in a selected package and that the inventory does not have (`not-in-inventory`), or errors without a route (`reduced`); counted nowhere |
+| `unmatched` | array of `{key, reason, tests}` | paths that ran in a selected package and that the inventory does not have (`not-in-inventory`), or errors without a route (`reduced`); counted nowhere. The key has every step; the text and the page show the first and the last eight of a route with more than 17 |
 | `limitations` | array of `{kind, package, function, reason, detail, partial, places}` | what a search from the function could not see: `limit`, `budget`, `unresolved` (partial) and `recursion` (not partial) |
 | `labelled` | array of `{test, status, ran, checked}` | the evidence of runs that credit nothing: `fail`, `parent` (a parent failed), `unended`, `late` |
 | `policy` | null, or `{gates, regression}` | the thresholds and the regressions; null without a flag that asks for one |

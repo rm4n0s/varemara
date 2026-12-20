@@ -410,8 +410,8 @@ func (t *writer) notes() cant {
 	}
 	if len(r.Unmatched) > 0 {
 		try t.say("Ran and not counted, since no search found it:\n")
-		for _, u := range r.Unmatched {
-			try t.say("  ", u.Key, " (", u.Reason, ") in ", strings.Join(u.Tests, ", ", context.temp), "\n")
+		for i := range r.Unmatched {
+			try t.say("  ", r.Unmatched[i].Line(context.temp), "\n")
 			t.scratch.Reset()
 		}
 		try t.say("\n")

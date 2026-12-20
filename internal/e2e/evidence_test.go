@@ -179,6 +179,76 @@ func TestEvidenceOfChildren(t *testing.T) {
 	}
 }
 
+// deepDir has a package whose test makes an error under 3000 calls of one function.
+const deepDir = "../../testdata/coverage/deep"
+
+// TestEvidenceOfARecursion: the error leaves 3001 functions, and the stream has its
+// route once, with the record "fail": an "exit" of more than 64 steps says how many
+// of them are its own ("+K/N"). With every step in every record the stream had 99 MB
+// here, and the one of text/template 1 GB, which varemara routes could not read (step
+// 64.2). The report still has the route of the inventory and the one that ran.
+func TestEvidenceOfARecursion(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	for _, flags := range [][]string{{"-backend", "native"}, {"-backend", "c", "-cc", "gcc"}} {
+		t.Run(flags[1], func(t *testing.T) {
+			t.Parallel()
+			native := flags[1] == "native"
+			if !native {
+				testutil.NeedCC(t)
+			}
+			file := filepath.Join(t.TempDir(), "tests.evidence")
+			got := testutil.TestPackageWith(t, compiler, deepDir, testutil.Variant{Name: flags[1], Flags: flags, Native: native}, "-evidence", file)
+			if got.Exit != 0 {
+				t.Fatalf("exit code %d, want 0:\n%s%s", got.Exit, got.Output, got.Stderr)
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(data) > 1<<20 {
+				t.Errorf("the stream has %d bytes, want less than 1 MB", len(data))
+			}
+			all, left := 0, 0 // the steps of the fail, and the functions that its error left
+			for line := range strings.Lines(string(data)) {
+				f := strings.Fields(line)
+				if len(f) < 5 || f[1] != "1" {
+					continue
+				}
+				switch f[0] {
+				case "fail":
+					all = len(f) - 4
+				case "exit":
+					left++
+					steps := strconv.Itoa(len(f) - 4)
+					if strings.HasPrefix(f[4], "+") {
+						steps = f[4]
+					}
+					want := strconv.Itoa(left)
+					if left > 64 {
+						want = "+" + strconv.Itoa(left) + "/" + strconv.Itoa(all)
+					}
+					if steps != want {
+						t.Fatalf("the exit number %d has the steps %s, want %s", left, steps, want)
+					}
+				}
+			}
+			if left != 3002 { // down 3001 times, and Open
+				t.Errorf("the error left %d functions, want 3002", left)
+			}
+			cmd := exec.Command(compiler, append(append([]string{"routes"}, flags...), deepDir)...)
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("routes: %v\n%s", err, out)
+			}
+			for _, want := range []string{"checked   Open->down.Bottom  ", " -> (2986 more) -> example.org/deep.down", "1 route: 1 checked, 0 ran but not checked, 0 not run."} {
+				if !strings.Contains(string(out), want) {
+					t.Errorf("the report has no %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
 // TestEvidenceOfBasic keeps those streams true: in every variant the module
 // writes them, with "build *", the leaves numbered, and the line "source" as it
 // is, which the merge checks against the hashes that tools/routes works out.

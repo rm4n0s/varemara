@@ -343,8 +343,8 @@ func tailOf(r *report.Report) tail {
 	}
 	t.Limitations = lims[:]
 	t.Unmatched = make([]string, len(r.Unmatched))
-	for i, u := range r.Unmatched {
-		t.Unmatched[i] = strings.Concat(a, u.Key, " (", u.Reason, ") in ", strings.Join(u.Tests, ", "))
+	for i := range r.Unmatched {
+		t.Unmatched[i] = r.Unmatched[i].Line(a)
 	}
 	t.Failed = r.Status.FailedTests
 	return t

@@ -1,0 +1,19 @@
+package deep
+
+import "testing"
+
+func TestDeep(t *testing.T) {
+	err := Open(3000)
+	defer free(err)
+	if !err.HasRoute(down.Bottom) {
+		t.Errorf("Open: %v", err)
+	}
+}
+
+func TestShallow(t *testing.T) {
+	err := Open(0)
+	defer free(err)
+	if !err.HasRoute(Open->down.Bottom) {
+		t.Errorf("Open: %v", err)
+	}
+}

@@ -1,0 +1,12 @@
+// Package deep has a function that calls itself thousands of times (step 64.2).
+package deep
+
+// Open fails behind n calls of itself.
+func Open(n int) cant { try down(n) }
+
+func down(n int) cant Bottom {
+	if n == 0 {
+		fail Bottom("the bottom")
+	}
+	try down(n - 1)
+}

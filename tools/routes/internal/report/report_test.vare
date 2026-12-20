@@ -6,6 +6,7 @@ import (
 	"io"
 	"mem"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"tools/routes/internal/evidence"
@@ -94,6 +95,32 @@ func TestReadPassedIn(t *testing.T) {
 	} {
 		if was, ok := s.Routes[tt.key]; !ok || was.Seen != tt.seen || !was.Checked {
 			t.Errorf("%s is %v", tt.key, was)
+		}
+	}
+}
+
+// A path that ran and is not counted has all of its steps in its line up to 17, and beyond them the
+// first and the last eight and the number of the others.
+func TestUnmatchedLine(t *testing.T) {
+	path := func(n int) string {
+		steps := make([]string, n, context.temp)
+		for i := range steps {
+			steps[i] = strings.Concat(context.temp, "p.f", strconv.Itoa(i, context.temp))
+		}
+		return strings.Concat(context.temp, "error-route ", strings.Join(steps, " -> ", context.temp), " : T")
+	}
+	for _, tt := range [...]struct {
+		steps int
+		want  string
+	}{
+		{1, "error-route p.f0 : T (r) in a, b"},
+		{17, strings.Concat(context.temp, path(17), " (r) in a, b")},
+		{18, "error-route p.f0 -> p.f1 -> p.f2 -> p.f3 -> p.f4 -> p.f5 -> p.f6 -> p.f7 -> (2 more) -> p.f10 -> p.f11 -> p.f12 -> p.f13 -> p.f14 -> p.f15 -> p.f16 -> p.f17 : T (r) in a, b"},
+		{3000, "error-route p.f0 -> p.f1 -> p.f2 -> p.f3 -> p.f4 -> p.f5 -> p.f6 -> p.f7 -> (2984 more) -> p.f2992 -> p.f2993 -> p.f2994 -> p.f2995 -> p.f2996 -> p.f2997 -> p.f2998 -> p.f2999 : T (r) in a, b"},
+	} {
+		u := Unmatched{Key: path(tt.steps), Reason: "r", Tests: []string{"a", "b"}}
+		if got := u.Line(context.temp); got != tt.want {
+			t.Errorf("%d steps: %s\nwant %s", tt.steps, got, tt.want)
 		}
 	}
 }

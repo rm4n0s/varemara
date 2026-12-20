@@ -15,6 +15,7 @@ package report
 import (
 	"mem"
 	"sort"
+	"strconv"
 	"strings"
 	"tools/routes/internal/model"
 )
@@ -184,6 +185,25 @@ type Unmatched struct {
 	Key    string   `json:"key"`
 	Reason string   `json:"reason"`
 	Tests  []string `json:"tests"`
+}
+
+// shownSteps is how many steps of a route that ran and is not counted the text and the page show at
+// each of its ends.
+const shownSteps = 8
+
+// Line returns the path as a reader gets it, with its reason and its tests. One of a deep recursion can
+// have thousands of steps: those in the middle are counted, and the JSON alone has them.
+//
+// Allocates: the text is one block of a.
+func (u *Unmatched) Line(a mem.Allocator = context.allocator) string {
+	key := u.Key
+	if steps := strings.Split(key, " -> ", context.temp); len(steps) > 2*shownSteps+1 {
+		first := strings.Join(steps[:shownSteps], " -> ", context.temp)
+		last := strings.Join(steps[len(steps)-shownSteps:], " -> ", context.temp)
+		n := strconv.Itoa(len(steps)-2*shownSteps, context.temp)
+		key = strings.Concat(context.temp, first, " -> (", n, " more) -> ", last)
+	}
+	return strings.Concat(a, key, " (", u.Reason, ") in ", strings.Join(u.Tests, ", ", context.temp))
 }
 
 // A Limitation is what a search could not see (model.Limitation), and whether it hides routes.
