@@ -1208,7 +1208,7 @@ func TestEarlyLargeCertMsg(t *testing.T) {
 	}
 	length, _ := err.Int("length")
 	limit, _ := err.Int("limit")
-	if !err.HasRoute(Conn.readHandshake.InternalError) || length != 131071 || limit != 65536 {
+	if !err.HasRoute(Conn.serverHandshake->Conn.readClientHello->Conn.readHandshake.InternalError) || length != 131071 || limit != 65536 {
 		t.Errorf("unexpected error: %v", err)
 	}
 }

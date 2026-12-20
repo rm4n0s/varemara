@@ -312,7 +312,7 @@ func TestServer_Push_RejectWhenNoConcurrentStreams(t *testing.T) {
 	testServer_Push_RejectSingleRequest(t,
 		func(st *serverTester, w *responseWriter, r *ServerRequest) {
 			err := w.Push(strings.Concat(context.temp, "https://", r.Host, "/pushed"), "", nil)
-			if !IsPushLimitReached(err) || !err.HasRoute(serverConn.allocatePromisedID.PushLimitReached) {
+			if !IsPushLimitReached(err) || !err.HasRoute(serverConn.startPush.func1->serverConn.allocatePromisedID.PushLimitReached) {
 				st.errorf("Push() is not ErrPushLimitReached: %v", err.Route())
 			}
 		},

@@ -112,7 +112,7 @@ func TestProcessAlreadyDone(t *testing.T) {
 	if _, err := p.Wait(); err == nil || !err.HasRoute(Process.Wait.Released) {
 		t.Errorf("Wait after Release: %v", err)
 	}
-	if err := p.Kill(); err == nil || err.Tag != Process.Signal.Released {
+	if err := p.Kill(); err == nil || !err.HasRoute(Process.Kill->Process.kill->Process.Signal.Released) {
 		t.Errorf("Kill after Release: %v", err)
 	}
 	var none Process

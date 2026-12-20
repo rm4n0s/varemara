@@ -73,6 +73,9 @@ func (tr *tree) loadTest(dir, std string) string {
 		conf.Std = tr.in(std)
 	}
 	program, err := conf.LoadTest(tr.in(dir), set, diags)
+	if err != nil && err.HasRoute(Config.LoadTest->needFiles.NoSourceFiles) {
+		return "no source files"
+	}
 	if err != nil {
 		return cat("fails: ", string(err.Route(context.temp)))
 	}
@@ -137,7 +140,7 @@ func TestLoadTest(t *testing.T) {
 			"vare.mod", "module std\n", "runtime/runtime.vare", "package runtime\n\nimport _ \"p\"\n", "p/p.vare", "package p\n",
 			"p/p_test.vare", "package p\n\nimport _ \"low\"\n\nfunc TestP() {}\n", "low/low.vare", "package low\n",
 		}, "", "low p runtime | p | TestP"},
-		{"no source file", []string{"vare.mod", module, "p/readme.txt", "x"}, "", "fails: Config.LoadTest->needFiles.NoSourceFiles"},
+		{"no source file", []string{"vare.mod", module, "p/readme.txt", "x"}, "", "no source files"},
 		{"a syntax error in a test file", []string{"vare.mod", module, "p/p.vare", "package p\n", "p/p_test.vare", "package p\n\nfunc TestP( {\n"}, "",
 			"example.org/m/p | example.org/m/p | TestP\nexpected"},
 	}

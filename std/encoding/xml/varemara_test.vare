@@ -7,6 +7,7 @@ package xml
 
 import (
 	"bytes"
+	"internal/testroutes"
 	"mem"
 	"strconv"
 	"strings"
@@ -303,7 +304,7 @@ func TestEmbeddedNames(t *testing.T) {
 
 		// Two fields of one name at one depth are refused, with both of them.
 		_, err = Marshal(&Twin{}, a)
-		if err == nil || !err.HasRoute(addFieldInfo.TagPath) {
+		if err == nil || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->addFieldInfo.TagPath) {
 			t.Fatalf("Marshal of Twin: %v", err)
 		}
 		f1, _ := err.String("field1")
@@ -313,7 +314,7 @@ func TestEmbeddedNames(t *testing.T) {
 		}
 		var tw Twin
 		err = Unmarshal(bytesOf(`<Twin><label>x</label></Twin>`), &tw, a)
-		if err == nil || !err.HasRoute(addFieldInfo.TagPath) {
+		if err == nil || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->addFieldInfo.TagPath) {
 			t.Errorf("Unmarshal of Twin: %v", err)
 		}
 
@@ -583,11 +584,21 @@ func TestTagsOfTheDecoder(t *testing.T) {
 }
 
 func TestTagsOfTheTypes(t *testing.T) {
+	list := testroutes.Of(t,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.ChainFlag,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.InvalidTag,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.NameConflict,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.NoName,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.TrailingGT,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal.UnknownType,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue.CannotUnmarshal,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementSpace,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementType)
 	var named struct {
 		XMLName Name `xml:"b"`
 	}
 	err := Unmarshal(bytesOf("<a/>"), &named)
-	if err == nil || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementType) {
+	if !list.Fails(err) || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementType) {
 		t.Fatalf("element type: %v", err)
 	}
 	metaString(t, err, "want", "b")
@@ -596,7 +607,7 @@ func TestTagsOfTheTypes(t *testing.T) {
 		XMLName Name `xml:"urn:x b"`
 	}
 	err = Unmarshal(bytesOf("<b/>"), &spaced)
-	if err == nil || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementSpace) {
+	if !list.Fails(err) || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementSpace) {
 		t.Fatalf("element space: %v", err)
 	}
 	metaString(t, err, "want", "urn:x")
@@ -604,7 +615,7 @@ func TestTagsOfTheTypes(t *testing.T) {
 		M map[string]int `xml:"m"`
 	}
 	err = Unmarshal(bytesOf("<a><m>1</m></a>"), &unknown)
-	if err == nil || !err.HasRoute(Decoder.unmarshalPath->Decoder.unmarshal.UnknownType) {
+	if !list.Fails(err) || !err.HasRoute(Decoder.unmarshalPath->Decoder.unmarshal.UnknownType) {
 		t.Fatalf("unknown type: %v", err)
 	}
 	metaString(t, err, "typeName", "map[string]int")
@@ -612,7 +623,7 @@ func TestTagsOfTheTypes(t *testing.T) {
 		C complex128 `xml:",chardata"`
 	}
 	err = Unmarshal(bytesOf("<a>1</a>"), &cplx)
-	if err == nil || !err.HasRoute(Decoder.unmarshal->copyValue.CannotUnmarshal) {
+	if !list.Fails(err) || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue.CannotUnmarshal) {
 		t.Fatalf("cannot unmarshal: %v", err)
 	}
 	metaString(t, err, "typeName", "complex128")
@@ -640,43 +651,44 @@ func TestTagsOfTheTypes(t *testing.T) {
 	} {
 		out, err := Marshal(c.v)
 		free(out)
-		if err == nil || err.Message != c.want {
+		if !list.Fails(err) || err.Message != c.want {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 	_, err = Marshal(&struct {
 		F int `xml:"a>b,attr"`
 	}{})
-	if err == nil || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.ChainFlag) {
+	if !list.Fails(err) || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.ChainFlag) {
 		t.Errorf("chain: %v", err)
 	}
 	metaString(t, err, "chain", "a>b")
 	_, err = Marshal(&struct {
 		F int `xml:",attr,comment"`
 	}{})
-	if err == nil || !err.HasRoute(getTypeInfo->structFieldInfo.InvalidTag) {
+	if !list.Fails(err) || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.InvalidTag) {
 		t.Errorf("invalid tag: %v", err)
 	}
 	_, err = Marshal(&struct {
 		F int `xml:"urn:x "`
 	}{})
-	if err == nil || !err.HasRoute(getTypeInfo->structFieldInfo.NoName) {
+	if !list.Fails(err) || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.NoName) {
 		t.Errorf("no name: %v", err)
 	}
 	_, err = Marshal(&struct {
 		F int `xml:"a>"`
 	}{})
-	if err == nil || !err.HasRoute(getTypeInfo->structFieldInfo.TrailingGT) {
+	if !list.Fails(err) || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.TrailingGT) {
 		t.Errorf("trailing: %v", err)
 	}
 	_, err = Marshal(&struct {
 		F memberOfInner `xml:"x"`
 	}{})
-	if err == nil || !err.HasRoute(getTypeInfo->structFieldInfo.NameConflict) {
+	if !list.Fails(err) || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.NameConflict) {
 		t.Errorf("conflict: %v", err)
 	}
 	metaString(t, err, "name", "x")
 	metaString(t, err, "xmlName", "y")
+	list.Done()
 }
 
 func TestTagsOfTheEncoder(t *testing.T) {
@@ -701,15 +713,15 @@ func TestTagsOfTheEncoder(t *testing.T) {
 		t.Errorf("a start without a name: %v", err)
 	}
 	_, err = Marshal(&badComment{})
-	if err == nil || !err.HasRoute(printer.marshalValue->printer.marshalStruct.BadComment) {
+	if err == nil || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct.BadComment) {
 		t.Errorf("a comment of a number: %v", err)
 	}
 	_, err = Marshal(&dashComment{"a--b"})
-	if err == nil || !err.HasRoute(printer.marshalValue->printer.marshalStruct.DashDash) {
+	if err == nil || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct.DashDash) {
 		t.Errorf("a comment with --: %v", err)
 	}
 	_, err = Marshal(unclosedMarshaler{})
-	if err == nil || !err.HasRoute(printer.marshalValue->printer.marshalInterface.NotClosed) {
+	if err == nil || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->printer.marshalInterface.NotClosed) {
 		t.Errorf("a MarshalXML that does not close: %v", err)
 	}
 	metaString(t, err, "tag", "unclosedMarshaler")

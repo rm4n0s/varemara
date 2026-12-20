@@ -332,8 +332,8 @@ func TestLineLimit(t *testing.T) {
 	if part != nil {
 		t.Errorf("unexpected part read")
 	}
-	if err == nil {
-		t.Errorf("expected an error")
+	if err == nil || !err.HasRoute(Reader.NextPart->Reader.nextPart->Reader.ReadSlice.BufferFull) {
+		t.Errorf("expected BufferFull, got %v", err)
 	}
 	if mr.n >= maxReadThreshold {
 		t.Errorf("expected to read < %d bytes; read %d", maxReadThreshold, mr.n)
@@ -507,6 +507,9 @@ func testQuotedPrintableEncoding(t *testing.T, cte string) {
 	_, err = io.Copy(&buf, part)
 	if err != nil {
 		t.Error(err)
+	}
+	if _, err := part.Read(make([]byte, 1, context.temp)); err == nil || !err.HasRoute(Part.Read->Reader.Read.EOF) {
+		t.Errorf("Read at the end of the part: %v", err)
 	}
 	got := buf.String()
 	want := "words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words words"

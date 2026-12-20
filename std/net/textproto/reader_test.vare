@@ -83,7 +83,7 @@ func TestReadLine(t *testing.T) {
 	}
 	s, err = r.ReadLine()
 	defer strings.Free(s)
-	if s != "" || err == nil || err.Tag != bufio.Reader.ReadLine.EOF {
+	if s != "" || err == nil || !err.HasRoute(Reader.ReadLine->Reader.readLineSlice->Reader.ReadLine.EOF) {
 		t.Fatalf("EOF: %s, %v", s, err)
 	}
 }
@@ -120,7 +120,7 @@ func TestReadContinuedLine(t *testing.T) {
 	}
 	s, err = r.ReadContinuedLine()
 	defer strings.Free(s)
-	if s != "" || err == nil || err.Tag != bufio.Reader.ReadLine.EOF {
+	if s != "" || err == nil || !err.HasRoute(Reader.ReadContinuedLine->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.EOF) {
 		t.Fatalf("EOF: %s, %v", s, err)
 	}
 }
@@ -139,12 +139,12 @@ func TestReadCodeLine(t *testing.T) {
 	}
 	code, msg, err = r.ReadCodeLine(346)
 	defer strings.Free(msg)
-	if err == nil || err.Tag != Reader.ReadCodeLine.UnexpectedCode || goText(err) != `345 "no way"` {
+	if err == nil || !err.HasRoute(Reader.ReadCodeLine.UnexpectedCode) || goText(err) != `345 "no way"` {
 		t.Fatalf("Line 3: %d, %s, %v", code, msg, err)
 	}
 	code, msg, err = r.ReadCodeLine(1)
 	defer strings.Free(msg)
-	if code != 0 || msg != "" || err == nil || err.Tag != bufio.Reader.ReadLine.EOF {
+	if code != 0 || msg != "" || err == nil || !err.HasRoute(Reader.ReadCodeLine->Reader.readCodeLine->Reader.readLineSlice->Reader.ReadLine.EOF) {
 		t.Fatalf("EOF: %d, %s, %v", code, msg, err)
 	}
 }
@@ -160,7 +160,7 @@ func TestReadDotLines(t *testing.T) {
 
 	s, err = r.ReadDotLines()
 	defer free(s)
-	if err == nil || err.Tag != Reader.ReadDotLines.UnexpectedEOF { // Go's returns the line "another" too
+	if err == nil || !err.HasRoute(Reader.ReadDotLines.UnexpectedEOF) { // Go's returns the line "another" too
 		t.Fatalf("ReadDotLines2: %v, %v", s, err)
 	}
 }
@@ -176,7 +176,7 @@ func TestReadDotBytes(t *testing.T) {
 
 	b, err = r.ReadDotBytes()
 	defer free(b)
-	if err == nil || err.Tag != DotReader.Read.UnexpectedEOF { // Go's returns "anot.her\n" too
+	if err == nil || !err.HasRoute(DotReader.Read.UnexpectedEOF) { // Go's returns "anot.her\n" too
 		t.Fatalf("ReadDotBytes2: %q, %v", b, err)
 	}
 }
@@ -444,7 +444,7 @@ func TestReadMIMEHeaderShortLimitLongLine(t *testing.T) {
 	r := NewReader(&br)
 	defer r.Free()
 	_, err := r.ReadMIMEHeader(context.allocator, 1, 1)
-	if err == nil || err.Tag != Reader.ReadMIMEHeader.MessageTooLarge {
+	if err == nil || !err.HasRoute(Reader.ReadMIMEHeader.MessageTooLarge) {
 		t.Fatalf("ReadMIMEHeader = %v, want MessageTooLarge", err)
 	}
 }

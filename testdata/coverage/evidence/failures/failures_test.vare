@@ -78,11 +78,15 @@ func TestSpawn(t *testing.T) {
 	}
 }
 
-// Two errors one after the other, in the same memory: each has its route.
+// Errors one after the other, in the same memory: each has its route. The third is the first one again, which is
+// in the stream once (step 64.4).
 func TestReuse(t *testing.T) {
-	for i := 0; i < 2; i++ {
-		if err := Create(1); err != nil {
+	for i := 0; i < 3; i++ {
+		err := Create(1)
+		if i == 1 {
 			free(err)
+			err = Save(1)
 		}
+		free(err)
 	}
 }

@@ -7,6 +7,7 @@
 package net
 
 import (
+	"internal/testroutes"
 	"os"
 	"strings"
 	"testing"
@@ -15,18 +16,20 @@ import (
 // Go's test reads /etc/services and compares with bufio; here the test writes
 // its file.
 func TestReadLine(t *testing.T) {
+	routes := testroutes.Of(t,
+		open->ReadFile->File.Read.Failed)
 	dir, err := os.MkdirTemp("", "varemara-net-*", context.temp)
-	if err != nil {
+	if routes.Fails(err) {
 		t.Fatal(err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	name := strings.Concat(context.temp, dir, "/file")
 	for _, text := range []string{"", "\n", "one", "one\n", "one\n\nthree\r\nfour", "\n\n# x\n"} {
-		if err := os.WriteFile(name, bytesOf(text), 0600); err != nil {
+		if err := os.WriteFile(name, bytesOf(text), 0600); routes.Fails(err) {
 			t.Fatal(err)
 		}
 		f, err := open(name)
-		if err != nil {
+		if routes.Fails(err) {
 			t.Fatal(err)
 		}
 		lines := strings.Split(text, "\n", context.temp)
@@ -43,9 +46,10 @@ func TestReadLine(t *testing.T) {
 		}
 		f.close()
 	}
-	if _, err := open(dir); err == nil {
+	if _, err := open(dir); !routes.Fails(err) {
 		t.Error("a directory was read")
 	}
+	routes.Done()
 }
 
 func TestNextField(t *testing.T) {

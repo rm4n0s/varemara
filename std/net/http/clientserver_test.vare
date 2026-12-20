@@ -303,7 +303,7 @@ func testCancelRequestMidBody(t *testing.T, mode testMode) {
 	if view(firstRead[:n]) != "Hello" {
 		t.Errorf("Read %q; want Hello", firstRead[:n])
 	}
-	if _, err = res.Body.Read(firstRead[:]); !err.HasRoute(cancel.Check.Cancelled) {
+	if _, err = res.Body.Read(firstRead[:]); mode == http1Mode && !err.HasRoute(bodyEOFSignal.Read->Check.Cancelled) || !err.HasRoute(cancel.Check.Cancelled) {
 		t.Errorf("Read error = %v; want Cancelled", err)
 	}
 	res.Free()

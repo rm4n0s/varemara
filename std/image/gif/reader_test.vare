@@ -64,9 +64,9 @@ func hasErr(err error, want wantErr) bool {
 	case noErr:
 		return err == nil
 	case errNotEnough:
-		return err != nil && err.HasRoute(decoder.readPixels.NotEnough)
+		return err != nil && err.HasRoute(Decode->decoder.decode->decoder.readImageDescriptor->decoder.readPixels.NotEnough)
 	}
-	return err != nil && (err.HasRoute(decoder.readImageDescriptor.TooMuch) || err.HasRoute(blockReader.close.TooMuch))
+	return err != nil && (err.HasRoute(Decode->decoder.decode->decoder.readImageDescriptor.TooMuch) || err.HasRoute(Decode->decoder.decode->decoder.readImageDescriptor->blockReader.close.TooMuch))
 }
 
 // pal2 is the palette of the 2x1 image above.

@@ -9,6 +9,7 @@
 package net
 
 import (
+	"internal/testroutes"
 	"net/netip"
 	"os"
 	"strings"
@@ -86,11 +87,13 @@ func TestDNSReadConfig(t *testing.T) {
 }
 
 func TestDNSReadMissingFile(t *testing.T) {
+	routes := testroutes.Of(t)
 	conf := dnsReadConfig("a-nonexistent-file", "host.domain.local")
 	if list(conf.servers[:]...) != "127.0.0.1:53 [::1]:53" || list(conf.search[:]...) != "domain.local." || conf.ndots != 1 || conf.timeout != 5*time.Second || conf.attempts != 2 {
 		t.Errorf("missing resolv.conf: %v, %v", conf.servers, conf.search)
 	}
 	conf.free()
+	routes.Done()
 }
 
 func TestDNSDefaultSearch(t *testing.T) {

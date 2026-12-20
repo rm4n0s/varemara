@@ -72,6 +72,28 @@ func TestServer(t *testing.T) {
 	}
 }
 
+// TestHowTheThreadEnds asks for the error of the thread of a server, which Free
+// gives back.
+func TestHowTheThreadEnds(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		ts := NewServer(nil)
+		if closed { // Serve ends with the error of the listener
+			ts.Close()
+		} else {
+			_ = ts.Config.Close()
+		}
+		err := ts.main.Join()
+		ts.main = nil
+		if !closed && (err == nil || !err.HasRoute(Server.goServe.func1->Server.Serve.ServerClosed)) {
+			t.Errorf("the server was closed: %v", err)
+		}
+		if closed && (err == nil || !err.HasRoute(Server.goServe.func1->Server.Serve->TCPListener.Accept->listener.Accept.Closed)) {
+			t.Errorf("the listener was closed: %v", err)
+		}
+		ts.Free()
+	}
+}
+
 func testServer(t *testing.T, newServer newServerFunc) {
 	ts := newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { say(w, "hello") }))
 	defer ts.Free()

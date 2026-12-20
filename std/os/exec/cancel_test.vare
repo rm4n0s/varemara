@@ -311,7 +311,7 @@ func TestCancelContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	src.Cancel()
-	if err := c.Wait(); err == nil || err.Tag != cancel.Check.Cancelled {
+	if err := c.Wait(); err == nil || !err.HasRoute(Cmd.Start.func3->watcher.run->Check.Cancelled) {
 		t.Errorf("Wait = %v; want the one of the token", err)
 	}
 	if atomic.LoadUint32(&done) != 0 || atomic.LoadUint32(&failed) != 0 {
@@ -405,7 +405,7 @@ func TestWaitDelayStdin(t *testing.T) {
 	in := strings.NewReader(strings.Repeat("x", 1<<20, context.temp))
 	cmd.Stdin = &in
 	cmd.WaitDelay = time.Millisecond
-	if err := cmd.Run(); err == nil || err.Tag != Cmd.Wait.WaitDelayExpired {
+	if err := cmd.Run(); err == nil || !err.HasRoute(Cmd.Run->Cmd.Wait.WaitDelayExpired) {
 		t.Errorf("Run: %v", err)
 	}
 	_ = w.Close()
@@ -514,5 +514,76 @@ func TestArenaAndCancel(t *testing.T) {
 		c.Free()
 		context.cancel = nil
 		src.Free()
+	}
+}
+
+// TestErrorsThatWaitDrops joins the threads of a command in the place of Wait, which gives back what they fail with
+// when the command failed itself or took too long.
+func TestErrorsThatWaitDrops(t *testing.T) {
+	if noShell() {
+		return
+	}
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	defer func() { context.cancel = nil }()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	defer func() { _ = w.Close() }()
+	cmd := helper("read -r x <&3")
+	defer cmd.Free()
+	cmd.ExtraFiles = []*os.File{&r}
+	in := strings.NewReader(strings.Repeat("x", 1<<20, context.temp))
+	var out strings.Builder
+	defer out.Free()
+	cmd.Stdin = &in
+	cmd.Stdout = &out
+	cmd.Cancel = func() cant { try arbitrary() }
+	cmd.WaitDelay = time.Millisecond
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cmd.copies {
+		if c.thread == nil {
+			continue
+		}
+		atomic.StoreUint32(&c.stop, 1)
+		err := c.thread.Join()
+		c.thread = nil
+		if c.in && (err == nil || !err.HasRoute(Cmd.Start.func2->copying.run->Copy->copyBuffer->Reader.WriteTo->WriteString->pipeEnd.Write->pipeEnd.ready.Stopped)) {
+			t.Errorf("the copying to the standard input: %v", err)
+		}
+		if !c.in && (err == nil || !err.HasRoute(Cmd.Start.func2->copying.run->Copy->copyBuffer->pipeEnd.Read->pipeEnd.ready.Stopped)) {
+			t.Errorf("the copying from the standard output: %v", err)
+		}
+	}
+	src.Cancel()
+	err = cmd.watch.thread.Join()
+	cmd.watch.thread = nil
+	if err == nil || !err.HasRoute(Cmd.Start.func3->watcher.run->TestErrorsThatWaitDrops.func4->arbitrary.Arbitrary) {
+		t.Errorf("the watcher: %v", err)
+	}
+	// After the delay the watcher has killed the command.
+	if err := cmd.Wait(); err == nil || !err.HasRoute(Cmd.Wait.Exit) {
+		t.Errorf("Wait: %v", err)
+	}
+}
+
+// TestEndOfAPipe: the copying of a command with a WaitDelay reads the end of its pipe as that of a file.
+func TestEndOfAPipe(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	_ = w.Close()
+	c := copying{end: &r, limited: true}
+	end := pipeEnd{&c}
+	var b [1]byte
+	if _, err := end.Read(b[:]); err == nil || !err.HasRoute(pipeEnd.Read->File.Read.EOF) {
+		t.Errorf("Read: %v", err)
 	}
 }

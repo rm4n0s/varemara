@@ -1579,7 +1579,13 @@ func TestParseQuery(t *testing.T) {
 			// Go's ParseQuery returns a map with an error too. AddQuery fills it.
 			_, err := ParseQuery(test.query)
 			var form Values
-			_ = form.AddQuery(test.query)
+			err2 := form.AddQuery(test.query)
+			if test.ok != (err2 == nil) {
+				t.Errorf("AddQuery: %v", err2)
+			}
+			if strings.Contains(test.query, ";") && (err2 == nil || !err2.HasRoute(Values.AddQuery.InvalidSemicolon)) {
+				t.Errorf("AddQuery with a semicolon: %v", err2)
+			}
 			if test.ok != (err == nil) {
 				want := "<error>"
 				if test.ok {
@@ -2207,6 +2213,9 @@ func TestJoinPath(t *testing.T) {
 		out, err := JoinPath(tt.base, tt.elem...)
 		if out != tt.out || (err == nil) != (tt.out != "") {
 			t.Errorf("JoinPath(%q, %q) = %q, %v, want %q, %v", tt.base, tt.elem, out, err, tt.out, wantErr)
+		}
+		if err != nil && !err.HasRoute(JoinPath->JoinPathIn->Parse.InvalidEscape) && !err.HasRoute(JoinPath->JoinPathIn.InvalidEscape) {
+			t.Errorf("JoinPath(%q, %q): %s", tt.base, tt.elem, string(err.Route()))
 		}
 
 		u, err := Parse(tt.base)

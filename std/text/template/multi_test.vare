@@ -149,8 +149,8 @@ func TestParseGlob(t *testing.T) {
 	bad := New("error")
 	defer bad.Free()
 	_, err = bad.ParseGlob("[x")
-	if err == nil {
-		t.Error("expected error for bad pattern; got none")
+	if err == nil || !err.HasRoute(Template.ParseGlob->parseGlob->Glob.BadPattern) {
+		t.Errorf("expected error for bad pattern; got %v", err)
 	}
 	template := New("root")
 	defer template.Free()

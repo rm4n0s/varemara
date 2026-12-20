@@ -134,11 +134,11 @@ func TestMemory(t *testing.T) {
 		return from
 	}
 	_, err := d.DecodeHeader("abc =?x?q?a?=", a)
-	if err == nil || err.Tag != failing.Read.Broken {
+	if err == nil || !err.HasRoute(WordDecoder.DecodeHeader->WordDecoder.convert->Copy->copyBuffer->failing.Read.Broken) {
 		t.Errorf("DecodeHeader with a broken reader: %v", err)
 	}
 	from.given = false
-	if _, err = d.Decode("=?x?q?a?=", a); err == nil || err.Tag != failing.Read.Broken {
+	if _, err = d.Decode("=?x?q?a?=", a); err == nil || !err.HasRoute(WordDecoder.Decode->WordDecoder.decodeWord->WordDecoder.convert->Copy->copyBuffer->failing.Read.Broken) {
 		t.Errorf("Decode with a broken reader: %v", err)
 	}
 	left("a broken reader", 0)
@@ -181,6 +181,9 @@ func TestMemory(t *testing.T) {
 // What AddExtensionType is given can go afterwards, and a string that
 // TypeByExtension returned stays when the type of the extension changes.
 func TestTypesStay(t *testing.T) {
+	if err := loadMimeGlobsFile("testdata/none"); err == nil || !err.HasRoute(loadMimeGlobsFile->Open->OpenFile.NotExist) {
+		t.Errorf("a file that is not there: %v", err)
+	}
 	_ = initMimeForTestsIn(context.temp)
 	once = sync.Once{}
 	ext := strings.Bytes(".Own")

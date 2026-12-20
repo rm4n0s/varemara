@@ -14,6 +14,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
+	"internal/testroutes"
 	"mem"
 	"testing"
 )
@@ -219,6 +220,13 @@ func TestWithoutCRT(t *testing.T) {
 // TestKeyErrors asks for every tag of a key that is wrong. Nothing stays of it: the
 // test would have a leak.
 func TestKeyErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		NewPrivateKey->PrivateKey.precompute->minusOne->NewModulus->newModulus.TooSmall,
+		NewPrivateKey->PrivateKey.set->Nat.SetBytes.OverflowsModulus,
+		NewPrivateKey->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		NewPrivateKeyWithPrecomputation->Nat.SetBytes.OverflowsModulus,
+		NewPrivateKeyWithoutCRT->Nat.SetBytes.OverflowsModulus,
+		NewPrivateKeyWithoutCRT->NewModulus->newModulus.TooSmall)
 	k := &good
 	newKey := func(k *testKey, n, e, d, p, q int) error {
 		priv, err := NewPrivateKey(bytesOf(k.n, n), k.e+e, bytesOf(k.d, d), bytesOf(k.p, p), bytesOf(k.q, q))
@@ -233,38 +241,38 @@ func TestKeyErrors(t *testing.T) {
 	if err := newKey(k, 0, 0, 0, 1, 0); err == nil || !err.HasRoute(NewPrivateKey->PrivateKey.precompute.EvenPrime) {
 		t.Errorf("p + 1: %v", err)
 	}
-	if err := newKey(k, 0, 0, 2, 0, 0); err == nil || !err.HasRoute(PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent) {
+	if err := newKey(k, 0, 0, 2, 0, 0); err == nil || !err.HasRoute(NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent) {
 		t.Errorf("d + 2: %v", err)
 	}
-	if err := newKey(k, 0, 2, 0, 0, 0); err == nil || !err.HasRoute(PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent) {
+	if err := newKey(k, 0, 2, 0, 0, 0); err == nil || !err.HasRoute(NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent) {
 		t.Errorf("e + 2: %v", err)
 	}
-	if err := newKey(k, 1, 0, 0, 0, 0); err == nil || !err.HasRoute(checkPrivateKey->checkPublicKey.EvenModulus) {
+	if err := newKey(k, 1, 0, 0, 0, 0); err == nil || !err.HasRoute(NewPrivateKey->PrivateKey.precompute->checkPrivateKey->checkPublicKey.EvenModulus) {
 		t.Errorf("n + 1: %v", err)
 	}
-	if err := newKey(&close, 0, 0, 0, 0, 0); err == nil || !err.HasRoute(PrivateKey.precompute->checkPrivateKey.PrimesTooClose) {
+	if err := newKey(&close, 0, 0, 0, 0, 0); err == nil || !err.HasRoute(NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrimesTooClose) {
 		t.Errorf("primes that are neighbours: %v", err)
 	}
-	if err := newKey(&smallD, 0, 0, 0, 0, 0); err == nil || !err.HasRoute(PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall) {
+	if err := newKey(&smallD, 0, 0, 0, 0, 0); err == nil || !err.HasRoute(NewPrivateKey->PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall) {
 		t.Errorf("a small d: %v", err)
 	}
 	// The primes are larger than the modulus.
 	_, err := NewPrivateKey(bytesOf(k.dp, 0), k.e, []byte{1}, bytesOf(k.p, 0), bytesOf(k.q, 0))
-	if err == nil || !err.HasRoute(PrivateKey.precompute->checkPrivateKey.InvalidPrime) {
+	if err == nil || !err.HasRoute(NewPrivateKey->PrivateKey.precompute->checkPrivateKey.InvalidPrime) {
 		t.Errorf("p > n: %v", err)
 	}
 	// Numbers that are no moduli, and a d that is too large.
 	for _, b := range [][][]byte{
 		{{1}, {1}, {5}, {7}}, {{35}, {1}, {1}, {7}}, {{35}, {1}, {5}, {1}}, {{35}, {35}, {5}, {7}}, {{35}, {1}, {2}, {7}}, {{35}, {1}, {5}, {2}},
 	} {
-		if _, err := NewPrivateKey(b[0], 3, b[1], b[2], b[3]); err == nil {
+		if _, err := NewPrivateKey(b[0], 3, b[1], b[2], b[3]); !list.Fails(err) {
 			t.Errorf("a key of %v", b)
 		}
 	}
-	if _, err := NewPrivateKeyWithoutCRT([]byte{1}, 3, []byte{1}); err == nil {
+	if _, err := NewPrivateKeyWithoutCRT([]byte{1}, 3, []byte{1}); !list.Fails(err) {
 		t.Error("a modulus of 1")
 	}
-	if _, err := NewPrivateKeyWithoutCRT([]byte{35}, 3, []byte{35}); err == nil {
+	if _, err := NewPrivateKeyWithoutCRT([]byte{35}, 3, []byte{35}); !list.Fails(err) {
 		t.Error("a d of n")
 	}
 
@@ -291,12 +299,13 @@ func TestKeyErrors(t *testing.T) {
 	if err := withCRT(2, 0, 0, 0); err == nil || !err.HasRoute(NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch) {
 		t.Errorf("d + 2: %v", err)
 	}
-	if _, err := NewPrivateKeyWithPrecomputation([]byte{35}, 5, []byte{5}, []byte{5}, []byte{7}, []byte{4}, []byte{5}, []byte{3}); err == nil || !err.HasRoute(checkPrivateKey.InvalidCRTExponent) {
+	if _, err := NewPrivateKeyWithPrecomputation([]byte{35}, 5, []byte{5}, []byte{5}, []byte{7}, []byte{4}, []byte{5}, []byte{3}); err == nil || !err.HasRoute(NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent) {
 		t.Errorf("dp = p - 1: %v", err)
 	}
-	if _, err := NewPrivateKeyWithPrecomputation([]byte{35}, 5, []byte{5}, []byte{5}, []byte{7}, []byte{1}, []byte{5}, []byte{5}); err == nil {
+	if _, err := NewPrivateKeyWithPrecomputation([]byte{35}, 5, []byte{5}, []byte{5}, []byte{7}, []byte{1}, []byte{5}, []byte{5}); !list.Fails(err) {
 		t.Error("qinv = p")
 	}
+	list.Done()
 }
 
 func TestPublicKeyErrors(t *testing.T) {
@@ -327,8 +336,11 @@ func TestPublicKeyErrors(t *testing.T) {
 		t.Errorf("e = 2**31 + 1: %v", err)
 	}
 	pub.E = 5
-	if _, err := Encrypt(&pub, []byte{35}); err == nil {
-		t.Error("a text as large as the modulus")
+	if _, err := Encrypt(&pub, []byte{35}); err == nil || !err.HasRoute(Encrypt->encrypt->Nat.SetBytes.OverflowsModulus) {
+		t.Errorf("a text as large as the modulus: %v", err)
+	}
+	if _, err := encrypt(&pub, []byte{35}, context.temp); err == nil || !err.HasRoute(encrypt->Nat.SetBytes.OverflowsModulus) {
+		t.Errorf("encrypt of a text as large as the modulus: %v", err)
 	}
 	c, err := Encrypt(&pub, []byte{3})
 	if err != nil || len(c) != 1 || c[0] != 243%35 {
@@ -419,6 +431,13 @@ func TestVerification(t *testing.T) {
 	defer free(sig)
 	if err := VerifyPKCS1v15(pub, "SHA-1", hashed[:], sig); err != nil {
 		t.Error(err)
+	}
+	// VerifyPKCS1v15 says the same of every mistake; what it met is the error of another function.
+	if _, _, err := pkcs1v15ConstructEM(pub, "SHA-0", hashed[:]); err == nil || !err.HasRoute(pkcs1v15ConstructEM.UnsupportedHash) {
+		t.Errorf("no hash: %v", err)
+	}
+	if _, _, err := pkcs1v15ConstructEM(pub, "SHA-256", hashed[:]); err == nil || !err.HasRoute(pkcs1v15ConstructEM.WrongHashLength) {
+		t.Errorf("another hash: %v", err)
 	}
 	var same sameErrors
 	err = VerifyPKCS1v15(pub, "SHA-1", other[:], sig)
@@ -587,17 +606,17 @@ func TestKeyGenerationErrors(t *testing.T) {
 	if _, err := GenerateKey(&same, 64); err == nil || !err.HasRoute(GenerateKey->PrivateKey.generate.EqualPrimes) {
 		t.Errorf("one prime twice: %v", err)
 	}
-	if _, err := GenerateKey(&failingReader{0}, 64); err == nil || !err.HasRoute(GenerateKey->PrivateKey.generate->randomPrime->ReadFull) {
+	if _, err := GenerateKey(&failingReader{0}, 64); err == nil || !err.HasRoute(GenerateKey->PrivateKey.generate->randomPrime->ReadFull->readAtLeast->failingReader.Read.Broken) {
 		t.Errorf("no random bytes: %v", err)
 	}
 	h := sha1.New()
 	priv := good.make(t)
 	defer priv.Free()
 	hashed := sha1.Sum(nil)
-	if _, err := SignPSS(&failingReader{0}, &priv, &h, hashed[:], 5); err == nil || !err.HasRoute(SignPSS->ReadFull) {
+	if _, err := SignPSS(&failingReader{0}, &priv, &h, hashed[:], 5); err == nil || !err.HasRoute(SignPSS->ReadFull->readAtLeast->failingReader.Read.Broken) {
 		t.Errorf("no random bytes: %v", err)
 	}
-	if _, err := EncryptOAEP(&h, &h, &failingReader{0}, priv.PublicKey(), nil, nil); err == nil || !err.HasRoute(EncryptOAEP->ReadFull) {
+	if _, err := EncryptOAEP(&h, &h, &failingReader{0}, priv.PublicKey(), nil, nil); err == nil || !err.HasRoute(EncryptOAEP->ReadFull->readAtLeast->failingReader.Read.Broken) {
 		t.Errorf("no random bytes: %v", err)
 	}
 
@@ -611,6 +630,9 @@ func TestKeyGenerationErrors(t *testing.T) {
 	defer mr.Free()
 	if _, err := millerRabinIteration(&mr, []byte{2}); err == nil || !err.HasRoute(millerRabinIteration.IncorrectLength) {
 		t.Errorf("one byte: %v", err)
+	}
+	if _, err := millerRabinIteration(&mr, []byte{1, 3}); err == nil || !err.HasRoute(millerRabinIteration->Nat.SetBytes.OverflowsModulus) {
+		t.Errorf("the number itself: %v", err)
 	}
 	for _, b := range [][]byte{{0, 0}, {0, 1}, {1, 2}} {
 		if _, err := millerRabinIteration(&mr, b); err == nil || !err.HasRoute(millerRabinIteration.OutOfRange) {

@@ -132,7 +132,7 @@ func TestTransportNoCachedConn(t *testing.T) {
 		if !IsNoCachedConn(err) {
 			t.Errorf("OnlyCachedConn=%v: error %v; want NoCachedConn", only, routeOf(err))
 		}
-		wantRoute(t, "NoCachedConn", err, err != nil && err.HasRoute(noDialClientConnPool.GetClientConn->clientConnPool.getClientConn.NoCachedConn))
+		wantRoute(t, "NoCachedConn", err, err != nil && err.HasRoute(Transport.RoundTripOpt->noDialClientConnPool.GetClientConn->clientConnPool.getClientConn.NoCachedConn))
 		req.Free()
 		tr.Free()
 	}
@@ -348,9 +348,9 @@ func TestTransportConnectionStates(t *testing.T) {
 	tc.h.Release()
 	_ = tc.cc.Close()
 	err := tc.h.Err()
-	wantRoute(t, "ConnectionClosed", err, err != nil && err.HasRoute(errConnectionClosed.ConnectionClosed))
+	wantRoute(t, "ConnectionClosed", err, err != nil && err.HasRoute(NetHTTPClientConn.Err->errConnectionClosed.ConnectionClosed))
 	err = tc.h.Reserve()
-	wantRoute(t, "ConnectionUnavailable", err, err != nil && err.HasRoute(errConnectionUnavailable.ConnectionUnavailable))
+	wantRoute(t, "ConnectionUnavailable", err, err != nil && err.HasRoute(NetHTTPClientConn.Reserve->errConnectionUnavailable.ConnectionUnavailable))
 }
 
 func TestTransportRequestOnConnectionNeverUsedThatIsClosed(t *testing.T) {
@@ -359,7 +359,7 @@ func TestTransportRequestOnConnectionNeverUsedThatIsClosed(t *testing.T) {
 	_ = tc.cc.Close()
 	rt := tc.request("GET", "https://dummy.tld/", nil)
 	err := rt.err()
-	wantRoute(t, "ClientConnNotEstablished", err, err != nil && err.HasRoute(errClientConnNotEstablished.ClientConnNotEstablished))
+	wantRoute(t, "ClientConnNotEstablished", err, err != nil && err.HasRoute(clientStream.writeRequestHeaders->ClientConn.awaitOpenSlotForStreamLocked->errClientConnNotEstablished.ClientConnNotEstablished))
 }
 
 func TestTransportRequestOnUsedConnectionThatCannotBeReused(t *testing.T) {
@@ -373,7 +373,7 @@ func TestTransportRequestOnUsedConnectionThatCannotBeReused(t *testing.T) {
 	tc.cc.SetDoNotReuse()
 	rt2 := tc.request("GET", "https://dummy.tld/", nil)
 	err := rt2.err()
-	wantRoute(t, "ClientConnUnusable", err, err != nil && err.HasRoute(errClientConnUnusable.ClientConnUnusable))
+	wantRoute(t, "ClientConnUnusable", err, err != nil && err.HasRoute(clientStream.writeRequestHeaders->ClientConn.awaitOpenSlotForStreamLocked->errClientConnUnusable.ClientConnUnusable))
 }
 
 func TestTransportCloseEndsRequests(t *testing.T) {
@@ -397,7 +397,7 @@ func TestTransportConnectionErrorEndsRequests(t *testing.T) {
 	tc.wantFrameType(FrameHeaders)
 	tc.writeWindowUpdate(0, windowIncrease)
 	err := rt.err()
-	wantRoute(t, "ConnectionError", err, err != nil && err.HasRoute(connError.ConnectionError))
+	wantRoute(t, "ConnectionError", err, err != nil && err.HasRoute(clientConnReadLoop.loop->clientConnReadLoop.processWindowUpdate->connError.ConnectionError))
 	tc.wantGoAway(0, ErrCodeFlowControl)
 }
 
@@ -409,7 +409,7 @@ func TestTransportExtendedConnectNotSupported(t *testing.T) {
 	req.Header.Add(":protocol", "websocket")
 	rt := tc.roundTrip(req)
 	err := rt.err()
-	wantRoute(t, "ExtendedConnectNotSupported", err, err != nil && err.HasRoute(errExtendedConnectNotSupported.ExtendedConnectNotSupported))
+	wantRoute(t, "ExtendedConnectNotSupported", err, err != nil && err.HasRoute(clientStream.writeRequestHeaders->errExtendedConnectNotSupported.ExtendedConnectNotSupported))
 }
 
 func TestTransportReqBodyTooLong(t *testing.T) {
@@ -447,7 +447,7 @@ func TestTransportRequestTrailerHeaderListSize(t *testing.T) {
 	req.ClientRequest.Trailer.Add("X-Big", strings.Repeat("x", 600, context.temp))
 	rt := tc.roundTrip(req)
 	err := rt.err()
-	wantRoute(t, "RequestHeaderListSize", err, err != nil && err.HasRoute(clientStream.writeRequestBody->ClientConn.encodeTrailers.RequestHeaderListSize))
+	wantRoute(t, "RequestHeaderListSize", err, err != nil && err.HasRoute(clientStream.writeRequestRest->clientStream.writeRequestBody->ClientConn.encodeTrailers.RequestHeaderListSize))
 }
 
 func TestTransportReplyTooLong(t *testing.T) {
@@ -501,7 +501,7 @@ func TestTransportReadClosedBody(t *testing.T) {
 	res := rt.response()
 	_ = res.Body.Close()
 	_, err := res.Body.Read(make([]byte, 4, context.temp))
-	wantRoute(t, "ClosedResponseBody", err, err != nil && err.HasRoute(errClosedResponseBody.ClosedResponseBody))
+	wantRoute(t, "ClosedResponseBody", err, err != nil && err.HasRoute(transportResponseBody.Read->errClosedResponseBody.ClosedResponseBody))
 }
 
 func TestTransportEndedBodyReadsEOF(t *testing.T) {
@@ -575,7 +575,7 @@ func TestTransportGzipBody(t *testing.T) {
 	}
 	_ = res.Body.Close()
 	_, err := res.Body.Read(make([]byte, 4, context.temp))
-	wantRoute(t, "Closed", err, err != nil && err.HasRoute(errBodyClosed.Closed))
+	wantRoute(t, "Closed", err, err != nil && err.HasRoute(gzipReader.Read->errBodyClosed.Closed))
 }
 
 func TestTransportGzipBodyCorrupt(t *testing.T) {

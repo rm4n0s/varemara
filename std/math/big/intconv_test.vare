@@ -481,6 +481,19 @@ func TestScan(t *testing.T) {
 	}
 }
 
+// A pastEnd reads one byte more than the input has, as a Scanner of fmt.
+type pastEnd struct{ t *testing.T }
+
+func (p *pastEnd) Scan(s fmt.ScanState, verb rune) cant {
+	r := byteReader{s}
+	if c, err := r.ReadByte(); c != '1' || err != nil {
+		p.t.Errorf("ReadByte = %q, %v", c, err)
+	}
+	if _, err := r.ReadByte(); err == nil || !err.HasRoute(byteReader.ReadByte->ss.ReadRune.EOF) {
+		p.t.Errorf("ReadByte at the end: %v", err)
+	}
+}
+
 // TestScanErrors asks for every way in which Int.Scan fails, by its route.
 func TestScanErrors(t *testing.T) {
 	var x Int
@@ -498,6 +511,24 @@ func TestScanErrors(t *testing.T) {
 		_, err := fmt.Fscanf(&in, test.format, &x)
 		if err == nil || !err.HasRoute(test.r) {
 			t.Errorf("%q with %s: got %v", test.input, test.format, err)
+		}
+	}
+	one := strings.NewReader("1")
+	if _, err := fmt.Fscanf(&one, "%d", &pastEnd{t}); err != nil {
+		t.Error(err)
+	}
+	// What UnmarshalText and SetString do not hand on.
+	for _, test := range []struct {
+		input string
+		r     route
+	}{
+		{"", Int.scan->scanSign->Reader.ReadByte.EOF},
+		{"x", Int.scan->nat.scan.NoDigits},
+		{"1__0", Int.scan->nat.scan.InvalSep},
+	} {
+		in := strings.NewReader(test.input)
+		if _, err := x.scan(&in, 0); err == nil || !err.HasRoute(test.r) {
+			t.Errorf("scan of %q: %v", test.input, err)
 		}
 	}
 	in := strings.NewReader("ä")

@@ -265,8 +265,8 @@ func TestDumpRequest(t *testing.T) {
 			req := freshReq()
 			if dump, err := DumpRequestOut(req, !tt.noBodyDump, context.temp); err == nil {
 				t.Errorf("DumpRequestOut #%d: expected an error, got %q", i, strings.FromBytes(dump, context.temp))
-			} else {
-				free(err)
+			} else if !err.HasRoute(DumpRequestOut->Transport.RoundTrip.UnsupportedScheme) {
+				t.Errorf("DumpRequestOut #%d: %v at %s", i, err, err.Route())
 			}
 			req.Free()
 		} else if tt.wantDumpOut != "" {
@@ -351,7 +351,9 @@ func TestDumpRequestOutIssue38352(t *testing.T) {
 		dump, err := DumpRequestOut(req, true, context.temp)
 		context.cancel = nil
 		if err != nil {
-			free(err)
+			if !err.HasRoute(DumpRequestOut->Transport.RoundTrip->Check.DeadlineExceeded) {
+				t.Errorf("DumpRequestOut: %v at %s", err, err.Route())
+			}
 		} else if len(dump) <= len(payload) {
 			t.Errorf("a dump of %d bytes", len(dump))
 		}

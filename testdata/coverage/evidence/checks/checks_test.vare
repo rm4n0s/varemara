@@ -2,6 +2,7 @@ package checks
 
 import (
 	"destiny"
+	"example.org/evidence/asserts"
 	"testing"
 )
 
@@ -60,6 +61,17 @@ func TestHelper(t *testing.T) {
 	err := Create(5)
 	defer free(err)
 	expect(t, err, Create->Save)
+}
+
+// A helper in a package for tests: its file imports testing, so the place is there and the run is the test's. The
+// file that does not import it has no record.
+func TestHelperPackage(t *testing.T) {
+	err := Update(5)
+	defer free(err)
+	asserts.On(t, err, Update->Save.DiskFull)
+	if !asserts.Took(err, Update->Save.DiskFull) {
+		t.Error("no route")
+	}
 }
 
 // The package checks for itself: no record.

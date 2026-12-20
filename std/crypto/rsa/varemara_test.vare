@@ -291,10 +291,10 @@ func TestKeyErrors(t *testing.T) {
 		k.Primes[2] = big.NewInt(c.last, context.temp)
 		err := k.Validate()
 		if c.same {
-			if err == nil || !err.HasRoute(PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime) {
+			if err == nil || !err.HasRoute(PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime) {
 				t.Errorf("a factor twice: %v", err)
 			}
-		} else if err == nil || !err.HasRoute(PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall) {
+		} else if err == nil || !err.HasRoute(PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall) {
 			t.Errorf("a factor of 1: %v", err)
 		}
 	}
@@ -394,6 +394,9 @@ func TestMemory(t *testing.T) {
 	}
 	// A failed Precompute leaves the values without the key.
 	k.PublicKey.E++
+	if _, err := k.precompute(a); err == nil || !err.HasRoute(PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.EvenExponent) {
+		t.Errorf("precompute with an even exponent: %v", err)
+	}
 	k.Precompute(a)
 	if a.Live() != 8 {
 		t.Errorf("%d blocks for a wrong key, want 8", a.Live())

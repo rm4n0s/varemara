@@ -234,7 +234,7 @@ func TestKeyUpdateSpamPostHandshakeTLS13(t *testing.T) {
 	if err == nil || !err.HasRoute(Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage.UnexpectedMessage) || err.Message != "tls: too many non-advancing records" {
 		t.Fatalf("unexpected error: got %v", err)
 	}
-	if err := writer.Join(); err == nil || err.Tag != remoteAlert.UnexpectedMessage {
+	if err := writer.Join(); err == nil || !err.HasRoute(Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnexpectedMessage) {
 		t.Errorf("the client got %v", err)
 	}
 }

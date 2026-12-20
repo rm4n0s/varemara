@@ -1,0 +1,12 @@
+// Package asserts has helpers of tests in a package of its own, as many modules do. Its file imports testing, so
+// that a check that it makes is a check of the test that calls it (SPEC §28.3).
+package asserts
+
+import "testing"
+
+// On fails the test unless err came on the route r.
+func On(t *testing.T, err error, r route) {
+	if err == nil || !err.HasRoute(r) {
+		t.Error("another route")
+	}
+}

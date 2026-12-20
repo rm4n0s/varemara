@@ -4,11 +4,9 @@ package multipart
 // and what a broken reader or writer does.
 
 import (
-	"bufio"
 	"bytes"
 	"io"
 	"mem"
-	"mime/quotedprintable"
 	"net/textproto"
 	"os"
 	"strings"
@@ -238,6 +236,13 @@ func TestBrokenReader(t *testing.T) {
 		}
 		r.Free()
 	}
+	sticky := stickyErrorReader{r: &breaking{}}
+	defer func() { free(sticky.err) }()
+	for range 2 {
+		if _, err := sticky.Read(make([]byte, 1, context.temp)); err == nil || !err.HasRoute(stickyErrorReader.Read->breaking.Read.Broken) {
+			t.Errorf("stickyErrorReader: %v", err)
+		}
+	}
 	b := breaking{s: head + "bo"}
 	r := NewReader(&b, "b")
 	defer r.Free()
@@ -277,7 +282,7 @@ func TestNoProgress(t *testing.T) {
 	if n, err := p.Read(buf[:]); n != 2 || err != nil {
 		t.Errorf("Read = %d, %v", n, err)
 	}
-	if _, err := p.Read(buf[:]); err == nil || err.Tag != bufio.Reader.Peek.NoProgress {
+	if _, err := p.Read(buf[:]); err == nil || !err.HasRoute(Part.Read->Reader.failed->Reader.Peek.NoProgress) {
 		t.Errorf("Read: %v", err)
 	}
 }
@@ -327,6 +332,13 @@ func (f *full) Write(p []byte) int cant Full {
 }
 
 func TestBrokenWriter(t *testing.T) {
+	wants := [5]route{
+		Writer.WriteField->Writer.CreateFormField->Writer.end->full.Write.Full,
+		Writer.WriteField->PartWriter.Write->full.Write.Full,
+		Writer.WriteField->Writer.CreateFormField->Writer.end->full.Write.Full,
+		Writer.WriteField->PartWriter.Write->full.Write.Full,
+		Writer.Close->full.Write.Full,
+	}
 	for left := range 5 {
 		f := full{left: left}
 		w := NewWriter(&f)
@@ -339,8 +351,8 @@ func TestBrokenWriter(t *testing.T) {
 		if err == nil {
 			err = w.Close()
 		}
-		if err == nil || err.Tag != full.Write.Full {
-			t.Errorf("after %d writes: %v", left, err)
+		if err == nil || !err.HasRoute(wants[left]) {
+			t.Errorf("after %d writes: %v, want %s", left, err, string(wants[left]))
 		}
 		w.Free()
 	}
@@ -389,6 +401,7 @@ func TestMemory(t *testing.T) {
 		}
 	}
 
+	inCopy, inQuoted := 0, 0
 	for _, memory := range []int64{0, 4, 100} {
 		for i := range len(memoryForm) - len("--\r\n") {
 			r := NewReader(text(memoryForm[:i]), "b", a)
@@ -402,8 +415,13 @@ func TestMemory(t *testing.T) {
 				_ = form.RemoveAll()
 				form.Free()
 			} else {
-				switch err.Tag {
-				case Reader.ReadForm.UnexpectedEOF, Part.Read.UnexpectedEOF, textproto.Reader.ReadMIMEHeader.Protocol, quotedprintable.Reader.Read.InvalidSoftBreak:
+				switch err {
+				case Reader.ReadForm.UnexpectedEOF, textproto.Reader.ReadMIMEHeader.Protocol:
+				case Reader.ReadForm->Reader.readForm->copyRest->Part.Read.UnexpectedEOF:
+					inCopy++
+				case Reader.ReadForm->Reader.readForm->readUpTo->Part.Read->Reader.Read.InvalidSoftBreak:
+					inQuoted++
+				case Part.Read.UnexpectedEOF:
 				default:
 					t.Errorf("ReadForm of %q: %v", memoryForm[:i], err)
 				}
@@ -439,6 +457,9 @@ func TestMemory(t *testing.T) {
 			if err != nil || view(got) != want || fh.Size != int64(len(want)) {
 				t.Errorf("the file %s = %q, %v", fh.Filename, got, err)
 			}
+			if _, err := f.Read(make([]byte, 1, context.temp)); err == nil || !err.HasRoute(openFile.Read->SectionReader.Read.EOF) {
+				t.Errorf("Read at the end of the file: %v", err)
+			}
 			if err := f.Close(); err != nil {
 				t.Error(err)
 			}
@@ -449,7 +470,7 @@ func TestMemory(t *testing.T) {
 		}
 		files("RemoveAll", 0)
 		if memory < 100 {
-			if _, err := form.File["g"][0].Open(a); err == nil || !os.IsNotExist(err) {
+			if _, err := form.File["g"][0].Open(a); err == nil || !err.HasRoute(FileHeader.Open->Open->OpenFile.NotExist) {
 				t.Errorf("Open of a removed file: %v", err)
 			}
 		}
@@ -458,10 +479,14 @@ func TestMemory(t *testing.T) {
 		left("Free", 0)
 	}
 
+	if inCopy == 0 || inQuoted == 0 {
+		t.Errorf("%d forms end in a file, %d in a quoted text", inCopy, inQuoted)
+	}
+
 	// A form on disk that cannot be made leaves nothing.
 	r := NewReader(text(memoryForm), "b", a)
 	r.tempDir = glue(dir, "/none")
-	if _, err := r.ReadForm(0, a); err == nil || !os.IsNotExist(err) {
+	if _, err := r.ReadForm(0, a); err == nil || !err.HasRoute(Reader.ReadForm->Reader.readForm->CreateTemp->OpenFile.NotExist) {
 		t.Errorf("ReadForm without a directory: %v", err)
 	}
 	r.Free()
@@ -509,7 +534,7 @@ func TestFailedReadFormKeepsNothing(t *testing.T) {
 	}{
 		{first + "value without an end", Reader.ReadForm->Reader.readForm->readUpTo->Part.Read.UnexpectedEOF},
 		{first + "x\r\n--b\r\nno header\r\n\r\n", Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader.Protocol},
-		{"--b\r\nContent-Transfer-Encoding: quoted-printable\r\nContent-Disposition: form-data; name=a\r\n\r\n=\rx\r\n--b--\r\n", Part.Read->Reader.Read.InvalidHexByte},
+		{"--b\r\nContent-Transfer-Encoding: quoted-printable\r\nContent-Disposition: form-data; name=a\r\n\r\n=\rx\r\n--b--\r\n", Reader.ReadForm->Reader.readForm->readUpTo->Part.Read->Reader.Read.InvalidHexByte},
 	} {
 		tracking := mem.NewTracking()
 		var from strings.Reader = strings.NewReader(tt.in)

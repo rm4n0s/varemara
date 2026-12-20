@@ -9,6 +9,7 @@ package net
 
 import (
 	"cancel"
+	"internal/testroutes"
 	"mem"
 	"os"
 	"path/filepath"
@@ -40,12 +41,16 @@ func exists(name string) bool {
 // A thread that waits for another thread's read of the same socket looks at its
 // own token.
 func TestUnixCancelBehindAnother(t *testing.T) {
+	routes := testroutes.Of(t,
+		UnixConn.ReadFrom->conn.ReadFrom->Check.DeadlineExceeded,
+		UnixConn.ReadFromUnix->UnixConn.ReadFrom->conn.ReadFrom->Check.DeadlineExceeded,
+		UnixConn.ReadMsgUnix->conn.ReadFrom->Check.DeadlineExceeded)
 	dir := testDir(t)
 	defer removeDir(dir)
 	c, err := ListenUnixgram("unixgram", &UnixAddr{in(dir, "s"), "unixgram"})
 	check(t, "ListenUnixgram", err)
 	// The first read gives up after ten seconds, so that the test ends.
-	if err := c.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	if err := c.SetReadDeadline(time.Now().Add(10 * time.Second)); routes.Fails(err) {
 		t.Fatal(err)
 	}
 	cp := c
@@ -67,16 +72,17 @@ func TestUnixCancelBehindAnother(t *testing.T) {
 			context.cancel = source.Token()
 			err = read()
 		}()
-		if took := time.Since(start); err == nil || err.Tag != cancel.Check.DeadlineExceeded || took > 5*time.Second {
+		if took := time.Since(start); !routes.Fails(err) || err.Tag != cancel.Check.DeadlineExceeded || took > 5*time.Second {
 			t.Errorf("%d: %v after %v", i, err, took)
 		}
 		source.Free()
 	}
-	if err := c.Close(); err != nil {
+	if err := c.Close(); routes.Fails(err) {
 		t.Fatal(err)
 	}
 	join(t, first)
 	c.Free()
+	routes.Done()
 }
 
 func TestResolveUnixAddr(t *testing.T) {
@@ -136,6 +142,13 @@ func TestReadUnixgramWithUnnamedSocket(t *testing.T) {
 }
 
 func TestUnixgramWrite(t *testing.T) {
+	routes := testroutes.Of(t,
+		UnixConn.Write->conn.Write.Failed,
+		UnixConn.WriteMsgUnix->conn.WriteTo.WriteToConnected,
+		UnixConn.WriteTo->conn.WriteTo.WriteToConnected,
+		UnixConn.WriteTo->conn.WriteTo.WrongAddress,
+		UnixConn.WriteToUnix->UnixConn.WriteTo->conn.WriteTo.MissingAddress,
+		UnixConn.WriteToUnix->UnixConn.WriteTo->conn.WriteTo.WriteToConnected)
 	dir := testDir(t)
 	defer removeDir(dir)
 	raddr := UnixAddr{in(dir, "s"), "unixgram"}
@@ -147,13 +160,13 @@ func TestUnixgramWrite(t *testing.T) {
 	check(t, "Dial", err)
 	u := c.(*UnixConn)
 	b := temp("CONNECTED-MODE SOCKET")
-	if _, err := u.WriteToUnix(b, &raddr); err == nil || !err.HasRoute(UnixConn.WriteToUnix->UnixConn.WriteTo->conn.WriteTo.WriteToConnected) {
+	if _, err := u.WriteToUnix(b, &raddr); !routes.Fails(err) || !err.HasRoute(UnixConn.WriteToUnix->UnixConn.WriteTo->conn.WriteTo.WriteToConnected) {
 		t.Errorf("should fail as WriteToConnected: %v", err)
 	}
-	if _, err := u.WriteTo(b, &raddr); err == nil || err.Tag != conn.WriteTo.WriteToConnected {
+	if _, err := u.WriteTo(b, &raddr); !routes.Fails(err) || !err.HasRoute(UnixConn.WriteTo->conn.WriteTo.WriteToConnected) {
 		t.Errorf("should fail as WriteToConnected: %v", err)
 	}
-	if _, _, err := u.WriteMsgUnix(b, nil, &raddr); err == nil || !err.HasRoute(UnixConn.WriteMsgUnix->conn.WriteTo.WriteToConnected) {
+	if _, _, err := u.WriteMsgUnix(b, nil, &raddr); !routes.Fails(err) || !err.HasRoute(UnixConn.WriteMsgUnix->conn.WriteTo.WriteToConnected) {
 		t.Errorf("should fail as WriteToConnected: %v", err)
 	}
 	_, err = c.Write(b)
@@ -172,15 +185,15 @@ func TestUnixgramWrite(t *testing.T) {
 	check(t, "WriteTo", err)
 	_, _, err = q.WriteMsgUnix(b, nil, &raddr)
 	check(t, "WriteMsgUnix", err)
-	if _, err := q.Write(b); err == nil {
+	if _, err := q.Write(b); !routes.Fails(err) {
 		t.Error("should fail")
 	}
-	if _, err := q.WriteToUnix(b, nil); err == nil || err.Tag != conn.WriteTo.MissingAddress {
+	if _, err := q.WriteToUnix(b, nil); !routes.Fails(err) || !err.HasRoute(UnixConn.WriteToUnix->UnixConn.WriteTo->conn.WriteTo.MissingAddress) {
 		t.Errorf("to nobody: %v", err)
 	}
 	other, udp := UnixAddr{raddr.Name, "unix"}, UDPAddr{IP: IPv4(127, 0, 0, 1), Port: 9}
 	for _, a := range []Addr{&other, &udp} {
-		if _, err := q.WriteTo(b, a); err == nil || !err.HasRoute(UnixConn.WriteTo->conn.WriteTo.WrongAddress) {
+		if _, err := q.WriteTo(b, a); !routes.Fails(err) || !err.HasRoute(UnixConn.WriteTo->conn.WriteTo.WrongAddress) {
 			t.Errorf("to another network: %v", err)
 		}
 	}
@@ -197,6 +210,7 @@ func TestUnixgramWrite(t *testing.T) {
 			t.Errorf("got %d bytes from %v", n, from)
 		}
 	}
+	routes.Done()
 }
 
 func TestUnixConnLocalAndRemoteNames(t *testing.T) {
@@ -388,48 +402,60 @@ func TestUnixRights(t *testing.T) {
 }
 
 func TestUnixErrors(t *testing.T) {
+	routes := testroutes.Of(t,
+		Dial->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist,
+		Dial->Dialer.Dial->Dialer.dialUnix->openSocket.Refused,
+		DialUnix->Dialer.dialUnix.MissingAddress,
+		Dialer.Dial.MismatchedLocalAddr,
+		ListenUnix->ListenConfig.listenUnix->openSocket.AddrInUse,
+		ListenUnix->parseNetwork.UnknownNetwork,
+		ListenUnix.MissingAddress,
+		ListenUnixgram->parseNetwork.UnknownNetwork,
+		ListenUnixgram.MissingAddress,
+		UnixListener.Accept->listener.Accept.Timeout)
 	dir := testDir(t)
 	defer removeDir(dir)
 	name := in(dir, "s")
 	addr := UnixAddr{name, "unix"}
-	if _, err := Dial("unix", name); err == nil || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist) {
+	if _, err := Dial("unix", name); !routes.Fails(err) || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist) {
 		t.Error(err)
 	}
-	if _, err := DialUnix("unix", nil, nil); err == nil || !err.HasRoute(DialUnix->Dialer.dialUnix.MissingAddress) {
+	if _, err := DialUnix("unix", nil, nil); !routes.Fails(err) || !err.HasRoute(DialUnix->Dialer.dialUnix.MissingAddress) {
 		t.Error(err)
 	}
-	if _, err := ListenUnix("unix", nil); err == nil || !err.HasRoute(ListenUnix.MissingAddress) {
+	if _, err := ListenUnix("unix", nil); !routes.Fails(err) || !err.HasRoute(ListenUnix.MissingAddress) {
 		t.Error(err)
 	}
-	if _, err := ListenUnixgram("unixgram", nil); err == nil || !err.HasRoute(ListenUnixgram.MissingAddress) {
+	if _, err := ListenUnixgram("unixgram", nil); !routes.Fails(err) || !err.HasRoute(ListenUnixgram.MissingAddress) {
 		t.Error(err)
 	}
-	if _, err := ListenUnixgram("unix", &addr); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+	if _, err := ListenUnixgram("unix", &addr); !routes.Fails(err) || err.Tag != parseNetwork.UnknownNetwork {
 		t.Error(err)
 	}
-	if _, err := ListenUnix("unixgram", &addr); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+	if _, err := ListenUnix("unixgram", &addr); !routes.Fails(err) || err.Tag != parseNetwork.UnknownNetwork {
 		t.Error(err)
 	}
 	l, err := ListenUnix("unix", &addr)
 	check(t, "ListenUnix", err)
-	if _, err := ListenUnix("unix", &addr); err == nil || !err.HasRoute(ListenUnix->ListenConfig.listenUnix->openSocket.AddrInUse) {
+	if _, err := ListenUnix("unix", &addr); !routes.Fails(err) || !err.HasRoute(ListenUnix->ListenConfig.listenUnix->openSocket.AddrInUse) {
 		t.Error(err)
 	}
 	err = l.SetDeadline(time.Now())
 	check(t, "SetDeadline", err)
-	if _, err := l.Accept(); err == nil || !err.HasRoute(UnixListener.Accept->listener.Accept.Timeout) || err.Tag != Listener.Accept.Timeout {
+	if _, err := l.Accept(); !routes.Fails(err) || !err.HasRoute(UnixListener.Accept->listener.Accept.Timeout) || err.Tag != Listener.Accept.Timeout {
 		t.Error(err)
 	}
 	l.SetUnlinkOnClose(false)
 	l.Free()
 	// The file is there, and nobody behind it.
-	if _, err := Dial("unix", name); !IsRefused(err) {
+	if _, err := Dial("unix", name); !(routes.Fails(err) && IsRefused(err)) {
 		t.Error(err)
 	}
 	d := Dialer{LocalAddr: &UnixAddr{name, "unixgram"}}
-	if _, err := d.Dial("unix", name); err == nil || err.Tag != Dialer.Dial.MismatchedLocalAddr {
+	if _, err := d.Dial("unix", name); !routes.Fails(err) || err.Tag != Dialer.Dial.MismatchedLocalAddr {
 		t.Error(err)
 	}
+	routes.Done()
 }
 
 func TestUnixgramAutobind(t *testing.T) {

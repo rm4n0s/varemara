@@ -298,7 +298,7 @@ func TestCloseWakesWaiting(t *testing.T) {
 		for i := 0; i < 3; i++ {
 			wg.Go(func() {
 				context.allocator = context.temp
-				if err := db.Ping(); err != nil && err.HasRoute(DB.conn.Closed) {
+				if err := db.Ping(); err != nil && err.HasRoute(DB.connRetry.func1->DB.conn.Closed) {
 					closed.Add(1)
 				}
 			}, mem.Heap())
@@ -640,7 +640,7 @@ func TestCursorOwner(t *testing.T) {
 		want(2)
 		rows.Next()
 		// A Rows that a query returned takes no cursor.
-		if err := rows.Scan(rows); err == nil || err.Tag != ConvertAssign.UnsupportedScan {
+		if err := rows.Scan(rows); err == nil || !err.HasRoute(Rows.Scan->Rows.scanLocked->rowsColumnScannerRows.ScanColumn->ConvertAssign.UnsupportedScan) {
 			t.Errorf("Scan into the Rows itself: %v", err)
 		}
 		if err := rows.Scan(&second); err != nil {

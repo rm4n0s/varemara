@@ -105,7 +105,7 @@ func TestCopyFS(t *testing.T) {
 
 	// Test whether CopyFS disallows copying for disk filesystem when there is any
 	// existing file in the destination directory.
-	if err := os.CopyFS(to, fsys); !os.IsExist(err) || err.Tag != os.OpenFile.Exist {
+	if err := os.CopyFS(to, fsys); !os.IsExist(err) || !err.HasRoute(CopyFS->WalkDir->walkDir->walkDir->CopyFS.func2->copyEntry->OpenFile.Exist) {
 		t.Errorf("CopyFS should have failed and returned error when there is any existing file in the destination directory (in disk filesystem), got: %v", err)
 	}
 

@@ -116,8 +116,8 @@ func TestReadDir(t *testing.T) {
 	defer removeAll(t, dir)
 
 	dirname := in(dir, "rumpelstilzchen")
-	if _, err := ReadDir(dirname); err == nil {
-		t.Fatalf("ReadDir %s: error expected, none found", dirname)
+	if _, err := ReadDir(dirname); err == nil || !err.HasRoute(ReadDir->Open->OpenFile.NotExist) {
+		t.Fatalf("ReadDir %s: NotExist expected, got %s", dirname, msg(err))
 	}
 
 	filename := in(dir, "foo")

@@ -10,6 +10,7 @@ package net
 import (
 	"cancel"
 	"internal/dnsmessage"
+	"internal/testroutes"
 	"mem"
 	"strings"
 	"sync/atomic"
@@ -314,6 +315,9 @@ func TestLookupTorOnion(t *testing.T) {
 }
 
 func TestLookupIPWithConfig(t *testing.T) {
+	routes := testroutes.Of(t,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestLookupIPWithConfig.func1->timeout.Timeout,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost)
 	var s fakeDNSServer
 	s.handle = func(q *query) dnsmessage.Builder cant {
 		switch q.server {
@@ -361,7 +365,7 @@ func TestLookupIPWithConfig(t *testing.T) {
 		_ = write(t, s.dir, "resolv.conf", strings.Join([]string{tt.first, tt.servers}, "", context.temp))
 		addrs, err := r.LookupIPAddr(tt.name)
 		got := ""
-		if err != nil {
+		if routes.Fails(err) {
 			got = err.Tag.Name
 		} else {
 			got = texts(addrs)
@@ -370,6 +374,7 @@ func TestLookupIPWithConfig(t *testing.T) {
 			t.Errorf("%s with %q: got %q (%v), want %q", tt.name, tt.first, got, err, tt.want)
 		}
 	}
+	routes.Done()
 }
 
 // The hosts of the file are found without a server, and their aliases.
@@ -424,20 +429,20 @@ func TestErrorForOriginalNameWhenSearching(t *testing.T) {
 	defer s.stop()
 	for _, tt := range []struct {
 		strict bool
-		tag    tag
+		want   route
 	}{
-		{true, answer.check.ServerFailure},
-		{false, answer.check.NoSuchHost},
+		{true, Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure},
+		{false, Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost},
 	} {
 		r.StrictErrors = tt.strict
 		_, err := r.LookupIPAddr("doesnotexist.domain")
-		if err == nil || err.Tag != tt.tag {
+		if err == nil || !err.HasRoute(tt.want) {
 			t.Errorf("strict %t: %v", tt.strict, err)
 			continue
 		}
 		name, _ := err.String("name")
 		server, _ := err.String("server")
-		if name != "doesnotexist.domain" || server != "192.0.2.1:53" || !err.HasRoute(Resolver.lookupIPs->Resolver.tryOneName) {
+		if name != "doesnotexist.domain" || server != "192.0.2.1:53" {
 			t.Errorf("strict %t: %v, name %q, server %q", tt.strict, err, name, server)
 		}
 	}
@@ -445,6 +450,9 @@ func TestErrorForOriginalNameWhenSearching(t *testing.T) {
 
 // Issue 15434. If a name server gives a lame referral, continue to the next.
 func TestIgnoreLameReferrals(t *testing.T) {
+	routes := testroutes.Of(t,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost)
 	var s fakeDNSServer
 	s.handle = func(q *query) dnsmessage.Builder cant {
 		if q.server == "192.0.2.2:53" {
@@ -471,13 +479,14 @@ func TestIgnoreLameReferrals(t *testing.T) {
 		t.Errorf("got %v", ips)
 	}
 	free(ips)
-	if _, err := r.LookupIP("ip4", "empty.com"); err == nil || err.Tag != answer.check.NoSuchHost {
+	if _, err := r.LookupIP("ip4", "empty.com"); !routes.Fails(err) || !err.HasRoute(Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost) {
 		t.Errorf("an answer without records: %v", err)
 	}
 	_ = write(t, s.dir, "resolv.conf", "nameserver 192.0.2.1")
-	if _, err := r.LookupIP("ip4", "www.golang.org"); err == nil || !err.HasRoute(Resolver.tryOneName->answer.check.BadAnswer) || why(err) != "lame referral" {
+	if _, err := r.LookupIP("ip4", "www.golang.org"); !routes.Fails(err) || !err.HasRoute(Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer) || why(err) != "lame referral" {
 		t.Errorf("only a lame referral: %v", err)
 	}
+	routes.Done()
 }
 
 // Answers with another ID or another question are from somebody else, and are not
@@ -563,6 +572,12 @@ func TestRetryAndRotate(t *testing.T) {
 
 // Issue 13295, 19592: what StrictErrors does with servers that fail for a while.
 func TestStrictErrors(t *testing.T) {
+	routes := testroutes.Of(t,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestStrictErrors.func1->timeout.Timeout,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestStrictErrors.func1.SocketOnFire,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestStrictErrors.func1->timeout.Timeout)
 	var s fakeDNSServer
 	var which struct {
 		name string // "" for none
@@ -620,7 +635,7 @@ func TestStrictErrors(t *testing.T) {
 			}
 			addrs, err := r.LookupIPAddr("test-issue19592")
 			got := ""
-			if err != nil {
+			if routes.Fails(err) {
 				got = err.Tag.Name
 			} else {
 				got = texts(addrs)
@@ -633,7 +648,7 @@ func TestStrictErrors(t *testing.T) {
 	// The same for TXT, whose search stops at the first error when it is strict.
 	which.name, which.typ, which.how = searchX, 0, "timeout"
 	r.StrictErrors = true
-	if _, err := r.LookupTXT("test-issue19592"); !IsTimeout(err) {
+	if _, err := r.LookupTXT("test-issue19592"); !(routes.Fails(err) && IsTimeout(err)) {
 		t.Errorf("strict LookupTXT: %v", err)
 	}
 	r.StrictErrors = false
@@ -643,6 +658,7 @@ func TestStrictErrors(t *testing.T) {
 		t.Errorf("got %v", txt)
 	}
 	free(txt)
+	routes.Done()
 }
 
 func TestNoSuchHost(t *testing.T) {
@@ -666,10 +682,10 @@ func TestNoSuchHost(t *testing.T) {
 	defer s.stop()
 	for i := range 3 {
 		which = i
-		if _, err := r.LookupIPAddr(".golang.org"); err == nil || err.Tag != Resolver.lookupIPs.NoSuchHost {
+		if _, err := r.LookupIPAddr(".golang.org"); err == nil || !err.HasRoute(Resolver.LookupIPAddr->Resolver.lookupIPs.NoSuchHost) {
 			t.Errorf("%d: a name that is none: %v", i, err)
 		}
-		if _, err := r.LookupIPAddr("invalid.invalid"); err == nil || !err.HasRoute(Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost) || !IsNotFound(err) || IsTimeout(err) {
+		if _, err := r.LookupIPAddr("invalid.invalid"); err == nil || !err.HasRoute(Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost) || !IsNotFound(err) || IsTimeout(err) {
 			t.Errorf("%d: LookupIPAddr: %v", i, err)
 		}
 		if _, err := r.LookupMX("invalid.invalid"); err == nil || !IsNotFound(err) {
@@ -691,7 +707,7 @@ func TestNoSuchHost(t *testing.T) {
 	if _, err := r.LookupIP("ip", ""); err == nil || !err.HasRoute(Resolver.LookupIP->Resolver.lookupNetwork.NoSuchHost) {
 		t.Errorf("LookupIP of nothing: %v", err)
 	}
-	if _, err := r.LookupIP("tcp", "a"); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+	if _, err := r.LookupIP("tcp", "a"); err == nil || !err.HasRoute(Resolver.LookupIP->Resolver.lookupNetwork->parseNetwork.UnknownNetwork) {
 		t.Errorf("LookupIP with tcp: %v", err)
 	}
 }
@@ -699,6 +715,12 @@ func TestNoSuchHost(t *testing.T) {
 // Every kind of record, with those of other types between them, and with names
 // that are none (CVE-2021-33195).
 func TestRecords(t *testing.T) {
+	routes := testroutes.Of(t,
+		Resolver.LookupAddr->someLeft.InvalidNames,
+		Resolver.LookupCNAME->someLeft.InvalidNames,
+		Resolver.LookupMX->someLeft.InvalidNames,
+		Resolver.LookupNS->someLeft.InvalidNames,
+		Resolver.LookupSRV->someLeft.InvalidNames)
 	var s fakeDNSServer
 	var bad bool
 	onlyBad := &bad
@@ -746,7 +768,7 @@ func TestRecords(t *testing.T) {
 	r := s.start(t, "nameserver 192.0.2.1")
 	defer s.stop()
 
-	if _, err := r.LookupCNAME("golang.org"); err == nil || !err.HasRoute(Resolver.LookupCNAME->someLeft.InvalidNames) {
+	if _, err := r.LookupCNAME("golang.org"); !routes.Fails(err) || !err.HasRoute(Resolver.LookupCNAME->someLeft.InvalidNames) {
 		t.Errorf("LookupCNAME: %v", err)
 	}
 	cname, srvs, err := r.LookupSRV("target", "tcp", "golang.org")
@@ -756,7 +778,7 @@ func TestRecords(t *testing.T) {
 	}
 	strings.Free(cname)
 	free(srvs)
-	if _, _, err := r.LookupSRV("hdr", "tcp", "golang.org."); err == nil || !err.HasRoute(Resolver.LookupSRV->someLeft.InvalidNames) {
+	if _, _, err := r.LookupSRV("hdr", "tcp", "golang.org."); !routes.Fails(err) || !err.HasRoute(Resolver.LookupSRV->someLeft.InvalidNames) {
 		t.Errorf("LookupSRV with a bad header: %v", err)
 	}
 	mxs, err := r.LookupMX("golang.org")
@@ -786,18 +808,19 @@ func TestRecords(t *testing.T) {
 	free(txt)
 
 	bad = true
-	if _, _, err := r.LookupSRV("target", "tcp", "golang.org"); err == nil || err.Tag != someLeft.InvalidNames {
+	if _, _, err := r.LookupSRV("target", "tcp", "golang.org"); !routes.Fails(err) || err.Tag != someLeft.InvalidNames {
 		t.Errorf("LookupSRV: %v", err)
 	}
-	if _, err := r.LookupMX("golang.org"); err == nil || err.Tag != someLeft.InvalidNames {
+	if _, err := r.LookupMX("golang.org"); !routes.Fails(err) || err.Tag != someLeft.InvalidNames {
 		t.Errorf("LookupMX: %v", err)
 	}
-	if _, err := r.LookupNS("golang.org"); err == nil || err.Tag != someLeft.InvalidNames {
+	if _, err := r.LookupNS("golang.org"); !routes.Fails(err) || err.Tag != someLeft.InvalidNames {
 		t.Errorf("LookupNS: %v", err)
 	}
-	if _, err := r.LookupAddr("192.0.2.42"); err == nil || err.Tag != someLeft.InvalidNames {
+	if _, err := r.LookupAddr("192.0.2.42"); !routes.Fails(err) || err.Tag != someLeft.InvalidNames {
 		t.Errorf("LookupAddr: %v", err)
 	}
+	routes.Done()
 }
 
 // The functions without a resolver use DefaultResolver. Nothing here asks a
@@ -870,10 +893,10 @@ func TestDefaultResolver(t *testing.T) {
 	if a, err := ResolveIPAddr("", "localhost"); err != nil || a.String(context.temp) != "fe80::1%lo0" {
 		t.Errorf("ResolveIPAddr = %v, %v", a, err)
 	}
-	if _, err := ResolveIPAddr("ip4", "localhost"); err == nil || err.Tag != Resolver.internetAddrs.NoSuitableAddress {
+	if _, err := ResolveIPAddr("ip4", "localhost"); err == nil || !err.HasRoute(ResolveIPAddr->resolveOne->Resolver.internetAddrs.NoSuitableAddress) {
 		t.Errorf("ResolveIPAddr: %v", err)
 	}
-	if _, err := ResolveIPAddr("tcp", "localhost"); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+	if _, err := ResolveIPAddr("tcp", "localhost"); err == nil || !err.HasRoute(ResolveIPAddr->parseNetwork.UnknownNetwork) {
 		t.Errorf("ResolveIPAddr: %v", err)
 	}
 	if s := (*IPAddr)(nil).String(context.temp); s != "<nil>" {
@@ -899,6 +922,8 @@ func TestDefaultResolver(t *testing.T) {
 
 // Dial takes a host name, and tries its addresses one after the other.
 func TestDialName(t *testing.T) {
+	routes := testroutes.Of(t,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost)
 	l := newLocalListener(t, "tcp4")
 	defer l.Free()
 	var s fakeDNSServer
@@ -925,12 +950,13 @@ func TestDialName(t *testing.T) {
 		t.Errorf("connected with %v", *a)
 	}
 	c.Free()
-	if _, err := d.Dial("tcp", JoinHostPort("nobody.example", port, context.temp)); !IsNotFound(err) {
+	if _, err := d.Dial("tcp", JoinHostPort("nobody.example", port, context.temp)); !(routes.Fails(err) && IsNotFound(err)) {
 		t.Errorf("Dial of nobody: %v", err)
 	}
-	if _, err := d.Dial("tcp6", JoinHostPort("server.example", port, context.temp)); !IsNotFound(err) {
+	if _, err := d.Dial("tcp6", JoinHostPort("server.example", port, context.temp)); !(routes.Fails(err) && IsNotFound(err)) {
 		t.Errorf("Dial over IPv6: %v", err)
 	}
+	routes.Done()
 }
 
 // What the question says, and answers of the longest names.
@@ -983,6 +1009,11 @@ func TestQuery(t *testing.T) {
 
 // Servers that answer with something that is wrong.
 func TestBadAnswers(t *testing.T) {
+	routes := testroutes.Of(t,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer)
 	var s fakeDNSServer
 	var which int
 	w := &which
@@ -1014,7 +1045,7 @@ func TestBadAnswers(t *testing.T) {
 	for i, want := range []string{"server misbehaving", "server misbehaving", cannotUnmarshal, ""} {
 		which = i
 		_, err := r.LookupIPAddr("www.golang.org")
-		if err == nil || i < 3 && why(err) != want || i == 3 && !IsNotFound(err) || isTemporary(err) {
+		if !routes.Fails(err) || i < 3 && why(err) != want || i == 3 && !IsNotFound(err) || isTemporary(err) {
 			t.Errorf("%d: %v, %q", i, err, why(err))
 		}
 	}
@@ -1022,9 +1053,10 @@ func TestBadAnswers(t *testing.T) {
 	s.handle = func(q *query) dnsmessage.Builder cant {
 		return q.reply(dnsmessage.Header{RCode: dnsmessage.RCodeServerFailure})
 	}
-	if _, err := r.LookupIPAddr("www.golang.org"); err == nil || !isTemporary(err) || IsNotFound(err) || IsTimeout(err) {
+	if _, err := r.LookupIPAddr("www.golang.org"); !routes.Fails(err) || !isTemporary(err) || IsNotFound(err) || IsTimeout(err) {
 		t.Errorf("SERVFAIL: %v", err)
 	}
+	routes.Done()
 }
 
 // A token ends a lookup: no other server and no other name is tried.
@@ -1042,10 +1074,10 @@ func TestLookupCancel(t *testing.T) {
 	r := s.start(t, "nameserver 192.0.2.1\nnameserver 192.0.2.2\nsearch a b")
 	defer s.stop()
 	context.cancel = source.Token()
-	if _, err := r.LookupIPAddr("www.golang.org"); err == nil || err.Tag != cancel.Check.Cancelled {
+	if _, err := r.LookupIPAddr("www.golang.org"); err == nil || !err.HasRoute(Resolver.LookupIPAddr->Resolver.lookupIPs->Check.Cancelled) {
 		t.Errorf("LookupIPAddr: %v", err)
 	}
-	if _, err := r.LookupTXT("www.golang.org"); err == nil || err.Tag != cancel.Check.Cancelled {
+	if _, err := r.LookupTXT("www.golang.org"); err == nil || !err.HasRoute(Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestLookupCancel.func1->Check.Cancelled) {
 		t.Errorf("LookupTXT: %v", err)
 	}
 	if got := s.noted(); got != "asked asked " {
@@ -1079,6 +1111,12 @@ func TestZoneOfALiteral(t *testing.T) {
 // temporary failure in Go: also with StrictErrors the next name of the search
 // list is asked.
 func TestStrictErrorsOfAClosedStream(t *testing.T) {
+	routes := testroutes.Of(t,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.streamRoundTrip->ReadFull->readAtLeast->TCPConn.Read->conn.Read.EOF,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.streamRoundTrip->ReadFull.UnexpectedEOF,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.streamRoundTrip->ReadFull->readAtLeast->TCPConn.Read->conn.Read.EOF,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.streamRoundTrip->ReadFull.UnexpectedEOF,
+		TCPListener.Accept->listener.Accept.Closed)
 	dir := testDir(t)
 	defer removeDir(dir)
 	writeHosts(t, dir)
@@ -1090,7 +1128,7 @@ func TestStrictErrorsOfAClosedStream(t *testing.T) {
 		server := spawn(t, func() cant {
 			for {
 				c, err := lp.Accept()
-				if err != nil {
+				if routes.Fails(err) {
 					return
 				}
 				var query [512]byte
@@ -1103,26 +1141,27 @@ func TestStrictErrorsOfAClosedStream(t *testing.T) {
 		to := JoinHostPort("127.0.0.1", itoa(l.laddr.Port), context.temp)
 		dialer := clone(func(network, address string) Conn cant { return try Dial("tcp4", to) })
 		r := Resolver{Dial: dialer, StrictErrors: true, hosts: in(dir, "hosts"), config: config, host: "me"}
-		if _, err := r.LookupTXT("name"); err == nil {
+		if _, err := r.LookupTXT("name"); !routes.Fails(err) {
 			t.Errorf("LookupTXT worked")
 		}
 		if n := atomic.LoadUint32(count); n != 2 {
 			t.Errorf("%q: LookupTXT asked %d times, want 2", sent, n)
 		}
 		atomic.StoreUint32(count, 0)
-		if _, err := r.LookupIP("ip4", "name"); err == nil {
+		if _, err := r.LookupIP("ip4", "name"); !routes.Fails(err) {
 			t.Errorf("LookupIP worked")
 		}
 		if n := atomic.LoadUint32(count); n != 2 {
 			t.Errorf("%q: LookupIP asked %d times, want 2", sent, n)
 		}
-		if err := l.Close(); err != nil {
+		if err := l.Close(); routes.Fails(err) {
 			t.Fatal(err)
 		}
 		join(t, server)
 		l.Free()
 		free(dialer)
 	}
+	routes.Done()
 }
 
 // The forms that Go gives: LookupHost has the addresses of the file of hosts in
@@ -1176,6 +1215,14 @@ func TestLookupForms(t *testing.T) {
 // A record that is damaged is BadAnswer with the name and the server, in every
 // lookup, as in Go.
 func TestDamagedRecords(t *testing.T) {
+	routes := testroutes.Of(t,
+		Resolver.LookupAddr->answer.read.BadAnswer,
+		Resolver.LookupCNAME->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		Resolver.LookupMX->answer.read.BadAnswer,
+		Resolver.LookupNS->answer.read.BadAnswer,
+		Resolver.LookupSRV->answer.read.BadAnswer,
+		Resolver.LookupTXT->answer.read.BadAnswer)
 	var s fakeDNSServer
 	which := 0
 	w := &which
@@ -1195,12 +1242,12 @@ func TestDamagedRecords(t *testing.T) {
 	defer s.stop()
 	bad := func(err error, name string, at route) {
 		asked, server, reason := "", "", ""
-		if err != nil {
+		if routes.Fails(err) {
 			asked, _ = err.String("name")
 			server, _ = err.String("server")
 			reason = why(err)
 		}
-		if err == nil || !err.HasRoute(at) || asked != name || server != "192.0.2.1:53" || reason != cannotUnmarshal {
+		if !routes.Fails(err) || !err.HasRoute(at) || asked != name || server != "192.0.2.1:53" || reason != cannotUnmarshal {
 			t.Errorf("%v: name %q, server %q, why %q", err, asked, server, reason)
 		}
 	}
@@ -1222,4 +1269,5 @@ func TestDamagedRecords(t *testing.T) {
 	which = 2
 	_, err = r.LookupTXT("g.test")
 	bad(err, "g.test", Resolver.LookupTXT->answer.read.BadAnswer)
+	routes.Done()
 }

@@ -395,7 +395,7 @@ func TestClientRedirectNoLocation(t *testing.T) {
 		t.Errorf("Foo header = %q; want Bar", got)
 	}
 	resp.Free()
-	if _, err := c.Get(cat(f.url, "/bad")); !err.HasRoute(headersCopier.nextRequest->URL.Parse->Parse.InvalidHost) {
+	if _, err := c.Get(cat(f.url, "/bad")); !err.HasRoute(Client.Get->Client.Do->headersCopier.nextRequest->URL.Parse->Parse.InvalidHost) {
 		t.Errorf("a bad Location: %v", err.Route())
 	}
 	_, err = c.Get(cat(f.url, "/other"))
@@ -812,7 +812,7 @@ func TestClientCancel(t *testing.T) {
 		if timeout == 0 {
 			// The token of the thread that reads.
 			src2.Cancel()
-			if _, err := resp.Body.Read(buf[:]); !err.HasRoute(cancel.Check.Cancelled) {
+			if _, err := resp.Body.Read(buf[:]); !err.HasRoute(bodyEOFSignal.Read->Check.Cancelled) {
 				t.Errorf("Read = %v", err)
 			}
 		}
@@ -822,7 +822,7 @@ func TestClientCancel(t *testing.T) {
 	}
 	context.cancel = src.Token()
 	c := Client{Transport: &tr}
-	if _, err := c.Get(f.url); !err.HasRoute(cancel.Check.Cancelled) || net.IsTimeout(err) {
+	if _, err := c.Get(f.url); !err.HasRoute(Client.Get->Client.Do->Client.send->Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->Reader.Peek->Reader.fill->persistConn.Read->TCPConn.Read->conn.Read->Check.Cancelled) || net.IsTimeout(err) {
 		t.Errorf("Get = %v", err)
 	}
 	// It is done already: nothing is sent.
@@ -1404,7 +1404,7 @@ func testClientTimeout_Headers(t *testing.T, mode testMode) {
 	defer atomic.StoreUint32(release, 1)
 	cs.c.Timeout = 5 * time.Millisecond
 	_, err := cs.c.Get(cs.url)
-	if !net.IsTimeout(err) || !err.HasRoute(cancel.Check.DeadlineExceeded) {
+	if !net.IsTimeout(err) || !err.HasRoute(Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Check.DeadlineExceeded) {
 		t.Errorf("Get: %v", err)
 	}
 }
@@ -1432,7 +1432,7 @@ func testClientTimeoutCancel(t *testing.T, mode testMode) {
 	}
 	defer res.Free()
 	src.Cancel()
-	if _, err := io.Copy(io.Discard, res.Body); !err.HasRoute(cancel.Check.Cancelled) {
+	if _, err := io.Copy(io.Discard, res.Body); mode == http1Mode && !err.HasRoute(cancelTimerBody.Read->bodyEOFSignal.Read->Check.Cancelled) || !err.HasRoute(cancel.Check.Cancelled) {
 		t.Errorf("error = %v; want Cancelled", err)
 	}
 }

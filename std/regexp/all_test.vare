@@ -36,21 +36,23 @@ var goodRe = []string{
 type stringError struct {
 	re  string
 	err string
+	r   route
 }
 
 var badRe = []stringError{
-	{`*`, "missing argument to repetition operator: `*`"},
-	{`+`, "missing argument to repetition operator: `+`"},
-	{`?`, "missing argument to repetition operator: `?`"},
-	{`(abc`, "missing closing ): `(abc`"},
-	{`abc)`, "unexpected ): `abc)`"},
-	{`x[a-z`, "missing closing ]: `[a-z`"},
-	{`[z-a]`, "invalid character class range: `z-a`"},
-	{`abc\`, "trailing backslash at end of expression"},
-	{`a**`, "invalid nested repetition operator: `**`"},
-	{`a*+`, "invalid nested repetition operator: `*+`"},
-	{`\x`, "invalid escape sequence: `\\x`"},
-	{strings.Repeat(`\pL`, 27000), "expression too large"},
+	{`*`, "missing argument to repetition operator: `*`", Compile->compile->Parse.MissingRepeatArgument},
+	{`+`, "missing argument to repetition operator: `+`", Compile->compile->Parse.MissingRepeatArgument},
+	{`?`, "missing argument to repetition operator: `?`", Compile->compile->Parse.MissingRepeatArgument},
+	{`(abc`, "missing closing ): `(abc`", Compile->compile->Parse.MissingParen},
+	{`abc)`, "unexpected ): `abc)`", Compile->compile->Parse.UnexpectedParen},
+	{`x[a-z`, "missing closing ]: `[a-z`", Compile->compile->Parse.MissingBracket},
+	{`[z-a]`, "invalid character class range: `z-a`", Compile->compile->Parse.InvalidCharRange},
+	{`abc\`, "trailing backslash at end of expression", Compile->compile->Parse.TrailingBackslash},
+	{`a**`, "invalid nested repetition operator: `**`", Compile->compile->Parse.InvalidRepeatOp},
+	{`a*+`, "invalid nested repetition operator: `*+`", Compile->compile->Parse.InvalidRepeatOp},
+	{`\x`, "invalid escape sequence: `\\x`", Compile->compile->Parse.InvalidEscape},
+	{`a{1001}`, "invalid repeat count: `{1001}`", Compile->compile->Parse.InvalidRepeatSize},
+	{strings.Repeat(`\pL`, 27000), "expression too large", Compile->compile->Parse.Large},
 }
 
 // errorText returns the text that Go's error has: the message and the part of
@@ -80,8 +82,14 @@ func TestGoodCompile(t *testing.T) {
 }
 
 func TestBadCompile(t *testing.T) {
+	if _, err := compile(`a{1001}`, syntax.POSIX, true, context.allocator); err == nil || !err.HasRoute(compile->Parse.InvalidRepeatSize) {
+		t.Errorf("compile: %v", err)
+	}
 	for i := 0; i < len(badRe); i++ {
 		compileTest(t, badRe[i].re, badRe[i].err).Free()
+		if _, err := Compile(badRe[i].re); err == nil || !err.HasRoute(badRe[i].r) {
+			t.Errorf("compiling %.20q: %v, want %s", badRe[i].re, err, string(badRe[i].r))
+		}
 	}
 }
 
@@ -696,8 +704,8 @@ func TestUnmarshalText(t *testing.T) {
 	t.Run("invalid pattern", func(t *testing.T) {
 		var re Regexp
 		err := re.UnmarshalText(strings.Bytes(`\`, context.temp))
-		if err == nil {
-			t.Error("unexpected success")
+		if err == nil || !err.HasRoute(Regexp.UnmarshalText->Compile->compile->Parse.TrailingBackslash) {
+			t.Errorf("UnmarshalText: %v", err)
 		}
 	})
 }

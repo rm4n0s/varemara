@@ -11,6 +11,7 @@ package net
 import (
 	"cancel"
 	"internal/strconv"
+	"internal/testroutes"
 	"mem"
 	"net/netip"
 	"runtime"
@@ -98,22 +99,29 @@ var resolveTCPAddrTests = []struct {
 }
 
 func TestResolveTCPAddr(t *testing.T) {
+	routes := testroutes.Of(t,
+		ResolveTCPAddr->parseNetwork.UnknownNetwork,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort.InvalidPort,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs.NoSuitableAddress)
 	for i := range resolveTCPAddrTests {
 		tt := &resolveTCPAddrTests[i]
 		addr, err := ResolveTCPAddr(tt.network, tt.litAddrOrName)
 		if tt.err != "" {
-			if err == nil || err.Tag.Name != tt.err {
+			if !routes.Fails(err) || err.Tag.Name != tt.err {
 				t.Errorf("ResolveTCPAddr(%q, %q) = %v, want the tag %s", tt.network, tt.litAddrOrName, err, tt.err)
 			}
 			continue
 		}
-		if err != nil || !addr.IP.Equal(tt.addr.IP) || addr.Port != tt.addr.Port || addr.Zone != tt.addr.Zone {
+		if routes.Fails(err) || !addr.IP.Equal(tt.addr.IP) || addr.Port != tt.addr.Port || addr.Zone != tt.addr.Zone {
 			t.Errorf("ResolveTCPAddr(%q, %q) = %v, %v", tt.network, tt.litAddrOrName, addr, err)
 			continue
 		}
 		s := addr.String(context.temp)
 		addr2, err := ResolveTCPAddr(addr.Network(), s)
-		if err != nil || addr2 != addr {
+		if routes.Fails(err) || addr2 != addr {
 			t.Errorf("(%q, %q): ResolveTCPAddr of %q = %v, %v", tt.network, tt.litAddrOrName, s, addr2, err)
 		}
 		if addr.IP.n == 0 {
@@ -125,21 +133,22 @@ func TestResolveTCPAddr(t *testing.T) {
 		}
 	}
 	// The routes of what may be wrong with an address.
-	if _, err := ResolveTCPAddr("http", "x"); err == nil || !err.HasRoute(ResolveTCPAddr->parseNetwork.UnknownNetwork) {
+	if _, err := ResolveTCPAddr("http", "x"); !routes.Fails(err) || !err.HasRoute(ResolveTCPAddr->parseNetwork.UnknownNetwork) {
 		t.Error(err)
 	}
-	if _, err := ResolveTCPAddr("tcp6", "1.2.3.4:1"); err == nil || !err.HasRoute(ResolveTCPAddr->resolveOne->Resolver.internetAddrs.NoSuitableAddress) {
+	if _, err := ResolveTCPAddr("tcp6", "1.2.3.4:1"); !routes.Fails(err) || !err.HasRoute(ResolveTCPAddr->resolveOne->Resolver.internetAddrs.NoSuitableAddress) {
 		t.Error(err)
 	}
-	if _, err := ResolveTCPAddr("tcp", "1.2.3.4:x y"); err == nil || !err.HasRoute(ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort) {
+	if _, err := ResolveTCPAddr("tcp", "1.2.3.4:x y"); !routes.Fails(err) || !err.HasRoute(ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort) {
 		t.Error(err)
 	}
-	if _, err := ResolveTCPAddr("tcp", "1.2.3.4:70000"); err == nil || !err.HasRoute(Resolver.internetAddrs->LookupPort.InvalidPort) {
+	if _, err := ResolveTCPAddr("tcp", "1.2.3.4:70000"); !routes.Fails(err) || !err.HasRoute(ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort.InvalidPort) {
 		t.Error(err)
 	}
-	if _, err := ResolveTCPAddr("tcp", "[1.2.3.4%x]:7"); err == nil || !err.HasRoute(Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost) {
+	if _, err := ResolveTCPAddr("tcp", "[1.2.3.4%x]:7"); !routes.Fails(err) || !err.HasRoute(ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost) {
 		t.Error(err)
 	}
+	routes.Done()
 }
 
 func TestTCPAddrString(t *testing.T) {
@@ -179,6 +188,10 @@ func TestTCPAddrString(t *testing.T) {
 }
 
 func TestLookupPort(t *testing.T) {
+	routes := testroutes.Of(t,
+		LookupPort.InvalidPort,
+		LookupPort.UnknownNetwork,
+		LookupPort.UnknownPort)
 	for _, tt := range []struct {
 		network, name string
 		port          int
@@ -200,13 +213,14 @@ func TestLookupPort(t *testing.T) {
 		{"tcp", "--badport--", 0, false},
 		{"--badnet--", "http", 0, false},
 	} {
-		if port, err := LookupPort(tt.network, tt.name); port != tt.port || (err == nil) != tt.ok {
+		if port, err := LookupPort(tt.network, tt.name); port != tt.port || (!routes.Fails(err)) != tt.ok {
 			t.Errorf("LookupPort(%q, %q) = %v, %v", tt.network, tt.name, port, err)
 		}
 	}
-	if _, err := LookupPort("--badnet--", "http"); err == nil || !err.HasRoute(LookupPort.UnknownNetwork) {
+	if _, err := LookupPort("--badnet--", "http"); !routes.Fails(err) || !err.HasRoute(LookupPort.UnknownNetwork) {
 		t.Error(err)
 	}
+	routes.Done()
 }
 
 // echo writes back what comes, until the other side ends.
@@ -720,6 +734,11 @@ func TestAcceptTimeout(t *testing.T) {
 
 // A token ends an Accept, a Read and a Write that wait.
 func TestCancelWaiting(t *testing.T) {
+	routes := testroutes.Of(t,
+		TCPConn.Read->conn.Read->Check.Cancelled,
+		TCPConn.Write->conn.Write->Check.Cancelled,
+		TCPListener.Accept->listener.Accept->Check.Cancelled,
+		TCPListener.Accept->listener.Accept->Check.DeadlineExceeded)
 	c, s := newPair(t)
 	defer s.Free()
 	defer c.Free()
@@ -743,7 +762,7 @@ func TestCancelWaiting(t *testing.T) {
 			context.cancel = source.Token()
 			err = wait()
 		}()
-		if err == nil || err.Tag != cancel.Check.Cancelled {
+		if !routes.Fails(err) || err.Tag != cancel.Check.Cancelled {
 			t.Errorf("%d: %v", i, err)
 		}
 		check(t, "Join", other.Join())
@@ -752,30 +771,36 @@ func TestCancelWaiting(t *testing.T) {
 	source := cancel.WithTimeout(15 * time.Millisecond)
 	defer source.Free()
 	context.cancel = source.Token()
-	if _, err := l.Accept(); err == nil || !err.HasRoute(TCPListener.Accept->listener.Accept->Check.DeadlineExceeded) || !IsTimeout(err) {
+	if _, err := l.Accept(); !routes.Fails(err) || !err.HasRoute(TCPListener.Accept->listener.Accept->Check.DeadlineExceeded) || !IsTimeout(err) {
 		t.Errorf("the deadline of the token: %v", err)
 	}
+	routes.Done()
 }
 
 // Each thread that waits looks at its own token, also while another thread
 // waits for the same socket.
 func TestCancelBehindAnother(t *testing.T) {
+	routes := testroutes.Of(t,
+		TCPConn.Read->conn.Read->Check.DeadlineExceeded,
+		TCPConn.Write->conn.Write->Check.DeadlineExceeded,
+		TCPListener.Accept->listener.Accept->Check.DeadlineExceeded,
+		TCPListener.Accept->listener.Accept.Closed)
 	c, s := newPair(t)
 	l := newLocalListener(t, "tcp4")
 	big := make([]byte, 64<<20)
 	defer free(big)
 	// The first calls give up after ten seconds, so that the test ends.
 	limit := time.Now().Add(10 * time.Second)
-	if err := c.SetDeadline(limit); err != nil {
+	if err := c.SetDeadline(limit); routes.Fails(err) {
 		t.Fatal(err)
 	}
-	if err := l.SetDeadline(limit); err != nil {
+	if err := l.SetDeadline(limit); routes.Fails(err) {
 		t.Fatal(err)
 	}
 	lp, cp := l, c
 	acceptor := spawn(t, func() cant {
 		conn, err := lp.Accept()
-		if err == nil {
+		if !routes.Fails(err) {
 			conn.Free()
 		}
 	})
@@ -799,15 +824,15 @@ func TestCancelBehindAnother(t *testing.T) {
 			context.cancel = source.Token()
 			err = wait()
 		}()
-		if took := time.Since(start); err == nil || err.Tag != cancel.Check.DeadlineExceeded || took > 5*time.Second {
+		if took := time.Since(start); !routes.Fails(err) || err.Tag != cancel.Check.DeadlineExceeded || took > 5*time.Second {
 			t.Errorf("%d: %v after %v", i, err, took)
 		}
 		source.Free()
 	}
-	if err := l.Close(); err != nil {
+	if err := l.Close(); routes.Fails(err) {
 		t.Fatal(err)
 	}
-	if err := c.Close(); err != nil {
+	if err := c.Close(); routes.Fails(err) {
 		t.Fatal(err)
 	}
 	join(t, acceptor)
@@ -816,6 +841,7 @@ func TestCancelBehindAnother(t *testing.T) {
 	l.Free()
 	c.Free()
 	s.Free()
+	routes.Done()
 }
 
 // A connection or a listener that the program made, and that no function of this

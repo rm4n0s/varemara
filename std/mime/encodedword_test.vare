@@ -162,6 +162,10 @@ func TestDecodeHeader(t *testing.T) {
 			t.Errorf("DecodeHeader(%q) = %q, want %q", test.src, s, test.exp)
 		}
 	}
+	// A word that cannot be decoded stays as it is: the error is not handed on.
+	if _, _, err := decode('b', "garbage?", context.temp); err == nil || !err.HasRoute(decode->Encoding.DecodeString.CorruptInput) {
+		t.Errorf("decode: %v", err)
+	}
 }
 
 func TestCharsetDecoder(t *testing.T) {
@@ -228,7 +232,7 @@ func TestCharsetDecoderError(t *testing.T) {
 		},
 	}
 
-	if _, err := dec.DecodeHeader("=?charset?Q?foo?="); err == nil || err.Tag != testError.TestError {
+	if _, err := dec.DecodeHeader("=?charset?Q?foo?="); err == nil || !err.HasRoute(WordDecoder.DecodeHeader->WordDecoder.convert->TestCharsetDecoderError.func1->testError.TestError) {
 		t.Error("DecodeHeader should return an error")
 	}
 }

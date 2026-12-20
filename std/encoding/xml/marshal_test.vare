@@ -9,6 +9,7 @@ package xml
 import (
 	"bytes"
 	"fmt"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"reflect"
@@ -1746,6 +1747,8 @@ func marshalErrorText(err error) string {
 }
 
 func TestMarshal(t *testing.T) {
+	list := testroutes.Of(t,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct.BadComment)
 	for idx, test := range marshalTests {
 		if test.UnmarshalOnly {
 			continue
@@ -1753,7 +1756,7 @@ func TestMarshal(t *testing.T) {
 
 		t.Run(fmt.Tprintf("%d", idx), func(t *testing.T) {
 			data, err := Marshal(test.Value)
-			if err != nil {
+			if list.Fails(err) {
 				if test.MarshalError == "" {
 					t.Errorf("marshal(%#v): %s", test.Value, marshalErrorText(err))
 					return
@@ -1777,6 +1780,7 @@ func TestMarshal(t *testing.T) {
 			}
 		})
 	}
+	list.Done()
 }
 
 type AttrParent struct {
@@ -1841,9 +1845,14 @@ var marshalIndentTests = []struct {
 }
 
 func TestMarshalErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->structFieldInfo.ChainFlag,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalAttr->printer.marshalSimple.Unsupported,
+		Marshal->Encoder.Encode->printer.marshalValue->printer.marshalStruct.DashDash,
+		Marshal->Encoder.Encode->printer.marshalValue.Unsupported)
 	for idx, test := range marshalErrorTests {
 		data, err := Marshal(test.Value)
-		if err == nil {
+		if !list.Fails(err) {
 			t.Errorf("#%d: marshal(%#v) = [success] %q, want error %v", idx, test.Value, data, test.Err)
 			free(data)
 			continue
@@ -1854,7 +1863,7 @@ func TestMarshalErrors(t *testing.T) {
 		if test.Kind != reflect.Invalid {
 			// Go's err.(*UnsupportedTypeError).Type.Kind(): the type of the
 			// error is the type of the value that the test marshals.
-			if !err.HasRoute(printer.marshalValue.Unsupported) && !err.HasRoute(printer.marshalSimple.Unsupported) {
+			if !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue.Unsupported) && !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->printer.marshalAttr->printer.marshalSimple.Unsupported) {
 				t.Errorf("#%d: marshal(%#v) = [error] %s, want the tag Unsupported", idx, test.Value, err.Route())
 				continue
 			}
@@ -1867,10 +1876,13 @@ func TestMarshalErrors(t *testing.T) {
 			}
 		}
 	}
+	list.Done()
 }
 
 // Do invertibility testing on the various structures that we test
 func TestUnmarshal(t *testing.T) {
+	list := testroutes.Of(t,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->copyValue.CannotUnmarshal)
 	for i, test := range marshalTests {
 		if test.MarshalOnly {
 			continue
@@ -1907,7 +1919,7 @@ func TestUnmarshal(t *testing.T) {
 				}
 			}
 
-			if err != nil {
+			if list.Fails(err) {
 				if test.UnmarshalError == "" {
 					t.Errorf("unmarshal(%#v): %s", test.ExpectXML, marshalErrorText(err))
 					return
@@ -1922,6 +1934,7 @@ func TestUnmarshal(t *testing.T) {
 			}
 		})
 	}
+	list.Done()
 }
 
 func TestMarshalIndent(t *testing.T) {
@@ -2624,15 +2637,18 @@ func TestSimpleUseOfEncodeToken(t *testing.T) {
 
 // Issue 16158. Decoder.unmarshalAttr ignores the return value of copyValue.
 func TestIssue16158(t *testing.T) {
+	list := testroutes.Of(t,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseUint.Syntax)
 	const data = `<foo b="HELLOWORLD"></foo>`
 	v := &struct {
 		B byte `xml:"b,attr,omitempty"`
 	}{}
 	defer Free(v)
 	err := Unmarshal(bytesOf(data), v)
-	if err == nil {
+	if !list.Fails(err) {
 		t.Errorf("Unmarshal: expected error, got nil")
 	}
+	list.Done()
 }
 
 // Issue 20953. Crash on invalid XMLName attribute.
@@ -2645,17 +2661,20 @@ type InvalidXMLName struct {
 }
 
 func TestInvalidXMLName(t *testing.T) {
+	list := testroutes.Of(t,
+		Encoder.Encode->printer.marshalValue->printer.marshalStruct->printer.marshalValue->getTypeInfo->structFieldInfo.InvalidTag)
 	var buf bytes.Buffer
 	defer buf.Free()
 	enc := NewEncoder(&buf)
 	defer enc.Free()
-	if err := enc.Encode(InvalidXMLName{}); err == nil {
+	if err := enc.Encode(InvalidXMLName{}); !list.Fails(err) {
 		t.Error("unexpected success")
 	} else if want := "invalid tag"; !strings.Contains(marshalErrorText(err), want) {
 		t.Errorf("error %q does not contain %q", marshalErrorText(err), want)
 	} else if !err.HasRoute(structFieldInfo.InvalidTag) {
 		t.Errorf("unexpected path: %s", err.Route())
 	}
+	list.Done()
 }
 
 // Issue 50164. Crash on zero value XML attribute.
@@ -2724,6 +2743,9 @@ var closeTests = []struct {
 }}
 
 func TestClose(t *testing.T) {
+	list := testroutes.Of(t,
+		Encoder.Close->printer.Close.Unclosed,
+		Encoder.EncodeToken->printer.cachedWriteError.Closed)
 	for _, tt := range closeTests {
 		t.Run(tt.desc, func(t *testing.T) {
 			var out strings.Builder
@@ -2731,26 +2753,27 @@ func TestClose(t *testing.T) {
 			enc := NewEncoder(&out)
 			defer enc.Free()
 			for j, tok := range tt.toks {
-				if err := enc.EncodeToken(tok); err != nil {
+				if err := enc.EncodeToken(tok); list.Fails(err) {
 					t.Fatalf("token #%d: %v", j, marshalErrorText(err))
 				}
 			}
 			err := enc.Close()
 			switch {
-			case tt.err != "" && err == nil:
+			case tt.err != "" && !list.Fails(err):
 				t.Error(" expected error; got none")
-			case tt.err == "" && err != nil:
+			case tt.err == "" && list.Fails(err):
 				t.Errorf(" got error: %v", marshalErrorText(err))
-			case tt.err != "" && err != nil && tt.err != marshalErrorText(err):
+			case tt.err != "" && list.Fails(err) && tt.err != marshalErrorText(err):
 				t.Errorf(" error mismatch; got %v, want %v", marshalErrorText(err), tt.err)
 			}
 			if got := out.String(); got != tt.want {
 				t.Errorf("\ngot  %v\nwant %v", got, tt.want)
 			}
 			t.Log(enc.p.closed)
-			if err := enc.EncodeToken(Directive(bytesOf("foo"))); err == nil {
+			if err := enc.EncodeToken(Directive(bytesOf("foo"))); !list.Fails(err) {
 				t.Errorf("unexpected success when encoding after Close")
 			}
 		})
 	}
+	list.Done()
 }

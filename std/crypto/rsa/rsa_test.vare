@@ -13,6 +13,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
+	"internal/testroutes"
 	"io"
 	"math/big"
 	"testing"
@@ -74,20 +75,24 @@ func TestNPrimeKeyGeneration(t *testing.T) {
 }
 
 func TestImpossibleKeyGeneration(t *testing.T) {
+	list := testroutes.Of(t,
+		GenerateKey->GenerateKey.KeyTooSmall,
+		GenerateMultiPrimeKey.PrimesTooShort)
 	// This test ensures that trying to generate or validate toy RSA keys
 	// doesn't enter an infinite loop or panic.
 	allowSmallKeys()
 	defer refuseSmallKeys()
 	for i := 0; i < 32; i++ {
-		if _, err := GenerateKey(rand.Reader, i); err == nil {
+		if _, err := GenerateKey(rand.Reader, i); !list.Fails(err) {
 			t.Errorf("a key of %d bits", i)
 		}
 		for n := 3; n <= 5; n++ {
-			if priv, err := GenerateMultiPrimeKey(rand.Reader, n, i); err == nil {
+			if priv, err := GenerateMultiPrimeKey(rand.Reader, n, i); !list.Fails(err) {
 				priv.Free()
 			}
 		}
 	}
+	list.Done()
 }
 
 func TestTinyKeyGeneration(t *testing.T) {
@@ -284,12 +289,12 @@ func testEverything(t *testing.T, priv *PrivateKey) {
 }
 
 func TestKeyTooSmall(t *testing.T) {
-	checkErr := func(b []byte, err error) {
+	checkErr := func(b []byte, err error, want route) {
 		free(b)
 		if err == nil {
 			t.Error("expected error")
-		} else if !err.HasRoute(checkPublicKeySize->checkKeySize.InsecureKeySize) {
-			t.Errorf("unexpected error: %v", err)
+		} else if !err.HasRoute(want) {
+			t.Errorf("unexpected error: %v at %s, want %s", err, string(err.Route()), string(want))
 		}
 	}
 
@@ -300,31 +305,31 @@ func TestKeyTooSmall(t *testing.T) {
 	pss := PSSOptions{SaltLength: PSSSaltLengthEqualsHash}
 	withHash := PSSOptions{SaltLength: PSSSaltLengthEqualsHash, Hash: crypto.SHA512}
 	b, err := key.Sign(rand.Reader, buf, crypto.SHA512)
-	checkErr(b, err)
+	checkErr(b, err, PrivateKey.Sign->SignPKCS1v15->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	b, err = key.Sign(rand.Reader, buf, &withHash)
-	checkErr(b, err)
+	checkErr(b, err, PrivateKey.Sign->SignPSS->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	b, err = key.Decrypt(rand.Reader, buf, &PKCS1v15DecryptOptions{})
-	checkErr(b, err)
+	checkErr(b, err, PrivateKey.Decrypt->openPKCS1v15->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	b, err = key.Decrypt(rand.Reader, buf, &OAEPOptions{Hash: crypto.SHA512})
-	checkErr(b, err)
+	checkErr(b, err, PrivateKey.Decrypt->decryptOAEP->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	err = VerifyPKCS1v15(pub, crypto.SHA512, buf, buf)
-	checkErr(nil, err)
+	checkErr(nil, err, VerifyPKCS1v15->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	err = VerifyPSS(pub, crypto.SHA512, buf, buf, &pss)
-	checkErr(nil, err)
+	checkErr(nil, err, VerifyPSS->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	b, err = SignPKCS1v15(rand.Reader, &key, crypto.SHA512, buf)
-	checkErr(b, err)
+	checkErr(b, err, SignPKCS1v15->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	b, err = SignPSS(rand.Reader, &key, crypto.SHA512, buf, &pss)
-	checkErr(b, err)
+	checkErr(b, err, SignPSS->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	b, err = EncryptPKCS1v15(rand.Reader, pub, buf)
-	checkErr(b, err)
+	checkErr(b, err, EncryptPKCS1v15->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	b, err = EncryptOAEP(&h, rand.Reader, pub, buf, nil)
-	checkErr(b, err)
+	checkErr(b, err, EncryptOAEP->encryptOAEP->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	b, err = DecryptPKCS1v15(nil, &key, buf)
-	checkErr(b, err)
+	checkErr(b, err, DecryptPKCS1v15->openPKCS1v15->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	b, err = DecryptOAEP(&h, nil, &key, buf, nil)
-	checkErr(b, err)
+	checkErr(b, err, DecryptOAEP->decryptOAEP->checkPublicKeySize->checkKeySize.InsecureKeySize)
 	err = DecryptPKCS1v15SessionKey(nil, &key, buf, buf)
-	checkErr(nil, err)
+	checkErr(nil, err, DecryptPKCS1v15SessionKey->checkPublicKeySize->checkKeySize.InsecureKeySize)
 }
 
 type testEncryptOAEPMessage struct {
@@ -644,40 +649,62 @@ func TestNotPrecomputed(t *testing.T) {
 }
 
 func TestModifiedPrivateKey(t *testing.T) {
+	list := testroutes.Of(t,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo.MissingModulus,
+		PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent,
+		PrivateKey.Validate.InconsistentPrecomputation,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->PrivateKey.set->NewModulus->newModulus.TooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey->checkPublicKey.ExponentTooSmall,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent,
+		PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.WrongProduct,
+		PrivateKey.precompute->PrivateKey.precomputeTo.MissingModulus,
+		PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent)
 	key := test512.key()
 	if err := key.Validate(); err != nil {
 		t.Fatalf("test512 should be valid: %v", err)
 	}
 
 	two := big.NewInt(2, context.temp)
-	testModifiedPrivateKey(t, "PublicKey mismatch", func(k *PrivateKey) {
+	testModifiedPrivateKey(t, list, "PublicKey mismatch", func(k *PrivateKey) {
 		other := test512Two.key()
 		k.PublicKey = other.PublicKey
 	})
-	testModifiedPrivateKey(t, "Precomputed mismatch", func(k *PrivateKey) {
+	testModifiedPrivateKey(t, list, "Precomputed mismatch", func(k *PrivateKey) {
 		other := test512Two.key()
 		k.Precomputed = other.Precomputed
 	})
-	testModifiedPrivateKey(t, "D+2", func(k *PrivateKey) { k.D.Add(&k.D, &two) })
-	testModifiedPrivateKey(t, "D=0", func(k *PrivateKey) { k.D.SetInt64(0) })
-	testModifiedPrivateKey(t, "N+2", func(k *PrivateKey) { k.N.Add(&k.N, &two) })
-	testModifiedPrivateKey(t, "N=0", func(k *PrivateKey) { k.N.SetInt64(0) })
-	testModifiedPrivateKey(t, "P+2", func(k *PrivateKey) { k.Primes[0].Add(&k.Primes[0], &two) })
-	testModifiedPrivateKey(t, "P=0", func(k *PrivateKey) { k.Primes[0].SetInt64(0) })
-	testModifiedPrivateKey(t, "Q+2", func(k *PrivateKey) { k.Primes[1].Add(&k.Primes[1], &two) })
-	testModifiedPrivateKey(t, "Q=0", func(k *PrivateKey) { k.Primes[1].SetInt64(0) })
-	testModifiedPrivateKey(t, "E+2", func(k *PrivateKey) { k.E += 2 })
-	testModifiedPrivateKey(t, "E=0", func(k *PrivateKey) { k.E = 0 })
+	testModifiedPrivateKey(t, list, "D+2", func(k *PrivateKey) { k.D.Add(&k.D, &two) })
+	testModifiedPrivateKey(t, list, "D=0", func(k *PrivateKey) { k.D.SetInt64(0) })
+	testModifiedPrivateKey(t, list, "N+2", func(k *PrivateKey) { k.N.Add(&k.N, &two) })
+	testModifiedPrivateKey(t, list, "N=0", func(k *PrivateKey) { k.N.SetInt64(0) })
+	testModifiedPrivateKey(t, list, "P+2", func(k *PrivateKey) { k.Primes[0].Add(&k.Primes[0], &two) })
+	testModifiedPrivateKey(t, list, "P=0", func(k *PrivateKey) { k.Primes[0].SetInt64(0) })
+	testModifiedPrivateKey(t, list, "Q+2", func(k *PrivateKey) { k.Primes[1].Add(&k.Primes[1], &two) })
+	testModifiedPrivateKey(t, list, "Q=0", func(k *PrivateKey) { k.Primes[1].SetInt64(0) })
+	testModifiedPrivateKey(t, list, "E+2", func(k *PrivateKey) { k.E += 2 })
+	testModifiedPrivateKey(t, list, "E=0", func(k *PrivateKey) { k.E = 0 })
+	list.Done()
 }
 
-func testModifiedPrivateKey(t *testing.T, name string, f func(*PrivateKey)) {
+func testModifiedPrivateKey(t *testing.T, list *testroutes.List, name string, f func(*PrivateKey)) {
 	k := test512.key()
 	f(&k)
-	if err := k.Validate(); err == nil {
+	if err := k.Validate(); !list.Fails(err) {
 		t.Errorf("%s: Validate should have failed", name)
 	}
 	k.Precompute(context.temp)
-	if err := k.Validate(); err == nil {
+	if err := k.Validate(); !list.Fails(err) {
 		t.Errorf("%s: Validate should have failed after Precompute()", name)
+	}
+	// What Precompute does not say.
+	if values, err := k.precompute(context.temp); !list.Fails(err) {
+		values.Free()
+		t.Errorf("%s: precompute should have failed", name)
 	}
 }

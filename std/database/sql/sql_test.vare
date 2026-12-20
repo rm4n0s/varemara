@@ -653,7 +653,7 @@ func TestPoolExhaustOnCancel(t *testing.T) {
 			}()
 			canceller.Wait()
 			src.Free()
-			if err == nil || !err.HasRoute(cancel.Check.Cancelled) {
+			if err == nil || !err.HasRoute(DB.connRetry.func1->DB.conn->Check.Cancelled) {
 				t.Fatalf("Ping (Exhaust): %v", err)
 			}
 		}

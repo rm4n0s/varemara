@@ -1,0 +1,86 @@
+// Package testroutes checks the errors of a test that makes many of them, as one does that cuts its input
+// at every place. It is for the test files of the library. Such a test names the routes on which an error may
+// come: an error on another route fails it, and so does a route on which no error came.
+package testroutes
+
+import (
+	"destiny"
+	"testing"
+)
+
+// A List has the routes that a test expects, and which of them it has seen. Its memory is of context.temp.
+type List struct {
+	t    *testing.T
+	want []route
+	seen []bool
+	odd  [dynamic]string // the routes that were not expected, each one once
+}
+
+// Of returns the list of the routes of the test t. Each of them is a whole route, from the function that the
+// test calls.
+//
+// vet:borrow t
+// vet:borrow want
+func Of(t *testing.T, want ...route) *List {
+	l := new(List, context.temp)
+	*l = List{t: t, want: want, seen: make([]bool, len(want), context.temp), odd: make([dynamic]string, context.temp)}
+	return l
+}
+
+// Look fails the test when err is an error that came on none of the routes. A nil error is none.
+//
+// vet:borrow err
+func (l *List) Look(err error) {
+	if err == nil {
+		return
+	}
+	// A route may be the end of another one. The longest is the one that the error took.
+	found := -1
+	for i, r := range l.want {
+		if err.HasRoute(r) && (found < 0 || len(string(r)) > len(string(l.want[found]))) {
+			found = i
+		}
+	}
+	if found >= 0 {
+		l.seen[found] = true
+		return
+	}
+	at := string(err.Route(context.temp))
+	for _, s := range l.odd {
+		if s == at {
+			return
+		}
+	}
+	l.odd = append(l.odd, at)
+	l.t.Errorf("an error on a route that the test does not name: %s: %v", at, err)
+}
+
+// Fails reports whether err is an error, and looks at it.
+//
+// vet:borrow err
+func (l *List) Fails(err error) bool {
+	l.Look(err)
+	return err != nil
+}
+
+// Done fails the test for each route on which no error came.
+func (l *List) Done() {
+	for i, r := range l.want {
+		if !l.seen[i] {
+			l.t.Errorf("no error came on the route %s", string(r))
+		}
+	}
+}
+
+// Grown fails the test for each route that has no leaf in the tree. Each of them is a whole route.
+//
+// vet:borrow t
+// vet:borrow tree
+// vet:borrow want
+func Grown(t *testing.T, tree *destiny.Tree, want ...route) {
+	for _, r := range want {
+		if !tree.HasRoute(r) {
+			t.Errorf("no leaf has the route %s:\n%s", string(r), tree.String(context.temp))
+		}
+	}
+}

@@ -1060,7 +1060,7 @@ func TestServerScriptedFailures(t *testing.T) {
 		hello.serverName = dottedName
 		try client.writeHandshakeRecord(hello, nil, a)
 	}, func(err error) bool {
-		return err.HasRoute(Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError)
+		return err.HasRoute(Conn.serverHandshake->Conn.readClientHello->Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError)
 	}, alertDecodeError)
 
 	expectScripted(t, "two ClientHellos in one record", config, func(client *Conn, a mem.Allocator) cant {
@@ -1068,7 +1068,7 @@ func TestServerScriptedFailures(t *testing.T) {
 		hello.keyShares = nil
 		try sendTogether(client, a, hello, hello)
 	}, func(err error) bool {
-		return err.HasRoute(serverHandshakeStateTLS13.processClientHello->serverHandshakeStateTLS13.doHelloRetryRequest.UnexpectedMessage) &&
+		return err.HasRoute(Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.processClientHello->serverHandshakeStateTLS13.doHelloRetryRequest.UnexpectedMessage) &&
 			strings.Contains(err.Message, "handshake buffer not empty before HelloRetryRequest")
 	}, 0)
 
@@ -1076,7 +1076,7 @@ func TestServerScriptedFailures(t *testing.T) {
 		hello, _ := try client.makeClientHello(a)
 		try sendTogether(client, a, hello, new(certificateMsgTLS13, a))
 	}, func(err error) bool {
-		return err.HasRoute(Conn.setReadTrafficSecret.UnexpectedMessage) &&
+		return err.HasRoute(Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.sendServerParameters->Conn.setReadTrafficSecret.UnexpectedMessage) &&
 			strings.Contains(err.Message, "handshake buffer not empty")
 	}, 0)
 
@@ -1090,7 +1090,7 @@ func TestServerScriptedFailures(t *testing.T) {
 		finished.verifyData = make([]byte, 32, a)
 		try client.writeHandshakeRecord(finished, nil, a)
 	}, func(err error) bool {
-		return err.HasRoute(serverHandshakeStateTLS13.processClientHello->serverHandshakeStateTLS13.doHelloRetryRequest.UnexpectedMessage) &&
+		return err.HasRoute(Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.processClientHello->serverHandshakeStateTLS13.doHelloRetryRequest.UnexpectedMessage) &&
 			strings.Contains(err.Message, "unexpected handshake message")
 	}, alertUnexpectedMessage)
 }
@@ -1121,7 +1121,7 @@ func TestServerHelloTrailingMessage(t *testing.T) {
 		try sendTogether(server, b, hs.hello, extensions)
 	})
 	err := p.client.Handshake()
-	if !err.HasRoute(clientHandshakeStateTLS13.establishHandshakeKeys->Conn.setReadTrafficSecret.UnexpectedMessage) {
+	if !err.HasRoute(Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.establishHandshakeKeys->Conn.setReadTrafficSecret.UnexpectedMessage) {
 		t.Errorf("the client: %v", err)
 	}
 	join(t, th)
@@ -1470,7 +1470,7 @@ func TestAlertFlushing(t *testing.T) {
 
 	clientConn, serverConn := countingConn{breakAfter: -1}, countingConn{breakAfter: -1}
 	clientErr, serverErr := countedHandshake(t, testConfigClient(a), serverConfig, &clientConn, &serverConn)
-	if serverErr == nil || clientErr == nil || !clientErr.HasRoute(remoteAlert.InternalError) {
+	if serverErr == nil || clientErr == nil || !clientErr.HasRoute(Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError) {
 		t.Fatalf("client: %v, server: %v", clientErr, serverErr)
 	}
 	if serverConn.writes != 1 {
@@ -1507,7 +1507,7 @@ func TestAlertForwarding(t *testing.T) {
 	_ = p.client.sendAlert(alertUnknownCA)
 	_ = p.client.conn.Close()
 	err := p.server.Handshake()
-	if !err.HasRoute(Conn.nextRecord->remoteAlert.UnknownCA) {
+	if !err.HasRoute(Conn.serverHandshake->Conn.readClientHello->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnknownCA) {
 		t.Errorf("Got error: %v", err)
 	}
 }
@@ -1630,7 +1630,7 @@ func TestMultipleKeyUpdate(t *testing.T) {
 			t.Errorf("the server took both")
 		}
 		_, err := client.Read(b[:])
-		if !err.HasRoute(Conn.nextRecord->remoteAlert.UnexpectedMessage) {
+		if !err.HasRoute(Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnexpectedMessage) {
 			t.Errorf("unexpected error: %v", err)
 		}
 	}

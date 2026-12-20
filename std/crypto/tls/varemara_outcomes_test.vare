@@ -149,7 +149,7 @@ func TestOutcomesLoopback(t *testing.T) {
 		t.Fatalf("the server %v, the client %v and %v", err, writeErr, readErr)
 	}
 
-	wantDone(t, tree, dial->Conn.Handshake.Done, client, "1.2", "test.golang.example")
+	wantDone(t, tree, Dial->DialWithDialer->dial->Conn.Handshake.Done, client, "1.2", "test.golang.example")
 	wantDone(t, tree, Conn.Read->Conn.Handshake.Done, server, "1.2", "test.golang.example")
 	if n := leaves(tree, x509.Certificate.Verify.Verified); n != 1 {
 		t.Errorf("%d chains verified, want 1:\n%s", n, tree.String())

@@ -203,7 +203,7 @@ func TestReadRequestLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = io.Copy(io.Discard, req.Body)
-	if !err.HasRoute(body.readTrailer->Reader.ReadMIMEHeader.MessageTooLarge) {
+	if !err.HasRoute(body.Read->body.readLocked->body.hitEOF->body.readTrailer->Reader.ReadMIMEHeader.MessageTooLarge) {
 		t.Errorf("a trailer with four lines: %v", err)
 	}
 	req.finish()
@@ -298,7 +298,7 @@ func TestTrailers(t *testing.T) {
 		{"", body.Read->body.readLocked->body.hitEOF->body.readTrailer.UnexpectedEOF, ""},
 		{"\r", body.Read->body.readLocked->body.hitEOF->body.readTrailer.UnexpectedEOF, ""},
 		{"x-a: 1\r\n", body.Read->body.readLocked->body.hitEOF->body.readTrailer.TooLong, ""},
-		{"x-a 1\r\n\r\n", body.readTrailer->Reader.ReadMIMEHeader.Protocol, ""},
+		{"x-a 1\r\n\r\n", body.Read->body.readLocked->body.hitEOF->body.readTrailer->Reader.ReadMIMEHeader.Protocol, ""},
 	}
 	for _, tt := range tests {
 		resp, err := ReadResponse(reader(cat(head, tt.in), 120), nil)
@@ -492,15 +492,15 @@ func TestWriteTags(t *testing.T) {
 		{&Request{Host: "a"}, Request.Write->Request.write->Request.writeMessage.MissingHost},
 		{&Request{URL: &url.URL{Opaque: "a\nb"}}, Request.Write->Request.write->Request.writeMessage.ControlCharacter},
 		{&Request{URL: u, Host: "\xff"}, Request.Write->Request.write->Request.writeMessage->PunycodeHostPort->ToASCII.InvalidLabel},
-		{&Request{URL: u, ContentLength: 1}, Request.writeMessage->transferWriter.request.NilBody},
+		{&Request{URL: u, ContentLength: 1}, Request.Write->Request.write->Request.writeMessage->transferWriter.request.NilBody},
 		{&Request{URL: u, ContentLength: 4, Body: testBody{kind: plainText, text: "abc"}.open()},
-			Request.writeMessage->transferWriter.writeBody.WrongLength},
+			Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody.WrongLength},
 		{&Request{URL: u, ContentLength: 2, Body: testBody{kind: plainText, text: "abc"}.open()},
-			Request.writeMessage->transferWriter.writeBody.WrongLength},
+			Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody.WrongLength},
 		{&Request{URL: u, TransferEncoding: chunked, Trailer: testTrailers[0], Body: testBody{kind: plainText}.open()},
-			Request.writeMessage->transferWriter.request->transferWriter.sanitize.InvalidTrailer},
+			Request.Write->Request.write->Request.writeMessage->transferWriter.request->transferWriter.sanitize.InvalidTrailer},
 		{&Request{URL: u, TransferEncoding: chunked, Trailer: testTrailers[1], Body: testBody{kind: plainText}.open()},
-			Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey},
+			Request.Write->Request.write->Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey},
 	}
 	for i, tt := range tests {
 		err := tt.req.Write(&out)
@@ -601,7 +601,7 @@ func TestRequestWriteFromBody(t *testing.T) {
 	req.Trailer = testTrailers[1]
 	req.TransferEncoding = nil
 	fromBody = false
-	if err := req.write(&out, false, nil, nil, &fromBody); !err.HasRoute(transferWriter.writeHeader.InvalidTrailerKey) || fromBody {
+	if err := req.write(&out, false, nil, nil, &fromBody); !err.HasRoute(Request.write->Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey) || fromBody {
 		t.Errorf("a bad trailer: %v, fromBody = %v", err, fromBody)
 	}
 }

@@ -83,7 +83,9 @@ func (l *lowerer) evidenceExit(err Expr) {
 // word of the context that a call of a function with //vare:caller fills
 // (noteCaller), which the question takes with runtime.EvidenceQuery, and
 // empties the word when the call returns, so that no question asked elsewhere
-// finds it. A check in any other file, or in a program without evidence, has
+// finds it. The files that check are the test files and the files that import
+// "testing" (step 64.4), which are helpers of tests in a package of their own.
+// A check in any other file, or in a program without evidence, has
 // none of this: what the code of the package does with errors and trees for
 // itself is no check of a test.
 
@@ -118,15 +120,34 @@ func isDestinyQuery(obj *types.Func) bool {
 	return destinyQueries[named.Obj().Name()+"."+obj.Name()]
 }
 
+// noteTestHelpers notes the files of a package that import "testing": what they
+// check, they check for the test that calls them.
+func (l *lowerer) noteTestHelpers(pkg Package) {
+	if !l.opts.Evidence {
+		return
+	}
+	for _, file := range pkg.Result.Files() {
+		for _, imp := range file.Imports {
+			if imp.Path.Value != `"testing"` {
+				continue
+			}
+			if l.testHelpers == nil {
+				l.testHelpers = map[string]bool{}
+			}
+			l.testHelpers[l.set.Position(file.Package).File] = true
+		}
+	}
+}
+
 // checkSite returns the address of the place of the check at pos in the table,
-// or nil when the check is not one: the program has no evidence, or pos is not
-// in a test file.
+// or nil when the check is not one: the program has no evidence, or pos is
+// neither in a test file nor in one that imports "testing".
 func (l *lowerer) checkSite(pos source.Pos) Expr {
 	if !l.opts.Evidence {
 		return nil
 	}
 	at := l.set.Position(pos)
-	if !at.IsValid() || !strings.HasSuffix(at.File, "_test.vare") {
+	if !at.IsValid() || !strings.HasSuffix(at.File, "_test.vare") && !l.testHelpers[at.File] {
 		return nil
 	}
 	p := SitePos{File: l.fileName(at.File), Line: at.Line, Col: at.Col}

@@ -121,8 +121,8 @@ func TestOutcomesClientServer(t *testing.T) {
 	received := leavesAlong(tree, Transport.RoundTrip.Received)
 	reused := leavesAlong(tree, Transport.RoundTrip.Reused)
 	redirected := leavesAlong(tree, Client.Do.Redirected)
-	asked := leavesAlong(tree, conn.serve.Received)
-	answered := leavesAlong(tree, conn.serve.Sent)
+	asked := leavesAlong(tree, Server.Serve->Server.newConn->conn.serve.Received)
+	answered := leavesAlong(tree, Server.Serve->Server.newConn->conn.serve.Sent)
 	greeted := leavesAlong(tree, visit.Greeted)
 	if len(serving) != 1 || len(sent) != 3 || len(received) != 3 || len(reused) != 2 || len(redirected) != 1 || len(asked) != 3 || len(answered) != 3 || len(greeted) != 2 {
 		t.Fatalf("the leaves:\n%s", tree.String())
@@ -291,7 +291,7 @@ func TestOutcomesLargeBodyAndHead(t *testing.T) {
 
 	sent := leavesAlong(tree, Transport.RoundTrip.Sent)
 	received := leavesAlong(tree, Transport.RoundTrip.Received)
-	answered := leavesAlong(tree, conn.serve.Sent)
+	answered := leavesAlong(tree, Server.Serve->Server.newConn->conn.serve.Sent)
 	if len(sent) != 2 || len(received) != 2 || len(answered) != 2 {
 		t.Fatalf("the leaves:\n%s", tree.String())
 	}
@@ -326,10 +326,10 @@ func TestOutcomesTLS(t *testing.T) {
 	cs.Free()
 
 	for _, r := range []route{
-		Transport.dialConn->Transport.addTLS->Conn.Handshake.Done,
-		conn.serve->conn.handshake->Conn.Handshake.Done,
-		conn.serve.Received,
-		conn.serve.Sent,
+		Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake.Done,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.handshake->Conn.Handshake.Done,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve.Received,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve.Sent,
 		Transport.RoundTrip.Received,
 	} {
 		if !tree.HasRoute(r) {

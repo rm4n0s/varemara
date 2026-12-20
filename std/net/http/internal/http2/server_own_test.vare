@@ -288,7 +288,7 @@ func TestOwnProcessErrorRoutes(t *testing.T) {
 		f.Flags = 0
 		err := sc.processHeaders(f)
 		// Trailers that do not end the stream.
-		if err != nil && err.HasRoute(stream.processTrailerHeaders.StreamError) {
+		if err != nil && err.HasRoute(serverConn.processHeaders->stream.processTrailerHeaders.StreamError) {
 			return 1
 		}
 		return 0
@@ -552,7 +552,7 @@ func TestOwnWriteRoutes(t *testing.T) {
 	testServerResponse(t, func(st *serverTester, w *responseWriter, r *ServerRequest) {
 		w.WriteHeader(204)
 		_, err := w.Write(bs("x"))
-		if err == nil || !err.HasRoute(responseWriter.write.BodyNotAllowed) {
+		if err == nil || !err.HasRoute(responseWriter.Write->responseWriter.write.BodyNotAllowed) {
 			st.errorf("Write with 204: %v", err.Route())
 		}
 	}, func(st *serverTester) {
@@ -565,7 +565,7 @@ func TestOwnWriteRoutes(t *testing.T) {
 		_, _ = w.Write(bs("12"))
 		w.Flush() // the header is sent: the length is known
 		_, err := w.Write(bs("345"))
-		if err == nil || !err.HasRoute(responseWriter.write.ContentLength) {
+		if err == nil || !err.HasRoute(responseWriter.Write->responseWriter.write.ContentLength) {
 			st.errorf("Write over the length: %v", err.Route())
 		}
 	}, func(st *serverTester) {

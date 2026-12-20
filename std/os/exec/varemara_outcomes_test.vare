@@ -43,6 +43,16 @@ func TestRunOutcomes(t *testing.T) {
 	if !tree.HasRoute(Cmd.Run->Cmd.Start->StartProcess.Started) || !tree.HasRoute(Cmd.Run->Cmd.Wait->Process.Wait.Exited) {
 		t.Fatalf("the tree of Run:\n%s", tree.String())
 	}
+	for _, r := range [...]route{
+		Cmd.Run->Cmd.Start->Cmd.childStdin->Open->OpenFile.Opened,
+		Cmd.Run->Cmd.Start->Cmd.writerDescriptor->OpenFile.Opened,
+		Cmd.Run->Cmd.Start->Cmd.childStderr->Cmd.writerDescriptor->OpenFile.Opened,
+		Cmd.Run->Cmd.Start->Cmd.Start.func1->closeAll->File.Close.Shut,
+	} {
+		if !tree.HasRoute(r) {
+			t.Errorf("no %s in the tree of Run:\n%s", string(r), tree.String())
+		}
+	}
 	started := valuesOf(t, tree, os.StartProcess.Started)
 	path, _ := started.String("path")
 	args, _ := started.Int("args")
@@ -77,5 +87,18 @@ func TestOutputOutcomes(t *testing.T) {
 
 	if !tree.HasRoute(Cmd.Output->Cmd.Run->Cmd.Start.Started) || !tree.HasRoute(Cmd.Output->Cmd.Run->Cmd.Wait.Joined) || !tree.HasRoute(Cmd.Output->Cmd.Run->Cmd.Wait->Process.Wait.Exited) {
 		t.Fatalf("the tree of Output:\n%s", tree.String())
+	}
+	for _, r := range [...]route{
+		Cmd.Output->Cmd.Run->Cmd.Start->StartProcess.Started,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.childStdin->Open->OpenFile.Opened,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.writerDescriptor->Pipe.Opened,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.childStderr->Cmd.writerDescriptor->Pipe.Opened,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.Start.func1->closeAll->File.Close.Shut,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->File.Close.Shut,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->File.Read.Read,
+	} {
+		if !tree.HasRoute(r) {
+			t.Errorf("no %s in the tree of Output:\n%s", string(r), tree.String())
+		}
 	}
 }

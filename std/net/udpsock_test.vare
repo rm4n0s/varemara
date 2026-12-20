@@ -8,6 +8,7 @@ package net
 
 import (
 	"cancel"
+	"internal/testroutes"
 	"mem"
 	"net/netip"
 	"runtime"
@@ -64,27 +65,31 @@ var resolveUDPAddrTests = []struct {
 }
 
 func TestResolveUDPAddr(t *testing.T) {
+	routes := testroutes.Of(t,
+		ResolveUDPAddr->parseNetwork.UnknownNetwork,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs.NoSuitableAddress)
 	for i := range resolveUDPAddrTests {
 		tt := &resolveUDPAddrTests[i]
 		addr, err := ResolveUDPAddr(tt.network, tt.litAddrOrName)
 		if tt.err != "" {
-			if err == nil || err.Tag.Name != tt.err {
+			if !routes.Fails(err) || err.Tag.Name != tt.err {
 				t.Errorf("ResolveUDPAddr(%q, %q) = %v, want the tag %s", tt.network, tt.litAddrOrName, err, tt.err)
 			}
 			continue
 		}
-		if err != nil || !addr.IP.Equal(tt.addr.IP) || addr.Port != tt.addr.Port || addr.Zone != tt.addr.Zone {
+		if routes.Fails(err) || !addr.IP.Equal(tt.addr.IP) || addr.Port != tt.addr.Port || addr.Zone != tt.addr.Zone {
 			t.Errorf("ResolveUDPAddr(%q, %q) = %v, %v", tt.network, tt.litAddrOrName, addr, err)
 			continue
 		}
 		addr2, err := ResolveUDPAddr(addr.Network(), addr.String(context.temp))
-		if err != nil || addr2 != addr {
+		if routes.Fails(err) || addr2 != addr {
 			t.Errorf("(%q, %q): ResolveUDPAddr of its text = %v, %v", tt.network, tt.litAddrOrName, addr2, err)
 		}
 	}
 	if none := (*UDPAddr)(nil); none.String(context.temp) != "<nil>" || none.AddrPort().IsValid() {
 		t.Error("the address nil is something")
 	}
+	routes.Done()
 }
 
 func TestWriteToConn(t *testing.T) {
@@ -115,7 +120,7 @@ func TestWriteToConn(t *testing.T) {
 	if _, _, err := c.WriteMsgUDP(b, nil, nil); err != nil {
 		t.Errorf("c.WriteMsgUDP(b, nil, nil) = %v; want nil", err)
 	}
-	if _, _, err := c.WriteMsgUDPAddrPort(b, nil, rap); err == nil || err.Tag != conn.WriteTo.WriteToConnected {
+	if _, _, err := c.WriteMsgUDPAddrPort(b, nil, rap); err == nil || !err.HasRoute(UDPConn.WriteMsgUDPAddrPort->UDPConn.WriteMsgUDP->conn.WriteTo.WriteToConnected) {
 		t.Error(err)
 	}
 	if _, _, err := c.WriteMsgUDPAddrPort(b, nil, netip.AddrPort{}); err != nil {
@@ -124,6 +129,12 @@ func TestWriteToConn(t *testing.T) {
 }
 
 func TestWriteToPacketConn(t *testing.T) {
+	routes := testroutes.Of(t,
+		UDPConn.Write->conn.Write.Failed,
+		UDPConn.WriteMsgUDP->conn.WriteTo.MissingAddress,
+		UDPConn.WriteTo->conn.WriteTo.WrongAddress,
+		UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.MissingAddress,
+		UDPConn.WriteToUDPAddrPort->UDPConn.WriteTo->conn.WriteTo.MissingAddress)
 	to, c := newLocalPacketConn(t, "udp"), newLocalPacketConn(t, "udp")
 	defer to.Free()
 	defer c.Free()
@@ -134,16 +145,16 @@ func TestWriteToPacketConn(t *testing.T) {
 	check(t, "WriteToUDP", err)
 	_, err = c.WriteTo(b, &ra)
 	check(t, "WriteTo", err)
-	if _, err := c.Write(b); err == nil {
+	if _, err := c.Write(b); !routes.Fails(err) {
 		t.Error("should fail")
 	}
-	if _, _, err := c.WriteMsgUDP(b, nil, nil); err == nil || !err.HasRoute(UDPConn.WriteMsgUDP->conn.WriteTo.MissingAddress) {
+	if _, _, err := c.WriteMsgUDP(b, nil, nil); !routes.Fails(err) || !err.HasRoute(UDPConn.WriteMsgUDP->conn.WriteTo.MissingAddress) {
 		t.Errorf("should fail as MissingAddress: %v", err)
 	}
-	if _, err := c.WriteToUDP(b, nil); err == nil || err.Tag != conn.WriteTo.MissingAddress {
+	if _, err := c.WriteToUDP(b, nil); !routes.Fails(err) || err.Tag != conn.WriteTo.MissingAddress {
 		t.Errorf("should fail as MissingAddress: %v", err)
 	}
-	if _, err := c.WriteToUDPAddrPort(b, netip.AddrPort{}); err == nil || err.Tag != conn.WriteTo.MissingAddress {
+	if _, err := c.WriteToUDPAddrPort(b, netip.AddrPort{}); !routes.Fails(err) || err.Tag != conn.WriteTo.MissingAddress {
 		t.Errorf("should fail as MissingAddress: %v", err)
 	}
 	_, _, err = c.WriteMsgUDP(b, nil, &ra)
@@ -151,7 +162,7 @@ func TestWriteToPacketConn(t *testing.T) {
 	// Addresses of other networks.
 	tcp, unix := TCPAddr{IP: ra.IP, Port: ra.Port}, UnixAddr{"/x", "unixgram"}
 	for _, a := range []Addr{&tcp, &unix} {
-		if _, err := c.WriteTo(b, a); err == nil || !err.HasRoute(UDPConn.WriteTo->conn.WriteTo.WrongAddress) {
+		if _, err := c.WriteTo(b, a); !routes.Fails(err) || !err.HasRoute(UDPConn.WriteTo->conn.WriteTo.WrongAddress) {
 			t.Errorf("to another network: %v", err)
 		}
 	}
@@ -164,6 +175,7 @@ func TestWriteToPacketConn(t *testing.T) {
 			t.Errorf("read %d bytes from %v", n, from)
 		}
 	}
+	routes.Done()
 }
 
 func TestUDPConnLocalName(t *testing.T) {
@@ -268,34 +280,45 @@ func TestUDPReadSizeError(t *testing.T) {
 }
 
 func TestUDPReadTimeout(t *testing.T) {
+	routes := testroutes.Of(t,
+		UDPConn.ReadFrom->conn.ReadFrom.Timeout,
+		UDPConn.ReadFromUDP->conn.ReadFrom.Timeout,
+		UDPConn.ReadMsgUDP->conn.ReadFrom.Timeout,
+		UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.Timeout)
 	c := newLocalPacketConn(t, "udp4")
 	defer c.Free()
 	err := c.SetDeadline(time.Now())
 	check(t, "SetDeadline", err)
 	var b [1]byte
-	if n, _, err := c.ReadFromUDP(b[:]); n != 0 || err == nil || !err.HasRoute(UDPConn.ReadFromUDP->conn.ReadFrom.Timeout) || !IsTimeout(err) {
+	if n, _, err := c.ReadFromUDP(b[:]); n != 0 || !routes.Fails(err) || !err.HasRoute(UDPConn.ReadFromUDP->conn.ReadFrom.Timeout) || !IsTimeout(err) {
 		t.Errorf("ReadFromUDP = %d, %v", n, err)
 	}
-	if _, err := c.WriteToUDP(b[:], &c.laddr); err == nil || !err.HasRoute(UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.Timeout) {
+	if _, err := c.WriteToUDP(b[:], &c.laddr); !routes.Fails(err) || !err.HasRoute(UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.Timeout) {
 		t.Errorf("WriteToUDP: %v", err)
 	}
 	err = c.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
 	check(t, "SetReadDeadline", err)
-	if _, _, _, _, err := c.ReadMsgUDP(b[:], b[:]); err == nil || !err.HasRoute(UDPConn.ReadMsgUDP->conn.ReadFrom.Timeout) {
+	if _, _, _, _, err := c.ReadMsgUDP(b[:], b[:]); !routes.Fails(err) || !err.HasRoute(UDPConn.ReadMsgUDP->conn.ReadFrom.Timeout) {
 		t.Errorf("ReadMsgUDP: %v", err)
 	}
 	// The tags of the interface stand for these.
-	if _, _, err := PacketConn(c).ReadFrom(b[:]); err == nil || err.Tag != PacketConn.ReadFrom.Timeout {
+	if _, _, err := PacketConn(c).ReadFrom(b[:]); !routes.Fails(err) || err.Tag != PacketConn.ReadFrom.Timeout {
 		t.Errorf("ReadFrom: %v", err)
 	}
+	routes.Done()
 }
 
 // A thread that waits for another thread's read of the same socket looks at its
 // own token.
 func TestUDPCancelBehindAnother(t *testing.T) {
+	routes := testroutes.Of(t,
+		UDPConn.Read->conn.Read->Check.DeadlineExceeded,
+		UDPConn.ReadFrom->conn.ReadFrom->Check.DeadlineExceeded,
+		UDPConn.ReadFromUDP->conn.ReadFrom->Check.DeadlineExceeded,
+		UDPConn.ReadMsgUDP->conn.ReadFrom->Check.DeadlineExceeded)
 	c := newLocalPacketConn(t, "udp4")
 	// The first read gives up after ten seconds, so that the test ends.
-	if err := c.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	if err := c.SetReadDeadline(time.Now().Add(10 * time.Second)); routes.Fails(err) {
 		t.Fatal(err)
 	}
 	cp := c
@@ -318,16 +341,17 @@ func TestUDPCancelBehindAnother(t *testing.T) {
 			context.cancel = source.Token()
 			err = read()
 		}()
-		if took := time.Since(start); err == nil || err.Tag != cancel.Check.DeadlineExceeded || took > 5*time.Second {
+		if took := time.Since(start); !routes.Fails(err) || err.Tag != cancel.Check.DeadlineExceeded || took > 5*time.Second {
 			t.Errorf("%d: %v after %v", i, err, took)
 		}
 		source.Free()
 	}
-	if err := c.Close(); err != nil {
+	if err := c.Close(); routes.Fails(err) {
 		t.Fatal(err)
 	}
 	join(t, first)
 	c.Free()
+	routes.Done()
 }
 
 // Several threads read and write datagrams of one connection at once, each with
@@ -404,6 +428,11 @@ func TestUDPReadNothing(t *testing.T) {
 }
 
 func TestUDPClosed(t *testing.T) {
+	routes := testroutes.Of(t,
+		UDPConn.Close->conn.Close.Closed,
+		UDPConn.ReadFrom->conn.ReadFrom->Check.DeadlineExceeded,
+		UDPConn.ReadFrom->conn.ReadFrom.Closed,
+		UDPConn.WriteTo->conn.WriteTo.Closed)
 	c := newLocalPacketConn(t, "udp4")
 	defer c.Free()
 	closer, err := thread.Start(func() cant {
@@ -412,14 +441,14 @@ func TestUDPClosed(t *testing.T) {
 	})
 	check(t, "Start", err)
 	var b [1]byte
-	if _, _, err := c.ReadFrom(b[:]); err == nil || !err.HasRoute(UDPConn.ReadFrom->conn.ReadFrom.Closed) {
+	if _, _, err := c.ReadFrom(b[:]); !routes.Fails(err) || !err.HasRoute(UDPConn.ReadFrom->conn.ReadFrom.Closed) {
 		t.Errorf("ReadFrom: %v", err)
 	}
 	check(t, "Join", closer.Join())
-	if _, err := c.WriteTo(b[:], &c.laddr); err == nil || !err.HasRoute(UDPConn.WriteTo->conn.WriteTo.Closed) {
+	if _, err := c.WriteTo(b[:], &c.laddr); !routes.Fails(err) || !err.HasRoute(UDPConn.WriteTo->conn.WriteTo.Closed) {
 		t.Errorf("WriteTo: %v", err)
 	}
-	if err := c.Close(); err == nil || err.Tag != PacketConn.Close.Closed {
+	if err := c.Close(); !routes.Fails(err) || err.Tag != PacketConn.Close.Closed {
 		t.Errorf("Close: %v", err)
 	}
 
@@ -429,21 +458,29 @@ func TestUDPClosed(t *testing.T) {
 	source := cancel.WithTimeout(10 * time.Millisecond)
 	defer source.Free()
 	context.cancel = source.Token()
-	if _, _, err := d.ReadFrom(b[:]); err == nil || err.Tag != cancel.Check.DeadlineExceeded {
+	if _, _, err := d.ReadFrom(b[:]); !routes.Fails(err) || !err.HasRoute(UDPConn.ReadFrom->conn.ReadFrom->Check.DeadlineExceeded) {
 		t.Errorf("ReadFrom with a token: %v", err)
 	}
-	if _, err := d.WriteTo(b[:], &d.laddr); err != nil {
+	if _, err := d.WriteTo(b[:], &d.laddr); routes.Fails(err) {
 		t.Errorf("WriteTo does not wait: %v", err)
 	}
+	routes.Done()
 }
 
 // Errors of the system.
 func TestUDPErrors(t *testing.T) {
+	routes := testroutes.Of(t,
+		DialUDP->parseNetwork.UnknownNetwork,
+		DialUDP.MissingAddress,
+		ListenPacket->ListenConfig.ListenPacket->parseNetwork.UnknownNetwork,
+		UDPConn.Read->conn.Read.Failed,
+		UDPConn.ReadFromUDP->conn.ReadFrom.Failed,
+		UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.Failed)
 	c := newLocalPacketConn(t, "udp4")
 	at := c.laddr
 	large := make([]byte, 1<<17)
 	defer free(large)
-	if _, err := c.WriteToUDP(large, &at); err == nil || !err.HasRoute(UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.Failed) {
+	if _, err := c.WriteToUDP(large, &at); !routes.Fails(err) || !err.HasRoute(UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.Failed) {
 		t.Errorf("a packet that is too large: %v", err)
 	} else if text, _ := err.String("text"); text != "message too long" {
 		t.Errorf("the text is %q", text)
@@ -456,23 +493,24 @@ func TestUDPErrors(t *testing.T) {
 	var b [1]byte
 	_, err = d.Write(b[:])
 	check(t, "Write", err)
-	if _, _, err := d.ReadFromUDP(b[:]); err == nil || !err.HasRoute(UDPConn.ReadFromUDP->conn.ReadFrom.Failed) || !IsRefused(err) {
+	if _, _, err := d.ReadFromUDP(b[:]); !routes.Fails(err) || !err.HasRoute(UDPConn.ReadFromUDP->conn.ReadFrom.Failed) || !IsRefused(err) {
 		t.Errorf("ReadFromUDP: %v", err)
 	}
 	_, err = d.Write(b[:])
 	check(t, "Write", err)
-	if _, err := d.Read(b[:]); !IsRefused(err) {
+	if _, err := d.Read(b[:]); !(routes.Fails(err) && IsRefused(err)) {
 		t.Errorf("Read: %v", err)
 	}
-	if _, err := DialUDP("udp", nil, nil); err == nil || !err.HasRoute(DialUDP.MissingAddress) {
+	if _, err := DialUDP("udp", nil, nil); !routes.Fails(err) || !err.HasRoute(DialUDP.MissingAddress) {
 		t.Error(err)
 	}
-	if _, err := DialUDP("tcp", nil, &at); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+	if _, err := DialUDP("tcp", nil, &at); !routes.Fails(err) || err.Tag != parseNetwork.UnknownNetwork {
 		t.Error(err)
 	}
-	if _, err := ListenPacket("tcp", ":0"); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+	if _, err := ListenPacket("tcp", ":0"); !routes.Fails(err) || err.Tag != parseNetwork.UnknownNetwork {
 		t.Error(err)
 	}
+	routes.Done()
 }
 
 func TestUDPAllocs(t *testing.T) {
@@ -552,7 +590,7 @@ func TestWriteMsgUDPAddrPortTargetAddrIPVersion(t *testing.T) {
 			t.Errorf("to %s: %v", host, err)
 		}
 	}
-	if _, _, err := c.WriteMsgUDPAddrPort(buf[:], nil, addrPort("[::1]:12345")); err == nil || err.Tag != endpoint.sockaddr.WrongFamily {
+	if _, _, err := c.WriteMsgUDPAddrPort(buf[:], nil, addrPort("[::1]:12345")); err == nil || !err.HasRoute(UDPConn.WriteMsgUDPAddrPort->UDPConn.WriteMsgUDP->conn.WriteTo->endpoint.sockaddr.WrongFamily) {
 		t.Errorf("to ::1: %v", err)
 	}
 }

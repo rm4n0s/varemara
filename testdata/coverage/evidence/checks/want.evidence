@@ -6,7 +6,7 @@ start 1 0 0 TestFull
 fail 1 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/checks:TestFull example.org/evidence/checks:Create example.org/evidence/checks:Save
 exit 1 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Save
 exit 1 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Create example.org/evidence/checks:Save
-check 1 example.org/evidence/checks/checks_test.vare:12:6 Create->Save.DiskFull error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Create example.org/evidence/checks:Save
+check 1 example.org/evidence/checks/checks_test.vare:13:6 Create->Save.DiskFull error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Create example.org/evidence/checks:Save
 end 1 pass
 start 2 0 0 TestFalse
 fail 2 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/checks:TestFalse example.org/evidence/checks:Create example.org/evidence/checks:Save
@@ -17,57 +17,63 @@ start 3 0 0 TestSuffix
 fail 3 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/checks:TestSuffix example.org/evidence/checks:Update example.org/evidence/checks:Save
 exit 3 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Save
 exit 3 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Update example.org/evidence/checks:Save
-check 3 example.org/evidence/checks/checks_test.vare:31:6 DiskFull error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Update example.org/evidence/checks:Save
-check 3 example.org/evidence/checks/checks_test.vare:31:42 Save.DiskFull error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Update example.org/evidence/checks:Save
+check 3 example.org/evidence/checks/checks_test.vare:32:6 DiskFull error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Update example.org/evidence/checks:Save
+check 3 example.org/evidence/checks/checks_test.vare:32:42 Save.DiskFull error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Update example.org/evidence/checks:Save
 end 3 pass
 start 4 0 0 TestSwitch
 fail 4 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/checks:TestSwitch example.org/evidence/checks:Update example.org/evidence/checks:Save
 exit 4 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Save
 exit 4 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Update example.org/evidence/checks:Save
-check 4 example.org/evidence/checks/checks_test.vare:47:7 Update->Save.DiskFull error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Update example.org/evidence/checks:Save
+check 4 example.org/evidence/checks/checks_test.vare:48:7 Update->Save.DiskFull error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Update example.org/evidence/checks:Save
 end 4 pass
 start 5 0 0 TestHelper
 fail 5 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/checks:TestHelper example.org/evidence/checks:Create example.org/evidence/checks:Save
 exit 5 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Save
 exit 5 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Create example.org/evidence/checks:Save
-check 5 example.org/evidence/checks/checks_test.vare:54:6 Create->Save error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Create example.org/evidence/checks:Save
+check 5 example.org/evidence/checks/checks_test.vare:55:6 Create->Save error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Create example.org/evidence/checks:Save
 end 5 pass
-start 6 0 0 TestProduction
-fail 6 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/checks:TestProduction example.org/evidence/checks:Handled example.org/evidence/checks:Create example.org/evidence/checks:Save
+start 6 0 0 TestHelperPackage
+fail 6 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/checks:TestHelperPackage example.org/evidence/checks:Update example.org/evidence/checks:Save
 exit 6 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Save
-exit 6 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Create example.org/evidence/checks:Save
-grow 6 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #1 example.org/evidence/checks:TestProduction example.org/evidence/checks:Attack example.org/evidence/checks:Hit
+exit 6 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Update example.org/evidence/checks:Save
+check 6 example.org/evidence/asserts/asserts.vare:9:20 Update->Save.DiskFull error example.org/evidence/checks:Save:DiskFull example.org/evidence/checks:Update example.org/evidence/checks:Save
 end 6 pass
-start 7 0 0 TestTree
-grow 7 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #2 example.org/evidence/checks:TestTree example.org/evidence/checks:Attack example.org/evidence/checks:Hit
-grow 7 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #3 example.org/evidence/checks:TestTree example.org/evidence/checks:Attack example.org/evidence/checks:Hit
-grow 7 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #4 example.org/evidence/checks:TestTree example.org/evidence/checks:Defend example.org/evidence/checks:Hit
-check 7 example.org/evidence/checks/checks_test.vare:89:6 Attack->Hit leaf #2
-check 7 example.org/evidence/checks/checks_test.vare:89:6 Attack->Hit leaf #3
-check 7 example.org/evidence/checks/checks_test.vare:92:11 Hit.Hit leaf #2
-check 7 example.org/evidence/checks/checks_test.vare:92:11 Hit.Hit leaf #3
-check 7 example.org/evidence/checks/checks_test.vare:92:11 Hit.Hit leaf #4
-check 7 example.org/evidence/checks/checks_test.vare:96:6 Defend leaf #4
-check 7 example.org/evidence/checks/checks_test.vare:105:13 Attack leaf #2
-check 7 example.org/evidence/checks/checks_test.vare:105:13 Attack leaf #3
-copy 7 #5 #2
-copy 7 #6 #3
-check 7 example.org/evidence/checks/checks_test.vare:107:20 Hit.Hit leaf #2
-check 7 example.org/evidence/checks/checks_test.vare:107:20 Hit.Hit leaf #3
-check 7 example.org/evidence/checks/checks_test.vare:107:20 Hit.Hit leaf #4
-check 7 example.org/evidence/checks/checks_test.vare:107:20 Defend->Hit.Hit leaf #4
+start 7 0 0 TestProduction
+fail 7 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/checks:TestProduction example.org/evidence/checks:Handled example.org/evidence/checks:Create example.org/evidence/checks:Save
+exit 7 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Save
+exit 7 example.org/evidence/checks:Save:DiskFull example.org/evidence/checks/checks.vare:13 example.org/evidence/checks:Create example.org/evidence/checks:Save
+grow 7 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #1 example.org/evidence/checks:TestProduction example.org/evidence/checks:Attack example.org/evidence/checks:Hit
 end 7 pass
-start 8 0 0 TestTwinA
-grow 8 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #7 example.org/evidence/checks:TestTwinA example.org/evidence/checks:Attack example.org/evidence/checks:Hit
-check 8 example.org/evidence/checks/checks_test.vare:121:6 Attack->Hit leaf #7
+start 8 0 0 TestTree
+grow 8 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #2 example.org/evidence/checks:TestTree example.org/evidence/checks:Attack example.org/evidence/checks:Hit
+grow 8 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #3 example.org/evidence/checks:TestTree example.org/evidence/checks:Attack example.org/evidence/checks:Hit
+grow 8 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #4 example.org/evidence/checks:TestTree example.org/evidence/checks:Defend example.org/evidence/checks:Hit
+check 8 example.org/evidence/checks/checks_test.vare:101:6 Attack->Hit leaf #2
+check 8 example.org/evidence/checks/checks_test.vare:101:6 Attack->Hit leaf #3
+check 8 example.org/evidence/checks/checks_test.vare:104:11 Hit.Hit leaf #2
+check 8 example.org/evidence/checks/checks_test.vare:104:11 Hit.Hit leaf #3
+check 8 example.org/evidence/checks/checks_test.vare:104:11 Hit.Hit leaf #4
+check 8 example.org/evidence/checks/checks_test.vare:108:6 Defend leaf #4
+check 8 example.org/evidence/checks/checks_test.vare:117:13 Attack leaf #2
+check 8 example.org/evidence/checks/checks_test.vare:117:13 Attack leaf #3
+copy 8 #5 #2
+copy 8 #6 #3
+check 8 example.org/evidence/checks/checks_test.vare:119:20 Hit.Hit leaf #2
+check 8 example.org/evidence/checks/checks_test.vare:119:20 Hit.Hit leaf #3
+check 8 example.org/evidence/checks/checks_test.vare:119:20 Hit.Hit leaf #4
+check 8 example.org/evidence/checks/checks_test.vare:119:20 Defend->Hit.Hit leaf #4
 end 8 pass
-start 9 0 0 TestTwinB
-grow 9 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #8 example.org/evidence/checks:TestTwinB example.org/evidence/checks:Attack example.org/evidence/checks:Hit
-check 9 example.org/evidence/checks/checks_test.vare:131:6 Attack->Hit leaf #8
+start 9 0 0 TestTwinA
+grow 9 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #7 example.org/evidence/checks:TestTwinA example.org/evidence/checks:Attack example.org/evidence/checks:Hit
+check 9 example.org/evidence/checks/checks_test.vare:133:6 Attack->Hit leaf #7
 end 9 pass
-start 10 0 0 TestTagCase
-fail 10 example.org/evidence/checks:Load:Missing example.org/evidence/checks/checks.vare:54 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/checks:TestTagCase example.org/evidence/checks:Load
-exit 10 example.org/evidence/checks:Load:Missing example.org/evidence/checks/checks.vare:54 example.org/evidence/checks:Load
+start 10 0 0 TestTwinB
+grow 10 example.org/evidence/checks:Hit:Hit example.org/evidence/checks/checks.vare:34 #8 example.org/evidence/checks:TestTwinB example.org/evidence/checks:Attack example.org/evidence/checks:Hit
+check 10 example.org/evidence/checks/checks_test.vare:143:6 Attack->Hit leaf #8
 end 10 pass
+start 11 0 0 TestTagCase
+fail 11 example.org/evidence/checks:Load:Missing example.org/evidence/checks/checks.vare:54 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/checks:TestTagCase example.org/evidence/checks:Load
+exit 11 example.org/evidence/checks:Load:Missing example.org/evidence/checks/checks.vare:54 example.org/evidence/checks:Load
+end 11 pass
 dropped 0
 done

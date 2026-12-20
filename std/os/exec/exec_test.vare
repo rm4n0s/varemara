@@ -148,7 +148,7 @@ func TestNoExistExecutable(t *testing.T) {
 	// Can't run a non-existent executable
 	cmd := Command("/no-exist-executable")
 	defer cmd.Free()
-	if err := cmd.Run(); err == nil || err.Tag != os.StartProcess.NotExist {
+	if err := cmd.Run(); err == nil || !err.HasRoute(Cmd.Run->Cmd.Start->StartProcess.NotExist) {
 		t.Errorf("expected NotExist from /no-exist-executable, got %v", err)
 	}
 }
@@ -448,7 +448,7 @@ func TestClosePipeOnCopyError(t *testing.T) {
 	fine := helper(echo, "foo")
 	defer fine.Free()
 	fine.Stdout = badWriter{}
-	if err := fine.Run(); err == nil || err.Tag != badWriter.Write.Bad {
+	if err := fine.Run(); err == nil || !err.HasRoute(Cmd.Start.func2->copying.run->Copy->copyBuffer->copying.Write->badWriter.Write.Bad) {
 		t.Errorf("a writer that fails: %v", err)
 	}
 }
@@ -492,7 +492,7 @@ func TestEnvNULCharacter(t *testing.T) {
 	defer cmd.Free()
 	cmd.Env = []string{"FOO=foo\x00BAR=bar"}
 	_, err := cmd.CombinedOutput()
-	if err == nil || err.Tag != Cmd.Start.InvalidEnv {
+	if err == nil || !err.HasRoute(Cmd.CombinedOutput->Cmd.Run->Cmd.Start.InvalidEnv) {
 		t.Errorf("CombinedOutput: %v; want InvalidEnv", err)
 	}
 }
@@ -718,8 +718,8 @@ func TestAbsPathExec(t *testing.T) {
 func TestStart_twice(t *testing.T) {
 	cmd := Command("/bin/nonesuch")
 	defer cmd.Free()
-	if err := cmd.Start(); err == nil {
-		t.Fatalf("running invalid command succeeded")
+	if err := cmd.Start(); err == nil || !err.HasRoute(Cmd.Start->StartProcess.NotExist) {
+		t.Fatalf("running invalid command: %v", err)
 	}
 	err := cmd.Start()
 	if err == nil || err.Message != "exec: already started" {
@@ -779,7 +779,7 @@ func TestWaitid(t *testing.T) {
 		t.Error(err)
 	}
 	// The thread has waited for it already.
-	if err := cmd.Wait(); err == nil || err.Tag != os.Process.Wait.Failed {
+	if err := cmd.Wait(); err == nil || !err.HasRoute(Cmd.Wait->Process.Wait.Failed) {
 		t.Errorf("Wait: %v", err)
 	}
 }
@@ -886,7 +886,7 @@ func TestLookPath(t *testing.T) {
 
 		// Clearing cmd.Err should let the execution proceed,
 		// and it should fail because it's not a valid binary.
-		if err := cmd.Run(); err == nil || err.Tag != os.StartProcess.Failed {
+		if err := cmd.Run(); err == nil || !err.HasRoute(Cmd.Run->Cmd.Start->StartProcess.Failed) {
 			t.Fatalf("Run returned %v; want error like ENOEXEC", err)
 		}
 		cmd.Free()
@@ -931,6 +931,9 @@ func TestLookPath(t *testing.T) {
 		want := "name"
 		if strings.Contains(name, "/") {
 			want = "path" // the error of os.Stat
+		}
+		if want == "path" && !err.HasRoute(LookPath->findExecutable->Stat.NotExist) {
+			t.Errorf("LookPath(%q): %v", name, err)
 		}
 		if got, _ := err.String(want); got != name {
 			t.Errorf("want Error name %q, got %q", name, got)
@@ -1281,7 +1284,7 @@ func TestTwoWritersFail(t *testing.T) {
 	c.Stdout = &one
 	c.Stderr = &other
 	err := c.Run()
-	if err == nil || err.Tag != refuses.Write.Refused {
+	if err == nil || !err.HasRoute(Cmd.Start.func2->copying.run->Copy->copyBuffer->copying.Write->refuses.Write.Refused) {
 		t.Errorf("Run: %v", err)
 	}
 	free(err)

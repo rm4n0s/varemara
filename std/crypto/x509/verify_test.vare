@@ -511,7 +511,7 @@ func TestVerifyNilPubKey(t *testing.T) {
 
 	sigChecks := 0
 	_, err := c.buildChains([]*Certificate{&r}, &sigChecks, &VerifyOptions{Roots: &roots}, context.temp)
-	if err == nil || err.Tag != Certificate.buildChains.UnknownAuthority {
+	if err == nil || !err.HasRoute(Certificate.buildChains.UnknownAuthority) {
 		t.Fatalf("buildChains returned unexpected error, got: %v, want UnknownAuthority", err)
 	}
 }

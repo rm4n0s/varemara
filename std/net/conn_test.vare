@@ -449,7 +449,7 @@ func TestPipe(t *testing.T) {
 	source := cancel.WithTimeout(20 * time.Millisecond)
 	func() {
 		context.cancel = source.Token()
-		if _, err := p2.Read(b[:]); err == nil || err.Tag != cancel.Check.DeadlineExceeded {
+		if _, err := p2.Read(b[:]); err == nil || !err.HasRoute(pipe.Read->Check.DeadlineExceeded) {
 			t.Errorf("Read with a token: %v", err)
 		}
 	}()
@@ -494,7 +494,7 @@ func TestPipeSecondWrite(t *testing.T) {
 	start := time.Now()
 	func() {
 		context.cancel = source.Token()
-		if _, err := c1.Write(temp("second")); err == nil || err.Tag != cancel.Check.DeadlineExceeded {
+		if _, err := c1.Write(temp("second")); err == nil || !err.HasRoute(pipe.Write->Check.DeadlineExceeded) {
 			t.Errorf("the second Write: %v", err)
 		}
 	}()

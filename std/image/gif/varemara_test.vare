@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/color/palette"
 	"image/draw"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"os"
@@ -497,6 +498,36 @@ func TestFramesShareTheGlobalColorTable(t *testing.T) {
 
 // A failure gives back what was made, wherever the input ends or the reader fails.
 func TestDecodeFailureLeaksNothing(t *testing.T) {
+	list := testroutes.Of(t,
+		Decode->decoder.decode->decoder.readExtension->decoder.readBlock->readByte.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readExtension->decoder.readBlock->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readExtension->decoder.readGraphicControl->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readExtension->readByte.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readExtension->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readHeaderAndScreenDescriptor->decoder.readColorTable->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readImageDescriptor->blockReader.close->blockReader.fill->readByte.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.newImageFromDescriptor->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.readColorTable->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.readPixels.NotEnough,
+		Decode->decoder.decode->decoder.readImageDescriptor->readByte.UnexpectedEOF,
+		Decode->decoder.decode->readByte.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readExtension->decoder.readBlock->readByte.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readExtension->decoder.readBlock->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readExtension->decoder.readGraphicControl->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readExtension->readByte.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readExtension->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor->decoder.readColorTable->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->blockReader.close->blockReader.fill->readByte.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.newImageFromDescriptor->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readColorTable->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readPixels.NotEnough,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->readByte.UnexpectedEOF,
+		DecodeAll->decoder.decode->readByte.UnexpectedEOF,
+		DecodeConfig->decoder.decode->decoder.readHeaderAndScreenDescriptor->decoder.readColorTable->readFull.UnexpectedEOF,
+		DecodeConfig->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull.UnexpectedEOF,
+		readByte.UnexpectedEOF)
 	for _, name := range []string{"testdata/go-transparent.gif", "testdata/go-anim-go14.gif", "../testdata/video-001.interlaced.gif"} {
 		data := file(t, name)
 		step := 1
@@ -509,6 +540,8 @@ func TestDecodeFailureLeaksNothing(t *testing.T) {
 			m, err := Decode(&r, a)
 			if err == nil {
 				m.(*image.Paletted).Free()
+			} else {
+				list.Look(err)
 			}
 			if tr.Live() != 0 {
 				t.Fatalf("%s[:%d]: Decode left %d blocks (%v)", name, n, tr.Live(), why(err))
@@ -517,20 +550,29 @@ func TestDecodeFailureLeaksNothing(t *testing.T) {
 			g, err := DecodeAll(&r, a)
 			if err == nil {
 				g.Free()
-			} else if tr.Live() != 0 {
+			} else {
+				list.Look(err)
+			}
+			if tr.Live() != 0 {
 				t.Fatalf("%s[:%d]: DecodeAll left %d blocks (%v)", name, n, tr.Live(), why(err))
 			}
 			r = bytes.NewReader(data[:n])
 			cfg, err := DecodeConfig(&r, a)
 			if err == nil {
 				image.FreeConfig(cfg, a)
+			} else {
+				list.Look(err)
 			}
+			br := bytes.NewReader(data[:n])
+			_, err = readByte(&br, "")
+			list.Look(err)
 			if tr.Live() != 0 {
 				t.Fatalf("%s[:%d]: DecodeConfig left %d blocks", name, n, tr.Live())
 			}
 			tr.Destroy()
 		}
 	}
+	list.Done()
 }
 
 // A lostReader gives the bytes of src, and then fails with Lost.
@@ -548,6 +590,14 @@ func (r *lostReader) Read(p []byte) int cant Lost {
 }
 
 func TestDecodePassesOnTheErrorOfTheReader(t *testing.T) {
+	list := testroutes.Of(t,
+		DecodeAll->decoder.decode->decoder.readExtension->readFull->ReadFull->readAtLeast->Reader.Read->lostReader.Read.Lost,
+		DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull->ReadFull->readAtLeast->Reader.Read->lostReader.Read.Lost,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readColorTable->readFull->ReadFull->readAtLeast->Reader.Read->lostReader.Read.Lost,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readPixels->ReadFull->readAtLeast->Reader.Read->decoder.decode->decoder.readLSB->blockReader.ReadByte->blockReader.fill->readFull->ReadFull->readAtLeast->Reader.Read->lostReader.Read.Lost,
+		DecodeAll->decoder.decode->readByte->Reader.ReadByte->Reader.fill->lostReader.Read.Lost,
+		DecodeConfig->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull->ReadFull->readAtLeast->Reader.Read->lostReader.Read.Lost,
+		readFull->ReadFull->readAtLeast->lostReader.Read.Lost)
 	data := file(t, "testdata/go-anim-go14.gif")
 	for _, n := range []int{0, 3, 10, 13, 20, 40, 100, 800, 5000, len(data) - 1} {
 		tr, a := tracked()
@@ -556,6 +606,7 @@ func TestDecodePassesOnTheErrorOfTheReader(t *testing.T) {
 		if err == nil || !err.HasRoute(lostReader.Read.Lost) {
 			t.Errorf("DecodeAll: the reader fails after %d bytes: %v", n, why(err))
 		}
+		list.Look(err)
 		if tr.Live() != 0 {
 			t.Errorf("DecodeAll: the reader fails after %d bytes: %d blocks left", n, tr.Live())
 		}
@@ -566,6 +617,11 @@ func TestDecodePassesOnTheErrorOfTheReader(t *testing.T) {
 	if err == nil || !err.HasRoute(lostReader.Read.Lost) {
 		t.Errorf("DecodeConfig: %v", why(err))
 	}
+	list.Look(err)
+	var buf [4]byte
+	err = readFull(&lr, buf[:], "")
+	list.Look(err)
+	list.Done()
 }
 
 // A fullWriter fails every write after the first `good` ones.
@@ -580,6 +636,12 @@ func (w *fullWriter) Write(p []byte) int cant Full {
 }
 
 func TestEncodePassesOnTheErrorOfTheWriter(t *testing.T) {
+	list := testroutes.Of(t,
+		Encode->EncodeAll->encoder.flush->Writer.Flush->Writer.flush->fullWriter.Write.Full,
+		Encode->EncodeAll->encoder.writeImageBlock->blockWriter.close->encoder.flush->Writer.Flush->Writer.flush->fullWriter.Write.Full,
+		EncodeAll->encoder.flush->Writer.Flush->Writer.flush->fullWriter.Write.Full,
+		EncodeAll->encoder.writeImageBlock->Writer.Write->encoder.encode->encoder.writeLSB->encoder.output->blockWriter.WriteByte->encoder.write->Writer.Write->Writer.flush->fullWriter.Write.Full,
+		EncodeAll->encoder.writeImageBlock->blockWriter.close->encoder.flush->Writer.Flush->Writer.flush->fullWriter.Write.Full)
 	g, err := readGIF("testdata/go-anim-global.gif")
 	if err != nil {
 		t.Fatal(why(err))
@@ -594,6 +656,7 @@ func TestEncodePassesOnTheErrorOfTheWriter(t *testing.T) {
 			if !err.HasRoute(fullWriter.Write.Full) {
 				t.Errorf("good=%d: %v", good, why(err))
 			}
+			list.Look(err)
 			failed++
 		} else {
 			ok++
@@ -619,11 +682,13 @@ func TestEncodePassesOnTheErrorOfTheWriter(t *testing.T) {
 		if err == nil || !err.HasRoute(fullWriter.Write.Full) {
 			t.Errorf("Encode good=%d: %v", good, why(err))
 		}
+		list.Look(err)
 		if tr.Live() != 0 {
 			t.Errorf("Encode good=%d: %d blocks left", good, tr.Live())
 		}
 		tr.Destroy()
 	}
+	list.Done()
 }
 
 func TestEncodeLeaksNothing(t *testing.T) {
@@ -704,7 +769,7 @@ func TestHugeFrameWithoutDataCostsNothing(t *testing.T) {
 		w := newWatch()
 		r := bytes.NewReader(data)
 		m, err := Decode(&r, w)
-		if err == nil || !err.HasRoute(decoder.readPixels.NotEnough) {
+		if err == nil || !err.HasRoute(Decode->decoder.decode->decoder.readImageDescriptor->decoder.readPixels.NotEnough) {
 			t.Errorf("%d pixels of data: %v", n, why(err))
 			if err == nil {
 				m.(*image.Paletted).Free()

@@ -1125,7 +1125,7 @@ func TestGzipReader_ReadAfterClose(t *testing.T) {
 		t.Fatalf("gz Close error: %v", routeOf(err))
 	}
 	n, err = gz.Read(buf[:])
-	if n != 0 || err == nil || !err.HasRoute(errBodyClosed.Closed) {
+	if n != 0 || err == nil || !err.HasRoute(gzipReader.Read->errBodyClosed.Closed) {
 		t.Fatalf("Read after close = %v, %v; want 0, Closed", n, routeOf(err))
 	}
 }

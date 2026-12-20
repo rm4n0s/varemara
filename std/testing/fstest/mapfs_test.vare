@@ -136,6 +136,12 @@ func TestMapFSTags(t *testing.T) {
 	if _, err := m.Open("abs/file"); err == nil || err.Tag != MapFS.Open.NotExist {
 		t.Errorf("Open behind an absolute link: %v", err)
 	}
+	if _, err := m.ReadFile("gone"); err == nil || !err.HasRoute(MapFS.ReadFile->ReadFile->fsOnly.Open->MapFS.Open.NotExist) {
+		t.Errorf("ReadFile: %v", err)
+	}
+	if _, err := m.Glob("[]"); err == nil || !err.HasRoute(MapFS.Glob->Glob.BadPattern) {
+		t.Errorf("Glob: %v", err)
+	}
 	if _, err := m.ReadLink("gone"); err == nil || !err.HasRoute(MapFS.ReadLink.NotExist) {
 		t.Errorf("ReadLink: %v", err)
 	}

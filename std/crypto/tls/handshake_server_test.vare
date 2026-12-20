@@ -344,7 +344,7 @@ func TestHandshakeServerALPNNoMatch(t *testing.T) {
 		name:   "ALPN-NoMatch",
 		config: config,
 		failed: func(err error) bool {
-			return err.HasRoute(serverHandshakeState.handshake->serverHandshakeState.processClientHello.NoApplicationProtocol)
+			return err.HasRoute(Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.processClientHello.NoApplicationProtocol)
 		},
 	})
 	runServerTestTLS13(t, serverTest{
@@ -474,7 +474,7 @@ func TestHandshakeServerRSAPSS(t *testing.T) {
 		name:   "RSA-RSAPSS-TooSmall",
 		config: only1024,
 		failed: func(err error) bool {
-			return err.HasRoute(serverHandshakeStateTLS13.pickCertificate->selectSignatureScheme.NoSignatureAlgorithm)
+			return err.HasRoute(Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.pickCertificate->selectSignatureScheme.NoSignatureAlgorithm)
 		},
 	})
 }

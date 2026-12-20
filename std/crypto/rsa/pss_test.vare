@@ -265,8 +265,8 @@ func TestInvalidPSSSaltLength(t *testing.T) {
 	var sig [31]byte
 	if err := VerifyPSS(&key.PublicKey, crypto.SHA256, []byte{1, 2, 3}, sig[:], &PSSOptions{
 		SaltLength: -2,
-	}); err == nil {
-		t.Fatal("VerifyPSS unexpected success")
+	}); err == nil || !err.HasRoute(VerifyPSS->VerifyPSSWithSaltLength.NegativeSaltLength) {
+		t.Fatalf("VerifyPSS: %v", err)
 	}
 }
 

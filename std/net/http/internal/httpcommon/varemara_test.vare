@@ -86,7 +86,7 @@ func TestEncodeHeadersTags(t *testing.T) {
 	// A host that cannot be written in ASCII passes the tag of the label on.
 	check("label", p(func(r *Request) {
 		r.Host = strings.Concat(context.temp, "xn--", strings.Repeat("\xff", 3, context.temp))
-	}), func(err error) bool { return err != nil })
+	}), func(err error) bool { return err.HasRoute(EncodeHeaders->PunycodeHostPort->ToASCII.InvalidLabel) })
 
 	// The metadata.
 	_, err := EncodeHeaders(big, func(name, value string) {})

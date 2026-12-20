@@ -287,6 +287,9 @@ func TestReaderTags(t *testing.T) {
 	if err := readOne(f); err == nil || err.Tag != FileReader.Read.UnexpectedEOF {
 		t.Errorf("cut data: %v", err)
 	}
+	if err := readClose(f); err == nil || !err.HasRoute(FileReader.Close->Decompressor.Close.UnexpectedEOF) {
+		t.Errorf("Close after cut data: %v", err)
+	}
 	fh.CompressedSize64 = packed
 	start, err := f.DataOffset()
 	if err != nil {
@@ -295,6 +298,9 @@ func TestReaderTags(t *testing.T) {
 	data[int(start)] = 0xff
 	if err := readOne(f); err == nil || err.Tag != flate.Decompressor.Read.CorruptInput {
 		t.Errorf("corrupt data: %v", err)
+	}
+	if err := readClose(f); err == nil || !err.HasRoute(FileReader.Close->Decompressor.Close.CorruptInput) {
+		t.Errorf("Close after corrupt data: %v", err)
 	}
 }
 
@@ -319,6 +325,14 @@ func readOne(f *File) cant {
 	_, err := io.Copy(io.Discard, r)
 	_ = r.Close()
 	fail err
+}
+
+// readClose reads f until an error, and returns what Close says then.
+func readClose(f *File) cant {
+	r := try f.Open()
+	_, err := io.Copy(io.Discard, r)
+	free(err)
+	try r.Close()
 }
 
 // TestSection: a section ends where the input does.
@@ -610,6 +624,13 @@ func TestDirectorySizePlaceholder(t *testing.T) {
 // small pieces.
 func TestReaderPassesOn(t *testing.T) {
 	data := someArchive(t)
+	const (
+		atEnd  = 1 << iota // the reader is lost while NewReader looks for the end
+		inList             // while it reads the directory
+		atBody             // while Open looks for the data
+		inBody             // while the data is read
+	)
+	seen := 0
 	for good := 0; ; good++ {
 		in := lostReaderAt{data, good}
 		err := readAll(&in, int64(len(data)))
@@ -619,12 +640,29 @@ func TestReaderPassesOn(t *testing.T) {
 			}
 			break
 		}
-		if err.Tag != lostReaderAt.ReadAt.Lost {
-			t.Errorf("%d reads: %v", good, err)
+		switch err {
+		case readAll->NewReader->Reader.init->Reader.readDirectoryEnd->readAt->lostReaderAt.ReadAt.Lost:
+			seen |= atEnd
+		case readAll->NewReader->Reader.init->readDirectoryHeader->readFull->ReadFull->readAtLeast->Reader.Read->section.Read->lostReaderAt.ReadAt.Lost:
+			seen |= inList
+		case readAll->readOne->File.Open->File.DataOffset->File.findBodyOffset->readAt->lostReaderAt.ReadAt.Lost:
+			seen |= atBody
+		default:
+			if err.Tag != lostReaderAt.ReadAt.Lost {
+				t.Errorf("%d reads: %v", good, err)
+			}
+			seen |= inBody
 		}
 		if good > 200 {
 			t.Fatal("too many reads")
 		}
+	}
+	if seen != atEnd|inList|atBody|inBody {
+		t.Errorf("the places where a reader was lost: %b", seen)
+	}
+	in := lostReaderAt{data, 0}
+	if _, err := readDataDescriptor(&in, 0, &File{}); err == nil || !err.HasRoute(readDataDescriptor->readAt->lostReaderAt.ReadAt.Lost) {
+		t.Errorf("readDataDescriptor: %v", err)
 	}
 	// A part of the archive is no archive, and reading it stops.
 	for n := range len(data) {
@@ -651,12 +689,19 @@ func readAll(r io.ReaderAt, size int64) cant {
 func TestWriterPassesOn(t *testing.T) {
 	big := make([]byte, 20000, context.temp)
 	_ = rand.Read(big)
+	closed := 0 // the places where the writer was full when CreateRaw ended the file before
 	for good := 0; ; good++ {
 		full := fullWriter{good}
 		w := NewWriter(&full)
 		err := writeSome(&w, big, time.Unix(1700000000, 0))
 		if err != nil && err.Tag != fullWriter.Write.Full {
 			t.Errorf("%d writes: %v", good, err)
+		}
+		switch err {
+		case Writer.CreateRaw->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->fullWriter.Write.Full:
+			closed |= 1
+		case Writer.CreateRaw->Writer.prepare->FileWriter.close->Writer.Close->compressor.close->compressor.deflateFast->compressor.writeStoredBlock->huffmanBitWriter.writeBytes->huffmanBitWriter.putBytes->huffmanBitWriter.write->countWriter.Write->output.Write->Writer.Write->Writer.flush->fullWriter.Write.Full:
+			closed |= 2
 		}
 		err = w.Close()
 		if err == nil {
@@ -671,6 +716,9 @@ func TestWriterPassesOn(t *testing.T) {
 		if good > 100 {
 			t.Fatal("too many writes")
 		}
+	}
+	if closed != 3 {
+		t.Errorf("the writer was full at %b when CreateRaw ended the file before", closed)
 	}
 }
 

@@ -1,0 +1,4 @@
+package asserts
+
+// Took asks the same in a file that does not import testing: no check of a test.
+func Took(err error, r route) bool { return err != nil && err.HasRoute(r) }

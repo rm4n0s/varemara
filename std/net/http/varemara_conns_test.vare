@@ -454,7 +454,7 @@ func TestDialConnectionReused(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := newTestRequest(t, "POST", cat(base, "/silent"), nil)
-	if res, err := tr.RoundTrip(req); err == nil || !err.HasRoute(cancel.Check.Cancelled) {
+	if res, err := tr.RoundTrip(req); err == nil || !err.HasRoute(Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->persistConn.awaitWatcher->Check.Cancelled) {
 		t.Errorf("a cancelled request: %v", err)
 		if err == nil {
 			res.Free()
@@ -628,7 +628,7 @@ func TestEndlessBodyEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := read(resp.Body); err == nil || !err.HasRoute(cancel.Check.DeadlineExceeded) {
+	if err := read(resp.Body); err == nil || !err.HasRoute(bodyEOFSignal.Read->Check.DeadlineExceeded) {
 		t.Errorf("with a Timeout: %v", err)
 	}
 	resp.Free()
@@ -644,7 +644,7 @@ func TestEndlessBodyEnds(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 		src.Cancel()
-		if err := read(resp.Body); err == nil || !err.HasRoute(cancel.Check.Cancelled) {
+		if err := read(resp.Body); err == nil || !err.HasRoute(bodyEOFSignal.Read->Check.Cancelled) {
 			t.Errorf("with a cancelled token and the Timeout %v: %v", timeout, err)
 		}
 		resp.Free()
@@ -928,7 +928,7 @@ func TestIdleTimerRecordsNothing(t *testing.T) {
 	})
 	tr.Free() // waits for the function of the timer
 
-	if !tree.HasRoute(net.Dialer.Dial.Dialed) {
+	if !tree.HasRoute(Transport.RoundTrip->Transport.getConn->Transport.dialConn->Dial->Dialer.Dial.Dialed) {
 		t.Errorf("the request is not on the tree:\n%s", tree.String())
 	}
 	if tree.HasRoute(net.TCPConn.Close.Shut) {

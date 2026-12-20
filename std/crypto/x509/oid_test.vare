@@ -298,7 +298,7 @@ func TestOIDFromASN1OID(t *testing.T) {
 	}
 	// A short OID, and one with a wrong first and a wrong second component.
 	for _, oid := range [...]asn1.ObjectIdentifier{{1}, {255, 1}, {1, 255}} {
-		if _, err := OIDFromASN1OID(oid); err == nil || err.Tag != OIDFromInts.InvalidOID {
+		if _, err := OIDFromASN1OID(oid); err == nil || !err.HasRoute(OIDFromASN1OID->OIDFromInts.InvalidOID) {
 			t.Errorf("OIDFromASN1OID(%v) = %v; want InvalidOID", oid, err)
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"encoding/asn1"
 	"encoding/base64"
 	"fmt"
+	"internal/testroutes"
 	"net"
 	"strings"
 	"testing"
@@ -180,13 +181,49 @@ func TestMismatchedSignatureAlgorithm(t *testing.T) {
 
 // All certificates and lists of parse.json.gz, with Go's errors.
 func TestParseCases(t *testing.T) {
+	routes := testroutes.Of(t,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseAI.MalformedAlgorithm,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseExtension.MalformedExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseName->readASN1Any->parseASN1String.InvalidString,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseName->readASN1Any->readASN1Time.MalformedTime,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseName->readASN1Any.InvalidValue,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseName.InvalidName,
+		ParseCertificate->parseCertificate->parseCertificateInto->parsePublicKey->ParseUncompressedPublicKey.InvalidPublicKey,
+		ParseCertificate->parseCertificate->parseCertificateInto->parsePublicKey.InvalidPublicKey,
+		ParseCertificate->parseCertificate->parseCertificateInto->parseValidity->readASN1Time.MalformedTime,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseAuthorityInfoAccess.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseAuthorityKeyIdentifier.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseBasicConstraintsExtension.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseCRLDistributionPoints.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseCertificatePoliciesExtension.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseExtKeyUsageExtension.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseKeyUsageExtension.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseNameConstraintsExtension->parseSubtrees.InvalidConstraint,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseNameConstraintsExtension.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseSANExtension.InvalidSAN,
+		ParseCertificate->parseCertificate->parseCertificateInto->processExtensions.InvalidExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto.AlgorithmMismatch,
+		ParseCertificate->parseCertificate->parseCertificateInto.DuplicateExtension,
+		ParseCertificate->parseCertificate->parseCertificateInto.Malformed,
+		ParseCertificate->parseCertificate->parseCertificateInto.NegativeSerialNumber,
+		ParseCertificate->parseCertificate->parseCertificateInto.UnsupportedVersion,
+		ParseCertificate->parseCertificate.Malformed,
+		ParseCertificate.TrailingData,
+		ParseRevocationList->parseRevocationListInto->parseAuthorityKeyIdentifier.InvalidExtension,
+		ParseRevocationList->parseRevocationListInto->parseRevocationListEntry->readASN1Time.MalformedTime,
+		ParseRevocationList->parseRevocationListInto->parseRevocationListEntry.MalformedCRL,
+		ParseRevocationList->parseRevocationListInto->readASN1Time.MalformedTime,
+		ParseRevocationList->parseRevocationListInto.AlgorithmMismatch,
+		ParseRevocationList->parseRevocationListInto.MalformedCRL,
+		ParseRevocationList->parseRevocationListInto.UnsupportedCRLVersion,
+		ParseRevocationList.MalformedCRL)
 	for _, c := range readTestParses(t) {
 		if strings.HasPrefix(c.Name, "crl ") {
 			list, err := ParseRevocationList(c.DER)
 			if got := goText(err); got != c.Want {
 				t.Errorf("%s:\ngot  %s\nwant %s", c.Name, got, c.Want)
 			}
-			if err == nil {
+			if !routes.Fails(err) {
 				if !bytes.Equal(list.Raw, c.DER) {
 					t.Errorf("%s: Raw is %x", c.Name, list.Raw)
 				}
@@ -205,16 +242,17 @@ func TestParseCases(t *testing.T) {
 		if got != c.Want && !other {
 			t.Errorf("%s:\ngot  %s\nwant %s", c.Name, got, c.Want)
 		}
-		if (err == nil) != (c.Want == "") {
+		if (!routes.Fails(err)) != (c.Want == "") {
 			t.Errorf("%s: got error %v, want %s", c.Name, err, c.Want)
 		}
-		if err == nil {
+		if !routes.Fails(err) {
 			if !bytes.Equal(cert.Raw, c.DER) {
 				t.Errorf("%s: Raw is %x", c.Name, cert.Raw)
 			}
 			cert.Free()
 		}
 	}
+	routes.Done()
 }
 
 // The certificates are made by internal/x509testgen, where the template is. (The ones with
@@ -488,6 +526,7 @@ func TestReadRevocationList(t *testing.T) {
 }
 
 func TestRevocationListCheckSignatureFrom(t *testing.T) {
+	list := testroutes.Of(t)
 	cases := readTestParses(t)
 	good, bad := parsedCert(t, cases, "self-signed ECDSA"), certificateFromPEM(t, ecdsaSHA256p256CertPem)
 	defer good.Free()
@@ -525,6 +564,7 @@ func TestRevocationListCheckSignatureFrom(t *testing.T) {
 			t.Errorf("%s: got %v, want %q", tc.name, err, tc.tag)
 		}
 	}
+	list.Done()
 }
 
 func TestVerifyEmptyCertificate(t *testing.T) {
@@ -555,6 +595,8 @@ func TestInsecureAlgorithmErrorString(t *testing.T) {
 
 // TestMD5 and TestSHA1.
 func TestInsecureSignatures(t *testing.T) {
+	list := testroutes.Of(t,
+		Certificate.CheckSignatureFrom->checkSignature.InsecureAlgorithm)
 	for _, tt := range [...]struct {
 		pem  string
 		want SignatureAlgorithm
@@ -564,10 +606,11 @@ func TestInsecureSignatures(t *testing.T) {
 		if sa := cert.SignatureAlgorithm; sa != tt.want {
 			t.Errorf("signature algorithm is %v, want %v", sa, tt.want)
 		}
-		if err := cert.CheckSignatureFrom(cert); err == nil || err.Tag.Name != "InsecureAlgorithm" {
+		if err := cert.CheckSignatureFrom(cert); !list.Fails(err) || err.Tag.Name != "InsecureAlgorithm" {
 			t.Fatalf("certificate verification returned %v, wanted InsecureAlgorithm", err)
 		}
 	}
+	list.Done()
 }
 
 func TestDisableSHA1ForCertOnly(t *testing.T) {

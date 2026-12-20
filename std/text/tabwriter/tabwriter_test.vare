@@ -663,6 +663,13 @@ func TestShortWrite(t *testing.T) {
 	if _, err := w.Write([]byte{'a', 'b', '\f'}); err == nil || !err.HasRoute(Writer.Write.ShortWrite) || err.Message != "short write" {
 		t.Errorf("Write: %v", err)
 	}
+	// Write makes its own error of the one that the line hands to it.
+	b := limited{short: true}
+	s := NewWriter(&b, 0, 8, 1, ' ', 0)
+	defer s.Free()
+	if err := s.split([]byte{'a', 'b', '\f'}); err == nil || !err.HasRoute(Writer.split->Writer.flush->Writer.format->Writer.writeLines->Writer.write0.shortWrite) {
+		t.Errorf("split: %v", err)
+	}
 }
 
 func TestMemory(t *testing.T) {

@@ -1131,7 +1131,7 @@ func TestOpenInRoot(t *testing.T) {
 			_ = f.Close()
 			t.Fatalf("OpenInRoot(%q) = nil, want error", name)
 		}
-		if !err.HasRoute(Root.OpenFile.PathEscapes) {
+		if !err.HasRoute(OpenInRoot->Root.Open->Root.OpenFile.PathEscapes) {
 			t.Errorf("OpenInRoot(%q): %s, want PathEscapes", name, err.Route(context.temp))
 		}
 	}

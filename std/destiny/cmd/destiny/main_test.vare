@@ -12,6 +12,7 @@ import (
 	"destiny"
 	"fmt"
 	"io"
+	"mem"
 	"os"
 	"strings"
 	"testing"
@@ -221,6 +222,9 @@ func TestTheCommandHelps(t *testing.T) {
 	for _, arg := range [...]string{"-h", "-help", "--help"} {
 		var out bytes.Buffer
 		defer out.Free()
+		if _, _, err := parse([]string{arg}, context.temp); err == nil || !err.HasRoute(parse->FlagSet.Parse.Help) {
+			t.Errorf("parse of %s: %v", arg, err)
+		}
 		if err := run([]string{arg}, &out); err != nil || strings.TrimSuffix(strings.FromBytes(out.Bytes(), context.temp), "\n") != usage {
 			t.Errorf("%s: %v\n%s", arg, err, out.Bytes())
 		}
@@ -235,6 +239,13 @@ func TestWhatTheCommandRefuses(t *testing.T) {
 	defer d.Free()
 	broken := session(t, &d, "broken", "{not a line of a dump\n")
 	whole := session(t, &d, "whole", "")
+	{
+		part := mem.NewArena(1 << 16)
+		defer part.Destroy()
+		if err := read(broken, destiny.NewTree(part), part); err == nil || !err.HasRoute(read.LoadDecodeFailed) {
+			t.Errorf("read: %v", err)
+		}
+	}
 	none := fmt.SprintfIn(context.temp, "%s/none", d.name)
 	notPacked := d.write(t, "odd", []byte{0x1f, 0x8b, 'x', 'y'})
 	for _, c := range [...]struct {
@@ -369,6 +380,10 @@ func TestTheValuesOfARecording(t *testing.T) {
 
 // An unfinished reader ends where the file was flushed, and fails where it was cut.
 func TestUnfinished(t *testing.T) {
+	var none bytes.Buffer
+	if _, err := (&ending{r: &none}).Read(make([]byte, 1, context.temp)); err == nil || !err.HasRoute(ending.Read->Buffer.Read.EOF) {
+		t.Errorf("an empty file: %v", err)
+	}
 	var file bytes.Buffer
 	defer file.Free()
 	zip := gzip.NewWriter(&file)

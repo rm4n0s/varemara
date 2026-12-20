@@ -153,11 +153,11 @@ func TestEvalSymlinksIsNotExist(t *testing.T) {
 	old := chdir(t, tmp)
 	defer chdir(t, old)
 
-	if _, err := EvalSymlinks("notexist"); !os.IsNotExist(err) {
+	if _, err := EvalSymlinks("notexist"); err == nil || !err.HasRoute(EvalSymlinks->Lstat.NotExist) {
 		t.Errorf("expected the file is not found, got %v", err)
 	}
 	symlink(t, "notexist", "link")
-	if _, err := EvalSymlinks("link"); !os.IsNotExist(err) {
+	if _, err := EvalSymlinks("link"); err == nil || !err.HasRoute(EvalSymlinks->Lstat.NotExist) {
 		t.Errorf("expected the file is not found, got %v", err)
 	}
 }

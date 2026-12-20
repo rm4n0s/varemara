@@ -258,6 +258,7 @@ type lowerer struct {
 	coverIDs    map[CoverPos]int // the number of each place of Program.Counters (cover.go)
 	counters    *Global          // the array of the counters, once the first one was written (cover.go)
 	checkIDs    map[SitePos]int  // the number of each place of a check in the table of checkPlaces (evidence.go)
+	testHelpers map[string]bool  // the files that import "testing", in a program with evidence (evidence.go)
 	checkPlaces []SitePos        // the places of the checks of the test files, in a program with evidence
 	checkTable  *Global          // the table of their places, once the first one was written
 	noSite      *Assign          // the last store of NoSite into the word of a frame, which a store of a number replaces when it comes right behind it
@@ -405,6 +406,7 @@ func (l *lowerer) unique(base, what string) string {
 // declareFuncs makes the Func of every function of the package, without
 // its body.
 func (l *lowerer) declareFuncs(pkg Package) error {
+	l.noteTestHelpers(pkg)
 	for _, file := range pkg.Result.Files() {
 		for _, decl := range file.Decls {
 			d, ok := decl.(*ast.FuncDecl)

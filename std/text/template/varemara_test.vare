@@ -102,9 +102,41 @@ func TestBuiltinFailure(t *testing.T) {
 	defer tmpl.Free()
 	err = tmpl.Execute(io.Discard, nil)
 	cause, ok := err.TagOf("cause")
-	if !ok || cause != failed.Failed {
+	if !ok || cause != length->failed.Failed {
 		t.Errorf("cause: %v", ok)
 	}
+}
+
+// TestBuiltinRoutes calls the builtin functions as the evaluation does, which keeps only the tag of their errors.
+func TestBuiltinRoutes(t *testing.T) {
+	var none reflect.Value
+	var nilFn func()
+	num, text := reflect.ValueOf(1), reflect.ValueOf("x")
+	three := []int{7, 8, 9}
+	ints, m := reflect.ValueOf(three), reflect.ValueOf(map[string]int(nil))
+	_, err := index(ints, none)
+	want := func(what string, err error, r route) {
+		if err == nil || !err.HasRoute(r) {
+			t.Errorf("%s: %v at %s, want %s", what, err, string(err.Route()), string(r))
+		}
+	}
+	want("an index of nil", err, index->indexArg->failed.Failed)
+	_, err = index(m, num)
+	want("a key of another type", err, index->prepareArg->failed.Failed)
+	_, err = slice(none)
+	want("a slice of nil", err, slice->failed.Failed)
+	_, err = slice(ints, reflect.ValueOf(4))
+	want("a slice past the end", err, slice->indexArg->failed.Failed)
+	_, err = length(num)
+	want("the length of a number", err, length->failed.Failed)
+	_, err = call("f", reflect.ValueOf(nilFn))
+	want("a call of nil", err, call->failed.Failed)
+	_, err = eq(num, text)
+	want("a number and a text", err, eq->failed.Failed)
+	_, err = lt(num, text)
+	want("a number below a text", err, lt->failed.Failed)
+	_, err = prepareArg(text, num.Type())
+	want("a text for a number", err, prepareArg->failed.Failed)
 }
 
 func TestInnerExecuteRoute(t *testing.T) {
@@ -143,12 +175,12 @@ func TestParseHelperTags(t *testing.T) {
 	}
 	// A file that is not there is the error of os, as it is.
 	_, err = ParseFiles("testdata/not there.tmpl")
-	if err == nil {
-		t.Fatal("expected an error")
+	if err == nil || !err.HasRoute(ParseFiles->parseFiles->readFile->ReadFile->Open->OpenFile.NotExist) {
+		t.Fatalf("a file that is not there: %v", err)
 	}
 	// A file with a template that has a mistake is the error of the parse.
 	_, err = ParseFiles("testdata/file1.tmpl", "varemara_test.vare")
-	if err == nil || !err.HasRoute(parse.Tree.Parse.Syntax) {
+	if err == nil || !err.HasRoute(ParseFiles->parseFiles->Template.Parse->ParseIn->Tree.Parse.Syntax) {
 		t.Fatalf("expected the tag Syntax")
 	}
 }
@@ -182,8 +214,8 @@ func TestMemory(t *testing.T) {
 	}
 	// An execution that fails leaves nothing either.
 	_, _ = clone.Parse(`{{define "bad"}}{{.Nope}}{{end}}`)
-	if err := clone.ExecuteTemplate(&b, "bad", 1); err == nil {
-		t.Error("expected an error")
+	if err := clone.ExecuteTemplate(&b, "bad", 1); err == nil || !err.HasRoute(Template.ExecuteTemplate->Template.Execute.Exec) {
+		t.Errorf("ExecuteTemplate: %v", err)
 	}
 	if tr.Live() == 0 {
 		t.Error("the templates hold nothing")
@@ -343,7 +375,7 @@ func TestMalformedTemplates(t *testing.T) {
 		_, err := tmpl.Parse(text)
 		if err == nil {
 			t.Errorf("%q: expected a parse error", text)
-		} else if !err.HasRoute(parse.Tree.Parse.Syntax) {
+		} else if !err.HasRoute(Template.Parse->ParseIn->Tree.Parse.Syntax) {
 			t.Errorf("%q: unexpected route %s", text, err.Route())
 		}
 		tmpl.Free()

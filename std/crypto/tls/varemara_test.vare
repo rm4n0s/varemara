@@ -506,13 +506,13 @@ func TestNoMemoryPerRecord(t *testing.T) {
 }
 
 // refused gives a client one thing to read, and wants the tag and the alerts.
-func refused(t *testing.T, what string, suite uint16, alerts string, want tag, send func(c *Conn, p *peer)) {
+func refused(t *testing.T, what string, suite uint16, alerts string, want route, send func(c *Conn, p *peer)) {
 	conn := memConn{}
 	c, p := newPeer(t, &conn, suite)
 	send(c, &p)
 	_, err := c.Read(make([]byte, 10, context.temp))
-	if err == nil || err.Tag != want {
-		t.Errorf("%s: the error is %v, want %v", what, err, want)
+	if err == nil || !err.HasRoute(want) {
+		t.Errorf("%s: the error is %v at %s, want %s", what, err, string(err.Route()), string(want))
 	}
 	if s := p.alerts(t); s != alerts {
 		t.Errorf("%s: the alerts are %q, want %q", what, s, alerts)
@@ -531,21 +531,29 @@ func (p *peer) raw(b ...byte) { p.conn.in = append(p.conn.in, b...) }
 func TestRefusedRecords(t *testing.T) {
 	long := fill(maxPlaintext+2, 6)
 	for _, suite := range []uint16{suite12, suite13} {
-		refused(t, "a wrong version", suite, "2 70", Conn.nextRecord.ProtocolVersion, func(c *Conn, p *peer) { p.raw(23, 3, 1, 0, 1, 0) })
-		refused(t, "an oversized record", suite, "2 22", Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.raw(23, 3, 3, 255, 255) })
-		refused(t, "an unknown type", suite, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(99, 1) })
-		refused(t, "a long alert", suite, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeAlert, 1, 2, 3) })
-		refused(t, "an empty handshake record", suite, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.sendFragment(recordTypeHandshake, nil) })
-		refused(t, "too many empty records", suite, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
+		unknown := Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.readHandshake->Conn.unmarshalHandshakeMessage.UnexpectedMessage
+		malformed := Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError
+		tooLong := Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.readHandshake.InternalError
+		if suite == suite12 { // a message after the handshake asks for another one there
+			unknown = Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleRenegotiation->Conn.readHandshake->Conn.unmarshalHandshakeMessage.UnexpectedMessage
+			malformed = Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleRenegotiation->Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError
+			tooLong = Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleRenegotiation->Conn.readHandshake.InternalError
+		}
+		refused(t, "a wrong version", suite, "2 70", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.ProtocolVersion, func(c *Conn, p *peer) { p.raw(23, 3, 1, 0, 1, 0) })
+		refused(t, "an oversized record", suite, "2 22", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.raw(23, 3, 3, 255, 255) })
+		refused(t, "an unknown type", suite, "2 10", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(99, 1) })
+		refused(t, "a long alert", suite, "2 10", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeAlert, 1, 2, 3) })
+		refused(t, "an empty handshake record", suite, "2 10", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.sendFragment(recordTypeHandshake, nil) })
+		refused(t, "too many empty records", suite, "2 10", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
 			for range maxUselessRecords + 1 {
 				p.send(recordTypeApplicationData)
 			}
 		})
-		refused(t, "an unknown message", suite, "2 10", Conn.unmarshalHandshakeMessage.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeHandshake, 77, 0, 0, 0) })
-		refused(t, "a malformed message", suite, "2 50", Conn.unmarshalHandshakeMessage.DecodeError, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeServerHello, 0, 0, 1, 0) })
-		refused(t, "a long message", suite, "2 80", Conn.readHandshake.InternalError, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeServerHello, 1, 0, 1) })
-		refused(t, "a very long certificate", suite, "2 80", Conn.readHandshake.InternalError, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeCertificate, 4, 0, 1) })
-		refused(t, "pending data", suite, "", Conn.nextRecord.InternalError, func(c *Conn, p *peer) {
+		refused(t, "an unknown message", suite, "2 10", unknown, func(c *Conn, p *peer) { p.send(recordTypeHandshake, 77, 0, 0, 0) })
+		refused(t, "a malformed message", suite, "2 50", malformed, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeServerHello, 0, 0, 1, 0) })
+		refused(t, "a long message", suite, "2 80", tooLong, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeServerHello, 1, 0, 1) })
+		refused(t, "a very long certificate", suite, "2 80", tooLong, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeCertificate, 4, 0, 1) })
+		refused(t, "pending data", suite, "", Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.InternalError, func(c *Conn, p *peer) {
 			c.input = long[:1]
 			if err := c.readRecord(); err == nil || !err.HasRoute(Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.InternalError) {
 				t.Error(err)
@@ -555,24 +563,24 @@ func TestRefusedRecords(t *testing.T) {
 	}
 
 	// TLS 1.2.
-	refused(t, "a long plaintext", suite12, "2 22", Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.sendFragment(recordTypeApplicationData, long[:maxPlaintext+1]) })
-	refused(t, "an alert of an unknown level", suite12, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeAlert, 7, 40) })
-	refused(t, "a change_cipher_spec", suite12, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeChangeCipherSpec, 1) })
-	refused(t, "a malformed change_cipher_spec", suite12, "2 50", Conn.nextRecord.DecodeError, func(c *Conn, p *peer) { p.send(recordTypeChangeCipherSpec, 2) })
-	refused(t, "a renegotiation", suite12, "1 100", Conn.handleRenegotiation.NoRenegotiation, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeHelloRequest, 0, 0, 0) })
-	refused(t, "a Finished after the handshake", suite12, "2 10", Conn.handleRenegotiation.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeFinished, 0, 0, 0) })
-	refused(t, "warnings without an end", suite12, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
+	refused(t, "a long plaintext", suite12, "2 22", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.sendFragment(recordTypeApplicationData, long[:maxPlaintext+1]) })
+	refused(t, "an alert of an unknown level", suite12, "2 10", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeAlert, 7, 40) })
+	refused(t, "a change_cipher_spec", suite12, "2 10", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeChangeCipherSpec, 1) })
+	refused(t, "a malformed change_cipher_spec", suite12, "2 50", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.DecodeError, func(c *Conn, p *peer) { p.send(recordTypeChangeCipherSpec, 2) })
+	refused(t, "a renegotiation", suite12, "1 100", Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleRenegotiation.NoRenegotiation, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeHelloRequest, 0, 0, 0) })
+	refused(t, "a Finished after the handshake", suite12, "2 10", Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleRenegotiation.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeFinished, 0, 0, 0) })
+	refused(t, "warnings without an end", suite12, "2 10", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
 		for range maxUselessRecords + 1 {
 			p.send(recordTypeAlert, alertLevelWarning, byte(alertUserCanceled))
 		}
 	})
 
 	// TLS 1.3.
-	refused(t, "a long record", suite13, "2 22", Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.raw(23, 3, 3, (maxCiphertextTLS13+1)>>8, (maxCiphertextTLS13+1)&255) })
-	refused(t, "a long plaintext", suite13, "2 22", Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.sendFragment(recordTypeApplicationData, long[:maxPlaintext+1]) })
-	refused(t, "a plaintext and its type too long", suite13, "2 22", Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.sendFragment(recordTypeApplicationData, long[:maxPlaintext+2]) })
-	refused(t, "a record of zeros", suite13, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(0, 0, 0, 0) })
-	refused(t, "a sealed record of another outer type", suite13, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
+	refused(t, "a long record", suite13, "2 22", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.raw(23, 3, 3, (maxCiphertextTLS13+1)>>8, (maxCiphertextTLS13+1)&255) })
+	refused(t, "a long plaintext", suite13, "2 22", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.sendFragment(recordTypeApplicationData, long[:maxPlaintext+1]) })
+	refused(t, "a plaintext and its type too long", suite13, "2 22", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.sendFragment(recordTypeApplicationData, long[:maxPlaintext+2]) })
+	refused(t, "a record of zeros", suite13, "2 10", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(0, 0, 0, 0) })
+	refused(t, "a sealed record of another outer type", suite13, "2 10", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
 		// The record opens, but its header does not say that it is application
 		// data. encrypt makes none like it.
 		header := []byte{byte(recordTypeHandshake), 3, 3, 0, 17}
@@ -581,19 +589,19 @@ func TestRefusedRecords(t *testing.T) {
 		r = p.c.out.cipher.Seal(r, p.c.out.seq[:], []byte{byte(recordTypeHandshake)}, header)
 		p.raw(r[:]...)
 	})
-	refused(t, "a record inside a message", suite13, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
+	refused(t, "a record inside a message", suite13, "2 10", Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
 		p.send(recordTypeHandshake, typeKeyUpdate, 0)
 		p.send(recordTypeApplicationData, 1)
 	})
-	refused(t, "a Finished after the handshake", suite13, "2 10", Conn.handlePostHandshakeMessage.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeFinished, 0, 0, 0) })
-	refused(t, "a message behind a KeyUpdate", suite13, "2 10", Conn.setReadTrafficSecret.UnexpectedMessage, func(c *Conn, p *peer) {
+	refused(t, "a Finished after the handshake", suite13, "2 10", Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeFinished, 0, 0, 0) })
+	refused(t, "a message behind a KeyUpdate", suite13, "2 10", Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleKeyUpdate->Conn.setReadTrafficSecret.UnexpectedMessage, func(c *Conn, p *peer) {
 		p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, 0, typeKeyUpdate)
 	})
-	refused(t, "a KeyUpdate without a suite", suite13, "2 80", Conn.handleKeyUpdate.InternalError, func(c *Conn, p *peer) {
+	refused(t, "a KeyUpdate without a suite", suite13, "2 80", Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleKeyUpdate.InternalError, func(c *Conn, p *peer) {
 		c.cipherSuite = 0
 		p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, 0)
 	})
-	refused(t, "a KeyUpdate that is none", suite13, "2 50", Conn.unmarshalHandshakeMessage.DecodeError, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, 2) })
+	refused(t, "a KeyUpdate that is none", suite13, "2 50", Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, 2) })
 }
 
 // The routes of the errors above that another function makes than nextRecord.
@@ -631,25 +639,25 @@ func TestRoutes(t *testing.T) {
 			case 1:
 				ok = err.HasRoute(Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleRenegotiation.UnexpectedMessage)
 			case 2:
-				ok = err.HasRoute(Conn.handlePostHandshakeMessage->Conn.readHandshake->Conn.unmarshalHandshakeMessage.UnexpectedMessage)
+				ok = err.HasRoute(Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.readHandshake->Conn.unmarshalHandshakeMessage.UnexpectedMessage)
 			case 3:
-				ok = err.HasRoute(Conn.handlePostHandshakeMessage->Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError)
+				ok = err.HasRoute(Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError)
 			case 4:
-				ok = err.HasRoute(Conn.handlePostHandshakeMessage->Conn.readHandshake.InternalError)
+				ok = err.HasRoute(Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.readHandshake.InternalError)
 			case 5:
-				ok = err.HasRoute(Conn.handlePostHandshakeMessage->Conn.handleKeyUpdate->Conn.setReadTrafficSecret.UnexpectedMessage)
+				ok = err.HasRoute(Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleKeyUpdate->Conn.setReadTrafficSecret.UnexpectedMessage)
 			case 6:
-				ok = err.HasRoute(Conn.handlePostHandshakeMessage->Conn.handleKeyUpdate.InternalError)
+				ok = err.HasRoute(Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleKeyUpdate.InternalError)
 			case 7:
 				ok = err.HasRoute(Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.CloseNotify)
 			case 8:
-				ok = err.HasRoute(Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage)
+				ok = err.HasRoute(Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage)
 			case 9:
-				ok = err.HasRoute(Conn.readRecordOrCCS->Conn.nextRecord.DecodeError)
+				ok = err.HasRoute(Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.DecodeError)
 			case 10:
-				ok = err.HasRoute(Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow)
+				ok = err.HasRoute(Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow)
 			case 11:
-				ok = err.HasRoute(Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil.UnexpectedEOF)
+				ok = err.HasRoute(Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil.UnexpectedEOF)
 			}
 		}
 		if !ok {
@@ -704,26 +712,26 @@ func TestIgnoredRecords(t *testing.T) {
 func TestFirstRecord(t *testing.T) {
 	for _, tt := range []struct {
 		in     []byte
-		want   tag
+		want   route
 		alerts string
 	}{
-		{[]byte{'G', 'E', 'T', ' ', '/', ' ', 'H'}, Conn.nextRecord.NotTLS, ""},
-		{[]byte{22, 16, 0, 0, 1, 1}, Conn.nextRecord.NotTLS, ""},
-		{[]byte{0x80, 0x2e, 1, 0, 2}, Conn.nextRecord.ProtocolVersion, "2 70"},
-		{[]byte{22, 3, 1, 0x48, 1}, Conn.nextRecord.RecordOverflow, "2 22"},
-		{[]byte{20, 3, 1, 0, 1, 1}, Conn.nextRecord.NotTLS, ""},
-		{[]byte{21, 3, 1, 0, 2, 2, 40}, remoteAlert.HandshakeFailure, ""},
+		{[]byte{'G', 'E', 'T', ' ', '/', ' ', 'H'}, Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.NotTLS, ""},
+		{[]byte{22, 16, 0, 0, 1, 1}, Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.NotTLS, ""},
+		{[]byte{0x80, 0x2e, 1, 0, 2}, Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.ProtocolVersion, "2 70"},
+		{[]byte{22, 3, 1, 0x48, 1}, Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow, "2 22"},
+		{[]byte{20, 3, 1, 0, 1, 1}, Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.NotTLS, ""},
+		{[]byte{21, 3, 1, 0, 2, 2, 40}, Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure, ""},
 		{[]byte{22, 3, 1, 0, 4, 1, 1, 0, 1}, Conn.readHandshake.InternalError, "2 80"},
-		{[]byte{22, 3}, Conn.readFromUntil.UnexpectedEOF, ""},
-		{[]byte{22, 3, 1, 0, 4, 1}, Conn.readFromUntil.UnexpectedEOF, ""},
+		{[]byte{22, 3}, Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil.UnexpectedEOF, ""},
+		{[]byte{22, 3, 1, 0, 4, 1}, Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil.UnexpectedEOF, ""},
 		{nil, memConn.Read.EOF, ""},
 	} {
 		conn := memConn{}
 		conn.in = append(conn.in, tt.in...)
 		c := newConn(&conn, nil, false, func(c *Conn, a mem.Allocator) cant { _ = try c.readHandshake(nil, a) }, context.allocator)
 		_, err := c.Read(make([]byte, 1, context.temp))
-		if err == nil || err.Tag != tt.want {
-			t.Errorf("%x: %v", tt.in, err)
+		if err == nil || !err.HasRoute(tt.want) {
+			t.Errorf("%x: %v at %s", tt.in, err, string(err.Route()))
 		}
 		if header, ok := err.String("recordHeader"); ok && header != view(tt.in[:5]) {
 			t.Errorf("%x: the header is %x", tt.in, header)
@@ -733,11 +741,11 @@ func TestFirstRecord(t *testing.T) {
 			t.Errorf("%x: the alert is %x", tt.in, conn.out[:])
 		}
 		// The handshake is over: every call says so.
-		if err := c.Handshake(); err == nil || err.Tag != tt.want {
-			t.Errorf("%x: the second Handshake: %v", tt.in, err)
+		if err := c.Handshake(); err == nil || !err.HasRoute(tt.want) {
+			t.Errorf("%x: the second Handshake: %v at %s", tt.in, err, string(err.Route()))
 		}
-		if _, err := c.Write([]byte{1}); err == nil || err.Tag != tt.want {
-			t.Errorf("%x: Write: %v", tt.in, err)
+		if _, err := c.Write([]byte{1}); err == nil || !err.HasRoute(tt.want) {
+			t.Errorf("%x: Write: %v at %s", tt.in, err, string(err.Route()))
 		}
 		if err := c.CloseWrite(); err == nil || !err.HasRoute(Conn.CloseWrite.EarlyCloseWrite) {
 			t.Error(err)
@@ -832,75 +840,75 @@ func TestRemoteAlerts(t *testing.T) {
 		want := ""
 		switch err {
 		case nil:
-		case Conn.nextRecord->remoteAlert.UnexpectedMessage:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnexpectedMessage:
 			want = "unexpected message"
-		case Conn.nextRecord->remoteAlert.BadRecordMAC:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadRecordMAC:
 			want = "bad record MAC"
-		case Conn.nextRecord->remoteAlert.DecryptionFailed:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecryptionFailed:
 			want = "decryption failed"
-		case Conn.nextRecord->remoteAlert.RecordOverflow:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.RecordOverflow:
 			want = "record overflow"
-		case Conn.nextRecord->remoteAlert.DecompressionFailure:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecompressionFailure:
 			want = "decompression failure"
-		case Conn.nextRecord->remoteAlert.HandshakeFailure:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure:
 			want = "handshake failure"
-		case Conn.nextRecord->remoteAlert.BadCertificate:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadCertificate:
 			want = "bad certificate"
-		case Conn.nextRecord->remoteAlert.UnsupportedCertificate:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnsupportedCertificate:
 			want = "unsupported certificate"
-		case Conn.nextRecord->remoteAlert.CertificateRevoked:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.CertificateRevoked:
 			want = "revoked certificate"
-		case Conn.nextRecord->remoteAlert.CertificateExpired:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.CertificateExpired:
 			want = "expired certificate"
-		case Conn.nextRecord->remoteAlert.CertificateUnknown:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.CertificateUnknown:
 			want = "unknown certificate"
-		case Conn.nextRecord->remoteAlert.IllegalParameter:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter:
 			want = "illegal parameter"
-		case Conn.nextRecord->remoteAlert.UnknownCA:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnknownCA:
 			want = "unknown certificate authority"
-		case Conn.nextRecord->remoteAlert.AccessDenied:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.AccessDenied:
 			want = "access denied"
-		case Conn.nextRecord->remoteAlert.DecodeError:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecodeError:
 			want = "error decoding message"
-		case Conn.nextRecord->remoteAlert.DecryptError:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecryptError:
 			want = "error decrypting message"
-		case Conn.nextRecord->remoteAlert.ExportRestriction:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.ExportRestriction:
 			want = "export restriction"
-		case Conn.nextRecord->remoteAlert.ProtocolVersion:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.ProtocolVersion:
 			want = "protocol version not supported"
-		case Conn.nextRecord->remoteAlert.InsufficientSecurity:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InsufficientSecurity:
 			want = "insufficient security level"
-		case Conn.nextRecord->remoteAlert.InternalError:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError:
 			want = "internal error"
-		case Conn.nextRecord->remoteAlert.InappropriateFallback:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InappropriateFallback:
 			want = "inappropriate fallback"
-		case Conn.nextRecord->remoteAlert.UserCanceled:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UserCanceled:
 			want = "user canceled"
-		case Conn.nextRecord->remoteAlert.NoRenegotiation:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.NoRenegotiation:
 			want = "no renegotiation"
-		case Conn.nextRecord->remoteAlert.MissingExtension:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.MissingExtension:
 			want = "missing extension"
-		case Conn.nextRecord->remoteAlert.UnsupportedExtension:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnsupportedExtension:
 			want = "unsupported extension"
-		case Conn.nextRecord->remoteAlert.CertificateUnobtainable:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.CertificateUnobtainable:
 			want = "certificate unobtainable"
-		case Conn.nextRecord->remoteAlert.UnrecognizedName:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnrecognizedName:
 			want = "unrecognized name"
-		case Conn.nextRecord->remoteAlert.BadCertificateStatusResponse:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadCertificateStatusResponse:
 			want = "bad certificate status response"
-		case Conn.nextRecord->remoteAlert.BadCertificateHashValue:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadCertificateHashValue:
 			want = "bad certificate hash value"
-		case Conn.nextRecord->remoteAlert.UnknownPSKIdentity:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnknownPSKIdentity:
 			want = "unknown PSK identity"
-		case Conn.nextRecord->remoteAlert.CertificateRequired:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.CertificateRequired:
 			want = "certificate required"
-		case Conn.nextRecord->remoteAlert.NoApplicationProtocol:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.NoApplicationProtocol:
 			want = "no application protocol"
-		case Conn.nextRecord->remoteAlert.ECHRequired:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.ECHRequired:
 			want = "encrypted client hello required"
-		case Conn.nextRecord->remoteAlert.UnknownAlert:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnknownAlert:
 			want = "unknown alert"
-		case Conn.nextRecord.CloseNotify:
+		case Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.CloseNotify:
 			// It is no error of the other side.
 			if e != int(alertCloseNotify) || alert(e).text() != "close notify" {
 				t.Errorf("close_notify: %v", err)
@@ -924,11 +932,11 @@ func TestRemoteAlerts(t *testing.T) {
 		t.Errorf("%d alerts are known, want 33", seen)
 	}
 	for _, suite := range []uint16{suite12, suite13} {
-		refused(t, "a remote alert", suite, "", remoteAlert.UnknownCA, func(c *Conn, p *peer) { p.send(recordTypeAlert, alertLevelError, byte(alertUnknownCA)) })
+		refused(t, "a remote alert", suite, "", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnknownCA, func(c *Conn, p *peer) { p.send(recordTypeAlert, alertLevelError, byte(alertUnknownCA)) })
 		refused(t, "a close_notify", suite, "", Conn.Read.EOF, func(c *Conn, p *peer) { p.send(recordTypeAlert, alertLevelWarning, 0) })
 	}
 	// In TLS 1.3 the level says nothing.
-	refused(t, "a warning of TLS 1.3", suite13, "", remoteAlert.UnknownCA, func(c *Conn, p *peer) { p.send(recordTypeAlert, alertLevelWarning, byte(alertUnknownCA)) })
+	refused(t, "a warning of TLS 1.3", suite13, "", Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnknownCA, func(c *Conn, p *peer) { p.send(recordTypeAlert, alertLevelWarning, byte(alertUnknownCA)) })
 }
 
 func TestClose(t *testing.T) {
@@ -1019,7 +1027,7 @@ func TestFailedHandshake(t *testing.T) {
 		try remoteAlert(alertAccessDenied)
 	}, context.allocator)
 	for range 2 {
-		if err := c.Handshake(); err == nil || err.Tag != remoteAlert.AccessDenied {
+		if err := c.Handshake(); err == nil || !err.HasRoute(remoteAlert.AccessDenied) {
 			t.Error(err)
 		}
 	}
@@ -1180,7 +1188,9 @@ func TestChangeCipherSpec(t *testing.T) {
 	run([]byte{20, 3, 3, 0, 1, 1}, read, func(err error) bool {
 		return err.HasRoute(Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord.InternalError)
 	})
-	unexpected := func(err error) bool { return err.Tag == Conn.nextRecord.UnexpectedMessage }
+	unexpected := func(err error) bool {
+		return err.HasRoute(Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage)
+	}
 	run([]byte{22, 3, 3, 0, 1, 1}, read, unexpected)
 	run([]byte{23, 3, 3, 0, 1, 1}, read, unexpected)
 	run([]byte{22, 3, 3, 0, 1, 1, 20, 3, 3, 0, 1, 1}, func(c *Conn, a mem.Allocator) cant {

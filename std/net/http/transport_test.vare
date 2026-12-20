@@ -262,7 +262,7 @@ func TestTransportBodyReadError(t *testing.T) {
 		{"/gzip", "", gzipReader.Read->NewReader->Reader.Reset.Header},
 		{"/short", "", gzipReader.Read->Reader.Read.UnexpectedEOF},
 		{"/nothing", "", noRoute},
-		{"/trailer", "abc", body.readTrailer.UnexpectedEOF},
+		{"/trailer", "abc", bodyEOFSignal.Read->body.Read->body.readLocked->body.hitEOF->body.readTrailer.UnexpectedEOF},
 	} {
 		resp, err := c.Get(cat(f.url, tt.path))
 		if err != nil {
@@ -467,7 +467,7 @@ func TestTransportErrors(t *testing.T) {
 		{"/header", Client.Get->Client.Do->Client.send->Transport.RoundTrip.HeaderTooLarge},
 		{"/many", Transport.RoundTrip.HeaderTooLarge},
 		{"/bad", Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse.MalformedResponse},
-		{"/half", ReadResponse.UnexpectedEOF},
+		{"/half", Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse.UnexpectedEOF},
 	} {
 		if _, err := c.Get(cat(f.url, tt.path)); !err.HasRoute(tt.want) {
 			t.Errorf("%s: %v", tt.path, err)
@@ -1501,7 +1501,7 @@ func TestTransportBodyTags(t *testing.T) {
 		}
 		var buf [1]byte
 		_, err = resp.Body.Read(buf[:])
-		if disable && !err.HasRoute(bodyEOFSignal.Read.EOF) || !disable && !err.HasRoute(gzipReader.Read.EOF) && !err.HasRoute(gzip.Reader.Read.EOF) {
+		if disable && !err.HasRoute(bodyEOFSignal.Read.EOF) || !disable && !err.HasRoute(gzipReader.Read.EOF) && !err.HasRoute(gzipReader.Read->Reader.Read.EOF) {
 			t.Errorf("at the end: %v", err.Route())
 		}
 		_ = resp.Body.Close()
@@ -2687,7 +2687,7 @@ func TestTransportCheckContextDoneEarly(t *testing.T) {
 	context.cancel = src.Token()
 	_, err := tr.RoundTrip(req)
 	context.cancel = nil
-	if err == nil || err.Tag != cancel.Check.Cancelled {
+	if err == nil || !err.HasRoute(Transport.RoundTrip->Check.Cancelled) {
 		t.Errorf("error = %v", err)
 	}
 }
@@ -3311,7 +3311,7 @@ func TestTransportTLSHandshakeTimeout(t *testing.T) {
 		resp.Free()
 		t.Fatal("expected error")
 	}
-	if !err.HasRoute(Transport.dialConn->Transport.addTLS.Timeout) || !net.IsTimeout(err) {
+	if !err.HasRoute(Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS.Timeout) || !net.IsTimeout(err) {
 		t.Errorf("expected timeout error; got %v", err)
 	}
 	if !strings.Contains(err.Message, "handshake timeout") {

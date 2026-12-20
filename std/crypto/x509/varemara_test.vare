@@ -34,37 +34,38 @@ func TestParseRoutes(t *testing.T) {
 	for _, test := range [...]struct {
 		name string
 		want route
+		many route // of ParseCertificates
 	}{
-		{"empty", ParseCertificate->parseCertificate.Malformed},
-		{"trailing data", ParseCertificate.TrailingData},
-		{"no tbs", ParseCertificate->parseCertificate->parseCertificateInto.Malformed},
-		{"version 4", parseCertificate->parseCertificateInto.UnsupportedVersion},
-		{"negative serial number", parseCertificate->parseCertificateInto.NegativeSerialNumber},
-		{"other outer algorithm", parseCertificate->parseCertificateInto.AlgorithmMismatch},
-		{"duplicate extension", parseCertificate->parseCertificateInto.DuplicateExtension},
-		{"algorithm without OID", parseCertificateInto->parseAI.MalformedAlgorithm},
-		{"issuer without SET", parseCertificateInto->parseName.InvalidName},
-		{"broken INTEGER", parseCertificateInto->parseName->readASN1Any.InvalidValue},
-		{"broken PrintableString", parseName->readASN1Any->parseASN1String.InvalidString},
-		{"another time", parseCertificateInto->parseValidity->readASN1Time.MalformedTime},
-		{"extension without value", parseCertificateInto->parseExtension.MalformedExtension},
-		{"key RSA", parseCertificateInto->parsePublicKey.InvalidPublicKey},
-		{"extension key usage", processExtensions->parseKeyUsageExtension.InvalidExtension},
-		{"extension basic constraints", processExtensions->parseBasicConstraintsExtension.InvalidExtension},
-		{"extension SAN", processExtensions->parseSANExtension.InvalidSAN},
-		{"extension name constraints", processExtensions->parseNameConstraintsExtension.InvalidExtension},
-		{"extension name constraints, IP mask", parseNameConstraintsExtension->parseSubtrees.InvalidConstraint},
-		{"extension CRL distribution points", processExtensions->parseCRLDistributionPoints.InvalidExtension},
-		{"extension authority key identifier", processExtensions->parseAuthorityKeyIdentifier.InvalidExtension},
-		{"extension policy constraints", parseCertificateInto->processExtensions.InvalidExtension},
-		{"extension extended key usages", processExtensions->parseExtKeyUsageExtension.InvalidExtension},
-		{"extension certificate policies", processExtensions->parseCertificatePoliciesExtension.InvalidExtension},
-		{"extension authority info access", processExtensions->parseAuthorityInfoAccess.InvalidExtension},
-		{"crl no list", ParseRevocationList.MalformedCRL},
-		{"crl no issuer", ParseRevocationList->parseRevocationListInto.MalformedCRL},
-		{"crl version 1", ParseRevocationList->parseRevocationListInto.UnsupportedCRLVersion},
-		{"crl other outer algorithm", ParseRevocationList->parseRevocationListInto.AlgorithmMismatch},
-		{"crl entry without serial number", parseRevocationListInto->parseRevocationListEntry.MalformedCRL},
+		{"empty", ParseCertificate->parseCertificate.Malformed, route("")},
+		{"trailing data", ParseCertificate.TrailingData, route("")},
+		{"no tbs", ParseCertificate->parseCertificate->parseCertificateInto.Malformed, ParseCertificates->parseCertificate->parseCertificateInto.Malformed},
+		{"version 4", ParseCertificate->parseCertificate->parseCertificateInto.UnsupportedVersion, ParseCertificates->parseCertificate->parseCertificateInto.UnsupportedVersion},
+		{"negative serial number", ParseCertificate->parseCertificate->parseCertificateInto.NegativeSerialNumber, ParseCertificates->parseCertificate->parseCertificateInto.NegativeSerialNumber},
+		{"other outer algorithm", ParseCertificate->parseCertificate->parseCertificateInto.AlgorithmMismatch, ParseCertificates->parseCertificate->parseCertificateInto.AlgorithmMismatch},
+		{"duplicate extension", ParseCertificate->parseCertificate->parseCertificateInto.DuplicateExtension, ParseCertificates->parseCertificate->parseCertificateInto.DuplicateExtension},
+		{"algorithm without OID", ParseCertificate->parseCertificate->parseCertificateInto->parseAI.MalformedAlgorithm, ParseCertificates->parseCertificate->parseCertificateInto->parseAI.MalformedAlgorithm},
+		{"issuer without SET", ParseCertificate->parseCertificate->parseCertificateInto->parseName.InvalidName, ParseCertificates->parseCertificate->parseCertificateInto->parseName.InvalidName},
+		{"broken INTEGER", ParseCertificate->parseCertificate->parseCertificateInto->parseName->readASN1Any.InvalidValue, ParseCertificates->parseCertificate->parseCertificateInto->parseName->readASN1Any.InvalidValue},
+		{"broken PrintableString", ParseCertificate->parseCertificate->parseCertificateInto->parseName->readASN1Any->parseASN1String.InvalidString, ParseCertificates->parseCertificate->parseCertificateInto->parseName->readASN1Any->parseASN1String.InvalidString},
+		{"another time", ParseCertificate->parseCertificate->parseCertificateInto->parseValidity->readASN1Time.MalformedTime, ParseCertificates->parseCertificate->parseCertificateInto->parseValidity->readASN1Time.MalformedTime},
+		{"extension without value", ParseCertificate->parseCertificate->parseCertificateInto->parseExtension.MalformedExtension, ParseCertificates->parseCertificate->parseCertificateInto->parseExtension.MalformedExtension},
+		{"key RSA", ParseCertificate->parseCertificate->parseCertificateInto->parsePublicKey.InvalidPublicKey, ParseCertificates->parseCertificate->parseCertificateInto->parsePublicKey.InvalidPublicKey},
+		{"extension key usage", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseKeyUsageExtension.InvalidExtension, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseKeyUsageExtension.InvalidExtension},
+		{"extension basic constraints", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseBasicConstraintsExtension.InvalidExtension, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseBasicConstraintsExtension.InvalidExtension},
+		{"extension SAN", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseSANExtension.InvalidSAN, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseSANExtension.InvalidSAN},
+		{"extension name constraints", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseNameConstraintsExtension.InvalidExtension, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseNameConstraintsExtension.InvalidExtension},
+		{"extension name constraints, IP mask", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseNameConstraintsExtension->parseSubtrees.InvalidConstraint, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseNameConstraintsExtension->parseSubtrees.InvalidConstraint},
+		{"extension CRL distribution points", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseCRLDistributionPoints.InvalidExtension, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseCRLDistributionPoints.InvalidExtension},
+		{"extension authority key identifier", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseAuthorityKeyIdentifier.InvalidExtension, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseAuthorityKeyIdentifier.InvalidExtension},
+		{"extension policy constraints", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions.InvalidExtension, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions.InvalidExtension},
+		{"extension extended key usages", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseExtKeyUsageExtension.InvalidExtension, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseExtKeyUsageExtension.InvalidExtension},
+		{"extension certificate policies", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseCertificatePoliciesExtension.InvalidExtension, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseCertificatePoliciesExtension.InvalidExtension},
+		{"extension authority info access", ParseCertificate->parseCertificate->parseCertificateInto->processExtensions->parseAuthorityInfoAccess.InvalidExtension, ParseCertificates->parseCertificate->parseCertificateInto->processExtensions->parseAuthorityInfoAccess.InvalidExtension},
+		{"crl no list", ParseRevocationList.MalformedCRL, route("")},
+		{"crl no issuer", ParseRevocationList->parseRevocationListInto.MalformedCRL, route("")},
+		{"crl version 1", ParseRevocationList->parseRevocationListInto.UnsupportedCRLVersion, route("")},
+		{"crl other outer algorithm", ParseRevocationList->parseRevocationListInto.AlgorithmMismatch, route("")},
+		{"crl entry without serial number", ParseRevocationList->parseRevocationListInto->parseRevocationListEntry.MalformedCRL, route("")},
 	} {
 		found := false
 		for _, c := range cases {
@@ -80,9 +81,8 @@ func TestParseRoutes(t *testing.T) {
 				fails(t, c.Name, err, test.want)
 				// And the same from ParseCertificates.
 				if c.Name != "empty" && c.Name != "trailing data" {
-					if _, err := ParseCertificates(c.DER); err == nil {
-						t.Errorf("%s: ParseCertificates", c.Name)
-					}
+					_, err := ParseCertificates(c.DER)
+					fails(t, c.Name, err, test.many)
 				}
 			}
 		}
@@ -181,9 +181,7 @@ func TestKeyRoutes(t *testing.T) {
 	n = rsaKeyNumbers()
 	n.p = decimal("11")
 	_, err = ParsePKCS1PrivateKey(n.marshal())
-	if err == nil {
-		t.Error("a key with another prime is accepted")
-	}
+	fails(t, "a key with another prime", err, ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct)
 
 	pub := func(n, e int64) []byte {
 		return der(func(b *cryptobyte.Builder) {
@@ -227,9 +225,8 @@ func TestKeyRoutes(t *testing.T) {
 			t.Errorf("SEC 1, %d bytes: %v", len(key), err)
 		}
 	}
-	if _, err = ParseECPrivateKey(sec1DER(1, scalar[:2], p256)); err == nil {
-		t.Error("SEC 1: the key 0 is accepted")
-	}
+	_, err = ParseECPrivateKey(sec1DER(1, scalar[:2], p256))
+	fails(t, "SEC 1: the key 0", err, ParseECPrivateKey->parseECPrivateKey->ParseRawPrivateKey.InvalidPrivateKey)
 
 	// What stands where an optional field may be: as asn1.Unmarshal, a field with another
 	// type in it is not there, and what is no element is refused.

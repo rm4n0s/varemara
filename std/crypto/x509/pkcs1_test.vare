@@ -219,6 +219,8 @@ func TestMarshalRSAPrivateKeyInvalid(t *testing.T) {
 	if err == nil {
 		parsed.Free()
 		t.Errorf("expected error, got success")
+	} else if !err.HasRoute(ParsePKCS1PrivateKey->PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo->NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent) {
+		t.Errorf("got %v at %s", err, string(err.Route()))
 	}
 }
 

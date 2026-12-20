@@ -504,6 +504,9 @@ func testWalk(t *testing.T, walk func(string, fs.WalkDirFunc) cant, errVisit int
 		if err.Tag != os.OpenFile.Permission || err.Route(context.temp) != errors[0].Route(context.temp) || text(err, "path") != first {
 			t.Errorf("the walk failed with %q for %q, at %v", err.Message, text(err, "path"), err.Route(context.temp))
 		}
+		if !err.HasRoute(Walk->walk->walk->ReadDir->Open->OpenFile.Permission) && !err.HasRoute(WalkDir->walkDir->walkDir->ReadDir->Open->OpenFile.Permission) {
+			t.Errorf("the walk failed at %s", string(err.Route()))
+		}
 		// the inaccessible subtrees were marked manually
 		checkMarks(t, false)
 	})
@@ -597,11 +600,11 @@ func TestWalkRootError(t *testing.T) {
 		return true
 	}
 	err = WalkDir(gone, func(path string, _ os.DirEntry, err error) bool cant { return try stop(err) })
-	if err == nil || err.Tag != os.Lstat.NotExist || text(err, "path") != gone {
+	if err == nil || !err.HasRoute(WalkDir->Lstat.NotExist) || text(err, "path") != gone {
 		t.Errorf("WalkDir: %s", msg(err))
 	}
 	err = Walk(gone, func(path string, _ os.FileInfo, err error) bool cant { return try stop(err) })
-	if err == nil || err.Tag != os.Lstat.NotExist || text(err, "path") != gone {
+	if err == nil || !err.HasRoute(Walk->Lstat.NotExist) || text(err, "path") != gone {
 		t.Errorf("Walk: %s", msg(err))
 	}
 }
@@ -707,6 +710,14 @@ func TestWalkSkipAllOnFile(t *testing.T) {
 		err := walk(root)
 		if err == nil || err.Tag.Name != "SkipAll" {
 			t.Fatalf("the walk ended with %s, want the SkipAll of its function", msg(err))
+		}
+		switch err {
+		case Walk->walk->walk->TestWalkSkipAllOnFile.func2->TestWalkSkipAllOnFile.func1.SkipAll:
+		case Walk->walk->walk->walk->TestWalkSkipAllOnFile.func2->TestWalkSkipAllOnFile.func1.SkipAll:
+		case WalkDir->walkDir->walkDir->TestWalkSkipAllOnFile.func3->TestWalkSkipAllOnFile.func1.SkipAll:
+		case WalkDir->walkDir->walkDir->walkDir->TestWalkSkipAllOnFile.func3->TestWalkSkipAllOnFile.func1.SkipAll:
+		default:
+			t.Errorf("the walk ended at %s", string(err.Route()))
 		}
 		if !remainingWereSkipped {
 			t.Errorf("SkipAll on file foo2 did not block processing of remaining files and directories")

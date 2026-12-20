@@ -532,7 +532,7 @@ func TestNoServerKeyExchange(t *testing.T) {
 		try startOfFlight(server, a)
 		try server.writeHandshakeRecord(new(serverHelloDoneMsg, a), nil, a)
 	})
-	if !err.HasRoute(clientHandshakeState.doFullHandshake->ecdheKeyAgreement.generateClientKeyExchange.InternalError) {
+	if !err.HasRoute(Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->ecdheKeyAgreement.generateClientKeyExchange.InternalError) {
 		t.Errorf("no ServerKeyExchange: %v", err)
 	}
 }

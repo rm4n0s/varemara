@@ -10,6 +10,7 @@ package net
 import (
 	"cancel"
 	"internal/netfd"
+	"internal/testroutes"
 	"mem"
 	"runtime"
 	"strings"
@@ -173,10 +174,22 @@ func closedPort(t *testing.T) TCPAddr {
 }
 
 func TestDialErrors(t *testing.T) {
+	routes := testroutes.Of(t,
+		Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Refused,
+		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort.InvalidPort,
+		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort.UnknownPort,
+		Dial->Dialer.Dial->Resolver.internetAddrs->SplitHostPort.MissingBracket,
+		Dial->Dialer.Dial->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		Dial->Dialer.Dial->Resolver.internetAddrs->SplitHostPort.TooManyColons,
+		Dial->Dialer.Dial->Resolver.internetAddrs.NoSuitableAddress,
+		Dial->Dialer.Dial->parseNetwork.UnknownNetwork,
+		Dial->Dialer.Dial.MissingAddress,
+		DialTCP->Dialer.dialTCP->openSocket.Refused,
+		DialTCP.MissingAddress)
 	at := closedPort(t)
 	s := at.String(context.temp)
 	c, err := Dial("tcp", s)
-	if err == nil || c != nil || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Refused) || !IsRefused(err) {
+	if !routes.Fails(err) || c != nil || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Refused) || !IsRefused(err) {
 		t.Fatal(err)
 	}
 	op, _ := err.String("op")
@@ -188,13 +201,13 @@ func TestDialErrors(t *testing.T) {
 	if op != "dial" || net != "tcp" || addr != s || call != "connect" || e != runtime.ECONNREFUSED || text != "connection refused" {
 		t.Errorf("the metadata is %q, %q, %q, %q, %d, %q", op, net, addr, call, e, text)
 	}
-	if _, err := DialTCP("tcp4", nil, &at); err == nil || !err.HasRoute(DialTCP->Dialer.dialTCP->openSocket.Refused) {
+	if _, err := DialTCP("tcp4", nil, &at); !routes.Fails(err) || !err.HasRoute(DialTCP->Dialer.dialTCP->openSocket.Refused) {
 		t.Error(err)
 	}
-	if _, err := Dial("tcp", ""); err == nil || !err.HasRoute(Dial->Dialer.Dial.MissingAddress) {
+	if _, err := Dial("tcp", ""); !routes.Fails(err) || !err.HasRoute(Dial->Dialer.Dial.MissingAddress) {
 		t.Error(err)
 	}
-	if _, err := DialTCP("tcp", nil, nil); err == nil || !err.HasRoute(DialTCP.MissingAddress) {
+	if _, err := DialTCP("tcp", nil, nil); !routes.Fails(err) || !err.HasRoute(DialTCP.MissingAddress) {
 		t.Error(err)
 	}
 	for _, tt := range []struct{ network, address, tag string }{
@@ -207,10 +220,11 @@ func TestDialErrors(t *testing.T) {
 		{"tcp4", "[::1]:80", "NoSuitableAddress"},
 		{"tcp", "0.0.0.0:80:90", "TooManyColons"},
 	} {
-		if _, err := Dial(tt.network, tt.address); err == nil || err.Tag.Name != tt.tag {
+		if _, err := Dial(tt.network, tt.address); !routes.Fails(err) || err.Tag.Name != tt.tag {
 			t.Errorf("Dial(%q, %q) = %v, want the tag %s", tt.network, tt.address, err, tt.tag)
 		}
 	}
+	routes.Done()
 }
 
 func TestListenErrors(t *testing.T) {
@@ -223,14 +237,14 @@ func TestListenErrors(t *testing.T) {
 		t.Error(err)
 	}
 	// An address of nobody here (RFC 5737).
-	if _, err := Listen("tcp4", "192.0.2.1:0"); err == nil || !err.HasRoute(ListenConfig.listenTCP->openSocket.Failed) {
+	if _, err := Listen("tcp4", "192.0.2.1:0"); err == nil || !err.HasRoute(Listen->ListenConfig.Listen->ListenConfig.listenTCP->openSocket.Failed) {
 		t.Error(err)
 	} else if op, _ := err.String("op"); op != "listen" {
 		t.Error(err)
 	} else if text, _ := err.String("text"); text != "cannot assign requested address" {
 		t.Error(err)
 	}
-	if _, err := Listen("foo", ":0"); err == nil || err.Tag != parseNetwork.UnknownNetwork {
+	if _, err := Listen("foo", ":0"); err == nil || !err.HasRoute(Listen->ListenConfig.Listen->parseNetwork.UnknownNetwork) {
 		t.Error(err)
 	}
 }
@@ -271,7 +285,7 @@ func TestOpenErrors(t *testing.T) {
 		t.Error(err)
 	}
 	// Broadcasting is not for TCP: the system says that no way leads there.
-	if _, err := Dial("tcp4", "255.255.255.255:9"); err == nil || !err.HasRoute(Dialer.dialTCP->openSocket.Unreachable) {
+	if _, err := Dial("tcp4", "255.255.255.255:9"); err == nil || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Unreachable) {
 		t.Error(err)
 	}
 }
@@ -328,6 +342,9 @@ func TestPathTooLong(t *testing.T) {
 // Timeout and Deadline bound the looking up of the name: the server of this test
 // never answers, and the configuration waits much longer than the Dialer.
 func TestDialTimeoutLookup(t *testing.T) {
+	routes := testroutes.Of(t,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		Dialer.Dial.Timeout)
 	silent, err := ListenUDP("udp4", &UDPAddr{IP: IPv4(127, 0, 0, 1)})
 	check(t, "ListenUDP", err)
 	defer silent.Free()
@@ -349,11 +366,11 @@ func TestDialTimeoutLookup(t *testing.T) {
 		if took := time.Since(start); took > 2*time.Second {
 			t.Errorf("Dial ended after %v", took)
 		}
-		if err == nil {
+		if !routes.Fails(err) {
 			c.Free()
 			t.Fatal("Dial worked")
 		}
-		if !err.HasRoute(Dialer.Dial.Timeout) || !IsTimeout(err) {
+		if !err.HasRoute(Dialer.Dial.Timeout) || !(routes.Fails(err) && IsTimeout(err)) {
 			t.Errorf("Dial: %v (%s)", err, err.Route())
 		} else if call, _ := err.String("call"); call != "lookup" {
 			t.Errorf("call = %q", call)
@@ -365,8 +382,9 @@ func TestDialTimeoutLookup(t *testing.T) {
 	func() {
 		context.cancel = source.Token()
 		d := Dialer{Timeout: time.Hour, Resolver: &r}
-		if _, err := d.Dial("tcp", "nobody.example.:80"); err == nil || err.Tag != cancel.Check.DeadlineExceeded {
+		if _, err := d.Dial("tcp", "nobody.example.:80"); !routes.Fails(err) || err.Tag != cancel.Check.DeadlineExceeded {
 			t.Errorf("Dial with a token: %v", err)
 		}
 	}()
+	routes.Done()
 }

@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"internal/testroutes"
 	"mem"
 	"os"
 	"strings"
@@ -852,6 +853,27 @@ func TestDecodeOwnsItsPixels(t *testing.T) {
 // fails, and leaves nothing: for a baseline file, a progressive one, a CMYK one,
 // one with restart markers and the miniature ones.
 func TestBrokenInputLeavesNothing(t *testing.T) {
+	list := testroutes.Of(t,
+		Decode->decoder.decode->decoder.processDHT->decoder.readFull->decoder.fill.UnexpectedEOF,
+		Decode->decoder.decode->decoder.processDHT.Format,
+		Decode->decoder.decode->decoder.processDQT->decoder.readFull->decoder.fill.UnexpectedEOF,
+		Decode->decoder.decode->decoder.processSOF->decoder.readFull->decoder.fill.UnexpectedEOF,
+		Decode->decoder.decode->decoder.processSOF.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.decodeBits->decoder.ensureNBits.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.decodeHuffman->decoder.ensureNBits->decoder.readByteStuffedByte.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.decodeHuffman->decoder.ensureNBits.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.decodeHuffman.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.readFull->decoder.fill.UnexpectedEOF,
+		Decode->decoder.decode->decoder.processSOS->decoder.receiveExtend->decoder.ensureNBits.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.refine->decoder.decodeBit->decoder.ensureNBits.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.refine->decoder.decodeHuffman->decoder.ensureNBits.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.refine->decoder.decodeHuffman.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.refine->decoder.refineNonZeroes->decoder.decodeBit->decoder.ensureNBits.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.refine.Format,
+		Decode->decoder.decode->decoder.processSOS.Format,
+		Decode->decoder.decode->decoder.processSOS.Unsupported,
+		Decode->decoder.decode->decoder.readFull->decoder.fill.UnexpectedEOF,
+		Decode->decoder.decode.Unsupported)
 	names := []string{"video-005.gray.q50.jpeg", "video-001.q50.420.progressive.jpeg", "video-001.cmyk.jpeg", "video-001.restart2.jpeg", "video-001.q50.221122.jpeg", "video-001.rgb.jpeg"}
 	var seed uint32 = 12345
 	for _, name := range names {
@@ -867,6 +889,7 @@ func TestBrokenInputLeavesNothing(t *testing.T) {
 			m, err := Decode(&r, a)
 			if err != nil {
 				failed++
+				list.Look(err)
 			} else {
 				ok++
 				freeImage(m)
@@ -887,6 +910,7 @@ func TestBrokenInputLeavesNothing(t *testing.T) {
 			m, err := Decode(&r, a)
 			if err != nil {
 				failed++
+				list.Look(err)
 			} else {
 				ok++
 				freeImage(m)
@@ -899,6 +923,28 @@ func TestBrokenInputLeavesNothing(t *testing.T) {
 			t.Errorf("%s: nothing failed (%d decoded)", name, ok)
 		}
 		tr.Destroy()
+	}
+	list.Done()
+}
+
+// TestHuffmanDataEnds asks for the errors that the decoder takes back to try again: each is of the function itself.
+func TestHuffmanDataEnds(t *testing.T) {
+	bits := func(data string) error {
+		in := strings.NewReader(data)
+		d := decoder{r: &in}
+		err := d.ensureNBits(8)
+		return err
+	}
+	if err := bits("\xff\x01"); err == nil || !err.HasRoute(decoder.ensureNBits->decoder.readByteStuffedByte.Format) {
+		t.Errorf("0xff and no 0x00: %v", err)
+	}
+	if err := bits(""); err == nil || !err.HasRoute(decoder.ensureNBits.Format) {
+		t.Errorf("no data: %v", err)
+	}
+	in := strings.NewReader("")
+	d := decoder{r: &in}
+	if _, err := d.readByteStuffedByte(); err == nil || !err.HasRoute(decoder.readByteStuffedByte->decoder.readByte->decoder.fill.UnexpectedEOF) {
+		t.Errorf("readByteStuffedByte at the end: %v", err)
 	}
 }
 
@@ -920,6 +966,10 @@ func (r *lostReader) Read(p []byte) int cant Lost {
 }
 
 func TestDecodePassesOnTheFailureOfTheReader(t *testing.T) {
+	list := testroutes.Of(t,
+		Decode->decoder.decode->decoder.processDHT->decoder.readFull->decoder.fill->lostReader.Read.Lost,
+		Decode->decoder.decode->decoder.processSOS->decoder.decodeHuffman->decoder.ensureNBits->decoder.readByteStuffedByte->decoder.readByte->decoder.fill->lostReader.Read.Lost,
+		Decode->decoder.decode->decoder.readFull->decoder.fill->lostReader.Read.Lost)
 	data, err := os.ReadFile("../testdata/video-001.q50.420.jpeg", context.temp)
 	if err != nil {
 		t.Fatal(err.Route())
@@ -934,6 +984,7 @@ func TestDecodePassesOnTheFailureOfTheReader(t *testing.T) {
 		} else if !err.HasRoute(lostReader.Read.Lost) {
 			t.Errorf("cut at %d: route %s", cut, err.Route())
 		}
+		list.Look(err)
 		if tr.Live() != 0 {
 			t.Errorf("cut at %d: %d blocks are left", cut, tr.Live())
 		}
@@ -951,6 +1002,7 @@ func TestDecodePassesOnTheFailureOfTheReader(t *testing.T) {
 		t.Errorf("one byte at a time: %s", got)
 	}
 	freeImage(m)
+	list.Done()
 }
 
 // A fullReader gives the bytes of src, step at a time, and then the end.

@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"os"
@@ -769,6 +770,11 @@ func TestEncodeFailures(t *testing.T) {
 }
 
 func TestEncodeFailsWhereWriterFails(t *testing.T) {
+	list := testroutes.Of(t,
+		Encode->Encoder.Encode->WriteString->failWriter.Write.Full,
+		Encode->Encoder.Encode->encoder.writeIDATs->Writer.Flush->Writer.flush->encoder.Write->encoder.writeChunk->failWriter.Write.Full,
+		Encode->Encoder.Encode->encoder.writeIEND->encoder.writeChunk->failWriter.Write.Full,
+		Encode->Encoder.Encode->encoder.writeIHDR->encoder.writeChunk->failWriter.Write.Full)
 	m := image.NewNRGBA(image.Rect(0, 0, 40, 40))
 	defer m.Free()
 	var full bytes.Buffer
@@ -784,7 +790,9 @@ func TestEncodeFailsWhereWriterFails(t *testing.T) {
 		if err == nil || err.Tag != failWriter.Write.Full {
 			t.Errorf("n=%d: %v", n, err)
 		}
+		list.Look(err)
 	}
+	list.Done()
 }
 
 // A failWriter fails the write after n good ones.
@@ -878,6 +886,49 @@ func TestHeaderWithoutData(t *testing.T) {
 // decoder returns an image or fails with a tag, never panics, and leaves
 // nothing allocated.
 func TestCorruptAndTruncated(t *testing.T) {
+	list := testroutes.Of(t,
+		Decode->decoder.checkHeader.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->NewReader->NewReaderDict->Reader.Reset->Reader.readHeader->Reader.readFull->ReadFull->readAtLeast->Reader.Read->decoder.Read->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->NewReader->NewReaderDict->Reader.Reset.Header,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read.CorruptInput,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read.Checksum,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIEND->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIEND.Format,
+		Decode->decoder.parseChunk->decoder.parseIHDR->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIHDR.Format,
+		Decode->decoder.parseChunk->decoder.parseIHDR.Unsupported,
+		Decode->decoder.parseChunk->decoder.parsePLTE->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parsePLTE.Format,
+		Decode->decoder.parseChunk->decoder.parsetRNS->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parsetRNS.Format,
+		Decode->decoder.parseChunk->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk.Format,
+		Decode.UnexpectedEOF,
+		DecodeConfig.UnexpectedEOF,
+		decoder.checkHeader->ReadFull->readAtLeast->Reader.Read.EOF,
+		decoder.checkHeader->ReadFull.UnexpectedEOF,
+		decoder.parseChunk->ReadFull->readAtLeast->Reader.Read.EOF,
+		decoder.parseChunk->ReadFull.UnexpectedEOF,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->NewReader->NewReaderDict->Reader.Reset.UnexpectedEOF,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass.Format,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode.Format,
+		decoder.parseChunk->decoder.parseIDAT->decoder.verifyChecksum->ReadFull.UnexpectedEOF,
+		decoder.parseChunk->decoder.parseIEND->decoder.verifyChecksum->ReadFull.UnexpectedEOF,
+		decoder.parseChunk->decoder.parseIHDR->ReadFull->readAtLeast->Reader.Read.EOF,
+		decoder.parseChunk->decoder.parseIHDR->ReadFull.UnexpectedEOF,
+		decoder.parseChunk->decoder.parseIHDR->decoder.verifyChecksum->ReadFull->readAtLeast->Reader.Read.EOF,
+		decoder.parseChunk->decoder.parseIHDR->decoder.verifyChecksum->ReadFull.UnexpectedEOF,
+		decoder.parseChunk->decoder.parsePLTE->ReadFull.UnexpectedEOF,
+		decoder.parseChunk->decoder.parsePLTE->decoder.verifyChecksum->ReadFull->readAtLeast->Reader.Read.EOF,
+		decoder.parseChunk->decoder.parsePLTE->decoder.verifyChecksum->ReadFull.UnexpectedEOF,
+		decoder.parseChunk->decoder.verifyChecksum->ReadFull->readAtLeast->Reader.Read.EOF,
+		decoder.parseChunk->decoder.verifyChecksum->ReadFull.UnexpectedEOF)
 	files := []string{"testdata/pngsuite/basn3p08.png", "testdata/pngsuite/basn6a16.png", "testdata/pngsuite/basn3p04-31i.png", "testdata/pngsuite/ftbbn3p08.png", "testdata/pngsuite/basn0g01.png"}
 	for _, name := range files {
 		data, err := os.ReadFile(name, context.temp)
@@ -890,11 +941,18 @@ func TestCorruptAndTruncated(t *testing.T) {
 			sr := bytes.NewReader(data[:n])
 			if img, err := Decode(&sr, a); err == nil {
 				freeImage(img)
+			} else {
+				list.Look(err)
 			}
 			sr = bytes.NewReader(data[:n])
 			if cfg, err := DecodeConfig(&sr, a); err == nil {
 				image.FreeConfig(cfg, a)
+			} else {
+				list.Look(err)
 			}
+			sr = bytes.NewReader(data[:n])
+			err := decodeInside(&sr, a)
+			list.Look(err)
 		}
 		mod := bytes.Clone(data, context.temp)
 		for i := 0; i < len(mod); i++ {
@@ -904,6 +962,8 @@ func TestCorruptAndTruncated(t *testing.T) {
 				sr := bytes.NewReader(mod)
 				if img, err := Decode(&sr, a); err == nil {
 					freeImage(img)
+				} else {
+					list.Look(err)
 				}
 			}
 			mod[i] = old
@@ -912,6 +972,17 @@ func TestCorruptAndTruncated(t *testing.T) {
 			t.Errorf("%s: %d blocks left", name, tr.Live())
 		}
 		tr.Destroy()
+	}
+	list.Done()
+}
+
+// decodeInside is Decode without its last word: the end of the input is the error of the function that met it.
+func decodeInside(r io.Reader, a mem.Allocator) cant {
+	d := decoder{r: r, crc: crc32.NewIEEE(), a: a}
+	defer d.free()
+	try d.checkHeader()
+	for d.stage != dsSeenIEND {
+		try d.parseChunk(false)
 	}
 }
 
@@ -996,6 +1067,15 @@ func (r *brokenReader) Read(p []byte) int cant Lost {
 }
 
 func TestReaderFailureIsPassedOn(t *testing.T) {
+	list := testroutes.Of(t,
+		Decode->decoder.checkHeader->ReadFull->readAtLeast->brokenReader.Read.Lost,
+		Decode->decoder.parseChunk->ReadFull->readAtLeast->brokenReader.Read.Lost,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->brokenReader.Read.Lost,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->brokenReader.Read.Lost,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->brokenReader.Read.Lost,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->brokenReader.Read.Lost,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode.Format,
+		Decode->decoder.parseChunk->decoder.parseIHDR->ReadFull->readAtLeast->brokenReader.Read.Lost)
 	data, _ := os.ReadFile("testdata/pngsuite/basn6a08.png", context.temp)
 	for n := 0; n < len(data); n += 11 {
 		r := brokenReader{data: data[:n]}
@@ -1009,7 +1089,9 @@ func TestReaderFailureIsPassedOn(t *testing.T) {
 		if err.Tag != brokenReader.Read.Lost && !(err.HasRoute(Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode.Format) && msgOf(err) == "connection lost") {
 			t.Errorf("%d bytes: %s", n, err.Route())
 		}
+		list.Look(err)
 	}
+	list.Done()
 }
 
 // Threads that decode and encode at once, each with an allocator of its own: the

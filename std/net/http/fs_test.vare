@@ -1480,7 +1480,7 @@ func TestDirCloseNamesTheFile(t *testing.T) {
 	_ = runtime.FileClose(int(file.(*osFile).f.Fd()))
 	err = file.Close()
 	want := filepath.JoinIn(context.temp, dir, "a")
-	if err == nil || !err.HasRoute(os.File.Close.Failed) {
+	if err == nil || !err.HasRoute(osFile.Close->File.Close.Failed) {
 		t.Fatalf("Close: %v", err)
 	}
 	if got, _ := err.String("path"); got != want {

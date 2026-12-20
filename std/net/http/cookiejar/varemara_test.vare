@@ -99,6 +99,12 @@ func TestTagsOfDomainAndType(t *testing.T) {
 		} else if !tc.malformed && !err.HasRoute(Jar.domainAndType.IllegalDomain) {
 			t.Errorf("%q/%q: unexpected path: %s", tc.host, tc.domain, err.Route())
 		}
+		// SetCookies leaves out a cookie whose entry fails.
+		c := &http.Cookie{Name: "a", Value: "b", Domain: tc.domain}
+		_, _, err = jar.newEntry(c, tNow, "/", tc.host, context.temp)
+		if err == nil || !(tc.malformed && err.HasRoute(Jar.newEntry->Jar.domainAndType.MalformedDomain) || !tc.malformed && err.HasRoute(Jar.newEntry->Jar.domainAndType.IllegalDomain)) {
+			t.Errorf("newEntry of %q/%q: %v", tc.host, tc.domain, err)
+		}
 	}
 }
 

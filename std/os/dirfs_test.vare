@@ -39,8 +39,12 @@ func TestDirFS(t *testing.T) {
 	defer removeAll(t, tmp)
 	fsys := DirFS(testdata(t, tmp))
 
-	if _, err := fsys.ReadDir("nonexistent"); err == nil {
-		t.Error("fs.ReadDir of nonexistent directory succeeded")
+	if _, err := fsys.ReadDir("nonexistent"); err == nil || !err.HasRoute(DirTree.ReadDir->ReadDir->Open->OpenFile.NotExist) {
+		t.Errorf("ReadDir of a directory that is not there: %v", err)
+	}
+
+	if _, err := fsys.ReadFile("nonexistent"); err == nil || !err.HasRoute(DirTree.ReadFile->ReadFile->Open->OpenFile.NotExist) {
+		t.Errorf("ReadFile of a file that is not there: %v", err)
 	}
 
 	// Test that the path of the error is the name that Open was given,
@@ -365,7 +369,7 @@ func TestCopyFSTags(t *testing.T) {
 	if _, err := Stat(in(to, "dir/x")); err != nil {
 		t.Error(err)
 	}
-	if err := CopyFS(to, fsys); !IsExist(err) || err.Tag != OpenFile.Exist {
+	if err := CopyFS(to, fsys); !IsExist(err) || !err.HasRoute(CopyFS->WalkDir->walkDir->walkDir->CopyFS.func2->copyEntry->OpenFile.Exist) {
 		t.Errorf("CopyFS over a file: %v", err)
 	}
 	pipe := listed{name: "p", mode: ModeNamedPipe}
@@ -551,7 +555,7 @@ func TestDirFSCloseNamesTheFile(t *testing.T) {
 	// The descriptor is closed behind the back of the file.
 	_ = runtime.FileClose(int(file.(*dirFile).f.Fd()))
 	err = file.Close()
-	if want := in(tmp, "dirfs/a"); err == nil || !err.HasRoute(File.Close.Failed) || text(err, "path") != want {
+	if want := in(tmp, "dirfs/a"); err == nil || !err.HasRoute(dirFile.Close->File.Close.Failed) || text(err, "path") != want {
 		t.Errorf("Close: %s, path %s, want %s", msg(err), text(err, "path"), want)
 	}
 }

@@ -1,0 +1,80 @@
+package testroutes
+
+import (
+	"destiny"
+	"testing"
+)
+
+func low(n int) cant Low, Lower {
+	if n == 1 {
+		fail Low("low")
+	}
+	if n == 2 {
+		fail Lower("lower")
+	}
+}
+
+func high(n int) cant { try low(n) }
+
+func TestList(t *testing.T) {
+	l := Of(t, low.Low, high->low.Low, high->low.Lower)
+	l.Look(nil)
+	for n := range 2 {
+		err := high(n)
+		l.Look(err)
+	}
+	if l.seen[0] || !l.seen[1] || l.seen[2] {
+		t.Errorf("the error is on the longest route, and the list has %v", l.seen)
+	}
+	err := high(2)
+	if !l.Fails(err) || l.Fails(nil) {
+		t.Error("Fails")
+	}
+	err = low(1)
+	l.Look(err)
+	l.Done()
+	if len(l.odd) != 0 {
+		t.Errorf("not expected: %q", l.odd[:])
+	}
+}
+
+// TestListFails: an error that came on another route and a route without an error fail the test.
+func TestListFails(t *testing.T) {
+	context.allocator = context.temp // what a T that nobody runs keeps
+	var other testing.T
+	l := Of(&other, high->low.Low)
+	err := high(2)
+	l.Look(err)
+	if !other.Failed() || len(l.odd) != 1 {
+		t.Errorf("failed %v, with the routes %q", other.Failed(), l.odd[:])
+	}
+	l.Look(err)
+	if len(l.odd) != 1 {
+		t.Errorf("the route is said %d times", len(l.odd))
+	}
+	var third testing.T
+	l = Of(&third, high->low.Low)
+	l.Done()
+	if !third.Failed() {
+		t.Error("a route without an error does not fail the test")
+	}
+}
+
+func grown() grows Done { grow Done() }
+
+func caller() { grown() }
+
+func TestGrown(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	caller()
+	context.fate = nil
+	Grown(t, tree, caller->grown.Done, grown.Done)
+	context.allocator = context.temp
+	var other testing.T
+	Grown(&other, tree, low.Low)
+	if !other.Failed() {
+		t.Error("a route without a leaf does not fail the test")
+	}
+}

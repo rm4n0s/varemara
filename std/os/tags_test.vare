@@ -2,6 +2,7 @@ package os
 
 import (
 	"io"
+	"io/fs"
 	"strings"
 	"testing"
 )
@@ -127,6 +128,9 @@ func TestBadDescriptor(t *testing.T) {
 	}
 	_, err = f.ReadDir(-1, context.temp)
 	check("ReadDir", err)
+	if err == nil || !err.HasRoute(File.ReadDir.Failed) {
+		t.Errorf("ReadDir: %s", msg(err))
+	}
 	err = f.Close()
 	check("Close", err)
 	if err == nil || !err.HasRoute(File.Close.Failed) || text(err, "op") != "close" {
@@ -381,7 +385,7 @@ func TestPermission(t *testing.T) {
 	if _, err := Open(inside); !denied(err) || !err.HasRoute(Open->OpenFile.Permission) {
 		t.Errorf("Open: %s", msg(err))
 	}
-	if _, err := ReadDir(locked, context.temp); !denied(err) {
+	if _, err := ReadDir(locked, context.temp); !denied(err) || !err.HasRoute(ReadDir->Open->OpenFile.Permission) {
 		t.Errorf("ReadDir: %s", msg(err))
 	}
 }
@@ -448,4 +452,85 @@ func TestGetwdErrors(t *testing.T) {
 			t.Fatalf("Remove: %s", err.Message)
 		}
 	}
+}
+
+// TestRoutesOfCallers: the functions that open a file or make a directory by another one hand its error on, with
+// themselves in the route. The tests of the consistency of a Root compare only what is left of these errors.
+func TestRoutesOfCallers(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	file := in(dir, "file")
+	if err := WriteFile(file, nil, 0666); err != nil {
+		t.Fatal(msg(err))
+	}
+	root, err := OpenRoot(dir)
+	if err != nil {
+		t.Fatal(msg(err))
+	}
+	defer func() { _ = root.Close() }()
+	long := strings.Repeat("x", 300, context.temp)
+	create := func(name string) error {
+		_, err := Create(name)
+		return err
+	}
+	rootCreate := func(name string) error {
+		_, err := root.Create(name)
+		return err
+	}
+	all := func(name string) error {
+		err := MkdirAll(name, 0777)
+		return err
+	}
+	for _, tt := range [...]struct {
+		call func(name string) error
+		name string
+		want route
+	}{
+		{create, in(dir, "new/"), Create->OpenFile.Failed},
+		{create, in(dir, "a\x00b"), Create->OpenFile.Invalid},
+		{create, in(dir, "none/new"), Create->OpenFile.NotExist},
+		{rootCreate, long, Root.Create->Root.OpenFile.Failed},
+		{rootCreate, "a\x00b", Root.Create->Root.OpenFile.Invalid},
+		{all, in(dir, "file/"), MkdirAll->Mkdir.Exist},
+		{all, in(dir, long), MkdirAll->Mkdir.Failed},
+		{all, in(dir, "a\x00b"), MkdirAll->Mkdir.Invalid},
+	} {
+		if err := tt.call(tt.name); err == nil || !err.HasRoute(tt.want) {
+			t.Errorf("%.40q: %s, want %s", tt.name, msg(err), string(tt.want))
+		}
+	}
+
+	tree := root.FS()
+	if _, err := tree.Open("none"); err == nil || !err.HasRoute(RootTree.Open->Root.Open->Root.OpenFile.NotExist) {
+		t.Errorf("RootTree.Open: %s", msg(err))
+	}
+	if _, err := tree.ReadFile("none"); err == nil || !err.HasRoute(RootTree.ReadFile->Root.ReadFile->Root.Open->Root.OpenFile.NotExist) {
+		t.Errorf("RootTree.ReadFile: %s", msg(err))
+	}
+
+	// The ends of a file and of a directory of a tree.
+	var opened fs.File
+	var b [1]byte
+	if opened, err = DirFS(dir).Open("file"); err != nil {
+		t.Fatal(msg(err))
+	}
+	f := opened.(*dirFile)
+	if _, err := f.Read(b[:]); err == nil || !err.HasRoute(dirFile.Read->File.Read.EOF) {
+		t.Errorf("dirFile.Read: %s", msg(err))
+	}
+	if _, err := f.ReadAt(b[:], 1); err == nil || !err.HasRoute(dirFile.ReadAt->File.ReadAt.EOF) {
+		t.Errorf("dirFile.ReadAt: %s", msg(err))
+	}
+	_ = f.Close()
+	if opened, err = DirFS(dir).Open("."); err != nil {
+		t.Fatal(msg(err))
+	}
+	f = opened.(*dirFile)
+	if list, err := f.ReadDir(2, context.temp); len(list) != 1 || err != nil {
+		t.Errorf("dirFile.ReadDir: %d entries, %s", len(list), msg(err))
+	}
+	if _, err := f.ReadDir(2, context.temp); err == nil || !err.HasRoute(dirFile.ReadDir->File.ReadDir.EOF) {
+		t.Errorf("dirFile.ReadDir at the end: %s", msg(err))
+	}
+	_ = f.Close()
 }

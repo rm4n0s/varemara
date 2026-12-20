@@ -9,6 +9,7 @@ package xml
 import (
 	"bytes"
 	"fmt"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"reflect"
@@ -182,6 +183,9 @@ func (t *toksNil) Token(a mem.Allocator = context.allocator) Token cant EOF {
 }
 
 func TestDecodeNilToken(t *testing.T) {
+	list := testroutes.Of(t,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax)
 	for _, strict := range []bool{true, false} {
 		name := fmt.Tprintf("Strict=%v", strict)
 		t.Run(name, func(t *testing.T) {
@@ -199,11 +203,13 @@ func TestDecodeNilToken(t *testing.T) {
 			}
 			defer Free(&v)
 			err := d.Decode(&v)
+			list.Look(err)
 			if !isSyntaxError(err) {
 				t.Errorf("d.Decode: expected syntax error, got %s", errorText(err))
 			}
 		})
 	}
+	list.Done()
 }
 
 const testInput = `
@@ -1184,6 +1190,8 @@ func encodeXMLNS4() []byte cant {
 }
 
 func TestIssue11405(t *testing.T) {
+	list := testroutes.Of(t,
+		Decoder.Token->Decoder.token->Decoder.syntaxError.Syntax)
 	testCases := []string{
 		"<root>",
 		"<root><foo>",
@@ -1193,11 +1201,13 @@ func TestIssue11405(t *testing.T) {
 		r := strings.NewReader(tc)
 		d := NewDecoder(&r)
 		err := drainTokens(d)
+		list.Look(err)
 		if !isSyntaxError(err) {
 			t.Errorf("%s: Token: Got error %s, want SyntaxError", tc, errorText(err))
 		}
 		d.Free()
 	}
+	list.Done()
 }
 
 func TestIssue12417(t *testing.T) {

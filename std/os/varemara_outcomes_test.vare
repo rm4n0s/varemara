@@ -474,6 +474,9 @@ func TestListed(t *testing.T) {
 	empty := tempDir(t)
 	defer removeAll(t, empty)
 	context.fate = tree
+	if !tree.HasRoute(File.ReadDir.Listed) || !tree.HasRoute(Open->OpenFile.Opened) || !tree.HasRoute(MkdirTemp->Mkdir.Created) {
+		t.Errorf("the tree of Open, File.ReadDir and MkdirTemp:\n%s", tree.String())
+	}
 	none, err := ReadDir(empty)
 	if err != nil {
 		t.Fatal(err.Message)
@@ -504,8 +507,11 @@ func TestPipeOpened(t *testing.T) {
 	if _, err := r.Read(buf[:]); err != nil {
 		t.Fatal(err.Message)
 	}
-	named(t, tree, File.Write.Written, "|1")
+	named(t, tree, File.WriteString->File.Write.Written, "|1")
 	named(t, tree, File.Read.Read, "|0")
+	if err := w.Close(); err != nil || !tree.HasRoute(File.Close.Shut) {
+		t.Errorf("Close: %v\n%s", err, tree.String())
+	}
 }
 
 // A failure is no outcome: a call that fails leaves the tree as it was.
@@ -549,6 +555,9 @@ func TestFailedCallsGrowNothing(t *testing.T) {
 	_, e21 := closed.ReadDir(-1)
 	_, e22 := ReadDir(under)
 	e23 := RemoveAll(strings.Concat(context.temp, dir, "/."))
+	if e22 == nil || !e22.HasRoute(ReadDir->Open->OpenFile.Failed) {
+		t.Errorf("ReadDir below a file: %v", e22)
+	}
 	errs := [...]error{e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21, e22, e23}
 	for i := range errs {
 		if errs[i] == nil {
@@ -722,6 +731,9 @@ func TestFailedProcessCallsGrowNothing(t *testing.T) {
 	p.Release()
 	e5 := p.Kill()
 	_, e6 := p.Wait()
+	if e3 == nil || !e3.HasRoute(Process.Kill->Process.kill->Process.Signal.Done) {
+		t.Errorf("Kill of a process that has ended: %v", e3)
+	}
 	errs := [...]error{e1, e2, e3, e4, e5, e6}
 	for i := range errs {
 		if errs[i] == nil {

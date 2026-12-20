@@ -255,6 +255,12 @@ func TestUnreadableRoots(t *testing.T) {
 	if roots.len() != 0 || !strings.HasPrefix(reason, dir) {
 		t.Errorf("got %d roots and the reason %q", roots.len(), reason)
 	}
+	if _, err := readUniqueDirectoryEntries(testMissing); err == nil || !err.HasRoute(readUniqueDirectoryEntries->ReadDir->Open->OpenFile.NotExist) {
+		t.Errorf("a directory that is not there: %v", err)
+	}
+	if _, err := readUniqueDirectoryEntries("testdata/test-dir.crt"); err == nil || !err.HasRoute(readUniqueDirectoryEntries->ReadDir->File.ReadDir.Failed) {
+		t.Errorf("a file and no directory: %v", err)
+	}
 	dirs := [1]string{"testdata/test-dir.crt"} // a file and no directory
 	roots2, reason2 := loadOnDiskRoots(testMissing, "", nil, dirs[:], context.allocator)
 	defer roots2.Free()

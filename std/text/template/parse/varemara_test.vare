@@ -5,6 +5,7 @@ package parse
 // into the memory of another.
 
 import (
+	"internal/testroutes"
 	"mem"
 	"strings"
 	"testing"
@@ -149,4 +150,57 @@ func TestNestingTooDeep(t *testing.T) {
 	if !strings.Contains(msg, "max expression depth exceeded") {
 		t.Errorf("text %q", msg)
 	}
+}
+
+// TestRoutesOfTheParser asks where in the parser each template of TestParse and TestErrors fails. Parse says only
+// what is wrong, and where in the text.
+func TestRoutesOfTheParser(t *testing.T) {
+	list := testroutes.Of(t,
+		Tree.parseText->Tree.run->Tree.parse->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.parseDefinition->Tree.add->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.parseDefinition->Tree.itemList->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.unexpected->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.blockControl->Tree.pipeline->Tree.checkPipeline->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.breakControl->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.continueControl->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.ifControl->Tree.parseControl->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.ifControl->Tree.parseControl->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.checkPipeline->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.command->Tree.operand->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.pipeline->Tree.checkPipeline->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.pipeline->Tree.command->Tree.unexpected->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.useVar->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.command->Tree.unexpected->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.pipeline->Tree.unexpected->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.rangeControl->Tree.parseControl->Tree.itemList->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.rangeControl->Tree.parseControl->Tree.itemList->Tree.textOrAction->Tree.action->Tree.breakControl->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.rangeControl->Tree.parseControl->Tree.itemList->Tree.textOrAction->Tree.action->Tree.continueControl->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.rangeControl->Tree.parseControl->Tree.pipeline->Tree.checkPipeline->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.rangeControl->Tree.parseControl->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.useVar->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.rangeControl->Tree.parseControl->Tree.pipeline->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.rangeControl->Tree.parseControl->Tree.pipeline->Tree.unexpected->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.templateControl->Tree.parseTemplateName->Tree.unexpected->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.withControl->Tree.parseControl->Tree.pipeline->Tree.command->Tree.operand->Tree.term->Tree.useVar->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.withControl->Tree.parseControl->Tree.pipeline->Tree.command->Tree.unexpected->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.action->Tree.withControl->Tree.parseControl->Tree.pipeline->Tree.errorf.Syntax,
+		Tree.parseText->Tree.run->Tree.parse->Tree.textOrAction->Tree.unexpected->Tree.errorf.Syntax)
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	funcs := [1]map[string]any{builtins()}
+	for _, test := range parseTests {
+		err := New(test.name).parseText(test.input, "", "", make(map[string]*Tree), funcs[:])
+		if list.Fails(err) == test.ok {
+			t.Errorf("%q: %v", test.input, err)
+		}
+	}
+	for _, test := range errorTests {
+		err := New(test.name).parseText(test.input, "", "", make(map[string]*Tree), nil)
+		if !list.Fails(err) {
+			t.Errorf("%q: no error", test.input)
+		}
+	}
+	list.Done()
 }
