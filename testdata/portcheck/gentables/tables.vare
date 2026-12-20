@@ -53,9 +53,9 @@ var _Nd = RangeTable{
 // These variables have type *RangeTable.
 var (
 	Digit  = &_Nd // Digit is the set of Unicode characters with the "decimal digit" property.
-	L      = &_L  // L is the set of Unicode letters, category L.
-	Letter = &_L  // Letter/L is the set of Unicode letters, category L.
-	Lu     = &_Lu // Lu is the set of Unicode characters in category Lu (Letter, uppercase).
+	L      = &_L
+	Letter = &_L // Letter/L is the set of Unicode letters, category L.
+	Lu     = &_Lu
 	Nd     = &_Nd // Nd is the set of Unicode characters in category Nd (Number, decimal digit).
 	Upper  = &_Lu // Upper is the set of Unicode upper case letters.
 )

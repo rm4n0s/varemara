@@ -215,23 +215,33 @@ func convert(src []byte, version string) ([]byte, error) {
 }
 
 // block writes a block of names that point to tables, "Lu = _Lu //
-// comment", as "Lu = &_Lu // comment", with the names and the comments
-// in columns as Go has them.
+// comment", as "Lu = &_Lu // comment", with the names in a column, and
+// the comments in one for every run of lines that have a comment: a line
+// without one ends the run, as varemara fmt has it.
 func block(out *bytes.Buffer, fset *gotoken.FileSet, gen *goast.GenDecl) error {
-	width, valueWidth := 0, 0
-	for _, spec := range gen.Specs {
+	width, run := 0, 0
+	valueWidths := make([]int, len(gen.Specs)) // at the first line of a run, the width of its values
+	for i, spec := range gen.Specs {
 		vs := spec.(*goast.ValueSpec)
 		target, ok := vs.Values[0].(*goast.Ident)
 		if len(vs.Names) != 1 || len(vs.Values) != 1 || !ok {
 			return errors.New(tagTablesUnknown, "a block of tables.go has a line that is no name for a table", "line", fset.Position(spec.Pos()).Line)
 		}
 		width = max(width, len(vs.Names[0].Name))
-		valueWidth = max(valueWidth, len(target.Name)+1)
+		if vs.Comment == nil {
+			run = i + 1
+			continue
+		}
+		valueWidths[run] = max(valueWidths[run], len(target.Name)+1)
 	}
 	out.WriteString("var (\n")
-	for _, spec := range gen.Specs {
+	valueWidth := 0
+	for i, spec := range gen.Specs {
 		vs := spec.(*goast.ValueSpec)
 		target := vs.Values[0].(*goast.Ident)
+		if valueWidths[i] > 0 {
+			valueWidth = valueWidths[i]
+		}
 		line := fmt.Sprintf("\t%-*s = %-*s", width, vs.Names[0].Name, valueWidth, "&"+target.Name)
 		if vs.Comment != nil {
 			line += " // " + strings.TrimSpace(vs.Comment.Text())

@@ -5588,3 +5588,12 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Mutations:** 16, each in a copy of `tools` with the test named run (`.git/m26-work/m6310-mut.log`), and three controls that pass. The first run caught 9 and two did not compile; the tests of the others were missing and are there now. All 16 are caught.
 - **Checks:** `gofmt`, `go vet`, `golangci-lint` (0 issues), `varemara vet` of the changed packages, the tests of `tools/routes` and all its packages and of `vare/routes`, `go test ./docs ./std ./tools`, `TestEachRoute` and `TestFmtOfTheRepository` of `internal/frontcompat`, and in `internal/e2e` the examples, the diagnostics, the library, the 100,000 routes and the matrix of every build: pass. CHECKS-63.10
 - **Deviations and follow-ups:** the list does not say that a function outside the selected packages calls what it was given (`io.WriteString(w, s)`); `docs/ROUTES.md` does. `net/http` still has 11,817 routes of outcomes that no test ran, most of them to `http2.serverConn` and `os.Remove`: the source names every step of them.
+
+## M63 fix: Write the tables of unicode as varemara fmt has them
+
+- **Date:** 2026-12-20
+- **Branch:** fix/m63-gentables, above step 63.10.
+- **Summary:** the whole run on 63.10, the first one with `reference/` in place since `varemara fmt` came (42.4), found that `std/unicode/tables.vare` was not what `cmd/portcheck/gentables` writes: the formatter puts the comments of a block into a column for every run of lines that have one, and the generator used one column for the whole block. Two lines differed, by a space. The generator now does as the formatter.
+- **Tests:** the fixture of `TestGentables` (`testdata/portcheck/gentables`) has two lines without a comment, as Go's file has; without the fix the test fails, and it needs no `reference/`. `TestTablesOfTheLibrary` passes.
+- **Checks:** CHECKS-M63FIX
+- **Deviations and follow-ups:** `TestTablesOfTheLibrary` skips without `reference/`, so the runs of M42, M43 and M60 to M62 in worktrees did not see it; the whole run of a milestone has `reference/` in place from 63.10 on.
