@@ -523,3 +523,66 @@ func TestUnixAllocs(t *testing.T) {
 		t.Errorf("%d allocations", n)
 	}
 }
+
+// TestUnixRoutes asks for every way in which a connection of a Unix socket ends, one after the other. The tests with
+// several threads meet them too, as it happens.
+func TestUnixRoutes(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	var b [8]byte
+	large := make([]byte, 1<<20)
+	defer free(large)
+	for _, network := range []string{"unix", "unixpacket"} {
+		at := UnixAddr{in(dir, network), network}
+		l, err := ListenUnix(network, &at)
+		check(t, "ListenUnix", err)
+		c, err := DialUnix(network, nil, &at)
+		check(t, "DialUnix", err)
+		s, err := l.AcceptUnix()
+		check(t, "AcceptUnix", err)
+
+		err = c.SetDeadline(time.Now())
+		check(t, "SetDeadline", err)
+		if _, err := c.Read(b[:]); err == nil || !err.HasRoute(UnixConn.Read->conn.Read.Timeout) {
+			t.Errorf("%s: Read after the deadline: %v", network, err)
+		}
+		if _, err := c.Write(large); err == nil || !err.HasRoute(UnixConn.Write->conn.Write.Timeout) {
+			t.Errorf("%s: Write after the deadline: %v", network, err)
+		}
+		err = c.SetDeadline(time.Time{})
+		check(t, "SetDeadline", err)
+
+		// The other side goes, with data that it has not read.
+		_, err = c.Write(b[:])
+		check(t, "Write", err)
+		s.Free()
+		if _, err := c.Read(b[:]); err == nil || !err.HasRoute(UnixConn.Read->conn.Read.Reset) {
+			t.Errorf("%s: Read from a connection that was reset: %v", network, err)
+		}
+		if _, err := c.Write(b[:]); err == nil || !err.HasRoute(UnixConn.Write->conn.Write.Reset) {
+			t.Errorf("%s: Write to nobody: %v", network, err)
+		}
+
+		err = c.Close()
+		check(t, "Close", err)
+		if _, err := c.Read(b[:]); err == nil || !err.HasRoute(UnixConn.Read->conn.Read.Closed) {
+			t.Errorf("%s: Read of a closed connection: %v", network, err)
+		}
+		if _, err := c.Write(b[:]); err == nil || !err.HasRoute(UnixConn.Write->conn.Write.Closed) {
+			t.Errorf("%s: Write to a closed connection: %v", network, err)
+		}
+		if _, _, err := c.ReadFrom(b[:]); err == nil || !err.HasRoute(UnixConn.ReadFrom->conn.ReadFrom.Closed) {
+			t.Errorf("%s: ReadFrom of a closed connection: %v", network, err)
+		}
+		if err := c.Close(); err == nil || !err.HasRoute(UnixConn.Close->conn.Close.Closed) {
+			t.Errorf("%s: a second Close: %v", network, err)
+		}
+		c.Free()
+		err = l.Close()
+		check(t, "Close", err)
+		if err := l.Close(); err == nil || !err.HasRoute(UnixListener.Close->listener.Close.Closed) {
+			t.Errorf("%s: a second Close of the listener: %v", network, err)
+		}
+		l.Free()
+	}
+}

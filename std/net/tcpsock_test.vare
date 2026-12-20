@@ -783,8 +783,7 @@ func TestCancelBehindAnother(t *testing.T) {
 	routes := testroutes.Of(t,
 		TCPConn.Read->conn.Read->Check.DeadlineExceeded,
 		TCPConn.Write->conn.Write->Check.DeadlineExceeded,
-		TCPListener.Accept->listener.Accept->Check.DeadlineExceeded,
-		TCPListener.Accept->listener.Accept.Closed)
+		TCPListener.Accept->listener.Accept->Check.DeadlineExceeded)
 	c, s := newPair(t)
 	l := newLocalListener(t, "tcp4")
 	big := make([]byte, 64<<20)
@@ -800,7 +799,7 @@ func TestCancelBehindAnother(t *testing.T) {
 	lp, cp := l, c
 	acceptor := spawn(t, func() cant {
 		conn, err := lp.Accept()
-		if !routes.Fails(err) {
+		if err == nil {
 			conn.Free()
 		}
 	})

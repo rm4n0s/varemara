@@ -9,6 +9,7 @@ import (
 	"cancel"
 	"destiny"
 	"internal/dnsmessage"
+	"internal/testroutes"
 	"strings"
 	"testing"
 	"time"
@@ -292,6 +293,12 @@ func TestOutcomesUnix(t *testing.T) {
 	check(t, "Accept", err)
 	defer taken.Free()
 	wantText(t, onlyLeaf(t, tree, UnixListener.Accept.Accepted), "local", other)
+	// A listener that is only freed removes its file too.
+	freed, err := ListenUnix("unix", &UnixAddr{in(dir, "f"), "unix"})
+	check(t, "ListenUnix", err)
+	freed.Free()
+	testroutes.Grown(t, tree,
+		UnixListener.Free->UnixListener.unlink.Removed)
 }
 
 // Packets over Unix sockets: a socket with a path and no other side listens.
@@ -453,6 +460,58 @@ func TestOutcomesLookups(t *testing.T) {
 	if after.Len() != before.Len() {
 		t.Errorf("an address was looked up:\n%s", after.String())
 	}
+	testroutes.Grown(t, tree,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupAddr->lookupStaticAddr->open->ReadFile->File.Read.Read,
+		Resolver.LookupAddr->lookupStaticAddr->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupAddr->lookupStaticAddr->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupCNAME->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupCNAME->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupCNAME->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupHost->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupHost->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupHost->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupHost->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupHost->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupHost->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupMX->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupMX->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupMX->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupNS->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupNS->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupNS->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut)
 }
 
 // The name of the loopback address, by the resolver of the package.
@@ -468,6 +527,10 @@ func TestOutcomesLocalhost(t *testing.T) {
 	leaf := onlyLeaf(t, tree, LookupHost->Resolver.LookupHost.Resolved)
 	wantText(t, leaf, "name", "localhost")
 	wantNumber(t, leaf, "answers", n)
+	testroutes.Grown(t, tree,
+		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->File.Read.Read,
+		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut)
 }
 
 // A call that fails, and a wait that a deadline or a cancelling ends, are

@@ -285,6 +285,16 @@ func TestOpenErrors(t *testing.T) {
 		t.Error(err)
 	}
 	// Broadcasting is not for TCP: the system says that no way leads there.
+	wide := endpoint{IP: IPv4(255, 255, 255, 255), Port: 9}
+	if err := open(request{net: network{"tcp4", kindTCP, '4'}, raddr: &wide}); err == nil || !err.HasRoute(openSocket.Unreachable) {
+		t.Error(err)
+	}
+	gone := closedPort(t)
+	nobody := endpoint{IP: gone.IP, Port: gone.Port}
+	var one Dialer
+	if _, err := one.dialOne(network{"tcp4", kindTCP, '4'}, nil, &nobody, "", time.Time{}, context.allocator); err == nil || !err.HasRoute(Dialer.dialOne->Dialer.dialTCP->openSocket.Refused) {
+		t.Error(err)
+	}
 	if _, err := Dial("tcp4", "255.255.255.255:9"); err == nil || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Unreachable) {
 		t.Error(err)
 	}

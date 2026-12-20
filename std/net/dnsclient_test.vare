@@ -1116,7 +1116,8 @@ func TestStrictErrorsOfAClosedStream(t *testing.T) {
 		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.streamRoundTrip->ReadFull.UnexpectedEOF,
 		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.streamRoundTrip->ReadFull->readAtLeast->TCPConn.Read->conn.Read.EOF,
 		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.streamRoundTrip->ReadFull.UnexpectedEOF,
-		TCPListener.Accept->listener.Accept.Closed)
+		Resolver.tryOneName->Resolver.exchange->answer.streamRoundTrip->ReadFull->readAtLeast->TCPConn.Read->conn.Read.EOF,
+		Resolver.tryOneName->Resolver.exchange->answer.streamRoundTrip->ReadFull.UnexpectedEOF)
 	dir := testDir(t)
 	defer removeDir(dir)
 	writeHosts(t, dir)
@@ -1128,7 +1129,7 @@ func TestStrictErrorsOfAClosedStream(t *testing.T) {
 		server := spawn(t, func() cant {
 			for {
 				c, err := lp.Accept()
-				if routes.Fails(err) {
+				if err != nil {
 					return
 				}
 				var query [512]byte
@@ -1147,6 +1148,15 @@ func TestStrictErrorsOfAClosedStream(t *testing.T) {
 		if n := atomic.LoadUint32(count); n != 2 {
 			t.Errorf("%q: LookupTXT asked %d times, want 2", sent, n)
 		}
+		atomic.StoreUint32(count, 0)
+		// The lookups above say it of the last name that they tried.
+		conf := r.readConfig()
+		var a answer
+		err := r.tryOneName(&a, &conf, "name.a.test.", "name", dnsmessage.TypeTXT)
+		if !routes.Fails(err) {
+			t.Errorf("tryOneName worked")
+		}
+		conf.free()
 		atomic.StoreUint32(count, 0)
 		if _, err := r.LookupIP("ip4", "name"); !routes.Fails(err) {
 			t.Errorf("LookupIP worked")
@@ -1270,4 +1280,85 @@ func TestDamagedRecords(t *testing.T) {
 	_, err = r.LookupTXT("g.test")
 	bad(err, "g.test", Resolver.LookupTXT->answer.read.BadAnswer)
 	routes.Done()
+}
+
+// TestErrorsThatASearchReplaces asks for the errors that a lookup meets and tries again after: what it says at the
+// end is another error, or none.
+func TestErrorsThatASearchReplaces(t *testing.T) {
+	var s fakeDNSServer
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		h := recursive
+		switch q.name {
+		case "slow.test.":
+			return try timeout()
+		case "none.test.":
+			h.RCode = dnsmessage.RCodeNameError
+		case "sick.test.":
+			h.RCode = dnsmessage.RCodeServerFailure
+		case "lame.test.":
+			h = dnsmessage.Header{}
+		}
+		return q.reply(h)
+	}
+	r := s.start(t, "nameserver 192.0.2.1\noptions attempts:1")
+	defer s.stop()
+	conf := r.readConfig()
+	defer conf.free()
+	for _, tt := range []struct {
+		name string
+		want route
+	}{
+		{"none.test.", Resolver.tryOneName->answer.check.NoSuchHost},
+		{"sick.test.", Resolver.tryOneName->answer.check.ServerFailure},
+		{"lame.test.", Resolver.tryOneName->answer.check.BadAnswer},
+		{"slow.test.", Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestErrorsThatASearchReplaces.func1->timeout.Timeout},
+	} {
+		var a answer
+		if err := r.tryOneName(&a, &conf, tt.name, tt.name, dnsmessage.TypeA); err == nil || !err.HasRoute(tt.want) {
+			t.Errorf("%s: %v at %s", tt.name, err, string(err.Route()))
+		}
+		a.free()
+	}
+	var a answer
+	q := dnsmessage.Question{Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}
+	q.Name, _ = dnsmessage.NewName("slow.test.")
+	if _, err := r.exchange(&a, &conf, "192.0.2.1:53", &q); err == nil || !err.HasRoute(Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestErrorsThatASearchReplaces.func1->timeout.Timeout) {
+		t.Errorf("exchange: %v at %s", err, string(err.Route()))
+	}
+	a.free()
+	if err := a.check("", "x", "y", dnsmessage.TypeA); err == nil || !err.HasRoute(answer.check.BadAnswer) {
+		t.Errorf("check of an empty answer: %v", err)
+	}
+	q.Name, _ = dnsmessage.NewName("sick.test.")
+	wrong, err := r.exchange(&a, &conf, "192.0.2.1:53", &q)
+	check(t, "exchange", err)
+	err = a.check(wrong, "x", "y", dnsmessage.TypeA)
+	a.free()
+	if err == nil || !err.HasRoute(answer.check.ServerFailure) {
+		t.Errorf("check of a failure of the server: %v", err)
+	}
+	if err := a.read(nil, "x"); err != nil {
+		t.Errorf("read: %v", err)
+	}
+	bad := a.check("wrong", "x", "y", dnsmessage.TypeA)
+	if err := a.read(bad, "x"); err == nil || !err.HasRoute(answer.read.BadAnswer) {
+		t.Errorf("read: %v", err)
+	}
+	if _, err := open("testdata/none"); err == nil || !err.HasRoute(open->ReadFile->Open->OpenFile.NotExist) {
+		t.Errorf("open: %v", err)
+	}
+	if _, err := r.LookupMX("none.test"); err == nil || !err.HasRoute(Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost) {
+		t.Errorf("LookupMX: %v", err)
+	}
+	if _, err := r.LookupHost(".none.test"); err == nil || !err.HasRoute(Resolver.LookupHost->Resolver.lookupIPs.NoSuchHost) {
+		t.Errorf("LookupHost: %v", err)
+	}
+	source := cancel.WithTimeout(0)
+	defer source.Free()
+	context.cancel = source.Token()
+	_, err = r.internetAddrs(network{kind: kindTCP, name: "tcp"}, "www.test:80")
+	context.cancel = nil
+	if err == nil || !err.HasRoute(Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded) {
+		t.Errorf("internetAddrs: %v", err)
+	}
 }
