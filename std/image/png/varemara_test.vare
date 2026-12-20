@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
+	"internal/testfaults"
 	"internal/testroutes"
 	"io"
 	"mem"
@@ -803,6 +804,10 @@ func TestEncodeFailsWhereWriterFails(t *testing.T) {
 		Encode->Encoder.Encode->encoder.writeIDATs->Writer.Flush->Writer.flush->encoder.Write->encoder.writeChunk->failWriter.Write.Full,
 		Encode->Encoder.Encode->encoder.writeIEND->encoder.writeChunk->failWriter.Write.Full,
 		Encode->Encoder.Encode->encoder.writeIHDR->encoder.writeChunk->failWriter.Write.Full)
+	list.Inside(
+		Encoder.Encode->WriteString->failWriter.Write.Full,
+		Encoder.Encode->encoder.writeIEND->encoder.writeChunk->failWriter.Write.Full,
+		Encoder.Encode->encoder.writeIHDR->encoder.writeChunk->failWriter.Write.Full)
 	m := image.NewNRGBA(image.Rect(0, 0, 40, 40))
 	defer m.Free()
 	var full bytes.Buffer
@@ -957,6 +962,26 @@ func TestCorruptAndTruncated(t *testing.T) {
 		decoder.parseChunk->decoder.parsePLTE->decoder.verifyChecksum->ReadFull.UnexpectedEOF,
 		decoder.parseChunk->decoder.verifyChecksum->ReadFull->readAtLeast->Reader.Read.EOF,
 		decoder.parseChunk->decoder.verifyChecksum->ReadFull.UnexpectedEOF)
+	list.Inside(
+		decoder.checkHeader.Format,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->NewReader->NewReaderDict->Reader.Reset.Header,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->decoder.verifyChecksum.Format,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->decoder.verifyChecksum.Format,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->decoder.verifyChecksum.Format,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read.CorruptInput,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read.Checksum,
+		decoder.parseChunk->decoder.parseIDAT->decoder.verifyChecksum.Format,
+		decoder.parseChunk->decoder.parseIEND->decoder.verifyChecksum.Format,
+		decoder.parseChunk->decoder.parseIEND.Format,
+		decoder.parseChunk->decoder.parseIHDR->decoder.verifyChecksum.Format,
+		decoder.parseChunk->decoder.parseIHDR.Format,
+		decoder.parseChunk->decoder.parseIHDR.Unsupported,
+		decoder.parseChunk->decoder.parsePLTE->decoder.verifyChecksum.Format,
+		decoder.parseChunk->decoder.parsePLTE.Format,
+		decoder.parseChunk->decoder.parsetRNS->decoder.verifyChecksum.Format,
+		decoder.parseChunk->decoder.parsetRNS.Format,
+		decoder.parseChunk->decoder.verifyChecksum.Format,
+		decoder.parseChunk.Format)
 	files := []string{"testdata/pngsuite/basn3p08.png", "testdata/pngsuite/basn6a16.png", "testdata/pngsuite/basn3p04-31i.png", "testdata/pngsuite/ftbbn3p08.png", "testdata/pngsuite/basn0g01.png"}
 	for _, name := range files {
 		data, err := os.ReadFile(name, context.temp)
@@ -1104,6 +1129,14 @@ func TestReaderFailureIsPassedOn(t *testing.T) {
 		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->brokenReader.Read.Lost,
 		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode.Format,
 		Decode->decoder.parseChunk->decoder.parseIHDR->ReadFull->readAtLeast->brokenReader.Read.Lost)
+	list.Inside(
+		decoder.checkHeader->ReadFull->readAtLeast->brokenReader.Read.Lost,
+		decoder.parseChunk->ReadFull->readAtLeast->brokenReader.Read.Lost,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->brokenReader.Read.Lost,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->brokenReader.Read.Lost,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->brokenReader.Read.Lost,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->brokenReader.Read.Lost,
+		decoder.parseChunk->decoder.parseIHDR->ReadFull->readAtLeast->brokenReader.Read.Lost)
 	data, _ := os.ReadFile("testdata/pngsuite/basn6a08.png", context.temp)
 	for n := 0; n < len(data); n += 11 {
 		r := brokenReader{data: data[:n]}
@@ -1175,4 +1208,149 @@ func TestParallel(t *testing.T) {
 	if failures != 0 {
 		t.Errorf("%d rounds failed", failures)
 	}
+}
+
+// Small files of every kind, cut and changed at every place, and a reader that fails there.
+func TestRoutesOfADamagedFile(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Decode->decoder.checkHeader->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.checkHeader.Format,
+		Decode->decoder.parseChunk->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->NewReader->NewReaderDict->Reader.Reset->Reader.readHeader->Reader.readFull->ReadFull->readAtLeast->Reader.Read->decoder.Read->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->NewReader->NewReaderDict->Reader.Reset->Reader.readHeader->Reader.readFull->ReadFull->readAtLeast->Reader.Read->decoder.Read->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->NewReader->NewReaderDict->Reader.Reset.Header,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read.CorruptInput,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read.Checksum,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIEND->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIEND->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIEND.Format,
+		Decode->decoder.parseChunk->decoder.parseIHDR->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIHDR->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parseIHDR->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parseIHDR.Format,
+		Decode->decoder.parseChunk->decoder.parseIHDR.Unsupported,
+		Decode->decoder.parseChunk->decoder.parsePLTE->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parsePLTE->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parsePLTE->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parsePLTE.Format,
+		Decode->decoder.parseChunk->decoder.parsetRNS->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parsetRNS->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.parsetRNS->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk->decoder.parsetRNS.Format,
+		Decode->decoder.parseChunk->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		Decode->decoder.parseChunk->decoder.verifyChecksum.Format,
+		Decode->decoder.parseChunk.Format,
+		Decode.UnexpectedEOF,
+		DecodeConfig->decoder.checkHeader->ReadFull->readAtLeast->Source.Read.Broken,
+		DecodeConfig->decoder.checkHeader.Format,
+		DecodeConfig->decoder.parseChunk->ReadFull->readAtLeast->Source.Read.Broken,
+		DecodeConfig->decoder.parseChunk->decoder.parseIHDR->ReadFull->readAtLeast->Source.Read.Broken,
+		DecodeConfig->decoder.parseChunk->decoder.parseIHDR->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		DecodeConfig->decoder.parseChunk->decoder.parseIHDR->decoder.verifyChecksum.Format,
+		DecodeConfig->decoder.parseChunk->decoder.parseIHDR.Format,
+		DecodeConfig->decoder.parseChunk->decoder.parseIHDR.Unsupported,
+		DecodeConfig->decoder.parseChunk->decoder.parsePLTE->ReadFull->readAtLeast->Source.Read.Broken,
+		DecodeConfig->decoder.parseChunk->decoder.parsePLTE->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		DecodeConfig->decoder.parseChunk->decoder.parsePLTE->decoder.verifyChecksum.Format,
+		DecodeConfig->decoder.parseChunk->decoder.parsePLTE.Format,
+		DecodeConfig->decoder.parseChunk->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		DecodeConfig->decoder.parseChunk->decoder.verifyChecksum.Format,
+		DecodeConfig->decoder.parseChunk.Format,
+		DecodeConfig.UnexpectedEOF)
+	list.Inside(
+		decoder.checkHeader->ReadFull->readAtLeast->Source.Read.Broken,
+		decoder.parseChunk->ReadFull->readAtLeast->Source.Read.Broken,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->Source.Read.Broken,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.huffmanBlock->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->Source.Read.Broken,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->Source.Read.Broken,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.huffSym->Reader.ReadByte->Reader.fill->decoder.Read->Source.Read.Broken,
+		decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass->ReadFull->readAtLeast->Reader.Read->Reader.read->Decompressor.Read->decompressor.read->decompressor.nextBlock->decompressor.readHuffman->decompressor.moreBits->Reader.ReadByte->Reader.fill->decoder.Read->Source.Read.Broken,
+		decoder.parseChunk->decoder.parseIDAT->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		decoder.parseChunk->decoder.parseIEND->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		decoder.parseChunk->decoder.parseIHDR->ReadFull->readAtLeast->Source.Read.Broken,
+		decoder.parseChunk->decoder.parseIHDR->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		decoder.parseChunk->decoder.parsePLTE->ReadFull->readAtLeast->Source.Read.Broken,
+		decoder.parseChunk->decoder.parsePLTE->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		decoder.parseChunk->decoder.parsetRNS->ReadFull->readAtLeast->Source.Read.Broken,
+		decoder.parseChunk->decoder.parsetRNS->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken,
+		decoder.parseChunk->decoder.verifyChecksum->ReadFull->readAtLeast->Source.Read.Broken)
+	ask := func(r io.Reader) {
+		_, err := Decode(r)
+		list.Look(err)
+	}
+	config := func(r io.Reader) {
+		_, err := DecodeConfig(r)
+		list.Look(err)
+	}
+	for _, name := range []string{"basn0g01", "basn3p01", "basn3p04-31i", "basn2c16", "basn6a08", "ftbbn0g01", "ftbbn0g04"} {
+		data, err := os.ReadFile(strings.Concat(context.temp, "testdata/pngsuite/", name, ".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		testfaults.Cut(data, 1, func(start []byte) {
+			for _, fails := range []bool{false, true} {
+				ask(&testfaults.Source{start, fails})
+				config(&testfaults.Source{start, fails})
+			}
+		})
+		testfaults.Change(data, 1, func(changed []byte) {
+			config(&testfaults.Source{changed, false})
+			if changed[16] == 0 && changed[17] == 0 && changed[18] == 0 && changed[20] == 0 && changed[21] == 0 && changed[22] == 0 { // not a large image
+				ask(&testfaults.Source{changed, false})
+			}
+		})
+	}
+	list.Done()
+}
+
+// A writer that is full after each number of bytes.
+func TestRoutesOfAFullWriter(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Encode->Encoder.Encode->WriteString->Sink.Write.Broken,
+		Encode->Encoder.Encode->encoder.writeIDATs->Writer.Flush->Writer.flush->encoder.Write->encoder.writeChunk->Sink.Write.Broken,
+		Encode->Encoder.Encode->encoder.writeIEND->encoder.writeChunk->Sink.Write.Broken,
+		Encode->Encoder.Encode->encoder.writeIHDR->encoder.writeChunk->Sink.Write.Broken,
+		Encode->Encoder.Encode->encoder.writePLTEAndTRNS->encoder.writeChunk->Sink.Write.Broken,
+		Encode->Encoder.Encode.Format,
+		Encoder.Encode->WriteString->Sink.Write.Broken,
+		Encoder.Encode->encoder.writeIDATs->Writer.Flush->Writer.flush->encoder.Write->encoder.writeChunk->Sink.Write.Broken,
+		Encoder.Encode->encoder.writeIEND->encoder.writeChunk->Sink.Write.Broken,
+		Encoder.Encode->encoder.writeIHDR->encoder.writeChunk->Sink.Write.Broken,
+		Encoder.Encode->encoder.writePLTEAndTRNS->encoder.writeChunk->Sink.Write.Broken,
+		Encoder.Encode->encoder.writePLTEAndTRNS.Format,
+		Encoder.Encode.Format)
+	palette := color.Palette{color.RGBA{1, 2, 3, 4}, color.RGBA{5, 6, 7, 255}}
+	img := image.NewPaletted(image.Rect(0, 0, 3, 3), palette)
+	var e Encoder
+	for left := range 200 {
+		err := Encode(&testfaults.Sink{left}, img)
+		list.Look(err)
+		err = e.Encode(&testfaults.Sink{left}, img)
+		list.Look(err)
+	}
+	empty := image.NewRGBA(image.Rect(0, 0, 0, 0))
+	err := Encode(&testfaults.Sink{1000}, empty)
+	list.Look(err)
+	err = e.Encode(&testfaults.Sink{1000}, empty)
+	list.Look(err)
+	long := make(color.Palette, 257)
+	for i := range long {
+		long[i] = color.Black
+	}
+	err = e.Encode(&testfaults.Sink{1000}, image.NewPaletted(image.Rect(0, 0, 1, 1), long))
+	list.Look(err)
+	list.Done()
 }

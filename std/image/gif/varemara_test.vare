@@ -2,13 +2,14 @@ package gif
 
 import (
 	"bytes"
-	"fmt"
 	"compress/lzw"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
 	"image/color/palette"
 	"image/draw"
+	"internal/testfaults"
 	"internal/testroutes"
 	"io"
 	"mem"
@@ -1075,3 +1076,163 @@ func TestEncodeTags(t *testing.T) {
 }
 
 // --- The vectors ----------------------------------------------------------------
+
+// Small files, cut and changed at every place, and a reader that fails there.
+func TestRoutesOfADamagedFile(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Decode->decoder.decode->decoder.readExtension->decoder.readBlock->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readExtension->decoder.readBlock->readByte.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readExtension->decoder.readBlock->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readExtension->decoder.readBlock->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readExtension->decoder.readGraphicControl->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readExtension->decoder.readGraphicControl->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readExtension->decoder.readGraphicControl.Format,
+		Decode->decoder.decode->decoder.readExtension->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readExtension->readByte.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readExtension->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readExtension->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readExtension.Format,
+		Decode->decoder.decode->decoder.readHeaderAndScreenDescriptor->decoder.readColorTable->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readHeaderAndScreenDescriptor->decoder.readColorTable->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readHeaderAndScreenDescriptor.Format,
+		Decode->decoder.decode->decoder.readImageDescriptor->Reader.Read.InvalidCode,
+		Decode->decoder.decode->decoder.readImageDescriptor->blockReader.close->blockReader.fill->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readImageDescriptor->blockReader.close->blockReader.fill->readByte.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readImageDescriptor->blockReader.close->blockReader.fill->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.newImageFromDescriptor->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.newImageFromDescriptor->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.newImageFromDescriptor.Format,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.readColorTable->readFull.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.readPixels->ReadFull->readAtLeast->Reader.Read->decoder.decode->decoder.readLSB->blockReader.ReadByte->blockReader.fill->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.readPixels->ReadFull->readAtLeast->Reader.Read->decoder.decode->decoder.readLSB->blockReader.ReadByte->blockReader.fill->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.readPixels->ReadFull->readAtLeast->Reader.Read.InvalidCode,
+		Decode->decoder.decode->decoder.readImageDescriptor->decoder.readPixels.NotEnough,
+		Decode->decoder.decode->decoder.readImageDescriptor->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decode->decoder.decode->decoder.readImageDescriptor->readByte.UnexpectedEOF,
+		Decode->decoder.decode->decoder.readImageDescriptor.Format,
+		Decode->decoder.decode->decoder.readImageDescriptor.TooMuch,
+		Decode->decoder.decode->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Decode->decoder.decode->readByte.UnexpectedEOF,
+		Decode->decoder.decode.Format,
+		DecodeAll->decoder.decode->decoder.readExtension->decoder.readBlock->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readExtension->decoder.readBlock->readByte.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readExtension->decoder.readBlock->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readExtension->decoder.readBlock->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readExtension->decoder.readGraphicControl->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readExtension->decoder.readGraphicControl->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readExtension->decoder.readGraphicControl.Format,
+		DecodeAll->decoder.decode->decoder.readExtension->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readExtension->readByte.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readExtension->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readExtension->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readExtension.Format,
+		DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor->decoder.readColorTable->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor->decoder.readColorTable->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readHeaderAndScreenDescriptor.Format,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->Reader.Read.InvalidCode,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->blockReader.close->blockReader.fill->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->blockReader.close->blockReader.fill->readByte.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->blockReader.close->blockReader.fill->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->blockReader.close.TooMuch,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.newImageFromDescriptor->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.newImageFromDescriptor->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.newImageFromDescriptor.Format,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readColorTable->readFull.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readPixels->ReadFull->readAtLeast->Reader.Read->decoder.decode->decoder.readLSB->blockReader.ReadByte->blockReader.fill->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readPixels->ReadFull->readAtLeast->Reader.Read->decoder.decode->decoder.readLSB->blockReader.ReadByte->blockReader.fill->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readPixels->ReadFull->readAtLeast->Reader.Read.InvalidCode,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->decoder.readPixels.NotEnough,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor->readByte.UnexpectedEOF,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor.Format,
+		DecodeAll->decoder.decode->decoder.readImageDescriptor.TooMuch,
+		DecodeAll->decoder.decode->readByte->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		DecodeAll->decoder.decode->readByte.UnexpectedEOF,
+		DecodeAll->decoder.decode.Format,
+		DecodeConfig->decoder.decode->decoder.readHeaderAndScreenDescriptor->decoder.readColorTable->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		DecodeConfig->decoder.decode->decoder.readHeaderAndScreenDescriptor->decoder.readColorTable->readFull.UnexpectedEOF,
+		DecodeConfig->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull->ReadFull->readAtLeast->Reader.Read->Source.Read.Broken,
+		DecodeConfig->decoder.decode->decoder.readHeaderAndScreenDescriptor->readFull.UnexpectedEOF,
+		DecodeConfig->decoder.decode->decoder.readHeaderAndScreenDescriptor.Format)
+	ask := func(r io.Reader) {
+		_, err := Decode(r)
+		list.Look(err)
+	}
+	all := func(r io.Reader) {
+		_, err := DecodeAll(r)
+		list.Look(err)
+	}
+	config := func(r io.Reader) {
+		_, err := DecodeConfig(r)
+		list.Look(err)
+	}
+	for _, name := range []string{"go-png-1", "go-transparent", "go-alpha"} {
+		data, err := os.ReadFile(strings.Concat(context.temp, "testdata/", name, ".gif"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		testfaults.Cut(data, 1, func(start []byte) {
+			for _, fails := range []bool{false, true} {
+				ask(&testfaults.Source{start, fails})
+				all(&testfaults.Source{start, fails})
+				config(&testfaults.Source{start, fails})
+			}
+		})
+		testfaults.Change(data, 1, func(changed []byte) {
+			ask(&testfaults.Source{changed, false})
+			all(&testfaults.Source{changed, false})
+			config(&testfaults.Source{changed, false})
+		})
+	}
+	list.Done()
+}
+
+// A writer that is full after each number of bytes.
+func TestRoutesOfAFullWriter(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Encode->EncodeAll->encoder.flush->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Encode->EncodeAll->encoder.writeHeader->encodeColorTable.NilColor,
+		Encode->EncodeAll->encoder.writeImageBlock->blockWriter.close->encoder.flush->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Encode.TooLarge,
+		EncodeAll->encoder.flush->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		EncodeAll->encoder.writeHeader->encodeColorTable.NilColor,
+		EncodeAll->encoder.writeImageBlock->blockWriter.close->encoder.flush->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		EncodeAll->encoder.writeImageBlock.NilColor,
+		EncodeAll->encoder.writeImageBlock.TooLarge)
+	palette := color.Palette{color.RGBA{1, 2, 3, 4}, color.RGBA{5, 6, 7, 255}}
+	img := image.NewPaletted(image.Rect(0, 0, 3, 3), palette)
+	local := image.NewPaletted(image.Rect(0, 0, 3, 3), color.Palette{color.Black, color.White})
+	var none color.Color
+	holes := image.NewPaletted(image.Rect(0, 0, 3, 3), color.Palette{none, none})
+	for left := range 1000 {
+		err := Encode(&testfaults.Sink{left}, img, nil)
+		list.Look(err)
+		g := GIF{Image: []*image.Paletted{img, local}, Delay: []int{1, 1}, LoopCount: 1}
+		err = EncodeAll(&testfaults.Sink{left}, &g)
+		list.Look(err)
+		g.Config = image.Config{palette, 3, 3}
+		err = EncodeAll(&testfaults.Sink{left}, &g)
+		list.Look(err)
+	}
+	err := Encode(&testfaults.Sink{1000}, holes, nil)
+	list.Look(err)
+	g := GIF{Image: []*image.Paletted{img, holes}, Delay: []int{1, 1}}
+	err = EncodeAll(&testfaults.Sink{1000}, &g)
+	list.Look(err)
+	g = GIF{Image: []*image.Paletted{img}, Delay: []int{1}, Config: image.Config{holes.Palette, 3, 3}}
+	err = EncodeAll(&testfaults.Sink{1000}, &g)
+	list.Look(err)
+	large := image.NewPaletted(image.Rect(0, 0, 1<<16, 1), palette)
+	err = Encode(&testfaults.Sink{1000}, large, nil)
+	list.Look(err)
+	g = GIF{Image: []*image.Paletted{large}, Delay: []int{1}}
+	err = EncodeAll(&testfaults.Sink{1000}, &g)
+	list.Look(err)
+	list.Done()
+}

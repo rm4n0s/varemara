@@ -1,0 +1,64 @@
+package testfaults
+
+import "testing"
+
+func TestSource(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		s := Source{[]byte{1, 2, 3}, fails}
+		var two [2]byte
+		for _, want := range []int{2, 1} {
+			if n, err := s.Read(two[:]); err != nil || n != want {
+				t.Errorf("Read = %d, %v, want %d", n, err, want)
+			}
+		}
+		if n, err := s.Read(nil); err != nil || n != 0 {
+			t.Errorf("Read of nothing = %d, %v", n, err)
+		}
+		_, err := s.Read(two[:])
+		if err == nil || fails && !err.HasRoute(Source.Read.Broken) || !fails && !err.HasRoute(Source.Read.EOF) {
+			t.Errorf("Read behind the bytes, fails %t: %v", fails, err)
+		}
+	}
+}
+
+func TestSink(t *testing.T) {
+	s := Sink{3}
+	if n, err := s.Write([]byte{1, 2}); err != nil || n != 2 {
+		t.Errorf("Write = %d, %v", n, err)
+	}
+	_, err := s.Write([]byte{1, 2})
+	if left, _ := err.Int("left"); err == nil || !err.HasRoute(Sink.Write.Broken) || left != 1 {
+		t.Errorf("Write of too much: %v, left %d", err, left)
+	}
+	if n, err := s.Write([]byte{1}); err != nil || n != 1 {
+		t.Errorf("Write of the last byte = %d, %v", n, err)
+	}
+}
+
+func TestCutAndChange(t *testing.T) {
+	data := []byte{0, 7, 0xfe}
+	count, sum := 0, 0
+	Cut(data, 2, func(start []byte) {
+		count++
+		sum += len(start)
+	})
+	if count != 2 || sum != 2 {
+		t.Errorf("Cut: %d calls, %d bytes", count, sum)
+	}
+	count = 0
+	Change(data, 1, func(changed []byte) {
+		count++
+		other := 0
+		for i, c := range changed {
+			if c != data[i] {
+				other++
+			}
+		}
+		if other != 1 || len(changed) != 3 {
+			t.Errorf("Change: %d bytes are others of %d", other, len(changed))
+		}
+	})
+	if count != 11 { // 0 is not changed to 0; 0xfe has 0xff twice
+		t.Errorf("Change: %d calls", count)
+	}
+}

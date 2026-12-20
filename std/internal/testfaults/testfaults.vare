@@ -1,0 +1,62 @@
+// Package testfaults breaks things for the test files of the library: a source that fails where its bytes
+// end, a sink that fails when it is full, and the copies of an input that are cut or changed at each place.
+package testfaults
+
+import "mem"
+
+// Source reads the bytes of Data. Behind them it is at its end, or fails with Broken when Fails is set.
+type Source struct {
+	Data  []byte
+	Fails bool
+}
+
+// vet:borrow p
+func (s *Source) Read(p []byte) int cant EOF, Broken {
+	if len(s.Data) == 0 && len(p) > 0 {
+		if s.Fails {
+			fail Broken("the source is broken")
+		}
+		fail EOF("EOF")
+	}
+	n := copy(p, s.Data)
+	s.Data = s.Data[n:]
+	return n
+}
+
+// Sink takes Left bytes, and fails with Broken when a Write is longer than what is left of them.
+type Sink struct {
+	Left int
+}
+
+// vet:borrow p
+func (s *Sink) Write(p []byte) int cant Broken {
+	if len(p) > s.Left {
+		fail Broken("the sink is full", left: s.Left)
+	}
+	s.Left -= len(p)
+	return len(p)
+}
+
+// Cut calls f with the first bytes of data, for every length below that of data, step bytes apart.
+func Cut(data []byte, step int, f func(start []byte)) {
+	for n := 0; n < len(data); n += step {
+		f(data[:n])
+	}
+}
+
+// Change calls f with copies of data in which one byte is another: 0, 0xff, its own with the lowest bit
+// turned, and with the highest one turned. The places are step bytes apart. f must not keep the copy.
+func Change(data []byte, step int, f func(changed []byte)) {
+	b := make([]byte, len(data), mem.Heap())
+	defer free(b, mem.Heap())
+	copy(b, data)
+	for i := 0; i < len(data); i += step {
+		for _, c := range []byte{0, 0xff, data[i] ^ 1, data[i] ^ 0x80} {
+			if c != data[i] {
+				b[i] = c
+				f(b)
+			}
+		}
+		b[i] = data[i]
+	}
+}

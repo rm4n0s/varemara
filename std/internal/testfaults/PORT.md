@@ -1,0 +1,25 @@
+# `internal/testfaults`
+
+Varemara's own (step 64.4), no package of Go: broken things for the test files of the library.
+
+Only the packages of the library can import it (SPEC §4.1).
+
+## Why it is there
+
+A test of every error of a decoder needs inputs that end or are wrong at every place, a reader that fails there, and for an encoder a writer that fails after every number of bytes. `testing/iotest` of Go has readers that fail, but none that gives some bytes first, and nothing that counts the places. With `internal/testroutes` beside it, one test names all the routes of the errors that come.
+
+## Errors and their tags
+
+`Source.Read.EOF` and `Source.Read.Broken`, `Sink.Write.Broken`.
+
+## Memory
+
+`Change` has one copy of the input from the heap, and frees it. Nothing else takes any.
+
+## SIMD
+
+Nothing: the package is for tests.
+
+## Tests
+
+`testfaults_test.vare`: 3.
