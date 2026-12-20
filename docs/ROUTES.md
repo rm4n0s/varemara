@@ -187,10 +187,24 @@ What the source does not say is said, never guessed:
 
 - **An error that a thread passes back.** `fail t.Join()` passes on an error whose route was made on the thread; `Join` returns an `error`, not a `cant`, so the inventory has no route from the function to the tag of the thread's work. A test that makes it happen shows it under "Ran and not counted". An outcome that the thread grows is in the inventory: its route goes through the function literal of the thread.
 - **An error that is kept.** An error that a function puts in a field or a variable and passes on later with `fail err`, as a writer does that fails once and for good, left the call that made it long ago. The search does not follow it, and a test that makes it happen shows it under "Ran and not counted".
-- **Outcomes of what is passed in.** Any function behind an interface could have an outcome, so each way to a call such as `Write` of an `io.Writer` is an open route of the outcomes too. In a package that writes a lot these are most of the routes, and nothing that a test must make happen: look at the errors with `-errors` first. `docs/BENCHMARKS.md` has the numbers of six packages of the library.
+- **Outcomes of what is passed in.** `Save(w io.Writer)` does not know which events `w.Write` has: a file has one, a buffer none, and the writer of somebody else any number. There is no route for them, and nothing to miss. The report names the functions that make such a call, and which of their events matter is up to you: write a test that passes the writer in and asks for the event. What a test ran there is shown and not counted:
+
+```text
+TestCache (passed_test.vare:21:6)
+  checked   Save->Writer.Write=>*      passed.vare:29:11  event, depends on what is passed in, not counted
+    checked   Save->Cache.Write=>Kept  passed.vare:17:2   event
+  checked   Save=>Saved                passed.vare:30:2   event
+
+These functions call something that is passed in, which can have many events of its own.
+They are not known here and not counted: write tests for those that matter to you.
+  Save  Writer.Write  passed.vare:29:11
+  Each  func(c byte)  passed.vare:43:3
+```
+
+  The text names the first ten calls, and `-json` all of them. A call that a function outside the selected packages makes, such as `io.WriteString(w, s)`, is not among them. An error is another matter: `Save->Writer.Write.*` is a route, since `Save` passes it on and a test can make it happen.
 - **Tests that depend on time.** A function that a test entered through a thread or a table, and that the source does not name, starts routes when the run shows that it failed or had an outcome. When that depends on the timing of the threads, two runs have different routes: `net/http` had 1,959 error routes in one run and 2,066 in the next. A regression of such a package can be one of the timing: run it again before you believe it.
 - **Recursion.** A route stops where a function would call itself again, directly or through others (a `recursion` limitation, which hides no route of its own: the routes without the repetition are all there). A run that repeats a function, `Walk->Walk->Walk.Bottom`, is outside the inventory; the route without the repetition is in it.
-- **Open calls.** Where several functions may stand behind a call, the route ends there with `*` (see "Where a route ends"). A route through a place that the source leaves open in another way says so in `uncertain`: `interface` and `value` for an open call, `through` for a package with `//vare:nostep`, `resume` for a `resume` block, `branch` for a step that names itself with `branch`.
+- **Open calls.** Where several functions may stand behind a call, the route of an error ends there with `*` (see "Where a route ends"). A route through a place that the source leaves open in another way says so in `uncertain`: `interface` and `value` for an open call, `through` for a package with `//vare:nostep`, `resume` for a `resume` block, `branch` for a step that names itself with `branch`.
 - **Functions that only pass errors on.** A function with `cant` and no tag of its own is in the list of the functions that no test reaches only through the tags below it. When its last test is taken away its routes leave the total, and the share can rise; `-fail-on-regression` says it, since those routes ran before and do not now.
 - **Limits.** `-limit N` (10000 by default) bounds the routes of each search, and the work of a search has a budget; a search that stopped makes the counts of its kind `known routes only`, and its thresholds and regressions incomplete. A call whose target the graph does not know is an `unresolved` limitation.
 - **Evidence.** An error in its reduced form (§9.4: a `fail` or a `Clone` that had no memory for its route) cannot be placed on a route: it is listed as `reduced` under "Ran and not counted". An error that `FromJson` made ran in no function of the program, and counts for nothing. A leaf that a recording read back (`Load`) credits nothing, a copy of a leaf (`Without`, `Only`) credits its original, and a check through a function value or a method value of a question is not seen.
@@ -237,7 +251,7 @@ varemara test -evidence tests.evidence ./service            # the stream alone (
 | `status.tests` | string | `passed`, `failed`, or `none` when no selected package has tests |
 | `status.problems` | array of `{package, reason, detail}` | why the evidence is not whole: `truncated`, `dropped`, `filter`, `late`, `outside`, `missing` |
 | `status.failedTests` | array of strings | the tests that failed |
-| `summary.errors`, `summary.outcomes` | a count | the routes of the tests; those below an open call are in none |
+| `summary.errors`, `summary.outcomes` | a count | the routes of the tests; those below an open call are in none, and neither is an open route of outcomes |
 | `summary.main` | `{errors, outcomes}` of counts | the routes from the functions `main` |
 | `summary.unreachedFunctions` | integer | the length of `unreached` |
 | a count | `{checked, ran, notRun, unreached, status}` | how many routes are checked, ran without a check, and did not run; how many tags are of functions that no test reaches; and `complete`, `partial` (the search could not see every route) or `unavailable`. A threshold takes the share `checked / (checked + ran + notRun + unreached)` |
@@ -258,7 +272,8 @@ varemara test -evidence tests.evidence ./service            # the stream alone (
 | `tests` | array of strings | the tests that ran it, a case as `path.TestName/case`, sorted |
 | `checks` | array of `{test, place}` | the checks that named it, sorted by test and place |
 | a place | `{file, package, name, line, column}` | `file` is the file from the directory of the call, with `/` between the names, and null when it has none there (another module, or the library that the compiler carries); `package` is the import path and `name` the name of the file in its directory. Lines and columns start at 1, and a column counts bytes |
-| `openCalls` | array of `{calls, route, through}` | the routes that end at a call that several functions may stand behind: the method or the type that is called, the route, and the routes that tests ran through the call |
+| `openCalls` | array of `{calls, route, through}` | the routes that end at a call that several functions may stand behind: the method or the type that is called, the route, and the routes that tests ran through the call. One of outcomes is here only when a test ran an outcome through it, and it is in no count |
+| `passedIn` | array of `{package, function, calls, place}` | the functions that call something that is passed in, which can have outcomes of its own: what is called, and where. No count has them |
 | `unreached` | array of `{package, function, errors, outcomes, place}` | the functions that declare a tag and that no test reaches: their tags of each kind, and their place |
 | `tags` | array of `{kind, package, function, tag, status, place, tests, checks}` | every declared tag of the selection, by the rules of the ledger (SPEC §15); no count has them |
 | `unmatched` | array of `{key, reason, tests}` | paths that ran in a selected package and that the inventory does not have (`not-in-inventory`), or errors without a route (`reduced`); counted nowhere |
@@ -514,6 +529,7 @@ func TestHit(t *testing.T) {
     }
   ],
   "openCalls": [],
+  "passedIn": [],
   "unreached": [],
   "tags": [
     {

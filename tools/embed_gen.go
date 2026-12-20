@@ -21,7 +21,7 @@ import "embed"
 //go:embed routes/internal/evidence/merge.vare routes/internal/evidence/source.vare routes/internal/evidence/stream.vare
 //go:embed routes/internal/html/html.vare routes/internal/html/page.vare
 //go:embed routes/internal/inventory/errors.vare routes/internal/inventory/outcomes.vare routes/internal/inventory/walk.vare
-//go:embed routes/internal/model/model.vare routes/internal/model/parse.vare routes/internal/model/starts.vare
+//go:embed routes/internal/model/model.vare routes/internal/model/parse.vare routes/internal/model/passed.vare routes/internal/model/starts.vare
 //go:embed routes/internal/policy/policy.vare
 //go:embed routes/internal/report/io.vare routes/internal/report/report.vare routes/internal/report/write.vare
 //go:embed routes/internal/text/text.vare

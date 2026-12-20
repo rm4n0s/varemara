@@ -1,0 +1,51 @@
+// Package passed has functions that call what they are given, whose outcomes nobody knows here.
+package passed
+
+// A Writer is something to write to.
+type Writer interface {
+	Write(b []byte) int cant
+}
+
+// Cache is a Writer with an outcome.
+type Cache struct{ full bool }
+
+// Write keeps the bytes.
+func (c *Cache) Write(b []byte) int cant Full grows Kept {
+	if c.full {
+		fail Full("no room")
+	}
+	grow Kept(bytes: len(b))
+	return len(b)
+}
+
+// Null is a Writer without one.
+type Null struct{}
+
+// Write drops the bytes.
+func (Null) Write(b []byte) int { return len(b) }
+
+// Save writes a line to what it is given, and says so.
+func Save(w Writer, b []byte) int cant grows Saved {
+	n := try w.Write(b)
+	grow Saved()
+	return n
+}
+
+// Twice saves the bytes two times.
+func Twice(w Writer, b []byte) cant {
+	_ = try Save(w, b)
+	_ = try Save(w, b)
+}
+
+// Each calls a function that it is given with each byte.
+func Each(b []byte, f func(c byte)) {
+	for _, c := range b {
+		f(c)
+	}
+}
+
+// Every calls Each with the bytes two times.
+func Every(b []byte, f func(c byte)) {
+	Each(b, f)
+	Each(b, f)
+}

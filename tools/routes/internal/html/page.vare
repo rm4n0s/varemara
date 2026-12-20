@@ -117,6 +117,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 <tbody>{{range .Functions}}<tr><th scope="row"><code>{{.Name}}</code></th><td>{{.Tags}}</td><td>{{.Place}}</td></tr>
 {{end}}</tbody></table></div>
 </section>
+{{end}}{{if .PassedIn}}<section id="passed-in" aria-labelledby="passed-in-title">
+<h2 id="passed-in-title">These functions call something that is passed in</h2>
+<p>It can have many outcomes of its own, which are not known here and not counted. Write tests for those that matter to you.</p>
+<div class="table"><table class="rows functions">
+<thead><tr><th scope="col">Function</th><th scope="col">Calls</th><th scope="col">Place</th></tr></thead>
+<tbody>{{range .PassedIn}}<tr><th scope="row"><code>{{.Name}}</code></th><td><code>{{.Tags}}</code></td><td>{{.Place}}</td></tr>
+{{end}}</tbody></table></div>
+</section>
 {{end}}{{if .Limitations}}<section aria-labelledby="limits-title">
 <h2 id="limits-title">What the searches did not follow</h2>
 <ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul>

@@ -20,7 +20,8 @@ import (
 // through a function did not end below it), and an error tag when a fail statement made it ("fail").
 // An outcome route is executed when a leaf that a run grew has the steps from the entry, and an
 // outcome tag with every leaf of it ("grow"). A route that goes through an open call is added below
-// the open route, which is executed with it. A check asserts a route when what it asked for names
+// the open route, which is executed with it; the open route of an outcome is added with the first
+// that ran (step 63.10), since no search gives one. A check asserts a route when what it asked for names
 // every step of it, from the entry up to the tag, as written. It asserts the tag by the rules of the
 // ledger (§15). A check of an error asserts only what the same run executed; a check of a leaf what
 // the leaf executed, and nothing for a leaf that was read back.
@@ -30,8 +31,8 @@ type Merge struct {
 	inv     *model.Inventory
 	build   string
 	sources map[string]string
-	tags    map[string]bool // the packages that declare a tag of the inventory
-	opens   map[string][]*model.Item // the open routes, by their kind and steps (openKey)
+	tags    map[string]bool          // the packages that declare a tag of the inventory
+	opens   map[string][]*model.Item // the open error routes, by their kind and steps (openKey)
 	// Labelled is the evidence of the runs that credit nothing, by test and status, in the order
 	// of their tests.
 	Labelled [dynamic]*Labelled
@@ -142,6 +143,9 @@ func openKey(k model.Kind, steps []model.Decl, a mem.Allocator) string {
 // many of the steps it has. next has, for each step, the name of the function that stood directly
 // below it. It returns nil when there is none.
 func (m *Merge) openOf(k model.Kind, steps []step, next []string) (*model.Item, int) {
+	if k.IsOutcome() {
+		return m.passedOf(steps, next)
+	}
 	decls := make([]model.Decl, len(steps), context.temp)
 	for i, s := range steps {
 		decls[i] = s.decl
@@ -154,6 +158,51 @@ func (m *Merge) openOf(k model.Kind, steps []step, next []string) (*model.Item, 
 		}
 	}
 	return nil, 0
+}
+
+// passedOf is openOf for an outcome: the first step that the source does not say the next one of, whose
+// call of what is passed in can be the one of that next one. It adds the open route to the inventory,
+// with the place of the call, or of the one that leaves the selected packages.
+func (m *Merge) passedOf(steps []step, next []string) (*model.Item, int) {
+	for n := 1; n <= len(steps); n++ {
+		from := steps[n-1].decl
+		if n < len(steps) && next[n-1] == steps[n].decl.Name {
+			if _, named := m.inv.CallOf(from, steps[n].decl); named {
+				continue
+			}
+		}
+		for _, p := range m.inv.PassedIn(from) {
+			if strings.HasPrefix(p.Calls, "func(") || methodOf(p.Calls) == methodOf(next[n-1]) {
+				return m.inv.Add(m.openOutcome(steps[:n], p)), n
+			}
+		}
+	}
+	return nil, 0
+}
+
+// openOutcome returns the open route of an outcome with the steps, which ends at the call p. It is in
+// context.temp.
+func (m *Merge) openOutcome(steps []step, p model.Passed) model.Item {
+	it := model.Item{Kind: model.OutcomeRoute, Tag: model.OpenTag, Open: p.Calls, Place: p.At}
+	it.Steps = make([]model.Decl, len(steps), context.temp)
+	it.Sites = make([dynamic]model.Site, context.temp)
+	it.Uncertain = make([dynamic]string, context.temp)
+	for i, s := range steps {
+		it.Steps[i] = s.decl
+	}
+	for i := 1; i < len(steps); i++ {
+		at, ok := m.inv.CallOf(steps[i-1].decl, steps[i].decl)
+		if !ok {
+			continue
+		}
+		it.AddSite(at)
+		if !m.inv.IsSelected(p.At.Package) && m.inv.IsSelected(at.Package) {
+			it.Place = at
+		}
+	}
+	it.AddSite(p.At)
+	it.AddUncertain(p.Reason)
+	return it
 }
 
 // methodOf returns what stands behind the last dot of a name, or the name.

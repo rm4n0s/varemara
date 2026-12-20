@@ -87,7 +87,8 @@ func one[E any](x E) []E {
 
 // The gate counts the routes of its kind that start at tests, checked or not, and each tag of its kind
 // that no test reaches as a route that did not run; a route of main is neither counted nor missing, and
-// an open route is missing like another. What makes the measurement less than whole makes the gate
+// an open route is missing like another. What a test ran through a call of what is passed in, and did not
+// check, is not (step 63.10). What makes the measurement less than whole makes the gate
 // incomplete, even when the share is met.
 func TestApply(t *testing.T) {
 	ar := mem.NewArena(16 * mem.KB)
@@ -106,6 +107,9 @@ func TestApply(t *testing.T) {
 	ran.AddExecution("m/p.TestA")
 	inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(decl("main")), Tag: "Bad"})
 	inv.Add(model.Item{Kind: model.OutcomeRoute, Steps: one(decl("A")), Tag: "Saved"})
+	seen := inv.Add(model.Item{Kind: model.OutcomeRoute, Steps: one(decl("A")), Tag: model.OpenTag, Open: "Writer.Write"})
+	seen.AddExecution("m/p.TestA")
+	inv.Add(model.Item{Kind: model.ErrorRoute, Steps: one(decl("A")), Tag: model.OpenTag, Open: "Writer.Write"})
 	inv.AddFunction(model.Function{Decl: decl("Far"), Errors: one("Gone"), Outcomes: one("Left")})
 	rep := report.Report{Inv: inv}
 	rep.Arrange()
@@ -116,10 +120,10 @@ func TestApply(t *testing.T) {
 		line    string
 		missing string
 	}{
-		{"a third of the errors", Errors(3333), Measure{}, "-min-errors 33.33: passed, 1 of 3 error routes checked", "error-route m/p.A : Lost, unreached m/p.Far : Gone"},
-		{"more than a third", Errors(3334), Measure{}, "-min-errors 33.34: failed, 1 of 3 error routes checked, 1 more needed", "error-route m/p.A : Lost, unreached m/p.Far : Gone"},
+		{"a quarter of the errors", Errors(2500), Measure{}, "-min-errors 25.00: passed, 1 of 4 error routes checked", "error-route m/p.A : * through Writer.Write, error-route m/p.A : Lost, unreached m/p.Far : Gone"},
+		{"more than a quarter", Errors(2501), Measure{}, "-min-errors 25.01: failed, 1 of 4 error routes checked, 1 more needed", "error-route m/p.A : * through Writer.Write, error-route m/p.A : Lost, unreached m/p.Far : Gone"},
 		{"outcomes", Outcomes(100), Measure{}, "-min-outcomes 1.00: failed, 0 of 2 outcome routes checked, 1 more needed", "outcome-route m/p.A : Saved, unreached m/p.Far : Left"},
-		{"not whole", Errors(0), Measure{Filter: "X", Failed: true, Problems: one("m/p truncated")}, "-min-errors 0.00: incomplete, 1 of 3 error routes checked; not whole: the tests were filtered by -run X, tests failed, the evidence of m/p truncated", "error-route m/p.A : Lost, unreached m/p.Far : Gone"},
+		{"not whole", Errors(0), Measure{Filter: "X", Failed: true, Problems: one("m/p truncated")}, "-min-errors 0.00: incomplete, 1 of 4 error routes checked; not whole: the tests were filtered by -run X, tests failed, the evidence of m/p truncated", "error-route m/p.A : * through Writer.Write, error-route m/p.A : Lost, unreached m/p.Far : Gone"},
 	} {
 		g := Apply(tt.gate, &rep, tt.measure)
 		if got := Line(g); got != tt.line {

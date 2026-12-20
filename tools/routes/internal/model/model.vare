@@ -397,6 +397,10 @@ type Inventory struct {
 	programs  map[string]bool
 	known     map[string]bool   // the functions of the selected packages
 	dirs      map[string]string // the directory of each package, from that of the call, "" when it has none to name
+
+	// What passed.vare keeps: the calls of what is passed in of each function, and the calls between functions.
+	passed map[Decl]*[dynamic]Passed
+	calls  map[Call]Site
 }
 
 // The size of a chunk of the arena of an inventory.
@@ -422,6 +426,8 @@ func NewInventory(a mem.Allocator = context.allocator) *Inventory {
 	inv.programs = make(map[string]bool)
 	inv.known = make(map[string]bool)
 	inv.dirs = make(map[string]string)
+	inv.passed = make(map[Decl]*[dynamic]Passed)
+	inv.calls = make(map[Call]Site)
 	inv.texts = make(map[string]string)
 	inv.arena = ar
 	inv.alloc = ar.Allocator()
@@ -625,10 +631,9 @@ type Count struct {
 	Status   Status
 }
 
-// Count returns the row of the kind: the items of that kind, each identity once, without the routes
-// that ran under an open route (Item.Under) and without those of a function main (OfMain), which
-// CountMain counts. An item that
-// is asserted without an execution of its own is counted as asserted only when it was executed
+// Count returns the row of the kind: the items of that kind, each identity once, without what only the
+// tests tell (Item.Seen) and without those of a function main (OfMain), which CountMain counts. An
+// item that is asserted without an execution of its own is counted as asserted only when it was executed
 // (§28.1: the asserted are a subset of the executed). The row is Partial when a limitation of its
 // kind hides routes (Limitation.Partial), and Complete otherwise: a limitation of another kind
 // leaves it alone.
@@ -667,7 +672,7 @@ func (inv *Inventory) count(k Kind, main bool, in func(d Decl) bool) Count {
 		}
 	}
 	for _, it := range inv.items {
-		if it.Kind != k || it.Under != "" || inv.OfMain(it) != main || !in(it.Owner()) {
+		if it.Kind != k || it.Seen() || inv.OfMain(it) != main || !in(it.Owner()) {
 			continue
 		}
 		c.Possible++

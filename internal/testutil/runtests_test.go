@@ -78,6 +78,8 @@ func TestTimeLimit(t *testing.T) {
 		{"../../std/encoding/xml", "600"},
 		{"../../std/html/template", "600"},
 		{"../../std/vare/routes", "600"},
+		{"../../tools/routes", "1200"},
+		{"../../tools/routes/internal/report", "300"},
 		{"../../std/vare/types", "300"},
 		{"../../std/text/template", "300"},
 		{"../../std/net/http/httptrace", "300"},

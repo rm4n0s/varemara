@@ -144,6 +144,11 @@ func (r *Report) Write(w io.Writer, escape bool = false) cant {
 		try j.element(o)
 	}
 	try j.end()
+	try j.list("passedIn")
+	for _, p := range r.PassedIn {
+		try j.element(PassedIn{Package: p.Decl.Path, Function: p.Decl.Name, Calls: p.Calls, Place: PlaceOf(r.Inv, p.At, a)})
+	}
+	try j.end()
 	try j.list("unreached")
 	for _, f := range r.Unreached {
 		try j.element(Unreached{Package: f.Decl.Path, Function: f.Decl.Name, Errors: f.Errors, Outcomes: f.Outcomes, Place: PlaceOf(r.Inv, f.At, a)})

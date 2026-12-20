@@ -600,6 +600,7 @@
       ]
     }
   ],
+  "passedIn": [],
   "unreached": [
     {
       "package": "example.org/starts/bare",

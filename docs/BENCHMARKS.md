@@ -208,4 +208,17 @@ All four packages at once: 5.62 s on the wall, 9.50 s of processor and 369 MB wi
 
 "Open" are the routes that end at a call that several functions may stand behind, "below them" what the tests ran through such calls, "not found" the paths that ran and that no search found. The searches of `net/http` stopped at the limit for 13 functions, all for outcomes, and met 89 calls that nothing is known to stand behind; the other packages were searched whole. No function with a tag is unreached in any of the six: the ledger asks for a test of every tag. A second run of `net/http` found 2,066 error routes in place of 1,959, 8 more of them run: its tests have threads, and what a thread entered is known only when it failed there in that run. The other five gave the same bytes twice.
 
-Before step 63.5, `archive/zip` had more than 400,000 routes, with the search of most functions stopped at its limit, a report of more than a gigabyte and a process of more than 8 GB, which ended the session of the machine. It has 545 routes now. What is left that a reader cannot use are the outcomes: 132,840 of the 135,386 routes of `net/http`, 395 of the 545 of `archive/zip` and 376 of the 387 of `compress/flate` say that a writer or a reader that was passed in may have an outcome there, and no test ran one (QUESTIONS 913).
+Before step 63.5, `archive/zip` had more than 400,000 routes, with the search of most functions stopped at its limit, a report of more than a gigabyte and a process of more than 8 GB, which ended the session of the machine. It had 545 routes after 63.9. What was left that a reader cannot use were the outcomes: 132,840 of the 135,386 routes of `net/http`, 395 of the 545 of `archive/zip` and 376 of the 387 of `compress/flate` said that a writer or a reader that was passed in may have an outcome there, and no test ran one (QUESTIONS 913).
+
+**The same packages without those (step 63.10).** The owner's answer took them out. Measured the same way (load 6 to 9, so the times are not to be compared closely); "passed in" are the calls that the report names, whose outcomes are up to the caller.
+
+| package | error routes: checked, ran, not run | outcome routes: checked, ran, not run | routes before | now | passed in | JSON | text | time | peak |
+|---|---|---|---|---|---|---|---|---|---|
+| `archive/zip` | 38, 10, 98 | 0, 0, 4 | 545 | 150 | 11 | 0.3 MB | 362 lines | 9.3 s | 498 MB |
+| `archive/tar` | 20, 17, 62 | none | 163 | 99 | 7 | 0.3 MB | 204 lines | 6.3 s | 449 MB |
+| `compress/flate` | 11, 0, 0 | none | 387 | 11 | 15 | 34 KB | 95 lines | 9.4 s | 338 MB |
+| `encoding/json` | 22, 1, 9 | none | 32 | 32 | 0 | 0.1 MB | 186 lines | 18.3 s | 758 MB |
+| `strings` | 12, 7, 13 | none | 32 | 32 | 0 | 0.1 MB | 91 lines | 8.4 s | 177 MB |
+| `net/http` | 181, 103, 1682 | 5, 25, 11817 | 135,386 | 13,813 | 88 | 148 MB | 25253 lines | 162 s | 3.5 GB |
+
+`net/http` keeps more than the 2,546 routes that 63.9 foresaw. Thirteen of its searches had stopped at the limit among the routes that are gone; all of them come to their end now, and find routes to outcomes that the source names, half of them through 28 functions or more. Its 43 calls that nothing is known to stand behind make the count of the outcomes partial still. What its tests ran behind a call of what is passed in is in the report for 23 such calls, and in no count.

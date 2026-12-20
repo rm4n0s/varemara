@@ -9,7 +9,8 @@ import (
 // Outcomes adds to inv the outcome routes from the function n (§28.1, step 60.3): those of
 // "grows -routes", which follow every call that leads to an outcome, the calls whose errors are
 // handled too, functions of a package with //vare:nostep (a thread among them) and resume blocks,
-// each by its declarations, and end at an open call (§28.9). An outcome that a function with no step
+// each by its declarations. An open call gives no route: its outcomes are up to what is passed in
+// (§28.9), and walker.passedIn notes it. An outcome that a function with no step
 // declares keeps that declaration (Item.Declared). A route has the places of its calls and the
 // grows of its outcome, as inferred sites, and the reasons why it is uncertain: the kinds of its
 // edges, and "branch" for a step that names itself with a name that it works out. What the search
@@ -23,7 +24,7 @@ func Outcomes(inv *model.Inventory, sel Selection, n *routes.Node, limit int) {
 	context.temp = scratch.Allocator()
 	w := new(routes.Walk, context.temp)
 	w.Limit = limit
-	w.Open = func(r *routes.Route) { inv.Add(sel.openItem(inv, model.OutcomeRoute, r)) }
+	w.Sure = true
 	w.Recursion = func(r *routes.Route) {
 		inv.Limit(sel.limitation(model.OutcomeRoute, n, model.ReasonRecursion, r, decl(r.Decl).String(context.temp)))
 	}

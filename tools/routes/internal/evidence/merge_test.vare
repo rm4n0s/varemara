@@ -643,6 +643,123 @@ error-route m/p.Each -> m/p.one : One
 	}
 }
 
+// What tests ran through a call of what is passed in, for outcomes (§28.9, step 63.10): no search gives
+// a route for it and no count has one. An outcome that a test ran through the call adds the open route,
+// with the outcome below it and the tests and the check of both; one behind a call that the source
+// names is not taken for it; a run that failed adds nothing that is credited.
+func TestPassedIn(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	inv, perr := model.Parse("outcome-route m/p.Save -> m/p.note : Noted\n\tgrow m/p/p.vare:30:2\n")
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	defer inv.Free()
+	inv.Select("m/p")
+	decl := func(path, name string) model.Decl { return model.Decl{Path: path, Name: name} }
+	at := func(path, file string, line int) model.Site {
+		return model.Site{Kind: model.SiteCall, Package: path, File: file, Line: line, Col: 4}
+	}
+	inv.AddTestCode(decl("m/p", "TestFile"))
+	inv.AddTestCode(decl("m/p", "TestString"))
+	inv.AddCall(decl("m/p", "Save"), decl("m/p", "note"), at("m/p", "p.vare", 10))
+	inv.AddCall(decl("m/p", "Save"), decl("io", "WriteString"), at("m/p", "p.vare", 11))
+	inv.AddPassed(model.Passed{Decl: decl("m/p", "Save"), Calls: "Writer.Write", Reason: "interface", At: at("m/p", "p.vare", 12)})
+	inv.AddPassed(model.Passed{Decl: decl("m/p", "Save"), Calls: "Writer.Write", Reason: "interface", At: at("m/p", "p.vare", 12)})
+	inv.AddPassed(model.Passed{Decl: decl("io", "WriteString"), Calls: "Writer.Write", Reason: "interface", At: at("io", "io.vare", 99)})
+	// Save calls Log.Write by its name, which writes to what it was given.
+	inv.AddCall(decl("m/p", "Save"), decl("m/p", "Log.Write"), at("m/p", "p.vare", 13))
+	if all := inv.AllPassed(); len(all) != 1 || all[0].Decl.Name != "Save" || all[0].At.Line != 12 {
+		t.Errorf("the calls of the selected packages are %v", all)
+	}
+	inv.AddPassed(model.Passed{Decl: decl("m/p", "Log.Write"), Calls: "Writer.Write", Reason: "interface", At: at("m/p", "p.vare", 20)})
+	sources := make(map[string]string)
+	sources["m/p"] = "0000000000000000000000000000000000000000000000000000000000000000"
+	s, serr := Parse(`varemara-evidence 1
+build b
+source 0000000000000000000000000000000000000000000000000000000000000000
+package m/p
+start 1 0 0 TestFile
+grow 1 os:File.Write:Written std/os/file.vare:7 #1 m/p:TestFile m/p:Save os:File.Write
+check 1 m/p/p_test.vare:5:2 Save->File.Write.Written leaf #1
+end 1 pass
+start 2 0 0 TestString
+grow 2 os:File.Write:Written std/os/file.vare:7 #2 m/p:TestString m/p:Save io:WriteString os:File.Write
+grow 2 m/p:note:Noted m/p/p.vare:30 #3 m/p:TestString m/p:Save m/p:note
+grow 2 os:File.Sync:Synced std/os/file.vare:8 #4 m/p:TestString m/p:Save os:File.Sync
+grow 2 os:File.Write:Written std/os/file.vare:7 #5 m/p:TestString m/p:Save m/p:Log.Write os:File.Write
+end 2 pass
+done
+`)
+	if serr != nil {
+		t.Fatal(serr)
+	}
+	m := NewMerge(inv, "b", sources)
+	defer m.Free()
+	if err := m.Add(s); err != nil {
+		t.Fatal(err)
+	}
+	m.Finish()
+	if c := inv.Count(model.OutcomeRoute); c.Possible != 1 || c.Executed != 1 || c.Asserted != 0 {
+		t.Errorf("%d possible, %d executed, %d asserted: want 1, 1 and 0", c.Possible, c.Executed, c.Asserted)
+	}
+	const want = `outcome-route m/p.Save -> m/p.note : Noted
+	grow m/p/p.vare:30:2
+	executed m/p.TestString
+
+outcome-route m/p.Save : * through Writer.Write
+	call m/p/p.vare:12:4
+	uncertain interface
+	executed m/p.TestFile
+	asserted m/p.TestFile@m/p/p_test.vare:5:2
+
+outcome-route m/p.Save -> os.File.Write : Written
+	under outcome-route m/p.Save : * through Writer.Write
+	executed m/p.TestFile
+	asserted m/p.TestFile@m/p/p_test.vare:5:2
+
+outcome-route m/p.Save -> io.WriteString : * through Writer.Write
+	call m/p/p.vare:11:4
+	call io/io.vare:99:4
+	uncertain interface
+	executed m/p.TestString
+
+outcome-route m/p.Save -> io.WriteString -> os.File.Write : Written
+	under outcome-route m/p.Save -> io.WriteString : * through Writer.Write
+	executed m/p.TestString
+
+outcome-route m/p.Save -> m/p.Log.Write : * through Writer.Write
+	call m/p/p.vare:13:4
+	call m/p/p.vare:20:4
+	uncertain interface
+	executed m/p.TestString
+
+outcome-route m/p.Save -> m/p.Log.Write -> os.File.Write : Written
+	under outcome-route m/p.Save -> m/p.Log.Write : * through Writer.Write
+	executed m/p.TestString
+`
+	if got := inv.Text(); got != want {
+		t.Errorf("the inventory is\n%s\nwant\n%s", got, want)
+	}
+	// The place is the call of what is passed in, or the one that leaves the selected packages.
+	for _, tt := range []struct {
+		key  string
+		line int
+	}{
+		{"outcome-route m/p.Save : * through Writer.Write", 12},
+		{"outcome-route m/p.Save -> io.WriteString : * through Writer.Write", 11},
+		{"outcome-route m/p.Save -> m/p.Log.Write : * through Writer.Write", 20},
+	} {
+		if it := inv.Find(tt.key); it == nil || it.Place.Package != "m/p" || it.Place.Line != tt.line {
+			t.Errorf("%s is not at line %d", tt.key, tt.line)
+		}
+	}
+	if len(m.Unmatched) != 1 || !strings.Contains(m.Unmatched[0].Key, "File.Sync") {
+		t.Errorf("%d unmatched routes, want the one of File.Sync", len(m.Unmatched))
+	}
+}
+
 // The entries that the tests ran (§28.9, step 63.7), over an inventory written here: the steps of test
 // files and of packages that are not selected are in front of the entry and not in the route; an
 // error that goes on through a function is no route of the function below it; what main handles is

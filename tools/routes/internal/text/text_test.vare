@@ -3,6 +3,7 @@ package text
 import (
 	"bytes"
 	"mem"
+	"strconv"
 	"strings"
 	"testing"
 	"tools/routes/internal/model"
@@ -167,5 +168,40 @@ TestB (p_test.vare:9:6)
 `)
 	if got := written(t, &r, Detail{}); got != want {
 		t.Errorf("the report is\n%s\nwant\n%s", got, want)
+	}
+}
+
+// The functions that call something that is passed in are named, the first ten of them, and not when the
+// errors alone are shown; -func shows the calls of that function. Those of other packages and of test
+// files are left out.
+func TestPassedIn(t *testing.T) {
+	ar := mem.NewArena(16 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	inv := model.NewInventory()
+	inv.Select("m/p")
+	inv.AddDir("m/p", ".")
+	inv.AddTestCode(decl("help"))
+	add := func(d model.Decl, line int) {
+		inv.AddPassed(model.Passed{Decl: d, Calls: "Writer.Write", Reason: "interface", At: model.Site{Kind: model.SiteCall, Package: d.Path, File: "p.vare", Line: line, Col: 2}})
+	}
+	for i := range 12 {
+		add(decl(strings.Concat(context.allocator, "Save", strconv.Itoa(12-i))), 12-i)
+	}
+	add(decl("help"), 30)
+	add(model.Decl{Path: "io", Name: "WriteString"}, 1)
+	r := report.Report{Inv: inv}
+	r.Arrange()
+	const head = "These functions call something that is passed in, which can have many events of its own.\nThey are not known here and not counted: write tests for those that matter to you.\n"
+	const counts = "\n0 routes: 0 checked, 0 ran but not checked, 0 not run.\n"
+	all := written(t, &r, Detail{})
+	if !strings.HasPrefix(all, head+"  Save1   Writer.Write  p.vare:1:2\n") || !strings.HasSuffix(all, "  Save10  Writer.Write  p.vare:10:2\n  and 2 more calls, which -json lists\n"+counts) {
+		t.Errorf("the report is\n%s", all)
+	}
+	if got := written(t, &r, Detail{Func: decl("Save3")}); !strings.HasSuffix(got, head+"  Save3  Writer.Write  p.vare:3:2\n"+counts) {
+		t.Errorf("-func Save3: the report is\n%s", got)
+	}
+	if got := written(t, &r, Detail{Errors: true}); got != counts[1:] {
+		t.Errorf("-errors: the report is\n%s", got)
 	}
 }

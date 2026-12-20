@@ -1,0 +1,20 @@
+TestNull (testdata/mod/passed/passed_test.vare:9:6)
+  checked   Save=>Saved  testdata/mod/passed/passed.vare:30:2  event
+
+TestCache (testdata/mod/passed/passed_test.vare:21:6)
+  checked   Save->Writer.Write=>*      testdata/mod/passed/passed.vare:29:11  event, depends on what is passed in, not counted
+    checked   Save->Cache.Write=>Kept  testdata/mod/passed/passed.vare:17:2   event
+  checked   Save=>Saved                testdata/mod/passed/passed.vare:30:2   event
+
+TestFull (testdata/mod/passed/passed_test.vare:34:6)
+  checked   Save->Writer.Write.*      testdata/mod/passed/passed.vare:29:11  depends on what is passed in
+    checked   Save->Cache.Write.Full  testdata/mod/passed/passed.vare:15:3
+
+These functions call something that is passed in, which can have many events of its own.
+They are not known here and not counted: write tests for those that matter to you.
+  Save  Writer.Write  testdata/mod/passed/passed.vare:29:11
+  Each  func(c byte)  testdata/mod/passed/passed.vare:43:3
+
+2 routes: 2 checked, 0 ran but not checked, 0 not run.
+  errors:    1 route: 1 checked, 0 ran but not checked, 0 not run
+  outcomes:  1 route: 1 checked, 0 ran but not checked, 0 not run

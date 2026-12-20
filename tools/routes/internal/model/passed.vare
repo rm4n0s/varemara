@@ -1,0 +1,114 @@
+package model
+
+import (
+	"sort"
+	"strings"
+)
+
+// The calls of what is passed in, and their outcomes (SPEC §28.9, step 63.10): the source does not say
+// which outcomes such a call has, so it gives no route and is in no count. The report says which
+// functions make one, and shows the outcomes that tests ran through them.
+
+// A Passed is a call in the function Decl of a method of an interface or of a function value that
+// several functions may stand behind, one of which leads to an outcome: what it calls ("Writer.Write",
+// or the type of the function value), "interface" or "value", and its place.
+type Passed struct {
+	Decl   Decl
+	Calls  string
+	Reason string
+	At     Site
+}
+
+// A Call is a call of one function by another that the source names.
+type Call struct {
+	From Decl
+	To   Decl
+}
+
+// Seen reports whether the item is known from the tests alone, and is no possibility that a test could
+// miss: a route that ran through an open call (Under), or the open route of an outcome, which is there
+// because a test ran an outcome through it. No count, no threshold and no comparison has it.
+func (it *Item) Seen() bool { return it.Under != "" || it.Open != "" && it.Kind.IsOutcome() }
+
+// AddPassed notes a call of what is passed in, once for each place and what it calls.
+func (inv *Inventory) AddPassed(p Passed) {
+	context.allocator = inv.alloc
+	list := inv.passed[p.Decl]
+	if list == nil {
+		list = new([dynamic]Passed)
+		*list = make([dynamic]Passed)
+		inv.passed[Decl{Path: inv.text(p.Decl.Path), Name: inv.text(p.Decl.Name)}] = list
+	}
+	for _, x := range *list {
+		if x.Calls == p.Calls && x.At.at(p.At) {
+			return
+		}
+	}
+	p.Decl = Decl{Path: inv.text(p.Decl.Path), Name: inv.text(p.Decl.Name)}
+	p.Calls, p.Reason = inv.text(p.Calls), inv.text(p.Reason)
+	p.At.Package, p.At.File = inv.text(p.At.Package), inv.text(p.At.File)
+	*list = append(*list, p)
+}
+
+// PassedIn returns the calls of what is passed in of the function, in the order they were noted.
+func (inv *Inventory) PassedIn(d Decl) []Passed {
+	if list := inv.passed[d]; list != nil {
+		return (*list)[:]
+	}
+	return nil
+}
+
+// AddCall notes that the source names a call of one function by another, with its first place.
+func (inv *Inventory) AddCall(from, to Decl, at Site) {
+	c := Call{from, to}
+	if _, ok := inv.calls[c]; ok {
+		return
+	}
+	context.allocator = inv.alloc
+	c = Call{Decl{inv.text(from.Path), inv.text(from.Name)}, Decl{inv.text(to.Path), inv.text(to.Name)}}
+	at.Package, at.File = inv.text(at.Package), inv.text(at.File)
+	inv.calls[c] = at
+}
+
+// CallOf returns the place of AddCall, and whether there is one.
+func (inv *Inventory) CallOf(from, to Decl) (Site, bool) {
+	at, ok := inv.calls[Call{from, to}]
+	return at, ok
+}
+
+// AllPassed returns the calls of what is passed in of the functions of the selected packages, without
+// those of test files, by package, file and place.
+//
+// Allocates: the list is one block of the allocator of the context.
+func (inv *Inventory) AllPassed() []Passed {
+	out := make([dynamic]Passed)
+	for d, list := range inv.passed {
+		if !inv.IsStep(d) {
+			continue
+		}
+		for _, p := range *list {
+			out = append(out, p)
+		}
+	}
+	all := out[:]
+	sort.Slice(all, func(i, j int) bool {
+		a, b := all[i], all[j]
+		if a.At.Package != b.At.Package {
+			return a.At.Package < b.At.Package
+		}
+		if a.At.File != b.At.File {
+			return a.At.File < b.At.File
+		}
+		if a.At.Line != b.At.Line {
+			return a.At.Line < b.At.Line
+		}
+		if a.At.Col != b.At.Col {
+			return a.At.Col < b.At.Col
+		}
+		if a.Calls != b.Calls {
+			return a.Calls < b.Calls
+		}
+		return strings.Concat(context.temp, a.Decl.Path, ".", a.Decl.Name) < strings.Concat(context.temp, b.Decl.Path, ".", b.Decl.Name)
+	})
+	return all
+}

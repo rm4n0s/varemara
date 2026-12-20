@@ -83,6 +83,9 @@ func Compare(base *report.Saved, cur *report.Report, a mem.Allocator = context.a
 	}
 	const newlyChecked, newlyRan, lostCheck, lostRun, added, unchecked, removed, unreached = 0, 1, 2, 3, 4, 5, 6, 7
 	for _, it := range cur.Routes {
+		if it.Seen() {
+			continue // what tests ran through a call of what is passed in is up to them
+		}
 		key := it.ID()
 		state := it.State()
 		was, ok := base.Routes[key]
@@ -107,7 +110,7 @@ func Compare(base *report.Saved, cur *report.Report, a mem.Allocator = context.a
 		}
 	}
 	for key, was := range base.Routes {
-		if cur.Inv.Find(key) != nil {
+		if was.Seen || cur.Inv.Find(key) != nil {
 			continue
 		}
 		c.Texts[key] = was.Route

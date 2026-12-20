@@ -258,3 +258,34 @@ func TestRegressions(t *testing.T) {
 	base.Status.Tests = "failed"
 	want("failed tests", status(c), "-fail-on-regression errors: incomplete; not whole: tests failed in the saved report\n-fail-on-regression outcomes: incomplete; not whole: tests failed in the saved report")
 }
+
+// What tests ran through a call of what is passed in is in no list (step 63.10): not when it is new, and
+// not when no test runs it any more, which is up to the tests.
+func TestCompareSeen(t *testing.T) {
+	ar := mem.NewArena(16 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	for _, before := range []bool{true, false} {
+		base := savedOf(nil, nil, nil)
+		inv := model.NewInventory()
+		inv.Select("m/p")
+		inv.AddKnown(decl("Save"))
+		if before {
+			base.Routes["outcome-route m/p.Save : * through Writer.Write"] = report.Was{Route: "Save->Writer.Write.*", Outcome: true, Ran: true, Checked: true, Seen: true, Function: "m/p.Save"}
+		} else {
+			inv.Enter(true, decl("Save"), inv.AddStart(model.Start{Name: "m/p.TestA"}))
+			it := inv.Add(model.Item{Kind: model.OutcomeRoute, Steps: one(decl("Save")), Tag: model.OpenTag, Open: "Writer.Write"})
+			it.AddExecution("m/p.TestA")
+		}
+		cur := report.Report{Inv: inv}
+		cur.Arrange()
+		if n := len(cur.Routes); n != 1 && !before {
+			t.Errorf("%d routes in the report, want the one that ran", n)
+		}
+		c := Compare(base, &cur)
+		if n := len(c.Added) + len(c.AddedUnchecked) + len(c.Removed) + len(c.LostRun) + len(c.LostCheck) + len(c.NewlyRan) + len(c.NewlyChecked); n != 0 {
+			t.Errorf("before %t: %d routes changed: %v %v %v", before, n, c.Added, c.Removed, c.LostRun)
+		}
+		inv.Free()
+	}
+}

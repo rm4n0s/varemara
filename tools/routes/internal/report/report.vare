@@ -149,6 +149,15 @@ type OpenCall struct {
 	Through []Route `json:"through"`
 }
 
+// A PassedIn is a function that calls something that is passed in, which can have outcomes of its own:
+// what it calls, and where. Which outcomes, the report cannot know, and it counts none.
+type PassedIn struct {
+	Package  string `json:"package"`
+	Function string `json:"function"`
+	Calls    string `json:"calls"`
+	Place    Place  `json:"place"`
+}
+
 // An Unreached is a function that declares a tag and that no test reaches.
 type Unreached struct {
 	Package  string   `json:"package"`
@@ -287,6 +296,7 @@ type Report struct {
 	Inv       *model.Inventory
 	Routes    []*model.Item            // the routes of the inventory in their order, without those below an open call
 	Through   map[string][]*model.Item // those, by the key of the open route
+	PassedIn  []model.Passed           // the calls of what is passed in, which can have outcomes
 	Tags      []*model.Item
 	Unreached []*model.Function
 	Unmatched []Unmatched
@@ -304,6 +314,8 @@ func (r *Report) Arrange(a mem.Allocator = context.allocator) {
 		switch {
 		case !it.Kind.IsRoute():
 			tags = append(tags, it)
+		case it.Seen() && it.Kind.IsOutcome() && !it.Executed():
+			// Only a run that counts for nothing had it: it is in Labelled.
 		case it.Under != "":
 			below = append(below, it)
 		default:
@@ -336,6 +348,7 @@ func (r *Report) Arrange(a mem.Allocator = context.allocator) {
 	}
 	context.allocator = a
 	r.Unreached = r.Inv.Unreached()
+	r.PassedIn = r.Inv.AllPassed()
 	count := func(c model.Count, unreached int) Count {
 		return Count{Checked: c.Asserted, Ran: c.Executed - c.Asserted, NotRun: c.Possible - c.Executed, Unreached: unreached, Status: c.Status.String()}
 	}

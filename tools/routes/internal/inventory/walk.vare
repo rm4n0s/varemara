@@ -153,6 +153,8 @@ type walker struct {
 	errors   map[*routes.Node]bool
 	outcomes map[*routes.Node]bool
 	mains    map[*routes.Node]bool
+	// noted are the functions below the entries of outcomes whose calls passedIn noted.
+	noted map[*routes.Node]bool
 }
 
 // newWalker returns a walker for the program of the selection, in the allocator of the context.
@@ -163,6 +165,7 @@ func newWalker(inv *model.Inventory, sel Selection, limit int) *walker {
 	w.errors = make(map[*routes.Node]bool)
 	w.outcomes = make(map[*routes.Node]bool)
 	w.mains = make(map[*routes.Node]bool)
+	w.noted = make(map[*routes.Node]bool)
 	return w
 }
 
@@ -241,9 +244,37 @@ func (w *walker) enter(outcomes bool, n *routes.Node, s *model.Start) {
 	}
 	walked[n] = true
 	if outcomes {
+		w.passedIn(n)
 		Outcomes(w.inv, w.sel, n, w.limit)
 	} else {
 		Errors(w.inv, w.sel, n, w.limit)
+	}
+}
+
+// passedIn notes the calls of something that is passed in, behind which a function has an outcome, of
+// the entry n and of the functions below it, and the calls between these, which the evidence of a test
+// needs to tell the two apart (§28.9).
+func (w *walker) passedIn(n *routes.Node) {
+	if w.noted[n] {
+		return
+	}
+	w.noted[n] = true
+	queue := make([dynamic]*routes.Node, context.temp)
+	queue = append(queue, n)
+	for i := 0; i < len(queue); i++ {
+		n := queue[i]
+		for _, o := range w.sel.Graph.OpenGrows(n) {
+			w.inv.AddPassed(model.Passed{Decl: decl(n), Calls: o.Callee, Reason: o.Kind.String(), At: w.sel.site(model.SiteCall, o.At)})
+		}
+		for _, e := range w.below(n) {
+			if len(e.at) > 0 {
+				w.inv.AddCall(decl(n), decl(e.to), w.sel.site(model.SiteCall, e.at[0]))
+			}
+			if !w.noted[e.to] {
+				w.noted[e.to] = true
+				queue = append(queue, e.to)
+			}
+		}
 	}
 }
 

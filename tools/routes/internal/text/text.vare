@@ -109,6 +109,7 @@ func Write(w io.Writer, r *report.Report, d Detail) cant {
 		try t.block(s, below[s])
 	}
 	try t.unreached()
+	try t.passedIn()
 	try t.notes()
 	try t.counts()
 	if r.Comparison != nil {
@@ -220,6 +221,9 @@ func (t *writer) lineOf(it *model.Item, indent string) line {
 	if it.Open != "" {
 		notes = append(notes, "depends on what is passed in")
 	}
+	if it.Open != "" && it.Seen() {
+		notes = append(notes, "not counted")
+	}
 	if rest := inv.Rest(it); rest != nil && it.State() == model.NotRun {
 		word := " ran from a test"
 		if rest.State() == model.Checked {
@@ -319,6 +323,49 @@ func (t *writer) unreached() cant {
 	for _, f := range list {
 		try t.say("  ", pad(f.Decl.Name, name+2), pad(tags(f), what+2), t.r.Inv.PlaceOf(f.At, context.temp), "\n")
 		t.scratch.Reset()
+	}
+	try t.say("\n")
+}
+
+// maxPassed is how many functions the text names that call something that is passed in: the report of a
+// large package has hundreds, and the JSON has them all.
+const maxPassed = 10
+
+// passedIn writes which functions call something that is passed in, whose events the report cannot know
+// (§28.9): which of them to test is up to the reader. It is left out when the errors alone are shown.
+func (t *writer) passedIn() cant {
+	if t.detail.Errors && !t.detail.Outcomes {
+		return
+	}
+	list := make([dynamic]model.Passed)
+	for _, p := range t.r.PassedIn {
+		if t.detail.Func.Name == "" || p.Decl == t.detail.Func {
+			list = append(list, p)
+		}
+	}
+	if len(list) == 0 {
+		return
+	}
+	shown := list[:]
+	if len(shown) > maxPassed {
+		shown = shown[:maxPassed]
+	}
+	name, calls := 0, 0
+	for _, p := range shown {
+		if n := len(p.Decl.Name); n > name && n <= maxPlace {
+			name = n
+		}
+		if n := len(p.Calls); n > calls && n <= maxPlace {
+			calls = n
+		}
+	}
+	try t.say("These functions call something that is passed in, which can have many events of its own.\nThey are not known here and not counted: write tests for those that matter to you.\n")
+	for _, p := range shown {
+		try t.say("  ", pad(p.Decl.Name, name+2), pad(p.Calls, calls+2), t.r.Inv.PlaceOf(p.At, context.temp), "\n")
+		t.scratch.Reset()
+	}
+	if n := len(list) - len(shown); n > 0 {
+		try t.say("  and ", strconv.Itoa(n, context.temp), " more calls, which -json lists\n")
 	}
 	try t.say("\n")
 }

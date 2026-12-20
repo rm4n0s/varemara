@@ -1,0 +1,435 @@
+{
+  "schemaVersion": 1,
+  "build": {
+    "compiler": "*",
+    "target": "linux/amd64",
+    "backend": "native",
+    "options": [],
+    "sourceDigest": "08d6cf1171593693bf0b4f9146744147eaf6e1f536cb7cafc0ffbb54fcbd6d19",
+    "revision": null
+  },
+  "selection": {
+    "patterns": [
+      "testdata/mod/passed"
+    ],
+    "packages": [
+      "example.org/covtool/passed"
+    ],
+    "testFilter": null,
+    "routeLimit": 10000
+  },
+  "status": {
+    "complete": true,
+    "tests": "passed",
+    "problems": [],
+    "failedTests": []
+  },
+  "summary": {
+    "errors": {
+      "checked": 1,
+      "ran": 0,
+      "notRun": 0,
+      "unreached": 0,
+      "status": "complete"
+    },
+    "outcomes": {
+      "checked": 1,
+      "ran": 0,
+      "notRun": 0,
+      "unreached": 0,
+      "status": "complete"
+    },
+    "main": {
+      "errors": {
+        "checked": 0,
+        "ran": 0,
+        "notRun": 0,
+        "unreached": 0,
+        "status": "complete"
+      },
+      "outcomes": {
+        "checked": 0,
+        "ran": 0,
+        "notRun": 0,
+        "unreached": 0,
+        "status": "complete"
+      }
+    },
+    "unreachedFunctions": 0
+  },
+  "routes": [
+    {
+      "key": "outcome-route example.org/covtool/passed.Save : Saved",
+      "route": "Save.Saved",
+      "kind": "outcome",
+      "status": "checked",
+      "main": false,
+      "package": "example.org/covtool/passed",
+      "function": "Save",
+      "tag": "Saved",
+      "declaredIn": null,
+      "steps": [
+        {
+          "package": "example.org/covtool/passed",
+          "function": "Save"
+        }
+      ],
+      "place": {
+        "file": "testdata/mod/passed/passed.vare",
+        "package": "example.org/covtool/passed",
+        "name": "passed.vare",
+        "line": 30,
+        "column": 2
+      },
+      "calls": [],
+      "uncertain": [],
+      "below": "example.org/covtool/passed.TestNull",
+      "tests": [
+        "example.org/covtool/passed.TestCache",
+        "example.org/covtool/passed.TestNull"
+      ],
+      "checks": [
+        {
+          "test": "example.org/covtool/passed.TestNull",
+          "place": {
+            "file": "testdata/mod/passed/passed_test.vare",
+            "package": "example.org/covtool/passed",
+            "name": "passed_test.vare",
+            "line": 15,
+            "column": 20
+          }
+        }
+      ]
+    }
+  ],
+  "openCalls": [
+    {
+      "calls": "Writer.Write",
+      "route": {
+        "key": "error-route example.org/covtool/passed.Save : * through Writer.Write",
+        "route": "Save->Writer.Write.*",
+        "kind": "error",
+        "status": "checked",
+        "main": false,
+        "package": "example.org/covtool/passed",
+        "function": "Save",
+        "tag": "*",
+        "declaredIn": null,
+        "steps": [
+          {
+            "package": "example.org/covtool/passed",
+            "function": "Save"
+          }
+        ],
+        "place": {
+          "file": "testdata/mod/passed/passed.vare",
+          "package": "example.org/covtool/passed",
+          "name": "passed.vare",
+          "line": 29,
+          "column": 11
+        },
+        "calls": [
+          {
+            "file": "testdata/mod/passed/passed.vare",
+            "package": "example.org/covtool/passed",
+            "name": "passed.vare",
+            "line": 29,
+            "column": 11
+          }
+        ],
+        "uncertain": [
+          "interface"
+        ],
+        "below": "example.org/covtool/passed.TestNull",
+        "tests": [
+          "example.org/covtool/passed.TestFull"
+        ],
+        "checks": [
+          {
+            "test": "example.org/covtool/passed.TestFull",
+            "place": {
+              "file": "testdata/mod/passed/passed_test.vare",
+              "package": "example.org/covtool/passed",
+              "name": "passed_test.vare",
+              "line": 37,
+              "column": 6
+            }
+          }
+        ]
+      },
+      "through": [
+        {
+          "key": "error-route example.org/covtool/passed.Save -> example.org/covtool/passed.Cache.Write : Full",
+          "route": "Save->Cache.Write.Full",
+          "kind": "error",
+          "status": "checked",
+          "main": false,
+          "package": "example.org/covtool/passed",
+          "function": "Save",
+          "tag": "Full",
+          "declaredIn": null,
+          "steps": [
+            {
+              "package": "example.org/covtool/passed",
+              "function": "Save"
+            },
+            {
+              "package": "example.org/covtool/passed",
+              "function": "Cache.Write"
+            }
+          ],
+          "place": {
+            "file": "testdata/mod/passed/passed.vare",
+            "package": "example.org/covtool/passed",
+            "name": "passed.vare",
+            "line": 15,
+            "column": 3
+          },
+          "calls": [],
+          "uncertain": [],
+          "below": "example.org/covtool/passed.TestNull",
+          "tests": [
+            "example.org/covtool/passed.TestFull"
+          ],
+          "checks": [
+            {
+              "test": "example.org/covtool/passed.TestFull",
+              "place": {
+                "file": "testdata/mod/passed/passed_test.vare",
+                "package": "example.org/covtool/passed",
+                "name": "passed_test.vare",
+                "line": 37,
+                "column": 6
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "calls": "Writer.Write",
+      "route": {
+        "key": "outcome-route example.org/covtool/passed.Save : * through Writer.Write",
+        "route": "Save->Writer.Write.*",
+        "kind": "outcome",
+        "status": "checked",
+        "main": false,
+        "package": "example.org/covtool/passed",
+        "function": "Save",
+        "tag": "*",
+        "declaredIn": null,
+        "steps": [
+          {
+            "package": "example.org/covtool/passed",
+            "function": "Save"
+          }
+        ],
+        "place": {
+          "file": "testdata/mod/passed/passed.vare",
+          "package": "example.org/covtool/passed",
+          "name": "passed.vare",
+          "line": 29,
+          "column": 11
+        },
+        "calls": [
+          {
+            "file": "testdata/mod/passed/passed.vare",
+            "package": "example.org/covtool/passed",
+            "name": "passed.vare",
+            "line": 29,
+            "column": 11
+          }
+        ],
+        "uncertain": [
+          "interface"
+        ],
+        "below": "example.org/covtool/passed.TestNull",
+        "tests": [
+          "example.org/covtool/passed.TestCache"
+        ],
+        "checks": [
+          {
+            "test": "example.org/covtool/passed.TestCache",
+            "place": {
+              "file": "testdata/mod/passed/passed_test.vare",
+              "package": "example.org/covtool/passed",
+              "name": "passed_test.vare",
+              "line": 28,
+              "column": 20
+            }
+          }
+        ]
+      },
+      "through": [
+        {
+          "key": "outcome-route example.org/covtool/passed.Save -> example.org/covtool/passed.Cache.Write : Kept",
+          "route": "Save->Cache.Write.Kept",
+          "kind": "outcome",
+          "status": "checked",
+          "main": false,
+          "package": "example.org/covtool/passed",
+          "function": "Save",
+          "tag": "Kept",
+          "declaredIn": null,
+          "steps": [
+            {
+              "package": "example.org/covtool/passed",
+              "function": "Save"
+            },
+            {
+              "package": "example.org/covtool/passed",
+              "function": "Cache.Write"
+            }
+          ],
+          "place": {
+            "file": "testdata/mod/passed/passed.vare",
+            "package": "example.org/covtool/passed",
+            "name": "passed.vare",
+            "line": 17,
+            "column": 2
+          },
+          "calls": [],
+          "uncertain": [],
+          "below": "example.org/covtool/passed.TestNull",
+          "tests": [
+            "example.org/covtool/passed.TestCache"
+          ],
+          "checks": [
+            {
+              "test": "example.org/covtool/passed.TestCache",
+              "place": {
+                "file": "testdata/mod/passed/passed_test.vare",
+                "package": "example.org/covtool/passed",
+                "name": "passed_test.vare",
+                "line": 28,
+                "column": 20
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "passedIn": [
+    {
+      "package": "example.org/covtool/passed",
+      "function": "Save",
+      "calls": "Writer.Write",
+      "place": {
+        "file": "testdata/mod/passed/passed.vare",
+        "package": "example.org/covtool/passed",
+        "name": "passed.vare",
+        "line": 29,
+        "column": 11
+      }
+    },
+    {
+      "package": "example.org/covtool/passed",
+      "function": "Each",
+      "calls": "func(c byte)",
+      "place": {
+        "file": "testdata/mod/passed/passed.vare",
+        "package": "example.org/covtool/passed",
+        "name": "passed.vare",
+        "line": 43,
+        "column": 3
+      }
+    }
+  ],
+  "unreached": [],
+  "tags": [
+    {
+      "kind": "error",
+      "package": "example.org/covtool/passed",
+      "function": "Cache.Write",
+      "tag": "Full",
+      "status": "checked",
+      "place": {
+        "file": "testdata/mod/passed/passed.vare",
+        "package": "example.org/covtool/passed",
+        "name": "passed.vare",
+        "line": 15,
+        "column": 3
+      },
+      "tests": [
+        "example.org/covtool/passed.TestFull"
+      ],
+      "checks": [
+        {
+          "test": "example.org/covtool/passed.TestFull",
+          "place": {
+            "file": "testdata/mod/passed/passed_test.vare",
+            "package": "example.org/covtool/passed",
+            "name": "passed_test.vare",
+            "line": 37,
+            "column": 6
+          }
+        }
+      ]
+    },
+    {
+      "kind": "outcome",
+      "package": "example.org/covtool/passed",
+      "function": "Cache.Write",
+      "tag": "Kept",
+      "status": "checked",
+      "place": {
+        "file": "testdata/mod/passed/passed.vare",
+        "package": "example.org/covtool/passed",
+        "name": "passed.vare",
+        "line": 17,
+        "column": 2
+      },
+      "tests": [
+        "example.org/covtool/passed.TestCache"
+      ],
+      "checks": [
+        {
+          "test": "example.org/covtool/passed.TestCache",
+          "place": {
+            "file": "testdata/mod/passed/passed_test.vare",
+            "package": "example.org/covtool/passed",
+            "name": "passed_test.vare",
+            "line": 28,
+            "column": 20
+          }
+        }
+      ]
+    },
+    {
+      "kind": "outcome",
+      "package": "example.org/covtool/passed",
+      "function": "Save",
+      "tag": "Saved",
+      "status": "checked",
+      "place": {
+        "file": "testdata/mod/passed/passed.vare",
+        "package": "example.org/covtool/passed",
+        "name": "passed.vare",
+        "line": 30,
+        "column": 2
+      },
+      "tests": [
+        "example.org/covtool/passed.TestCache",
+        "example.org/covtool/passed.TestNull"
+      ],
+      "checks": [
+        {
+          "test": "example.org/covtool/passed.TestNull",
+          "place": {
+            "file": "testdata/mod/passed/passed_test.vare",
+            "package": "example.org/covtool/passed",
+            "name": "passed_test.vare",
+            "line": 15,
+            "column": 20
+          }
+        }
+      ]
+    }
+  ],
+  "unmatched": [],
+  "limitations": [],
+  "labelled": [],
+  "policy": null,
+  "comparison": null
+}

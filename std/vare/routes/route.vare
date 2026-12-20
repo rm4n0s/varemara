@@ -298,6 +298,13 @@ type Walk struct {
 	// behind the call, as Routes does.
 	Open func(*Route)
 
+	// Sure, for the routes of outcomes, says that the search goes only
+	// into the functions that the source names, as with Open, and only
+	// where these lead to an outcome, and gives nothing for an open call
+	// (SPEC §28.9): Graph.OpenGrows has those of a function. Open is then
+	// not called.
+	Sure bool
+
 	// Steps counts the steps that the search took: the calls of its
 	// step, each a function entered on a way from the root.
 	Steps int
@@ -692,6 +699,9 @@ func (g *Graph) EachGrowsRoute(root *Node, limit int, visit func(*Route)) End {
 // EachRoute, with a way on stacks as it has.
 func (g *Graph) WalkGrowsRoutes(root *Node, w *Walk) End {
 	reach, index := g.growth()
+	if w.Sure {
+		reach = g.sureGrowth()
+	}
 	s := ptr(context.temp, eachGrowsSearch{
 		g: g, limit: w.Limit, budget: searchBudget(w.Limit), walk: w, reach: reach, index: index, way: newWay(g),
 		views:  make(map[edgeNodes]edgeView, context.temp),
@@ -863,7 +873,9 @@ func (s *eachGrowsSearch) inside(n *Node) {
 	below, ok := s.below[n]
 	if !ok {
 		below = s.g.grown(n, s.reach, s.index)
-		if s.walk.Open != nil {
+		if s.walk.Sure {
+			below, _ = s.g.sureBelow(n, below, s.reach)
+		} else if s.walk.Open != nil {
 			var opens []openCall
 			below, opens = s.g.sureBelow(n, below, s.reach)
 			s.opens[n] = opens

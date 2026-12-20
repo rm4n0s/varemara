@@ -189,7 +189,7 @@ func Apply(g Gate, rep *report.Report, m Measure, a mem.Allocator = context.allo
 	}
 	missing := make([dynamic]string, a)
 	for _, it := range rep.Routes {
-		if it.Kind == g.Kind && it.State() != model.Checked && !rep.Inv.OfMain(it) {
+		if it.Kind == g.Kind && !it.Seen() && it.State() != model.Checked && !rep.Inv.OfMain(it) {
 			missing = append(missing, it.ID())
 		}
 	}

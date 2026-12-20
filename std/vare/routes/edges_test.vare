@@ -1,8 +1,10 @@
 package routes_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+	"vare/routes"
 	"vare/scanner"
 )
 
@@ -23,104 +25,21 @@ func TestEdges(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
 	context.allocator = a.Allocator()
-	dir := writeProgram(t, `package main
-
-import "thread"
-
-type Reader interface{ Read() cant }
-
-type one struct{}
-
-func (o one) Read() cant Bad { fail Bad("one") }
-
-type two struct{}
-
-func (t two) Read() cant Bad { fail Bad("two") }
-
-type Shutter interface{ Shut() cant }
-
-func (o one) Shut() cant Bad { fail Bad("shut") }
-
-func low(n int) cant Low {
-	if n > 0 {
-		fail Low("low")
-	}
-}
-
-func passes() cant { try low(1) }
-
-func returns() cant {
-	err := low(1)
-	fail err
-}
-
-func handles() {
-	if err := low(1); err != nil {
-		free(err)
-	}
-}
-
-func both() cant {
-	if err := low(1); err != nil {
-		free(err)
-	}
-	try low(2)
-}
-
-func literal() cant {
-	keep := func(n int) cant { try low(n) }
-	try keep(1)
-}
-
-func dropped() {
-	keep := func(n int) cant { try low(n) }
-	err := keep(1)
-	free(err)
-}
-
-func given(f func(n int) cant) cant { try f(1) }
-
-func gives() cant { try given(low) }
-
-func open(r Reader) cant { try r.Read() }
-
-func single(c Shutter) cant { try c.Shut() }
-
-func starts() cant {
-	th := try thread.Start(func() cant { try low(1) })
-	fail th.Join()
-}
-
-func main() {
-	_ = passes()
-	_ = returns()
-	handles()
-	_ = both()
-	_ = literal()
-	dropped()
-	_ = gives()
-	_ = open(one{})
-	_ = open(two{})
-	_ = single(one{})
-	_ = starts()
-}
-`)
-	defer remove(t, dir)
-	g, set := loadSet(t, dir)
+	g, set := loadSet(t, "testdata/edges")
 	tests := []struct {
 		name, want string
 	}{
-		{"passes", "low passes main.vare:25:26"},
-		{"returns", "low passes main.vare:28:9"},
-		{"handles", "low handled main.vare:33:12"},
-		{"both", "low passes handled main.vare:39:12,main.vare:42:6"},
-		{"literal", "literal.func1 passes main.vare:46:10,main.vare:47:6"},
-		{"dropped", "dropped.func1 handled main.vare:51:10,main.vare:52:9"},
+		{"passes", "low passes main.vare:27:26"},
+		{"returns", "low passes main.vare:30:9"},
+		{"handles", "low handled main.vare:35:12"},
+		{"both", "low passes handled main.vare:41:12,main.vare:44:6"},
+		{"literal", "literal.func1 passes main.vare:48:10,main.vare:49:6"},
+		{"dropped", "dropped.func1 handled main.vare:53:10,main.vare:54:9"},
 		{"given", ""},
-		{"gives", "low handled main.vare:58:31; given passes main.vare:58:25"},
+		{"gives", "low handled main.vare:60:31; given passes main.vare:60:25"},
 		{"open", ""},
-		{"single", "one.Shut passes main.vare:62:35"},
-		{"starts", "starts.func1 handled main.vare:65:25"},
+		{"single", "one.Shut passes main.vare:64:35"},
+		{"starts", "starts.func1 handled main.vare:67:25"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -144,4 +63,68 @@ func main() {
 			}
 		})
 	}
+}
+
+// TestOpenGrows checks what is said of a call of something that is passed in (SPEC §28.9, step 63.10):
+// OpenGrows has the calls behind which a function leads to an outcome, with their places, and a walk
+// with Sure gives the outcomes that the source names, and none for such a call.
+func TestOpenGrows(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	g, set := loadSet(t, "../../../internal/routes/testdata/open")
+	for _, tt := range []struct {
+		name, open, routes string
+	}{
+		{"fetch", "interface Reader.Read open.vare:43:13", ""},
+		{"fetchTwice", "interface Reader.Read open.vare:48:11; interface Reader.Read open.vare:49:17", ""},
+		{"shutIt", "", "shutIt->file.Latch.Shut"},
+		{"seek", "", ""},
+		{"hear", "interface Quiet.Tell open.vare:84:22", ""},
+		{"pair", "", ""},
+		{"applyTo", "", ""}, // neither of the functions of the type has an outcome
+		{"background", "", "background.Joined background.Started background->background.func1.Began"},
+		// all calls fetch and hear, which have nothing but such calls: no route goes there.
+		{"all", "", "all->shutIt->file.Latch.Shut"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			n := find(t, g, tt.name)
+			b := strings.NewBuilder(context.temp)
+			for i, o := range g.OpenGrows(n) {
+				if i > 0 {
+					b.WriteString("; ")
+				}
+				p := set.Position(o.At)
+				b.WriteString(strings.Concat(context.temp, o.Kind.String(), " ", o.Callee, " ", p.File[strings.LastIndex(p.File, "/")+1:], ":", strconv.Itoa(p.Line, context.temp), ":", strconv.Itoa(p.Col, context.temp)))
+			}
+			if b.String() != tt.open {
+				t.Errorf("the open calls are %s\nwant %s", b.String(), tt.open)
+			}
+			var got []string
+			w := routes.Walk{Limit: 100, Sure: true, Route: func(r *routes.Route) {
+				names := make([]string, len(r.Steps), context.temp)
+				for i, s := range r.Steps {
+					names[i] = s.Name
+				}
+				got = append1(got, strings.Concat(context.temp, strings.Join(names, "->", context.temp), ".", r.Tag))
+			}}
+			if end := g.WalkGrowsRoutes(n, &w); end != routes.Complete {
+				t.Errorf("the search ended with %d", int(end))
+			}
+			if tt.name == "all" {
+				got = got[:1]
+			}
+			if text := strings.Join(got, " ", context.temp); text != tt.routes {
+				t.Errorf("the routes are %s\nwant %s", text, tt.routes)
+			}
+		})
+	}
+}
+
+// append1 returns the list with one more text, in context.temp.
+func append1(list []string, s string) []string {
+	out := make([]string, len(list)+1, context.temp)
+	copy(out, list)
+	out[len(list)] = s
+	return out
 }

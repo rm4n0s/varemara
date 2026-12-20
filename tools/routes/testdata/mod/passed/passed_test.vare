@@ -1,0 +1,55 @@
+package passed
+
+import (
+	"destiny"
+	"testing"
+)
+
+// Null has no outcome: the test sees the one that Save has itself.
+func TestNull(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	_, err := Save(Null{}, nil)
+	context.fate = nil
+	if err != nil || !tree.HasRoute(Save.Saved) {
+		t.Error("no Saved")
+	}
+}
+
+// Cache has the outcome Kept, which the test sees through Save.
+func TestCache(t *testing.T) {
+	var c Cache
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	_, err := Save(&c, nil)
+	context.fate = nil
+	if err != nil || !tree.HasRoute(Save->Cache.Write.Kept) {
+		t.Error("no Kept")
+	}
+}
+
+// A full one fails, and Save fails with it.
+func TestFull(t *testing.T) {
+	c := Cache{full: true}
+	_, err := Save(&c, nil)
+	if !err.HasRoute(Save->Cache.Write.Full) {
+		t.Error("no Full")
+	}
+	free(err)
+}
+
+type seen struct{ n int }
+
+func (s *seen) note(c byte) grows Noted {
+	s.n++
+	grow Noted()
+}
+
+// What Each is given, through Every, runs for no byte: the call is in the list and in no route.
+func TestEach(t *testing.T) {
+	var s seen
+	Every(nil, s.note)
+	Every(nil, func(c byte) {})
+}

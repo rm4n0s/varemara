@@ -100,10 +100,14 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 // of its end in the address sanitizer's quarantine, which gives back millions of
 // blocks of the arena of the tests: at a load average of 43 (the second full run
 // of M42) it had passed all its tests and was still at that end after 301 s, with
-// 148 s of processor time. Its limit is 600.
+// 148 s of processor time. Its limit is 600. The program of tools/routes runs the
+// command about eighty times, which loads the library each time. It takes 189 s
+// with clang and 320 to 327 s with the sanitizers on a machine that is not busy,
+// and at a load average of 25 (the full run of M60 to M63) it was stopped at 300 s
+// in three variants. Its limit is 1200.
 func timeLimit(dir string) string {
 	dir = filepath.ToSlash(filepath.Clean(dir))
-	if strings.HasSuffix(dir, "/std/net/http") {
+	if strings.HasSuffix(dir, "/std/net/http") || strings.HasSuffix(dir, "/tools/routes") {
 		return "1200"
 	}
 	if largePackage(dir) || strings.HasSuffix(dir, "/std/vare/routes") {

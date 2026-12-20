@@ -599,7 +599,8 @@ func TestRoutesOfTheLibrary(t *testing.T) {
 // TestRoutesOpenOfTheLibrary runs "varemara routes" on bufio, whose readers and writers are
 // interfaces, saves the report and compares a second run with it: what the tests ran through the
 // open calls is in the report, below an open route, and no count has it, so the saved report is read
-// back and nothing changed (step 63.6).
+// back and nothing changed (step 63.6). An open call is the end of a route of outcomes only when a test
+// ran an outcome through it, and no count has that route (step 63.10).
 func TestRoutesOpenOfTheLibrary(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	dir := filepath.Join(stdDir, "bufio")
@@ -619,15 +620,21 @@ func TestRoutesOpenOfTheLibrary(t *testing.T) {
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	through, errs := 0, 0
+	through, errs, outcomes := 0, 0, 0
 	for _, x := range doc.Routes {
-		if x.Kind == "error" && !x.Main {
+		switch {
+		case x.Main:
+		case x.Kind == "error":
 			errs++
+		default:
+			outcomes++
 		}
 	}
 	for _, o := range doc.OpenCalls {
 		if o.Route.Kind == "error" {
 			errs++
+		} else if len(o.Through) == 0 {
+			t.Errorf("%s is in the report, and no test ran an outcome through it", o.Route.Key)
 		}
 		for _, x := range o.Through {
 			through++
@@ -638,6 +645,9 @@ func TestRoutesOpenOfTheLibrary(t *testing.T) {
 	}
 	if len(doc.OpenCalls) == 0 || through == 0 || doc.Summary.Errors.routes() != errs {
 		t.Errorf("%d open routes, %d below them, %d error routes counted of %d", len(doc.OpenCalls), through, doc.Summary.Errors.routes(), errs)
+	}
+	if doc.Summary.Outcomes.routes() != outcomes {
+		t.Errorf("%d outcome routes counted of %d", doc.Summary.Outcomes.routes(), outcomes)
 	}
 }
 

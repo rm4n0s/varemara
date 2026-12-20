@@ -201,7 +201,7 @@ On 2026-12-17 the owner added six memory tasks (SPEC §27). Start diagnostics af
 | M60 | Possible routes | 60.1–60.4 | v0.8.9 |
 | M61 | Test evidence | 61.1–61.5 | v0.8.10 |
 | M62 | Coverage reports | 62.1–62.5 | v0.8.11 |
-| M63 | Coverage policy, and `varemara routes` | 63.1–63.9 | v0.8.12 |
+| M63 | Coverage policy, and `varemara routes` | 63.1–63.10 | v0.8.12 |
 | M64 | Standard library audit and repairs | 64.1–64.5 | v0.8.13 |
 | M44 | Dependencies | 44.1–44.4 | v0.9.0 |
 | M45 | Editors and the playground | 45.1–45.6 | v0.10.0 |
@@ -3124,7 +3124,7 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 **Tasks:** compare normalized identities, evidence and statuses across native, gcc, clang and sanitizer modes. Measure ordinary and instrumented time, memory, binary and artifact size for small, dense, recursive and threaded fixtures. Verify the instrumentation is absent in ordinary output. Document unsupported and uncertain cases and all command examples, including CI. Version `0.8.12`.
 **Tests:** run the complete fixture matrix with clean controls, hot and cold caches and deliberate overflow. Check unchanged ledger, lock, profiles and memory diagnostics. Recheck coexistence with statement counters when step 27.8 adds them.
 
-**After 63.4: what the owner changed (2026-12-20, SPEC O54, P74, §28.9).** The first run on a package of the library listed more than 400,000 routes, nearly all of them combinations of wrappers that no program has, and took more than 8 GB. Steps 63.5 to 63.9 change the tool before any of M60 to M63 is published. The four milestones are published together when the whole run passes on 63.9. Each step moves the rules that it builds from §28.9 into §28.1 to §28.7 and §25.10. The version stays `0.8.12`.
+**After 63.4: what the owner changed (2026-12-20, SPEC O54, P74, §28.9).** The first run on a package of the library listed more than 400,000 routes, nearly all of them combinations of wrappers that no program has, and took more than 8 GB. Steps 63.5 to 63.10 change the tool before any of M60 to M63 is published. The four milestones are published together when the whole run passes on 63.10. Each step moves the rules that it builds from §28.9 into §28.1 to §28.7 and §25.10. The version stays `0.8.12`.
 
 ### 63.5 The name, and a report that said nothing ran
 **Goal:** the command is `varemara routes`, and its counts of what ran are right for a package of the library.
@@ -3171,9 +3171,20 @@ The tools of SPEC §25 are programs written in Varemara (SPEC O38). Read "Tools 
 **Tasks:** run `archive/zip`, `archive/tar`, `compress/flate`, `encoding/json`, `net/http` and `strings` with the default limit, one at a time and each with a limit on its memory. Record for each the routes, the open calls, the searches that stopped, the functions that no test reaches, the size of the JSON, the time and the peak, beside the figures of `archive/zip` from before 63.5. When ordinary calls still give too many routes for a reader, write the figures and a proposal to `docs/QUESTIONS.md`. Repeat the matrix of 63.4. Give every command of `scripts/audit-std.sh` a limit on its memory, record a command that goes past it as such, and keep the sum of the limits below the memory of the machine.
 **Tests:** the matrix of 63.4, the examples and the script with a command that goes past its limit. The whole `go test -race ./...` for M60 to M63 on this commit.
 
+### 63.10 The outcomes of what is passed in are not listed
+**Goal:** the owner's answer to QUESTIONS 913 (2026-12-20, SPEC O55): a function that does not know which events it can have has no routes for them; the user is told, and chooses what to test.
+**Read:** SPEC §28.9; QUESTIONS 913; steps 63.6 and 63.9.
+**Files:** `std/vare/routes`, `tools/routes`, `docs/{SPEC,ROUTES,GUIDE,AI_GUIDE,BENCHMARKS,RELEASES,QUESTIONS}.md`, `internal/{e2e,testutil}`.
+**Tasks:**
+1. The search for outcomes goes only where the source names the function, and only where that leads to an outcome. It gives nothing for an open call.
+2. Note the open calls behind which a function has an outcome, and name those of the selected packages in the three formats.
+3. Show an outcome that a test ran through such a call, with its tests and checks, and leave it out of every count, threshold, regression and comparison.
+4. Measure the six packages of 63.9 again. Repair what the whole run on 63.9 found.
+**Tests:** a package whose function is given a writer with an outcome, one without, and a function value, with its text and its JSON; a threshold of 100 that it meets; a saved report with such a route and one without, compared both ways; a call in a package that is not selected; a call that the source names beside one that it does not. The whole `go test -race ./...` for M60 to M63 on this commit.
+
 ## M64: Standard library audit and repairs
 
-**Final application of both toolsets.** Finish steps 54.1–59.5 in their order in this file and 60.1–63.9 first. Read SPEC §27, §28 and the memory regression convention. These steps require running the commands, changing the affected library code and tests, and verifying the fixes. A plan or a list of findings alone leaves the milestone unfinished. Split a large step by package using rule 9. Keep a single checklist across sessions so packages cannot disappear between batches.
+**Final application of both toolsets.** Finish steps 54.1–59.5 in their order in this file and 60.1–63.10 first. Read SPEC §27, §28 and the memory regression convention. These steps require running the commands, changing the affected library code and tests, and verifying the fixes. A plan or a list of findings alone leaves the milestone unfinished. Split a large step by package using rule 9. Keep a single checklist across sessions so packages cannot disappear between batches.
 
 ### 64.1 Inventory and baseline
 **Goal:** account for every standard library package before repairs.

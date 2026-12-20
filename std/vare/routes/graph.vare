@@ -159,6 +159,7 @@ type Graph struct {
 	reach      map[*Node]bool
 	index      map[*Node]int
 	growthDone bool
+	sureReach  map[*Node]bool // what sureGrowth returns, once it was asked for
 }
 
 type ifaceCall struct {

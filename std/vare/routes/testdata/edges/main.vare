@@ -1,0 +1,83 @@
+// Calls by a name, of a literal, of what is passed in and through a thread,
+// whose errors go on or are handled, for step 63.7 (SPEC §28.9).
+package main
+
+import "thread"
+
+type Reader interface{ Read() cant }
+
+type one struct{}
+
+func (o one) Read() cant Bad { fail Bad("one") }
+
+type two struct{}
+
+func (t two) Read() cant Bad { fail Bad("two") }
+
+type Shutter interface{ Shut() cant }
+
+func (o one) Shut() cant Bad { fail Bad("shut") }
+
+func low(n int) cant Low {
+	if n > 0 {
+		fail Low("low")
+	}
+}
+
+func passes() cant { try low(1) }
+
+func returns() cant {
+	err := low(1)
+	fail err
+}
+
+func handles() {
+	if err := low(1); err != nil {
+		free(err)
+	}
+}
+
+func both() cant {
+	if err := low(1); err != nil {
+		free(err)
+	}
+	try low(2)
+}
+
+func literal() cant {
+	keep := func(n int) cant { try low(n) }
+	try keep(1)
+}
+
+func dropped() {
+	keep := func(n int) cant { try low(n) }
+	err := keep(1)
+	free(err)
+}
+
+func given(f func(n int) cant) cant { try f(1) }
+
+func gives() cant { try given(low) }
+
+func open(r Reader) cant { try r.Read() }
+
+func single(c Shutter) cant { try c.Shut() }
+
+func starts() cant {
+	th := try thread.Start(func() cant { try low(1) })
+	fail th.Join()
+}
+
+func main() {
+	_ = passes()
+	_ = returns()
+	handles()
+	_ = both()
+	_ = literal()
+	dropped()
+	_ = gives()
+	_ = open(one{})
+	_ = open(two{})
+	_ = single(one{})
+	_ = starts()
+}

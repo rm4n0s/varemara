@@ -86,6 +86,66 @@ func (g *Graph) Edges(n *Node) []Edge {
 	return out
 }
 
+// An OpenCall is a call in the body of a function that does not name what it runs (SPEC §28.9): a
+// method of an interface that several types have, or a function value that somebody passed.
+type OpenCall struct {
+	At     scanner.Pos
+	Kind   EdgeKind // EdgeInterface or EdgeValue
+	Callee string   // "Writer.Write", or the type of the function value
+}
+
+// OpenGrows returns the open calls of n, those of the functions with no step that it calls among them,
+// behind which a function leads to an outcome, in the order of the source. Which outcomes a call has
+// is up to what is passed in.
+//
+// The list and its texts are in context.temp.
+func (g *Graph) OpenGrows(n *Node) []OpenCall {
+	reach, _ := g.growth()
+	_, opens := g.sureBelow(n, nil, reach)
+	out := make([]OpenCall, len(opens), context.temp)
+	for i, o := range opens {
+		out[i] = OpenCall{At: o.at.pos, Kind: o.at.kind, Callee: o.callee()}
+	}
+	return out
+}
+
+// sureGrowth returns the functions that have an outcome, or that lead to one by the calls whose
+// functions the source names, worked out once for the graph, as growth.
+func (g *Graph) sureGrowth() map[*Node]bool {
+	if g.sureReach != nil {
+		return g.sureReach
+	}
+	reach, index := g.growth()
+	above := make(map[*Node][]*Node, context.temp)
+	out := make(map[*Node]bool, g.own)
+	var todo []*Node
+	for _, n := range g.list {
+		if !reach[n] || n.NoStep != "" {
+			continue
+		}
+		if len(n.outcomes()) > 0 {
+			out[n] = true
+			todo = appendTo(todo, context.temp, n)
+		}
+		below, _ := g.sureBelow(n, g.grown(n, reach, index), reach)
+		for _, b := range below {
+			above[b] = appendTo(above[b], context.temp, n)
+		}
+	}
+	for len(todo) > 0 {
+		n := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for _, c := range above[n] {
+			if !out[c] {
+				out[c] = true
+				todo = appendTo(todo, context.temp, c)
+			}
+		}
+	}
+	g.sureReach = out
+	return out
+}
+
 // passedBy notes in out the functions whose errors the pass p, at the places at in the body of the
 // step n, passes on, with those places; a function with no step stands for what it passes on
 // itself. way are those of them that it stands below.

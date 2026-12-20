@@ -62,6 +62,7 @@ func TestReports(t *testing.T) {
 		{"locked", []string{"testdata/mod/locked"}, exitFailed, "cant.lock: the tree of Save changed"},
 		{"filtered", []string{"-run", "TestCreate", "testdata/mod/ok"}, exitOK, "ok  \texample.org/covtool/ok"},
 		{"tree", []string{"testdata/mod/tree/..."}, exitOK, "ok  \texample.org/covtool/tree/b"},
+		{"passed", []string{"testdata/mod/passed"}, exitOK, "ok  \texample.org/covtool/passed"},
 	} {
 		code, out, errOut := call(t, tt.args...)
 		if code != tt.code {
@@ -340,6 +341,9 @@ func TestJSON(t *testing.T) {
 	}
 	if _, again, _ := call(t, "-json", "-", basic); again != out {
 		t.Errorf("a second call wrote other bytes")
+	}
+	if _, out, errOut := call(t, "-json", "-", "testdata/mod/passed"); normalized(out) != wantJSON(t, "passed") {
+		t.Errorf("passed: the report is\n%s%s", out, errOut)
 	}
 	code, out, errOut = call(t, "-json", "-", "testdata/mod/noisy")
 	r, err := saved(out)
@@ -657,6 +661,7 @@ func TestPolicy(t *testing.T) {
 		{"combined", []string{"-min-errors", "90", "-min-outcomes", "100", gates, partial}, exitFailed, []string{
 			"\n-min-errors 90.00: failed, 4 of 5 error routes checked, 1 more needed\n  ran       B->Save.Full\n-min-outcomes 100.00: passed, 1 of 1 outcome routes checked\n",
 		}, nil},
+		{"what is passed in is not counted", []string{"-min-outcomes", "100", "testdata/mod/passed"}, exitOK, []string{"-min-outcomes 100.00: passed, 1 of 1 outcome routes checked\n"}, nil},
 		{"the details do not choose", []string{"-func", "A", "-errors", "-min-errors", "66.67", gates}, exitFailed, []string{"-min-errors 66.67: failed, 2 of 3 error routes checked"}, nil},
 		{"filtered", []string{"-run", "TestA", "-min-errors", "0", gates}, exitFailed, []string{"-min-errors 0.00: incomplete, 1 of 3 error routes checked; not whole: the tests were filtered by -run TestA\n"}, nil},
 		{"partial", []string{"-limit", "1", "-min-errors", "0", partial}, exitFailed, []string{"-min-errors 0.00: incomplete, 1 of 1 error routes checked; not whole: a search stopped: known routes only\n"}, nil},

@@ -73,15 +73,13 @@ func TestOutcomesAreGrowsRoutes(t *testing.T) {
 			var got []string
 			// What thread.Start resumes is an open call of its package, and no route of every
 			// other function that keeps a place (step 63.6).
-			open := n.Name == "Keep" || n.Name == "KeepToo"
+			open := n.Name == "Keep" || n.Name == "KeepToo" || opensBelow(sel.Graph, n)
 			for _, it := range inv.Items() {
 				if it.Kind != model.OutcomeRoute || it.Owner() != decl(n) {
 					continue
 				}
 				if it.Open != "" {
-					// What stands behind the call is not followed (step 63.6).
-					open = true
-					continue
+					t.Errorf("%s: %s: an open call is a route: %s", pattern, n.Name, it.Display(context.temp))
 				}
 				d := growsDisplay(sel, it)
 				seen := false
@@ -112,6 +110,26 @@ func TestOutcomesAreGrowsRoutes(t *testing.T) {
 		inv.Free()
 		a.Destroy()
 	}
+}
+
+// opensBelow reports whether the function, or one below it by the calls that the source names, calls
+// something that is passed in, whose outcomes are no routes (step 63.10).
+func opensBelow(g *routes.Graph, n *routes.Node) bool {
+	list := make([dynamic]*routes.Node, context.temp)
+	list = append(list, n)
+	seen := make(map[*routes.Node]bool, context.temp)
+	for i := 0; i < len(list); i++ {
+		if len(g.OpenGrows(list[i])) > 0 {
+			return true
+		}
+		for _, e := range g.Edges(list[i]) {
+			if !seen[e.To] {
+				seen[e.To] = true
+				list = append(list, e.To)
+			}
+		}
+	}
+	return false
 }
 
 // growsDisplay writes an item as "grows -routes" writes its route: a step that names itself with

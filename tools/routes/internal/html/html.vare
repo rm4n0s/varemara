@@ -22,10 +22,10 @@ import (
 
 // A row is one row of the table of the counts.
 type row struct {
-	ID, Name                        string
-	Routes, Checked, Ran, NotRun    int
-	Unreached                       string
-	Note                            string // "known routes only", or ""
+	ID, Name                     string
+	Routes, Checked, Ran, NotRun int
+	Unreached                    string
+	Note                         string // "known routes only", or ""
 }
 
 // A result is a threshold, or the regression of a kind: its status, its line, and what it lacks.
@@ -89,6 +89,7 @@ type function struct {
 // A tail is what the last part of the page is made from.
 type tail struct {
 	Functions   []function
+	PassedIn    []function // with what they call in Tags
 	Limitations []string
 	Unmatched   []string
 	Failed      []string
@@ -287,6 +288,9 @@ func routeOf(r *report.Report, it *model.Item, anchor string) route {
 	}
 	if it.Open != "" {
 		x.Note = "depends on what is passed in"
+		if it.Seen() {
+			x.Note = "depends on what is passed in, not counted"
+		}
 	}
 	if rest := inv.Rest(it); rest != nil && it.State() == model.NotRun {
 		x.Note = strings.Concat(a, "a test has it as ", rest.Text(), ": ", rest.State().String())
@@ -321,6 +325,10 @@ func tailOf(r *report.Report) tail {
 			}
 		}
 		t.Functions[i] = function{Name: f.Decl.String(), Tags: strings.Join(tags[:], ", "), Place: r.Inv.PlaceOf(f.At)}
+	}
+	t.PassedIn = make([]function, len(r.PassedIn))
+	for i, p := range r.PassedIn {
+		t.PassedIn[i] = function{Name: p.Decl.String(), Tags: p.Calls, Place: r.Inv.PlaceOf(p.At)}
 	}
 	lims := make([dynamic]string)
 	for _, l := range r.Inv.Limitations() {

@@ -102,7 +102,7 @@ func errorsBelow(inv *model.Inventory, sel Selection, n *routes.Node, limit int,
 		add(&it)
 	}
 	w.Open = func(r *routes.Route) {
-		it := sel.openItem(inv, model.ErrorRoute, r)
+		it := sel.openItem(inv, r)
 		add(&it)
 	}
 	w.Recursion = func(r *routes.Route) {
@@ -194,10 +194,10 @@ func (s Selection) inTest(n *routes.Node) bool {
 	return strings.HasSuffix(s.Set.Position(n.Pos).File, load.TestSuffix)
 }
 
-// openItem returns the item of the kind of a route that ends at an open call (§28.9): its steps, the
+// openItem returns the item of an error route that ends at an open call (§28.9): its steps, the
 // places of its calls, the open one last, and what is called. It is in context.temp.
-func (s Selection) openItem(inv *model.Inventory, k model.Kind, r *routes.Route) model.Item {
-	it := newItem(k, model.OpenTag)
+func (s Selection) openItem(inv *model.Inventory, r *routes.Route) model.Item {
+	it := newItem(model.ErrorRoute, model.OpenTag)
 	s.fill(inv, &it, r, model.SiteCall)
 	it.Open = r.Callee
 	return it

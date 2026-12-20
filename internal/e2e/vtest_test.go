@@ -150,6 +150,59 @@ func libraryVariants(t *testing.T, name, dir string, variants []testutil.Variant
 	return list
 }
 
+// passingPackages returns the directories below the roots that have a test file,
+// with their names: the prefix of the root and the path from it. Those below a
+// directory testdata are what the tests of a package work on, and some of them
+// fail on purpose: they are none.
+func passingPackages(roots map[string]string) (map[string]string, error) {
+	passing := map[string]string{}
+	for root, prefix := range roots {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == "testdata" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, build.TestSuffix) {
+				return nil
+			}
+			dir := filepath.Dir(path)
+			rel, err := filepath.Rel(root, dir)
+			passing[dir] = prefix + filepath.ToSlash(rel)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return passing, nil
+}
+
+// TestPassingPackages: the packages of the library, of the examples and of the
+// tools are there, and what stands below a directory testdata is not.
+func TestPassingPackages(t *testing.T) {
+	passing, err := passingPackages(map[string]string{stdDir: "std/", examplesDir: "examples/", toolsDir: "tools/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for dir, name := range passing {
+		names[name] = true
+		if strings.Contains(filepath.ToSlash(dir), "/testdata/") {
+			t.Errorf("%s is tested as a package, and it is what the tests of one work on", name)
+		}
+	}
+	for _, name := range []string{"std/strings", "std/vare/routes", "tools/routes", "tools/routes/internal/report"} {
+		if !names[name] {
+			t.Errorf("%s is not among the packages", name)
+		}
+	}
+}
+
 // TestLibraryVariants checks that the tests of an example with vectors, and of
 // a package of the library with versions with vectors, are run in the variants
 // for vectors too, and those of a package without them are not.
@@ -223,20 +276,9 @@ func TestVaremaraTests(t *testing.T) {
 	}
 	// The examples, the tools and the packages of the library that have a test
 	// file, with their names. They must pass: none of them has a want-fail.
-	passing := map[string]string{}
-	for root, prefix := range map[string]string{stdDir: "std/", examplesDir: "examples/", toolsDir: "tools/"} {
-		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(path, build.TestSuffix) {
-				return err
-			}
-			dir := filepath.Dir(path)
-			rel, err := filepath.Rel(root, dir)
-			passing[dir] = prefix + filepath.ToSlash(rel)
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+	passing, err := passingPackages(map[string]string{stdDir: "std/", examplesDir: "examples/", toolsDir: "tools/"})
+	if err != nil {
+		t.Fatal(err)
 	}
 	for dir := range passing {
 		dirs = append(dirs, dir)

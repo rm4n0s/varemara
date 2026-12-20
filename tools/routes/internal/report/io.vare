@@ -39,6 +39,7 @@ type Was struct {
 	Main     bool
 	Ran      bool
 	Checked  bool
+	Seen     bool   // only the tests tell of it: it is in no count
 	Function string // the function that it starts at, as model.Decl.String writes it
 }
 
@@ -120,10 +121,10 @@ func Read(r io.Reader, a mem.Allocator = context.allocator) *Saved cant Syntax, 
 }
 
 // The fields of the document, in their order.
-var fieldNames = [...]string{"schemaVersion", "build", "selection", "status", "summary", "routes", "openCalls", "unreached", "tags", "unmatched", "limitations", "labelled", "policy", "comparison"}
+var fieldNames = [...]string{"schemaVersion", "build", "selection", "status", "summary", "routes", "openCalls", "passedIn", "unreached", "tags", "unmatched", "limitations", "labelled", "policy", "comparison"}
 
 // allFields is a bit for each of them.
-const allFields = 1<<14 - 1
+const allFields = 1<<15 - 1
 
 // A reading is the state of Read: bad is what is wrong, or "", with its detail.
 type reading struct {
@@ -178,7 +179,7 @@ func (r *reading) document() cant {
 	}
 	s := r.s
 	for _, c := range [4]struct {
-		name      string
+		name       string
 		have, want Count
 	}{
 		{"summary.errors", s.Summary.Errors, r.counts.Errors}, {"summary.outcomes", s.Summary.Outcomes, r.counts.Outcomes},
@@ -234,11 +235,14 @@ func (r *reading) list(name string) cant {
 		case "routes":
 			var x Route
 			try r.dec.Decode(&x, a)
-			r.route(&x)
+			r.route(&x, false)
 		case "openCalls":
 			var x OpenCall
 			try r.dec.Decode(&x, a)
-			r.route(&x.Route)
+			r.route(&x.Route, x.Route.Kind == "outcome")
+		case "passedIn":
+			var x PassedIn
+			try r.dec.Decode(&x, a)
 		case "unreached":
 			var x Unreached
 			try r.dec.Decode(&x, a)
@@ -273,15 +277,19 @@ func (r *reading) list(name string) cant {
 	}
 }
 
-// route keeps what a comparison needs of a route, and counts it.
-func (r *reading) route(x *Route) {
+// route keeps what a comparison needs of a route, and counts it unless only the tests tell of it
+// (model.Item.Seen).
+func (r *reading) route(x *Route, seen bool) {
 	if _, ok := r.s.Routes[x.Key]; ok {
 		r.refuse("duplicate", x.Key)
 		return
 	}
 	outcome := x.Kind == "outcome"
+	var none Count
 	c := &r.counts.Errors
 	switch {
+	case seen:
+		c = &none
 	case x.Main && outcome:
 		c = &r.counts.Main.Outcomes
 	case x.Main:
@@ -304,7 +312,7 @@ func (r *reading) route(x *Route) {
 		r.refuse("counts", x.Key)
 		return
 	}
-	w := Was{Route: strings.Clone(x.Route, r.keep), Outcome: outcome, Main: x.Main, Ran: status != "not run", Checked: status == "checked", Function: strings.Clone(declText(x.Package, x.Function), r.keep)}
+	w := Was{Seen: seen, Route: strings.Clone(x.Route, r.keep), Outcome: outcome, Main: x.Main, Ran: status != "not run", Checked: status == "checked", Function: strings.Clone(declText(x.Package, x.Function), r.keep)}
 	r.s.Routes[strings.Clone(x.Key, r.keep)] = w
 }
 

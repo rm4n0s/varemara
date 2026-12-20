@@ -21,6 +21,7 @@ import (
 const (
 	golden        = "../../testdata/want/basic.json"
 	starts        = "../../testdata/want/starts.json"
+	passed        = "../../testdata/want/passed.json"
 	basic         = "../../../../testdata/coverage/basic"
 	storeStream   = "../../../../testdata/coverage/basic/evidence/example.org%2fcov%2fstore.evidence"
 	serviceStream = "../../../../testdata/coverage/basic/evidence/example.org%2fcov%2fservice.evidence"
@@ -72,6 +73,51 @@ func TestRead(t *testing.T) {
 	}
 }
 
+// An outcome that a test ran through a call of what is passed in is read and is in no count (step
+// 63.10); an error there counts as its open route.
+func TestReadPassedIn(t *testing.T) {
+	s, err := saved(strings.FromBytes(read(t, passed), context.temp))
+	if err != nil {
+		t.Fatalf("Read: %s", err.Route())
+	}
+	defer s.Free()
+	if s.Summary.Errors.Routes() != 1 || s.Summary.Outcomes.Routes() != 1 || len(s.Routes) != 3 {
+		t.Errorf("%d error routes, %d outcome routes, %d routes: want 1, 1 and 3", s.Summary.Errors.Routes(), s.Summary.Outcomes.Routes(), len(s.Routes))
+	}
+	for _, tt := range []struct {
+		key  string
+		seen bool
+	}{
+		{"outcome-route example.org/covtool/passed.Save : * through Writer.Write", true},
+		{"error-route example.org/covtool/passed.Save : * through Writer.Write", false},
+		{"outcome-route example.org/covtool/passed.Save : Saved", false},
+	} {
+		if was, ok := s.Routes[tt.key]; !ok || was.Seen != tt.seen || !was.Checked {
+			t.Errorf("%s is %v", tt.key, was)
+		}
+	}
+}
+
+// The open route of an outcome that only a run that counts for nothing had is not in the report (step
+// 63.10), and neither is what is below it; that of an error is a route, whether it ran or not.
+func TestArrangeSeen(t *testing.T) {
+	ar := mem.NewArena(16 * mem.KB)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	inv := model.NewInventory()
+	steps := make([]model.Decl, 1)
+	steps[0] = model.Decl{Path: "m/p", Name: "Save"}
+	for _, k := range []model.Kind{model.OutcomeRoute, model.ErrorRoute} {
+		open := inv.Add(model.Item{Kind: k, Steps: steps, Tag: model.OpenTag, Open: "Writer.Write"})
+		inv.Add(model.Item{Kind: k, Steps: steps, Tag: "Written", Under: open.ID()})
+	}
+	r := Report{Inv: inv}
+	r.Arrange()
+	if len(r.Routes) != 1 || r.Routes[0].Kind != model.ErrorRoute || len(r.Through) != 1 {
+		t.Errorf("%d routes, and %d with something below them", len(r.Routes), len(r.Through))
+	}
+}
+
 // A reader that knows nothing of this package finds the counts, and an array, never null, for every
 // list.
 func TestIndependentDecoding(t *testing.T) {
@@ -88,7 +134,7 @@ func TestIndependentDecoding(t *testing.T) {
 		if n, _ := errs["checked"].(float64); n != 4 {
 			t.Errorf("%s: errors.checked is %v", name, errs["checked"])
 		}
-		for _, field := range []string{"routes", "openCalls", "unreached", "tags", "unmatched", "limitations", "labelled"} {
+		for _, field := range []string{"routes", "openCalls", "passedIn", "unreached", "tags", "unmatched", "limitations", "labelled"} {
 			if _, ok := doc[field].([]any); !ok {
 				t.Errorf("%s: %s is no array: %v", name, field, doc[field])
 			}
