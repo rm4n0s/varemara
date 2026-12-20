@@ -7248,3 +7248,24 @@ The mutants that need a method or `unsafe` were run again in part A (QUESTIONS 6
 **What I chose.** (1) The rows of packages and functions are gone from all three formats: the routes stand below the tests, and `-func Name` shows the routes that go *through* a function with their calls, tests and checks, where it showed those that the function owned. (2) A place is written from the directory of the call for every package of a module that holds that directory or lies below it, so `../stock/stock.vare` from `shop` opens. §28.9 said `null` for every file outside the directory; that would have left an editor in a subdirectory without most of its places. Another module and the library keep the import path and `null`, since a path to them would say where they lie on the machine. (3) A route that ran before and is gone because no test enters its function any more, which is still there, is a lost run. Without that, a test that is taken away would only have been a removed route, which fails nothing. (4) A function with a bare `cant`, which declares no tag, is in no list when no test reaches it, as §28.9 has it. Its routes leave the total with its test, so the percentage of a threshold can rise; only `-fail-on-regression` says it.
 
 **If you choose otherwise.** For (1), a table by package could come back behind a flag. For (4), each function that can fail and that no test reaches could count as one route that did not run: the percentages would then be lower for packages with many such functions, and the list longer.
+
+## 913. Outcomes of what is passed in: 98% of the routes of `net/http` (2026-12-20, step 63.9)
+
+**The question.** Step 63.9 measured six packages of the library (`docs/BENCHMARKS.md`). The errors are a list that a reader can work with: 146 routes in `archive/zip`, 11 in `compress/flate`, 1,959 in `net/http`. The outcomes are not. A call of a method of an interface, such as `Write` of an `io.Writer`, ends in an open route for the errors that it can give *and* in one for the outcomes that it could have, since some writer of the program grows one. So every way to a `Write` is a route such as `Writer.Close->output.write->output.Write->Writer.Write=>*`, in packages that have no outcome of their own.
+
+| package | routes now | of them open routes of outcomes that no test ran anything through | without them |
+|---|---|---|---|
+| `archive/zip` | 545 | 395 | 150 |
+| `archive/tar` | 163 | 64 | 99 |
+| `compress/flate` | 387 | 376 | 11 |
+| `strings` | 32 | 0 | 32 |
+| `encoding/json` | 32 | 0 | 32 |
+| `net/http` | 135,386 | 132,840 | 2,546 |
+
+They also make the report of `net/http` 1.6 GB and its process 5.7 GB.
+
+**What I propose.** An open route of an outcome is in the report only when a test ran an outcome through it. Every call of something that was passed in could have an outcome; that it did not is no gap in a test. An open route of an *error* stays, since a caller has to expect that one and a test can make it happen. `-min-outcomes` would then ask for a share of the outcomes that the selection grows itself or that a test saw. The search would not keep the others, which is what brings the memory down.
+
+**What I did.** Nothing was changed: §28.9 counts an open route of each kind, and you approved it. Until you answer, `-errors` shows the errors alone, and the audit of M64 takes its counts from the errors and from the outcomes that end in a tag. `net/http` needs `-memory 8` in `scripts/audit-std.sh`.
+
+**If you choose otherwise.** The open routes of outcomes could be one line for each function that a test enters ("and 319 ways to a `Write` that could have an outcome"), or stay as they are with a flag that leaves them out.

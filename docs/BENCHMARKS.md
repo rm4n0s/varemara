@@ -179,20 +179,33 @@ The script itself marks a row noisy (the last column), and these are what it mar
 - **The C build.** `gcc` takes 3% to 10% more processor time with `-g` at `-O0` (2.6% for 1,000 functions, 6.6% for 10,000; 9.6% for 50,000 in a noisy row), and 19% to 24% more at `-O2` (24.3%, 24.3%, 20.1% and 18.6%), and its peak of memory 24% to 35% more.
 - **The choice of §25.5.** `build` writes the information and `run` and `test` do not. For the native backend the information costs 4% to 8% of a build that takes from 0.2 seconds (1,000 functions) to 6 to 10 seconds (50,000), and 38% of the file: a few hundredths of a second for a program of a thousand functions, which is why leaving it out of `run` and `test` saves little time and why writing it by default in `build` costs little. Through C with `-release` it costs a fifth of the time of the C compiler and a file three times as large, which is a reason to write `-no-debug` when a release is made (QUESTIONS 745).
 
-## What route coverage costs (step 63.4)
+## What `varemara routes` costs (steps 63.4 and 63.9)
 
-`scripts/bench-routes.sh -runs 3` with the compiler of 0.8.12, on the packages of `testdata/coverage/matrix`, on 16 processors while two full runs of the tests of other milestones used the machine (the load is that of each row: these times are an upper bound). "test" is `varemara test` with a warm cache, where the program of the tests comes from the cache and the tests run; "-evidence" is the same with `-evidence FILE`, whose program is another one, cached in the same way; "program" is the size of the native program of the tests (`.text`, `.rodata`, `.data` from `-keep`) without and with evidence; "coverage" is `varemara routes -json -html` with a warm cache. Each time is the median of three runs: wall, processor, peak of memory.
+`scripts/bench-routes.sh -runs 3` with the compiler of 0.8.12 after step 63.8, on the packages of `testdata/coverage/matrix`, on 16 processors (the load is that of each row). "test" is `varemara test` with a warm cache, where the program of the tests comes from the cache and the tests run; "-evidence" is the same with `-evidence FILE`, whose program is another one, cached in the same way; "program" is the size of the native program of the tests (`.text`, `.rodata`, `.data` from `-keep`) without and with evidence; "routes" is `varemara routes -json -html` with a warm cache. Each time is the median of three runs: wall, processor, peak of memory.
 
 | package | load | test: wall, cpu, peak | -evidence: wall, cpu, peak | program | with evidence | stream | routes: wall, cpu, peak | JSON | page |
 |---|---|---|---|---|---|---|---|---|---|
-| small | 26.55 | 0.05 s, 0.02 s, 7 MB | 0.06 s, 0.02 s, 7 MB | 387300 B | 392324 B | 882 B | 0.31 s, 0.23 s, 21 MB | 7009 B | 14465 B |
-| dense | 26.21 | 0.04 s, 0.02 s, 8 MB | 0.06 s, 0.02 s, 7 MB | 391980 B | 397580 B | 3446 B | 0.39 s, 0.25 s, 22 MB | 80869 B | 98081 B |
-| recursive | 26.75 | 0.03 s, 0.01 s, 7 MB | 0.05 s, 0.01 s, 8 MB | 389444 B | 394732 B | 3105 B | 0.31 s, 0.23 s, 21 MB | 13297 B | 21930 B |
-| threaded | 27.48 | 0.04 s, 0.02 s, 7 MB | 0.05 s, 0.02 s, 7 MB | 451116 B | 457124 B | 1834 B | 1.84 s, 1.55 s, 129 MB | 18411 B | 27539 B |
+| small | 5.17 | 0.02 s, 0.01 s, 7 MB | 0.02 s, 0.01 s, 7 MB | 387300 B | 392324 B | 882 B | 0.33 s, 0.33 s, 48 MB | 3595 B | 10288 B |
+| dense | 5.17 | 0.02 s, 0.01 s, 7 MB | 0.02 s, 0.01 s, 7 MB | 391980 B | 397580 B | 3446 B | 0.34 s, 0.33 s, 49 MB | 39052 B | 64855 B |
+| recursive | 4.92 | 0.02 s, 0.01 s, 7 MB | 0.02 s, 0.01 s, 7 MB | 389444 B | 394732 B | 3105 B | 0.33 s, 0.33 s, 49 MB | 6784 B | 15156 B |
+| threaded | 4.68 | 0.02 s, 0.01 s, 7 MB | 0.02 s, 0.01 s, 7 MB | 451116 B | 457124 B | 1834 B | 1.89 s, 1.88 s, 263 MB | 10122 B | 19986 B |
 
-All four packages at once: 11.94 s on the wall, 12.33 s of processor and 330 MB with an empty cache, where the command builds the tool, the library and the programs of the tests first; 1.99 s, 1.64 s and 129 MB with the cache warm. A cold build of the program of the tests of `dense` alone is 1.65 s.
+All four packages at once: 5.62 s on the wall, 9.50 s of processor and 369 MB with an empty cache, where the command builds the tool, the library and the programs of the tests first; 2.50 s, 2.49 s and 347 MB with the cache warm.
 
-- **The evidence costs little to a run.** The probes add 5 to 6 KB to a program of 390 to 460 KB (1.3%), and a run of these tests is the same on the wall within the noise of the load; the stream is 1 to 4 KB.
-- **The command costs its analysis.** Most of `varemara routes` is the front end in Varemara loading the selected packages and the library and searching the routes (0.3 s and 21 MB for one small package). The threaded package costs more (1.8 s, 129 MB): it imports `thread`, whose package and the packages below it are loaded and searched too.
-- **The reports are small.** The JSON is 7 to 81 KB and the page 14 to 98 KB here, about 1.6 KB of JSON for each route of the dense package.
+- **The evidence costs little to a run.** The probes add 5 to 6 KB to a program of 390 to 460 KB (1.3%), and a run of these tests is the same on the wall; the stream is 1 to 4 KB.
+- **The command costs its analysis.** Most of `varemara routes` is the front end in Varemara loading the selected packages and the library. Since step 63.7 it also loads the program of the tests of each package, which has `testing` and what that imports: 48 MB for one small package where it was 21 MB. The threaded package imports `thread`, whose package and the packages below it are loaded and searched too.
 
+**Packages of the library (step 63.9).** Each alone, with the default limit, `varemara routes -json` with a warm cache, at most 8 GB of memory, on the same machine (load 3 to 4). The peak is that of the largest process of the command.
+
+| package | error routes: checked, ran, not run | outcome routes: checked, ran, not run | open | below them | not found | JSON | text | time | peak |
+|---|---|---|---|---|---|---|---|---|---|
+| `archive/zip` | 38, 10, 98 | 0, 0, 399 | 437 | 11 | 2 | 2.4 MB | 745 lines | 7.2 s | 500 MB |
+| `archive/tar` | 20, 17, 62 | 0, 0, 64 | 110 | 21 | 7 | 0.4 MB | 266 lines | 4.8 s | 448 MB |
+| `compress/flate` | 11, 0, 0 | 0, 0, 376 | 376 | 0 | 9 | 1.8 MB | 469 lines | 8.3 s | 340 MB |
+| `encoding/json` | 22, 1, 9 | none | 1 | 1 | 27 | 0.1 MB | 186 lines | 16.3 s | 758 MB |
+| `strings` | 12, 7, 13 | none | 21 | 9 | 0 | 0.1 MB | 91 lines | 7.7 s | 176 MB |
+| `net/http` | 181, 101, 1677 | 5, 13, 133409 | 133176 | 327 | 51 | 1.6 GB | 146562 lines | 238 s | 5.7 GB |
+
+"Open" are the routes that end at a call that several functions may stand behind, "below them" what the tests ran through such calls, "not found" the paths that ran and that no search found. The searches of `net/http` stopped at the limit for 13 functions, all for outcomes, and met 89 calls that nothing is known to stand behind; the other packages were searched whole. No function with a tag is unreached in any of the six: the ledger asks for a test of every tag. A second run of `net/http` found 2,066 error routes in place of 1,959, 8 more of them run: its tests have threads, and what a thread entered is known only when it failed there in that run. The other five gave the same bytes twice.
+
+Before step 63.5, `archive/zip` had more than 400,000 routes, with the search of most functions stopped at its limit, a report of more than a gigabyte and a process of more than 8 GB, which ended the session of the machine. It has 545 routes now. What is left that a reader cannot use are the outcomes: 132,840 of the 135,386 routes of `net/http`, 395 of the 545 of `archive/zip` and 376 of the 387 of `compress/flate` say that a writer or a reader that was passed in may have an outcome there, and no test ran one (QUESTIONS 913).

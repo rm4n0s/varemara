@@ -2,16 +2,27 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
-## 0.8.12 (2026-12-19)
+## 0.8.12 (2026-12-20)
 
-Coverage policy, SPEC §28.6 and §28.7 (milestone M63): the last part of route coverage. CI can now require a percentage of asserted routes, compare a run with the report of an earlier revision, and fail when a route that a test asserted is no longer asserted. **The number is the one that the plan gives M63 (`docs/IMPLEMENTATION.md`, rule 14).**
+`varemara routes`, SPEC §28 (milestone M63): which ways of an error or an outcome the tests checked, which they only ran, and which none of them took. This release ends the work of 0.8.9 to 0.8.12, which were published together. What 0.8.11 calls rows, items, executed and asserted is replaced by what is below.
+
+```text
+$ varemara routes -unasserted examples/routes-errors
+TestBadNumberInALine (examples/routes-errors/main_test.vare:43:6)
+  ran       Parse->parseLine->parseValue.BadNumber  examples/routes-errors/main.vare:65:3  not checked
+
+4 routes: 3 checked, 1 ran but not checked, 0 not run.
+  from main, counted apart: 5 routes: 0 checked, 0 ran but not checked, 5 not run
+```
 
 **What is new**
 
-- **Thresholds** (step 63.1). `-min-errors P` and `-min-outcomes P` require P percent of the error routes, or of the outcome routes, of the selection to be asserted, compared by exact counts (2 of 3 does not meet 66.67). A run that is not whole (filtered, failed tests, evidence that was cut, a search that stopped) cannot meet a threshold of its kind. The report lists the routes that are missing.
-- **Comparison** (step 63.2). `-baseline FILE` compares the run with a JSON of an earlier run of the same selection and build: the rows before and after, the packages and functions that changed, and the routes newly executed or asserted, those that lost either, and those added and removed. A route whose lines moved is unchanged. Schema 1 gains `selection.patterns`.
-- **Regressions** (step 63.3). `-fail-on-regression` fails when, for the errors or the outcomes, a route of both runs lost its execution or its assertion, or a row's exact fraction fell, whatever was gained elsewhere. `docs/ROUTES.md` has a workflow for CI.
-- **Backends and costs** (step 63.4). The report is the same with every backend, compiler and sanitizer, but for the build it names; an ordinary program carries nothing of the evidence; `docs/BENCHMARKS.md` has what route coverage costs, and `docs/ROUTES.md` what it cannot see.
+- **Routes start where a run starts** (steps 63.5 and 63.7). A route starts at the function that a test enters, and the routes from `main` are counted apart, each with what a test ran of it. The functions with a tag that no test reaches are a list of their own.
+- **Routes end where the source stops saying what is called** (step 63.6). A call that several functions may stand behind, through an interface or a function that was passed in, ends the route with `*`. What the tests ran through it stands below. `archive/zip` has 545 routes, where the first version of the tool found more than 400,000.
+- **Reports for a reader and for an editor** (step 63.8). The text has one line for each route, below its test, with a place `file:line:column` that an editor opens. `-json` has the same for a program, with `docs/ROUTES.md` for every field, and `-html` as a page. The reports are written one route at a time: 100,000 routes take 330 MB.
+- **Thresholds** (step 63.1). `-min-errors P` and `-min-outcomes P` require that P percent of the routes of a kind are checked, compared by exact counts (2 of 3 does not meet 66.67). A tag that no test reaches counts as a route that did not run. A run that is not whole (filtered, failed tests, evidence that was cut, a search that stopped) cannot meet a threshold of its kind.
+- **Comparison and regressions** (steps 63.2 and 63.3). `-baseline FILE` compares the run with the JSON of an earlier one of the same selection and build. `-fail-on-regression` fails when a route is not checked or does not run any more, when no test reaches a function any more, or when a share fell, whatever was gained elsewhere. A test that was taken away is found this way. `docs/ROUTES.md` has a workflow for CI.
+- **Backends and costs** (steps 63.4 and 63.9). The report is the same with every backend, compiler and sanitizer, but for the build it names; an ordinary program carries nothing of the evidence; `docs/BENCHMARKS.md` has what the command costs, on small packages and on six of the library, and `docs/ROUTES.md` what it cannot see.
 
 **What changes**
 
@@ -20,7 +31,7 @@ Coverage policy, SPEC §28.6 and §28.7 (milestone M63): the last part of route 
 
 ## 0.8.11 (2026-12-19)
 
-Coverage reports, SPEC §28.4 and §28.5 (milestone M62): the third part of route coverage, and the first that a user runs. `varemara routes` counts the routes of the inventory of 0.8.9 with the evidence of 0.8.10, and writes the counts as text, JSON and a page. **The number is the one that the plan gives M62 (`docs/IMPLEMENTATION.md`, rule 14); it is fixed when the milestones before it are published, if the order changes.**
+Coverage reports, SPEC §28.4 and §28.5 (milestone M62): the third part of route coverage, and the first that a user runs. `varemara routes` counts the routes of the inventory of 0.8.9 with the evidence of 0.8.10, and writes the counts as text, JSON and a page. 0.8.12 was published with it and changes the command and its reports: read that one.
 
 **What is new**
 
@@ -55,7 +66,7 @@ Test evidence, SPEC §28.3 (milestone M61): the second part of route coverage. `
 
 ## 0.8.9 (2026-12-19)
 
-Possible routes, SPEC §28.1 and §28.2 (milestone M60): the first part of route coverage. The compiler and the front end in Varemara can now list every route of errors and of outcomes of a selection of packages by the declarations it goes through, with the places of its calls and of its `fail` or `grow`, and say what they could not see. Nothing counts a test yet (M61) and there is no command `varemara routes` yet (M62): this release is the inventory that they will count against. A program of 0.8.8 builds and runs as before. **The number is the one that the plan gives M60 (`docs/IMPLEMENTATION.md`, rule 14); M60 is published after M42, M56 to M59 and M43, so the final number is fixed when it is, if the order changes.**
+Possible routes, SPEC §28.1 and §28.2 (milestone M60): the first part of route coverage. The compiler and the front end in Varemara can now list every route of errors and of outcomes of a selection of packages by the declarations it goes through, with the places of its calls and of its `fail` or `grow`, and say what they could not see. Nothing counts a test yet (M61) and there is no command `varemara routes` yet (M62): this release is the inventory that they will count against. A program of 0.8.8 builds and runs as before. **The number is the one that the plan gives M60 (`docs/IMPLEMENTATION.md`, rule 14).**
 
 **What is new**
 
