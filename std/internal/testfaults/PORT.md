@@ -10,7 +10,7 @@ A test of every error of a decoder needs inputs that end or are wrong at every p
 
 ## Errors and their tags
 
-`Source.Read.EOF` and `Source.Read.Broken`, `Sink.Write.Broken`.
+`Source.Read.EOF` and `Source.Read.Broken`, `Sink.Write.Broken`. `Stuck` has none: it gives nothing more, and what is above it has to notice. `ShortSink.Write.Broken` comes at the Write after the one that was short.
 
 ## Memory
 
@@ -22,4 +22,4 @@ Nothing: the package is for tests.
 
 ## Tests
 
-`testfaults_test.vare`: 3.
+`testfaults_test.vare`: 4.

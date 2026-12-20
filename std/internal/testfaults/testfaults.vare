@@ -1,5 +1,5 @@
-// Package testfaults breaks things for the test files of the library: a source that fails where its bytes
-// end, a sink that fails when it is full, and the copies of an input that are cut or changed at each place.
+// Package testfaults breaks things for the test files of the library: sources that fail or stop where their
+// bytes end, sinks that fail or stop when they are full, and the copies of an input that are cut or changed at each place.
 package testfaults
 
 import "mem"
@@ -23,6 +23,18 @@ func (s *Source) Read(p []byte) int cant EOF, Broken {
 	return n
 }
 
+// Stuck reads the bytes of Data, and behind them nothing, without an end and without an error.
+type Stuck struct {
+	Data []byte
+}
+
+// vet:borrow p
+func (s *Stuck) Read(p []byte) int cant {
+	n := copy(p, s.Data)
+	s.Data = s.Data[n:]
+	return n
+}
+
 // Sink takes Left bytes, and fails with Broken when a Write is longer than what is left of them.
 type Sink struct {
 	Left int
@@ -35,6 +47,25 @@ func (s *Sink) Write(p []byte) int cant Broken {
 	}
 	s.Left -= len(p)
 	return len(p)
+}
+
+// ShortSink takes Left bytes, and of the Write that is longer only those: it says how many and has no error,
+// which an [io.Writer] must not do. Every Write after that fails with Broken: a bufio.Writer, like Go's,
+// goes on for ever with a writer that takes nothing and has no error.
+type ShortSink struct {
+	Left  int
+	short bool
+}
+
+// vet:borrow p
+func (s *ShortSink) Write(p []byte) int cant Broken {
+	if s.short {
+		fail Broken("the sink was full before")
+	}
+	n := min(len(p), s.Left)
+	s.Left -= n
+	s.short = n < len(p)
+	return n
 }
 
 // Cut calls f with the first bytes of data, for every length below that of data, step bytes apart.
@@ -59,4 +90,18 @@ func Change(data []byte, step int, f func(changed []byte)) {
 		}
 		b[i] = data[i]
 	}
+}
+
+// NewSource returns a new Source of data. The caller frees it.
+func NewSource(data []byte, fails bool, a mem.Allocator = context.allocator) *Source {
+	s := new(Source, a)
+	*s = Source{data, fails}
+	return s
+}
+
+// NewStuck returns a new Stuck of data. The caller frees it.
+func NewStuck(data []byte, a mem.Allocator = context.allocator) *Stuck {
+	s := new(Stuck, a)
+	*s = Stuck{data}
+	return s
 }

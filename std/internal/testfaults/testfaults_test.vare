@@ -35,6 +35,25 @@ func TestSink(t *testing.T) {
 	}
 }
 
+func TestStuckAndShortSink(t *testing.T) {
+	r := Stuck{[]byte{1, 2, 3}}
+	w := ShortSink{Left: 3}
+	var two [2]byte
+	for _, want := range []int{2, 1, 0, 0} {
+		if n, err := r.Read(two[:]); err != nil || n != want {
+			t.Errorf("Read = %d, %v, want %d", n, err, want)
+		}
+	}
+	for _, want := range []int{2, 1} {
+		if n, err := w.Write(two[:]); err != nil || n != want {
+			t.Errorf("Write = %d, %v, want %d", n, err, want)
+		}
+	}
+	if _, err := w.Write(two[:]); err == nil || !err.HasRoute(ShortSink.Write.Broken) {
+		t.Errorf("Write after a short one: %v", err)
+	}
+}
+
 func TestCutAndChange(t *testing.T) {
 	data := []byte{0, 7, 0xfe}
 	count, sum := 0, 0

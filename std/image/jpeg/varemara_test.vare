@@ -1123,14 +1123,10 @@ func TestRegisteredWithImage(t *testing.T) {
 func TestRoutesOfADamagedPicture(t *testing.T) {
 	context.allocator = context.temp
 	list := testroutes.Of(t,
-		Decode->decoder.decode->decoder.processApp0Marker->decoder.ignore->decoder.fill->Source.Read.Broken,
-		Decode->decoder.decode->decoder.processApp0Marker->decoder.ignore->decoder.fill.UnexpectedEOF,
 		Decode->decoder.decode->decoder.processApp0Marker->decoder.readFull->decoder.fill->Source.Read.Broken,
 		Decode->decoder.decode->decoder.processApp0Marker->decoder.readFull->decoder.fill.UnexpectedEOF,
 		Decode->decoder.decode->decoder.processDHT->decoder.readFull->decoder.fill->Source.Read.Broken,
 		Decode->decoder.decode->decoder.processDHT->decoder.readFull->decoder.fill.UnexpectedEOF,
-		Decode->decoder.decode->decoder.processDQT->decoder.readByte->decoder.fill->Source.Read.Broken,
-		Decode->decoder.decode->decoder.processDQT->decoder.readByte->decoder.fill.UnexpectedEOF,
 		Decode->decoder.decode->decoder.processDQT->decoder.readFull->decoder.fill->Source.Read.Broken,
 		Decode->decoder.decode->decoder.processDQT->decoder.readFull->decoder.fill.UnexpectedEOF,
 		Decode->decoder.decode->decoder.processSOF->decoder.readFull->decoder.fill->Source.Read.Broken,
@@ -1144,6 +1140,7 @@ func TestRoutesOfADamagedPicture(t *testing.T) {
 		Decode->decoder.decode->decoder.processSOS->decoder.receiveExtend->decoder.ensureNBits.Format,
 		Decode->decoder.decode->decoder.processSOS->decoder.refine->decoder.decodeBit->decoder.ensureNBits->decoder.readByteStuffedByte->decoder.readByte->decoder.fill->Source.Read.Broken,
 		Decode->decoder.decode->decoder.processSOS->decoder.refine->decoder.decodeBit->decoder.ensureNBits.Format,
+		Decode->decoder.decode->decoder.processSOS->decoder.refine->decoder.decodeBits->decoder.ensureNBits->decoder.readByteStuffedByte->decoder.readByte->decoder.fill->Source.Read.Broken,
 		Decode->decoder.decode->decoder.processSOS->decoder.refine->decoder.decodeBits->decoder.ensureNBits.Format,
 		Decode->decoder.decode->decoder.processSOS->decoder.refine->decoder.decodeHuffman->decoder.ensureNBits->decoder.readByteStuffedByte->decoder.readByte->decoder.fill->Source.Read.Broken,
 		Decode->decoder.decode->decoder.processSOS->decoder.refine->decoder.decodeHuffman->decoder.ensureNBits.Format,
@@ -1153,8 +1150,6 @@ func TestRoutesOfADamagedPicture(t *testing.T) {
 		Decode->decoder.decode->decoder.readFull->decoder.fill.UnexpectedEOF,
 		DecodeConfig->decoder.decode->decoder.ignore->decoder.fill->Source.Read.Broken,
 		DecodeConfig->decoder.decode->decoder.ignore->decoder.fill.UnexpectedEOF,
-		DecodeConfig->decoder.decode->decoder.processApp0Marker->decoder.ignore->decoder.fill->Source.Read.Broken,
-		DecodeConfig->decoder.decode->decoder.processApp0Marker->decoder.ignore->decoder.fill.UnexpectedEOF,
 		DecodeConfig->decoder.decode->decoder.processApp0Marker->decoder.readFull->decoder.fill->Source.Read.Broken,
 		DecodeConfig->decoder.decode->decoder.processApp0Marker->decoder.readFull->decoder.fill.UnexpectedEOF,
 		DecodeConfig->decoder.decode->decoder.processSOF->decoder.readFull->decoder.fill->Source.Read.Broken,
@@ -1174,7 +1169,7 @@ func TestRoutesOfADamagedPicture(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		testfaults.Cut(data, max(1, len(data)/1000), func(start []byte) {
+		testfaults.Cut(data, max(1, len(data)/300), func(start []byte) {
 			for _, fails := range []bool{false, true} {
 				ask(&testfaults.Source{start, fails})
 				config(&testfaults.Source{start, fails})

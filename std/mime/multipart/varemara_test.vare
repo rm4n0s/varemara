@@ -5,6 +5,8 @@ package multipart
 
 import (
 	"bytes"
+	"internal/testfaults"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"net/textproto"
@@ -649,4 +651,117 @@ func TestMemoryOfWriter(t *testing.T) {
 	if n := tracking.Live(); n != 0 {
 		t.Errorf("%d blocks stay", n)
 	}
+}
+
+// A form that ends, fails or stops at each place, and whose bytes are changed, read part by part and at once.
+func TestRoutesOfADamagedForm(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Part.Read->Part.read->Reader.Peek->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Part.Read->Reader.Read->Reader.readSlice->Reader.ReadSlice->Reader.readSlice->Reader.fill->partReader.Read->Part.read->Reader.Peek->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Part.Read->Reader.Read->Reader.readSlice->Reader.ReadSlice->Reader.readSlice->Reader.fill->partReader.Read->Reader.failed->Reader.Peek.NoProgress,
+		Part.Read->Reader.Read.EOF,
+		Part.Read->Reader.Read.InvalidByte,
+		Part.Read->Reader.Read.InvalidHexByte,
+		Part.Read->Reader.Read.InvalidSoftBreak,
+		Part.Read->Reader.failed->Reader.Peek.NoProgress,
+		Part.Read.EOF,
+		Part.Read.UnexpectedEOF,
+		Reader.NextPart->Reader.nextPart->Reader.ReadSlice->Reader.readSlice->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.NextPart->Reader.nextPart->Reader.ReadSlice.NoProgress,
+		Reader.NextPart->Reader.nextPart->Reader.failed->Reader.Peek.NoProgress,
+		Reader.NextPart->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.NextPart->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.NextPart->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.skipSpace->Reader.ReadByte->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.NextPart->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.upcomingHeaderKeys->Reader.Peek->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.NextPart->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader.Protocol,
+		Reader.NextPart.EOF,
+		Reader.NextPart.UnexpectedEOF,
+		Reader.NextPart.UnexpectedLine,
+		Reader.NextRawPart->Reader.nextPart->Reader.ReadSlice->Reader.readSlice->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.NextRawPart->Reader.nextPart->Reader.ReadSlice.NoProgress,
+		Reader.NextRawPart->Reader.nextPart->Reader.failed->Reader.Peek.NoProgress,
+		Reader.NextRawPart->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.NextRawPart->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.NextRawPart->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.skipSpace->Reader.ReadByte->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.NextRawPart->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.upcomingHeaderKeys->Reader.Peek->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.NextRawPart->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader.Protocol,
+		Reader.NextRawPart.EOF,
+		Reader.NextRawPart.UnexpectedEOF,
+		Reader.NextRawPart.UnexpectedLine,
+		Reader.ReadForm->Reader.readForm->Reader.nextPart->Part.Close->Part.Read->Part.read->Reader.Peek->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.ReadSlice->Reader.readSlice->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.ReadSlice.NoProgress,
+		Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.failed->Reader.Peek.NoProgress,
+		Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.skipSpace->Reader.ReadByte->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader->Reader.upcomingHeaderKeys->Reader.Peek->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader.Protocol,
+		Reader.ReadForm->Reader.readForm->copyRest->Part.Read->Reader.Read->Reader.readSlice->Reader.ReadSlice->Reader.readSlice->Reader.fill->partReader.Read->Part.read->Reader.Peek->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.ReadForm->Reader.readForm->copyRest->Part.Read->Reader.Read->Reader.readSlice->Reader.ReadSlice->Reader.readSlice->Reader.fill->partReader.Read->Reader.failed->Reader.Peek.NoProgress,
+		Reader.ReadForm->Reader.readForm->copyRest->Part.Read->Reader.Read.InvalidByte,
+		Reader.ReadForm->Reader.readForm->copyRest->Part.Read->Reader.Read.InvalidHexByte,
+		Reader.ReadForm->Reader.readForm->copyRest->Part.Read->Reader.Read.InvalidSoftBreak,
+		Reader.ReadForm->Reader.readForm->copyRest->Part.Read.UnexpectedEOF,
+		Reader.ReadForm->Reader.readForm->readUpTo->Part.Read->Part.read->Reader.Peek->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.ReadForm->Reader.readForm->readUpTo->Part.Read->Reader.Read->Reader.readSlice->Reader.ReadSlice->Reader.readSlice->Reader.fill->partReader.Read->Part.read->Reader.Peek->Reader.fill->stickyErrorReader.Read->Source.Read.Broken,
+		Reader.ReadForm->Reader.readForm->readUpTo->Part.Read->Reader.Read->Reader.readSlice->Reader.ReadSlice->Reader.readSlice->Reader.fill->partReader.Read->Reader.failed->Reader.Peek.NoProgress,
+		Reader.ReadForm->Reader.readForm->readUpTo->Part.Read->Reader.Read.InvalidByte,
+		Reader.ReadForm->Reader.readForm->readUpTo->Part.Read->Reader.Read.InvalidHexByte,
+		Reader.ReadForm->Reader.readForm->readUpTo->Part.Read->Reader.Read.InvalidSoftBreak,
+		Reader.ReadForm->Reader.readForm->readUpTo->Part.Read->Reader.failed->Reader.Peek.NoProgress,
+		Reader.ReadForm->Reader.readForm->readUpTo->Part.Read.UnexpectedEOF,
+		Reader.ReadForm.UnexpectedEOF,
+		Reader.ReadForm.UnexpectedLine)
+	read := func(open func() io.Reader) {
+		for _, raw := range []bool{false, true} {
+			r := NewReader(open(), "b")
+			var err error
+			for err == nil {
+				var p *Part
+				if raw {
+					p, err = r.NextRawPart()
+				} else {
+					p, err = r.NextPart()
+				}
+				if err == nil {
+					var buf [7]byte
+					var rerr error
+					for rerr == nil {
+						_, rerr = p.Read(buf[:])
+					}
+					list.Look(rerr)
+				}
+			}
+			list.Look(err)
+			r.Free()
+		}
+		for _, memory := range []int64{0, 1 << 20} {
+			r := NewReader(open(), "b")
+			form, err := r.ReadForm(memory - 10<<20)
+			if err == nil {
+				_ = form.RemoveAll()
+				form.Free()
+			}
+			list.Look(err)
+			r.Free()
+		}
+	}
+	const value = "Content-Disposition: form-data; name=\"a\"\r\n\r\nvalue\r\n"
+	const file = "Content-Disposition: form-data; name=\"f\"; filename=\"x\"\r\n more: y\r\n\r\n0123456789\r\n"
+	const quoted = "Content-Disposition: form-data; name=\"f\"; filename=\"x\"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=4"
+	for _, in := range []string{
+		"--b\r\n" + value + "--b\r\n" + file + "--b--\r\n", "--b\r\n" + quoted + "1 =\r\nx\r\n--b--", "--b\r\n" + quoted + "g\r\n--b--",
+		"--b\r\n" + quoted + "1=\r x\r\n--b--", "--b\r\n" + quoted + "1\x01\r\n--b--", "--b\r\nno header\r\n\r\n--b--",
+	} {
+		data := strings.Bytes(in)
+		testfaults.Cut(data, 1, func(start []byte) {
+			read(func() io.Reader { return testfaults.NewSource(start, false) })
+			read(func() io.Reader { return testfaults.NewSource(start, true) })
+		})
+		testfaults.Cut(data, 5, func(start []byte) { read(func() io.Reader { return testfaults.NewStuck(start) }) })
+		testfaults.Change(data, 1, func(changed []byte) { read(func() io.Reader { return testfaults.NewSource(changed, false) }) })
+	}
+	list.Done()
 }

@@ -24,7 +24,6 @@ type List struct {
 // test calls.
 //
 // vet:borrow t
-// vet:borrow want
 func Of(t *testing.T, want ...route) *List {
 	heap := mem.Heap()
 	l := new(List, heap)
@@ -39,8 +38,6 @@ func Of(t *testing.T, want ...route) *List {
 // Inside names routes that start in a function below the one that the test calls, as the function does that a
 // retry loop is given. The loop looks at the error, so such a route is one of its own. Each of them must be the
 // end of the route of an error that the list sees. They allow no error: that one needs its whole route in the list.
-//
-// vet:borrow ends
 func (l *List) Inside(ends ...route) {
 	for _, r := range ends {
 		l.ends = append(l.ends, r)
@@ -49,30 +46,29 @@ func (l *List) Inside(ends ...route) {
 }
 
 // Look fails the test when err is an error that came on none of the routes. A nil error is none.
-//
-// vet:borrow err
 func (l *List) Look(err error) {
 	if err == nil {
 		return
 	}
+	heap := mem.Heap()
+	at := string(err.Route(heap))
 	for i, r := range l.ends {
-		if err.HasRoute(r) {
+		if mayBe(at, string(r)) && err.HasRoute(r) {
 			l.met[i] = true
 		}
 	}
 	// A route may be the end of another one. The longest is the one that the error took.
 	found := -1
 	for i, r := range l.want {
-		if err.HasRoute(r) && (found < 0 || len(string(r)) > len(string(l.want[found]))) {
+		if (found < 0 || len(string(r)) > len(string(l.want[found]))) && mayBe(at, string(r)) && err.HasRoute(r) {
 			found = i
 		}
 	}
 	if found >= 0 {
 		l.seen[found] = true
+		free(at, heap)
 		return
 	}
-	heap := mem.Heap()
-	at := string(err.Route(heap))
 	for _, s := range l.odd {
 		if s == at {
 			free(at, heap)
@@ -83,9 +79,22 @@ func (l *List) Look(err error) {
 	l.t.Errorf("an error on a route that the test does not name: %s: %v", at, err)
 }
 
+// mayBe reports whether the text at of a route can end with the route want: a test may ask for thousands of errors,
+// and HasRoute, which compares the functions and not their names, is slow for a list of hundreds of routes. A route
+// of one step may have the name of its package in front, which at does not have.
+func mayBe(at, want string) bool {
+	if len(want) <= len(at) && at[len(at)-len(want):] == want {
+		return true
+	}
+	for i := 1; i < len(want); i++ {
+		if want[i-1] == '-' && want[i] == '>' {
+			return false
+		}
+	}
+	return true
+}
+
 // Fails reports whether err is an error, and looks at it.
-//
-// vet:borrow err
 func (l *List) Fails(err error) bool {
 	l.Look(err)
 	return err != nil

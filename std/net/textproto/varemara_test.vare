@@ -7,6 +7,8 @@ package textproto
 import (
 	"bufio"
 	"bytes"
+	"internal/testfaults"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"net"
@@ -459,4 +461,127 @@ func TestConnEmbedded(t *testing.T) {
 	if c.Reader.R == nil || c.Writer.W == nil {
 		t.Errorf("the buffers of the parts: %p and %p", c.Reader.R, c.Writer.W)
 	}
+}
+
+// Every function that reads, with an input that ends, fails or stops at each place, and every one that
+// writes, with a connection that fails or takes less.
+func TestRoutesOfBothDirections(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		DotReader.Read->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		DotReader.Read->Reader.ReadByte.NoProgress,
+		DotReader.Read.UnexpectedEOF,
+		DotWriter.Close->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		DotWriter.Close->Writer.Flush.ShortWrite,
+		DotWriter.Close->Writer.WriteString->Writer.flush->Sink.Write.Broken,
+		DotWriter.Write->Writer.WriteByte->Writer.flush->ShortSink.Write.Broken,
+		DotWriter.Write->Writer.WriteByte->Writer.flush->Sink.Write.Broken,
+		DotWriter.Write->Writer.WriteByte.ShortWrite,
+		Reader.ReadCodeLine->Reader.readCodeLine->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		Reader.ReadCodeLine->Reader.readCodeLine->Reader.readLineSlice->Reader.ReadLine.EOF,
+		Reader.ReadCodeLine->Reader.readCodeLine->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.ReadCodeLine.Protocol,
+		Reader.ReadContinuedLine->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		Reader.ReadContinuedLine->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.EOF,
+		Reader.ReadContinuedLine->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.ReadContinuedLineBytes->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		Reader.ReadContinuedLineBytes->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.EOF,
+		Reader.ReadContinuedLineBytes->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.ReadDotBytes->ReadAll->DotReader.Read->Reader.ReadByte->Reader.fill->Source.Read.Broken,
+		Reader.ReadDotBytes->ReadAll->DotReader.Read->Reader.ReadByte.NoProgress,
+		Reader.ReadDotBytes->ReadAll->DotReader.Read.UnexpectedEOF,
+		Reader.ReadDotLines->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		Reader.ReadDotLines->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.ReadDotLines.UnexpectedEOF,
+		Reader.ReadLine->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		Reader.ReadLine->Reader.readLineSlice->Reader.ReadLine.EOF,
+		Reader.ReadLine->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.ReadLineBytes->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		Reader.ReadLineBytes->Reader.readLineSlice->Reader.ReadLine.EOF,
+		Reader.ReadLineBytes->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.EOF,
+		Reader.ReadMIMEHeader->Reader.readMIMEHeader->Reader.readContinuedLineSlice->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.ReadMIMEHeader.Protocol,
+		Reader.ReadResponse->Reader.readCodeLine->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		Reader.ReadResponse->Reader.readCodeLine->Reader.readLineSlice->Reader.ReadLine.EOF,
+		Reader.ReadResponse->Reader.readCodeLine->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.ReadResponse->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		Reader.ReadResponse->Reader.readLineSlice->Reader.ReadLine.EOF,
+		Reader.ReadResponse->Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Reader.ReadResponse.Protocol,
+		Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->Source.Read.Broken,
+		Reader.readLineSlice->Reader.ReadLine.EOF,
+		Reader.readLineSlice->Reader.ReadLine.NoProgress,
+		Writer.PrintfLine->Fprintf->Writer.Write->ShortSink.Write.Broken,
+		Writer.PrintfLine->Fprintf->Writer.Write->Sink.Write.Broken,
+		Writer.PrintfLine->Writer.Flush->Writer.flush->ShortSink.Write.Broken,
+		Writer.PrintfLine->Writer.Flush->Writer.flush->Sink.Write.Broken,
+		Writer.PrintfLine->Writer.Flush.ShortWrite,
+		Writer.PrintfLine->Writer.WriteString->Writer.flush->ShortSink.Write.Broken)
+	read := func(open func() io.Reader) {
+		for what := range 11 {
+			br := bufio.NewReaderSize(open(), 16)
+			r := NewReader(&br)
+			var err error
+			switch what {
+			case 0:
+				_, err = r.ReadLine()
+			case 1:
+				_, err = r.ReadLineBytes()
+			case 2:
+				_, err = r.ReadContinuedLine()
+			case 3:
+				_, err = r.ReadContinuedLineBytes()
+			case 4:
+				_, _, err = r.ReadCodeLine(0)
+			case 5:
+				_, _, err = r.ReadResponse(0)
+			case 6:
+				_, err = r.ReadDotBytes()
+			case 7:
+				_, err = r.ReadDotLines()
+			case 8:
+				_, err = r.ReadMIMEHeader()
+			case 9:
+				_, _, err = r.readLineSlice(-1)
+			case 10:
+				var b [100]byte
+				d := r.DotReader()
+				for err == nil {
+					_, err = d.Read(b[:])
+				}
+			}
+			list.Look(err)
+		}
+	}
+	for _, in := range []string{"250 ok\r\n", "250-ok\r\n251 more\r\n", "k: v\r\n w\r\nl: m\r\n\r\n", "a line\r\n..\r\nend\r\n.\r\n"} {
+		testfaults.Cut(strings.Bytes(in), 1, func(start []byte) {
+			read(func() io.Reader { return testfaults.NewSource(start, false) })
+			read(func() io.Reader { return testfaults.NewSource(start, true) })
+			read(func() io.Reader { return testfaults.NewStuck(start) })
+		})
+	}
+
+	write := func(out io.Writer) {
+		for what := range 4 {
+			bw := bufio.NewWriterSize(out, 16)
+			w := NewWriter(&bw)
+			if what == 0 {
+				err := w.PrintfLine("a line that is %s", "longer than the buffer")
+				list.Look(err)
+				continue
+			}
+			d := w.DotWriter()
+			_, err := d.Write(strings.Bytes("a.\n.b longer than the buffer\n"[what:]))
+			list.Look(err)
+			err = d.Close()
+			list.Look(err)
+		}
+	}
+	for left := range 60 {
+		write(&testfaults.Sink{left})
+		write(&testfaults.ShortSink{Left: left})
+	}
+	list.Done()
 }

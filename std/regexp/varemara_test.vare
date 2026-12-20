@@ -4,6 +4,7 @@ package regexp
 // and of what its methods return, and searches of several threads at once.
 
 import (
+	"internal/testroutes"
 	"mem"
 	"regexp/syntax"
 	"strings"
@@ -285,4 +286,120 @@ func TestOnePassWorkMemory(t *testing.T) {
 	if n := track.Live(); n != 0 {
 		t.Errorf("%d blocks are in use after Free", n)
 	}
+}
+
+// What syntax.Parse says of an expression comes through every function that compiles one.
+func TestRoutesOfAnExpression(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Compile->compile->Parse.InvalidCharRange,
+		Compile->compile->Parse.InvalidEscape,
+		Compile->compile->Parse.InvalidNamedCapture,
+		Compile->compile->Parse.InvalidPerlOp,
+		Compile->compile->Parse.InvalidRepeatOp,
+		Compile->compile->Parse.InvalidRepeatSize,
+		Compile->compile->Parse.InvalidUTF8,
+		Compile->compile->Parse.MissingBracket,
+		Compile->compile->Parse.MissingParen,
+		Compile->compile->Parse.MissingRepeatArgument,
+		Compile->compile->Parse.NestingDepth,
+		Compile->compile->Parse.TrailingBackslash,
+		Compile->compile->Parse.UnexpectedParen,
+		CompilePOSIX->compile->Parse.InvalidCharRange,
+		CompilePOSIX->compile->Parse.InvalidEscape,
+		CompilePOSIX->compile->Parse.InvalidRepeatSize,
+		CompilePOSIX->compile->Parse.InvalidUTF8,
+		CompilePOSIX->compile->Parse.MissingBracket,
+		CompilePOSIX->compile->Parse.MissingParen,
+		CompilePOSIX->compile->Parse.MissingRepeatArgument,
+		CompilePOSIX->compile->Parse.NestingDepth,
+		CompilePOSIX->compile->Parse.TrailingBackslash,
+		CompilePOSIX->compile->Parse.UnexpectedParen,
+		Match->Compile->compile->Parse.InvalidCharRange,
+		Match->Compile->compile->Parse.InvalidEscape,
+		Match->Compile->compile->Parse.InvalidNamedCapture,
+		Match->Compile->compile->Parse.InvalidPerlOp,
+		Match->Compile->compile->Parse.InvalidRepeatOp,
+		Match->Compile->compile->Parse.InvalidRepeatSize,
+		Match->Compile->compile->Parse.InvalidUTF8,
+		Match->Compile->compile->Parse.MissingBracket,
+		Match->Compile->compile->Parse.MissingParen,
+		Match->Compile->compile->Parse.MissingRepeatArgument,
+		Match->Compile->compile->Parse.NestingDepth,
+		Match->Compile->compile->Parse.TrailingBackslash,
+		Match->Compile->compile->Parse.UnexpectedParen,
+		MatchReader->Compile->compile->Parse.InvalidCharRange,
+		MatchReader->Compile->compile->Parse.InvalidEscape,
+		MatchReader->Compile->compile->Parse.InvalidNamedCapture,
+		MatchReader->Compile->compile->Parse.InvalidPerlOp,
+		MatchReader->Compile->compile->Parse.InvalidRepeatOp,
+		MatchReader->Compile->compile->Parse.InvalidRepeatSize,
+		MatchReader->Compile->compile->Parse.InvalidUTF8,
+		MatchReader->Compile->compile->Parse.MissingBracket,
+		MatchReader->Compile->compile->Parse.MissingParen,
+		MatchReader->Compile->compile->Parse.MissingRepeatArgument,
+		MatchReader->Compile->compile->Parse.NestingDepth,
+		MatchReader->Compile->compile->Parse.TrailingBackslash,
+		MatchReader->Compile->compile->Parse.UnexpectedParen,
+		MatchString->Compile->compile->Parse.InvalidCharRange,
+		MatchString->Compile->compile->Parse.InvalidEscape,
+		MatchString->Compile->compile->Parse.InvalidNamedCapture,
+		MatchString->Compile->compile->Parse.InvalidPerlOp,
+		MatchString->Compile->compile->Parse.InvalidRepeatOp,
+		MatchString->Compile->compile->Parse.InvalidRepeatSize,
+		MatchString->Compile->compile->Parse.InvalidUTF8,
+		MatchString->Compile->compile->Parse.MissingBracket,
+		MatchString->Compile->compile->Parse.MissingParen,
+		MatchString->Compile->compile->Parse.MissingRepeatArgument,
+		MatchString->Compile->compile->Parse.NestingDepth,
+		MatchString->Compile->compile->Parse.TrailingBackslash,
+		MatchString->Compile->compile->Parse.UnexpectedParen,
+		Regexp.UnmarshalText->Compile->compile->Parse.InvalidCharRange,
+		Regexp.UnmarshalText->Compile->compile->Parse.InvalidEscape,
+		Regexp.UnmarshalText->Compile->compile->Parse.InvalidNamedCapture,
+		Regexp.UnmarshalText->Compile->compile->Parse.InvalidPerlOp,
+		Regexp.UnmarshalText->Compile->compile->Parse.InvalidRepeatOp,
+		Regexp.UnmarshalText->Compile->compile->Parse.InvalidRepeatSize,
+		Regexp.UnmarshalText->Compile->compile->Parse.InvalidUTF8,
+		Regexp.UnmarshalText->Compile->compile->Parse.MissingBracket,
+		Regexp.UnmarshalText->Compile->compile->Parse.MissingParen,
+		Regexp.UnmarshalText->Compile->compile->Parse.MissingRepeatArgument,
+		Regexp.UnmarshalText->Compile->compile->Parse.NestingDepth,
+		Regexp.UnmarshalText->Compile->compile->Parse.TrailingBackslash,
+		Regexp.UnmarshalText->Compile->compile->Parse.UnexpectedParen,
+		compile->Parse.InvalidCharRange,
+		compile->Parse.InvalidEscape,
+		compile->Parse.InvalidNamedCapture,
+		compile->Parse.InvalidPerlOp,
+		compile->Parse.InvalidRepeatOp,
+		compile->Parse.InvalidRepeatSize,
+		compile->Parse.InvalidUTF8,
+		compile->Parse.MissingBracket,
+		compile->Parse.MissingParen,
+		compile->Parse.MissingRepeatArgument,
+		compile->Parse.NestingDepth,
+		compile->Parse.TrailingBackslash,
+		compile->Parse.UnexpectedParen)
+	deep := strings.Concat(context.temp, strings.Repeat("(", 1001, context.temp), strings.Repeat(")", 1001, context.temp))
+	for _, expr := range []string{
+		"[b-a]", "\\8", "(?P<n", "(?z)", "a**", "a{1001}", "\xff", "[a", "(", "*", "a\\", ")", deep, "((((a{100}){100}){100}){100}){100}", "(?i)(?s", "\\pX", "(?P<n>a)(?P<n>b)",
+	} {
+		_, err := Compile(expr)
+		list.Look(err)
+		_, err = CompilePOSIX(expr)
+		list.Look(err)
+		_, err = compile(expr, syntax.Perl, false, context.temp)
+		list.Look(err)
+		_, err = MatchString(expr, "a")
+		list.Look(err)
+		_, err = Match(expr, nil)
+		list.Look(err)
+		r := strings.NewReader("a")
+		_, err = MatchReader(expr, &r)
+		list.Look(err)
+		var re Regexp
+		err = re.UnmarshalText(strings.Bytes(expr, context.temp))
+		list.Look(err)
+	}
+	list.Done()
 }
