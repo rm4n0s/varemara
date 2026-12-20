@@ -1,0 +1,85 @@
+Step 64.2: the memory and concurrency defects of the baseline, before and after.
+
+BEFORE: the library of steps 63.9 and 63.10 (revisions 5e2df9811b4f and 210c7033c3fe)
+
+encoding/json            gcc-asan-history    fail     exit 1        68.0 s   1105 MB
+encoding/json            clang-asan-history  fail     exit 1        59.4 s   1079 MB
+    ERROR: AddressSanitizer: stack-overflow on address 0x7ffdb3413f08 (pc 0x7f355dd64efd bp 0x7ffdb3414750 sp 0x7ffdb3413f10 T0)
+    SUMMARY: AddressSanitizer: stack-overflow std/runtime/os_libc.vare:134 in runtime_osAlloc
+
+os/signal                routes-native       fail     exit 2        17.1 s    486 MB
+os/signal                routes-gcc          fail     exit 2        24.2 s    648 MB
+os/signal                routes-clang        fail     exit 2        18.9 s    559 MB
+os/signal                routes-gcc-asan     fail     exit 2        54.3 s    800 MB
+os/signal                routes-clang-asan   fail     exit 2        49.5 s    711 MB
+    routes: the evidence of os/signal cannot be read: a record is "KIND ID ..." of a run that has started and not ended (line 16)
+
+runtime                  routes-native       fail     exit 2         3.6 s    182 MB
+runtime                  routes-gcc          pass     exit 0         8.6 s    294 MB
+runtime                  routes-clang        pass     exit 0         6.5 s    251 MB
+runtime                  routes-gcc-asan     pass     exit 0        26.8 s    493 MB
+runtime                  routes-clang-asan   pass     exit 0        25.7 s    352 MB
+    routes: the evidence of runtime is not of this program: the files of the package are not those of the stream
+
+text/template            routes-native       memory   exit 137     129.4 s   8192 MB
+text/template            routes-gcc          memory   exit 137     136.8 s   8192 MB
+text/template            routes-clang        memory   exit 137     140.0 s   8192 MB
+text/template            routes-gcc-asan     memory   exit 137     252.3 s   8192 MB
+text/template            routes-clang-asan   memory   exit 137     228.6 s   8192 MB
+
+text/template/parse      routes-native       timeout  exit 124     900.2 s   4236 MB
+text/template/parse      routes-gcc          timeout  exit 124     900.2 s   4235 MB
+text/template/parse      routes-clang        timeout  exit 124     900.3 s   4235 MB
+text/template/parse      routes-gcc-asan     timeout  exit 124     900.3 s   4237 MB
+text/template/parse      routes-clang-asan   timeout  exit 124     900.2 s   4235 MB
+
+AFTER: revision e7d74f0e0370, the 11 packages that the step changed, each in every mode
+
+$ scripts/audit-std.sh -memory 8 -jobs 4 -timeout 900 -only <the 11 packages>
+revision e7d74f0e0370
+packages 11
+with tests 11
+without tests 0
+using threads 2
+native               pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc                  pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+clang                pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+native-history       pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc-asan             pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+clang-asan           pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc-asan-history     pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+clang-asan-history   pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc-tsan             pass 0 fail 0 timeout 0 memory 0 untested 0 skipped 9 unsupported 2 missing 0
+clang-tsan           pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 9 unsupported 0 missing 0
+vet                  pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+vet-ownership        pass 4 fail 7 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-native        pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-gcc           pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-clang         pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-gcc-asan      pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-clang-asan    pass 11 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+
+encoding/json            gcc-asan-history    pass     exit 0        85.8 s   1153 MB
+encoding/json            clang-asan-history  pass     exit 0        72.1 s   1168 MB
+os/signal                routes-native       pass     exit 0         9.6 s    489 MB
+os/signal                routes-gcc          pass     exit 0        12.7 s    656 MB
+os/signal                routes-clang        pass     exit 0        11.1 s    563 MB
+os/signal                routes-gcc-asan     pass     exit 0        25.1 s    829 MB
+os/signal                routes-clang-asan   pass     exit 0        23.3 s    825 MB
+runtime                  routes-native       pass     exit 0         1.2 s    179 MB
+runtime                  routes-gcc          pass     exit 0         2.9 s    296 MB
+runtime                  routes-clang        pass     exit 0         2.0 s    239 MB
+runtime                  routes-gcc-asan     pass     exit 0        10.0 s    476 MB
+runtime                  routes-clang-asan   pass     exit 0         8.9 s    346 MB
+text/template            routes-native       pass     exit 0        39.5 s    811 MB
+text/template            routes-gcc          pass     exit 0        43.4 s   1063 MB
+text/template            routes-clang        pass     exit 0        43.0 s    926 MB
+text/template            routes-gcc-asan     pass     exit 0        83.8 s   1624 MB
+text/template            routes-clang-asan   pass     exit 0        77.9 s   1613 MB
+text/template/parse      routes-native       pass     exit 0        17.0 s    554 MB
+text/template/parse      routes-gcc          pass     exit 0        19.4 s    730 MB
+text/template/parse      routes-clang        pass     exit 0        17.8 s    636 MB
+text/template/parse      routes-gcc-asan     pass     exit 0        32.3 s    931 MB
+text/template/parse      routes-clang-asan   pass     exit 0        29.9 s    931 MB
+
+The 7 failures of vet-ownership are missing declarations (step 64.3), not a broken one.
