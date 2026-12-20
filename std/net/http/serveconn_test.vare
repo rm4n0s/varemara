@@ -3106,19 +3106,39 @@ func TestWriteDeadlineExtendedOnNewRequest(t *testing.T) {
 	run(t, testWriteDeadlineExtendedOnNewRequest)
 }
 
+// The time is the one for the handshake of TLS too, which a busy machine may not do in
+// 250 ms, so the test begins again with more of it, as Go's tryTimeouts does. A deadline
+// that stays ends the third request of every round.
 func testWriteDeadlineExtendedOnNewRequest(t *testing.T, mode testMode) {
+	const most = 8 * time.Second
+	for timeout := 250 * time.Millisecond; ; timeout *= 2 {
+		n, err := threeRequests(t, mode, timeout)
+		if err == nil {
+			return
+		}
+		if timeout >= most {
+			t.Fatalf("Get #%d with a time of %v: %v", n, timeout, err)
+		}
+		free(err)
+	}
+}
+
+// threeRequests sends three requests on one connection within more time than a write may
+// take, and returns the number of the one that failed.
+func threeRequests(t *testing.T, mode testMode, timeout time.Duration) (int, error) {
 	cs := prepareServerMode(t, mode, HandlerFunc(nothing))
 	defer cs.Free()
-	cs.srv.WriteTimeout = 250 * time.Millisecond
+	cs.srv.WriteTimeout = timeout
 	cs.startMode()
 	for i := 1; i <= 3; i++ {
 		res, err := cs.c.Get(cs.url)
 		if err != nil {
-			t.Fatalf("Get #%d: %v", i, err)
+			return i, err
 		}
 		res.Free()
-		time.Sleep(cs.srv.WriteTimeout / 2)
+		time.Sleep(timeout / 2)
 	}
+	return 0, nil
 }
 
 // Test that the HTTP server handles a write deadline that the program sets on the

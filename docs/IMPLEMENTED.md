@@ -5604,5 +5604,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Branch:** fix/m63-gentables, above the fix before.
 - **Summary:** the whole run on the commit before found a program that hung: a server whose handler passes the body of its request on to another server over HTTP/2, cancels that request and returns. The client waited for the body to be closed and not for the thread that was still in a Read of it; the server then freed the body, and the thread waited for a lock in that memory, for ever. `cancelRequest` of `std/net/http/internal/http2/transport.vare` now lets no thread into the request any more (its body, its trailers, its hooks) and waits until all are out, and every way that gives the request back calls it: the close of a response, of one without a body too, and the failures of `RoundTrip`. HTTP/1 joins the thread that writes the body, and has no such window.
 - **Tests:** `TestTransportLeavesRequestBody` (a body whose Read ends 50 ms after its Close; without a response, with one that has a body, and with one that has none): without the repair all three fail.
-- **Checks:** @CHECKS-M63@
+- **Checks:** gofmt nothing, `go vet ./...` clean, `golangci-lint run` 0 issues, `varemara fmt -l` of `std` and `tools` nothing; the tests of the client of HTTP/2 and the test that hung also with `-sanitize` and `-sanitize-threads`. Of the whole `go test -race ./...` on this commit, every package but `internal/e2e` and `TestRun` (2,175 s) pass; `TestVaremaraTests` (7,747 s) fails in one test of `net/http`, which the next fix is about.
 - **Deviations and follow-ups:** a Read of a request's body that never ends after Close now holds up the close of the response, where Go leaves the reader behind: `docs/QUESTIONS.md` 914.
+
+## M63 fix: Give the handshake of a test more time on a busy machine
+
+- **Date:** 2026-12-20
+- **Branch:** fix/m63-gentables, above the fix before.
+- **Summary:** in the whole run on the commit before, `TestWriteDeadlineExtendedOnNewRequest/http2` failed once, with clang and without vectors: its first request ended with `EOF`. The `WriteTimeout` of the server, 250 ms in this test, is the limit of the handshake of TLS too, as in Go, and the run was one of many on the machine. With nine busy loops on the one processor of the test it fails 40 times of 40. The test now begins again with twice the time, up to 8 s, as Go's `tryTimeouts` and the other tests of the timeouts of the file do. The library is unchanged.
+- **Tests:** the test itself: it passes with nine and with fourteen busy loops beside it on one processor. With a server that does not renew the deadline, the third request fails in every round, and so does the test.
+- **Checks:** @CHECKS-M63@
+- **Deviations and follow-ups:** none.
