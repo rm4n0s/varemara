@@ -1,0 +1,161 @@
+// The threads of the package, over whole routes (SPEC §17.5): the one that closes old connections, and the ones that
+// wait for the end of a token. Written for Varemara.
+
+package sql
+
+import (
+	"cancel"
+	"destiny"
+	"internal/testoutcomes"
+	"testing"
+	"time"
+)
+
+// The thread that closes old connections starts when the first connection is given back, whatever was done with it;
+// a query and a transaction with a token start a thread that waits for it. Free joins them all.
+func TestWholeOfThreads(t *testing.T) {
+	ops := [...]func(db *DB) cant{
+		func(db *DB) cant { try db.Ping() },
+		func(db *DB) cant { _ = try db.Exec("x") },
+		func(db *DB) cant {
+			s := try db.Prepare("x")
+			s.Free()
+		},
+		func(db *DB) cant { try closeRows(try db.Query("x")) },
+		func(db *DB) cant {
+			r := try db.Query("x")
+			r.Free()
+		},
+		func(db *DB) cant {
+			r := try db.Query("x")
+			defer r.Free()
+			for r.Next() {
+			}
+		},
+		func(db *DB) cant {
+			r := try db.Query("x")
+			defer r.Free()
+			_ = r.NextResultSet()
+		},
+		func(db *DB) cant {
+			r := db.QueryRow("x")
+			r.Free()
+		},
+		func(db *DB) cant {
+			n := 0
+			r := db.QueryRow("x")
+			_ = r.Scan(&n)
+		},
+		func(db *DB) cant {
+			c := try db.Conn()
+			defer c.Free()
+			try closeRows(try c.Query("x"))
+			r := c.QueryRow("x")
+			r.Free()
+			tx := try c.BeginTx(nil)
+			defer tx.Free()
+			try tx.Commit()
+			try c.Close()
+		},
+		func(db *DB) cant {
+			c := try db.Conn()
+			c.Free()
+		},
+		func(db *DB) cant {
+			tx := try db.Begin()
+			defer tx.Free()
+			try closeRows(try tx.Query("x"))
+			r := tx.QueryRow("x")
+			r.Free()
+			try tx.Commit()
+		},
+		func(db *DB) cant {
+			tx := try db.BeginTx(nil)
+			defer tx.Free()
+			try tx.Rollback()
+		},
+		func(db *DB) cant {
+			tx := try db.Begin()
+			tx.Free()
+		},
+	}
+	again := [...]func(s *Stmt) cant{
+		func(s *Stmt) cant { _ = try s.Exec() },
+		func(s *Stmt) cant { try closeRows(try s.Query()) },
+		func(s *Stmt) cant {
+			r := s.QueryRow()
+			r.Free()
+		},
+	}
+	tree := destiny.NewTree()
+	defer tree.Free()
+	source := cancel.New()
+	defer source.Free()
+	for _, token := range [...]*cancel.Token{nil, source.Token()} {
+		for i, op := range ops {
+			c := scriptConnector{s: &script{fast: true}}
+			db := OpenDB(&c)
+			db.SetConnMaxLifetime(time.Hour) // it has no connection yet, and starts nothing
+			context.cancel, context.fate = token, tree
+			if err := op(db); err != nil {
+				t.Errorf("operation %d: %v", i, err)
+			}
+			db.Free()
+			context.cancel, context.fate = nil, nil
+		}
+		for i, op := range again {
+			c := scriptConnector{s: &script{}}
+			db := OpenDB(&c)
+			s, err := db.Prepare("x")
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.SetMaxIdleConns(-1) // the connection is closed, so that the next one is the first again
+			db.SetConnMaxLifetime(time.Hour)
+			db.SetMaxIdleConns(1)
+			context.cancel, context.fate = token, tree
+			if err := op(s); err != nil {
+				t.Errorf("a statement, operation %d: %v", i, err)
+			}
+			s.Free()
+			db.Free()
+			context.cancel, context.fate = nil, nil
+		}
+	}
+	started, joined := tree.Tagged("Started"), tree.Tagged("Joined")
+	defer started.Free()
+	defer joined.Free()
+	if started.Len() != joined.Len() {
+		t.Errorf("%d threads were started and %d joined", started.Len(), joined.Len())
+	}
+	testoutcomes.Whole(t, tree,
+		Conn.BeginTx->DB.beginDC.Started,
+		Conn.Close->Conn.close->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Conn.Free->Conn.close->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Conn.Query->DB.queryDC->DB.newRows->Rows.initContextClose.Started,
+		Conn.QueryRow->Conn.Query->DB.queryDC->DB.newRows->Rows.initContextClose.Started,
+		DB.Begin->DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC.Started,
+		DB.BeginTx->DB.retry->DB.BeginTx.func1->DB.beginDC.Started,
+		DB.Exec->DB.retry->DB.Exec.func1->DB.execDC->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		DB.Free.Joined,
+		DB.Ping->DB.pingDC->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		DB.Prepare->DB.retry->DB.Prepare.func1->DB.prepareDC->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		DB.Query->DB.retry->DB.Query.func1->DB.queryDC->DB.newRows->Rows.initContextClose.Started,
+		DB.QueryRow->DB.Query->DB.retry->DB.Query.func1->DB.queryDC->DB.newRows->Rows.initContextClose.Started,
+		Row.Free->Rows.Free->Rows.Close->Rows.close->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Row.Free->Rows.Free.Joined,
+		Row.Scan->Row.Free->Rows.Free.Joined,
+		Row.Scan->Rows.Next->Rows.Close->Rows.close->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Rows.Close->Rows.close->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Rows.Free->Rows.Close->Rows.close->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Rows.Free.Joined,
+		Rows.Next->Rows.Close->Rows.close->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Rows.NextResultSet->Rows.Close->Rows.close->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Stmt.Exec->DB.retry->Stmt.Exec.func1->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Stmt.Query->DB.retry->Stmt.Query.func1->DB.newRows->Rows.initContextClose.Started,
+		Stmt.QueryRow->Stmt.Query->DB.retry->Stmt.Query.func1->DB.newRows->Rows.initContextClose.Started,
+		Tx.Commit->Tx.end->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Tx.Free->Tx.rollback->Tx.end->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started,
+		Tx.Free.Joined,
+		Tx.Rollback->Tx.rollback->Tx.end->held.release->driverConn.releaseConn->DB.putConn->DB.putConnDBLocked->DB.startCleanerLocked.Started)
+}
