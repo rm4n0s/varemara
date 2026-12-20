@@ -52,7 +52,8 @@ func TestWholeOfServerAndClient(t *testing.T) {
 		}
 	}
 	testoutcomes.Closed(t, tree)
-	testoutcomes.Joined(t, tree)
+	// The threads of the server: the thread that reads a connection of HTTP/2 of the client records nothing.
+	testoutcomes.Joined(t, serverSide(tree))
 	testoutcomes.Grown(t, tree,
 		Client.Do->Client.send->Transport.RoundTrip->Transport.altRoundTrip->h2RoundTripper.RoundTrip->Transport.roundTripH2->Transport.RoundTrip->Transport.RoundTripOpt->ClientConn.RoundTrip->ClientConn.roundTrip->ClientConn.startRequest.Started,
 		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Dial->Dialer.Dial.Dialed,
@@ -140,4 +141,29 @@ func serveAll(t *testing.T, tree *destiny.Tree, mode testMode, h Handler) {
 	}
 	post.Free()
 	cs.Free()
+}
+
+// A connection of HTTP/2 outlives the request that dialed it, and so does its thread that reads: it must not record
+// on the tree of that request, which the program frees when the request is done. The requests that come after it,
+// without a tree, have their answers read by the same thread.
+func TestConnectionOutlivesTheTree(t *testing.T) {
+	plain := HandlerFunc(answerAll)
+	cs := newServerMode(t, http2Mode, &plain)
+	defer cs.Free()
+	tree := destiny.NewTree()
+	context.fate = tree
+	get := newTestRequest(t, "GET", strings.Concat(context.temp, cs.url, "/new"), nil)
+	if status, _ := send(t, &cs.c, get); status != 200 {
+		t.Fatalf("the first request: %d", status)
+	}
+	get.Free()
+	context.fate = nil
+	tree.Free()
+	for range 20 {
+		get := newTestRequest(t, "GET", strings.Concat(context.temp, cs.url, "/new"), nil)
+		if status, _ := send(t, &cs.c, get); status != 200 {
+			t.Errorf("a later request: %d", status)
+		}
+		get.Free()
+	}
 }

@@ -711,7 +711,7 @@ func TestServerFreeEndsThreads(t *testing.T) {
 		}
 		_ = readAll(t, conn)
 		conn.Free()
-		cs.srv.Free()
+		cs.freeServer()
 		if n := atomic.LoadInt32(&ended); n != 1 {
 			t.Errorf("%d threads of connections had ended when Free returned, want 1", n)
 		}

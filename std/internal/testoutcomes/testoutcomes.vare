@@ -13,7 +13,6 @@ import (
 //
 // vet:borrow t
 // vet:borrow tree
-// vet:borrow want
 func Grown(t *testing.T, tree *destiny.Tree, want ...route) {
 	for _, r := range want {
 		if !tree.HasRoute(r) {
@@ -27,7 +26,6 @@ func Grown(t *testing.T, tree *destiny.Tree, want ...route) {
 //
 // vet:borrow t
 // vet:borrow tree
-// vet:borrow want
 func Whole(t *testing.T, tree *destiny.Tree, want ...route) {
 	missing, extra := tree.Ends(want...)
 	defer free(missing)

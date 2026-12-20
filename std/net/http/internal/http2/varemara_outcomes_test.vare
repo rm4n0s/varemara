@@ -16,7 +16,8 @@ func TestWholeOfThreads(t *testing.T) {
 	for how := range 6 {
 		exchange(t, tree, how)
 	}
-	testoutcomes.Joined(t, tree)
+	// The threads of the server; the client's reader records nothing, so those of the client are not all there.
+	testoutcomes.Joined(t, tree.Only(Server.serveConn, context.temp))
 	testoutcomes.Grown(t, tree,
 		ClientConn.Ping->ClientConn.startPingWriter.Started,
 		ClientConn.RoundTrip->ClientConn.roundTrip->ClientConn.startRequest.Started,

@@ -961,9 +961,12 @@ func (cc *ClientConn) writeInitialFrames(conf Config, maxHeaderTableSize uint32)
 	try cc.bw.Flush()
 }
 
-// startReader starts the thread of readLoop.
+// startReader starts the thread of readLoop. The connection outlives the request that
+// made it, and so does the thread: it records on no tree, since the program frees the
+// tree of a request when the request is done (net/http's watcher does the same).
 func (cc *ClientConn) startReader() cant {
 	th := try thread.Start(func() cant {
+		context.fate = nil
 		cc.readLoop()
 	}, cc.alloc)
 	cc.reader = th
@@ -2654,6 +2657,7 @@ func (cc *ClientConn) startGoAwayWriter(code ErrCode) int {
 	ticket := cc.goAwayStarted
 	cc.mu.Unlock()
 	th, err := thread.Start(func() cant {
+		context.fate = nil // it may outlive the caller, who waits for it at most 250 ms
 		cc.wmu.Lock()
 		_ = cc.fr.WriteGoAway(0, code, nil)
 		_ = cc.bw.Flush()
@@ -3837,6 +3841,7 @@ func errStartThreadMake() cant StartFailed {
 func (cc *ClientConn) startPingWriter(p [8]byte, pc *pingCall) bool {
 	rec := cc.newBg()
 	th, err := thread.Start(func() cant {
+		context.fate = nil // it may outlive Ping, which can give up
 		cc.wmu.Lock()
 		werr := cc.fr.WritePing(false, p)
 		if werr == nil {

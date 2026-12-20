@@ -39,8 +39,9 @@ type clientServer struct {
 	protocols Protocols // of the server, in https1Mode
 
 	// tree records what the server does, in a test that records nothing itself: each thread that the server
-	// starts is joined when it is freed.
-	tree *destiny.Tree
+	// starts is joined when it is freed. started says that start or startTLS started the server.
+	tree    *destiny.Tree
+	started bool
 
 	// for startTLS
 	cert         tls.Certificate
@@ -94,6 +95,7 @@ func (cs *clientServer) start() {
 	}
 	cs.addr = cs.l.Addr().String(context.temp)
 	cs.url = strings.Concat(context.temp, "http://", cs.addr)
+	cs.started = true
 	cs.main, err = thread.Start(func() cant {
 		if cs.tree != nil {
 			context.fate = cs.tree
@@ -145,6 +147,7 @@ func (cs *clientServer) startTLS() {
 	}
 	cs.addr = cs.l.Addr().String(context.temp)
 	cs.url = strings.Concat(context.temp, "https://", cs.addr)
+	cs.started = true
 	cs.main, err = thread.Start(func() cant {
 		if cs.tree != nil {
 			context.fate = cs.tree
@@ -247,10 +250,30 @@ func (cs *clientServer) Free() {
 	free(cs.logger)
 	cs.logged.Free()
 	if cs.tree != nil {
-		testoutcomes.Joined(cs.t, cs.tree)
+		cs.serverJoined()
 		cs.tree.Free()
 	}
 	free(cs)
+}
+
+// serverJoined fails the test when a thread that the server started is not joined. The
+// threads of clients are left out (what goes through RoundTrip, Do and the Free of a
+// Transport or a Response): a handler may be a client, and the thread that reads
+// a connection of HTTP/2 records nothing, since the connection outlives the request
+// that dialed it.
+func (cs *clientServer) serverJoined() {
+	if !cs.started {
+		return // the test started the server itself
+	}
+	testoutcomes.Joined(cs.t, serverSide(cs.tree))
+}
+
+// serverSide is a copy of the tree, in context.temp, without what clients did.
+//
+// vet:borrow tree
+func serverSide(tree *destiny.Tree) *destiny.Tree {
+	a := context.temp
+	return tree.Without(Transport.RoundTrip, a).Without(Transport.Free, a).Without(Client.Do, a).Without(Response.Free, a)
 }
 
 // freeServer frees the server, while its tree records.
