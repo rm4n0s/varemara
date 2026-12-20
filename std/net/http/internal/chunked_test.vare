@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"internal/testroutes"
 	"io"
 	"strings"
 	"testing"
@@ -463,4 +464,94 @@ func (r *repeatReader) Read(p []byte) int cant EOF {
 	n := fill(p, r.rest)
 	r.rest = r.rest[n:]
 	return n
+}
+
+// faultyWire takes a number of writes, and fails from then on, or takes less than it was given.
+type faultyWire struct {
+	left  int
+	short bool
+}
+
+func (f *faultyWire) Write(p []byte) int cant Broken {
+	if f.left > 0 {
+		f.left--
+		return len(p)
+	}
+	if f.short {
+		return len(p) - 1
+	}
+	fail Broken("broken")
+}
+
+// faultyText is a faultyWire that takes strings too.
+type faultyText struct{ wire faultyWire }
+
+func (f *faultyText) Write(p []byte) int cant { return try f.wire.Write(p) }
+
+func (f *faultyText) WriteString(s string) int cant Broken {
+	if f.wire.left > 0 {
+		f.wire.left--
+		return len(s)
+	}
+	fail Broken("broken")
+}
+
+// silent gives nothing, and never says that it is at its end.
+type silent struct{}
+
+func (silent) Read(p []byte) int cant { return 0 }
+
+// Each write of a chunk may be the one that fails, and each read of the line before one.
+func TestRoutesOfAChunk(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		ChunkedWriter.Close->WriteString->faultyText.WriteString.Broken,
+		ChunkedWriter.Close->WriteString->faultyWire.Write.Broken,
+		ChunkedWriter.Write->WriteString->faultyText.WriteString.Broken,
+		ChunkedWriter.Write->WriteString->faultyWire.Write.Broken,
+		ChunkedWriter.Write->Writer.Flush->Writer.flush->faultyWire.Write.Broken,
+		ChunkedWriter.Write->Writer.Flush.ShortWrite,
+		ChunkedWriter.Write->faultyText.Write->faultyWire.Write.Broken,
+		ChunkedWriter.Write->faultyWire.Write.Broken,
+		ChunkedWriter.Write.ShortWrite,
+		readChunkLine->Reader.ReadSlice.EOF,
+		readChunkLine->Reader.ReadSlice.NoProgress)
+	five := strings.Bytes("hello", context.temp)
+	for left := range 4 {
+		for _, short := range []bool{false, true} {
+			wire := faultyWire{left, short}
+			cw := ChunkedWriter{&wire}
+			_, err := cw.Write(five)
+			list.Look(err)
+			wire = faultyWire{left, short}
+			err = cw.Close()
+			list.Look(err)
+
+			wire = faultyWire{left, short}
+			out := bufio.NewWriterSize(&wire, 16)
+			cw = ChunkedWriter{&FlushAfterChunkWriter{&out}}
+			_, err = cw.Write(five)
+			list.Look(err)
+		}
+		words := faultyText{faultyWire{left, false}}
+		cw := ChunkedWriter{&words}
+		_, err := cw.Write(five)
+		list.Look(err)
+		words = faultyText{faultyWire{left, false}}
+		err = cw.Close()
+		list.Look(err)
+	}
+
+	none := strings.NewReader("")
+	br := bufio.NewReader(&none)
+	_, _, err := readChunkLine(&br)
+	if !list.Fails(err) {
+		t.Error("readChunkLine of nothing: no error")
+	}
+	br = bufio.NewReader(silent{})
+	_, _, err = readChunkLine(&br)
+	if !list.Fails(err) {
+		t.Error("readChunkLine of a silent reader: no error")
+	}
+	list.Done()
 }

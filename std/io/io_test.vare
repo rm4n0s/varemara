@@ -915,3 +915,134 @@ func TestMemory(t *testing.T) {
 		t.Errorf("Copy from a reader = %d, %v with %d allocations of context.allocator, want 5, nil, 1", n2, cerr2, read)
 	}
 }
+
+// faulty fails in every function.
+type faulty struct{}
+
+func (faulty) Read(p []byte) int cant Broken { fail Broken("broken") }
+
+func (faulty) ReadAt(p []byte, off int64) int cant Broken { fail Broken("broken") }
+
+func (faulty) WriteAt(p []byte, off int64) int cant Broken { fail Broken("broken") }
+
+type faultyWriter struct{}
+
+func (faultyWriter) Write(p []byte) int cant Broken { fail Broken("broken") }
+
+// faultyText is a writer that takes strings, and nothing else.
+type faultyText struct{}
+
+func (faultyText) Write(p []byte) int cant { return len(p) }
+
+func (faultyText) WriteString(s string) int cant Broken { fail Broken("broken") }
+
+// faultyFrom is a writer that reads by itself.
+type faultyFrom struct{}
+
+func (faultyFrom) Write(p []byte) int cant { return len(p) }
+
+func (faultyFrom) ReadFrom(r Reader) int64 cant Broken { fail Broken("broken") }
+
+// faultyTo is a reader that writes by itself.
+type faultyTo struct{}
+
+func (faultyTo) Read(p []byte) int cant EOF { fail EOF("EOF") }
+
+func (faultyTo) WriteTo(w Writer) int64 cant Broken { fail Broken("broken") }
+
+// Each function passes on what the reader or the writer behind it fails with. The package internal/testroutes
+// imports this one, so the routes are named one by one.
+func TestRoutesOfWhatIsBehind(t *testing.T) {
+	context.allocator = context.temp
+	full := func() *Buffer { return newBuffer(bytesOf("hello")) }
+	var four [4]byte
+
+	_, err := Copy(full(), faulty{})
+	if err == nil || !err.HasRoute(Copy->copyBuffer->faulty.Read.Broken) {
+		t.Errorf("Copy from a broken reader: %v", err)
+	}
+	_, err = Copy(full(), faultyTo{})
+	if err == nil || !err.HasRoute(Copy->copyBuffer->faultyTo.WriteTo.Broken) {
+		t.Errorf("Copy from a reader that writes: %v", err)
+	}
+	_, err = CopyBuffer(full(), faulty{}, four[:])
+	if err == nil || !err.HasRoute(CopyBuffer->copyBuffer->faulty.Read.Broken) {
+		t.Errorf("CopyBuffer from a broken reader: %v", err)
+	}
+	_, err = CopyBuffer(full(), faultyTo{}, four[:])
+	if err == nil || !err.HasRoute(CopyBuffer->copyBuffer->faultyTo.WriteTo.Broken) {
+		t.Errorf("CopyBuffer from a reader that writes: %v", err)
+	}
+	_, err = CopyBuffer(faultyFrom{}, full(), four[:])
+	if err == nil || !err.HasRoute(CopyBuffer->copyBuffer->faultyFrom.ReadFrom.Broken) {
+		t.Errorf("CopyBuffer to a writer that reads: %v", err)
+	}
+	_, err = CopyBuffer(faultyWriter{}, full(), four[:])
+	if err == nil || !err.HasRoute(CopyBuffer->copyBuffer->faultyWriter.Write.Broken) {
+		t.Errorf("CopyBuffer to a broken writer: %v", err)
+	}
+	_, err = CopyN(full(), faulty{}, 5)
+	if err == nil || !err.HasRoute(CopyN->copyBuffer->LimitedReader.Read->faulty.Read.Broken) {
+		t.Errorf("CopyN from a broken reader: %v", err)
+	}
+	_, err = CopyN(faultyFrom{}, full(), 5)
+	if err == nil || !err.HasRoute(CopyN->copyBuffer->faultyFrom.ReadFrom.Broken) {
+		t.Errorf("CopyN to a writer that reads: %v", err)
+	}
+	_, err = CopyN(faultyWriter{}, full(), 5)
+	if err == nil || !err.HasRoute(CopyN->copyBuffer->faultyWriter.Write.Broken) {
+		t.Errorf("CopyN to a broken writer: %v", err)
+	}
+
+	o := NewOffsetWriter(faulty{}, 0)
+	_, err = o.Write(four[:])
+	if err == nil || !err.HasRoute(OffsetWriter.Write->faulty.WriteAt.Broken) {
+		t.Errorf("OffsetWriter.Write: %v", err)
+	}
+	_, err = o.WriteAt(four[:], 0)
+	if err == nil || !err.HasRoute(OffsetWriter.WriteAt->faulty.WriteAt.Broken) {
+		t.Errorf("OffsetWriter.WriteAt: %v", err)
+	}
+	s := NewSectionReader(faulty{}, 0, 9)
+	_, err = s.Read(four[:])
+	if err == nil || !err.HasRoute(SectionReader.Read->faulty.ReadAt.Broken) {
+		t.Errorf("SectionReader.Read: %v", err)
+	}
+	_, err = s.ReadAt(four[:], 0)
+	if err == nil || !err.HasRoute(SectionReader.ReadAt->faulty.ReadAt.Broken) {
+		t.Errorf("SectionReader.ReadAt: %v", err)
+	}
+	_, err = WriteString(faultyText{}, "text")
+	if err == nil || !err.HasRoute(WriteString->faultyText.WriteString.Broken) {
+		t.Errorf("WriteString: %v", err)
+	}
+	_, err = NopCloser(faulty{}).Read(four[:])
+	if err == nil || !err.HasRoute(nopCloser.Read->faulty.Read.Broken) {
+		t.Errorf("nopCloser.Read: %v", err)
+	}
+
+	_, err = MultiReader(full()).WriteTo(faultyFrom{})
+	if err == nil || !err.HasRoute(multiReader.WriteTo->multiReader.writeToWithBuffer->copyBuffer->faultyFrom.ReadFrom.Broken) {
+		t.Errorf("multiReader.WriteTo a writer that reads: %v", err)
+	}
+	_, err = MultiReader(full()).WriteTo(faultyWriter{})
+	if err == nil || !err.HasRoute(multiReader.WriteTo->multiReader.writeToWithBuffer->copyBuffer->faultyWriter.Write.Broken) {
+		t.Errorf("multiReader.WriteTo a broken writer: %v", err)
+	}
+	_, err = MultiReader(faultyTo{}).WriteTo(full())
+	if err == nil || !err.HasRoute(multiReader.WriteTo->multiReader.writeToWithBuffer->copyBuffer->faultyTo.WriteTo.Broken) {
+		t.Errorf("multiReader.WriteTo of a reader that writes: %v", err)
+	}
+	_, err = MultiWriter(faultyWriter{}).Write(four[:])
+	if err == nil || !err.HasRoute(multiWriter.Write->faultyWriter.Write.Broken) {
+		t.Errorf("multiWriter.Write: %v", err)
+	}
+	_, err = MultiWriter(faultyWriter{}).WriteString("text")
+	if err == nil || !err.HasRoute(multiWriter.WriteString->faultyWriter.Write.Broken) {
+		t.Errorf("multiWriter.WriteString: %v", err)
+	}
+	_, err = MultiWriter(faultyText{}).WriteString("text")
+	if err == nil || !err.HasRoute(multiWriter.WriteString->faultyText.WriteString.Broken) {
+		t.Errorf("multiWriter.WriteString of a writer of strings: %v", err)
+	}
+}

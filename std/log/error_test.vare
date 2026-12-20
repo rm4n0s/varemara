@@ -254,3 +254,17 @@ func TestOutputAt(t *testing.T) {
 		t.Errorf("got %s, and the line is %s", got, b.String())
 	}
 }
+
+func TestRoutesOfOutputAt(t *testing.T) {
+	var w brokenWriter
+	l := New(&w, "", 0)
+	defer free(l)
+	err := l.OutputAt("f", 1, "text")
+	if err == nil || !err.HasRoute(Logger.OutputAt->Logger.output->Logger.write->brokenWriter.Write.Broken) {
+		t.Errorf("OutputAt to a broken writer: %v", err)
+	}
+	err = l.write(nil, "f", 1)
+	if err == nil || !err.HasRoute(Logger.write->brokenWriter.Write.Broken) {
+		t.Errorf("write to a broken writer: %v", err)
+	}
+}

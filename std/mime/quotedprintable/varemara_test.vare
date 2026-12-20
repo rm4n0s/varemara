@@ -119,3 +119,42 @@ func TestBroken(t *testing.T) {
 	}
 	list.Done()
 }
+
+// faultyWriter takes a number of writes, and fails from then on.
+type faultyWriter struct{ left int }
+
+func (f *faultyWriter) Write(p []byte) int cant Broken {
+	if f.left == 0 {
+		fail Broken("broken")
+	}
+	f.left--
+	return len(p)
+}
+
+// Every way from Write and Close to the writer behind it.
+func TestRoutesOfTheWriter(t *testing.T) {
+	list := testroutes.Of(t,
+		Writer.Close->Writer.checkLastByte->Writer.encode->Writer.insertSoftLineBreak->Writer.insertCRLF->Writer.flush->faultyWriter.Write.Broken,
+		Writer.Close->Writer.flush->faultyWriter.Write.Broken,
+		Writer.Write->Writer.encode->Writer.insertSoftLineBreak->Writer.insertCRLF->Writer.flush->faultyWriter.Write.Broken,
+		Writer.Write->Writer.write->Writer.checkLastByte->Writer.encode->Writer.insertSoftLineBreak->Writer.insertCRLF->Writer.flush->faultyWriter.Write.Broken,
+		Writer.Write->Writer.write->Writer.insertCRLF->Writer.flush->faultyWriter.Write.Broken,
+		Writer.Write->Writer.write->Writer.insertSoftLineBreak->Writer.insertCRLF->Writer.flush->faultyWriter.Write.Broken)
+	line := strings.Repeat("a", 74, context.temp)
+	for _, text := range []string{
+		strings.Concat(context.temp, line, "bcd"), strings.Concat(context.temp, line, "\xff"), "a\n", "a \n",
+		strings.Concat(context.temp, line, " \n"), strings.Concat(context.temp, line, " "), strings.Concat(context.temp, line[1:], "\xff"), "a",
+	} {
+		for left := range 3 {
+			out := faultyWriter{left}
+			w := NewWriter(&out)
+			_, err := w.Write(strings.Bytes(text, context.temp))
+			list.Look(err)
+			if err == nil {
+				err = w.Close()
+				list.Look(err)
+			}
+		}
+	}
+	list.Done()
+}

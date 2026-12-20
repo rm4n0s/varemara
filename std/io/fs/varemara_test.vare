@@ -353,3 +353,162 @@ func TestWalkDirRootError(t *testing.T) {
 	}
 	list.Done()
 }
+
+// faultyFS fails in each of its functions, and what it opens does when opens is set.
+type faultyFS struct{ opens bool }
+
+func (f faultyFS) Open(name string, a mem.Allocator = context.allocator) File cant Broken {
+	if !f.opens {
+		fail Broken("broken")
+	}
+	return new(faultyFile, a)
+}
+
+type faultyFile struct{}
+
+func (faultyFile) Stat() FileInfo cant Broken { fail Broken("broken") }
+
+func (faultyFile) Read(p []byte) int cant Broken { fail Broken("broken") }
+
+func (faultyFile) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry cant Broken { fail Broken("broken") }
+
+func (faultyFile) Close() cant {}
+
+// faultyOwn has every function that a file system may have besides Open.
+type faultyOwn struct{ faultyFS }
+
+func (faultyOwn) Glob(pattern string, a mem.Allocator = context.allocator) []string cant Broken { fail Broken("broken") }
+
+func (faultyOwn) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Broken { fail Broken("broken") }
+
+func (faultyOwn) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant Broken { fail Broken("broken") }
+
+func (faultyOwn) Stat(name string) FileInfo cant Broken { fail Broken("broken") }
+
+func (faultyOwn) Sub(dir string) FS cant Broken { fail Broken("broken") }
+
+// faultyLinks has the functions for links.
+type faultyLinks struct{ faultyFS }
+
+func (faultyLinks) ReadLink(name string, a mem.Allocator = context.allocator) string cant Broken { fail Broken("broken") }
+
+func (faultyLinks) Lstat(name string) FileInfo cant Broken { fail Broken("broken") }
+
+// What a file system fails with comes through every function of the package, and through a Subtree of it.
+func TestRoutesOfAFileSystem(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Glob->Subtree.Glob->Glob->faultyOwn.Glob.Broken,
+		Glob->faultyOwn.Glob.Broken,
+		Lstat->Stat->faultyFS.Open.Broken,
+		Lstat->Stat->faultyFile.Stat.Broken,
+		Lstat->Stat->faultyOwn.Stat.Broken,
+		Lstat->Stat->one.Open.NotExist,
+		Lstat->Subtree.Lstat->Lstat->Stat->faultyFS.Open.Broken,
+		Lstat->Subtree.Lstat->Lstat->Stat->faultyFile.Stat.Broken,
+		Lstat->Subtree.Lstat->Lstat->Stat->faultyOwn.Stat.Broken,
+		Lstat->Subtree.Lstat->Lstat->Stat->one.Open.NotExist,
+		Lstat->Subtree.Lstat->Lstat->faultyLinks.Lstat.Broken,
+		Lstat->faultyLinks.Lstat.Broken,
+		ReadDir->Subtree.ReadDir->ReadDir->faultyFS.Open.Broken,
+		ReadDir->Subtree.ReadDir->ReadDir->faultyFile.ReadDir.Broken,
+		ReadDir->Subtree.ReadDir->ReadDir->faultyOwn.ReadDir.Broken,
+		ReadDir->Subtree.ReadDir->ReadDir->one.Open.NotExist,
+		ReadDir->faultyFS.Open.Broken,
+		ReadDir->faultyFile.ReadDir.Broken,
+		ReadDir->faultyOwn.ReadDir.Broken,
+		ReadDir->one.Open.NotExist,
+		ReadFile->Subtree.ReadFile->ReadFile->faultyFS.Open.Broken,
+		ReadFile->Subtree.ReadFile->ReadFile->faultyFile.Read.Broken,
+		ReadFile->Subtree.ReadFile->ReadFile->faultyOwn.ReadFile.Broken,
+		ReadFile->Subtree.ReadFile->ReadFile->one.Open.NotExist,
+		ReadFile->faultyFS.Open.Broken,
+		ReadFile->faultyFile.Read.Broken,
+		ReadFile->faultyOwn.ReadFile.Broken,
+		ReadFile->one.Open.NotExist,
+		ReadLink->Subtree.ReadLink->ReadLink->faultyLinks.ReadLink.Broken,
+		ReadLink->Subtree.ReadLink->ReadLink.Invalid,
+		ReadLink->faultyLinks.ReadLink.Broken,
+		ReadLink.Invalid,
+		Stat->Subtree.Open->faultyFS.Open.Broken,
+		Stat->Subtree.Open->one.Open.NotExist,
+		Stat->faultyFS.Open.Broken,
+		Stat->faultyFile.Stat.Broken,
+		Stat->faultyOwn.Stat.Broken,
+		Stat->one.Open.NotExist,
+		Sub->faultyOwn.Sub.Broken,
+		Subtree.Glob->Glob->faultyOwn.Glob.Broken,
+		Subtree.Lstat->Lstat->Stat->faultyFS.Open.Broken,
+		Subtree.Lstat->Lstat->Stat->faultyFile.Stat.Broken,
+		Subtree.Lstat->Lstat->Stat->faultyOwn.Stat.Broken,
+		Subtree.Lstat->Lstat->Stat->one.Open.NotExist,
+		Subtree.Lstat->Lstat->faultyLinks.Lstat.Broken,
+		Subtree.Open->faultyFS.Open.Broken,
+		Subtree.Open->one.Open.NotExist,
+		Subtree.ReadDir->ReadDir->faultyFS.Open.Broken,
+		Subtree.ReadDir->ReadDir->faultyFile.ReadDir.Broken,
+		Subtree.ReadDir->ReadDir->faultyOwn.ReadDir.Broken,
+		Subtree.ReadDir->ReadDir->one.Open.NotExist,
+		Subtree.ReadDir->ReadDir.NotImplemented,
+		Subtree.ReadFile->ReadFile->faultyFS.Open.Broken,
+		Subtree.ReadFile->ReadFile->faultyFile.Read.Broken,
+		Subtree.ReadFile->ReadFile->faultyOwn.ReadFile.Broken,
+		Subtree.ReadFile->ReadFile->one.Open.NotExist,
+		Subtree.ReadLink->ReadLink->faultyLinks.ReadLink.Broken,
+		Subtree.ReadLink->ReadLink.Invalid,
+		WalkDir->Stat->Subtree.Open->faultyFS.Open.Broken,
+		WalkDir->Stat->Subtree.Open->one.Open.NotExist,
+		WalkDir->Stat->faultyFS.Open.Broken,
+		WalkDir->Stat->faultyFile.Stat.Broken,
+		WalkDir->Stat->faultyOwn.Stat.Broken,
+		WalkDir->Stat->one.Open.NotExist)
+	opened := 0
+	for _, fsys := range []FS{faultyFS{}, faultyFS{opens: true}, faultyOwn{}, faultyLinks{}, one{&opened}} {
+		tree := Subtree{fsys, "dir"}
+		for _, sub := range []bool{false, true} {
+			var target FS = fsys
+			if sub {
+				target = tree
+			}
+			_, err := Glob(target, "*")
+			list.Look(err)
+			_, err = ReadDir(target, "x")
+			list.Look(err)
+			_, err = ReadFile(target, "x")
+			list.Look(err)
+			_, err = ReadLink(target, "x")
+			list.Look(err)
+			_, err = Stat(target, "x")
+			list.Look(err)
+			_, err = Lstat(target, "x")
+			list.Look(err)
+			_, err = Sub(target, "x")
+			list.Look(err)
+			err = WalkDir(target, "x", func(path string, d DirEntry, err error) bool cant {
+				if err != nil {
+					fail err.Clone()
+				}
+				return true
+			})
+			list.Look(err)
+		}
+		_, err := tree.Open("x")
+		list.Look(err)
+		_, err = tree.ReadDir("file")
+		list.Look(err)
+		_, err = tree.ReadDir("x")
+		list.Look(err)
+		_, err = tree.ReadFile("x")
+		list.Look(err)
+		_, err = tree.ReadLink("x")
+		list.Look(err)
+		_, err = tree.Lstat("x")
+		list.Look(err)
+		_, err = tree.Glob("*")
+		list.Look(err)
+	}
+	if opened != 0 {
+		t.Errorf("%d files are open", opened)
+	}
+	list.Done()
+}

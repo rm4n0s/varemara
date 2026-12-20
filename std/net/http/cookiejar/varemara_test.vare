@@ -5,6 +5,7 @@
 package cookiejar
 
 import (
+	"internal/testroutes"
 	"mem"
 	"net/http"
 	"net/url"
@@ -565,4 +566,18 @@ func TestConcurrentUse(t *testing.T) {
 	if len(jar.entries) != threads+1 {
 		t.Errorf("%d buckets, want %d", len(jar.entries), threads+1)
 	}
+}
+
+func TestRoutesOfCanonicalHost(t *testing.T) {
+	list := testroutes.Of(t,
+		canonicalHost->SplitHostPort.MissingPort,
+		canonicalHost->SplitHostPort.TooManyColons,
+		canonicalHost->SplitHostPort.UnexpectedBracket)
+	for _, host := range []string{"a]b:80", "a[b:80", "[a]:b]:80", "[::1]]:1"} {
+		name, err := canonicalHost(host, context.temp)
+		if !list.Fails(err) {
+			t.Errorf("canonicalHost(%q) = %q, no error", host, name)
+		}
+	}
+	list.Done()
 }

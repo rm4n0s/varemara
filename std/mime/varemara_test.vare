@@ -4,6 +4,7 @@ package mime
 // memory of what is returned.
 
 import (
+	"internal/testroutes"
 	"io"
 	"mem"
 	"strings"
@@ -231,3 +232,82 @@ func TestTypesStay(t *testing.T) {
 
 // view returns b as a string, without a copy.
 func view(b []byte) string { return unsafe.String(&b[0], len(b)) }
+
+// faultySink is a reader that writes itself, and cannot.
+type faultySink struct{}
+
+func (faultySink) Read(p []byte) int cant EOF { fail EOF("EOF") }
+
+func (faultySink) WriteTo(w io.Writer) int64 cant Broken { fail Broken("broken") }
+
+// The type of an extension is read by ParseMediaType, and a word of a header by the reader of its charset.
+func TestRoutesOfTheTypes(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		AddExtensionType->setExtensionType->ParseMediaType.DuplicateParamName,
+		AddExtensionType->setExtensionType->ParseMediaType.InvalidMediaParameter,
+		AddExtensionType->setExtensionType->ParseMediaType.NoMediaType,
+		AddExtensionType->setExtensionType->ParseMediaType.NoSlashAfterFirstToken,
+		AddExtensionType->setExtensionType->ParseMediaType.NoTokenAfterSlash,
+		AddExtensionType->setExtensionType->ParseMediaType.UnexpectedContentAfterMediaSubtype,
+		ExtensionsByType->ParseMediaType.DuplicateParamName,
+		ExtensionsByType->ParseMediaType.InvalidMediaParameter,
+		ExtensionsByType->ParseMediaType.NoMediaType,
+		ExtensionsByType->ParseMediaType.NoSlashAfterFirstToken,
+		ExtensionsByType->ParseMediaType.NoTokenAfterSlash,
+		ExtensionsByType->ParseMediaType.UnexpectedContentAfterMediaSubtype,
+		WordDecoder.Decode->WordDecoder.decodeWord->WordDecoder.convert->Copy->copyBuffer->faultySink.WriteTo.Broken,
+		WordDecoder.Decode->WordDecoder.decodeWord->WordDecoder.convert->TestRoutesOfTheTypes.func1.Broken,
+		WordDecoder.DecodeHeader->WordDecoder.convert->Copy->copyBuffer->faultySink.WriteTo.Broken,
+		WordDecoder.DecodeHeader->WordDecoder.convert->TestRoutesOfTheTypes.func1.Broken,
+		loadMimeGlobsFile->Open->OpenFile.Invalid,
+		loadMimeGlobsFile->Open->OpenFile.NotExist,
+		setExtensionType->ParseMediaType.DuplicateParamName,
+		setExtensionType->ParseMediaType.InvalidMediaParameter,
+		setExtensionType->ParseMediaType.NoMediaType,
+		setExtensionType->ParseMediaType.NoSlashAfterFirstToken,
+		setExtensionType->ParseMediaType.NoTokenAfterSlash,
+		setExtensionType->ParseMediaType.UnexpectedContentAfterMediaSubtype)
+	for _, typ := range []string{"", "a b", "a/", "a/b c", "a/b; x", "a/b; x=1; x=2"} {
+		err := AddExtensionType(".vare-none", typ)
+		if !list.Fails(err) {
+			t.Errorf("AddExtensionType with %q: no error", typ)
+		}
+		err = setExtensionType(".vare-none", typ)
+		if !list.Fails(err) {
+			t.Errorf("setExtensionType with %q: no error", typ)
+		}
+		_, err = ExtensionsByType(typ)
+		if !list.Fails(err) {
+			t.Errorf("ExtensionsByType of %q: no error", typ)
+		}
+	}
+	err := loadMimeGlobsFile("testdata/no-such-file")
+	if !list.Fails(err) {
+		t.Error("loadMimeGlobsFile of a file that is not there: no error")
+	}
+	err = loadMimeGlobsFile("a\x00b")
+	if !list.Fails(err) {
+		t.Error("loadMimeGlobsFile of a name with a zero: no error")
+	}
+
+	var d WordDecoder
+	sink := new(faultySink)
+	d.CharsetReader = func(charset string, input io.Reader) io.Reader cant Broken {
+		if charset == "none" {
+			fail Broken("no such charset")
+		}
+		return sink
+	}
+	for _, word := range []string{"=?x?q?a?=", "=?none?q?a?="} {
+		_, err = d.Decode(word)
+		if !list.Fails(err) {
+			t.Errorf("Decode of %s: no error", word)
+		}
+		_, err = d.DecodeHeader(word)
+		if !list.Fails(err) {
+			t.Errorf("DecodeHeader of %s: no error", word)
+		}
+	}
+	list.Done()
+}
