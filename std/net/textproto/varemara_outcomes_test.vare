@@ -1,0 +1,31 @@
+// What a connection does, over whole routes (SPEC §17.5). Written for Varemara.
+
+package textproto
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"net"
+	"testing"
+)
+
+// Dial connects once. The address is one of numbers: what a name makes it read is checked in package net, where the
+// files of the machine can be replaced.
+func TestWholeOfDial(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	c, err := Dial("tcp", l.Addr().String(context.temp))
+	context.fate = nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Free()
+	testoutcomes.Whole(t, tree,
+		Dial->Dial->Dialer.Dial.Dialed)
+}

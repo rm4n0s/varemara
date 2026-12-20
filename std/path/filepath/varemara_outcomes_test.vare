@@ -1,0 +1,61 @@
+// Who opened, read and closed what files, over whole routes (SPEC §17.5). Written for Varemara.
+
+package filepath
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"io/fs"
+	"os"
+	"testing"
+)
+
+// Each directory of a tree is listed once and closed, by the three functions that read directories.
+func TestWholeOfDirectories(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	if err := os.MkdirAll(JoinIn(context.temp, dir, "a", "b"), 0o755); err != nil {
+		t.Fatal(err.Message)
+	}
+	tree := destiny.NewTree()
+	defer tree.Free()
+	seen := 0
+	context.fate = tree
+	err1 := WalkDir(dir, func(path string, d fs.DirEntry, err error) bool cant {
+		seen++
+		return true
+	})
+	err2 := Walk(dir, func(path string, info fs.FileInfo, err error) bool cant {
+		seen++
+		return true
+	})
+	found, err3 := Glob(JoinIn(context.temp, dir, "*"))
+	context.fate = nil
+	if err1 != nil || err2 != nil || err3 != nil || seen != 6 || len(found) != 1 {
+		t.Errorf("%v, %v, %v, %d calls, %d names", err1, err2, err3, seen, len(found))
+	}
+	free(found)
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		Glob->globWithLimit->glob->ReadDir->File.ReadDir.Listed,
+		Glob->globWithLimit->glob->ReadDir->Open->OpenFile.Opened,
+		Glob->globWithLimit->glob->ReadDir->ReadDir.func1->File.Close.Shut,
+		Walk->walk->ReadDir->File.ReadDir.Listed,
+		Walk->walk->ReadDir->Open->OpenFile.Opened,
+		Walk->walk->ReadDir->ReadDir.func1->File.Close.Shut,
+		Walk->walk->walk->ReadDir->File.ReadDir.Listed,
+		Walk->walk->walk->ReadDir->Open->OpenFile.Opened,
+		Walk->walk->walk->ReadDir->ReadDir.func1->File.Close.Shut,
+		Walk->walk->walk->walk->ReadDir->File.ReadDir.Listed,
+		Walk->walk->walk->walk->ReadDir->Open->OpenFile.Opened,
+		Walk->walk->walk->walk->ReadDir->ReadDir.func1->File.Close.Shut,
+		WalkDir->walkDir->ReadDir->File.ReadDir.Listed,
+		WalkDir->walkDir->ReadDir->Open->OpenFile.Opened,
+		WalkDir->walkDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		WalkDir->walkDir->walkDir->ReadDir->File.ReadDir.Listed,
+		WalkDir->walkDir->walkDir->ReadDir->Open->OpenFile.Opened,
+		WalkDir->walkDir->walkDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		WalkDir->walkDir->walkDir->walkDir->ReadDir->File.ReadDir.Listed,
+		WalkDir->walkDir->walkDir->walkDir->ReadDir->Open->OpenFile.Opened,
+		WalkDir->walkDir->walkDir->walkDir->ReadDir->ReadDir.func1->File.Close.Shut)
+}

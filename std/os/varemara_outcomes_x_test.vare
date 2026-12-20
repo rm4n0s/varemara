@@ -1,0 +1,215 @@
+// The outcomes of the functions of the package that call others of it, over whole routes (SPEC §17.5). The file is of
+// the package os_test, since internal/testoutcomes imports os. Written for Varemara.
+
+package os_test
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"io"
+	"io/fs"
+	"os"
+	"strings"
+	"testing"
+)
+
+// What opens, reads, writes and makes files through the file systems of DirFS and Root, the temporary files and the
+// copying of trees: each way is taken, and whatever was opened is closed.
+func TestWholeOfFiles(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	if err := os.MkdirAll(under(dir, "from/sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(under(dir, "from/sub/f"), strings.Bytes("text", context.temp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("f", under(dir, "from/sub/link")); err != nil {
+		t.Fatal(err)
+	}
+	from := os.DirFS(under(dir, "from"))
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+
+	// The tree of DirFS.
+	f, err := from.Open("sub/f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b [8]byte
+	if n, err := f.Read(b[:]); n != 4 || err != nil {
+		t.Errorf("Read: %d, %v", n, err)
+	}
+	if at, ok := f.(io.ReaderAt); !ok {
+		t.Error("a file of DirFS has no ReadAt")
+	} else if n, err := at.ReadAt(b[:2], 1); n != 2 || err != nil {
+		t.Errorf("ReadAt: %d, %v", n, err)
+	}
+	if err := f.Close(); err != nil {
+		t.Error(err)
+	}
+	d, err := from.Open("sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, ok := d.(fs.ReadDirFile); !ok {
+		t.Error("a directory of DirFS has no ReadDir")
+	} else if entries, err := list.ReadDir(-1, context.temp); len(entries) != 2 || err != nil {
+		t.Errorf("ReadDir: %d, %v", len(entries), err)
+	}
+	_ = d.Close()
+	list := func(entries []fs.DirEntry, err error) {
+		if len(entries) != 2 || err != nil {
+			t.Errorf("%d entries, %v", len(entries), err)
+		}
+	}
+	text := func(data []byte, err error) {
+		if viewOf(data) != "text" || err != nil {
+			t.Errorf("%d bytes, %v", len(data), err)
+		}
+	}
+	entries, err := from.ReadDir("sub", context.temp)
+	list(entries, err)
+	data, err := from.ReadFile("sub/f", context.temp)
+	text(data, err)
+	if err := os.CopyFS(under(dir, "to"), from); err != nil {
+		t.Error(err)
+	}
+
+	// The tree of a Root.
+	root, err := os.OpenRoot(under(dir, "to"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	below := root.FS()
+	data, err = root.ReadFile("sub/f", context.temp)
+	text(data, err)
+	data, err = below.ReadFile("sub/f", context.temp)
+	text(data, err)
+	entries, err = below.ReadDir("sub", context.temp)
+	list(entries, err)
+	inRoot, err := below.Open("sub/f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = inRoot.Close()
+	if err := root.WriteFile("new", data, 0o644); err != nil {
+		t.Error(err)
+	}
+	made, err := root.Create("made")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = made.Close()
+	_ = root.Close()
+	one, err := os.OpenInRoot(under(dir, "to"), "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = one.Close()
+
+	// Files on their own.
+	created, err := os.Create(under(dir, "created"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := created.Write(data); n != 4 || err != nil {
+		t.Errorf("Write: %d, %v", n, err)
+	}
+	_ = created.Close()
+	temp, err := os.CreateTemp(dir, "temp-", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = temp.Close()
+	opened, err := os.OpenFile(under(dir, "created"), os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = opened.Close()
+	if err := os.MkdirAll(under(dir, "one/two"), 0o755); err != nil {
+		t.Error(err)
+	}
+	if name, err := os.Hostname(context.temp); name == "" || err != nil {
+		t.Errorf("Hostname: %s, %v", name, err)
+	}
+	context.fate = nil
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		CopyFS->WalkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->MkdirAll->Mkdir.Created,
+		CopyFS->WalkDir->walkDir->ReadDir->DirTree.ReadDir->ReadDir->File.ReadDir.Listed,
+		CopyFS->WalkDir->walkDir->ReadDir->DirTree.ReadDir->ReadDir->Open->OpenFile.Opened,
+		CopyFS->WalkDir->walkDir->ReadDir->DirTree.ReadDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		CopyFS->WalkDir->walkDir->walkDir->CopyFS.func2->copyEntry->MkdirAll->Mkdir.Created,
+		CopyFS->WalkDir->walkDir->walkDir->ReadDir->DirTree.ReadDir->ReadDir->File.ReadDir.Listed,
+		CopyFS->WalkDir->walkDir->walkDir->ReadDir->DirTree.ReadDir->ReadDir->Open->OpenFile.Opened,
+		CopyFS->WalkDir->walkDir->walkDir->ReadDir->DirTree.ReadDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		CopyFS->WalkDir->walkDir->walkDir->walkDir->CopyFS.func2->copyEntry->Copy->copyBuffer->File.Write.Written,
+		CopyFS->WalkDir->walkDir->walkDir->walkDir->CopyFS.func2->copyEntry->Copy->copyBuffer->dirFile.Read->File.Read.Read,
+		CopyFS->WalkDir->walkDir->walkDir->walkDir->CopyFS.func2->copyEntry->DirTree.Open->Open->OpenFile.Opened,
+		CopyFS->WalkDir->walkDir->walkDir->walkDir->CopyFS.func2->copyEntry->File.Close.Shut,
+		CopyFS->WalkDir->walkDir->walkDir->walkDir->CopyFS.func2->copyEntry->OpenFile.Opened,
+		CopyFS->WalkDir->walkDir->walkDir->walkDir->CopyFS.func2->copyEntry->Symlink.Linked,
+		CopyFS->WalkDir->walkDir->walkDir->walkDir->CopyFS.func2->copyEntry->copyEntry.func1->dirFile.Close->File.Close.Shut,
+		Create->OpenFile.Opened,
+		CreateTemp->OpenFile.Opened,
+		DirTree.Open->Open->OpenFile.Opened,
+		DirTree.ReadDir->ReadDir->File.ReadDir.Listed,
+		DirTree.ReadDir->ReadDir->Open->OpenFile.Opened,
+		DirTree.ReadDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		DirTree.ReadFile->ReadFile->File.Read.Read,
+		DirTree.ReadFile->ReadFile->Open->OpenFile.Opened,
+		DirTree.ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		os.File.Close.Shut,
+		os.File.Write.Written,
+		MkdirAll->Mkdir.Created,
+		MkdirAll->MkdirAll->Mkdir.Created,
+		os.OpenFile.Opened,
+		OpenInRoot->OpenInRoot.func1->Root.Close.Shut,
+		OpenInRoot->OpenRoot.Opened,
+		OpenInRoot->Root.Open->Root.OpenFile.Opened,
+		os.OpenRoot.Opened,
+		os.Root.Close.Shut,
+		Root.Create->Root.OpenFile.Opened,
+		Root.ReadFile->Root.Open->Root.OpenFile.Opened,
+		Root.ReadFile->Root.ReadFile.func1->File.Close.Shut,
+		Root.ReadFile->readFileOf->File.Read.Read,
+		Root.WriteFile->File.Close.Shut,
+		Root.WriteFile->File.Write.Written,
+		Root.WriteFile->Root.OpenFile.Opened,
+		RootTree.Open->Root.Open->Root.OpenFile.Opened,
+		RootTree.ReadDir->File.ReadDir.Listed,
+		RootTree.ReadDir->Root.Open->Root.OpenFile.Opened,
+		RootTree.ReadDir->RootTree.ReadDir.func1->File.Close.Shut,
+		RootTree.ReadFile->Root.ReadFile->Root.Open->Root.OpenFile.Opened,
+		RootTree.ReadFile->Root.ReadFile->Root.ReadFile.func1->File.Close.Shut,
+		RootTree.ReadFile->Root.ReadFile->readFileOf->File.Read.Read,
+		dirFile.Close->File.Close.Shut,
+		dirFile.Read->File.Read.Read,
+		dirFile.ReadAt->File.ReadAt.Read,
+		dirFile.ReadDir->File.ReadDir.Listed)
+}
+
+// Kill sends one signal, and is one of the ends that Wait sees.
+func TestWholeOfKill(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	p, err := os.StartProcess("/bin/sleep", []string{"sleep", "60"}, &os.ProcAttr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Kill(); err != nil {
+		t.Error(err)
+	}
+	state, err := p.Wait()
+	context.fate = nil
+	if err != nil || state.Signal() != os.SIGKILL {
+		t.Errorf("Wait: %v, %v", state.Signal(), err)
+	}
+	testoutcomes.Whole(t, tree,
+		os.Process.Kill.Killed,
+		os.Process.Wait.Exited,
+		os.StartProcess.Started)
+}

@@ -1,0 +1,27 @@
+// Who opened, read and closed what files, over whole routes (SPEC §17.5). Written for Varemara.
+
+package scanner
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"testing"
+)
+
+// A source file is read once and closed.
+func TestWholeOfReadFile(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	file, err := ReadFile("file.vare")
+	context.fate = nil
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	file.Free()
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		ReadFile->ReadFile->File.Read.Read,
+		ReadFile->ReadFile->Open->OpenFile.Opened,
+		ReadFile->ReadFile->ReadFile.func1->File.Close.Shut)
+}

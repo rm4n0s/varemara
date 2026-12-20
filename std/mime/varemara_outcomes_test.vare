@@ -1,0 +1,80 @@
+// Who opened, read and closed what files, over whole routes (SPEC §17.5). Written for Varemara.
+
+package mime
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"sync"
+	"testing"
+)
+
+// Whoever asks first reads the files of the machine, here the ones of testdata: the first list with a file that is
+// there, or all of the other one.
+func TestWholeOfTypeFiles(t *testing.T) {
+	globs, files := mimeGlobs, typeFiles
+	once = sync.Once{}
+	defer func() {
+		mimeGlobs, typeFiles = globs, files
+		once = sync.Once{}
+	}()
+	none, some, types := []string{"testdata/none"}, []string{"testdata/test.types.globs2"}, []string{"testdata/test.types"}
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	for _, list := range [...][]string{none, some} {
+		mimeGlobs, typeFiles = list, types
+		once = sync.Once{}
+		if got := TypeByExtension(".t4"); got != "example/test" && got != "" {
+			t.Errorf("TypeByExtension: %s", got)
+		}
+		once = sync.Once{}
+		exts, err := ExtensionsByType("document/test")
+		if err != nil {
+			t.Error(err.Message)
+		}
+		free(exts)
+		once = sync.Once{}
+		if err := AddExtensionType(".t9", "text/nine"); err != nil {
+			t.Error(err.Message)
+		}
+		initMime()
+	}
+	if err := loadMimeGlobsFile(some[0]); err != nil {
+		t.Error(err.Message)
+	}
+	loadMimeFile(types[0])
+	context.fate = nil
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		AddExtensionType->initMime->initMimeUnix->loadMimeFile->Open->OpenFile.Opened,
+		AddExtensionType->initMime->initMimeUnix->loadMimeFile->Scanner.Scan->File.Read.Read,
+		AddExtensionType->initMime->initMimeUnix->loadMimeFile->loadMimeFile.func1->File.Close.Shut,
+		AddExtensionType->initMime->initMimeUnix->loadMimeGlobsFile->Open->OpenFile.Opened,
+		AddExtensionType->initMime->initMimeUnix->loadMimeGlobsFile->Scanner.Scan->File.Read.Read,
+		AddExtensionType->initMime->initMimeUnix->loadMimeGlobsFile->loadMimeGlobsFile.func1->File.Close.Shut,
+		ExtensionsByType->initMime->initMimeUnix->loadMimeFile->Open->OpenFile.Opened,
+		ExtensionsByType->initMime->initMimeUnix->loadMimeFile->Scanner.Scan->File.Read.Read,
+		ExtensionsByType->initMime->initMimeUnix->loadMimeFile->loadMimeFile.func1->File.Close.Shut,
+		ExtensionsByType->initMime->initMimeUnix->loadMimeGlobsFile->Open->OpenFile.Opened,
+		ExtensionsByType->initMime->initMimeUnix->loadMimeGlobsFile->Scanner.Scan->File.Read.Read,
+		ExtensionsByType->initMime->initMimeUnix->loadMimeGlobsFile->loadMimeGlobsFile.func1->File.Close.Shut,
+		TypeByExtension->initMime->initMimeUnix->loadMimeFile->Open->OpenFile.Opened,
+		TypeByExtension->initMime->initMimeUnix->loadMimeFile->Scanner.Scan->File.Read.Read,
+		TypeByExtension->initMime->initMimeUnix->loadMimeFile->loadMimeFile.func1->File.Close.Shut,
+		TypeByExtension->initMime->initMimeUnix->loadMimeGlobsFile->Open->OpenFile.Opened,
+		TypeByExtension->initMime->initMimeUnix->loadMimeGlobsFile->Scanner.Scan->File.Read.Read,
+		TypeByExtension->initMime->initMimeUnix->loadMimeGlobsFile->loadMimeGlobsFile.func1->File.Close.Shut,
+		initMime->initMimeUnix->loadMimeFile->Open->OpenFile.Opened,
+		initMime->initMimeUnix->loadMimeFile->Scanner.Scan->File.Read.Read,
+		initMime->initMimeUnix->loadMimeFile->loadMimeFile.func1->File.Close.Shut,
+		initMime->initMimeUnix->loadMimeGlobsFile->Open->OpenFile.Opened,
+		initMime->initMimeUnix->loadMimeGlobsFile->Scanner.Scan->File.Read.Read,
+		initMime->initMimeUnix->loadMimeGlobsFile->loadMimeGlobsFile.func1->File.Close.Shut,
+		loadMimeFile->Open->OpenFile.Opened,
+		loadMimeFile->Scanner.Scan->File.Read.Read,
+		loadMimeFile->loadMimeFile.func1->File.Close.Shut,
+		loadMimeGlobsFile->Open->OpenFile.Opened,
+		loadMimeGlobsFile->Scanner.Scan->File.Read.Read,
+		loadMimeGlobsFile->loadMimeGlobsFile.func1->File.Close.Shut)
+}

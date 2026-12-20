@@ -6,6 +6,7 @@ package signal
 
 import (
 	"destiny"
+	"internal/testoutcomes"
 	"os"
 	"testing"
 )
@@ -98,4 +99,30 @@ func TestSilenced(t *testing.T) {
 	if got := leafAt(t, tree, Ignore->cancel->cancel.func1->ignoreSignal.Silenced); signalOf(t, got) != int64(os.SIGWINCH) || tree.Len() != 1 {
 		t.Errorf("Silenced: %s", tree.String())
 	}
+}
+
+// What each function changes for one signal, it changes once, and what it took it gives back.
+func TestWholeOfOneSignal(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	c := newChan(1)
+	defer c.Free()
+	defer Reset()
+	context.fate = tree
+	Notify(c, os.SIGWINCH)
+	Reset(os.SIGWINCH)
+	Ignore(os.SIGWINCH)
+	Reset(os.SIGWINCH)
+	first := NotifyCancel(os.SIGUSR1)
+	first.Stop()
+	second := NotifyCancelIn(context.allocator, os.SIGUSR1)
+	second.Stop()
+	context.fate = nil
+	testoutcomes.Whole(t, tree,
+		Ignore->cancel->cancel.func1->ignoreSignal.Silenced,
+		Notify->register->add->enableSignal.Notified,
+		NotifyCancel->NotifyCancelIn->register->add->enableSignal.Notified,
+		NotifyCancelIn->register->add->enableSignal.Notified,
+		Reset->cancel->cancel.func1->disableSignal.Released,
+		Stopper.Stop->stopHandler->disableSignal.Released)
 }

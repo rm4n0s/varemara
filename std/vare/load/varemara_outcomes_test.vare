@@ -1,0 +1,191 @@
+// Who opened, read and closed what files, over whole routes (SPEC §17.5). Written for Varemara.
+
+package load
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"testing"
+	"vare/scanner"
+)
+
+// Every file and directory that the loading of programs opens is closed, whatever function asked for it.
+func TestWholeOfLoading(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	const main = "package main\n\nimport (\n\t\"example.org/m/lib\"\n\t\"greet\"\n)\n\nfunc main() { lib.F(greet.Hello()) }\n"
+	tr := newTree(t,
+		"m/vare.mod", "module example.org/m\n",
+		"m/main.vare", main,
+		"m/lib/lib.vare", "package lib\n\nimport _ \"greet/deep\"\n\nfunc F(s string) {}\n",
+		"m/lib/lib_test.vare", "package lib\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F(\"\") }\n",
+		"m/lib/outer_test.vare", "package lib_test\n\nimport (\n\t\"example.org/m/lib\"\n\t\"testing\"\n)\n\nfunc TestG(t *testing.T) { lib.F(\"\") }\n",
+		"std/vare.mod", "module std\n",
+		"std/runtime/runtime.vare", "package runtime\n",
+		"std/testing/testing.vare", "package testing\n\ntype T struct{ n int }\n",
+		"std/greet/greet.vare", "package greet\n\nimport \"greet/deep\"\n\nfunc Hello() string { return deep.Name }\n",
+		"std/greet/greet_test.vare", "package greet\n\nimport \"testing\"\n\nfunc TestHello(t *testing.T) { Hello() }\n",
+		"std/greet/deep/deep.vare", "package deep\n\nconst Name = \"x\"\n",
+	)
+	defer tr.remove()
+	conf := Config{Std: tr.in("std")}
+	set, diags := scanner.NewSet(), scanner.NewDiagnostics()
+	tree := destiny.NewTree()
+	context.fate = tree
+	if _, err := conf.Load(tr.in("m"), set, diags); err != nil {
+		t.Error(err.Route())
+	}
+	if _, err := conf.Load(tr.in("m/main.vare"), set, diags); err != nil {
+		t.Error(err.Route())
+	}
+	for _, dir := range [...]string{"m", "m/lib", "std/greet"} {
+		if _, err := conf.LoadTest(tr.in(dir), set, diags); err != nil {
+			t.Errorf("%s: %s", dir, err.Route())
+		}
+	}
+	if _, err := conf.LoadPatterns([]string{tr.in("m/...")}, set, diags); err != nil {
+		t.Error(err.Route())
+	}
+	if _, err := conf.LoadPatterns([]string{tr.in("std/...")}, set, diags); err != nil {
+		t.Error(err.Route())
+	}
+	if _, err := ListPackages(tr.in("m")); err != nil {
+		t.Error(err.Route())
+	}
+	if _, err := FindModule(tr.in("m/lib"), set, diags); err != nil {
+		t.Error(err.Route())
+	}
+	context.fate = nil
+	for _, d := range diags.List() {
+		t.Errorf("a diagnostic: %s", d.Msg)
+	}
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		Config.Load->FindModule->ReadFile->ReadFile->File.Read.Read,
+		Config.Load->FindModule->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.Load->FindModule->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.Load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->File.ReadDir.Listed,
+		Config.Load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->Open->OpenFile.Opened,
+		Config.Load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.Load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.Load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.Load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.Load->loader.imports->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.Load->loader.imports->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.Load->loader.imports->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.Load->loader.imports->loader.load->loader.parseStd->ReadDir->File.ReadDir.Listed,
+		Config.Load->loader.imports->loader.load->loader.parseStd->ReadDir->Open->OpenFile.Opened,
+		Config.Load->loader.imports->loader.load->loader.parseStd->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.Load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.Load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.Load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.Load->loader.imports->loader.load->loader.sources->ReadDir->File.ReadDir.Listed,
+		Config.Load->loader.imports->loader.load->loader.sources->ReadDir->Open->OpenFile.Opened,
+		Config.Load->loader.imports->loader.load->loader.sources->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.Load->loader.load->loader.parseStd->ReadDir->File.ReadDir.Listed,
+		Config.Load->loader.load->loader.parseStd->ReadDir->Open->OpenFile.Opened,
+		Config.Load->loader.load->loader.parseStd->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.Load->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.Load->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.Load->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.Load->loader.parse->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.Load->loader.parse->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.Load->loader.parse->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.Load->loader.parse->loader.sources->ReadDir->File.ReadDir.Listed,
+		Config.Load->loader.parse->loader.sources->ReadDir->Open->OpenFile.Opened,
+		Config.Load->loader.parse->loader.sources->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadPatterns->FindModule->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadPatterns->FindModule->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadPatterns->FindModule->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadPatterns->ListPackages->listDir->ReadDir->File.ReadDir.Listed,
+		Config.LoadPatterns->ListPackages->listDir->ReadDir->Open->OpenFile.Opened,
+		Config.LoadPatterns->ListPackages->listDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadPatterns->ListPackages->listDir->listDir->ReadDir->File.ReadDir.Listed,
+		Config.LoadPatterns->ListPackages->listDir->listDir->ReadDir->Open->OpenFile.Opened,
+		Config.LoadPatterns->ListPackages->listDir->listDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadPatterns->ListPackages->listDir->listDir->listDir->ReadDir->File.ReadDir.Listed,
+		Config.LoadPatterns->ListPackages->listDir->listDir->listDir->ReadDir->Open->OpenFile.Opened,
+		Config.LoadPatterns->ListPackages->listDir->listDir->listDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.finish->loader.load->loader.parseStd->ReadDir->File.ReadDir.Listed,
+		Config.LoadPatterns->loader.finish->loader.load->loader.parseStd->ReadDir->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.finish->loader.load->loader.parseStd->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.finish->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadPatterns->loader.finish->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.finish->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->File.ReadDir.Listed,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->File.ReadDir.Listed,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.sources->ReadDir->File.ReadDir.Listed,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.sources->ReadDir->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.imports->loader.load->loader.sources->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.parseStd->ReadDir->File.ReadDir.Listed,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.parseStd->ReadDir->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.parseStd->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.sources->ReadDir->File.ReadDir.Listed,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.sources->ReadDir->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.load->loader.sources->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadPatterns->loader.loadRoot->loader.sources->ReadDir->File.ReadDir.Listed,
+		Config.LoadPatterns->loader.loadRoot->loader.sources->ReadDir->Open->OpenFile.Opened,
+		Config.LoadPatterns->loader.loadRoot->loader.sources->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadTest->FindModule->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadTest->FindModule->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadTest->FindModule->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadTest->loader.load->loader.parseStd->ReadDir->File.ReadDir.Listed,
+		Config.LoadTest->loader.load->loader.parseStd->ReadDir->Open->OpenFile.Opened,
+		Config.LoadTest->loader.load->loader.parseStd->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadTest->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadTest->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadTest->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->File.ReadDir.Listed,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->Open->OpenFile.Opened,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.parseStd->ReadDir->File.ReadDir.Listed,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.parseStd->ReadDir->Open->OpenFile.Opened,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.parseStd->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.parseStd->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.sources->ReadDir->File.ReadDir.Listed,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.sources->ReadDir->Open->OpenFile.Opened,
+		Config.LoadTest->loader.loadUntested->loader.imports->loader.load->loader.sources->ReadDir->ReadDir.func1->File.Close.Shut,
+		Config.LoadTest->loader.parseNames->readSource->ReadFile->ReadFile->File.Read.Read,
+		Config.LoadTest->loader.parseNames->readSource->ReadFile->ReadFile->Open->OpenFile.Opened,
+		Config.LoadTest->loader.parseNames->readSource->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Config.LoadTest->loader.sources->ReadDir->File.ReadDir.Listed,
+		Config.LoadTest->loader.sources->ReadDir->Open->OpenFile.Opened,
+		Config.LoadTest->loader.sources->ReadDir->ReadDir.func1->File.Close.Shut,
+		FindModule->ReadFile->ReadFile->File.Read.Read,
+		FindModule->ReadFile->ReadFile->Open->OpenFile.Opened,
+		FindModule->ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListPackages->listDir->ReadDir->File.ReadDir.Listed,
+		ListPackages->listDir->ReadDir->Open->OpenFile.Opened,
+		ListPackages->listDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		ListPackages->listDir->listDir->ReadDir->File.ReadDir.Listed,
+		ListPackages->listDir->listDir->ReadDir->Open->OpenFile.Opened,
+		ListPackages->listDir->listDir->ReadDir->ReadDir.func1->File.Close.Shut)
+}

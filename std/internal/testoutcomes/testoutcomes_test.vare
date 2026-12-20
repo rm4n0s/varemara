@@ -2,6 +2,7 @@ package testoutcomes
 
 import (
 	"destiny"
+	"os"
 	"testing"
 )
 
@@ -25,3 +26,59 @@ func TestGrown(t *testing.T) {
 }
 
 func absent() grows Absent { grow Absent() }
+
+func TestWhole(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	caller()
+	context.fate = nil
+	Whole(t, tree, caller->grown.Done)
+	context.allocator = context.temp
+	var missing, extra testing.T
+	Whole(&missing, tree, caller->grown.Done, absent.Absent)
+	if !missing.Failed() {
+		t.Error("a route without a leaf does not fail the test")
+	}
+	Whole(&extra, tree)
+	if !extra.Failed() {
+		t.Error("a leaf that no route names does not fail the test")
+	}
+}
+
+func TestClosed(t *testing.T) {
+	dir, err := os.MkdirTemp("", "closed")
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() {
+		_ = os.RemoveAll(dir)
+		free(dir)
+	}()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	f, err := os.Open(dir)
+	context.fate = nil
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	notClosed(t, tree, "a file that is open")
+	notClosed(t, nil, "a tree without a file")
+	context.fate = tree
+	_ = f.Close()
+	context.fate = nil
+	Closed(t, tree)
+}
+
+// notClosed asks Closed in a test of its own, whose messages are temporary memory, and wants it to fail.
+func notClosed(t *testing.T, tree *destiny.Tree, what string) {
+	a := context.allocator
+	context.allocator = context.temp
+	var other testing.T
+	Closed(&other, tree)
+	context.allocator = a
+	if !other.Failed() {
+		t.Errorf("%s does not fail the test", what)
+	}
+}

@@ -1,0 +1,64 @@
+// Who opened, read and closed what files, over whole routes (SPEC §17.5). Written for Varemara.
+
+package multipart
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"os"
+	"strings"
+	"testing"
+)
+
+// A file of a form that is too big for the memory is written to a temporary file, which is closed and removed: by
+// RemoveAll, or by ReadForm when the rest of the form is broken.
+func TestWholeOfTemporaryFiles(t *testing.T) {
+	dir, err := os.MkdirTemp("", "multipart-outcomes-", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	const head = "--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"x\"\r\n\r\n"
+	long := strings.Repeat("0123456789", 1000)
+	defer strings.Free(long)
+	whole := strings.Concat(context.temp, head, long, "\r\n--b--\r\n")
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	r := NewReader(text(whole), "b")
+	r.tempDir = dir
+	form, err := r.ReadForm(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := form.File["f"][0].Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if err := form.RemoveAll(); err != nil {
+		t.Error(err)
+	}
+	form.Free()
+	r.Free()
+	broken := NewReader(text(strings.Concat(context.temp, head, long, "\r\n", head)), "b")
+	broken.tempDir = dir
+	if _, err := broken.ReadForm(0); err == nil {
+		t.Error("a form that is cut is read")
+	}
+	broken.Free()
+	context.fate = nil
+	if names, err := os.ReadDir(dir, context.temp); len(names) != 0 || err != nil {
+		t.Errorf("%d files are left, %v", len(names), err)
+	}
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		FileHeader.Open->Open->OpenFile.Opened,
+		Form.RemoveAll->Remove.Removed,
+		Reader.ReadForm->File.Close.Shut,
+		Reader.ReadForm->Form.RemoveAll->Remove.Removed,
+		Reader.ReadForm->Reader.readForm->CreateTemp->OpenFile.Opened,
+		Reader.ReadForm->Reader.readForm->File.Write.Written,
+		Reader.ReadForm->Reader.readForm->copyRest->File.Write.Written,
+		openFile.Close->File.Close.Shut)
+}

@@ -5,6 +5,7 @@ package testoutcomes
 
 import (
 	"destiny"
+	"os"
 	"testing"
 )
 
@@ -19,4 +20,56 @@ func Grown(t *testing.T, tree *destiny.Tree, want ...route) {
 			t.Errorf("no leaf has the route %s:\n%s", string(r), tree.String(context.temp))
 		}
 	}
+}
+
+// Whole fails the test unless the tree took these ways and no others: each route has a leaf, and the route of
+// each leaf is one of them, behind the functions of the test that lead to it.
+//
+// vet:borrow t
+// vet:borrow tree
+// vet:borrow want
+func Whole(t *testing.T, tree *destiny.Tree, want ...route) {
+	missing, extra := tree.Ends(want...)
+	defer free(missing)
+	defer free(extra)
+	for _, r := range extra {
+		t.Errorf("an outcome on a route that the test does not name: %s", string(r))
+	}
+	for _, r := range missing {
+		t.Errorf("no outcome came on the route %s", string(r))
+	}
+}
+
+// Closed fails the test for each file that was opened while the tree recorded and not closed as often, and for
+// a tree that opened none.
+//
+// vet:borrow t
+// vet:borrow tree
+func Closed(t *testing.T, tree *destiny.Tree) {
+	opened, shut := tree.Find(os.OpenFile.Opened), tree.Find(os.File.Close.Shut)
+	defer free(opened)
+	defer free(shut)
+	if len(opened) == 0 {
+		t.Errorf("no file was opened:\n%s", tree.String(context.temp))
+	}
+	for i, l := range opened {
+		name, _ := l.String("name")
+		if seen(opened[:i], name) == 0 && seen(opened, name) != seen(shut, name) {
+			t.Errorf("%s was opened %d times and closed %d times", name, seen(opened, name), seen(shut, name))
+		}
+	}
+}
+
+// seen counts the leaves whose value "name" is the one given.
+//
+// vet:borrow leaves
+// vet:borrow name
+func seen(leaves []*destiny.Leaf, name string) int {
+	n := 0
+	for _, l := range leaves {
+		if s, ok := l.String("name"); ok && s == name {
+			n++
+		}
+	}
+	return n
 }

@@ -1,0 +1,43 @@
+// Who opened, read and closed what files, over whole routes (SPEC §17.5). Written for Varemara.
+
+package main
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// Each recording that the command reads is closed, also one that is none.
+func TestWholeOfRecordings(t *testing.T) {
+	d := newDir(t)
+	defer d.Free()
+	good := session(t, &d, "good.destiny", "")
+	bad := d.write(t, "bad.destiny", strings.Bytes("\x1f\x8bno gzip", context.temp))
+	arena := mem.NewArena(chunk)
+	defer arena.Destroy()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	if err := run([]string{good}, io.Discard); err != nil {
+		t.Error(err.Route())
+	}
+	if err := read(good, destiny.NewTree(arena), arena); err != nil {
+		t.Error(err.Route())
+	}
+	if err := read(bad, destiny.NewTree(arena), arena); err == nil || err.Tag != read.OpenFailed {
+		t.Errorf("a file that is no recording: %v", err)
+	}
+	context.fate = nil
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		read->Open->OpenFile.Opened,
+		read->Reader.Peek->Reader.fill->ending.Read->File.Read.Read,
+		read->read.func1->File.Close.Shut,
+		run->read->Open->OpenFile.Opened,
+		run->read->Reader.Peek->Reader.fill->ending.Read->File.Read.Read,
+		run->read->read.func1->File.Close.Shut)
+}

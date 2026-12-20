@@ -1,0 +1,75 @@
+// Who opened, read and closed what files, over whole routes (SPEC §17.5). Written for Varemara.
+
+package template
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"os"
+	"testing"
+)
+
+// Each function that parses files reads every one of them once and closes it, and lists the directory of a
+// pattern.
+func TestWholeOfFiles(t *testing.T) {
+	const name, pattern = "testdata/file1.tmpl", "testdata/file*.tmpl"
+	files := os.DirFS(".")
+	tree := destiny.NewTree()
+	defer tree.Free()
+	done := func(what string, made *Template, err error) {
+		if err != nil || made == nil {
+			t.Errorf("%s: %v", what, err)
+			return
+		}
+		made.Free()
+	}
+	context.fate = tree
+	made, err := ParseFiles(name)
+	done("ParseFiles", made, err)
+	made, err = ParseGlob(pattern)
+	done("ParseGlob", made, err)
+	made, err = ParseFS(files, pattern)
+	done("ParseFS", made, err)
+	under := New("root")
+	_, err = under.ParseFiles(name)
+	done("Template.ParseFiles", under, err)
+	under = New("root")
+	_, err = under.ParseGlob(pattern)
+	done("Template.ParseGlob", under, err)
+	under = New("root")
+	_, err = under.ParseFS(files, pattern)
+	done("Template.ParseFS", under, err)
+	context.fate = nil
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		ParseFS->parseFS->Glob->globWithLimit->glob->ReadDir->DirTree.ReadDir->ReadDir->File.ReadDir.Listed,
+		ParseFS->parseFS->Glob->globWithLimit->glob->ReadDir->DirTree.ReadDir->ReadDir->Open->OpenFile.Opened,
+		ParseFS->parseFS->Glob->globWithLimit->glob->ReadDir->DirTree.ReadDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		ParseFS->parseFS->parseFiles->readFileFS->ReadFile->DirTree.ReadFile->ReadFile->File.Read.Read,
+		ParseFS->parseFS->parseFiles->readFileFS->ReadFile->DirTree.ReadFile->ReadFile->Open->OpenFile.Opened,
+		ParseFS->parseFS->parseFiles->readFileFS->ReadFile->DirTree.ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		ParseFiles->parseFiles->readFileOS->ReadFile->File.Read.Read,
+		ParseFiles->parseFiles->readFileOS->ReadFile->Open->OpenFile.Opened,
+		ParseFiles->parseFiles->readFileOS->ReadFile->ReadFile.func1->File.Close.Shut,
+		ParseGlob->parseGlob->Glob->globWithLimit->glob->ReadDir->File.ReadDir.Listed,
+		ParseGlob->parseGlob->Glob->globWithLimit->glob->ReadDir->Open->OpenFile.Opened,
+		ParseGlob->parseGlob->Glob->globWithLimit->glob->ReadDir->ReadDir.func1->File.Close.Shut,
+		ParseGlob->parseGlob->parseFiles->readFileOS->ReadFile->File.Read.Read,
+		ParseGlob->parseGlob->parseFiles->readFileOS->ReadFile->Open->OpenFile.Opened,
+		ParseGlob->parseGlob->parseFiles->readFileOS->ReadFile->ReadFile.func1->File.Close.Shut,
+		Template.ParseFS->parseFS->Glob->globWithLimit->glob->ReadDir->DirTree.ReadDir->ReadDir->File.ReadDir.Listed,
+		Template.ParseFS->parseFS->Glob->globWithLimit->glob->ReadDir->DirTree.ReadDir->ReadDir->Open->OpenFile.Opened,
+		Template.ParseFS->parseFS->Glob->globWithLimit->glob->ReadDir->DirTree.ReadDir->ReadDir->ReadDir.func1->File.Close.Shut,
+		Template.ParseFS->parseFS->parseFiles->readFileFS->ReadFile->DirTree.ReadFile->ReadFile->File.Read.Read,
+		Template.ParseFS->parseFS->parseFiles->readFileFS->ReadFile->DirTree.ReadFile->ReadFile->Open->OpenFile.Opened,
+		Template.ParseFS->parseFS->parseFiles->readFileFS->ReadFile->DirTree.ReadFile->ReadFile->ReadFile.func1->File.Close.Shut,
+		Template.ParseFiles->parseFiles->readFileOS->ReadFile->File.Read.Read,
+		Template.ParseFiles->parseFiles->readFileOS->ReadFile->Open->OpenFile.Opened,
+		Template.ParseFiles->parseFiles->readFileOS->ReadFile->ReadFile.func1->File.Close.Shut,
+		Template.ParseGlob->parseGlob->Glob->globWithLimit->glob->ReadDir->File.ReadDir.Listed,
+		Template.ParseGlob->parseGlob->Glob->globWithLimit->glob->ReadDir->Open->OpenFile.Opened,
+		Template.ParseGlob->parseGlob->Glob->globWithLimit->glob->ReadDir->ReadDir.func1->File.Close.Shut,
+		Template.ParseGlob->parseGlob->parseFiles->readFileOS->ReadFile->File.Read.Read,
+		Template.ParseGlob->parseGlob->parseFiles->readFileOS->ReadFile->Open->OpenFile.Opened,
+		Template.ParseGlob->parseGlob->parseFiles->readFileOS->ReadFile->ReadFile.func1->File.Close.Shut)
+}

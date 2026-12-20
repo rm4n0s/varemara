@@ -1,0 +1,41 @@
+// Who opened, read and closed what files, over whole routes (SPEC §17.5). Written for Varemara.
+
+package zip
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"testing"
+)
+
+// An archive is open from OpenReader until Close or Free, and a file that is none is closed at once.
+func TestWholeOfReadCloser(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	first, err := OpenReader("testdata/test.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Error(err)
+	}
+	second, err := OpenReader("testdata/test.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.Free()
+	_, err = OpenReader("reader.vare")
+	if err == nil {
+		t.Errorf("a file that is no archive: %v", err)
+	}
+	context.fate = nil
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		OpenReader->ReadCloser.open->File.Close.Shut,
+		OpenReader->ReadCloser.open->NewReader->Reader.init->Reader.readDirectoryEnd->readAt->File.ReadAt.Read,
+		OpenReader->ReadCloser.open->NewReader->Reader.init->readDirectoryHeader->readFull->ReadFull->readAtLeast->Reader.Read->section.Read->File.ReadAt.Read,
+		OpenReader->ReadCloser.open->Open->OpenFile.Opened,
+		ReadCloser.Close->File.Close.Shut,
+		ReadCloser.Free->ReadCloser.Close->File.Close.Shut)
+}

@@ -1,0 +1,34 @@
+// Who opened, read and closed what files, over whole routes (SPEC §17.5). Written for Varemara.
+
+package fuzzhost
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"mem"
+	"testing"
+)
+
+// The directory of a corpus is listed, and each of its files read and closed, by the function that a program of tests
+// is given too.
+func TestWholeOfCorpus(t *testing.T) {
+	a := mem.NewArena(64 * mem.KB)
+	defer a.Destroy()
+	context.allocator, context.temp = a, a
+	host := Host()
+	tree := destiny.NewTree(a)
+	context.fate = tree
+	here, there := corpusFiles("."), host.Corpus(".")
+	context.fate = nil
+	if len(here) == 0 || len(here) != len(there) {
+		t.Errorf("%d and %d files", len(here), len(there))
+	}
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		corpusFiles->ReadDir->File.ReadDir.Listed,
+		corpusFiles->ReadDir->Open->OpenFile.Opened,
+		corpusFiles->ReadDir->ReadDir.func1->File.Close.Shut,
+		corpusFiles->ReadFile->File.Read.Read,
+		corpusFiles->ReadFile->Open->OpenFile.Opened,
+		corpusFiles->ReadFile->ReadFile.func1->File.Close.Shut)
+}

@@ -6,10 +6,14 @@
 package exec
 
 import (
+	"bytes"
+	"cancel"
 	"destiny"
+	"internal/testoutcomes"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // valuesOf returns the one leaf of the tree along r.
@@ -101,4 +105,199 @@ func TestOutputOutcomes(t *testing.T) {
 			t.Errorf("no %s in the tree of Output:\n%s", string(r), tree.String())
 		}
 	}
+}
+
+// Each way to run a command, for a command without streams, with copied ones, with copied ones that Wait may stop, one
+// that the end of a token kills, and one that does not end when Cancel asks it to: what is opened is closed, what is
+// started is joined, and what is killed is waited for.
+func TestWholeOfEveryCommand(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tree := destiny.NewTree()
+	defer tree.Free()
+	for _, kind := range [...]string{"plain", "copied", "limited", "killed", "stubborn"} {
+		for _, how := range [...]string{"Start", "Run", "Output", "CombinedOutput"} {
+			runCommand(t, tree, kind, how)
+		}
+	}
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Cmd.Start.func1->closeAll->File.Close.Shut,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->File.Read.Read,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->Reader.WriteTo->File.Write.Written,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->Reader.WriteTo->pipeEnd.Write->File.Write.Written,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->pipeEnd.Read->File.Read.Read,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->File.Close.Shut,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Cmd.Start.func3->watcher.run->Process.Kill.Killed,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Cmd.childStdin->Open->OpenFile.Opened,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Cmd.childStdin->Pipe.Opened,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->Cmd.writerDescriptor->Pipe.Opened,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start->StartProcess.Started,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Start.Started,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Wait->Process.Wait.Exited,
+		Cmd.CombinedOutput->Cmd.Run->Cmd.Wait.Joined,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.Start.func1->closeAll->File.Close.Shut,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->File.Read.Read,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->Reader.WriteTo->File.Write.Written,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->Reader.WriteTo->pipeEnd.Write->File.Write.Written,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->pipeEnd.Read->File.Read.Read,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->File.Close.Shut,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.Start.func3->watcher.run->Process.Kill.Killed,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.childStderr->Cmd.writerDescriptor->Pipe.Opened,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.childStdin->Open->OpenFile.Opened,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.childStdin->Pipe.Opened,
+		Cmd.Output->Cmd.Run->Cmd.Start->Cmd.writerDescriptor->Pipe.Opened,
+		Cmd.Output->Cmd.Run->Cmd.Start->StartProcess.Started,
+		Cmd.Output->Cmd.Run->Cmd.Start.Started,
+		Cmd.Output->Cmd.Run->Cmd.Wait->Process.Wait.Exited,
+		Cmd.Output->Cmd.Run->Cmd.Wait.Joined,
+		Cmd.Run->Cmd.Start->Cmd.Start.func1->closeAll->File.Close.Shut,
+		Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->File.Read.Read,
+		Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->Reader.WriteTo->File.Write.Written,
+		Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->Reader.WriteTo->pipeEnd.Write->File.Write.Written,
+		Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->pipeEnd.Read->File.Read.Read,
+		Cmd.Run->Cmd.Start->Cmd.Start.func2->copying.run->File.Close.Shut,
+		Cmd.Run->Cmd.Start->Cmd.Start.func3->watcher.run->Process.Kill.Killed,
+		Cmd.Run->Cmd.Start->Cmd.childStderr->Cmd.writerDescriptor->OpenFile.Opened,
+		Cmd.Run->Cmd.Start->Cmd.childStderr->Cmd.writerDescriptor->Pipe.Opened,
+		Cmd.Run->Cmd.Start->Cmd.childStdin->Open->OpenFile.Opened,
+		Cmd.Run->Cmd.Start->Cmd.childStdin->Pipe.Opened,
+		Cmd.Run->Cmd.Start->Cmd.writerDescriptor->OpenFile.Opened,
+		Cmd.Run->Cmd.Start->Cmd.writerDescriptor->Pipe.Opened,
+		Cmd.Run->Cmd.Start->StartProcess.Started,
+		Cmd.Run->Cmd.Start.Started,
+		Cmd.Run->Cmd.Wait->Process.Wait.Exited,
+		Cmd.Run->Cmd.Wait.Joined,
+		Cmd.Start->Cmd.Start.func1->closeAll->File.Close.Shut,
+		Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->File.Read.Read,
+		Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->Reader.WriteTo->File.Write.Written,
+		Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->Reader.WriteTo->pipeEnd.Write->File.Write.Written,
+		Cmd.Start->Cmd.Start.func2->copying.run->Copy->copyBuffer->pipeEnd.Read->File.Read.Read,
+		Cmd.Start->Cmd.Start.func2->copying.run->File.Close.Shut,
+		Cmd.Start->Cmd.Start.func3->watcher.run->Process.Kill.Killed,
+		Cmd.Start->Cmd.childStderr->Cmd.writerDescriptor->OpenFile.Opened,
+		Cmd.Start->Cmd.childStderr->Cmd.writerDescriptor->Pipe.Opened,
+		Cmd.Start->Cmd.childStdin->Open->OpenFile.Opened,
+		Cmd.Start->Cmd.childStdin->Pipe.Opened,
+		Cmd.Start->Cmd.writerDescriptor->OpenFile.Opened,
+		Cmd.Start->Cmd.writerDescriptor->Pipe.Opened,
+		Cmd.Start->StartProcess.Started,
+		Cmd.Start.Started,
+		Cmd.Wait->Process.Wait.Exited,
+		Cmd.Wait.Joined)
+}
+
+// runCommand runs one command of the kind given and records it on the tree.
+func runCommand(t *testing.T, tree *destiny.Tree, kind, how string) {
+	killed := kind == "killed" || kind == "stubborn"
+	cmd := helper("cat; echo out; echo err >&2")
+	if killed {
+		cmd.Free()
+		cmd = Command("/bin/sleep", "60")
+	}
+	defer cmd.Free()
+	in := bytes.NewReader(strings.Bytes("input\n", context.temp))
+	var out, err bytes.Buffer
+	defer out.Free()
+	defer err.Free()
+	if kind != "plain" {
+		cmd.Stdin = &in
+		if how == "Start" || how == "Run" {
+			cmd.Stdout, cmd.Stderr = &out, &err
+		}
+	}
+	if kind == "limited" {
+		cmd.WaitDelay = time.Minute
+	}
+	if kind == "stubborn" {
+		cmd.Cancel = func() cant {}
+		cmd.WaitDelay = time.Millisecond
+	}
+	if killed {
+		source := cancel.WithTimeout(50 * time.Millisecond)
+		defer source.Free()
+		context.cancel = source.Token()
+	}
+	context.fate = tree
+	var failed error
+	switch how {
+	case "Start":
+		failed = cmd.Start()
+		if failed == nil {
+			failed = cmd.Wait()
+		}
+	case "Run":
+		failed = cmd.Run()
+	case "Output":
+		got, e := cmd.Output()
+		free(got)
+		failed = e
+	default:
+		got, e := cmd.CombinedOutput()
+		free(got)
+		failed = e
+	}
+	context.fate = nil
+	if (failed != nil) != killed {
+		t.Errorf("%s, %s: %v", kind, how, failed)
+	}
+	free(failed)
+}
+
+// The pipes that a Cmd gives are closed by Wait and by Free, also when the command was never started.
+func TestWholeOfPipes(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tree := destiny.NewTree()
+	defer tree.Free()
+	for _, end := range [...]string{"Wait", "Free", "never"} {
+		cmd := helper("read x; echo $x; echo $x >&2")
+		context.fate = tree
+		in, err1 := cmd.StdinPipe()
+		out, err2 := cmd.StdoutPipe()
+		bad, err3 := cmd.StderrPipe()
+		if err1 != nil || err2 != nil || err3 != nil {
+			t.Fatalf("%v, %v, %v", err1, err2, err3)
+		}
+		if end != "never" {
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = in.Write(strings.Bytes("word\n", context.temp))
+			var got [16]byte
+			for _, f := range [...]*os.File{out, bad} {
+				if n, err := f.Read(got[:]); n != 5 || err != nil {
+					t.Errorf("%d bytes, %v", n, err)
+				}
+			}
+		}
+		if end == "Wait" {
+			if err := cmd.Wait(); err != nil {
+				t.Error(err)
+			}
+		}
+		cmd.Free()
+		context.fate = nil
+	}
+	opened, shut := tree.Find(os.Pipe.Opened), tree.Find(os.File.Close.Shut)
+	defer free(opened)
+	defer free(shut)
+	if len(opened) != 3*3 || len(shut) != 2*len(opened) {
+		t.Errorf("%d pipes were opened and %d ends closed:\n%s", len(opened), len(shut), tree.String())
+	}
+	testoutcomes.Whole(t, tree,
+		Cmd.Free->Cmd.Wait->Process.Wait.Exited,
+		Cmd.Free->Cmd.closeReturned->File.Close.Shut,
+		Cmd.Free->freeFiles->closeAll->File.Close.Shut,
+		Cmd.Start->Cmd.Start.func1->closeAll->File.Close.Shut,
+		Cmd.Start->StartProcess.Started,
+		Cmd.StderrPipe->Pipe.Opened,
+		Cmd.StdinPipe->Pipe.Opened,
+		Cmd.StdoutPipe->Pipe.Opened,
+		Cmd.Wait->File.Close.Shut,
+		Cmd.Wait->Process.Wait.Exited,
+		os.File.Read.Read,
+		os.File.Write.Written)
 }

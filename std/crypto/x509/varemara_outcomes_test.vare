@@ -5,6 +5,9 @@ package x509
 
 import (
 	"destiny"
+	"internal/testoutcomes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -72,4 +75,85 @@ func TestOutcomesVerify(t *testing.T) {
 	if n, ok := found[0].Int("chains"); !ok || n != int64(len(chains)) {
 		t.Errorf("chains %d, want %d", n, len(chains))
 	}
+}
+
+// The roots of the system are one file and the files of a directory. Whoever asks first reads them, and nobody after
+// that.
+func TestWholeOfRoots(t *testing.T) {
+	const file = "testdata/test-file.crt"
+	dir := tempDir(t)
+	defer func() { _ = os.RemoveAll(dir) }()
+	data, err := os.ReadFile("testdata/test-dir.crt", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.JoinIn(context.temp, dir, "one.crt"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	leaf := certificateFromPEM(t, googleLeaf)
+	defer leaf.Free()
+	resetRoots()
+	defer resetRoots()
+	tree := destiny.NewTree()
+	defer tree.Free()
+
+	setRoots(t, file, dir)
+	context.fate = tree
+	for range 2 {
+		pool, err := SystemCertPool()
+		if err != nil || pool.len() != 2 {
+			t.Errorf("SystemCertPool: %v", err)
+		}
+		pool.Free()
+	}
+	resetRoots()
+	setRoots(t, file, dir)
+	if _, err := leaf.Verify(VerifyOptions{DNSName: "www.google.com"}); err == nil || err.Tag == Certificate.Verify.NoSystemRoots {
+		t.Errorf("Verify with the roots of the test: %v", err)
+	}
+	resetRoots()
+	setRoots(t, file, dir)
+	if pool, _ := systemRootsPool(); pool.len() != 2 {
+		t.Errorf("%d roots", pool.len())
+	}
+	roots, reason := loadOnDiskRoots(file, dir, nil, nil, context.allocator)
+	if roots.len() != 2 || reason != "" {
+		t.Errorf("%d roots, %s", roots.len(), reason)
+	}
+	roots.Free()
+	entries, err := readUniqueDirectoryEntries(dir)
+	if len(entries) != 1 || err != nil {
+		t.Errorf("%d entries, %v", len(entries), err)
+	}
+	free(entries)
+	context.fate = nil
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		Certificate.Verify->systemRootsPool->loadSystemRoots->loadOnDiskRoots->ReadFile->File.Read.Read,
+		Certificate.Verify->systemRootsPool->loadSystemRoots->loadOnDiskRoots->ReadFile->Open->OpenFile.Opened,
+		Certificate.Verify->systemRootsPool->loadSystemRoots->loadOnDiskRoots->ReadFile->ReadFile.func1->File.Close.Shut,
+		Certificate.Verify->systemRootsPool->loadSystemRoots->loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->File.ReadDir.Listed,
+		Certificate.Verify->systemRootsPool->loadSystemRoots->loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->Open->OpenFile.Opened,
+		Certificate.Verify->systemRootsPool->loadSystemRoots->loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->ReadDir.func1->File.Close.Shut,
+		SystemCertPool->systemRootsPool->loadSystemRoots->loadOnDiskRoots->ReadFile->File.Read.Read,
+		SystemCertPool->systemRootsPool->loadSystemRoots->loadOnDiskRoots->ReadFile->Open->OpenFile.Opened,
+		SystemCertPool->systemRootsPool->loadSystemRoots->loadOnDiskRoots->ReadFile->ReadFile.func1->File.Close.Shut,
+		SystemCertPool->systemRootsPool->loadSystemRoots->loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->File.ReadDir.Listed,
+		SystemCertPool->systemRootsPool->loadSystemRoots->loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->Open->OpenFile.Opened,
+		SystemCertPool->systemRootsPool->loadSystemRoots->loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->ReadDir.func1->File.Close.Shut,
+		loadOnDiskRoots->ReadFile->File.Read.Read,
+		loadOnDiskRoots->ReadFile->Open->OpenFile.Opened,
+		loadOnDiskRoots->ReadFile->ReadFile.func1->File.Close.Shut,
+		loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->File.ReadDir.Listed,
+		loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->Open->OpenFile.Opened,
+		loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->ReadDir.func1->File.Close.Shut,
+		readUniqueDirectoryEntries->ReadDir->File.ReadDir.Listed,
+		readUniqueDirectoryEntries->ReadDir->Open->OpenFile.Opened,
+		readUniqueDirectoryEntries->ReadDir->ReadDir.func1->File.Close.Shut,
+		systemRootsPool->loadSystemRoots->loadOnDiskRoots->ReadFile->File.Read.Read,
+		systemRootsPool->loadSystemRoots->loadOnDiskRoots->ReadFile->Open->OpenFile.Opened,
+		systemRootsPool->loadSystemRoots->loadOnDiskRoots->ReadFile->ReadFile.func1->File.Close.Shut,
+		systemRootsPool->loadSystemRoots->loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->File.ReadDir.Listed,
+		systemRootsPool->loadSystemRoots->loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->Open->OpenFile.Opened,
+		systemRootsPool->loadSystemRoots->loadOnDiskRoots->readUniqueDirectoryEntries->ReadDir->ReadDir.func1->File.Close.Shut)
 }
