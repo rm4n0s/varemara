@@ -625,6 +625,9 @@ func TestWholeOfEveryLookup(t *testing.T) {
 	context.fate = nil
 	testoutcomes.Closed(t, tree)
 	testoutcomes.Whole(t, tree,
+		MkdirTemp->Mkdir.Created, // the directory of the sockets of unix
+		removeDir->RemoveAll.Removed,
+		Listen->ListenConfig.Listen.Listening, // a socket of unix
 		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
 		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
 		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,

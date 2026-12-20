@@ -12,6 +12,7 @@ import (
 	"internal/dnsmessage"
 	"internal/testroutes"
 	"mem"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1407,6 +1408,12 @@ func everyLookup(routes *testroutes.List, r *Resolver, name string) {
 		_, err = LookupAddr(addr)
 		routes.Look(err)
 	}
+	// The name of a socket of unix is a file: those of the test are in a directory of their own.
+	dir, derr := os.MkdirTemp("", "lookup")
+	if derr != nil {
+		panic("no directory for the sockets of unix")
+	}
+	defer removeDir(dir)
 	for _, port := range []string{":53", ":none", ":99999", "", "]:53"} {
 		address := strings.Concat(context.temp, name, port)
 		_, err = ResolveTCPAddr("tcp", address)
@@ -1414,24 +1421,58 @@ func everyLookup(routes *testroutes.List, r *Resolver, name string) {
 		_, err = ResolveUDPAddr("udp", address)
 		routes.Look(err)
 		for _, network := range []string{"tcp", "udp", "tcp4", "ip", "unix"} {
-			_, err = r.internetAddrs(network0(network), address)
+			at := address
+			if network == "unix" {
+				at = in(dir, address)
+			}
+			_, err = r.internetAddrs(network0(network), at)
 			routes.Look(err)
-			_, err = Listen(network, address)
+			l, err := Listen(network, at)
 			routes.Look(err)
-			_, err = ListenPacket(network, address)
+			if err == nil {
+				// The file of a socket of unix stays, with nobody behind it: what follows
+				// is refused, and a second Listen finds the name taken.
+				if u, ok := l.(*UnixListener); ok {
+					u.SetUnlinkOnClose(false)
+				}
+				l.Free()
+				if l, err = Listen(network, at); err == nil {
+					l.Free()
+				}
+				routes.Look(err)
+			}
+			p, err := ListenPacket(network, at)
 			routes.Look(err)
-			_, err = Dial(network, address)
+			if err == nil {
+				p.Free()
+			}
+			c, err := Dial(network, at)
 			routes.Look(err)
-			_, err = DialTimeout(network, address, time.Nanosecond)
+			if err == nil {
+				c.Free()
+			}
+			c, err = DialTimeout(network, at, time.Nanosecond)
 			routes.Look(err)
+			if err == nil {
+				c.Free()
+			}
 			var lc ListenConfig
-			_, err = lc.Listen(network, address)
+			l, err = lc.Listen(network, at)
 			routes.Look(err)
-			_, err = lc.ListenPacket(network, address)
+			if err == nil {
+				l.Free()
+			}
+			p, err = lc.ListenPacket(network, at)
 			routes.Look(err)
+			if err == nil {
+				p.Free()
+			}
 			var d Dialer
-			_, err = d.Dial(network, address)
+			c, err = d.Dial(network, at)
 			routes.Look(err)
+			if err == nil {
+				c.Free()
+			}
 		}
 	}
 }
