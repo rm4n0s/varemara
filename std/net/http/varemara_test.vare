@@ -6,6 +6,7 @@ package http
 import (
 	"bufio"
 	"bytes"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"mime/multipart"
@@ -351,34 +352,39 @@ func TestTrailers(t *testing.T) {
 }
 
 func TestBodyErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		body.Close->Copy->copyBuffer->discard.ReadFrom->bodyLocked.Read->body.readLocked->ChunkedReader.Read.LineTooLong,
+		body.Read->body.readLocked->ChunkedReader.Read.LineTooLong,
+		body.Read.ReadAfterClose,
+		bodyLocked.Read.ReadAfterClose)
 	const head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
 	long := strings.Repeat("a", 200, context.temp)
 	resp, err := ReadResponse(reader(cat(head, "1;", long, "\r\na\r\n0\r\n\r\n"), 120), nil)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer resp.Free()
 	var buf [10]byte
 	_, err = resp.Body.Read(buf[:])
-	if !err.HasRoute(body.Read->body.readLocked->ChunkedReader.Read.LineTooLong) || !IsLineTooLong(err) || IsLineTooLong(nil) {
+	if !err.HasRoute(body.Read->body.readLocked->ChunkedReader.Read.LineTooLong) || !(list.Fails(err) && IsLineTooLong(err)) || IsLineTooLong(nil) {
 		t.Errorf("a long line: %v", err)
 	}
-	if err := resp.Body.Close(); !IsLineTooLong(err) {
+	if err := resp.Body.Close(); !(list.Fails(err) && IsLineTooLong(err)) {
 		t.Errorf("Close: %v", err)
 	}
-	if err := resp.Body.Close(); err != nil {
+	if err := resp.Body.Close(); list.Fails(err) {
 		t.Errorf("the second Close: %v", err)
 	}
-	if _, err := resp.Body.Read(buf[:]); !IsBodyReadAfterClose(err) || IsBodyReadAfterClose(nil) {
+	if _, err := resp.Body.Read(buf[:]); !(list.Fails(err) && IsBodyReadAfterClose(err)) || IsBodyReadAfterClose(nil) {
 		t.Errorf("after Close: %v", err)
 	}
 	locked := bodyLocked{resp.own}
-	if _, err := locked.Read(buf[:]); !err.HasRoute(bodyLocked.Read.ReadAfterClose) || !IsBodyReadAfterClose(err) {
+	if _, err := locked.Read(buf[:]); !err.HasRoute(bodyLocked.Read.ReadAfterClose) || !(list.Fails(err) && IsBodyReadAfterClose(err)) {
 		t.Errorf("after Close: %v", err)
 	}
 
 	short, err := ReadResponse(reader("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nabc", 100), nil)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer short.Free()
@@ -397,9 +403,10 @@ func TestBodyErrors(t *testing.T) {
 	if _, err := none.Read(buf[:]); !err.HasRoute(body.Read.EOF) || none.bodyRemains() {
 		t.Errorf("a nil body: %v", err)
 	}
-	if err := none.Close(); err != nil {
+	if err := none.Close(); list.Fails(err) {
 		t.Errorf("Close of a nil body: %v", err)
 	}
+	list.Done()
 }
 
 // onHitEOF is called once, with the last bytes.
@@ -577,8 +584,17 @@ func TestRequestWriteContinue(t *testing.T) {
 
 // A client has to know whether the connection is broken or the body is.
 func TestRequestWriteFromBody(t *testing.T) {
+	list := testroutes.Of(t,
+		Request.write->Request.writeMessage->transferWriter.request->transferWriter.shouldSendChunkedRequestBody->transferWriter.probeRequestBody->probedBody.probe->nopCloser.Read->brokenReader.Read.Broken,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->brokenReader.Read.Broken,
+		Request.write->Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey)
+	list.Inside(
+		Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->brokenReader.Read.Broken,
+		Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey,
+		transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->brokenReader.Read.Broken,
+		transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->brokenReader.Read.Broken)
 	req, err := NewRequest("POST", "http://a/", &brokenBody)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer req.Free()
@@ -586,7 +602,7 @@ func TestRequestWriteFromBody(t *testing.T) {
 	defer out.Free()
 	fromBody := false
 	err = req.write(&out, false, nil, nil, &fromBody)
-	if !err.HasRoute(brokenReader.Read.Broken) || !fromBody {
+	if !list.Fails(err) || !err.HasRoute(brokenReader.Read.Broken) || !fromBody {
 		t.Errorf("%v, fromBody = %v", err, fromBody)
 	}
 	// A GET asks for the first byte before the header. The error comes at the
@@ -594,16 +610,17 @@ func TestRequestWriteFromBody(t *testing.T) {
 	req.Method = "GET"
 	fromBody = false
 	err = req.write(&out, false, nil, nil, &fromBody)
-	if !err.HasRoute(brokenReader.Read.Broken) || !fromBody {
+	if !list.Fails(err) || !err.HasRoute(brokenReader.Read.Broken) || !fromBody {
 		t.Errorf("GET: %v, fromBody = %v", err, fromBody)
 	}
 	// And a request that fails before does not read it, and lets no error go.
 	req.Trailer = testTrailers[1]
 	req.TransferEncoding = nil
 	fromBody = false
-	if err := req.write(&out, false, nil, nil, &fromBody); !err.HasRoute(Request.write->Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey) || fromBody {
+	if err := req.write(&out, false, nil, nil, &fromBody); !list.Fails(err) || !err.HasRoute(Request.write->Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey) || fromBody {
 		t.Errorf("a bad trailer: %v, fromBody = %v", err, fromBody)
 	}
+	list.Done()
 }
 
 // A GET whose body comes late is written when its first byte is there. Go waits
@@ -813,6 +830,8 @@ func TestBodyIsClosedOnce(t *testing.T) {
 
 // A form with more than ten megabytes, and one that is limited.
 func TestParseFormTooLarge(t *testing.T) {
+	list := testroutes.Of(t,
+		Request.ParseForm->Request.parsePostForm->ReadAll->LimitedReader.Read->maxBytesReader.Read.TooLarge)
 	large := io.LimitReader(&sameReader{'a'}, 10<<20+1, context.temp)
 	req := Request{Method: "POST", Header: Header(form("Content-Type", "application/x-www-form-urlencoded")), Body: io.NopCloser(large, context.temp)}
 	defer req.Free()
@@ -824,9 +843,10 @@ func TestParseFormTooLarge(t *testing.T) {
 	limited := maxBytesReader{r: testBody{kind: plainText, text: "a=b&c=d"}.open(), i: 4, n: 4}
 	req2 := Request{Method: "POST", Header: req.Header, Body: &limited}
 	defer req2.Free()
-	if err := req2.ParseForm(); !IsMaxBytes(err) {
+	if err := req2.ParseForm(); !(list.Fails(err) && IsMaxBytes(err)) {
 		t.Errorf("a form behind a limit: %v", err)
 	}
+	list.Done()
 }
 
 // A sameReader gives one byte for ever.
@@ -1042,5 +1062,60 @@ func TestTestConnPauseOver(t *testing.T) {
 	}
 	if c.pause < 59*time.Minute || c.pause > time.Hour {
 		t.Errorf("the pause that is left is %v, want a little less than an hour", c.pause)
+	}
+}
+
+// Close reads what is left of a body, and meets what is wrong with it: as a client, and as a server, which reads so
+// much only.
+func TestBodyCloseErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		body.Close->Copy->copyBuffer->discard.ReadFrom->bodyLocked.Read->body.readLocked->ChunkedReader.Read.BareLF,
+		body.Close->Copy->copyBuffer->discard.ReadFrom->bodyLocked.Read->body.readLocked->ChunkedReader.Read.InvalidByte,
+		body.Close->Copy->copyBuffer->discard.ReadFrom->bodyLocked.Read->body.readLocked->ChunkedReader.Read.Malformed,
+		body.Close->Copy->copyBuffer->discard.ReadFrom->bodyLocked.Read->body.readLocked->ChunkedReader.Read.UnexpectedEOF,
+		body.Close->Copy->copyBuffer->discard.ReadFrom->bodyLocked.Read->body.readLocked->body.hitEOF->body.readTrailer->Reader.ReadMIMEHeader.Protocol,
+		body.Close->Copy->copyBuffer->discard.ReadFrom->bodyLocked.Read->body.readLocked->body.hitEOF->body.readTrailer.UnexpectedEOF,
+		body.Close->Copy->copyBuffer->discard.ReadFrom->bodyLocked.Read->body.readLocked.UnexpectedEOF,
+		body.Close->CopyN->copyBuffer->discard.ReadFrom->LimitedReader.Read->bodyLocked.Read->body.readLocked->ChunkedReader.Read.BareLF,
+		body.Close->CopyN->copyBuffer->discard.ReadFrom->LimitedReader.Read->bodyLocked.Read->body.readLocked->ChunkedReader.Read.InvalidByte,
+		body.Close->CopyN->copyBuffer->discard.ReadFrom->LimitedReader.Read->bodyLocked.Read->body.readLocked->ChunkedReader.Read.Malformed,
+		body.Close->CopyN->copyBuffer->discard.ReadFrom->LimitedReader.Read->bodyLocked.Read->body.readLocked->ChunkedReader.Read.UnexpectedEOF,
+		body.Close->CopyN->copyBuffer->discard.ReadFrom->LimitedReader.Read->bodyLocked.Read->body.readLocked->body.hitEOF->body.readTrailer->Reader.ReadMIMEHeader.Protocol,
+		body.Close->CopyN->copyBuffer->discard.ReadFrom->LimitedReader.Read->bodyLocked.Read->body.readLocked->body.hitEOF->body.readTrailer.UnexpectedEOF,
+		body.Close->CopyN->copyBuffer->discard.ReadFrom->LimitedReader.Read->bodyLocked.Read->body.readLocked.UnexpectedEOF)
+	list.Inside(
+		body.hitEOF->body.readTrailer->Reader.ReadMIMEHeader.Protocol,
+		body.hitEOF->body.readTrailer.UnexpectedEOF,
+		body.readTrailer->Reader.ReadMIMEHeader.Protocol,
+		body.readTrailer.UnexpectedEOF,
+		bodyLocked.Read->body.readLocked->ChunkedReader.Read.BareLF,
+		bodyLocked.Read->body.readLocked->ChunkedReader.Read.InvalidByte,
+		bodyLocked.Read->body.readLocked->body.hitEOF->body.readTrailer->Reader.ReadMIMEHeader.Protocol,
+		bodyLocked.Read->body.readLocked->body.hitEOF->body.readTrailer.UnexpectedEOF,
+		bodyLocked.Read->body.readLocked.UnexpectedEOF)
+	for _, server := range []bool{false, true} {
+		for _, in := range []string{
+			"Transfer-Encoding: chunked\r\n\r\nzz\r\n", "Transfer-Encoding: chunked\r\n\r\n5\nhello\r\n", "Transfer-Encoding: chunked\r\n\r\n5\r\nab",
+			"Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\nno colon\r\n\r\n", "Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n",
+			"Transfer-Encoding: chunked\r\n\r\n5\r\nhellox\r\n", "Content-Length: 5\r\n\r\nabc",
+		} {
+			resp, err := ReadResponse(reader(cat("HTTP/1.1 200 OK\r\n", in), 100), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.own.doEarlyClose = server
+			if err := resp.Body.Close(); !list.Fails(err) {
+				t.Errorf("%q, the server %v: no error", in, server)
+			}
+			resp.Free()
+		}
+	}
+	list.Done()
+}
+
+// A Dir without the file.
+func TestDirOpenNotExist(t *testing.T) {
+	if _, err := Dir("testdata").Open("no-such-file"); err == nil || !err.HasRoute(Dir.Open->Open->OpenFile.NotExist) {
+		t.Errorf("Open: %v", err)
 	}
 }

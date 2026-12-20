@@ -14,6 +14,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"net"
@@ -216,6 +217,8 @@ func TestClientRedirectTypes(t *testing.T) {
 
 // A body is sent again for 307 and 308, when the request can make another one.
 func TestRedirectGetBody(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Do->headersCopier.nextRequest->TestRedirectGetBody.func2->noBodyAgain.Gone)
 	f := newFake(t, func(x *exchange) bool {
 		if x.req.URL.Path == "/last" {
 			return echo(x)
@@ -236,7 +239,7 @@ func TestRedirectGetBody(t *testing.T) {
 	c := Client{Transport: &tr}
 	body := strings.NewReader("hello")
 	resp, err := c.Post(cat(f.url, "/first"), "a/b", &body)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	if got := text(t, resp); got != "POST /last a/b 5 hello" {
@@ -246,7 +249,7 @@ func TestRedirectGetBody(t *testing.T) {
 	// Without a GetBody the redirect is the answer.
 	body = strings.NewReader("hello")
 	resp, err = c.Post(cat(f.url, "/first"), "a/b", io.LimitReader(&body, 5, context.temp))
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	if resp.StatusCode != 307 {
@@ -259,7 +262,7 @@ func TestRedirectGetBody(t *testing.T) {
 	// A GetBody that fails.
 	body = strings.NewReader("hello")
 	req, err := NewRequest("POST", cat(f.url, "/first"), &body)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer req.Free()
@@ -267,14 +270,22 @@ func TestRedirectGetBody(t *testing.T) {
 		try noBodyAgain()
 		return nil
 	}
-	if _, err := c.Do(req); !err.HasRoute(noBodyAgain.Gone) {
+	if _, err := c.Do(req); !list.Fails(err) || !err.HasRoute(noBodyAgain.Gone) {
 		t.Errorf("a GetBody that fails: %v", err)
 	}
+	list.Done()
 }
 
 func noBodyAgain() cant Gone { fail Gone("no other body") }
 
 func TestClientRedirects(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Do.TooManyRedirects,
+		Client.Get->Client.Do->TestClientRedirects.func2->noMore.Refused,
+		Client.Get->Client.Do.TooManyRedirects,
+		Client.Head->Client.Do.TooManyRedirects)
+	list.Inside(
+		Client.Do->TestClientRedirects.func2->noMore.Refused)
 	f := newFake(t, func(x *exchange) bool {
 		n, _ := strconv.Atoi(x.req.FormValue("n"))
 		if want := cat(f2url(x), "/?n=", itoa(n-1)); n > 1 && x.req.Referer() != want {
@@ -292,19 +303,19 @@ func TestClientRedirects(t *testing.T) {
 	defer tr.Free()
 	c := Client{Transport: &tr}
 	_, err := c.Get(f.url)
-	if n, _ := err.Int("n"); !err.HasRoute(Client.Get->Client.Do.TooManyRedirects) || n != 10 {
+	if n, _ := err.Int("n"); !list.Fails(err) || !err.HasRoute(Client.Get->Client.Do.TooManyRedirects) || n != 10 {
 		t.Errorf("with default client Get: %v", err)
 	}
 	_, err = c.Head(f.url)
-	if !err.HasRoute(Client.Head->Client.Do.TooManyRedirects) {
+	if !list.Fails(err) || !err.HasRoute(Client.Head->Client.Do.TooManyRedirects) {
 		t.Errorf("with default client Head: %v", err)
 	}
 	req, err := NewRequest("GET", f.url, nil)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer req.Free()
-	if _, err = c.Do(req); !err.HasRoute(Client.Do.TooManyRedirects) {
+	if _, err = c.Do(req); !list.Fails(err) || !err.HasRoute(Client.Do.TooManyRedirects) {
 		t.Errorf("with default client Do: %v", err)
 	}
 
@@ -318,7 +329,7 @@ func TestClientRedirects(t *testing.T) {
 		return true
 	}}
 	resp, err := c.Get(f.url)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	if got := resp.Request.URL.RawQuery; got != "n=15" || lastVia != 15 {
@@ -329,12 +340,13 @@ func TestClientRedirects(t *testing.T) {
 	}
 
 	refuse = true
-	if _, err := c.Get(f.url); !err.HasRoute(noMore.Refused) || lastVia != 1 {
+	if _, err := c.Get(f.url); !list.Fails(err) || !err.HasRoute(noMore.Refused) || lastVia != 1 {
 		t.Errorf("with a CheckRedirect that fails: %v, after %d requests", err, lastVia)
 	}
 	if n := f.connections(); n > 4 {
 		t.Errorf("%d connections", n)
 	}
+	list.Done()
 }
 
 func noMore() cant Refused { fail Refused("no redirects!") }
@@ -822,7 +834,7 @@ func TestClientCancel(t *testing.T) {
 	}
 	context.cancel = src.Token()
 	c := Client{Transport: &tr}
-	if _, err := c.Get(f.url); !err.HasRoute(Client.Get->Client.Do->Client.send->Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->Reader.Peek->Reader.fill->persistConn.Read->TCPConn.Read->conn.Read->Check.Cancelled) || net.IsTimeout(err) {
+	if _, err := c.Get(f.url); !err.HasRoute(cancel.Check.Cancelled) || net.IsTimeout(err) {
 		t.Errorf("Get = %v", err)
 	}
 	// It is done already: nothing is sent.
@@ -837,6 +849,12 @@ func TestClientCancel(t *testing.T) {
 }
 
 func TestClientErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Head->NewRequest->parseURL->Parse.InvalidHost,
+		Client.Post->NewRequest->parseURL->Parse.InvalidHost,
+		Client.PostForm->NewRequest->parseURL->Parse.InvalidHost)
+	list.Inside(
+		NewRequest->parseURL->Parse.InvalidHost)
 	var c Client
 	rc := closeChecker{r: strings.NewReader("a")}
 	req := Request{Body: &rc}
@@ -851,17 +869,18 @@ func TestClientErrors(t *testing.T) {
 	if _, err := c.Get("http://a b/"); !err.HasRoute(Client.Get->NewRequest->parseURL->Parse.InvalidHost) {
 		t.Errorf("a bad URL: %v", err.Route())
 	}
-	if _, err := c.Post("http://a b/", "", nil); err == nil {
+	if _, err := c.Post("http://a b/", "", nil); !list.Fails(err) {
 		t.Error("Post to a bad URL")
 	}
-	if _, err := c.PostForm("http://a b/", nil); err == nil {
+	if _, err := c.PostForm("http://a b/", nil); !list.Fails(err) {
 		t.Error("PostForm to a bad URL")
 	}
-	if _, err := c.Head("http://a b/"); err == nil {
+	if _, err := c.Head("http://a b/"); !list.Fails(err) {
 		t.Error("Head of a bad URL")
 	}
 	c.Transport = &justRoundTripper{}
 	c.CloseIdleConnections() // does nothing
+	list.Done()
 }
 
 // A justRoundTripper answers without a body.
@@ -878,10 +897,12 @@ func (rt *justRoundTripper) RoundTrip(req *Request, a mem.Allocator = context.al
 }
 
 func TestClientPopulatesNilResponseBody(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Do->Client.send.NilBody)
 	rt := justRoundTripper{}
 	c := Client{Transport: &rt}
 	resp, err := c.Get("http://localhost/anything")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("Client.Get rejected Response with nil Body: %v", err)
 	}
 	if resp.Body == nil {
@@ -896,13 +917,14 @@ func TestClientPopulatesNilResponseBody(t *testing.T) {
 		t.Errorf("a length without a body: %v", err)
 	}
 	req, err := NewRequest("GET", "http://a:b@localhost/anything", nil)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer req.Free()
-	if _, err := c.Do(req); err == nil {
+	if _, err := c.Do(req); !list.Fails(err) {
 		t.Error("a length without a body is no error")
 	}
+	list.Done()
 }
 
 // The tests below talk to the server of this package.
@@ -985,10 +1007,15 @@ func TestPostRequestFormat(t *testing.T) {
 }
 
 func TestPostFormRequestFormat(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.PostForm->Client.Do->Client.send->recordingTransport.RoundTrip.NoResponse)
+	list.Inside(
+		Client.Do->Client.send->recordingTransport.RoundTrip.NoResponse)
 	var tr recordingTransport
 	client := Client{Transport: &tr}
 	const u = "http://dummy.faketld/"
 	_, err := client.PostForm(u, form("foo", "bar", "foo", "bar2", "bar", "baz"))
+	list.Look(err)
 	free(err)
 	const want = "bar=baz&foo=bar&foo=bar2"
 	if tr.method != "POST" || tr.url != u || tr.contentType != "application/x-www-form-urlencoded" {
@@ -997,6 +1024,7 @@ func TestPostFormRequestFormat(t *testing.T) {
 	if tr.body != want || tr.length != int64(len(want)) {
 		t.Errorf("got body %q, %d bytes", tr.body, tr.length)
 	}
+	list.Done()
 }
 
 type redirectTest struct {
@@ -1404,7 +1432,7 @@ func testClientTimeout_Headers(t *testing.T, mode testMode) {
 	defer atomic.StoreUint32(release, 1)
 	cs.c.Timeout = 5 * time.Millisecond
 	_, err := cs.c.Get(cs.url)
-	if !net.IsTimeout(err) || !err.HasRoute(Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Check.DeadlineExceeded) {
+	if !net.IsTimeout(err) || !err.HasRoute(cancel.Check.DeadlineExceeded) {
 		t.Errorf("Get: %v", err)
 	}
 }
@@ -1773,6 +1801,8 @@ func (cs *clientServer) loggedHandshakeError() {
 }
 
 func TestClientInsecureTransport(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify->Certificate.buildChains.UnknownAuthority)
 	cs := newTLSClientServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
 		_, _ = io.WriteString(w, "Hello")
 	}))
@@ -1785,16 +1815,17 @@ func TestClientInsecureTransport(t *testing.T) {
 		req := newTestRequest(t, "GET", cs.url, nil)
 		req.Header.Set("Connection", "close") // don't reuse this connection
 		resp, err := cs.c.Do(req)
-		if (err == nil) != insecure {
+		if (!list.Fails(err)) != insecure {
 			t.Errorf("insecure=%v: got unexpected err=%v", insecure, err)
 		}
-		if err == nil {
+		if !list.Fails(err) {
 			resp.Free()
 		}
 		req.Free()
 	}
 	cs.tr.TLSClientConfig = &cs.clientTLS
 	cs.loggedHandshakeError()
+	list.Done()
 }
 
 func TestClientWithCorrectTLSServerName(t *testing.T) {
@@ -1810,11 +1841,15 @@ func TestClientWithCorrectTLSServerName(t *testing.T) {
 }
 
 func TestClientWithIncorrectTLSServerName(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify->Certificate.VerifyHostname.HostnameMismatch)
+	list.Inside(
+		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify->Certificate.VerifyHostname.HostnameMismatch)
 	cs := newTLSClientServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {}))
 	defer cs.Free()
 	cs.clientTLS.ServerName = "badserver"
 	resp, err := cs.c.Get(cs.url)
-	if err == nil {
+	if !list.Fails(err) {
 		resp.Free()
 		t.Fatal("expected an error")
 	}
@@ -1823,6 +1858,7 @@ func TestClientWithIncorrectTLSServerName(t *testing.T) {
 		t.Errorf("wanted an error about badserver; got error: %v, host %q", err, host)
 	}
 	cs.loggedHandshakeError()
+	list.Done()
 }
 
 func TestTransportUsesTLSConfigServerName(t *testing.T) {
@@ -1862,14 +1898,19 @@ func TestResponseSetsTLSConnectionState(t *testing.T) {
 }
 
 func TestHTTPSClientDetectsHTTPServer(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Get->Client.Do->Client.send.SchemeMismatch)
+	list.Inside(
+		Client.Do->Client.send.SchemeMismatch)
 	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {}))
 	defer cs.Free()
 	resp, err := cs.c.Get(cat("https://", cs.addr))
-	if err == nil {
+	if !list.Fails(err) {
 		resp.Free()
 		t.Fatal("no error")
 	}
 	if !err.HasRoute(Client.Get->Client.Do->Client.send.SchemeMismatch) || !strings.Contains(err.Message, "HTTP response to HTTPS client") {
 		t.Errorf("error = %v; want one of an HTTP response to an HTTPS request", err)
 	}
+	list.Done()
 }

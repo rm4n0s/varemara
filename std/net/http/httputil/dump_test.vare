@@ -351,7 +351,7 @@ func TestDumpRequestOutIssue38352(t *testing.T) {
 		dump, err := DumpRequestOut(req, true, context.temp)
 		context.cancel = nil
 		if err != nil {
-			if !err.HasRoute(DumpRequestOut->Transport.RoundTrip->Check.DeadlineExceeded) {
+			if !err.HasRoute(cancel.Check.DeadlineExceeded) {
 				t.Errorf("DumpRequestOut: %v at %s", err, err.Route())
 			}
 		} else if len(dump) <= len(payload) {

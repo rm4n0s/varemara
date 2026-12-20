@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"internal/testroutes"
 	"io"
 	"math/rand"
 	"net/http/internal"
@@ -966,6 +967,14 @@ func TestResponseContentLengthShortBody(t *testing.T) {
 // it's about errors).  This does not test anything involving the bodies. Only
 // the return value from ReadResponse itself.
 func TestReadResponseErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		ReadResponse->Reader.ReadMIMEHeader.Protocol,
+		ReadResponse->transferReader.readTransfer->fixLength->parseContentLength.EmptyContentLength,
+		ReadResponse->transferReader.readTransfer->fixLength.MultipleContentLength,
+		ReadResponse.MalformedResponse,
+		ReadResponse.MalformedStatusCode,
+		ReadResponse.MalformedVersion,
+		ReadResponse.UnexpectedEOF)
 	context.allocator = context.temp
 	type testCase struct {
 		in      string
@@ -1047,13 +1056,14 @@ func TestReadResponseErrors(t *testing.T) {
 
 	for i, tt := range tests {
 		resp, err := read(tt.in, nil)
-		if err == nil {
+		if !list.Fails(err) {
 			resp.Free()
 		}
 		if got := goText(err); !strings.Contains(got, tt.wantErr) || (got == "") != (tt.wantErr == "") {
 			t.Errorf("%d. input %q: error = %q; want an error with substring %q", i, tt.in, got, tt.wantErr)
 		}
 	}
+	list.Done()
 }
 
 // A response should only write out single Connection: close header. Tests #19499.

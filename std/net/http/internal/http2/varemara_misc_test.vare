@@ -6,6 +6,7 @@ package http2
 import (
 	"bytes"
 	"internal/hpack"
+	"internal/testroutes"
 	"log"
 	"mem"
 	"net"
@@ -268,6 +269,11 @@ func TestSorterKeys(t *testing.T) {
 // --- the byte-timeout writer and the buffered writer ---
 
 func TestBufferedWriter(t *testing.T) {
+	list := testroutes.Of(t,
+		bufferedWriter.Flush->Writer.Flush->Writer.flush->bufferedWriterTimeoutWriter.Write->writeWithByteTimeout->pipe.Write.Reset)
+	list.Inside(
+		bufferedWriterTimeoutWriter.Write->writeWithByteTimeout->pipe.Write.Reset,
+		writeWithByteTimeout->pipe.Write.Reset)
 	tr := mem.NewTracking()
 	defer tr.Destroy()
 	client, server := net.Pipe(tr)
@@ -276,7 +282,7 @@ func TestBufferedWriter(t *testing.T) {
 		t.Errorf("Available %d", w.Available())
 	}
 	n, err := w.Write(bs("hello"))
-	if err != nil || n != 5 {
+	if list.Fails(err) || n != 5 {
 		t.Fatalf("Write = %d, %v", n, err)
 	}
 	if w.Available() != bufWriterPoolBufferSize-5 {
@@ -314,7 +320,7 @@ func TestBufferedWriter(t *testing.T) {
 	// after the peer is closed, the write fails, and goes on failing with the same error
 	_ = server.Close()
 	_, err = w.Write(bs("x"))
-	if err == nil {
+	if !list.Fails(err) {
 		// a write that is only buffered succeeds; the flush is what fails
 		ferr := w.Flush()
 		if ferr == nil {
@@ -322,7 +328,7 @@ func TestBufferedWriter(t *testing.T) {
 		}
 		free(ferr)
 	}
-	if _, err2 := w.Write(bs("y")); err2 == nil {
+	if _, err2 := w.Write(bs("y")); !list.Fails(err2) {
 		t.Errorf("the error is sticky")
 	}
 	w.Free()
@@ -333,12 +339,16 @@ func TestBufferedWriter(t *testing.T) {
 	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
 		t.Errorf("%d blocks, %d double frees", tr.Live(), tr.DoubleFrees())
 	}
+	list.Done()
 }
 
 // writeWithByteTimeout goes on while bytes are written: a peer that reads slowly gets
 // all of the data, and a peer that does not read at all makes it fail with the tag
 // Timeout of the connection.
 func TestWriteWithByteTimeout(t *testing.T) {
+	list := testroutes.Of(t,
+		writeWithByteTimeout->pipe.Write.Reset,
+		writeWithByteTimeout->pipe.Write.Timeout)
 	tr := mem.NewTracking()
 	defer tr.Destroy()
 	client, server := net.Pipe(tr)
@@ -369,7 +379,7 @@ func TestWriteWithByteTimeout(t *testing.T) {
 		t.Fatalf("%v", serr.Route())
 	}
 	n, err := writeWithByteTimeout(client, 400*time.Millisecond, data)
-	if err != nil || n != 100 {
+	if list.Fails(err) || n != 100 {
 		t.Fatalf("writeWithByteTimeout = %d, %v", n, err)
 	}
 	okf(t, th.Join())
@@ -378,15 +388,16 @@ func TestWriteWithByteTimeout(t *testing.T) {
 	}
 	// nobody reads: the write times out
 	_, err = writeWithByteTimeout(client, 30*time.Millisecond, data)
-	if err == nil || err.Tag.Name != "Timeout" {
+	if !list.Fails(err) || err.Tag.Name != "Timeout" {
 		t.Errorf("no reader: %v", err)
 	}
 	// no timeout: a plain Write
 	_ = server.Close()
 	_, err = writeWithByteTimeout(client, 0, data)
-	if err == nil {
+	if !list.Fails(err) {
 		t.Errorf("a write to a closed pipe")
 	}
+	list.Done()
 }
 
 // --- config.go ---

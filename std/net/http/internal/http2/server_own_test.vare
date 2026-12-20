@@ -5,9 +5,14 @@
 package http2
 
 import (
+	"bytes"
+	"internal/hpack"
+	"internal/testroutes"
 	"io"
-	"net/http/internal/httpcommon"
+	"mem"
 	"net"
+	"net/http/internal/httpcommon"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1252,4 +1257,136 @@ func TestServerWriteDeadlineOvertakesFlushedHeaders(t *testing.T) {
 	if f := st.readFrameIdle(100 * time.Millisecond); f != nil {
 		t.Errorf("got %v after the RST_STREAM: the headers that were queued must be dropped", summarizeFrame(f, context.temp))
 	}
+}
+
+// testServerConn is a connection of the server without its threads: a test gives it the frames.
+func testServerConn(c net.Conn, a mem.Allocator) *serverConn {
+	sc := new(serverConn, a)
+	sc.alloc = a
+	sc.hs = &noServerConfig
+	sc.handler = &noHandler
+	sc.conn = c
+	sc.bw = newBufferedWriter(c, 0, a)
+	sc.remoteAddrStr = strings.Clone("pipe", a)
+	sc.streams = make(map[uint32]*stream, a)
+	sc.q.init(a)
+	sc.readGate = sync.NewChan[struct{}](1, a)
+	sc.writeJobs = sync.NewChan[writeJob](1, a)
+	sc.doneServing.Init(a)
+	sc.clientMaxStreams = 1<<32 - 1
+	sc.advMaxStreams = 2
+	sc.initialStreamRecvWindowSize = initialWindowSize
+	sc.maxFrameSize = initialMaxFrameSize
+	sc.writeSched = newPriorityWriteSchedulerRFC9218(a)
+	sc.flow.init()
+	sc.inflow.init(initialWindowSize)
+	sc.hpackEncoder = hpack.NewEncoder(&sc.headerWriteBuf, a)
+	sc.framer = NewFramer(sc.bw, c, a)
+	sc.sawFirstSettings = true
+	sc.inFrameScheduleLoop = true // nothing is written
+	return sc
+}
+
+// What a client may not send, with the routes of the errors, which end in the serve loop.
+func TestOwnRoutesOfProcessFrame(t *testing.T) {
+	heap := context.allocator // of the connection; the frames are in context.temp
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		serverConn.processFrame->serverConn.processData.ConnectionError,
+		serverConn.processFrame->serverConn.processData.StreamError,
+		serverConn.processFrame->serverConn.processHeaders->serverConn.checkPriority.StreamError,
+		serverConn.processFrame->serverConn.processHeaders->serverConn.newWriterAndRequest->serverConn.newWriterAndRequestNoBody.StreamError,
+		serverConn.processFrame->serverConn.processHeaders->serverConn.newWriterAndRequest.StreamError,
+		serverConn.processFrame->serverConn.processHeaders->stream.processTrailerHeaders.StreamError,
+		serverConn.processFrame->serverConn.processHeaders.ConnectionError,
+		serverConn.processFrame->serverConn.processHeaders.StreamError,
+		serverConn.processFrame->serverConn.processPriority->serverConn.checkPriority.StreamError,
+		serverConn.processFrame->serverConn.processPriorityUpdate.StreamError,
+		serverConn.processFrame->serverConn.processResetStream.ConnectionError,
+		serverConn.processFrame->serverConn.processSettings->SettingsFrame.ForeachSetting->serverConn.processSettings.func1->serverConn.processSetting->Setting.Valid.ConnectionError,
+		serverConn.processFrame->serverConn.processSettings->SettingsFrame.ForeachSetting->serverConn.processSettings.func1->serverConn.processSetting.ConnectionError,
+		serverConn.processFrame->serverConn.processSettings.ConnectionError,
+		serverConn.processFrame->serverConn.processWindowUpdate.ConnectionError,
+		serverConn.processFrame->serverConn.processWindowUpdate.GoAwayFlow,
+		serverConn.processFrame->serverConn.processWindowUpdate.StreamError,
+		serverConn.processFrame.ConnectionError)
+	list.Inside(
+		SettingsFrame.ForeachSetting->serverConn.processSettings.func1->serverConn.processSetting->Setting.Valid.ConnectionError,
+		SettingsFrame.ForeachSetting->serverConn.processSettings.func1->serverConn.processSetting.ConnectionError,
+		serverConn.newWriterAndRequest->serverConn.newWriterAndRequestNoBody.StreamError,
+		serverConn.processHeaders->serverConn.checkPriority.StreamError,
+		serverConn.processHeaders->serverConn.newWriterAndRequest->serverConn.newWriterAndRequestNoBody.StreamError,
+		serverConn.processHeaders->serverConn.newWriterAndRequest.StreamError,
+		serverConn.processSetting->Setting.Valid.ConnectionError,
+		serverConn.processSettings->SettingsFrame.ForeachSetting->serverConn.processSettings.func1->serverConn.processSetting->Setting.Valid.ConnectionError,
+		serverConn.processSettings->SettingsFrame.ForeachSetting->serverConn.processSettings.func1->serverConn.processSetting.ConnectionError,
+		serverConn.processSettings.func1->serverConn.processSetting->Setting.Valid.ConnectionError,
+		serverConn.processSettings.func1->serverConn.processSetting.ConnectionError)
+	request := func(more ...string) []byte {
+		h := make([dynamic]string, context.temp)
+		h = append(h, ":method", "GET", ":path", "/", ":scheme", "https", ":authority", "a")
+		for i := 0; i < len(more); i += 2 {
+			at := slices.Index(h[:], more[i])
+			if at < 0 {
+				h = append(h, more[i:i+2]...)
+			} else {
+				h[at+1] = more[i+1]
+			}
+		}
+		return encodeHeaderRaw(t, h[:]...)
+	}
+	const all = FlagHeadersEndHeaders | FlagHeadersEndStream
+	tests := []struct {
+		name   string
+		frames []byte
+		first  bool // no SETTINGS came yet
+	}{
+		{"no settings first", raw(FramePing, 0, 0, make([]byte, 8)), true},
+		{"data on an idle stream", raw(FrameData, 0, 1, bs("x")), false},
+		{"data on a stream that is over", cat(raw(FrameHeaders, all, 1, request()), raw(FrameData, 0, 1, bs("x"))), false},
+		{"a window of an idle stream", raw(FrameWindowUpdate, 0, 1, be32(1)), false},
+		{"a window too large", raw(FrameWindowUpdate, 0, 0, be32(1<<31-1)), false},
+		{"a window of a stream too large", cat(raw(FrameHeaders, all, 1, request()), raw(FrameWindowUpdate, 0, 1, be32(1<<31-1))), false},
+		{"a reset of an idle stream", raw(FrameRSTStream, 0, 1, be32(1)), false},
+		{"an ack of no settings", raw(FrameSettings, FlagSettingsAck, 0, nil), false},
+		{"the same setting twice", raw(FrameSettings, 0, 0, []byte{0, 3, 0, 0, 0, 1, 0, 3, 0, 0, 0, 2}), false},
+		{"a setting with a bad value", raw(FrameSettings, 0, 0, []byte{0, 2, 0, 0, 0, 2}), false},
+		{"a bad SETTINGS_NO_RFC7540_PRIORITIES", raw(FrameSettings, 0, 0, []byte{0, 9, 0, 0, 0, 2}), false},
+		{"a push", raw(FramePushPromise, FlagPushPromiseEndHeaders, 1, be32(2)), false},
+		{"an even stream", raw(FrameHeaders, all, 2, request()), false},
+		{"a stream below the last one", cat(raw(FrameHeaders, all, 3, request()), raw(FrameHeaders, all, 1, request())), false},
+		{"headers behind the end", cat(raw(FrameHeaders, all, 1, request()), raw(FrameHeaders, all, 1, request())), false},
+		{"trailers that end nothing", cat(raw(FrameHeaders, FlagHeadersEndHeaders, 1, request(":method", "POST")), raw(FrameHeaders, FlagHeadersEndHeaders, 1, request())), false},
+		{"too many streams", cat(raw(FrameHeaders, all, 1, request()), raw(FrameHeaders, all, 3, request()), raw(FrameHeaders, all, 5, request())), false},
+		{"a stream that depends on itself", raw(FrameHeaders, all|FlagHeadersPriority, 1, cat(be32(1), []byte{1}, request())), false},
+		{"a priority that depends on itself", raw(FramePriority, 0, 1, cat(be32(1), []byte{1})), false},
+		{"a priority that is no text of one", raw(FramePriorityUpdate, 0, 0, cat(be32(1), bs("?"))), false},
+		{"a bad method", raw(FrameHeaders, all, 1, request(":method", "CONNECT")), false},
+		{"a bad path", raw(FrameHeaders, all, 1, request(":path", "no slash")), false},
+		{"two lengths", raw(FrameHeaders, FlagHeadersEndHeaders, 1, cat(request("content-length", "3"), encodeHeaderRaw(t, "content-length", "4"))), false},
+	}
+	for _, tt := range tests {
+		a, b := net.Pipe()
+		sc := testServerConn(a, heap)
+		sc.sawFirstSettings = !tt.first
+		r := bytes.NewReader(tt.frames)
+		fr := NewFramer(nil, &r)
+		fr.ReadMetaHeaders = hpack.NewDecoder(4096, nil)
+		var err error
+		for err == nil && r.Len() > 0 {
+			f, rerr := fr.ReadFrame()
+			if rerr != nil {
+				t.Fatalf("%s: %s", tt.name, rerr.Route())
+			}
+			err = sc.processFrame(f)
+		}
+		if !list.Fails(err) {
+			t.Errorf("%s: no error", tt.name)
+		}
+		fr.Free()
+		sc.free()
+		a.Free()
+		b.Free()
+	}
+	list.Done()
 }

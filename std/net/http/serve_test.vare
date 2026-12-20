@@ -424,7 +424,7 @@ func TestIdentityResponse(t *testing.T) {
 		rw.Header().Set("Transfer-Encoding", req.FormValue("te"))
 		switch {
 		case req.FormValue("overwrite") == "1":
-			if _, err := io.WriteString(rw, "foo TOO LONG"); err == nil || err.Tag != ResponseWriter.Write.ContentLength {
+			if _, err := io.WriteString(rw, "foo TOO LONG"); err == nil || !err.HasRoute(response.WriteString->response.Write.ContentLength) {
 				t.Errorf("expected ErrContentLength; got %v", err)
 			} else {
 				free(err)
@@ -921,7 +921,7 @@ func TestCodesPreventingContentTypeAndBody(t *testing.T) {
 			}
 			w.WriteHeader(code)
 			if r.URL.Path == "/more" {
-				if _, err := io.WriteString(w, "stuff"); err == nil || err.Tag != ResponseWriter.Write.BodyNotAllowed {
+				if _, err := io.WriteString(w, "stuff"); err == nil || !err.HasRoute(response.WriteString->response.Write.BodyNotAllowed) {
 					t.Errorf("Write: %v, want BodyNotAllowed", err)
 				} else {
 					free(err)

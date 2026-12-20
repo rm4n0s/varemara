@@ -10,6 +10,7 @@ package http2
 import (
 	"fmt"
 	"internal/hpack"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"sort"
@@ -527,6 +528,17 @@ func rejectsConnHeadersHandler(w *responseWriter, r *ServerRequest) {
 }
 
 func TestTransportRejectsConnHeaders(t *testing.T) {
+	list := testroutes.Of(t,
+		ClientConn.RoundTrip->ClientConn.roundTrip->clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders->checkConnHeaders.InvalidConnection,
+		ClientConn.RoundTrip->ClientConn.roundTrip->clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders->checkConnHeaders.InvalidTransferEncoding,
+		ClientConn.RoundTrip->ClientConn.roundTrip->clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders->checkConnHeaders.InvalidUpgrade)
+	list.Inside(
+		clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders->checkConnHeaders.InvalidConnection,
+		clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders->checkConnHeaders.InvalidTransferEncoding,
+		clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders->checkConnHeaders.InvalidUpgrade,
+		encodeRequestHeaders->EncodeHeaders->checkConnHeaders.InvalidConnection,
+		encodeRequestHeaders->EncodeHeaders->checkConnHeaders.InvalidTransferEncoding,
+		encodeRequestHeaders->EncodeHeaders->checkConnHeaders.InvalidUpgrade)
 	type test struct {
 		key     string
 		values  []string
@@ -573,11 +585,12 @@ func TestTransportRejectsConnHeaders(t *testing.T) {
 				t.Errorf("%d: for key %q, value %q, got = %q; want %q", i, tt.key, tt.values, got, tt.want)
 			}
 		}
-		if f.err != nil {
+		if list.Fails(f.err) {
 			free(f.err)
 		}
 		cs.Close()
 	}
+	list.Done()
 }
 
 func TestTransportRejectsContentLengthWithSign(t *testing.T) {
@@ -711,6 +724,14 @@ func TestTransportResponseConnHeaders(t *testing.T) {
 }
 
 func TestTransportFailsOnInvalidHeadersAndTrailers(t *testing.T) {
+	list := testroutes.Of(t,
+		ClientConn.RoundTrip->ClientConn.roundTrip->clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders->validateHeaders.InvalidName,
+		ClientConn.RoundTrip->ClientConn.roundTrip->clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders->validateHeaders.InvalidValue)
+	list.Inside(
+		clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders->validateHeaders.InvalidName,
+		clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders->validateHeaders.InvalidValue,
+		encodeRequestHeaders->EncodeHeaders->validateHeaders.InvalidName,
+		encodeRequestHeaders->EncodeHeaders->validateHeaders.InvalidValue)
 	cs := newClientServer(t, func(w *responseWriter, r *ServerRequest) {
 		var got [dynamic]string
 		defer free(got)
@@ -756,10 +777,11 @@ func TestTransportFailsOnInvalidHeadersAndTrailers(t *testing.T) {
 		} else if w, _ := f.err.String("what"); w != tt.what {
 			t.Errorf("case %d: error is about a %q, want %q", i, w, tt.what)
 		}
-		if f.err != nil {
+		if list.Fails(f.err) {
 			free(f.err)
 		}
 	}
+	list.Done()
 }
 
 func TestTransportReadHeadResponse(t *testing.T) {
@@ -915,6 +937,13 @@ func testTransportUsesGoAwayDebugError(t *testing.T, failMidBody bool) {
 }
 
 func TestTransportChecksRequestHeaderListSize(t *testing.T) {
+	list := testroutes.Of(t,
+		ClientConn.RoundTrip->ClientConn.roundTrip->ClientConn.startRequest->ClientConn.startRequest.func1->clientStream.doRequest->clientStream.writeRequestRest->clientStream.writeRequestBody->ClientConn.encodeTrailers.RequestHeaderListSize,
+		ClientConn.RoundTrip->ClientConn.roundTrip->clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders.RequestHeaderListSize)
+	list.Inside(
+		clientStream.writeRequestBody->ClientConn.encodeTrailers.RequestHeaderListSize,
+		clientStream.writeRequestHeaders->clientStream.encodeAndWriteHeaders->encodeRequestHeaders->EncodeHeaders.RequestHeaderListSize,
+		encodeRequestHeaders->EncodeHeaders.RequestHeaderListSize)
 	const peerSize = 16 << 10
 
 	tc := newTestClientConn(t, nil)
@@ -924,7 +953,7 @@ func TestTransportChecksRequestHeaderListSize(t *testing.T) {
 	checkRoundTrip := func(req *testReq, wantErr bool, desc string) {
 		rt := tc.roundTrip(req)
 		if wantErr {
-			if err := rt.err(); err == nil || err.Tag.Name != "RequestHeaderListSize" {
+			if err := rt.err(); !list.Fails(err) || err.Tag.Name != "RequestHeaderListSize" {
 				t.Errorf("%v: RoundTrip err = %v; want RequestHeaderListSize", desc, routeOf(err))
 			}
 			return
@@ -986,6 +1015,7 @@ func TestTransportChecksRequestHeaderListSize(t *testing.T) {
 	req.ClientRequest.Trailer = make(Header)
 	req.ClientRequest.Trailer.Set("Big", filler)
 	checkRoundTrip(req, true, "Single large trailer")
+	list.Done()
 }
 
 func TestTransportChecksResponseHeaderListSize(t *testing.T) {
@@ -1091,6 +1121,8 @@ func TestActualContentLength(t *testing.T) {
 // Tests that gzipReader doesn't crash on a second Read call following
 // the first Read call's gzip.NewReader returning an error.
 func TestGzipReader_DoubleReadCrash(t *testing.T) {
+	list := testroutes.Of(t,
+		gzipReader.Read->NewReader->Reader.Reset.Header)
 	body := newStringBody("0123456789")
 	defer free(body)
 	gz := new(gzipReader)
@@ -1099,14 +1131,15 @@ func TestGzipReader_DoubleReadCrash(t *testing.T) {
 	gz.alloc = context.allocator
 	var buf [1]byte
 	n, err1 := gz.Read(buf[:])
-	if n != 0 || err1 == nil || !strings.Contains(fmt.SprintfIn(context.temp, "%v", err1.Message), "invalid header") {
+	if n != 0 || !list.Fails(err1) || !strings.Contains(fmt.SprintfIn(context.temp, "%v", err1.Message), "invalid header") {
 		t.Fatalf("Read = %v, %v; want 0, invalid header", n, routeOf(err1))
 	}
 	n, err2 := gz.Read(buf[:])
-	if n != 0 || err2 == nil || err2.Message != err1.Message {
+	if n != 0 || !list.Fails(err2) || err2.Message != err1.Message {
 		t.Fatalf("second Read = %v, %v; want 0, %v", n, routeOf(err2), routeOf(err1))
 	}
 	_ = gz.Close()
+	list.Done()
 }
 
 func TestGzipReader_ReadAfterClose(t *testing.T) {

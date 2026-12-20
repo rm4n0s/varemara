@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"cancel"
 	"fmt"
+	"internal/testroutes"
 	"io"
 	"log"
 	"mem"
@@ -946,6 +947,8 @@ func TestHijackBeforeRequestBodyRead(t *testing.T) {
 
 // Go's TestAcceptMaxFds: the server tries again when there are too many open files.
 func TestAcceptMaxFds(t *testing.T) {
+	list := testroutes.Of(t,
+		Server.Serve->fullListener.Accept.Failed)
 	var logged lockedBuffer
 	defer logged.Free()
 	logger := log.New(&logged, "", 0)
@@ -953,12 +956,13 @@ func TestAcceptMaxFds(t *testing.T) {
 	server := Server{Handler: HandlerFunc(nothing), ErrorLog: logger, Memory: context.allocator}
 	defer server.Free()
 	ln := fullListener{n: 2}
-	if err := server.Serve(&ln); err == nil || err.Tag != net.Listener.Accept.Failed {
+	if err := server.Serve(&ln); !list.Fails(err) || err.Tag != net.Listener.Accept.Failed {
 		t.Errorf("got error %v, want Failed", err)
 	}
 	if got := logged.text(); ln.n != -1 || strings.Count(got, "http: Accept error: ") != 2 || !strings.Contains(got, "retrying in 10ms") {
 		t.Errorf("logged %q, and %d are left", got, ln.n)
 	}
+	list.Done()
 }
 
 // A fullListener says n times that there are too many open files, and fails then.
@@ -2917,9 +2921,15 @@ func TestServerMaxConns(t *testing.T) {
 
 // The functions Serve and ListenAndServe have a Server of their own.
 func TestServeFunctions(t *testing.T) {
+	list := testroutes.Of(t,
+		ListenAndServe->Server.ListenAndServe->Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		Serve->Server.Serve->oneConnListener.Accept.Failed)
+	list.Inside(
+		Server.ListenAndServe->Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		Server.Serve->oneConnListener.Accept.Failed)
 	c := testConn{in: "GET / HTTP/1.1\r\nHost: foo\r\nConnection: close\r\n\r\n"}
 	l := oneConnListener{&c}
-	if err := Serve(&l, HandlerFunc(sendSomething)); err == nil || err.Tag != net.Listener.Accept.Failed {
+	if err := Serve(&l, HandlerFunc(sendSomething)); !list.Fails(err) || err.Tag != net.Listener.Accept.Failed {
 		t.Errorf("Serve: %v", err)
 	}
 	// When it returns, the connections are closed and their threads have ended.
@@ -2927,15 +2937,39 @@ func TestServeFunctions(t *testing.T) {
 		t.Error("the connection is still there")
 	}
 	c.out.Free()
-	if err := ListenAndServe("127.0.0.1:no", nil); err == nil {
+	if err := ListenAndServe("127.0.0.1:no", nil); !list.Fails(err) {
 		t.Error("ListenAndServe works with a bad address")
 	} else {
 		free(err)
 	}
+	list.Done()
 }
 
 // What readRequest says about a request, and what a client gets.
 func TestConnReadRequestErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		conn.readRequest->readRequest->ParseRequestURI.InvalidEscape,
+		conn.readRequest->readRequest->Reader.ReadMIMEHeader.Protocol,
+		conn.readRequest->readRequest->transferReader.readTransfer->fixLength->parseContentLength.BadContentLength,
+		conn.readRequest->readRequest->transferReader.readTransfer->fixLength.MultipleContentLength,
+		conn.readRequest->readRequest->transferReader.readTransfer->fixTrailer.BadTrailerKey,
+		conn.readRequest->readRequest->transferReader.readTransfer->transferReader.parseTransferEncoding.UnsupportedTransferEncoding,
+		conn.readRequest->readRequest.HeaderTooLarge,
+		conn.readRequest->readRequest.InvalidMethod,
+		conn.readRequest->readRequest.MalformedRequest,
+		conn.readRequest->readRequest.MalformedVersion,
+		conn.readRequest->readRequest.TooManyHosts,
+		conn.readRequest->readRequest.UnexpectedEOF)
+	list.Inside(
+		fixTrailer.BadTrailerKey,
+		readRequest->ParseRequestURI.InvalidEscape,
+		readRequest->transferReader.readTransfer->fixLength->parseContentLength.BadContentLength,
+		readRequest->transferReader.readTransfer->fixTrailer.BadTrailerKey,
+		readRequest->transferReader.readTransfer->transferReader.parseTransferEncoding.UnsupportedTransferEncoding,
+		readRequest.InvalidMethod,
+		readRequest.MalformedRequest,
+		readRequest.MalformedVersion,
+		readRequest.TooManyHosts)
 	srv := Server{Memory: context.allocator, MaxHeaderBytes: 1}
 	defer srv.Free()
 	long := strings.Concat(context.temp, "GET / HTTP/1.1\r\nHost: foo\r\nFoo: ", strings.Repeat("x", 10000, context.temp), "\r\n\r\n")
@@ -2962,6 +2996,27 @@ func TestConnReadRequestErrors(t *testing.T) {
 		}
 		c.free()
 	}
+
+	// The errors of readRequest come out of it as they are.
+	srv.MaxHeaderBytes = 0
+	for _, in := range []string{
+		"GET / HTTP/1.1\r\nHost: foo\r\n", "GET\r\n\r\n", "G(T / HTTP/1.1\r\nHost: foo\r\n\r\n", "GET /%zz HTTP/1.1\r\nHost: foo\r\n\r\n",
+		"GET / HTTP/x\r\nHost: foo\r\n\r\n", "GET / HTTP/1.1\r\nHost: foo\r\nHost: bar\r\n\r\n", "GET / HTTP/1.1\r\nHost: foo\r\nnone\r\n\r\n",
+		"POST / HTTP/1.1\r\nHost: foo\r\nContent-Length: x\r\n\r\n", "POST / HTTP/1.1\r\nHost: foo\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n",
+		"POST / HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: foo\r\n\r\n", "POST / HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\nTrailer: Content-Length\r\n\r\n",
+		cat("GET / HTTP/1.1\r\nHost: foo\r\n", strings.Repeat("A: b\r\n", 20000, context.temp), "\r\n"),
+	} {
+		tc := testConn{in: in}
+		c := srv.newConn(&tc)
+		if err := c.readRequest(); !list.Fails(err) {
+			t.Errorf("%.60q: no error", in)
+		}
+		if c.res.req != nil {
+			c.res.req.finish()
+		}
+		c.free()
+	}
+	list.Done()
 }
 
 // The reader of a connection ends at its limit, and the body of a request with "Expect:

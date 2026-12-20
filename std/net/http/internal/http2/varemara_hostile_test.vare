@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"internal/hpack"
+	"internal/testroutes"
 	"mem"
 	"strings"
 	"testing"
@@ -290,6 +291,8 @@ func TestFramerMemoryIsReused(t *testing.T) {
 // Everything that a Framer holds is given back by Free: after frames of every
 // kind were read and written, with the debug Framer of the log.
 func TestFramerFree(t *testing.T) {
+	list := testroutes.Of(t,
+		Framer.ReadFrame->Framer.ReadFrameHeader->Framer.checkFrameOrder.ConnectionError)
 	context.allocator = context.temp
 	tr := mem.NewTracking()
 	defer tr.Destroy()
@@ -324,11 +327,11 @@ func TestFramerFree(t *testing.T) {
 		func() error { e := fr.WriteRawFrame(0x77, 0, 1, bs("x")); return e },
 	}
 	for i, step := range steps {
-		if err := step(); err != nil {
+		if err := step(); list.Fails(err) {
 			t.Fatalf("step %d: %v", i, err.Route())
 		}
 		f, err := fr.ReadFrame()
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatalf("read %d: %v", i, err.Route())
 		}
 		if f.Header().Type == FrameHeaders {
@@ -345,7 +348,7 @@ func TestFramerFree(t *testing.T) {
 	werr := fr.WriteContinuation(1, true, bs("x"))
 	okf(t, werr)
 	_, err := fr.ReadFrame()
-	if err == nil || fr.ErrorDetail() == "" {
+	if !list.Fails(err) || fr.ErrorDetail() == "" {
 		t.Fatalf("no error detail: %v", err)
 	}
 	dec.Free()
@@ -353,4 +356,5 @@ func TestFramerFree(t *testing.T) {
 	if tr.Live() != 0 || tr.DoubleFrees() != 0 {
 		t.Errorf("%d blocks left, %d double frees: %s", tr.Live(), tr.DoubleFrees(), fmt.Sprint(tr.Bytes()))
 	}
+	list.Done()
 }

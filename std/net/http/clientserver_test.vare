@@ -13,6 +13,7 @@ import (
 	"cancel"
 	"crypto/tls"
 	"fmt"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"net"
@@ -732,6 +733,12 @@ func testServerUndeclaredTrailers(t *testing.T, mode testMode) {
 }
 
 func TestBadResponseAfterReadingBody(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Post->Client.Do->Client.send->Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse.MalformedStatusCode)
+	list.Inside(
+		Client.Do->Client.send->Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse.MalformedStatusCode,
+		persistConn.readResponse->ReadResponse.MalformedStatusCode,
+		persistConn.roundTrip->persistConn.readResponse->ReadResponse.MalformedStatusCode)
 	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
 			t.Error(err)
@@ -746,11 +753,12 @@ func TestBadResponseAfterReadingBody(t *testing.T) {
 	}))
 	defer cs.Free()
 	res, err := cs.c.Post(cs.url, "text/plain", nil)
-	if err == nil {
+	if !list.Fails(err) {
 		res.Free()
 		t.Fatal("expected an error to be returned from Post")
 	}
 	free(err)
+	list.Done()
 }
 
 // Issue 23010: don't be super strict checking WriteHeader's code if

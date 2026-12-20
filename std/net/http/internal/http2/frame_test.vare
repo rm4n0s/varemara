@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"fmt"
 	"internal/hpack"
+	"internal/testroutes"
 	"io"
 	"reflect"
 	"strings"
@@ -1002,6 +1003,14 @@ func TestWritePushPromise(t *testing.T) {
 
 // test checkFrameOrder and that HEADERS and CONTINUATION frames can't be intermingled.
 func TestReadFrameOrder(t *testing.T) {
+	list := testroutes.Of(t,
+		Framer.ReadFrame->Framer.ReadFrameHeader->Framer.checkFrameOrder.ConnectionError,
+		Framer.ReadFrame->Framer.ReadFrameHeader->readFrameHeader->ReadFull->readAtLeast->Buffer.Read.EOF,
+		Framer.ReadFrame->Framer.readFrameForHeader->Framer.parseFrame->Framer.parseHeadersFrame.ConnectionError)
+	list.Inside(
+		Framer.ReadFrameHeader->readFrameHeader->ReadFull->readAtLeast->Buffer.Read.EOF,
+		Framer.parseFrame->Framer.parseHeadersFrame.ConnectionError,
+		readFrameHeader->ReadFull->readAtLeast->Buffer.Read.EOF)
 	context.allocator = context.temp
 	head := func(f *Framer, id uint32, end bool) {
 		err := f.WriteHeaders(HeadersFrameParam{
@@ -1114,16 +1123,16 @@ func TestReadFrameOrder(t *testing.T) {
 			got, err = f.ReadFrame()
 			line := fmt.Sprintf("  read %v, %v\n", got, err)
 			log.WriteString(line)
-			if err != nil {
+			if list.Fails(err) {
 				break
 			}
 			n++
 		}
-		if err != nil && err.Tag == io.Reader.Read.EOF {
+		if list.Fails(err) && err.Tag == io.Reader.Read.EOF {
 			err = nil
 		}
 		ok := tt.wantErr == ""
-		if ok && err != nil {
+		if ok && list.Fails(err) {
 			t.Errorf("%d. after %d good frames, ReadFrame = %v; want success\n%s", i, n, err.Route(), log.Bytes())
 			continue
 		}
@@ -1138,6 +1147,7 @@ func TestReadFrameOrder(t *testing.T) {
 			t.Errorf("%d. framer only read %d frames; want at least %d\n%s", i, n, tt.atLeast, log.Bytes())
 		}
 	}
+	list.Done()
 }
 
 func encodeHeaderRaw(t *testing.T, headers ...string) []byte {
@@ -1581,11 +1591,23 @@ func TestSettingsDuplicates(t *testing.T) {
 // switch: a type that has no parser, the one after the last and the ones between 0x9
 // and 0x10, is an UnknownFrame, and every type that has one has a name.
 func TestTypeFrameParser(t *testing.T) {
+	list := testroutes.Of(t,
+		Framer.parseFrame->Framer.parseContinuationFrame.ConnectionError,
+		Framer.parseFrame->Framer.parseDataFrame.ConnectionError,
+		Framer.parseFrame->Framer.parseGoAwayFrame.ConnectionError,
+		Framer.parseFrame->Framer.parseHeadersFrame.ConnectionError,
+		Framer.parseFrame->Framer.parsePingFrame.ConnectionError,
+		Framer.parseFrame->Framer.parsePriorityFrame.ConnectionError,
+		Framer.parseFrame->Framer.parsePriorityUpdateFrame.ConnectionError,
+		Framer.parseFrame->Framer.parsePushPromise.ConnectionError,
+		Framer.parseFrame->Framer.parseRSTStreamFrame.ConnectionError,
+		Framer.parseFrame->Framer.parseWindowUpdateFrame.ConnectionError)
 	context.allocator = context.temp
 	fr, _ := testFramer()
 	for ft := FrameType(0); ft <= FramePriorityUpdate+1; ft++ {
 		name, named := frameTypeName(ft)
 		frame, err := fr.parseFrame(FrameHeader{Type: ft, valid: true}, nil)
+		list.Look(err)
 		_, isUnknown := frame.(*UnknownFrame)
 		known := ft <= FrameContinuation || ft == FramePriorityUpdate
 		if known != (named && name != "") {
@@ -1594,10 +1616,11 @@ func TestTypeFrameParser(t *testing.T) {
 		if known && isUnknown {
 			t.Errorf("type %d: UnknownFrame", ft)
 		}
-		if !known && (err != nil || !isUnknown) {
+		if !known && (list.Fails(err) || !isUnknown) {
 			t.Errorf("type %d: want an UnknownFrame and no error, got %T, %v", ft, frame, err)
 		}
 	}
+	list.Done()
 }
 
 func TestReadFrameHeaderAndBody(t *testing.T) {

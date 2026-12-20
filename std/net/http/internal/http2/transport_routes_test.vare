@@ -8,6 +8,7 @@ package http2
 import (
 	"cancel"
 	"crypto/tls"
+	"internal/testroutes"
 	"net"
 	"runtime"
 	"strings"
@@ -262,6 +263,8 @@ func TestPoolDialUnexpectedProtocol(t *testing.T) {
 }
 
 func TestPoolAddConn(t *testing.T) {
+	list := testroutes.Of(t,
+		noDialClientConnPool.GetClientConn->clientConnPool.getClientConn.NoCachedConn)
 	var cfg testTransportConfig
 	tr := NewTransport(&cfg)
 	req := newTestReq(t, "GET", "https://dummy.tld/", nil)
@@ -269,11 +272,11 @@ func TestPoolAddConn(t *testing.T) {
 	req.Cancel = src.Token()
 
 	cli1, srv1 := newFakeNet()
-	if err := tr.AddConn("https", "dummy.tld", cli1); err != nil {
+	if err := tr.AddConn("https", "dummy.tld", cli1); list.Fails(err) {
 		t.Fatalf("AddConn: %v", err.Route())
 	}
 	cc, err := tr.connPool.GetClientConn(&req.ClientRequest, "dummy.tld:443")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("the pool has no connection after AddConn: %v", err.Route())
 	}
 	if cc == nil {
@@ -281,7 +284,7 @@ func TestPoolAddConn(t *testing.T) {
 	}
 	// A second connection for the same address is not needed: AddConn closes it.
 	cli2, srv2 := newFakeNet()
-	if err := tr.AddConn("https", "dummy.tld", cli2); err != nil {
+	if err := tr.AddConn("https", "dummy.tld", cli2); list.Fails(err) {
 		t.Fatalf("AddConn (2): %v", err.Route())
 	}
 	if !waitCondition(readTimeout, time.Millisecond, func() bool { return srv2.peerClosed() }) {
@@ -291,7 +294,7 @@ func TestPoolAddConn(t *testing.T) {
 		t.Errorf("the first connection was closed")
 	}
 	// An address that has nothing: NoCachedConn.
-	if _, err := tr.connPool.GetClientConn(&req.ClientRequest, "other.tld:443"); !IsNoCachedConn(err) {
+	if _, err := tr.connPool.GetClientConn(&req.ClientRequest, "other.tld:443"); !(list.Fails(err) && IsNoCachedConn(err)) {
 		t.Errorf("other.tld: error %v; want NoCachedConn", routeOf(err))
 	}
 	tr.Free()
@@ -301,6 +304,7 @@ func TestPoolAddConn(t *testing.T) {
 	srv2.Free()
 	src.Free()
 	req.Free()
+	list.Done()
 }
 
 // A request with "Connection: close" gets a connection of its own.

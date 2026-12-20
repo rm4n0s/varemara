@@ -7,6 +7,7 @@ package http2
 import (
 	"cancel"
 	"fmt"
+	"internal/testroutes"
 	"net/http/httptrace"
 	"net/textproto"
 	"strings"
@@ -698,6 +699,8 @@ func TestClientConnShutdown(t *testing.T) {
 // but cancels the token before the request is completed: Shutdown returns the
 // error of the token, and the connection stays open (as in Go).
 func TestClientConnShutdownCancel(t *testing.T) {
+	list := testroutes.Of(t,
+		ClientConn.Shutdown->tokenErrorOf->Check.Cancelled)
 	tc := newTestClientConn(t, nil)
 	defer tc.Close()
 	tc.greet()
@@ -714,13 +717,14 @@ func TestClientConnShutdownCancel(t *testing.T) {
 
 	src.Cancel()
 	s.wait()
-	if s.err == nil {
+	if !list.Fails(s.err) {
 		t.Fatalf("ClientConn.Shutdown(tok) did not fail after the token was canceled")
 	}
 	if rt.isDone() {
 		t.Fatal("RoundTrip unexpectedly returned during shutdown")
 	}
 	s.free()
+	list.Done()
 }
 
 func testTransportBodyReadError(t *testing.T, body []byte) {
@@ -1025,6 +1029,8 @@ func TestTransportTimeoutServerHangs(t *testing.T) {
 }
 
 func TestTransportContentLengthWithoutBody(t *testing.T) {
+	list := testroutes.Of(t,
+		endedBody.Read->errUnexpectedEOF.UnexpectedEOF)
 	for _, test := range []struct {
 		name              string
 		contentLength     string
@@ -1041,7 +1047,7 @@ func TestTransportContentLengthWithoutBody(t *testing.T) {
 		tc.writeResponse(rt.streamID(), true, ":status", "200", "content-length", test.contentLength)
 		res := rt.response()
 		body, err := readAllBody(res.Body)
-		if (err != nil) != test.wantErr || (err != nil && err.Tag.Name != "UnexpectedEOF") {
+		if list.Fails(err) != test.wantErr || (err != nil && err.Tag.Name != "UnexpectedEOF") {
 			t.Errorf("%s: error = %v, want error %v", test.name, routeOf(err), test.wantErr)
 		}
 		if len(body) > 0 {
@@ -1052,6 +1058,7 @@ func TestTransportContentLengthWithoutBody(t *testing.T) {
 		}
 		tc.Close()
 	}
+	list.Done()
 }
 
 func TestTransportWriteByteTimeout(t *testing.T) {

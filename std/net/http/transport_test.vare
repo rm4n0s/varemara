@@ -15,6 +15,7 @@ import (
 	"cancel"
 	"compress/gzip"
 	"crypto/tls"
+	"internal/testroutes"
 	"io"
 	"math/rand"
 	"mem"
@@ -439,6 +440,29 @@ func TestRetryRequestsOnError(t *testing.T) {
 }
 
 func TestTransportErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse.MalformedResponse,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse.UnexpectedEOF,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip.HeaderTooLarge,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip.ServerClosed,
+		Transport.RoundTrip->TestTransportErrors.func3->noMore.Refused,
+		Transport.RoundTrip->Transport.getConn->Transport.dialConn->TestTransportErrors.func2->noMore.Refused,
+		Transport.RoundTrip.CannotRewind,
+		Transport.RoundTrip.InvalidHeader,
+		Transport.RoundTrip.InvalidMethod,
+		Transport.RoundTrip.InvalidTrailer,
+		Transport.RoundTrip.NilURL,
+		Transport.RoundTrip.NoHost,
+		Transport.RoundTrip.UnsupportedProxy,
+		Transport.RoundTrip.UnsupportedScheme)
+	list.Inside(
+		Client.Do->Client.send->Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse.MalformedResponse,
+		Client.Do->Client.send->Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse.UnexpectedEOF,
+		Client.Do->Client.send->Transport.RoundTrip.HeaderTooLarge,
+		persistConn.readResponse->ReadResponse.MalformedResponse,
+		persistConn.readResponse->ReadResponse.UnexpectedEOF,
+		persistConn.roundTrip->persistConn.readResponse->ReadResponse.MalformedResponse,
+		persistConn.roundTrip->persistConn.readResponse->ReadResponse.UnexpectedEOF)
 	f := newFake(t, func(x *exchange) bool {
 		switch x.req.URL.Path {
 		case "/header":
@@ -469,7 +493,7 @@ func TestTransportErrors(t *testing.T) {
 		{"/bad", Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse.MalformedResponse},
 		{"/half", Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse.UnexpectedEOF},
 	} {
-		if _, err := c.Get(cat(f.url, tt.path)); !err.HasRoute(tt.want) {
+		if _, err := c.Get(cat(f.url, tt.path)); !list.Fails(err) || !err.HasRoute(tt.want) {
 			t.Errorf("%s: %v", tt.path, err)
 		}
 	}
@@ -494,7 +518,7 @@ func TestTransportErrors(t *testing.T) {
 	} {
 		rc := closeChecker{r: strings.NewReader("a")}
 		tt.req.Body = &rc
-		if _, err := tr.RoundTrip(&tt.req); !err.HasRoute(tt.want) {
+		if _, err := tr.RoundTrip(&tt.req); !list.Fails(err) || !err.HasRoute(tt.want) {
 			t.Errorf("%v", err)
 		}
 		if rc.closed != 1 {
@@ -502,7 +526,7 @@ func TestTransportErrors(t *testing.T) {
 		}
 		// The body is closed, and the request cannot get another one.
 		req := Request{URL: &u, Body: &rc, done: &rc}
-		if _, err := tr.RoundTrip(&req); !err.HasRoute(Transport.RoundTrip.CannotRewind) {
+		if _, err := tr.RoundTrip(&req); !list.Fails(err) || !err.HasRoute(Transport.RoundTrip.CannotRewind) {
 			t.Errorf("a closed body: %v", err)
 		}
 	}
@@ -517,7 +541,7 @@ func TestTransportErrors(t *testing.T) {
 	}
 	rc := closeChecker{r: strings.NewReader("a")}
 	req := Request{URL: &u, Body: &rc}
-	if _, err := tr.RoundTrip(&req); !err.HasRoute(noMore.Refused) || rc.closed != 1 {
+	if _, err := tr.RoundTrip(&req); !list.Fails(err) || !err.HasRoute(noMore.Refused) || rc.closed != 1 {
 		t.Errorf("a Dial that fails: %v", err)
 	}
 	tr.Proxy = func(*Request) *url.URL cant {
@@ -526,18 +550,19 @@ func TestTransportErrors(t *testing.T) {
 	}
 	rc.closed = 0
 	req = Request{URL: &u, Body: &rc}
-	if _, err := tr.RoundTrip(&req); !err.HasRoute(noMore.Refused) || rc.closed != 1 {
+	if _, err := tr.RoundTrip(&req); !list.Fails(err) || !err.HasRoute(noMore.Refused) || rc.closed != 1 {
 		t.Errorf("a Proxy that fails: %v", err)
 	}
 	tr.Proxy = func(*Request) *url.URL cant { return &socks }
 	rc.closed = 0
 	req = Request{URL: &u, Body: &rc}
-	if _, err := tr.RoundTrip(&req); !err.HasRoute(Transport.RoundTrip.UnsupportedProxy) || rc.closed != 1 {
+	if _, err := tr.RoundTrip(&req); !list.Fails(err) || !err.HasRoute(Transport.RoundTrip.UnsupportedProxy) || rc.closed != 1 {
 		t.Errorf("a proxy of another kind: %v", err)
 	}
 	if _, all := tr.counts(); all != 0 {
 		t.Errorf("%d connections are counted", all)
 	}
+	list.Done()
 }
 
 var socks = url.URL{Scheme: "socks5", Host: "localhost"}
@@ -639,6 +664,30 @@ func TestTransportLargeBody(t *testing.T) {
 
 // The body fails while it is sent: that is the error.
 func TestTransportRequestBodyError(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Do->Client.send->Transport.RoundTrip->persistConn.send->outgoing.start->outgoing.start.func1->outgoing.write->outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->trackedBody.Read->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		Client.Do->Client.send->Transport.RoundTrip->persistConn.send->outgoing.start->outgoing.start.func1->outgoing.write->outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->trackedBody.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		Client.Do->Client.send->Transport.RoundTrip->persistConn.send->outgoing.write->outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->trackedBody.Read->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		Client.Do->Client.send->Transport.RoundTrip->persistConn.send->outgoing.write->outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody.WrongLength)
+	list.Inside(
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->trackedBody.Read->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->trackedBody.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->trackedBody.Read->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->trackedBody.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		Transport.RoundTrip->persistConn.send->outgoing.start->outgoing.start.func1->outgoing.write->outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->trackedBody.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		outgoing.start.func1->outgoing.write->outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->trackedBody.Read->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		outgoing.start.func1->outgoing.write->outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->trackedBody.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		outgoing.write->outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->trackedBody.Read->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		outgoing.write->outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->trackedBody.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		outgoing.write->outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody.WrongLength,
+		outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->trackedBody.Read->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->trackedBody.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		outgoing.writeAll->Request.write->Request.writeMessage->transferWriter.writeBody.WrongLength,
+		trackedBody.Read->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->trackedBody.Read->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->trackedBody.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->Writer.ReadFrom->LimitedReader.Read->trackedBody.Read->trackedBrokenBody.Read->brokenReader.Read.Broken,
+		transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->trackedBody.WriteTo->copyBody->copyThrough->CopyBuffer->copyBuffer->trackedBrokenBody.Read->brokenReader.Read.Broken)
 	f := newFake(t, func(x *exchange) bool {
 		_ = x.body()
 		return false
@@ -650,11 +699,11 @@ func TestTransportRequestBodyError(t *testing.T) {
 	for _, length := range []int64{0, 10, 1 << 20} {
 		rc := trackedBrokenBody{}
 		req, err := NewRequest("POST", f.url, &rc)
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
 		req.ContentLength = length
-		if _, err := c.Do(req); !err.HasRoute(brokenReader.Read.Broken) {
+		if _, err := c.Do(req); !list.Fails(err) || !err.HasRoute(brokenReader.Read.Broken) {
 			t.Errorf("the length %d: %v", length, err)
 		}
 		req.Free()
@@ -665,17 +714,18 @@ func TestTransportRequestBodyError(t *testing.T) {
 	// A body that is shorter than it said.
 	body := strings.NewReader("abc")
 	req, err := NewRequest("POST", f.url, &body)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer req.Free()
 	req.ContentLength = 5
-	if _, err := c.Do(req); !err.HasRoute(transferWriter.writeBody.WrongLength) {
+	if _, err := c.Do(req); !list.Fails(err) || !err.HasRoute(transferWriter.writeBody.WrongLength) {
 		t.Errorf("a short body: %v", err)
 	}
 	if _, all := tr.counts(); all != 0 {
 		t.Errorf("%d connections", all)
 	}
+	list.Done()
 }
 
 type trackedBrokenBody struct{ closed int }
@@ -1125,6 +1175,10 @@ func TestTransportProxy(t *testing.T) {
 
 // An https URL through a proxy: CONNECT, and then the handshake.
 func TestTransportProxyConnect(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.connectProxy->ReadResponse->Reader.ReadLine->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->LimitedReader.Read->TCPConn.Read->conn.Read.Timeout)
+	list.Inside(
+		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.connectProxy->ReadResponse->Reader.ReadLine->Reader.readLineSlice->Reader.ReadLine->Reader.readSlice->Reader.fill->LimitedReader.Read->TCPConn.Read->conn.Read.Timeout)
 	var mu sync.Mutex // guards status, which the threads of the server read
 	status := "200 Connection established"
 	answerWith := func(s string) {
@@ -1166,7 +1220,7 @@ func TestTransportProxyConnect(t *testing.T) {
 	pool := testRoots(t)
 	clientConfig := tls.Config{RootCAs: &pool}
 	proxy, err := url.Parse(cat("http://u@", f.url[len("http://"):]), context.temp)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	tr := newTransport()
@@ -1217,7 +1271,7 @@ func TestTransportProxyConnect(t *testing.T) {
 	answerWith("")
 	proxyConnectTimeout = 10 * time.Millisecond
 	defer func() { proxyConnectTimeout = 1 * time.Minute }()
-	if _, err := c.Get("https://a.example.com/b"); !net.IsTimeout(err) {
+	if _, err := c.Get("https://a.example.com/b"); !(list.Fails(err) && net.IsTimeout(err)) {
 		t.Errorf("a proxy that does not answer: %v", err)
 	}
 	tr.GetProxyConnectHeader = func(proxyURL *url.URL, target string, a mem.Allocator) Header cant {
@@ -1260,6 +1314,7 @@ func TestTransportProxyConnect(t *testing.T) {
 	if got := get(t, &c, "https://a.example.com/b"); !strings.HasPrefix(got, "GET /b ") {
 		t.Errorf("got %q", got)
 	}
+	list.Done()
 }
 
 // An altProto answers itself, or leaves the request to the Transport.
@@ -1283,6 +1338,13 @@ func (p *altProto) RoundTrip(req *Request, a mem.Allocator = context.allocator) 
 }
 
 func TestTransportAltProto(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.altRoundTrip->altProto.RoundTrip->noMore.Refused,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip.UnsupportedScheme)
+	list.Inside(
+		Client.Do->Client.send->Transport.RoundTrip->Transport.altRoundTrip->altProto.RoundTrip->noMore.Refused,
+		Client.Do->Client.send->Transport.RoundTrip.UnsupportedScheme,
+		Transport.altRoundTrip->altProto.RoundTrip->noMore.Refused)
 	f := newFake(t, func(x *exchange) bool {
 		x.ok(x.body())
 		return true
@@ -1296,7 +1358,7 @@ func TestTransportAltProto(t *testing.T) {
 	tr.RegisterProtocol("http", &plain)
 	c := Client{Transport: &tr}
 	resp, err := c.Get("foo://bar.com/path")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	if got := resp.Header.Get("X-Path"); got != "/path" {
@@ -1305,20 +1367,21 @@ func TestTransportAltProto(t *testing.T) {
 	resp.Free()
 	body := strings.NewReader("abc")
 	resp, err = c.Post(f.url, "", &body)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	if got := text(t, resp); got != "abc" {
 		t.Errorf("got %q", got)
 	}
 	foo.refuse = true
-	if _, err := c.Get("foo://bar.com/path"); !err.HasRoute(noMore.Refused) {
+	if _, err := c.Get("foo://bar.com/path"); !list.Fails(err) || !err.HasRoute(noMore.Refused) {
 		t.Errorf("a protocol that fails: %v", err)
 	}
 	foo.refuse, foo.skip = false, true
-	if _, err := c.Get("foo://bar.com/path"); !err.HasRoute(Transport.RoundTrip.UnsupportedScheme) {
+	if _, err := c.Get("foo://bar.com/path"); !list.Fails(err) || !err.HasRoute(Transport.RoundTrip.UnsupportedScheme) {
 		t.Errorf("a protocol that does nothing: %v", err)
 	}
+	list.Done()
 }
 
 // Another thread ends a Read.
@@ -2319,12 +2382,16 @@ func TestTransportReading100Continue(t *testing.T) {
 }
 
 func TestProxyWithInfiniteHeader(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.connectProxy->ReadResponse.MalformedStatusCode)
+	list.Inside(
+		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.connectProxy->ReadResponse.MalformedStatusCode)
 	s := listenHeld(t)
 	defer s.Free()
 	// A proxy that writes an unlimited number of bytes rather than
 	// responding with 200 OK.
 	proxy, err := url.Parse(s.url(), context.temp)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	th, err := thread.Start(func() cant {
@@ -2336,11 +2403,11 @@ func TestProxyWithInfiniteHeader(t *testing.T) {
 			}
 		}
 	})
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := th.Join(); err != nil {
+		if err := th.Join(); list.Fails(err) {
 			t.Error(err)
 		}
 	}()
@@ -2351,10 +2418,11 @@ func TestProxyWithInfiniteHeader(t *testing.T) {
 	tr.Proxy = ProxyURL(proxy)
 	defer free(tr.Proxy)
 	c := Client{Transport: &tr}
-	if resp, err := c.Get("https://golang.fake.tld/"); err == nil {
+	if resp, err := c.Get("https://golang.fake.tld/"); !list.Fails(err) {
 		resp.Free()
 		t.Error("unexpected Get success")
 	}
+	list.Done()
 }
 
 // Go ends the CONNECT with a hook for the time limit of it; here the token of the
@@ -2405,8 +2473,12 @@ func TestTransportProxyHTTPSConnectLeak(t *testing.T) {
 // Issue 16997: the error of the dialing function is the one that comes out. (Go
 // puts it in a net.OpError of "proxyconnect".)
 func TestTransportDialPreservesNetOpProxyError(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->TestTransportDialPreservesNetOpProxyError.func1->noConn.Refused)
+	list.Inside(
+		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->TestTransportDialPreservesNetOpProxyError.func1->noConn.Refused)
 	proxy, err := url.Parse("http://proxy.fake.tld/", context.temp)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	tr := newTransport()
@@ -2417,12 +2489,13 @@ func TestTransportDialPreservesNetOpProxyError(t *testing.T) {
 		return try noConn()
 	}
 	c := Client{Transport: &tr}
-	if resp, err := c.Get("http://fake.tld"); err == nil {
+	if resp, err := c.Get("http://fake.tld"); !list.Fails(err) {
 		resp.Free()
 		t.Error("wanted a non-nil error")
 	} else if !err.HasRoute(noConn.Refused) {
 		t.Errorf("Get: %v", err)
 	}
+	list.Done()
 }
 
 // noConn is a dialing that fails.
@@ -2661,8 +2734,10 @@ func TestTransportReturnsPeekError(t *testing.T) {
 }
 
 func TestTransportRejectsAlphaPort(t *testing.T) {
+	list := testroutes.Of(t,
+		Get->Client.Get->NewRequest->parseURL->Parse.InvalidHost)
 	resp, err := Get("http://dummy.tld:123foo/bar")
-	if err == nil {
+	if !list.Fails(err) {
 		resp.Free()
 		t.Fatal("unexpected success")
 	}
@@ -2670,6 +2745,7 @@ func TestTransportRejectsAlphaPort(t *testing.T) {
 	if msg, _ := err.String("msg"); err.Tag.Name != "InvalidHost" || msg != "invalid port after host" {
 		t.Errorf("got error %v: %q", err, msg)
 	}
+	list.Done()
 }
 
 func TestTransportCheckContextDoneEarly(t *testing.T) {

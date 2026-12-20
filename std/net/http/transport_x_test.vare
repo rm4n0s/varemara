@@ -16,6 +16,7 @@ import (
 	"cancel"
 	"compress/gzip"
 	"crypto/tls"
+	"internal/testroutes"
 	"io"
 	"log"
 	"mem"
@@ -1812,6 +1813,13 @@ func TestIssue32441(t *testing.T) {
 // Issue 39017. Ensure that HTTP/1 transports reject Content-Length headers
 // that contain a sign (eg. "+3"), per RFC 2616, Section 14.13.
 func TestTransportRejectsSignInContentLength(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse->transferReader.readTransfer->fixLength->parseContentLength.BadContentLength)
+	list.Inside(
+		Client.Do->Client.send->Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->ReadResponse->transferReader.readTransfer->fixLength->parseContentLength.BadContentLength,
+		ReadResponse->transferReader.readTransfer->fixLength->parseContentLength.BadContentLength,
+		persistConn.readResponse->ReadResponse->transferReader.readTransfer->fixLength->parseContentLength.BadContentLength,
+		persistConn.roundTrip->persistConn.readResponse->ReadResponse->transferReader.readTransfer->fixLength->parseContentLength.BadContentLength)
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "+3")
 		say(w, "abc")
@@ -1820,7 +1828,7 @@ func TestTransportRejectsSignInContentLength(t *testing.T) {
 	defer ts.Free()
 
 	res, err := ts.Client().Get(ts.URL)
-	if err == nil {
+	if !list.Fails(err) {
 		res.Free()
 		t.Fatal("Expected a non-nil error")
 	}
@@ -1828,6 +1836,7 @@ func TestTransportRejectsSignInContentLength(t *testing.T) {
 	if err.Tag.Name != "BadContentLength" || value != "+3" {
 		t.Fatalf("Error mismatch: %v, value %q", err, value)
 	}
+	list.Done()
 }
 
 // post sends a large body to a server that may hang up, three times.

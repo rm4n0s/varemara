@@ -7,6 +7,7 @@
 package http
 
 import (
+	"internal/testroutes"
 	"io"
 	"net/url"
 	"strings"
@@ -756,6 +757,26 @@ var reqWriteTests = []reqWriteTest{
 }
 
 func TestRequestWrite(t *testing.T) {
+	list := testroutes.Of(t,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.request->transferWriter.sanitize.InvalidTrailer,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.request.NilBody,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->multiReader.WriteTo->multiReader.writeToWithBuffer->copyBuffer->brokenReader.Read.Broken,
+		Request.Write->Request.write->Request.writeMessage->transferWriter.writeBody.WrongLength,
+		Request.Write->Request.write->Request.writeMessage.ControlCharacter)
+	list.Inside(
+		Request.write->Request.writeMessage->transferWriter.request->transferWriter.sanitize.InvalidTrailer,
+		Request.write->Request.writeMessage->transferWriter.request.NilBody,
+		Request.write->Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->multiReader.WriteTo->multiReader.writeToWithBuffer->copyBuffer->brokenReader.Read.Broken,
+		Request.write->Request.writeMessage->transferWriter.writeBody.WrongLength,
+		Request.write->Request.writeMessage.ControlCharacter,
+		Request.writeMessage->transferWriter.request->transferWriter.sanitize.InvalidTrailer,
+		Request.writeMessage->transferWriter.request.NilBody,
+		Request.writeMessage->transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->multiReader.WriteTo->multiReader.writeToWithBuffer->copyBuffer->brokenReader.Read.Broken,
+		Request.writeMessage->transferWriter.writeBody.WrongLength,
+		Request.writeMessage.ControlCharacter,
+		transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->multiReader.WriteTo->multiReader.writeToWithBuffer->copyBuffer->brokenReader.Read.Broken,
+		transferWriter.writeBody->transferWriter.writeContent->transferWriter.doBodyCopy->copyBody->Copy->copyBuffer->nopCloser.WriteTo->Copy->copyBuffer->multiReader.WriteTo->multiReader.writeToWithBuffer->copyBuffer->brokenReader.Read.Broken,
+		transferWriter.writeBody.WrongLength)
 	context.allocator = context.temp
 	for i := range reqWriteTests {
 		tt := &reqWriteTests[i]
@@ -767,7 +788,7 @@ func TestRequestWrite(t *testing.T) {
 			t.Errorf("writing #%d, err = %q, want %q", i, g, e)
 			continue
 		}
-		if err != nil {
+		if list.Fails(err) {
 			continue
 		}
 
@@ -783,7 +804,7 @@ func TestRequestWrite(t *testing.T) {
 			tt.Req.Body = tt.Body.open()
 			praw := strings.NewBuilder()
 			err = tt.Req.WriteProxy(&praw)
-			if err != nil {
+			if list.Fails(err) {
 				t.Errorf("WriteProxy #%d: %s", i, goText(err))
 				continue
 			}
@@ -794,6 +815,7 @@ func TestRequestWrite(t *testing.T) {
 			}
 		}
 	}
+	list.Done()
 }
 
 // Go sends the request through its Transport and looks at what arrives. Here it
@@ -922,6 +944,11 @@ func (w *failingWriter) Write(p []byte) int cant Failed {
 
 // TestRequestWriteError tests the Write err != nil checks in (*Request).write.
 func TestRequestWriteError(t *testing.T) {
+	list := testroutes.Of(t,
+		Request.Write->Request.write->Request.writeMessage->WriteString->failingWriter.Write.Failed)
+	list.Inside(
+		Request.write->Request.writeMessage->WriteString->failingWriter.Write.Failed,
+		Request.writeMessage->WriteString->failingWriter.Write.Failed)
 	var w failingWriter
 	req, _ := NewRequest("GET", "http://example.com/", nil)
 	defer req.Free()
@@ -931,15 +958,15 @@ func TestRequestWriteError(t *testing.T) {
 		w = failingWriter{failAfter: n}
 		err := req.Write(&w)
 		if n < writeCalls {
-			if err == nil || err.Tag != failingWriter.Write.Failed {
+			if !list.Fails(err) || err.Tag != failingWriter.Write.Failed {
 				t.Errorf("for fail-after %d Writes, err = %v", n, err)
 				continue
 			}
-		} else if err != nil {
+		} else if list.Fails(err) {
 			t.Errorf("for fail-after %d Writes, err = %v", n, err)
 			continue
 		}
-		if err == nil {
+		if !list.Fails(err) {
 			sawGood = true
 			if w.writeCount != writeCalls {
 				t.Fatalf("writeCalls constant is outdated in test")
@@ -952,4 +979,5 @@ func TestRequestWriteError(t *testing.T) {
 	if !sawGood {
 		t.Fatalf("writeCalls constant is outdated in test")
 	}
+	list.Done()
 }

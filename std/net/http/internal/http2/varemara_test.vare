@@ -7,6 +7,7 @@ package http2
 import (
 	"bytes"
 	"fmt"
+	"internal/testroutes"
 	"mem"
 	"strings"
 	"testing"
@@ -206,6 +207,16 @@ func TestParseShortFields(t *testing.T) {
 
 // Every frame that is cut at every byte fails with an error, and never reads more.
 func TestTruncatedFramesFailAtEveryByte(t *testing.T) {
+	list := testroutes.Of(t,
+		Framer.ReadFrame->Framer.ReadFrameHeader->readFrameHeader->ReadFull->readAtLeast->Reader.Read.EOF,
+		Framer.ReadFrame->Framer.ReadFrameHeader->readFrameHeader->ReadFull.UnexpectedEOF,
+		Framer.ReadFrame->Framer.readFrameForHeader->Framer.readFrameBody->ReadFull->readAtLeast->Reader.Read.EOF,
+		Framer.ReadFrame->Framer.readFrameForHeader->Framer.readFrameBody->ReadFull.UnexpectedEOF)
+	list.Inside(
+		Framer.ReadFrameHeader->readFrameHeader->ReadFull->readAtLeast->Reader.Read.EOF,
+		Framer.ReadFrameHeader->readFrameHeader->ReadFull.UnexpectedEOF,
+		readFrameHeader->ReadFull->readAtLeast->Reader.Read.EOF,
+		readFrameHeader->ReadFull.UnexpectedEOF)
 	context.allocator = context.temp
 	full := [][]byte{
 		raw(FrameData, FlagDataPadded|FlagDataEndStream, 1, []byte{2, 'a', 'b', 'c', 0, 0}),
@@ -223,12 +234,12 @@ func TestTruncatedFramesFailAtEveryByte(t *testing.T) {
 	for i, data := range full {
 		// the whole frame reads
 		_, f, err := readOne(data, false)
-		if err != nil || f == nil {
+		if list.Fails(err) || f == nil {
 			t.Fatalf("frame %d: %v", i, err)
 		}
 		for cut := 0; cut < len(data); cut++ {
 			_, f, err := readOne(data[:cut], false)
-			if err == nil {
+			if !list.Fails(err) {
 				t.Errorf("frame %d cut at %d of %d: read %v", i, cut, len(data), f)
 				continue
 			}
@@ -240,12 +251,17 @@ func TestTruncatedFramesFailAtEveryByte(t *testing.T) {
 			}
 		}
 	}
+	list.Done()
 }
 
 // The limit of the size of a frame: a frame over it fails before the payload is
 // read, with the stream in the error; a frame at it reads; the limit cannot go over
 // 2^24-1; the state of the Framer is fine for the next read.
 func TestFrameSizeLimit(t *testing.T) {
+	list := testroutes.Of(t,
+		Framer.ReadFrame->Framer.ReadFrameHeader.FrameTooLarge,
+		Framer.ReadFrame->Framer.readFrameForHeader->Framer.readFrameBody->ReadFull->readAtLeast->Reader.Read.EOF,
+		Framer.ReadFrameHeader.FrameTooLarge)
 	context.allocator = context.temp
 	for _, limit := range []uint32{0, 1, 100, 16384} {
 		data := cat(raw(FrameData, 0, 1, make([]byte, limit)), raw(FrameData, 0, 3, make([]byte, limit+1)))
@@ -253,11 +269,11 @@ func TestFrameSizeLimit(t *testing.T) {
 		fr := NewFramer(nil, &r)
 		fr.SetMaxReadFrameSize(limit)
 		f, err := fr.ReadFrame()
-		if err != nil || len(f.(*DataFrame).Data()) != int(limit) {
+		if list.Fails(err) || len(f.(*DataFrame).Data()) != int(limit) {
 			t.Fatalf("limit %d: a frame at the limit: %v", limit, err)
 		}
 		_, err = fr.ReadFrame()
-		if err == nil || !IsFrameTooLarge(err) || !err.HasRoute(Framer.ReadFrame->Framer.ReadFrameHeader.FrameTooLarge) {
+		if !list.Fails(err) || !IsFrameTooLarge(err) || !err.HasRoute(Framer.ReadFrame->Framer.ReadFrameHeader.FrameTooLarge) {
 			t.Fatalf("limit %d: a frame over it: %v", limit, err)
 		}
 		if id, _ := err.Int("streamID"); id != 3 {
@@ -282,7 +298,7 @@ func TestFrameSizeLimit(t *testing.T) {
 	r := bytes.NewReader(hdr)
 	fr2 := NewFramer(nil, &r, tr)
 	_, err := fr2.ReadFrame()
-	if err == nil || err.Tag.Name != "UnexpectedEOF" && err.Tag.Name != "EOF" {
+	if !list.Fails(err) || err.Tag.Name != "UnexpectedEOF" && err.Tag.Name != "EOF" {
 		t.Errorf("a header that claims 16 MB: %v", err)
 	}
 	if tr.Bytes() > 1<<20 {
@@ -297,12 +313,13 @@ func TestFrameSizeLimit(t *testing.T) {
 	fr3 := NewFramer(nil, &r2)
 	fr3.SetMaxReadFrameSize(16384)
 	_, err = fr3.ReadFrameHeader()
-	if err == nil || !IsFrameTooLarge(err) {
+	if !list.Fails(err) || !IsFrameTooLarge(err) {
 		t.Fatalf("HTTP/1.1: %v", err)
 	}
 	if b, _ := err.Bool("looksHTTP1"); !b {
 		t.Errorf("looksHTTP1 is not set")
 	}
+	list.Done()
 }
 
 // Frames that need data and have none.
@@ -452,10 +469,17 @@ func (w *failWriter) Write(p []byte) int cant Gone {
 }
 
 func TestEndWriteErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		Framer.WritePing->Framer.endWrite->failWriter.Write.Gone,
+		Framer.WriteRawFrame->Framer.endWrite.FrameTooLarge,
+		Framer.WriteSettingsAck->Framer.endWrite.ShortWrite)
+	list.Inside(
+		Framer.endWrite->failWriter.Write.Gone,
+		Framer.endWrite.ShortWrite)
 	context.allocator = context.temp
 	fr := NewFramer(&shortWriter{3}, nil)
 	err := fr.WriteSettingsAck()
-	if err == nil || !err.HasRoute(Framer.WriteSettingsAck->Framer.endWrite.ShortWrite) {
+	if !list.Fails(err) || !err.HasRoute(Framer.WriteSettingsAck->Framer.endWrite.ShortWrite) {
 		t.Fatalf("%v", err)
 	}
 	if n, _ := err.Int("written"); n != 3 {
@@ -466,18 +490,19 @@ func TestEndWriteErrors(t *testing.T) {
 	}
 	fr = NewFramer(&failWriter{}, nil)
 	err = fr.WritePing(false, [8]byte{})
-	if err == nil || !err.HasRoute(Framer.WritePing->Framer.endWrite->failWriter.Write.Gone) {
+	if !list.Fails(err) || !err.HasRoute(Framer.WritePing->Framer.endWrite->failWriter.Write.Gone) {
 		t.Errorf("the error of the writer is passed on: %v", err)
 	}
 	// a frame of 2^24 bytes or more
 	fr = NewFramer(&shortWriter{0}, nil)
 	err = fr.WriteRawFrame(FrameData, 0, 1, make([]byte, 1<<24))
-	if err == nil || !IsFrameTooLarge(err) {
+	if !list.Fails(err) || !IsFrameTooLarge(err) {
 		t.Errorf("a frame of 2^24 bytes: %v", err)
 	}
 	if n, _ := err.Int("length"); n != 1<<24 {
 		t.Errorf("length %d", n)
 	}
+	list.Done()
 }
 
 func TestWriteDebugLog(t *testing.T) {
