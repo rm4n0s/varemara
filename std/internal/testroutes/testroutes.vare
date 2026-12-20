@@ -24,6 +24,7 @@ type List struct {
 // test calls.
 //
 // vet:borrow t
+// vet:result 1 own
 func Of(t *testing.T, want ...route) *List {
 	heap := mem.Heap()
 	l := new(List, heap)
@@ -82,6 +83,9 @@ func (l *List) Look(err error) {
 // mayBe reports whether the text at of a route can end with the route want: a test may ask for thousands of errors,
 // and HasRoute, which compares the functions and not their names, is slow for a list of hundreds of routes. A route
 // of one step may have the name of its package in front, which at does not have.
+//
+// vet:borrow at
+// vet:borrow want
 func mayBe(at, want string) bool {
 	if len(want) <= len(at) && at[len(at)-len(want):] == want {
 		return true

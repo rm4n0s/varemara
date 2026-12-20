@@ -69,6 +69,8 @@ func (s *ShortSink) Write(p []byte) int cant Broken {
 }
 
 // Cut calls f with the first bytes of data, for every length below that of data, step bytes apart.
+//
+// vet:borrow data
 func Cut(data []byte, step int, f func(start []byte)) {
 	for n := 0; n < len(data); n += step {
 		f(data[:n])
@@ -77,6 +79,8 @@ func Cut(data []byte, step int, f func(start []byte)) {
 
 // Change calls f with copies of data in which one byte is another: 0, 0xff, its own with the lowest bit
 // turned, and with the highest one turned. The places are step bytes apart. f must not keep the copy.
+//
+// vet:borrow data
 func Change(data []byte, step int, f func(changed []byte)) {
 	b := make([]byte, len(data), mem.Heap())
 	defer free(b, mem.Heap())
@@ -93,6 +97,9 @@ func Change(data []byte, step int, f func(changed []byte)) {
 }
 
 // NewSource returns a new Source of data. The caller frees it.
+//
+// vet:borrow data
+// vet:result 1 own
 func NewSource(data []byte, fails bool, a mem.Allocator = context.allocator) *Source {
 	s := new(Source, a)
 	*s = Source{data, fails}
@@ -100,6 +107,9 @@ func NewSource(data []byte, fails bool, a mem.Allocator = context.allocator) *So
 }
 
 // NewStuck returns a new Stuck of data. The caller frees it.
+//
+// vet:borrow data
+// vet:result 1 own
 func NewStuck(data []byte, a mem.Allocator = context.allocator) *Stuck {
 	s := new(Stuck, a)
 	*s = Stuck{data}
