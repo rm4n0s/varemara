@@ -1,0 +1,77 @@
+// What a server, a handler with a time limit and a client do when the system gives them no thread (SPEC §17.5).
+// Written for Varemara.
+
+package http
+
+import (
+	"internal/testfaults"
+	"internal/testroutes"
+	"io"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A server that gets no thread to watch its connections does not serve.
+func TestNoThreadForTheWatcher(t *testing.T) {
+	list := testroutes.Of(t, Server.Serve->Server.startWatcher.StartFailed)
+	few := testfaults.Threads{Backing: context.allocator}
+	srv := Server{Handler: HandlerFunc(func(w ResponseWriter, r *Request) {}), Memory: &few}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Serve(l); !list.Fails(err) {
+		t.Error("a server without a thread for the watcher")
+	}
+	srv.Free()
+	l.Free()
+	list.Done()
+}
+
+// A handler with a time limit that gets no thread answers that the service is not there.
+func TestNoThreadForTheTimeoutHandler(t *testing.T) {
+	ran := false
+	inner := HandlerFunc(func(w ResponseWriter, r *Request) { ran = true })
+	h := TimeoutHandler(inner, time.Minute, "too slow")
+	defer free(h)
+	few := testfaults.Threads{Backing: context.allocator}
+	rec := newRecorder()
+	req := newTestRequest(t, "GET", "http://example.test/", nil)
+	defer req.Free()
+	context.allocator = &few
+	h.ServeHTTP(rec, req)
+	context.allocator = few.Backing
+	if rec.code != StatusServiceUnavailable || ran || few.Refused != 1 {
+		t.Errorf("without a thread: status %d, the handler ran %v, %d threads refused", rec.code, ran, few.Refused)
+	}
+}
+
+// A client that gets no thread to write a long body gives up the request and closes the connection.
+func TestNoThreadForTheBody(t *testing.T) {
+	list := testroutes.Of(t,
+		Client.Do->Client.send->Transport.RoundTrip->persistConn.send->outgoing.start.StartFailed)
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) { _, _ = io.Copy(io.Discard, r.Body) }))
+	defer cs.Free()
+	few := testfaults.Threads{Backing: context.allocator} // the writer is the first thread of the connection
+	cs.tr.Memory = &few
+	body := strings.NewReader(strings.Repeat("x", 1<<20, context.temp))
+	req := newTestRequest(t, "POST", cs.url, &body)
+	defer req.Free()
+	if resp, err := cs.c.Do(req); !list.Fails(err) {
+		t.Error("a long body without a thread")
+		resp.Free()
+	}
+	few.Left = 100
+	body = strings.NewReader(strings.Repeat("x", 1<<20, context.temp))
+	req2 := newTestRequest(t, "POST", cs.url, &body)
+	defer req2.Free()
+	resp, err := cs.c.Do(req2)
+	if err != nil {
+		t.Fatalf("the next request: %v", err)
+	}
+	resp.Free()
+	cs.tr.CloseIdleConnections()
+	list.Done()
+}
