@@ -1,0 +1,76 @@
+// The threads of a server and a client, over whole routes (SPEC §17.5). Which thread comes first is not the same in
+// every run, so the test asks for the ways that every run takes, and that each thread came to its end. (The harnesses
+// ask the second in every test of the package.) Written for Varemara.
+
+package http2
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"testing"
+)
+
+func TestWholeOfThreads(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	for how := range 6 {
+		exchange(t, tree, how)
+	}
+	testoutcomes.Joined(t, tree)
+	testoutcomes.Grown(t, tree,
+		ClientConn.Ping->ClientConn.startPingWriter.Started,
+		ClientConn.RoundTrip->ClientConn.roundTrip->ClientConn.startRequest.Started,
+		Server.serveConn->serverConn.free.Joined,
+		Server.serveConn->serverConn.serve->serverConn.handlerDone.Joined,
+		Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler.Started,
+		Server.serveConn->serverConn.serve->serverConn.startReader.Started,
+		Server.serveConn->serverConn.serve->serverConn.startWriter.Started,
+		Transport.Free->ClientConn.destroy->ClientConn.bgJoinAll->bgSet.joinAll.Joined,
+		Transport.Free->ClientConn.destroy.Joined,
+		Transport.NewClientConn->Transport.newClientConn->ClientConn.startReader.Started,
+		clientServer.Close.Joined,
+		newClientServer.Started)
+}
+
+// exchange lets a client and a server do one thing, and ends them.
+func exchange(t *testing.T, tree *destiny.Tree, how int) {
+	context.fate = tree
+	cs := newClientServer(t, func(w *responseWriter, r *ServerRequest) {
+		if how != 3 {
+			_, err := readAllBody(r.Body)
+			free(err)
+		}
+		if how == 4 {
+			w.Header().Set("Connection", "close")
+		}
+		_, _ = w.Write(bs("hello"))
+	}, nil, nil)
+	defer cs.Close()
+	var f fetched
+	switch how {
+	case 0, 4: // the second one ends the connection
+		f = cs.fetch("GET", "https://dummy.tld/", nil, nil)
+	case 1, 3: // a body that the handler reads, and one that it does not
+		body := newStringBody("a body")
+		defer free(body)
+		f = cs.fetch("POST", "https://dummy.tld/", body, nil)
+	case 2: // the response is closed before it is read
+		res, req, err := cs.do("GET", "https://dummy.tld/", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		res.Free()
+		req.Free()
+		return
+	case 5: // two requests on the connection, and a ping
+		f = cs.fetch("GET", "https://dummy.tld/", nil, nil)
+		if err := cs.cc.Ping(nil); err != nil {
+			t.Error(err)
+		}
+		f = cs.fetch("GET", "https://dummy.tld/", nil, nil)
+	}
+	if f.err != nil || f.rerr != nil || str(f.body) != "hello" {
+		t.Errorf("way %d: %v, %v, %q", how, f.err, f.rerr, str(f.body))
+	}
+}

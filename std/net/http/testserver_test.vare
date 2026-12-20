@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"destiny"
+	"internal/testoutcomes"
 	"io"
 	"log"
 	"mem"
@@ -35,6 +37,10 @@ type clientServer struct {
 
 	mode      testMode
 	protocols Protocols // of the server, in https1Mode
+
+	// tree records what the server does, in a test that records nothing itself: each thread that the server
+	// starts is joined when it is freed.
+	tree *destiny.Tree
 
 	// for startTLS
 	cert         tls.Certificate
@@ -69,6 +75,9 @@ func (b *lockedBuffer) Free() { b.buf.Free() }
 func prepareServer(t *testing.T, h Handler) *clientServer {
 	cs := new(clientServer)
 	cs.t = t
+	if context.fate == nil {
+		cs.tree = destiny.NewTree()
+	}
 	cs.srv = Server{Handler: h, Memory: context.allocator}
 	cs.logger = log.New(&cs.logged, "", 0)
 	cs.srv.ErrorLog = cs.logger
@@ -85,7 +94,12 @@ func (cs *clientServer) start() {
 	}
 	cs.addr = cs.l.Addr().String(context.temp)
 	cs.url = strings.Concat(context.temp, "http://", cs.addr)
-	cs.main, err = thread.Start(func() cant { try cs.srv.Serve(cs.l) })
+	cs.main, err = thread.Start(func() cant {
+		if cs.tree != nil {
+			context.fate = cs.tree
+		}
+		try cs.srv.Serve(cs.l)
+	})
 	if err != nil {
 		cs.t.Fatal(err)
 	}
@@ -131,7 +145,12 @@ func (cs *clientServer) startTLS() {
 	}
 	cs.addr = cs.l.Addr().String(context.temp)
 	cs.url = strings.Concat(context.temp, "https://", cs.addr)
-	cs.main, err = thread.Start(func() cant { try cs.srv.ServeTLS(cs.l, "", "") })
+	cs.main, err = thread.Start(func() cant {
+		if cs.tree != nil {
+			context.fate = cs.tree
+		}
+		try cs.srv.ServeTLS(cs.l, "", "")
+	})
 	if err != nil {
 		cs.t.Fatal(err)
 	}
@@ -217,7 +236,7 @@ func newServer(t *testing.T, h Handler) *clientServer {
 // Free ends the client and the server. The responses are freed before.
 func (cs *clientServer) Free() {
 	cs.tr.Free()
-	cs.srv.Free()
+	cs.freeServer()
 	if err := cs.main.Join(); !err.HasRoute(Server.Serve.ServerClosed) {
 		cs.t.Errorf("Serve: %v", err)
 	} else {
@@ -227,7 +246,19 @@ func (cs *clientServer) Free() {
 	cs.cert.Free()
 	free(cs.logger)
 	cs.logged.Free()
+	if cs.tree != nil {
+		testoutcomes.Joined(cs.t, cs.tree)
+		cs.tree.Free()
+	}
 	free(cs)
+}
+
+// freeServer frees the server, while its tree records.
+func (cs *clientServer) freeServer() {
+	if cs.tree != nil {
+		context.fate = cs.tree
+	}
+	cs.srv.Free()
 }
 
 // get asks for a path and returns the body.

@@ -1,0 +1,143 @@
+// The threads of a server and a client and the files that they open, over whole routes (SPEC §17.5). Which thread
+// comes first is not the same in every run, so the test asks for the ways that every run takes, and that each thread
+// and each file came to its end. Written for Varemara.
+
+package http
+
+import (
+	"bytes"
+	"destiny"
+	"internal/testoutcomes"
+	"io"
+	"mime/multipart"
+	"strings"
+	"testing"
+	"time"
+)
+
+// answerAll is the handler of the test.
+func answerAll(w ResponseWriter, r *Request) {
+	switch r.URL.Path {
+	case "/old":
+		Redirect(w, r, "/new", StatusFound)
+	case "/file":
+		ServeFile(w, r, "testdata/index.html")
+	case "/dir/":
+		ServeFile(w, r, "testdata")
+	case "/form":
+		// One byte may stay in memory, so the file of the form is one on the disk. The server removes it.
+		if err := r.ParseMultipartForm(1); err != nil {
+			Error(w, err.Message, StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, r.FormValue("name"))
+	case "/unread":
+		_, _ = io.WriteString(w, "nobody has read the body")
+	default:
+		n, _ := io.Copy(io.Discard, r.Body)
+		w.Header().Set("Length", strings.Repeat("x", int(n), context.temp))
+		_, _ = io.WriteString(w, "new")
+	}
+}
+
+func TestWholeOfServerAndClient(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	plain := HandlerFunc(answerAll)
+	limited := TimeoutHandler(&plain, time.Minute, "late")
+	defer free(limited)
+	for _, mode := range [...]testMode{http1Mode, https1Mode, http2Mode} {
+		for _, h := range [...]Handler{&plain, limited} {
+			serveAll(t, tree, mode, h)
+		}
+	}
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Joined(t, tree)
+	testoutcomes.Grown(t, tree,
+		Client.Do->Client.send->Transport.RoundTrip->Transport.altRoundTrip->h2RoundTripper.RoundTrip->Transport.roundTripH2->Transport.RoundTrip->Transport.RoundTripOpt->ClientConn.RoundTrip->ClientConn.roundTrip->ClientConn.startRequest.Started,
+		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Dial->Dialer.Dial.Dialed,
+		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify.Verified,
+		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake.Done,
+		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.handOverH2->Transport.AddConn->clientConnPool.addConnIfNeeded->clientConnPool.addConnIfNeeded.func1->addConnCall.run->Transport.newClientConn->ClientConn.startReader.Started,
+		Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.handOverH2->Transport.AddConn->clientConnPool.addConnIfNeeded.Started,
+		Client.Do->Client.send->Transport.RoundTrip.Received,
+		Client.Do->Client.send->Transport.RoundTrip.Reused,
+		Client.Do->Client.send->Transport.RoundTrip.Sent,
+		Client.Do.Redirected,
+		Listen->ListenConfig.Listen.Listening,
+		Server.Free->Server.Close->Server.closeListeners->trackedListener.close->TCPListener.Close.Shut,
+		Server.Free->Server.Close->Server.closeListeners->trackedListener.close->tlsListener.Close->TCPListener.Close.Shut,
+		Server.Free.Joined,
+		Server.Serve->Server.newConn->conn.serve->Request.finish->Form.RemoveAll->Remove.Removed,
+		Server.Serve->Server.newConn->conn.serve->conn.handle->serverHandler.ServeHTTP->timeoutHandler.ServeHTTP->timeoutHandler.run->startHandler.Started,
+		Server.Serve->Server.newConn->conn.serve->conn.handle->serverHandler.ServeHTTP->timeoutHandler.ServeHTTP->timeoutHandler.run.Joined,
+		Server.Serve->Server.newConn->conn.serve.Received,
+		Server.Serve->Server.newConn->conn.serve.Sent,
+		Server.Serve->Server.startWatcher.Started,
+		Server.Serve->TCPListener.Accept.Accepted,
+		Server.Serve.Serving,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->Request.finish->Form.RemoveAll->Remove.Removed,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.handle->serverHandler.ServeHTTP->timeoutHandler.ServeHTTP->timeoutHandler.run->startHandler.Started,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.handle->serverHandler.ServeHTTP->timeoutHandler.ServeHTTP->timeoutHandler.run.Joined,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.handshake->Conn.Handshake.Done,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.free.Joined,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.handlerDone.Joined,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler->serverConn.startHandler.func1->serverConn.runHandler->http2Handler.ServeHTTP->Request.Free->Request.finish->Form.RemoveAll->Remove.Removed,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler->serverConn.startHandler.func1->serverConn.runHandler->http2Handler.ServeHTTP->serverHandler.ServeHTTP->timeoutHandler.ServeHTTP->timeoutHandler.run->startHandler.Started,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler->serverConn.startHandler.func1->serverConn.runHandler->http2Handler.ServeHTTP->serverHandler.ServeHTTP->timeoutHandler.ServeHTTP->timeoutHandler.run.Joined,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler->serverConn.startHandler.func1->serverConn.runHandler->http2Handler.ServeHTTP.Received,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler->serverConn.startHandler.func1->serverConn.runHandler->http2Handler.ServeHTTP.Sent,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler.Started,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.startReader.Started,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.startWriter.Started,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve.Received,
+		Server.ServeTLS->Server.Serve->Server.newConn->conn.serve.Sent,
+		Server.ServeTLS->Server.Serve->Server.startWatcher.Started,
+		Server.ServeTLS->Server.Serve->tlsListener.Accept->TCPListener.Accept.Accepted,
+		Server.ServeTLS->Server.Serve.Serving,
+		Transport.Free->Transport.freeHTTP2->Transport.Free->ClientConn.destroy->ClientConn.bgJoinAll->bgSet.joinAll.Joined,
+		Transport.Free->Transport.freeHTTP2->Transport.Free->ClientConn.destroy.Joined,
+		Transport.Free->Transport.freeHTTP2->Transport.Free->clientConnPool.free->bgSet.joinAll.Joined,
+		clientServer.Free.Joined,
+		clientServer.start.Started,
+		clientServer.startTLS.Started)
+}
+
+// serveAll asks a server of the mode for everything that answerAll has, and ends it.
+func serveAll(t *testing.T, tree *destiny.Tree, mode testMode, h Handler) {
+	context.fate = tree
+	cs := newServerMode(t, mode, h)
+	for _, path := range [...]string{"/old", "/file", "/dir/", "/new"} {
+		get := newTestRequest(t, "GET", strings.Concat(context.temp, cs.url, path), nil)
+		if status, _ := send(t, &cs.c, get); status != 200 {
+			t.Errorf("%s %s: %d", string(mode), path, status)
+		}
+		get.Free()
+	}
+	for _, path := range [...]string{"/new", "/unread"} {
+		body := strings.NewReader("a body")
+		post := newTestRequest(t, "POST", strings.Concat(context.temp, cs.url, path), &body)
+		if status, _ := send(t, &cs.c, post); status != 200 {
+			t.Errorf("%s POST %s: %d", string(mode), path, status)
+		}
+		post.Free()
+	}
+	var form bytes.Buffer
+	defer form.Free()
+	mw := multipart.NewWriter(&form)
+	defer mw.Free()
+	_ = mw.WriteField("name", "value")
+	part, err := mw.CreateFormFile("file", "f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write(strings.Bytes(strings.Repeat("0123456789", 100, context.temp), context.temp))
+	_ = mw.Close()
+	post := newTestRequest(t, "POST", strings.Concat(context.temp, cs.url, "/form"), &form)
+	post.Header.Set("Content-Type", mw.FormDataContentType(context.temp))
+	if status, body := send(t, &cs.c, post); status != 200 || body != "value" {
+		t.Errorf("%s: the form: %d %q", string(mode), status, body)
+	}
+	post.Free()
+	cs.Free()
+}

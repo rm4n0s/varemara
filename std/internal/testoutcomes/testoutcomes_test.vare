@@ -4,6 +4,7 @@ import (
 	"destiny"
 	"os"
 	"testing"
+	"thread"
 )
 
 func grown() grows Done { grow Done() }
@@ -80,5 +81,32 @@ func notClosed(t *testing.T, tree *destiny.Tree, what string) {
 	context.allocator = a
 	if !other.Failed() {
 		t.Errorf("%s does not fail the test", what)
+	}
+}
+
+func TestJoined(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	Joined(t, tree) // it saw no thread
+	context.fate = tree
+	th, err := thread.Start(func() cant {})
+	context.fate = nil
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	notJoined(t, tree)
+	context.fate = tree
+	_ = th.Join()
+	context.fate = nil
+	Joined(t, tree)
+}
+
+// notJoined asks Joined in a test of its own, whose messages are temporary memory, and wants it to fail.
+func notJoined(t *testing.T, tree *destiny.Tree) {
+	context.allocator = context.temp
+	var other testing.T
+	Joined(&other, tree)
+	if !other.Failed() {
+		t.Error("a thread that nobody has joined does not fail the test")
 	}
 }

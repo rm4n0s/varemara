@@ -510,9 +510,7 @@ func (st *serverTester) Close() {
 	_ = st.cc.Close()
 	st.cw.stop()
 	_ = st.th.Join()
-	if !st.sawNoThread() {
-		testoutcomes.Joined(st.t, st.tree)
-	}
+	testoutcomes.Joined(st.t, st.tree)
 	st.tree.Free()
 	for _, c := range st.done {
 		c.ch.Free()
@@ -544,9 +542,6 @@ func (st *serverTester) Close() {
 	}
 	free(st)
 }
-
-// sawNoThread reports whether the server started no thread, as it does for a connection that it refuses.
-func (st *serverTester) sawNoThread() bool { return st.tree.Len() == 0 }
 
 // streamState returns the state of the stream, and whether it exists, as the serve
 // loop sees them.

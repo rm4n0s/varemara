@@ -1,0 +1,109 @@
+// The threads of a server for tests, over whole routes (SPEC §17.5): whoever starts and ends it in whatever way, each
+// thread is joined. Written for Varemara.
+
+package httptest
+
+import (
+	"destiny"
+	"internal/testoutcomes"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestWholeOfServer(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	for _, how := range [...]string{"NewServer", "NewTLSServer", "HTTP2", "Start", "StartTLS", "CloseClientConnections"} {
+		serveOnce(t, tree, how)
+	}
+	testoutcomes.Joined(t, tree)
+	testoutcomes.Grown(t, tree,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.altRoundTrip->h2RoundTripper.RoundTrip->Transport.roundTripH2->Transport.RoundTrip->Transport.RoundTripOpt->ClientConn.RoundTrip->ClientConn.roundTrip->ClientConn.startRequest.Started,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Server.newClient.func1->Dialer.Dial.Dialed,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify.Verified,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.addTLS->Conn.Handshake.Done,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.handOverH2->Transport.AddConn->clientConnPool.addConnIfNeeded->clientConnPool.addConnIfNeeded.func1->addConnCall.run->Transport.newClientConn->ClientConn.startReader.Started,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.handOverH2->Transport.AddConn->clientConnPool.addConnIfNeeded.Started,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip.Received,
+		Client.Get->Client.Do->Client.send->Transport.RoundTrip.Sent,
+		NewServer->NewUnstartedServer->newLocalListener->Listen->ListenConfig.Listen.Listening,
+		NewServer->Server.Start->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve.Received,
+		NewServer->Server.Start->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve.Sent,
+		NewServer->Server.Start->Server.goServe->Server.goServe.func1->Server.Serve->Server.startWatcher.Started,
+		NewServer->Server.Start->Server.goServe->Server.goServe.func1->Server.Serve->TCPListener.Accept.Accepted,
+		NewServer->Server.Start->Server.goServe->Server.goServe.func1->Server.Serve.Serving,
+		NewServer->Server.Start->Server.goServe.Started,
+		NewTLSServer->NewUnstartedServer->newLocalListener->Listen->ListenConfig.Listen.Listening,
+		NewTLSServer->Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve->conn.handshake->Conn.Handshake.Done,
+		NewTLSServer->Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve.Received,
+		NewTLSServer->Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve.Sent,
+		NewTLSServer->Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.startWatcher.Started,
+		NewTLSServer->Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->listener.Accept->TCPListener.Accept.Accepted,
+		NewTLSServer->Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve.Serving,
+		NewTLSServer->Server.StartTLS->Server.goServe.Started,
+		NewUnstartedServer->newLocalListener->Listen->ListenConfig.Listen.Listening,
+		Server.Close->TCPListener.Close.Shut,
+		Server.Close->listener.Close->TCPListener.Close.Shut,
+		Server.Free->Server.Close->TCPListener.Close.Shut,
+		Server.Free->Server.Close->listener.Close->TCPListener.Close.Shut,
+		Server.Free->Server.Free.Joined,
+		Server.Free->Transport.Free->Transport.freeHTTP2->Transport.Free->clientConnPool.free->bgSet.joinAll.Joined,
+		Server.Free.Joined,
+		Server.Start->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve.Received,
+		Server.Start->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve.Sent,
+		Server.Start->Server.goServe->Server.goServe.func1->Server.Serve->Server.startWatcher.Started,
+		Server.Start->Server.goServe->Server.goServe.func1->Server.Serve->TCPListener.Accept.Accepted,
+		Server.Start->Server.goServe->Server.goServe.func1->Server.Serve.Serving,
+		Server.Start->Server.goServe.Started,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve->conn.handshake->Conn.Handshake.Done,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.free.Joined,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler->serverConn.startHandler.func1->serverConn.runHandler->http2Handler.ServeHTTP.Received,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler->serverConn.startHandler.func1->serverConn.runHandler->http2Handler.ServeHTTP.Sent,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler.Started,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.startReader.Started,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve->conn.serveNextProto->conn.serveHTTP2Conn->Server.ServeConn->Server.serveConn->serverConn.serve->serverConn.startWriter.Started,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve.Received,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.newConn->conn.serve.Sent,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->Server.startWatcher.Started,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve->listener.Accept->TCPListener.Accept.Accepted,
+		Server.StartTLS->Server.goServe->Server.goServe.func1->Server.Serve.Serving,
+		Server.StartTLS->Server.goServe.Started)
+}
+
+// serveOnce starts a server in the way given, asks it once, and ends it.
+func serveOnce(t *testing.T, tree *destiny.Tree, how string) {
+	context.fate = tree
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { say(w, "hello") })
+	var ts *Server
+	switch how {
+	case "NewTLSServer":
+		ts = NewTLSServer(h)
+	case "HTTP2", "StartTLS":
+		ts = NewUnstartedServer(h)
+		ts.EnableHTTP2 = how == "HTTP2"
+		ts.StartTLS()
+	case "Start":
+		ts = NewUnstartedServer(h)
+		ts.Start()
+	default:
+		ts = NewServer(h)
+	}
+	defer ts.Free()
+	res, err := ts.Client().Get(ts.URL)
+	if err != nil {
+		t.Fatalf("%s: %v", how, err)
+	}
+	b, err := io.ReadAll(res.Body, context.temp)
+	if err != nil || strings.FromBytes(b, context.temp) != "hello" {
+		t.Errorf("%s: %q, %v", how, b, err)
+	}
+	res.Free()
+	switch how {
+	case "NewServer", "HTTP2":
+		ts.Close() // Free finds it closed
+	case "CloseClientConnections":
+		ts.CloseClientConnections()
+	}
+}
